@@ -251,6 +251,8 @@ const RESULT: Dictionary = {"request": "r1", "from": "Mira", "title": "Tidy up",
 func _list(scene: Node3D, rows: Array, more: Dictionary = {}) -> void:
 	var body: Dictionary = {"set_up": true, "results": rows}
 	body.merge(more)
+	if scene.hud.decisions.results._base == "":
+		scene.hud.decisions.results._base = "https://h"
 	scene.hud.decisions.results.on_list(true, 200, JSON.stringify(body))
 
 
@@ -301,17 +303,36 @@ func test_results_are_asked_for_only_while_the_server_is_connected() -> void:
 	await _free(scene)
 
 
+func test_a_result_is_read_but_not_decided_without_encryption() -> void:
+	var scene: Node3D = await _make_scene()
+	var d: Node = scene.hud.decisions
+	await _case(scene)
+	for base: String in ["http://192.0.2.7:3001", "https://h"]:
+		d.results._base = base
+		_list(scene, [RESULT])
+		scene.hud.open_case("result:r1")
+		assert_string_contains(d._summary.text, "the garden notes")
+		assert_eq(d._notice.text.contains("others on the network may read this result"), base.begins_with("http:"), base)
+		for button: Button in [d._approve, d._deny]:
+			_read(scene)
+			button.pressed.emit()
+			assert_eq(button.visible, base.begins_with("https:"), base)
+			assert_eq(d._confirm_outcome != "", base.begins_with("https:"), base)
+		d.put_off()
+	await _free(scene)
+
+
 func test_an_approval_names_what_was_on_the_card() -> void:
 	var scene: Node3D = await _make_scene()
 	var d: Node = scene.hud.decisions
 	d._http_base = "http://h"
-	d.results._base = "http://h"
+	d.results._base = "https://h"
 	_list(scene, [RESULT])
 	scene.hud.open_case("result:r1")
 	d.set_decision_reasoning("reads well")
 	# Another list arrives while the card is read.
 	_list(scene, [_with({"column": "Publish", "shown": "S2"})])
-	assert_eq(d.decision_request("result:r1", "approve"), ["http://h/api/broker/results/r1/signer-decisions",
+	assert_eq(d.decision_request("result:r1", "approve"), ["https://h/api/broker/results/r1/signer-decisions",
 			{"action": "approve", "reasoning": "reads well", "shown": "S1"}])
 	scene.hud.open_case("result:r1")
 	assert_eq(d.decision_request("result:r1", "approve")[1]["shown"], "S2")
@@ -325,6 +346,7 @@ func test_what_cannot_be_read_in_full_is_not_approved_here() -> void:
 	var scene: Node3D = await _make_scene()
 	await _case(scene)
 	var d: Node = scene.hud.decisions
+	d.results._base = "https://h"
 	_list(scene, [_with({"text": "all of the notes ".repeat(80)})])
 	scene.hud.open_case("result:r1")
 	assert_string_contains(d._summary.text, "Too long to read here")
@@ -365,6 +387,7 @@ func test_a_decision_signed_before_is_offered_again_as_it_was() -> void:
 	# The headset was off meanwhile.
 	var scene: Node3D = await _make_scene()
 	var d: Node = scene.hud.decisions
+	d.results._base = "https://h"
 	_list(scene, [_with({"signed": {"action": "reject", "reasoning": "too short"}})])
 	scene.hud.open_case("result:r1")
 	scene.hud._process(0.0)
@@ -377,6 +400,7 @@ func test_all_of_a_result_that_can_be_approved_is_on_the_panel() -> void:
 	var scene: Node3D = await _make_scene()
 	await _case(scene)
 	var d: Node = scene.hud.decisions
+	d.results._base = "https://h"
 	var panel: Control = d._panel
 	var small: Rect2 = panel.get_global_rect()
 	var readable: int = 0

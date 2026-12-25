@@ -2,7 +2,9 @@ extends RefCounted
 
 ## Tasks for agents by voice (ADR-2262, decision 11). "Ask Mira to …" makes a proposal on the
 ## server, which starts nothing. The card on the panel shows it as the server holds it, and only
-## Send, or holding to talk again and saying "send it", confirms it. Whatever takes the wearer's
+## Send, or holding to talk again and saying "send it", confirms it: this headset signs what the
+## card shows, and the server sends its task only if that is the same. Without encryption the
+## words could be somebody else's, so there only the press counts. Whatever takes the wearer's
 ## attention before that drops it.
 ##
 ## A confirmed task is another matter: it waits for the wearer's own signer, often a phone, so the
@@ -17,10 +19,12 @@ const ANSWER_MAX_SEC := 25.0
 ## The server keeps a proposal for 60 s. The card goes a little before that.
 const LIFE_SEC := 57.0
 const POLL_SEC := 5.0
+## A confirmation that the server has said nothing of for so long may have gone astray.
+const UNHEARD_SEC := 15.0
 
 const SEND := ["send", "Send", "Sends this to the agent, signed by you"]
 const CANCEL := ["cancel", "Cancel", "Sends nothing"]
-const AGAIN := ["send", "Try again", "Hands the forum once more what you have signed"]
+const AGAIN := ["send", "Try again", "Shows the task once more, to be sent as you have signed it"]
 const DROP := ["cancel", "Drop it", "Sends nothing more of it"]
 const ASIDE := ["aside", "Put aside", "Closes the card. The task stays as it is"]
 
@@ -35,7 +39,14 @@ var _number: int = 0
 var _proposal: String = ""
 var _agent: String = ""
 var _text: String = ""
-var _where: String = ""
+var _board: String = ""
+var _column: String = ""
+var _node: int = 0             # the agent as this wearer chose it, 0 for a kept task
+var _key: String = ""
+var _kept: String = ""         # the kept task that the card on show is to send again
+var _resending: bool = false   # from Try again until Send
+var _heard: bool = false       # the server has answered the confirmation
+var _unheard: float = 0.0
 var _unknown: String = ""      # what the task names and this wearer's graph does not have
 var _why: String = ""          # it was not accepted
 var _left: float = 0.0
@@ -111,6 +122,7 @@ func propose(id: int, label: String, text: String) -> Array:
 		return ["That agent is no longer here.", false]
 	_agent = label
 	_text = text
+	_node = id
 	_number = _voice.link.propose(id, text)
 	at = Step.ASKED
 	_left = ANSWER_MAX_SEC
@@ -137,20 +149,39 @@ func send_by_voice() -> Array:
 	if _pressed_for != _proposal or not card.visible or not _scene._hud_in_view():
 		_scene.summon_hud()
 		return ["Read the task on the panel first, then say it again.", false]
+	if not _encrypted():
+		return ["This connection is not encrypted, so only a press on the button counts.", false]
 	_send()
 	return ["", true]
 
 
 func _send() -> void:
-	if at == Step.SHOWN:
-		_voice.link.confirm(_proposal)
-	elif at == Step.KEPT:
-		_voice.link.send_again(_proposal)
-	else:
+	if at == Step.KEPT:
+		# It stands on a new card before it goes.
+		_number = _voice.link.propose_again(_proposal)
+		_resending = true
+		at = Step.ASKED
+		_left = ANSWER_MAX_SEC
+		return
+	if at != Step.SHOWN:
+		return
+	var shown: Dictionary = card.shown()
+	if shown.is_empty():
 		return
 	at = Step.SIGNING  # at once, so that a second press finds nothing to send
+	_voice.link.confirm(_proposal, _node, _key, shown)
+	if _kept != "":
+		_proposal = _kept
+	_kept = ""
+	_resending = false
+	_heard = false
+	_unheard = 0.0
 	_poll_in = POLL_SEC
 	_show()
+
+
+func _encrypted() -> bool:
+	return str(_scene._vc_conn.ws_base).to_lower().begins_with("wss://")
 
 
 ## Cancel, pressed or said.
@@ -183,16 +214,25 @@ func drop(why: String) -> void:
 func lost() -> void:
 	drop("The connection to the server was lost. Nothing was sent.")
 	_offered = false
+	if at == Step.SIGNING:
+		_heard = false
+		_unheard = UNHEARD_SEC
+		_show()
 
 
 ## Another server: the last one's tasks are not to be told here.
 func forget_server() -> void:
+	_resending = false
 	drop("")
 	_forget()
 	_offered = false
 
 
 func _forget() -> void:
+	if _resending and _offered:
+		_voice.link.last_task()  # the kept one is still there
+	_resending = false
+	_kept = ""
 	at = Step.NONE
 	_number = 0
 	_proposal = ""
@@ -226,11 +266,13 @@ func on_answer(e: Dictionary) -> void:
 		_agent = str(e["agent"])
 		_unknown = ""
 		_text = ""
-		_where = ""
+		_board = ""
+		_column = ""
 	match state:
 		"awaiting_signer":
-			if at != Step.SIGNING:
+			if at != Step.SIGNING or not _heard:
 				at = Step.SIGNING
+				_heard = true
 				_show()
 		"taking_back":
 			if at != Step.DROPPING:
@@ -255,13 +297,21 @@ func on_answer(e: Dictionary) -> void:
 
 
 func _proposed(e: Dictionary) -> void:
+	var other: bool = str(e["agent"]) != _agent or str(e["again"]) != (_proposal if _resending else "")
+	if _resending:
+		_kept = _proposal
+		_node = 0
+		if _text == "":  # confirmed before this connection, so not known here
+			_text = str(e["text"])
 	_proposal = str(e["proposal"])
 	at = Step.SHOWN
-	# What is confirmed is what the server holds, so that is what has to be right.
-	if str(e["text"]) != _text or str(e["agent"]) != _agent:
+	# The server compares it again with what is signed here.
+	if other or str(e["text"]) != _text:
 		drop("The server understood another task. Nothing was sent.")
 		return
-	_where = "On the forum's board %s, in %s" % [e["board"], e["column"]]
+	_key = str(e["key"])
+	_board = str(e["board"])
+	_column = str(e["column"])
 	_unknown = _unknown_names()
 	_left = LIFE_SEC
 	_voice.card_away()
@@ -303,16 +353,31 @@ func _help_with(code: String) -> void:
 func _show() -> void:
 	if card == null or _aside or _voice._case_open():
 		return
-	var title: String = "Ask %s to" % _voice._short(_agent)
+	var task: Dictionary = {"agent": _agent, "text": _text, "board": _board, "column": _column}
 	match at:
 		Step.SHOWN:
-			card.show_task(title, _text, _where, (_unknown + "\n" if _unknown != "" else "") + "Nothing is sent until you press Send, or hold to talk and say “send it”.", [SEND, CANCEL])
+			var notice: String = (_unknown + "\n" if _unknown != "" else "") + _how_to_send()
+			if card.can_be_seen(task, notice):
+				card.show_task(task, notice, [SEND, CANCEL])
+			else:
+				card.show_task(task, "Not all of this can be shown here, so it cannot be sent. Say it in other words.", [CANCEL])
 		Step.SIGNING:
-			card.show_task(title, _text, _where, "Waiting for your signer. It asks twice: for the card on the board, and for the task.", [CANCEL, ASIDE])
+			var line: String = "Your confirmation is on its way to the server."
+			if _heard:
+				line = "Waiting for your signer. It asks twice: for the card on the board, and for the task."
+			elif _unheard >= UNHEARD_SEC:
+				line = "It is not known whether this was sent: the server has not answered. It is asked again, and the forum's board shows it."
+			card.show_task(task, line, [CANCEL, ASIDE])
 		Step.KEPT:
-			card.show_task(title, _text, _where, _why, [AGAIN, DROP, ASIDE])
+			card.show_task(task, _why, [AGAIN, DROP, ASIDE])
 		Step.DROPPING:
-			card.show_task(title, _text, _where, "Dropping it. If its card is on the board, your signer is asked once more, to take it off.", [ASIDE])
+			card.show_task(task, "Dropping it. If its card is on the board, your signer is asked once more, to take it off.", [ASIDE])
+
+
+func _how_to_send() -> String:
+	if _encrypted():
+		return "Nothing is sent until you press Send, or hold to talk and say “send it”."
+	return "Nothing is sent until you press Send. This connection is not encrypted: others on the network may read this task and what becomes of it, so saying “send it” does not count."
 
 
 func step(delta: float) -> void:
@@ -326,6 +391,10 @@ func step(delta: float) -> void:
 			if _left <= 0.0:
 				drop("You did not answer in time. Nothing was sent.")
 		Step.SIGNING, Step.DROPPING:
+			var waited: float = _unheard
+			_unheard += delta
+			if not _heard and waited < UNHEARD_SEC and _unheard >= UNHEARD_SEC:
+				_show()
 			_poll_in -= delta
 			if _poll_in <= 0.0 and _offered:
 				_poll_in = POLL_SEC

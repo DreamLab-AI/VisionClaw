@@ -8,6 +8,7 @@ extends Node
 const Decisions := preload("res://scripts/hud_decisions.gd")
 const PREFIX: String = "result:"
 const POLL_SEC: float = 30.0
+const READ_ONLY: String = "This connection is not encrypted: others on the network may read this result, or change what you see. Decide on it in the forum."
 ## Where the server has no board, or does not know of results.
 const IDLE_POLL_SEC: float = 300.0
 
@@ -125,6 +126,12 @@ func body(case_id: String) -> String:
 		return whole
 	return "%s\n%s…\n\nToo long to read here. Approve it in the forum." % [
 			_text(case_id, "title").left(150), _text(case_id, "text").left(300).replace("\n", " ")]
+
+
+## Without encryption somebody between could show another result than the one that is signed
+## for, so none is decided on.
+func encrypted() -> bool:
+	return _base.to_lower().begins_with("https://")
 
 
 func can_be_read(case_id: String) -> bool:

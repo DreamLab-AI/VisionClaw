@@ -66,6 +66,7 @@ var _confirm_outcome: String = ""
 var _confirm_armed_ms: int = 0
 var _confirm_timer: Timer = null
 var _card_shown_ms: int = 0
+var _may_decide: bool = true
 var _reasoning_label: Label = null
 var _reasoning_type_button: Button = null
 var _keyboard: Keyboard = null
@@ -159,6 +160,12 @@ func show_case(case_id: String, summary: String) -> void:
 	var signed: Dictionary = results.signed(case_id)
 	_resting_notice = HEADSET_DECISION_NOTICE if signed.is_empty() \
 			else SIGNED_NOTICE % ("Approve" if signed.get("action") == "approve" else "Deny")
+	_may_decide = not is_result or results.encrypted()
+	if not _may_decide:
+		_resting_notice = Results.READ_ONLY
+	for n: Control in [_approve, _deny]:
+		n.visible = _may_decide
+	_set_typing(_keyboard.visible)
 	_notice.text = _resting_notice
 	_panel.visible = true
 	cases[case_id] = listed
@@ -210,6 +217,10 @@ func _press_decision(outcome: String) -> void:
 	if why != "":
 		_disarm_confirmation()
 		_hud.flash_notice(why, 4.0)
+		return
+	if results.has(_current_case_id) and not results.encrypted():
+		_disarm_confirmation()
+		_hud.flash_notice("Not over an unencrypted connection. Decide in the forum.", 6.0)
 		return
 	if outcome == "approve" and results.has(_current_case_id) and not results.can_be_read(_current_case_id):
 		_hud.flash_notice("This one is too long to read here. Approve it in the forum.", 6.0)
@@ -337,8 +348,10 @@ func fits(text: String) -> bool:
 
 func _set_typing(typing: bool) -> void:
 	_keyboard.visible = typing
-	for n: Control in [_summary, _notice, _approve.get_parent(), _reasoning_label, _reasoning_type_button]:
+	for n: Control in [_summary, _notice, _approve.get_parent()]:
 		n.visible = not typing
+	for n: Control in [_reasoning_label, _reasoning_type_button]:
+		n.visible = not typing and _may_decide
 	_panel.anchor_top = 0.04 if typing else _panel_anchor_top
 
 

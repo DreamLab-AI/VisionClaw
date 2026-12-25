@@ -154,7 +154,9 @@ func _tasks() -> void:
 	tasks._proposal = "p"
 	tasks._agent = "Atlas"
 	tasks._text = "read the vile cape page and write down what is missing"
-	tasks._where = "On the forum's board Work, in Atlas"
+	tasks._board = "Work"
+	tasks._column = "Atlas"
+	tasks._key = "k"
 	tasks._unknown = "“vile cape” is not in your graph."
 	for state: Array in [["shown", tasks.Step.SHOWN], ["signing", tasks.Step.SIGNING], ["kept", tasks.Step.KEPT], ["dropping", tasks.Step.DROPPING]]:
 		tasks.at = state[1]
@@ -164,7 +166,15 @@ func _tasks() -> void:
 	tasks.at = tasks.Step.SHOWN
 	tasks._text = "compare every page about gates with its sources ".repeat(9).left(400)
 	tasks._show()
-	await _shot("task-longest")
+	var at: String = scene._vc_conn.ws_base
+	for base: Array in [["wss://home.local:3001", ""], ["ws://192.0.2.7:3001", "-unencrypted"]]:
+		scene._vc_conn.ws_base = base[0]
+		tasks._show()
+		await _shot("task-longest" + base[1])
+	tasks._text = "tidy\u202e the \u200bnotes"
+	tasks._show()
+	await _shot("task-not-to-be-seen")
+	scene._vc_conn.ws_base = at
 	tasks._forget()
 
 
@@ -175,7 +185,8 @@ func _results() -> void:
 			"text": "Compare the page on Violet Gate with its sources and write down what is missing.", "column": "Review",
 			"result": "https://pods.example/atlas/results/violet-gate.md#sha256=" + "0f".repeat(32),
 			"run": "https://pods.example/atlas/runs/2026-12-25-17", "shown": "s"}
-	for state: String in ["shown", "longest", "too-long", "signed"]:
+	for state: String in ["unencrypted", "shown", "longest", "too-long", "signed"]:
+		d.results._base = "http://192.0.2.7:3001" if state == "unencrypted" else "https://home.local:3001"
 		match state:
 			"longest":
 				r["text"] = "compare every page about gates with its sources ".repeat(9).left(400)

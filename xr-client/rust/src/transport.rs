@@ -95,6 +95,12 @@ fn http_origin(dialled: &Uri) -> Option<String> {
     Some(format!("{scheme}://{host}{port}"))
 }
 
+/// The address that a signature for the socket at `url` names.
+pub(crate) fn address_to_sign(url: &str) -> Option<String> {
+    let dialled: Uri = url.parse().ok()?;
+    Some(signed_url(&http_origin(&dialled)?, &dialled))
+}
+
 /// What a NIP-98 event for the socket `dialled` names, given its [`http_origin`].
 fn signed_url(origin: &str, dialled: &Uri) -> String {
     let path = dialled.path_and_query().map_or("/", |p| p.as_str());

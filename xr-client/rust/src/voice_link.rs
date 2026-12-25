@@ -30,7 +30,8 @@ use tokio_tungstenite::tungstenite::Message;
 use crate::liveness::ReadProgress;
 use crate::runtime::runtime;
 use crate::secure::{Dialler, Problem};
-use crate::transport::{connect_ws, signed_upgrade_request};
+use crate::signer::NostrSigner;
+use crate::transport::{address_to_sign, connect_ws, signed_upgrade_request};
 
 /// Samples a second on the wire.
 pub const WIRE_RATE: u32 = 24_000;
@@ -87,12 +88,29 @@ pub struct TaskAnswer {
     pub state: String,
     pub proposal: String,
     pub agent: String,
+    /// The agent's public key.
+    pub key: String,
     pub text: String,
+    /// The kept task that a new card is for, or empty.
+    pub again: String,
     /// The board and the column it would go to.
     pub board: String,
     pub column: String,
     pub code: String,
     pub message: String,
+}
+
+/// The card that is confirmed, as it stands before the wearer.
+#[derive(Debug, Clone, Default)]
+pub struct ShownTask {
+    pub proposal: String,
+    /// The number under which the wearer chose the agent, 0 on a card for a kept task.
+    pub node: u32,
+    pub key: String,
+    pub agent: String,
+    pub text: String,
+    pub board: String,
+    pub column: String,
 }
 
 enum Say {
@@ -107,6 +125,9 @@ enum Say {
         agent: u32,
         text: String,
     },
+    /// The proposal and what is signed for it.
+    Confirm(String, Value),
+    ProposeAgain(u64, String),
     /// A frame that names a proposal, or none.
     AboutTask(&'static str, String),
 }
@@ -117,6 +138,8 @@ type Inbox = Arc<Mutex<VecDeque<LinkEvent>>>;
 pub struct Link {
     task: tokio::task::JoinHandle<()>,
     say: mpsc::UnboundedSender<Say>,
+    /// Who confirms tasks, and the address that a confirmation names.
+    signer: Option<(NostrSigner, String)>,
     inbox: Inbox,
     /// The utterance whose audio may still be written.
     live: Arc<AtomicU64>,
@@ -144,6 +167,8 @@ impl Link {
         let inbox = Inbox::default();
         let live = Arc::new(AtomicU64::new(NONE));
         let (say, said) = mpsc::unbounded_channel();
+        let signer = NostrSigner::from_secret_hex(&secret_hex).ok();
+        let signer = signer.zip(address_to_sign(&url));
         let task = runtime().spawn(pump(
             dialler,
             url,
@@ -155,6 +180,7 @@ impl Link {
         Self {
             task,
             say,
+            signer,
             inbox,
             live,
             next: NONE,
@@ -224,9 +250,24 @@ impl Link {
         id
     }
 
-    /// Send the task of this proposal.
-    pub fn confirm(&mut self, proposal: String) {
-        let _ = self.say.send(Say::AboutTask("task_confirm", proposal));
+    /// Send the task that this card shows, signed over all of it. The server compares it with
+    /// what it was asked for.
+    pub fn confirm(&mut self, card: &ShownTask) {
+        let Some((signer, address)) = &self.signer else {
+            return;
+        };
+        let node = card.node.to_string();
+        let shown = [
+            ["proposal", &card.proposal],
+            ["node", &node],
+            ["agent", &card.key],
+            ["agent-name", &card.agent],
+            ["text", &card.text],
+            ["board", &card.board],
+            ["column", &card.column],
+        ];
+        let signed = signer.task_confirmation(address, &shown);
+        let _ = self.say.send(Say::Confirm(card.proposal.clone(), signed));
     }
 
     /// Withdraw the proposal, or send nothing more of the task made of it.
@@ -234,9 +275,11 @@ impl Link {
         let _ = self.say.send(Say::AboutTask("task_cancel", proposal));
     }
 
-    /// Send again a task that is signed and was not accepted.
-    pub fn send_again(&mut self, proposal: String) {
-        let _ = self.say.send(Say::AboutTask("task_again", proposal));
+    /// Ask for a new card of a task that is signed and was not accepted. Returns its number.
+    pub fn propose_again(&mut self, proposal: String) -> u64 {
+        self.proposals += 1;
+        let _ = self.say.send(Say::ProposeAgain(self.proposals, proposal));
+        self.proposals
     }
 
     /// Ask how the last confirmed task stands.
@@ -369,6 +412,12 @@ fn message_for(say: Say, live: u64) -> Option<Message> {
         Say::Propose { id, agent, text } => Some(Message::Text(
             json!({"type": "task_propose", "id": id, "agent": agent, "text": text}).to_string(),
         )),
+        Say::Confirm(proposal, signed) => Some(Message::Text(
+            json!({"type": "task_confirm", "proposal": proposal, "signed": signed}).to_string(),
+        )),
+        Say::ProposeAgain(id, proposal) => Some(Message::Text(
+            json!({"type": "task_again", "id": id, "proposal": proposal}).to_string(),
+        )),
         Say::AboutTask(kind, proposal) => {
             let mut frame = json!({"type": kind});
             if !proposal.is_empty() {
@@ -424,7 +473,9 @@ fn read_frame(text: &str) -> Option<LinkEvent> {
             state: line("state"),
             proposal: line("proposal"),
             agent: line("agent"),
+            key: line("key"),
             text: line("text"),
+            again: line("again"),
             board: clean(&v["to"]["board"]),
             column: clean(&v["to"]["column"]),
             code: line("code"),
@@ -617,9 +668,18 @@ mod glue {
         }
 
         #[func]
-        fn confirm(&mut self, proposal: GString) {
+        fn confirm(&mut self, proposal: GString, node: i64, key: GString, shown: Dictionary) {
+            let of = |name: &str| shown.get(name).map(|v| v.to_string()).unwrap_or_default();
             if let Some(link) = self.link.as_mut() {
-                link.confirm(proposal.to_string());
+                link.confirm(&ShownTask {
+                    proposal: proposal.to_string(),
+                    node: node as u32,
+                    key: key.to_string(),
+                    agent: of("agent"),
+                    text: of("text"),
+                    board: of("board"),
+                    column: of("column"),
+                });
             }
         }
 
@@ -631,10 +691,10 @@ mod glue {
         }
 
         #[func]
-        fn send_again(&mut self, proposal: GString) {
-            if let Some(link) = self.link.as_mut() {
-                link.send_again(proposal.to_string());
-            }
+        fn propose_again(&mut self, proposal: GString) -> i64 {
+            self.link
+                .as_mut()
+                .map_or(0, |l| l.propose_again(proposal.to_string()) as i64)
         }
 
         #[func]
@@ -674,7 +734,8 @@ mod glue {
                     }
                     LinkEvent::Task(t) => dict! {
                         "kind": "task", "id": t.id as i64, "state": t.state,
-                        "proposal": t.proposal, "agent": t.agent, "text": t.text,
+                        "proposal": t.proposal, "agent": t.agent, "key": t.key, "text": t.text,
+                        "again": t.again,
                         "board": t.board, "column": t.column,
                         "code": t.code, "message": t.message,
                     },
@@ -806,10 +867,9 @@ mod tests {
             }),
             json!({"type": "task_propose", "id": 2, "agent": 9, "text": "tidy the notes"})
         );
-        // The confirmation names the proposal and nothing else.
         assert_eq!(
-            frame(Say::AboutTask("task_confirm", "p".into())),
-            json!({"type": "task_confirm", "proposal": "p"})
+            frame(Say::ProposeAgain(3, "p".into())),
+            json!({"type": "task_again", "id": 3, "proposal": "p"})
         );
         assert_eq!(
             frame(Say::AboutTask("task_last", String::new())),
@@ -834,11 +894,62 @@ mod tests {
     }
 
     #[test]
+    fn a_confirmation_is_signed_over_all_that_the_card_shows() {
+        let secret = "11".repeat(32);
+        let mut link = Link::open(
+            Dialler::shared().clone(),
+            "ws://127.0.0.1:9/ws/speech".into(),
+            secret.clone(),
+        );
+        let (say, mut said) = mpsc::unbounded_channel();
+        link.say = say;
+        link.confirm(&ShownTask {
+            proposal: "p".into(),
+            node: 9,
+            key: "k".into(),
+            agent: "Mira".into(),
+            text: "tidy the notes".into(),
+            board: "Work".into(),
+            column: "To do".into(),
+        });
+        let Some(Message::Text(frame)) = message_for(said.try_recv().unwrap(), NONE) else {
+            panic!("nothing was sent");
+        };
+        let mut frame: Value = serde_json::from_str(&frame).unwrap();
+        let signed: nostr::Event = serde_json::from_value(frame["signed"].take()).unwrap();
+        assert_eq!(
+            frame,
+            json!({"type": "task_confirm", "proposal": "p", "signed": null})
+        );
+        signed.verify().unwrap();
+        let signer = NostrSigner::from_secret_hex(&secret).unwrap();
+        assert_eq!(
+            signed.pubkey.to_hex(),
+            crate::ports::Signer::pubkey_hex(&signer)
+        );
+        // In the order in which the server compares them.
+        assert_eq!(
+            json!(signed.tags),
+            json!([
+                ["u", "http://127.0.0.1:9/ws/speech"],
+                ["proposal", "p"],
+                ["node", "9"],
+                ["agent", "k"],
+                ["agent-name", "Mira"],
+                ["text", "tidy the notes"],
+                ["board", "Work"],
+                ["column", "To do"]
+            ])
+        );
+    }
+
+    #[test]
     fn sound_of_a_reply_that_was_stopped_or_replaced_is_dropped() {
         let (say, mut said) = mpsc::unbounded_channel();
         let mut link = Link {
             task: runtime().spawn(std::future::pending()),
             say,
+            signer: None,
             inbox: Inbox::default(),
             live: Arc::default(),
             next: NONE,

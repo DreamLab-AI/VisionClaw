@@ -1,4 +1,5 @@
-//! The headset's Nostr identity: a [`Signer`] of NIP-98 events, and of nothing else.
+//! The headset's Nostr identity: a [`Signer`] of NIP-98 events and of the confirmations of
+//! spoken tasks (ADR-2262), and of nothing else.
 //!
 //! Each names the server it is for, as this headset dialled it: HTTP requests, the graph socket,
 //! and the sign-in to a presence room, which names the room and the server's challenge as well
@@ -105,38 +106,42 @@ impl NostrSigner {
 
     /// The event with `more` tags after the two that NIP-98 asks for.
     fn nip98_event_with(&self, url: &str, method: &str, more: &[[&str; 2]]) -> String {
+        let tags = [&[["u", url], ["method", method]], more].concat();
+        let event = self.event(NIP98_HTTP_AUTH_KIND, &tags);
+        base64_encode(event.to_string().as_bytes())
+    }
+
+    /// Confirms a task for the server at `url`: `shown` is all that the card says. Of a kind
+    /// of its own, so that it is no sign-in, and no sign-in is one.
+    pub fn task_confirmation(&self, url: &str, shown: &[[&str; 2]]) -> serde_json::Value {
+        self.event(TASK_CONFIRMATION_KIND, &[&[["u", url]], shown].concat())
+    }
+
+    /// A signed event without content.
+    fn event(&self, kind: u32, tags: &[[&str; 2]]) -> serde_json::Value {
         let created_at = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_secs())
             .unwrap_or(0) as i64;
-        let tags = [&[["u", url], ["method", method]], more].concat();
         let content = "";
 
         // NIP-01 canonical id preimage: [0, pubkey, created_at, kind, tags, content]
         // serialised compactly (serde_json emits no whitespace and performs the
         // required string escaping).
-        let preimage = serde_json::json!([
-            0,
-            self.pubkey_hex,
-            created_at,
-            NIP98_HTTP_AUTH_KIND,
-            tags,
-            content
-        ]);
+        let preimage = serde_json::json!([0, self.pubkey_hex, created_at, kind, tags, content]);
         let id_bytes: [u8; 32] = Sha256::digest(preimage.to_string().as_bytes()).into();
         let message = Message::from_digest(id_bytes);
         let sig: Signature = self.secp.sign_schnorr_no_aux_rand(&message, &self.keypair);
 
-        let event = serde_json::json!({
+        serde_json::json!({
             "id": hex::encode(id_bytes),
             "pubkey": self.pubkey_hex,
             "created_at": created_at,
-            "kind": NIP98_HTTP_AUTH_KIND,
+            "kind": kind,
             "tags": tags,
             "content": content,
             "sig": hex::encode(sig.as_ref()),
-        });
-        base64_encode(event.to_string().as_bytes())
+        })
     }
 
     /// Build a NIP-98 HTTP-auth event and wrap it in the server's WebSocket
@@ -161,6 +166,8 @@ impl NostrSigner {
 
 /// NIP-98 HTTP-auth event kind.
 const NIP98_HTTP_AUTH_KIND: u32 = 27_235;
+/// The server's `KIND_TASK_CONFIRMATION`.
+const TASK_CONFIRMATION_KIND: u32 = 27_262;
 
 /// Standard-alphabet base64 with padding (matches the server's decoder).
 fn base64_encode(bytes: &[u8]) -> String {
@@ -322,6 +329,19 @@ mod tests {
         let s = NostrSigner::generate();
         let did = s.did().unwrap();
         assert_eq!(did.as_str(), format!("did:nostr:{}", s.pubkey_hex()));
+    }
+
+    #[test]
+    fn a_task_confirmation_is_an_event_of_its_own_kind_over_the_card() {
+        let signer = NostrSigner::generate();
+        let at = "https://server.home:3001/ws/speech";
+        let signed = signer.task_confirmation(at, &[["proposal", "p"], ["text", "say \"é\""]]);
+        let event: nostr::Event = serde_json::from_value(signed).unwrap();
+        event.verify().unwrap();
+        assert_eq!(event.pubkey.to_hex(), signer.pubkey_hex());
+        assert_eq!((event.kind.as_u16(), event.content.as_str()), (27_262, ""));
+        let tags: Vec<_> = event.tags.iter().map(|t| t.as_slice().to_vec()).collect();
+        assert_eq!(tags, [["u", at], ["proposal", "p"], ["text", "say \"é\""]]);
     }
 
     /// Under the crate the server verifies with: the event names the address, the room and the
