@@ -64,5 +64,6 @@ acceptance_boundary: headless tests and software-GL pictures of layout, sizes, d
 | 96 m | 25 / 78,616 | 21 / 20,440 | 22 / 17,542 | 25 / 78,906 |
 
   No view was over the frame budget, and a node's radius is 3 cm in all four. The large rooms show no names from where the wearer stands, because names end at 1.5 m; the room pulled by hand does the same.
+- Outside a room nothing grew: `perf/shipping_scene.gd` drew 37 calls / 80,865 triangles in the overview and 37 / 85,770 with a crowd, complete and inside the budget.
 - One difference from the picture made by hand: there the grips leave the wearer some 11 m off the middle, and here Enter puts them in it, as it always has, so more links pass close by.
 - **Not tried:** a headset. Frame rate in the lenses, how the dark feels, half of the graph below the floor, portals of that size in stereo and pointing over 50 m are unproven.

@@ -45,7 +45,7 @@ The [estate status/evidence contract](../../../VisionFlow/docs/architecture/adr-
 **Looking for a feature that is gone?** [ADR-2238](ADR-2238-retired-code-is-deleted-and-indexed-by-commit.md)
 lists retired code by feature, for every domain, with what replaced it and the commit to mine.
 
-_188 record(s). Regenerate with_ `node scripts/adr-index-gen.js docs/adr`.
+_189 record(s). Regenerate with_ `node scripts/adr-index-gen.js docs/adr`.
 
 | ID | Title | Domain | Date | Decision | Impl | Activation | Supersedes | Superseded by | Owner | Repo |
 |----|-------|--------|------|----------|------|------------|------------|---------------|-------|------|
@@ -237,3 +237,4 @@ _188 record(s). Regenerate with_ `node scripts/adr-index-gen.js docs/adr`.
 | [ADR-2268](ADR-2268-bodies-are-drawn-a-part-at-a-time-and-badges-make-room.md) | Bodies are drawn a part at a time, and badges make room | — | 2026-12-24 | accepted | partial | inactive | — | — | jjohare | visionclaw |
 | [ADR-2269](ADR-2269-a-share-shows-only-pages-its-maker-still-sees.md) | A share shows only the pages its maker still sees | DATA-authority-erasure | 2026-12-24 | accepted | partial | inactive | — | — | jjohare | visionclaw |
 | [ADR-2270](ADR-2270-the-headset-shows-six-places-mapped-to-the-shared-sections.md) | The headset shows six places of its own, each mapped to the shared sections | XR-client | 2026-12-24 | proposed | complete | inactive | — | — | jjohare | visionclaw |
+| [ADR-2271](ADR-2271-the-size-of-the-room-one-enters-is-a-setting-in-metres.md) | The size of the room one enters is a setting in metres | XR-client | 2026-12-25 | proposed | complete | inactive | — | — | jjohare | visionclaw |
