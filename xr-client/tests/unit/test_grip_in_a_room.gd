@@ -98,10 +98,260 @@ func test_not_while_the_view_is_dark_for_a_change() -> void:
 	assert_true(scene._portals.is_transitioning(), "precondition")
 	assert_false(scene._two_hand_active)
 	_step(scene, 60)
-	assert_true(scene._two_hand_active, "grips still held take the room once it is there")
+	assert_false(scene._two_hand_active, "nor by grips that were closed before it was there")
+	_close_again(scene)
+	assert_true(scene._two_hand_active)
 	scene.leave_volume_space()
 	_step(scene)
-	assert_false(scene._two_hand_active, "and let go of it when it goes")
+	assert_false(scene._two_hand_active, "and they let go of it when it goes")
+	await _free(scene)
+
+
+# --- about the middle of the boxes ----------------------------------------------------
+
+# The middle of all boxes, as the boxes stand in the world.
+func _middle(scene: Node3D) -> Vector3:
+	var out := AABB()
+	var first := true
+	for v: Node3D in scene._arrangement.volumes():
+		if v.is_closed or not v.visible_state:
+			continue
+		for i: int in 8:
+			var at: Vector3 = v.transform * (AABB(-v.bounds * 0.5, v.bounds).get_endpoint(i))
+			out = AABB(at, Vector3.ZERO) if first else out.expand(at)
+			first = false
+	return scene._arrangement.global_transform * out.get_center()
+
+
+# In the wearer's own space: the hands `span` apart about one point, on a line `turn` from left to right.
+func _both(scene: Node3D, span: float, turn: float) -> void:
+	var rig: Transform3D = (scene.get_node("XROrigin3D") as Node3D).global_transform
+	var half: Vector3 = Basis(Vector3.UP, turn) * Vector3(span * 0.5, 0.0, 0.0)
+	_hands_at(scene, rig * (Vector3(0.0, 1.2, -0.3) - half), rig * (Vector3(0.0, 1.2, -0.3) + half))
+
+
+func _gesture(scene: Node3D, span_to: float, turn_to: float) -> void:
+	_both(scene, 0.2, 0.0)
+	_step(scene)
+	for h: int in 2:
+		_grip(h, 1.0)
+	_step(scene, 2)
+	for i: int in range(1, 21):
+		_both(scene, lerpf(0.2, span_to, i / 20.0), turn_to * i / 20.0)
+		_step(scene)
+	for h: int in 2:
+		_grip(h, 0.0)
+	_step(scene, 2)
+
+
+func test_a_scaled_view_turns_and_scales_about_its_own_middle() -> void:
+	for room: String in ["", "turned box"] + ROOMS:
+		for away: float in [0.0, 3.0, 10.0]:
+			var scene: Node3D = await _in_scene()
+			if room == "turned box":
+				scene._arrangement.move_volume(&"ontology", Transform3D(Basis.from_euler(Vector3(0.3, 0.9, 0.2)), Vector3(1.9, 1.0, 0.4)))
+			(scene.get_node("XROrigin3D") as Node3D).global_position = Vector3(away, 0.0, 0.0)
+			if room in ROOMS:
+				_enter(scene, room)
+			var head: Vector3 = scene._find_xr_camera().global_position
+			var v: Node3D = scene._volumes[scene._entered_volume() if room in ROOMS else &"ontology"]
+			var was: Vector3 = _middle(scene)
+			_gesture(scene, 0.6, 0.0)
+			assert_almost_eq(_scale_of(scene), 3.0, 0.01, "precondition")
+			assert_almost_eq(_middle(scene), was, Vector3.ONE * 0.01, "'%s' from %s m: scaled where it is" % [room, away])
+			var box: float = v.global_position.distance_to(head)
+			_gesture(scene, 0.2, PI * 0.5)
+			assert_almost_eq(_scale_of(scene), 3.0, 0.01)
+			assert_almost_eq(_middle(scene), was, Vector3.ONE * 0.01, "'%s' from %s m: turned where it is" % [room, away])
+			if room == "ontology":  # the review's cases: 1.7, 10.2 and 30.0 m before the pivot took the scale
+				assert_almost_eq(box, 2.4, 0.1)
+				assert_almost_eq(v.global_position.distance_to(head), 3.8, 0.1, "wherever the wearer came in")
+			_gesture(scene, 0.1, -PI * 0.75)  # past the point where the gesture begins its frame anew
+			assert_almost_eq(_middle(scene), was, Vector3.ONE * 0.02, "'%s' from %s m: and halved, turned back further" % [room, away])
+			await _free(scene)
+
+
+# --- grips that stay closed -------------------------------------------------------------
+
+func _close_again(scene: Node3D) -> void:
+	_grip(LEFT, 0.0)
+	_step(scene, 2)
+	_grip(LEFT, 1.0)
+	_step(scene, 2)
+
+
+# Takes the view with both grips and moves it, and keeps them closed.
+func _seize_and_hold(scene: Node3D) -> void:
+	_both(scene, 0.2, 0.0)
+	for h: int in 2:
+		_grip(h, 0.0)
+	_step(scene, 2)
+	for h: int in 2:
+		_grip(h, 1.0)
+	_step(scene, 2)
+	_both(scene, 0.4, 0.3)
+	_step(scene, 2)
+	assert_true(scene._two_hand_active, "precondition")
+
+
+func test_grips_held_through_leaving_or_changing_a_room_take_nothing() -> void:
+	for how: String in ["leave", "swap", "enter without a dim", "fit", "back"]:
+		var scene: Node3D = await _in_scene()
+		if how != "enter without a dim":
+			_enter(scene, "ontology")
+		_seize_and_hold(scene)
+		match how:
+			"leave":
+				assert_true(scene.leave_volume_space())
+			"swap":
+				assert_true(scene.enter_volume_space(&"knowledge"))
+			"enter without a dim":
+				scene._arrangement.transform = Transform3D.IDENTITY
+				scene._portals.reduced_motion = false
+				assert_true(scene.enter_volume_space(&"ontology"))
+				assert_false(scene._portals.is_transitioning(), "precondition: it eases")
+			"fit":
+				scene._on_hud_control("fit_view")
+			"back":
+				assert_eq(scene.go_back(), "")
+		_step(scene, 60)
+		assert_false(scene._two_hand_active, how)
+		var there: Transform3D = scene._arrangement.transform
+		_both(scene, 0.8, -0.5)
+		_step(scene, 5)
+		assert_eq(scene._arrangement.transform, there, "%s: the hands move nothing" % how)
+		_close_again(scene)
+		assert_true(scene._two_hand_active, "%s: closed anew, they do" % how)
+		assert_true(scene._arrangement.transform.is_equal_approx(there), "%s: from where it stands" % how)
+		await _free(scene)
+
+
+func test_taking_the_headset_off_or_losing_its_focus_ends_the_gesture_without_a_jump() -> void:
+	for room: String in ["", "ontology"]:
+		for how: String in ["focus", "pause", "off"]:
+			var scene: Node3D = await _in_scene()
+			if room != "":
+				_enter(scene, room)
+			_seize_and_hold(scene)
+			var there: Transform3D = scene._arrangement.transform
+			match how:
+				"focus":
+					scene._set_hands_focus(false)
+				"pause":
+					scene._notification(Node.NOTIFICATION_APPLICATION_PAUSED)
+				"off":
+					scene._on_worn(false)
+			assert_false(scene._two_hand_active, "%s: at once, since no more frames may come" % how)
+			_step(scene, 2)
+			_both(scene, 1.0, 1.0)
+			_step(scene, 2)
+			match how:
+				"focus":
+					scene._set_hands_focus(true)
+				"pause":
+					scene._notification(Node.NOTIFICATION_APPLICATION_RESUMED)
+				"off":
+					scene._on_worn(true)
+			_step(scene, 3)
+			_both(scene, 0.3, -1.0)
+			_step(scene, 3)
+			assert_false(scene._two_hand_active)
+			assert_eq(scene._arrangement.transform, there, "'%s' %s: where it was left" % [room, how])
+			_close_again(scene)
+			assert_true(scene._two_hand_active, "closed anew they take it")
+			assert_true(scene._arrangement.transform.is_equal_approx(there), "without a jump")
+			await _free(scene)
+
+
+func test_another_server_finds_every_room_at_its_own_size() -> void:
+	var scene: Node3D = await _in_scene()
+	for room: String in ROOMS:
+		_enter(scene, room)
+		_seize(scene)
+		_leave(scene)
+	_enter(scene, "ontology")
+	_seize_and_hold(scene)
+	scene.use_server()
+	_step(scene, 60)
+	if scene._portals.is_entered():
+		_leave(scene)
+	for h: int in 2:
+		_grip(h, 0.0)
+	_step(scene, 2)
+	for room: String in ROOMS:
+		_enter(scene, room)
+		assert_almost_eq(_scale_of(scene), 1.0, 0.001, room)
+		_leave(scene)
+	# The scanned scene's room needs no server, so the wearer may still stand in one.
+	scene._portals.offline_check = Callable()
+	for after: float in [1.0, 0.15]:  # at rest, and while the view still clears
+		_enter(scene, "ontology")
+		_seize(scene)
+		_leave(scene)
+		assert_true(scene.enter_volume_space(&"ontology"))
+		while scene._portals._phase != scene._portals.Phase.DIM_IN:
+			_step(scene)
+		if after == 1.0:
+			_step(scene, 60)
+		assert_almost_eq(_scale_of(scene), 2.0, 0.01, "precondition")
+		scene._portals.forget_by_hand()
+		assert_almost_eq(_scale_of(scene), 2.0, 0.01, "not in the light")
+		_step(scene, 60)
+		assert_true(scene._portals.is_entered())
+		assert_almost_eq(_scale_of(scene), 1.0, 0.001, "put back round the wearer")
+		_leave(scene)
+	await _free(scene)
+
+
+# --- what is open meanwhile -------------------------------------------------------------
+
+func test_an_approval_that_opens_while_the_room_moves_stays_under_the_hand() -> void:
+	var scene: Node3D = await _in_scene()
+	_enter(scene, "ontology")
+	scene.hud.visible = true
+	scene.summon_hud()
+	_seize_and_hold(scene)
+	var c: Array = await _open_case(scene)
+	var card: Vector3 = _hud_point(scene, c[0])
+	var scaled: float = _scale_of(scene)
+	_both(scene, 0.9, -0.4)
+	_step(scene, 3)
+	assert_gt(_scale_of(scene), scaled, "the room goes on moving")
+	assert_eq(_hud_point(scene, c[0]), card, "and the card does not")
+	# One hand opens and goes to the button, the other is still closed.
+	_grip(RIGHT, 0.0)
+	_step(scene, 2)
+	_aim_hud(scene, RIGHT, c[0])
+	_step(scene, 3)
+	assert_eq(_hud_point(scene, c[0]), card)
+	assert_false(scene._two_hand_active)
+	_trigger(RIGHT, 0.9)
+	_step(scene, 2)
+	_trigger(RIGHT, 0.0)
+	_step(scene, 2)
+	assert_eq((c[1] as Array).size(), 1, "and it takes the press")
+	assert_eq(_hud_point(scene, c[0]), card)
+	await _free(scene)
+
+
+func test_an_open_menu_stands_still_while_its_node_goes_with_the_room() -> void:
+	var scene: Node3D = await _in_scene()
+	_enter(scene, "ontology")
+	var v: Node3D = scene._volumes[&"ontology"]
+	var node := func() -> Vector3: return v.world_from_content(scene._vc_conn.node_position(7))
+	scene._radial_node_id = 7
+	scene._radial_vol = &"ontology"
+	scene.open_menu([{"label": "Close", "action": "close"}], node.call(), "A node")
+	_step(scene, 2)
+	var menu: Transform3D = scene._radial.global_transform
+	var was: Vector3 = node.call()
+	_seize_and_hold(scene)
+	assert_true(scene._radial.visible)
+	assert_eq(scene._radial.global_transform, menu)
+	assert_gt(node.call().distance_to(was), 0.1, "precondition: the node has moved")
+	assert_eq(scene._room_marks.menu_node, 7, "the ring says whose menu it is")
+	var ring: Vector3 = scene._mark_place(7)[0]
+	assert_almost_eq(ring, node.call(), Vector3.ONE * 0.001, "and is at the node")
 	await _free(scene)
 
 

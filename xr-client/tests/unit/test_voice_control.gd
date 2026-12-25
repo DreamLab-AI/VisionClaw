@@ -751,6 +751,60 @@ func test_an_approval_case_puts_the_card_away_and_drops_the_press() -> void:
 	assert_true(_voice.card_visible())
 
 
+# Two wands with both grips closed and the right pad's centre clicked, stepped as in a session: the
+# scene and the voice in every frame, the click read from the wand.
+func test_talk_held_while_both_grips_move_the_room() -> void:
+	_load_graph(["Harbour"])
+	_ready_to_hear()
+	var wands: Array[XRControllerTracker] = []
+	for n: StringName in [&"left_hand", &"right_hand"]:
+		var t := XRControllerTracker.new()
+		t.name = n
+		XRServer.add_tracker(t)
+		wands.append(t)
+	var at := func(span: float) -> void:
+		for h: int in 2:
+			wands[h].set_pose(&"aim", Transform3D(Basis(Vector3.RIGHT, 1.2), Vector3(span * (h - 0.5), 1.2, -0.3)),
+					Vector3.ZERO, Vector3.ZERO, XRPose.XR_TRACKING_CONFIDENCE_HIGH)
+	var frames := func(n: int) -> void:
+		for i: int in n:
+			_scene._vc_conn._open = false
+			_scene._vc_conn._connected = true
+			_scene._physics_process(0.02)
+			_voice._physics_process(0.02)
+	at.call(0.2)
+	assert_true(_scene.enter_volume_space(&"knowledge"))
+	frames.call(60)
+	for t: XRControllerTracker in wands:
+		t.set_input(&"grip", 1.0)
+	frames.call(2)
+	assert_true(_scene._two_hand_active, "precondition")
+	wands[1].set_input(&"primary_click", true)
+	frames.call(10)
+	assert_eq(_voice.state, State.LISTENING, "it listens")
+	assert_true(_mic.running)
+	at.call(0.5)
+	frames.call(20)
+	assert_almost_eq(_scene._arrangement.scale.x, 2.5, 0.01, "and the room follows the hands meanwhile")
+	assert_eq(_voice.state, State.LISTENING)
+	assert_gt(_link.frames, 0)
+	var rig: Transform3D = (_scene.get_node("XROrigin3D") as Node3D).transform
+	wands[1].set_input(&"primary_click", false)
+	frames.call(2)
+	assert_eq(_voice.state, State.RECOGNISING)
+	assert_has(_link.log, "finish")
+	assert_true(_scene._two_hand_active, "letting the pad go is not letting the room go")
+	assert_eq((_scene.get_node("XROrigin3D") as Node3D).transform, rig, "nor has the pad moved the wearer")
+	_link.events = [{"kind": "utterance", "id": _link.id, "state": "heard", "text": "fit view"}] as Array[Dictionary]
+	frames.call(60)
+	assert_almost_eq(_scene._arrangement.scale.x, 1.0, 0.001, "what was said is done")
+	at.call(0.9)
+	frames.call(5)
+	assert_almost_eq(_scene._arrangement.scale.x, 1.0, 0.001, "and grips closed since before it undo nothing")
+	for t: XRControllerTracker in wands:
+		XRServer.remove_tracker(t)
+
+
 func test_nothing_said_before_an_approval_case_moves_anyone_or_shows_over_it() -> void:
 	_load_graph(["Agent Swarm", "Agent Registry", "Harbour"])
 	_ready_to_hear()
