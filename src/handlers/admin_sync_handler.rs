@@ -47,6 +47,10 @@ pub struct SyncStatisticsDto {
     /// Pages no sync could ever read. While there are any, every view leaves out the links to pages
     /// that nobody can see, because one of them may be such a page.
     pub unread_pages: usize,
+    /// Whether the store was emptied and built anew. Classes and nodes made at run time are gone.
+    pub store_replaced: bool,
+    /// Why every page was read and not only the changed ones; empty if that was not so.
+    pub every_page_read_because: Vec<&'static str>,
 }
 
 impl From<SyncStatistics> for SyncStatisticsDto {
@@ -63,6 +67,8 @@ impl From<SyncStatistics> for SyncStatisticsDto {
             pages_sharing_a_node: stats.pages_sharing_a_node,
             approvals: stats.approvals,
             unread_pages: stats.unread_pages,
+            store_replaced: stats.store_replaced,
+            every_page_read_because: stats.every_page_read_because,
         }
     }
 }
@@ -133,12 +139,19 @@ pub async fn trigger_sync(
     .await
     {
         Ok(stats) => {
+            let mut message = format!(
+                "Sync completed: {} nodes, {} edges",
+                stats.total_nodes, stats.total_edges
+            );
+            if stats.store_replaced {
+                message.push_str(&format!(
+                    "; the store was built anew ({})",
+                    stats.every_page_read_because.join("; ")
+                ));
+            }
             ok_json!(SyncResponse {
                 success: true,
-                message: format!(
-                    "Sync completed: {} nodes, {} edges",
-                    stats.total_nodes, stats.total_edges
-                ),
+                message,
                 statistics: Some(stats.into()),
             })
         }

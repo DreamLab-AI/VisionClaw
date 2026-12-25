@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: fcd363ca743374047e45615266ae5ee91d880217
+verified_commit: e75449faad1e566f5ebe5fc86c9f21491bb409a3
 verified_paths: [src/handlers/retired_handler.rs, src/handlers/speech_socket_handler.rs, src/handlers/api_handler/analytics/mod.rs, tests/speech_socket_auth.rs]
 relates: [ADR-2189, ADR-2238]
 owner: jjohare
@@ -129,3 +129,21 @@ The cited code holds.
 Its parts together; no decision changed.
 
 **The decision holds.**
+
+## Re-verified 2026-12-25 (`9f5b4b73c`, spoken replies)
+
+`speech_socket_handler.rs`: a sentence can be spoken to the socket that asked for it (ADR-2262, decision 10). This is the headset's; nothing that was withdrawn from the browser comes back.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`2f195c030`, fixes to spoken replies)
+
+`speech_socket_handler.rs` bounds the sound kept for one socket, the older `tts` sound included. Nothing that was withdrawn comes back.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`e75449faa`, speech without a proxy)
+
+`speech_socket_auth.rs` gains a test of the older speech; what was withdrawn stays withdrawn.
+
+**The decision holds.** Checked by reading the diff.

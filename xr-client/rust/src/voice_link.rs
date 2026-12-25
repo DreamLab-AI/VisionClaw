@@ -5,6 +5,9 @@
 //! upgrade. Its audio is 24 kHz mono, signed 16-bit, made here from what the
 //! microphone gives.
 //!
+//! The other way go short sentences to be spoken to this wearer, whose sound comes back in
+//! pieces under the number of the sentence.
+//!
 //! Audio belongs to one utterance. Once that is cancelled or over, what of it has not
 //! been written to the socket is dropped. Nothing said or heard is logged.
 
@@ -17,6 +20,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use base64::engine::general_purpose::STANDARD as BASE64;
+use base64::Engine as _;
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
 use tokio::sync::mpsc;
@@ -36,6 +41,8 @@ const CHUNK_BYTES: usize = WIRE_RATE as usize / 5 * 2;
 const SILENT_FOR: Duration = Duration::from_secs(20);
 /// Longer than the server ever answers with.
 const MAX_TEXT: usize = 4096;
+/// A piece of a spoken reply, a fifth of a second, is about 13,000 letters long.
+const MAX_SPOKEN_TEXT: usize = 32_768;
 /// No utterance: ids begin at 1.
 const NONE: u64 = 0;
 
@@ -45,6 +52,8 @@ pub enum LinkEvent {
     /// Signed in; whether the server has a recogniser.
     Ready {
         configured: bool,
+        /// And whether it can speak.
+        speaks: bool,
     },
     /// The state of utterance `id`: `listening`, `recognising`, `heard`, `failed` or
     /// `cancelled`. `text` is what was heard, or why nothing was.
@@ -52,6 +61,11 @@ pub enum LinkEvent {
         id: u64,
         state: String,
         text: String,
+    },
+    /// Sound of the reply `id`; without any, it is over.
+    Spoken {
+        id: u64,
+        samples: Vec<f32>,
     },
     /// The server refused a request outright (the role was taken away, say).
     Refused(String),
@@ -65,6 +79,8 @@ enum Say {
     Audio(u64, Vec<u8>),
     End(u64),
     Cancel(u64),
+    Speak(u64, String),
+    SpeakStop(u64),
 }
 
 type Inbox = Arc<Mutex<VecDeque<LinkEvent>>>;
@@ -77,6 +93,9 @@ pub struct Link {
     /// The utterance whose audio may still be written.
     live: Arc<AtomicU64>,
     next: u64,
+    /// The reply that is wanted, and [`NONE`] once it is not.
+    speaking: u64,
+    replies: u64,
     /// The utterance of which the server has not yet said that all has come.
     on_the_way: u64,
     resampler: Option<Resampler>,
@@ -110,6 +129,8 @@ impl Link {
             inbox,
             live,
             next: NONE,
+            speaking: NONE,
+            replies: NONE,
             on_the_way: NONE,
             resampler: None,
             pending: Vec::new(),
@@ -121,6 +142,12 @@ impl Link {
             let mut inbox = self.inbox.lock().unwrap_or_else(|e| e.into_inner());
             inbox.drain(..).collect()
         };
+        // Sound that was on its way when it was stopped is not wanted any more.
+        let speaking = self.speaking;
+        let events: Vec<LinkEvent> = events
+            .into_iter()
+            .filter(|e| !matches!(e, LinkEvent::Spoken { id, .. } if *id != speaking))
+            .collect();
         for event in &events {
             if let LinkEvent::Utterance { id, state, .. } = event {
                 if *id != self.on_the_way {
@@ -142,6 +169,21 @@ impl Link {
     /// server answers: what is written to the socket may wait on a slow line for seconds.
     pub fn sending(&self) -> bool {
         self.on_the_way != NONE && self.resampler.is_none() && !self.task.is_finished()
+    }
+
+    /// Have `text` spoken, in place of what is being spoken.
+    pub fn speak(&mut self, text: String) {
+        self.replies += 1;
+        self.speaking = self.replies;
+        let _ = self.say.send(Say::Speak(self.speaking, text));
+    }
+
+    /// Hear no more of the reply being spoken.
+    pub fn hush(&mut self) {
+        let id = std::mem::replace(&mut self.speaking, NONE);
+        if id != NONE {
+            let _ = self.say.send(Say::SpeakStop(id));
+        }
     }
 
     /// Begin an utterance of a microphone that gives `rate` samples a second. Returns
@@ -260,16 +302,34 @@ fn message_for(say: Say, live: u64) -> Option<Message> {
         Say::Audio(id, pcm) if id == live => Some(Message::Binary(pcm)),
         Say::End(id) if id == live => text("utterance_end", id),
         Say::Cancel(id) => text("utterance_cancel", id),
+        Say::Speak(id, words) => Some(Message::Text(
+            json!({"type": "speak", "id": id, "text": words}).to_string(),
+        )),
+        Say::SpeakStop(id) => Some(Message::Text(
+            json!({"type": "speak_stop", "id": id}).to_string(),
+        )),
         _ => None,
     }
 }
 
 /// The event in a text frame, or `None` for the many that are not about held speech.
 fn read_frame(text: &str) -> Option<LinkEvent> {
-    if text.len() > MAX_TEXT {
+    if text.len() > MAX_SPOKEN_TEXT {
         return None;
     }
     let v: Value = serde_json::from_str(text).ok()?;
+    if v["type"] == "spoken" {
+        return Some(LinkEvent::Spoken {
+            id: v["id"].as_u64()?,
+            samples: match v["audio"].as_str() {
+                Some(audio) => pcm_samples(&BASE64.decode(audio).ok()?)?,
+                None => Vec::new(),
+            },
+        });
+    }
+    if text.len() > MAX_TEXT {
+        return None;
+    }
     let line = |key: &str| {
         let line = v[key].as_str().unwrap_or_default();
         line.chars().filter(|c| !c.is_control()).collect::<String>()
@@ -277,6 +337,8 @@ fn read_frame(text: &str) -> Option<LinkEvent> {
     match v["type"].as_str()? {
         "utterance_status" => Some(LinkEvent::Ready {
             configured: v["configured"].as_bool()?,
+            // An older server does not say, and does not.
+            speaks: v["speaks"].as_bool().unwrap_or(false),
         }),
         "utterance" => {
             let state = line("state");
@@ -290,6 +352,15 @@ fn read_frame(text: &str) -> Option<LinkEvent> {
         "error" => Some(LinkEvent::Refused(line("message"))),
         _ => None,
     }
+}
+
+/// Signed 16-bit samples as Godot plays them; `None` for no whole number of them, or none.
+fn pcm_samples(pcm: &[u8]) -> Option<Vec<f32>> {
+    (!pcm.is_empty() && pcm.len().is_multiple_of(2)).then(|| {
+        pcm.chunks_exact(2)
+            .map(|b| f32::from(i16::from_le_bytes([b[0], b[1]])) / 32768.0)
+            .collect()
+    })
 }
 
 /// Microphone samples to wire samples: a windowed-sinc low-pass filter, its kernel
@@ -441,14 +512,30 @@ mod glue {
             }
         }
 
+        /// Have a sentence spoken to this wearer; the sound comes with `poll`.
+        #[func]
+        fn speak(&mut self, text: GString) {
+            if let Some(link) = self.link.as_mut() {
+                link.speak(text.to_string());
+            }
+        }
+
+        #[func]
+        fn hush(&mut self) {
+            if let Some(link) = self.link.as_mut() {
+                link.hush();
+            }
+        }
+
         /// Whether speech is still on its way to the server after the control was let go.
         #[func]
         fn sending(&self) -> bool {
             self.link.as_ref().is_some_and(Link::sending)
         }
 
-        /// What has happened since the last call: `{kind: "ready", configured}`,
-        /// `{kind: "utterance", id, state, text}`, `{kind: "refused", text}`,
+        /// What has happened since the last call: `{kind: "ready", configured,
+        /// speaks}`, `{kind: "utterance", id, state, text}`, `{kind: "spoken", frames}` with the
+        /// next 24 kHz sound of the reply, or none when it is over, `{kind: "refused", text}`,
         /// `{kind: "failed", problem}` with the problem as JSON, or `{kind: "closed"}`.
         #[func]
         fn poll(&mut self) -> Array<Dictionary> {
@@ -456,8 +543,13 @@ mod glue {
             events
                 .into_iter()
                 .map(|e| match e {
-                    LinkEvent::Ready { configured } => {
-                        dict! {"kind": "ready", "configured": configured}
+                    LinkEvent::Ready { configured, speaks } => {
+                        dict! {"kind": "ready", "configured": configured, "speaks": speaks}
+                    }
+                    LinkEvent::Spoken { samples, .. } => {
+                        let frames: PackedVector2Array =
+                            samples.iter().map(|s| Vector2::splat(*s)).collect();
+                        dict! {"kind": "spoken", "frames": frames}
                     }
                     LinkEvent::Utterance { id, state, text } => {
                         dict! {"kind": "utterance", "id": id as i64, "state": state, "text": text}
@@ -527,6 +619,120 @@ mod tests {
         assert_eq!(message_for(Say::End(1), NONE), None);
         // The server must hear of a cancel whatever came after it.
         assert!(message_for(Say::Cancel(1), NONE).is_some());
+    }
+
+    #[test]
+    fn a_spoken_reply_is_read_piece_by_piece_and_nothing_else_may_be_so_long() {
+        let piece = |id: u64, pcm: &[u8]| {
+            read_frame(
+                &json!({"type": "spoken", "id": id, "state": "audio", "audio": BASE64.encode(pcm)})
+                    .to_string(),
+            )
+        };
+        let samples = vec![0.5, -1.0];
+        assert_eq!(
+            piece(4, &[0, 0x40, 0, 0x80]),
+            Some(LinkEvent::Spoken { id: 4, samples })
+        );
+        // The longest the server sends.
+        assert!(piece(4, &[0; WIRE_RATE as usize / 5 * 2]).is_some());
+        assert_eq!(piece(4, &[0; 3]), None);
+        assert_eq!(piece(4, &[]), None);
+        for state in ["end", "failed"] {
+            assert_eq!(
+                read_frame(&json!({"type": "spoken", "id": 4, "state": state}).to_string()),
+                Some(LinkEvent::Spoken {
+                    id: 4,
+                    samples: Vec::new()
+                })
+            );
+        }
+        let ready = |v: Value| read_frame(&v.to_string());
+        let status = |speaks| {
+            Some(LinkEvent::Ready {
+                configured: true,
+                speaks,
+            })
+        };
+        assert_eq!(
+            ready(json!({"type": "utterance_status", "configured": true, "speaks": true})),
+            status(true)
+        );
+        assert_eq!(
+            ready(json!({"type": "utterance_status", "configured": true})),
+            status(false)
+        );
+    }
+
+    /// The server sends no more of a reply than a few seconds before the answer to a ping.
+    #[test]
+    fn a_ping_after_sound_is_answered_though_nobody_speaks_or_listens() {
+        runtime().block_on(async {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let url = format!("ws://{}/ws/speech", listener.local_addr().unwrap());
+            let link = Link::open(Dialler::shared().clone(), url, "11".repeat(32));
+            let (tcp, _) = listener.accept().await.unwrap();
+            let mut server = tokio_tungstenite::accept_async(tcp).await.unwrap();
+            let sound = BASE64.encode(vec![0; WIRE_RATE as usize / 5 * 2]);
+            let sound = json!({"type": "spoken", "id": 1, "state": "audio", "audio": sound});
+            for ping in [vec![1; 16], vec![2; 16]] {
+                for _ in 0..5 {
+                    let piece = Message::Text(sound.to_string());
+                    server.send(piece).await.unwrap();
+                }
+                server.send(Message::Ping(ping.clone())).await.unwrap();
+                let answered = async {
+                    while let Some(Ok(message)) = server.next().await {
+                        if message == Message::Pong(ping.clone()) {
+                            return true;
+                        }
+                    }
+                    false
+                };
+                let answered = tokio::time::timeout(Duration::from_secs(5), answered).await;
+                assert_eq!(answered, Ok(true));
+            }
+            drop(link);
+        });
+    }
+
+    #[test]
+    fn sound_of_a_reply_that_was_stopped_or_replaced_is_dropped() {
+        let (say, mut said) = mpsc::unbounded_channel();
+        let mut link = Link {
+            task: runtime().spawn(std::future::pending()),
+            say,
+            inbox: Inbox::default(),
+            live: Arc::default(),
+            next: NONE,
+            speaking: NONE,
+            replies: NONE,
+            on_the_way: NONE,
+            resampler: None,
+            pending: Vec::new(),
+        };
+        let sound = |id| LinkEvent::Spoken {
+            id,
+            samples: vec![0.1],
+        };
+        let arrive = |link: &Link, id| link.inbox.lock().unwrap().push_back(sound(id));
+        link.speak("One.".into());
+        arrive(&link, 1);
+        assert_eq!(link.events(), [sound(1)]);
+        link.speak("Two.".into());
+        arrive(&link, 1);
+        arrive(&link, 2);
+        assert_eq!(link.events(), [sound(2)]);
+        link.hush();
+        link.hush();
+        arrive(&link, 2);
+        assert_eq!(link.events(), []);
+        let mut sent = Vec::new();
+        while let Ok(say) = said.try_recv() {
+            sent.push(message_for(say, NONE).unwrap().to_string());
+        }
+        assert_eq!(sent.len(), 3, "one stop is enough: {sent:?}");
+        assert!(sent[1].contains("Two.") && sent[2].contains("speak_stop"));
     }
 
     #[test]

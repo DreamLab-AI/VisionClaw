@@ -1427,6 +1427,17 @@ impl Handler<UpdateSimulationParams> for PhysicsOrchestratorActor {
                 || (cur.rest_length - new.rest_length).abs() > eps
         };
 
+        // The new forces get the full number of attempts, whatever the old ones had used up. A
+        // layout that was given up is taken up again below or by the GPU actor's resume request.
+        let forces_changed = physics_changed
+            || !crate::actors::gpu::force_compute_actor::same_layout_inputs(
+                &self.target_params,
+                &msg.params,
+            );
+        if forces_changed && !self.gpu_degraded {
+            self.consecutive_gpu_failures = 0;
+        }
+
         self.target_params = msg.params.clone();
 
         // Preserve transient state fields that are managed by the orchestrator,
@@ -1478,6 +1489,9 @@ impl Handler<UpdateSimulationParams> for PhysicsOrchestratorActor {
             // A frozen layout keeps the new values and uses them once it is switched on.
             if self.simulation_params.is_physics_paused && !self.is_frozen() {
                 self.simulation_params.is_physics_paused = false;
+                // After failed steps this is the new attempt; with the mark left it ends after one step.
+                self.gpu_degraded = false;
+                self.consecutive_gpu_failures = 0;
                 self.broadcast_physics_resumed();
                 info!("PhysicsOrchestratorActor: Unpausing physics for new settle cycle");
             }
@@ -1844,6 +1858,9 @@ impl Handler<crate::actors::messages::PhysicsStepCompleted> for PhysicsOrchestra
                      resume until the GPU recovers and physics is re-triggered.",
                     self.consecutive_gpu_failures
                 );
+                if let Some(ref gpu_addr) = self.gpu_compute_addr {
+                    gpu_addr.do_send(crate::actors::messages::StepsGivenUp);
+                }
                 // With the switch off this was an initial layout (ADR-2241), and clients
                 // must now read off, not settling. A resume carries it on.
                 if !self.simulation_params.enabled {
@@ -2078,12 +2095,14 @@ impl Handler<ProbeTrackedKind> for PhysicsOrchestratorActor {
 }
 
 /// Content fingerprint of a graph's structure: the node ids and identities plus every edge's
-/// `(source, target, type, weight)`. Order-independent, computed once per update.
+/// `(source, target, type, relation, weight)`. Order-independent, computed once per update.
 ///
 /// The GPU holds a CSR and an index→ID map built from the graph it was last given, so
 /// anything that changes either (a swapped node, an edge-only change) must re-upload. So must a
 /// renamed page: the engine saves the layout by identity (ADR-2252).
-/// A node *count* gate cannot see those.
+/// A node *count* gate cannot see those. A page that is published or withdrawn, or gets another
+/// maturity, lies elsewhere in the semantic layouts (ADR-2256): the heights of the others must stop
+/// telling of a page that was withdrawn.
 pub(crate) fn graph_fingerprint(graph: &GraphData) -> u64 {
     use std::hash::{Hash, Hasher};
     // Order-independent: sum (wrapping) a per-item hash so load order is irrelevant.
@@ -2094,11 +2113,24 @@ pub(crate) fn graph_fingerprint(graph: &GraphData) -> u64 {
     };
     let mut acc: u64 = 0;
     for n in &graph.nodes {
-        acc = acc.wrapping_add(item(&|h| (0u8, n.id, &n.metadata_id).hash(h)));
+        let public = visionclaw_domain::utils::visibility_filter::node_is_visible(n, None);
+        let maturity = n.metadata.get("maturity");
+        acc = acc.wrapping_add(item(&|h| {
+            (0u8, n.id, &n.metadata_id, public, maturity).hash(h)
+        }));
     }
     for e in &graph.edges {
         acc = acc.wrapping_add(item(&|h| {
-            (1u8, e.source, e.target, &e.edge_type, e.weight.to_bits()).hash(h)
+            let relation = &e.owl_property_iri;
+            (
+                1u8,
+                e.source,
+                e.target,
+                &e.edge_type,
+                relation,
+                e.weight.to_bits(),
+            )
+                .hash(h)
         }));
     }
     let mut h = std::collections::hash_map::DefaultHasher::new();
@@ -2169,6 +2201,32 @@ mod graph_fingerprint_tests {
         let mut after = g(&[0, 1, 2], &[]);
         after.numbering += 2;
         assert_ne!(graph_fingerprint(&before), graph_fingerprint(&after));
+    }
+
+    #[test]
+    fn what_the_semantic_layouts_read_makes_another_graph() {
+        let base = g(&[0, 1], &[(0, 1, 1.0)]);
+        let with = |change: &dyn Fn(&mut GraphData)| {
+            let mut graph = base.clone();
+            change(&mut graph);
+            graph_fingerprint(&graph)
+        };
+        let set = |key: &'static str, value: &'static str| {
+            with(&|g| drop(g.nodes[0].metadata.insert(key.into(), value.into())))
+        };
+        let public = set("public", "true");
+        assert_ne!(graph_fingerprint(&base), public, "published, or withdrawn");
+        assert_ne!(set("maturity", "draft"), set("maturity", "mature"));
+        let relation = |iri: &str| with(&|g| g.edges[0].owl_property_iri = Some(iri.to_string()));
+        assert_ne!(
+            relation("urn:t:subClassOf"),
+            relation("urn:t:equivalentClass")
+        );
+        assert_eq!(
+            graph_fingerprint(&base),
+            set("description", "a text"),
+            "no force reads it"
+        );
     }
 
     #[test]
@@ -2947,6 +3005,67 @@ mod freeze_switch_tests {
         .unwrap();
         assert!(steps_over_a_while(&addr).await > 0, "carried on");
         assert!(!settled().await);
+    }
+
+    /// A changed force is a new attempt after failed steps, and not one of a single step.
+    #[actix::test]
+    async fn a_changed_force_starts_a_failed_layout_again() {
+        use crate::actors::messages::{GetSettlementState, PhysicsStepCompleted};
+        let gpu = ForceComputeActor::headless().start();
+        let mut actor = PhysicsOrchestratorActor::new(params(true, 100.0), Some(gpu.clone()), None);
+        actor.gpu_initialized = true;
+        let addr = actor.start();
+        gpu.send(crate::actors::messages::SetPhysicsOrchestratorAddr { addr: addr.clone() })
+            .await
+            .unwrap();
+        let fail = |times: u32| {
+            let addr = addr.clone();
+            async move {
+                for _ in 0..times {
+                    addr.send(PhysicsStepCompleted {
+                        step_duration_ms: 0.0,
+                        nodes_broadcast: 0,
+                        iteration: 0,
+                        kinetic_energy: f64::NAN,
+                        skipped: false,
+                    })
+                    .await
+                    .unwrap();
+                }
+            }
+        };
+        let told = || async {
+            let state = gpu.send(GetSettlementState).await.unwrap();
+            state.unwrap().engine_failed
+        };
+        fail(MAX_CONSECUTIVE_GPU_FAILURES - 1).await;
+        assert!(!told().await);
+        set(&addr, params(true, 200.0)).await;
+        fail(MAX_CONSECUTIVE_GPU_FAILURES - 1).await;
+        assert!(!told().await, "a changed force counts from the start");
+        let mut also = params(true, 200.0);
+        also.gravity += 0.1;
+        set(&addr, also.clone()).await;
+        fail(MAX_CONSECUTIVE_GPU_FAILURES - 1).await;
+        assert!(!told().await, "and so does one that starts no settle cycle");
+        also.hub_damping += 0.1;
+        set(&addr, also.clone()).await;
+        fail(MAX_CONSECUTIVE_GPU_FAILURES - 1).await;
+        assert!(!told().await, "or a changed edge weighting");
+        also.repulsion_mode = visionclaw_domain::weighting::RepulsionMode::Strength;
+        set(&addr, also.clone()).await;
+        fail(MAX_CONSECUTIVE_GPU_FAILURES - 1).await;
+        assert!(!told().await, "or another repulsion mode");
+        set(&addr, also).await;
+        fail(1).await;
+        assert!(addr.send(GetPhysicsStatus).await.unwrap().is_paused);
+        assert!(told().await, "the GPU actor tells clients");
+
+        set(&addr, params(true, 250.0)).await;
+        fail(MAX_CONSECUTIVE_GPU_FAILURES - 1).await; // the count starts again too
+        for _ in 0..3 {
+            assert!(steps_over_a_while(&addr).await > 0);
+        }
     }
 
     /// A settle mode only paces the steps of an initial layout: its damping override keeps the

@@ -208,6 +208,8 @@ pub struct PhysicsStateSummary {
     pub physics_running: bool,
     /// There is no engine, as without a graphics card: stopped, and not because somebody paused it.
     pub engine_missing: bool,
+    /// The engine is there but stopped after errors. A changed force starts it again.
+    pub engine_failed: bool,
 }
 
 pub fn physics_state_summary(settlement: Option<&SettlementSnapshot>) -> PhysicsStateSummary {
@@ -217,6 +219,7 @@ pub fn physics_state_summary(settlement: Option<&SettlementSnapshot>) -> Physics
         telemetry_live: settlement.is_some(),
         physics_running,
         engine_missing: settlement.is_some_and(|s| s.engine_missing),
+        engine_failed: settlement.is_some_and(|s| s.engine_failed),
     }
 }
 
@@ -2368,6 +2371,7 @@ mod physics_state_summary_tests {
             physics_running: true,
             iterations: 0,
             engine_missing: false,
+            engine_failed: false,
         };
         let s = physics_state_summary(Some(&snap));
         assert!(s.telemetry_live && s.physics_running);
@@ -2394,12 +2398,18 @@ mod physics_state_summary_tests {
             physics_running: false,
             iterations: 0,
             engine_missing: false,
+            engine_failed: false,
         };
         let paused = physics_state_summary(Some(&paused_snap));
         assert!(
             paused.telemetry_live && !paused.physics_running && paused.settlement_state.is_settled
         );
-        assert!(!paused.engine_missing);
+        assert!(!paused.engine_missing && !paused.engine_failed);
+        let broken = SettlementSnapshot {
+            engine_failed: true,
+            ..paused_snap.clone()
+        };
+        assert!(physics_state_summary(Some(&broken)).engine_failed);
         let no_card = SettlementSnapshot {
             engine_missing: true,
             ..paused_snap
@@ -2414,7 +2424,8 @@ mod physics_state_summary_tests {
             j.get("settlementState").is_some()
                 && j.get("telemetryLive").is_some()
                 && j.get("physicsRunning").is_some()
-                && j["engineMissing"] == false,
+                && j["engineMissing"] == false
+                && j["engineFailed"] == false,
             "{j}"
         );
         assert!(j["settlementState"].get("kineticEnergy").is_some());

@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2140, ADR-2169]
-verified_commit: 844e6761b8bf076c3afccaacc14c0f6111764c4e
+verified_commit: 8b8ea80538f82ba1e12c20be9e515226d4b98ac6
 verified_paths: [src/actors/gpu/force_compute_actor.rs, src/actors/physics_orchestrator_actor.rs, src/actors/messages/physics_messages.rs]
 owner: jjohare
 review_trigger: node positions being saved across restarts (the seed would then be an arrangement), or a graph on which 2,400 steps are visibly too few
@@ -221,5 +221,89 @@ The pause grows to a minute also where the supervisor sends the same address aga
 ## Re-verified 2026-12-25 (`844e6761b`, A replaced engine actor is asked at once, and the log says less)
 
 The stored address goes to debug; the document says what the log has; the test covers a GPU actor the supervisor replaced.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`14608fccb`, An engine that stops is told, and a changed force starts it again)
+
+After five failed steps in a row, or a layout that ran away, the settlement answer has engineFailed and the desktop says Layout stopped. A changed force now clears the failed mark; before, it gave one step and the layout stood still for good.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`5c1bbf186`, Whatever wakes a layout gives a stopped one a new attempt)
+
+A layout that ran away or whose engine kept failing stays stopped until something is changed. Two ways to
+change something did not reach it: a write of the damping alone, and parameters that reached the
+orchestrator before the card. Now every wake lets it start again from its last good positions, and new
+positions (a reset, an upload, another graph) are kept. The card's actor is told when the orchestrator
+gives up, so there is one count, and with physics switched off the status says paused. Not run on a card.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`18d6610f7`, A layout that ran away gets its good positions back before it steps again)
+
+When the card was busy at the moment of recovery, the halt was cleared and the layout went on from the bad
+positions. The recovery now stays due until it is done.
+A changed setting starts the count of failed steps and of bad frames again; a moved pin does not, or frequent
+wakes would keep the breaker from tripping. The desktop says "Standing still" where nobody paused anything.
+A card test holds new positions, the last good ones and a busy card. It has not run on a card yet.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`b00545810`, A start without a driver does no harm, and every changed setting gives a stopped layout its full attempts)
+
+Where the CUDA toolkit is installed without a driver, its stub library cannot put an error into words, and
+formatting one panicked: the layout actor was restarted for ever and engineMissing stayed false. The first call
+now prints its error by name.
+From the review: a poisoned lock is not a busy one, so a recovery cannot be put off for ever; the orchestrator
+and the GPU actor share one answer to "does this setting change the layout"; a changed repulsion mode or edge
+weighting starts the count of bad frames again; a step between the arrival of new positions and their upload
+does not put the old ones over them.
+Not run on a card yet: the two card tests of a layout that ran away.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`086b6828d`, Remove two messages to the layout engine that nobody sent)
+
+UploadPositions had a handler and no sender; UpdateGPUPositions had neither. ADR-2238 says where to read
+them. The card test of a layout that ran away sets the far positions on the engine itself, and new positions
+are tested by the reset. The repulsion mode is now covered in the orchestrator's test of a new attempt.
+
+## Re-verified 2026-12-25 (`dafad6819`, DAG and maturity layering read what the graph stores)
+
+DAG Layering took its levels from links of type hierarchy, which no sync writes, so it moved nothing on a
+real graph. It now uses the ranks the radial layout has, from the subclass links. Maturity Layering knew
+three of the vocabulary's words; established, draft, stub and deprecated had no stage. Both forces are off
+by default. Not run on a card.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`e867a419e`, Every class lies below all its parents, and an old switch that did nothing is turned off once)
+
+A level is the longest way down through subclass links, with the most general classes on top. A public page
+counts public parents only, in the height and in the answer of the route, so neither tells of a hidden page.
+The kernel gets the nodes grouped by level. Levels that do not fit the world bounds are told in the log.
+A stored "DAG Layering: on" from before is archived and turned off once, so that an update moves no layout.
+Not run on a card yet: the new card test, and the goldens semantic_dag and semantic_production, which have to
+be recorded anew because the force changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`b741917a7`, No height tells of a hidden page, and the order of the graph decides no level)
+
+From the review. The level at height 0 comes from the public levels only. Cycles are opened by a walk in the
+order of the node ids, which no hidden page changes. Publishing or withdrawing a page, a new maturity and a
+changed relation of a link give the running layout the graph again. The warning about levels that do not fit
+comes only when the bounds act. The measurement runs off, on, on, off.
+GET /api/semantic-forces/hierarchy-levels derives the levels for every caller from one snapshot of what they
+see; GetHierarchyLevels through three actors is gone (ADR-2238 says where to read it).
+Not run on a card yet.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`8b8ea8053`, The two references of the hierarchy force, recorded anew)
+
+semantic_dag agrees with its reference on the processor. semantic_production has none: its change equals that
+of semantic_dag node by node. Both approved by an independent reader by checksum.
 
 **The decision holds.**

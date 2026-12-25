@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 9fa6e55b4e3e9e9e8be125aec30672070dc4e876
+verified_commit: b741917a7c48e897e629f9061224df7a135ad2c2
 relates: [ADR-2028, ADR-2029, ADR-2035, ADR-2143]
 verified_paths: [crates/relational-field/PREREGISTRATION.md, crates/relational-field/results/h1/summary.json, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu, crates/visionclaw-gpu/src/cuda_sources/semantic_forces.cu, crates/visionclaw-domain/src/types/physics_config.rs, src/utils/unified_gpu_compute/execution.rs]
 owner: jjohare
@@ -186,6 +186,37 @@ Tests only: a GPU test fails when a card is required and says so when it skips.
 ## Re-verified 2026-12-24 (`8980050aa`, GPU tests run on request)
 
 The cited tests ask for the GPU through test_device; the cited code is unchanged.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`e867a419e`, Every class lies below all its parents, and an old switch that did nothing is turned off once)
+
+A level is the longest way down through subclass links, with the most general classes on top. A public page
+counts public parents only, in the height and in the answer of the route, so neither tells of a hidden page.
+The kernel gets the nodes grouped by level. Levels that do not fit the world bounds are told in the log.
+A stored "DAG Layering: on" from before is archived and turned off once, so that an update moves no layout.
+Not run on a card yet: the new card test, and the goldens semantic_dag and semantic_production, which have to
+be recorded anew because the force changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`29a4bf375`, Measure a step with and without the hierarchy levels)
+
+At the live graph size, with levels as large as those of knowledge/ on made-up nodes, off and on in turn. It
+fails if the force did not separate the levels, so that a force that did nothing cannot pass for a cheap one.
+Type-checked only: it needs a card and runs with the eighth bundle on the HP.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`b741917a7`, No height tells of a hidden page, and the order of the graph decides no level)
+
+From the review. The level at height 0 comes from the public levels only. Cycles are opened by a walk in the
+order of the node ids, which no hidden page changes. Publishing or withdrawing a page, a new maturity and a
+changed relation of a link give the running layout the graph again. The warning about levels that do not fit
+comes only when the bounds act. The measurement runs off, on, on, off.
+GET /api/semantic-forces/hierarchy-levels derives the levels for every caller from one snapshot of what they
+see; GetHierarchyLevels through three actors is gone (ADR-2238 says where to read it).
+Not run on a card yet.
 
 **The decision holds.**
 

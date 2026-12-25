@@ -7,8 +7,8 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: c149ba9b8a3e733b3c7b69569572098bc7341618
-verified_paths: [src/services/speech_recogniser.rs, src/services/speech_upload.rs, src/services/speech_service.rs, src/handlers/speech_socket_handler.rs, xr-client/rust/src/voice_command.rs, xr-client/rust/src/voice_link.rs, xr-client/scripts/voice_control.gd, xr-client/scripts/voice_mic.gd]
+verified_commit: e75449faad1e566f5ebe5fc86c9f21491bb409a3
+verified_paths: [src/services/speech_recogniser.rs, src/services/speech_upload.rs, src/services/speech_service.rs, src/services/spoken_reply.rs, src/handlers/speech_socket_handler.rs, xr-client/rust/src/voice_command.rs, xr-client/rust/src/voice_link.rs, xr-client/scripts/voice_control.gd, xr-client/scripts/voice_mic.gd, xr-client/scripts/voice_reply.gd]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first session on a headset; a spoken command that would write anything; a second recogniser protocol
 repo: visionclaw
@@ -35,6 +35,8 @@ relates: [ADR-2075, ADR-2134, ADR-2160, ADR-2189, ADR-2246, ADR-2247]
 8. **The older upload path** runs off the speech loop, in order for each user. Its failures and the server's notices are sent as `speech_notice`.
 
 9. **Mute covers every use of the microphone** (added 2026-12-24). The panel had a Mute button that nothing listened to. While it is on, no press opens the microphone, the wearer is told so on the card, and the beat's Mic is off and cannot be turned on. Turned on during a press or a recognition, it discards it like the other interruptions in decision 2. Unmuting opens nothing by itself. It is kept between sessions, because a wearer who muted the headset expects to find it muted. If the settings file is there but cannot be read, the headset starts muted and says so. Mute switches the beat's input device off at once. Voice stays off at every start.
+
+10. **What came of a command is also said aloud** (added 2026-12-25), to the wearer who gave it and in plain stereo. The server has the sentence spoken by the operator's own speech service (`VISIONCLAW_TTS_URL`, `VISIONCLAW_TTS_VOICE`) and sends the sound to the one socket that asked. What was heard is not repeated. The microphone and the reply never run together: a press ends the reply first. Mute, an approval case and everything that discards a press silence it. It has its own switch, on at first, and Voice itself is off at every start. Without a speech service the card alone answers. The words go to the address the operator set and nowhere else: a redirect is not followed, a proxy named in the environment is not used, and an answer that is not raw sound is not played. For a client that does not read, the server keeps some four seconds of a reply and no more.
 
 ## Consequences
 - What was said before Mute was pressed has already gone to the server, in 200 ms pieces. Pressed while the control is held, Mute has the server throw it away and the recogniser never gets it (decision 4). Pressed after release, while the words are being recognised, it comes too late for that: the recogniser has the audio, and only its answer is thrown away. To send nothing before release, the headset would have to hold the audio, which is a change to the protocol.
@@ -77,3 +79,36 @@ The grammar gains sentences: go back, fit view, show or hide a population, the n
 `voice_control.gd`: "fit view" says so when the view is still changing. The words that are understood, and what they may do, are unchanged.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`9f5b4b73c`, spoken replies)
+
+Decision 10 is new. The audio paths of decisions 3 and 4 are unchanged; a sentence of the headset's own goes the other way, to the speech service, and its sound to the one socket that asked.
+
+- `cargo test --test speech_socket_auth`: 72 passed. Three are new: the sound reaches the socket that asked and no other, another reply or a stop ends the one before, and somebody who may only read has nothing spoken. The library tests of speech and voice: 63 passed, 2 ignored.
+- Rust tests of the headset pass. GUT, headless: 1,195 tests, 1,192 passed, 3 pending. The shipping scene draws at most 38 calls a frame on software rendering.
+- Four faults were planted in the headset (a press, Mute or an approval case that does not silence the reply; a reply said into a press). Each failed a test.
+- **Real services, synthetic speech, no headset:** the Piper voice `jarvis-high` began to sound after 0.10 to 0.75 s, once after 1.0 s. The recogniser understood its short commands but not always a name: "violet gate" came back as "vile cape". "Send it." said alone was not recognised at all; "Yes, send it." with quiet around it was.
+- **Not tried:** a headset. Whether its microphone still hears the last tenth of a second of a reply is unknown.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`2f195c030`, fixes to spoken replies)
+
+Decision 10 gained its last two sentences after a review found that a redirect took the sentence to another host, that a web page was played as sound, and that a client which does not read could make the server keep megabytes.
+
+- `cargo test --test speech_socket_auth`: 74 passed, two of them new. Library tests of speech and voice: 68 passed, 2 ignored.
+- GUT, headless: 1,203 tests, 1,200 passed, 3 pending. The headset's Rust tests pass; one new test has its real socket answer the server's pings. The shipping scene draws at most 38 calls a frame on software rendering.
+- Planted and caught: redirects followed (speech, voice intent), any content type played, no bound (2.7 MB were kept), a lost connection that does not silence, and voice turned off that still believes the server speaks.
+- The real speech service answers `audio/pcm`.
+- **Not tried:** a headset, or a slow link. Sound needs about 510 kbit/s; below that a reply has gaps with or without the bound.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`e75449faa`, speech without a proxy)
+
+Decision 10: a proxy named in the environment is not used, and `audio/L16` is no longer taken for the samples that were asked for.
+
+- `cargo test --test speech_socket_auth`: 75 tests. All passed but the new one of the bound, whose own mistake was corrected; it and the one of what is not sound then passed. Library tests of speech and voice: 69 passed, 2 ignored.
+- Planted and caught, one test each: the speech client and the voice loop's client through a proxy, the 4 MB bound taken out (6 MB came), the older way playing a web page, `audio/L16` played.
+
+**The decision holds.**

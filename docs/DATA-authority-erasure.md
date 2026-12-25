@@ -1,10 +1,11 @@
 ---
 title: Data Authority & Erasure
 doc_id: VC-DATA
-version: 0.2.13
+version: 0.2.14
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.2.14 (2026-12-25): what a headset has spoken goes to the speech service and is not kept (ADR-2262, proposed). No invariant changed."
   - "0.2.13 (2026-12-24): one ingest path: the graph is built by the corpus sync alone and never from the markdown mirror (ADR-2267, proposed). No invariant changed."
   - "0.2.12 (2026-12-25): the sync keeps the names of pages it does not publish, so that no text names them (ADR-2040). No invariant changed."
   - "0.2.11 (2026-12-24): a share or export is opened without the pages that are gone or that its maker no longer sees (ADR-2269). No invariant changed."
@@ -112,6 +113,9 @@ SQLite databases (the five below, `shares.sqlite3` included since 2026-11-06) in
   wearer lets go, then sent to the recogniser at `VISIONCLAW_ASR_URL` and dropped.
   Its words go back to that headset and nowhere else: not to the voice loop, Jev or
   an agent. The log has the length in seconds, the time taken and an error code.
+- **Spoken replies in a headset** (ADR-2262, proposed): the sentence on the wearer's
+  card, which may hold the name of a node, goes to the speech service at
+  `VISIONCLAW_TTS_URL`. Neither the sentence nor its sound is logged or stored here.
 - **Codescape** does keep words: a spoken utterance is a `Say` entry with its text
   in `<data>/<repo>/timeline.jsonl`. The file rotates at 10 MB and three older
   files are kept, so an entry goes only when about 40 MB newer has been written;

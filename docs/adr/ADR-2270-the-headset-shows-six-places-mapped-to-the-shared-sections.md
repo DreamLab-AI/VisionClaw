@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 9fa6e55b4e3e9e9e8be125aec30672070dc4e876
+verified_commit: 9f5b4b73c04b70a17d7702abb66287f02f4dc7fe
 verified_paths: [xr-client/scripts/hud_ia.gd, xr-client/scripts/hud.gd, xr-client/scripts/hud_widgets.gd, xr-client/scripts/hud_state_button.gd, xr-client/scripts/node_menu.gd, xr-client/scripts/radial_menu.gd, xr-client/scripts/back_history.gd, xr-client/scripts/voice_card.gd, xr-client/data/ia.json]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first person to use the panel in a headset; a section added to or taken from ia.json; a control that finds no place
@@ -80,6 +80,10 @@ All others were rewritten for the new places.
 `hud.gd`: the words of the hint on Fit view. It says that both hands' turn and scale are undone. Places, pages and buttons are unchanged.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`9f5b4b73c`, spoken replies)
+
+`hud.gd`: one line that passes the state of the new Spoken replies switch to its page. The switch stands on Settings, under Voice & beat; no place or page is added.
 
 ## Re-verified 2026-12-25 (`9fa6e55b4`, one value per setting)
 

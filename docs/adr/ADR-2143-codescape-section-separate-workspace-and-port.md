@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 790974b740fa742b4619d96b79c6481eda58e483
+verified_commit: 8b8ea80538f82ba1e12c20be9e515226d4b98ac6
 verified_paths: [codescape, docs/PROTOCOL-registry.md]
 owner: jjohare
 review_trigger: a graphicle rev bump; any change to the V3 record, the V5 envelope or 0x23; Codescape gaining a compose service, a published port or a new egress target; a proposal to merge the workspace into the root
@@ -671,3 +671,34 @@ The merge joins two sides that were each verified above. In `docs/PROTOCOL-regis
 The registry gains the approval state (ADR-2267). Nothing about Codescape changed.
 
 **The decision holds.** Checked by reading the diff to main.
+
+## Re-verified 2026-12-25 (`9f5b4b73c`, spoken replies)
+
+The registry gains three frames on `/ws/speech` for spoken replies (ADR-2262). Nothing about Codescape changed.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`2f195c030`, fixes to spoken replies)
+
+The registry says that sound on `/ws/speech` is followed by pings (ADR-2262). Nothing about Codescape changed.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`b741917a7`, No height tells of a hidden page, and the order of the graph decides no level)
+
+From the review. The level at height 0 comes from the public levels only. Cycles are opened by a walk in the
+order of the node ids, which no hidden page changes. Publishing or withdrawing a page, a new maturity and a
+changed relation of a link give the running layout the graph again. The warning about levels that do not fit
+comes only when the bounds act. The measurement runs off, on, on, off.
+GET /api/semantic-forces/hierarchy-levels derives the levels for every caller from one snapshot of what they
+see; GetHierarchyLevels through three actors is gone (ADR-2238 says where to read it).
+Not run on a card yet.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`8b8ea8053`, The two references of the hierarchy force, recorded anew)
+
+semantic_dag agrees with its reference on the processor. semantic_production has none: its change equals that
+of semantic_dag node by node. Both approved by an independent reader by checksum.
+
+**The decision holds.**

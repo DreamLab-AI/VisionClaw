@@ -308,10 +308,11 @@ docker logs visionclaw_container 2>&1 | grep -iE 'oxigraph|degraded|populat'
 | `Failed to execute nvcc` | CUDA toolkit missing | Set `CUDA_HOME`/`CUDA_PATH` to the toolkit (default `/opt/cuda`) |
 | Wrong GPU auto-detected at build | Host build picks slot-0 GPU | Set `CUDA_ARCH` explicitly |
 | Backend reports DEGRADED, empty graph | Oxigraph population failed | Check `/app/data` permissions and source files; reset the dataset |
+| The graph shows far fewer pages than the corpus has public files, and syncs report almost all pages as skipped | The store lost part of its pages, or lost them all before the server could notice that | Ask for a full sync: `POST /api/admin/sync?force_full=true`. It builds the store anew, and what was made at run time is lost |
 | Port already in use | Conflicting process on 3001/4000 | Change `DEV_NGINX_PORT`/`API_PORT` in `.env` |
 | Network missing | `visionclaw_network` not created | `docker network create visionclaw_network` |
 
-Reset the embedded graph dataset (it re-populates from local files on next boot):
+Reset the embedded graph dataset. The next boot fills it again from the corpus; the recorded history and classes made at run time are lost. A sync notices by itself only a store that has none of the published pages:
 
 ```bash
 ./scripts/launch.sh down

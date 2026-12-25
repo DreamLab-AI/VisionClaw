@@ -327,7 +327,9 @@ impl UnifiedGPUCompute {
 
         // Nothing else in the process may have done this yet; every other CUDA call fails before
         // it, and repeating it is harmless.
-        cust::init(cust::CudaFlags::empty())?;
+        // Debug, not Display: with the toolkit's stub in place of a driver the library cannot put
+        // its error into words, and formatting it panics.
+        cust::init(cust::CudaFlags::empty()).map_err(|e| anyhow!("CUDA does not start: {e:?}"))?;
         let device = Device::get_device(0)?;
         let _context = Context::new(device)?;
 

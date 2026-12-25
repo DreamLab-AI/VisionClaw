@@ -895,30 +895,6 @@ impl Handler<GetOntologyConstraintStats> for PhysicsSupervisor {
 // Semantic Forces Forwarding Handlers
 // ============================================================================
 
-impl Handler<GetHierarchyLevels> for PhysicsSupervisor {
-    type Result = ResponseActFuture<Self, Result<crate::actors::messages::HierarchyLevels, String>>;
-
-    fn handle(&mut self, msg: GetHierarchyLevels, _ctx: &mut Self::Context) -> Self::Result {
-        let addr = match &self.force_compute_actor {
-            Some(a) if self.force_compute_state.is_running => a.clone(),
-            _ => {
-                return Box::pin(
-                    async { Err("ForceComputeActor not available".to_string()) }.into_actor(self),
-                );
-            }
-        };
-
-        Box::pin(
-            async move {
-                addr.send(msg)
-                    .await
-                    .map_err(|e| format!("Communication failed: {}", e))?
-            }
-            .into_actor(self),
-        )
-    }
-}
-
 impl Handler<RecalculateHierarchy> for PhysicsSupervisor {
     type Result = ResponseActFuture<Self, Result<(), String>>;
 

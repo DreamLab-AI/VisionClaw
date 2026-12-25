@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: cf2fbcf261b462cd660001f66ba33fe55a631084
+verified_commit: 9f5b4b73c04b70a17d7702abb66287f02f4dc7fe
 verified_paths: [src/layout/scc.rs, src/handlers/api_handler/analytics/cycles_handlers.rs, src/settings/api/settings_routes.rs, client/src/api/layoutApi.ts, client/src/features/graph/hooks/useCyclicNodeIds.ts, xr-client/rust/src/render_store.rs, xr-client/scripts/hud.gd, xr-client/scripts/hud_show_pages.gd]
 owner: jjohare
 review_trigger: "Activation (staged → live): the XR Shapes tab first run on a headset against a live graph. Review: before any cycle datum is added to the 52-byte position frame"
@@ -395,6 +395,10 @@ The controls of decision 5 have moved: Planes and Radial are under Layout › Sh
 `hud.gd`: the words of the hint on Fit view. Cycles are untouched.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`9f5b4b73c`, spoken replies)
+
+`hud.gd`: one line that passes the state of the new Spoken replies switch to its page. Cycles are untouched.
 
 ## Re-verified 2026-12-25 (`9fa6e55b4`, one value per setting)
 

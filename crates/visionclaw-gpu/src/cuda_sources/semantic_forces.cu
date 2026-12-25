@@ -189,10 +189,13 @@ __device__ inline float3 normalize(const float3& v) {
 // DAG Layout Kernel
 // =============================================================================
 
-// Apply hierarchical layout forces based on node hierarchy levels
+// Pull each node to the plane of its hierarchy level: level 0 on top, the levels centred about 0.
+// The host groups the nodes by level (level_groups.rs), so a node meets only those of its own.
 __global__ void apply_dag_force(
-    const int* node_hierarchy_levels,  // Hierarchy level for each node
-    const int* node_types,             // Node type for each node
+    const int* node_hierarchy_levels,  // Hierarchy level for each node, -1 outside
+    const int* level_members,          // Node indices, sorted by level
+    const int* level_start,            // Where each level begins in level_members, and the end
+    const float middle_level,          // The level at height 0: half the deepest one
     float3* positions,                 // Current positions
     float3* forces,                    // Force accumulator
     const int num_nodes
@@ -206,7 +209,7 @@ __global__ void apply_dag_force(
     if (level < 0) return; // Skip nodes not in DAG
 
     // Calculate target Y position based on hierarchy level
-    float target_y = level * c_semantic_config.dag.vertical_spacing;
+    float target_y = (middle_level - level) * c_semantic_config.dag.vertical_spacing;
     float current_y = positions[idx].y;
     float dy = target_y - current_y;
 
@@ -219,9 +222,9 @@ __global__ void apply_dag_force(
 
     // Apply horizontal repulsion from siblings at same level
     float3 sibling_repulsion = make_float3(0.0f, 0.0f, 0.0f);
-    for (int i = 0; i < num_nodes; i++) {
+    for (int k = level_start[level]; k < level_start[level + 1]; k++) {
+        int i = level_members[k];
         if (i == idx) continue;
-        if (node_hierarchy_levels[i] != level) continue;
 
         float3 delta = positions[idx] - positions[i];
         delta.y = 0.0f; // Only horizontal repulsion

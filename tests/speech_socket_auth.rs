@@ -25,7 +25,7 @@ use base64::Engine as _;
 use futures_util::{SinkExt, StreamExt};
 use nostr_sdk::prelude::*;
 use serde_json::{json, Value};
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt};
 use tokio_tungstenite::tungstenite::{
     client::IntoClientRequest,
     http::{HeaderName, HeaderValue},
@@ -138,6 +138,9 @@ fn audio(words: &str) -> M {
     M::Binary(b)
 }
 
+/// Half a minute of sound.
+const LONG_REPLY: usize = 1_500_000;
+
 async fn backend(seen: Arc<Seen>, req: HttpRequest, body: web::Bytes) -> HttpResponse {
     let path = req.path().to_string();
     if path.contains("/transcription") {
@@ -190,9 +193,24 @@ async fn backend(seen: Arc<Seen>, req: HttpRequest, body: web::Bytes) -> HttpRes
                 _ => None,
             }
         });
-        return HttpResponse::Ok().streaming(parts);
+        return HttpResponse::Ok()
+            .content_type("audio/pcm")
+            .streaming(parts);
     }
-    HttpResponse::Ok().body(format!("audio of: {input}"))
+    if input.contains("at length") {
+        return HttpResponse::Ok()
+            .content_type("audio/pcm")
+            .body(vec![b'a'; LONG_REPLY]);
+    }
+    let kind = match input.as_str() {
+        "a web page" => "text/html; charset=utf-8",
+        "an error in JSON" => "application/json",
+        "big endian samples" => "audio/L16; rate=24000",
+        _ => "audio/pcm",
+    };
+    HttpResponse::Ok()
+        .content_type(kind)
+        .body(format!("audio of: {input}"))
 }
 
 /// An address nobody else in the tests has.
@@ -3359,4 +3377,188 @@ async fn failures_are_told_to_the_speaker_as_notices_and_quote_nothing() {
     assert!(ready.contains("speech_notice"), "{ready}");
     let logged = LOGGED.lock().unwrap().join("\n");
     assert!(!logged.contains("secret"), "{logged}");
+}
+
+// ---- 9. Spoken replies (ADR-2262) -------------------------------------------
+
+fn speak(id: u64, text: &str) -> M {
+    M::Text(json!({"type": "speak", "id": id, "text": text}).to_string())
+}
+
+/// What reply `id` sounded like, and how it ended. Fails on a piece of any other.
+async fn spoken(ws: &mut Ws, id: u64) -> (String, Value) {
+    let end = tokio::time::Instant::now() + PATIENT;
+    let mut sound = Vec::new();
+    while let Some(m) = next_frame(ws, end).await {
+        let M::Text(t) = m else { continue };
+        let v: Value = serde_json::from_str(&t).unwrap_or_default();
+        if v["type"] != "spoken" {
+            continue;
+        }
+        assert_eq!(v["id"], id, "a piece of another reply");
+        match v["audio"].as_str() {
+            Some(b64) => sound.extend(
+                base64::engine::general_purpose::STANDARD
+                    .decode(b64)
+                    .unwrap(),
+            ),
+            None => return (String::from_utf8(sound).unwrap(), v),
+        }
+    }
+    panic!("reply {id} never ended");
+}
+
+#[actix_web::test]
+async fn a_reply_is_spoken_to_the_socket_that_asked_and_to_no_other() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let mut ws = w.speech_as(&w.editor).await;
+    let mut same_user = w.speech_as(&w.editor).await;
+    ws.send(M::Text(r#"{"type":"utterance_status"}"#.into()))
+        .await
+        .unwrap();
+    let status = wait_text(&mut ws, "utterance_status").await;
+    assert!(status.contains("\"speaks\":true"), "{status}");
+    ws.send(speak(1, "Going to the violet gate."))
+        .await
+        .unwrap();
+    let (sound, end) = spoken(&mut ws, 1).await;
+    assert_eq!(sound, "audio of: Going to the violet gate");
+    assert_eq!(end["state"], "end");
+    let end = tokio::time::Instant::now() + QUIET;
+    while let Some(m) = next_frame(&mut same_user, end).await {
+        assert!(!m.to_string().contains("spoken"), "{m}");
+        assert!(!matches!(m, M::Binary(_)));
+    }
+    // The service repeats the sentence in its refusal, and nobody hears of that.
+    ws.send(speak(2, "refuse the violet gate")).await.unwrap();
+    let (sound, end) = spoken(&mut ws, 2).await;
+    assert_eq!((sound.as_str(), &end["state"]), ("", &json!("failed")));
+    assert_eq!(end["code"], "unusable");
+    let logged = LOGGED.lock().unwrap().join("\n").to_lowercase();
+    assert!(!logged.contains("violet"), "the sentence was logged");
+}
+
+#[actix_web::test]
+async fn what_is_not_sound_is_not_played() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let mut ws = w.speech_as(&w.editor).await;
+    let not_sound = ["a web page", "an error in JSON", "big endian samples"];
+    for (id, text) in (1..).zip(not_sound) {
+        ws.send(speak(id, text)).await.unwrap();
+        let (sound, end) = spoken(&mut ws, id).await;
+        assert_eq!(sound, "", "{text}");
+        assert_eq!(end["code"], "unusable", "{text}");
+    }
+    // The older way, whose sound is a binary frame and whose failure is a sentence.
+    for text in not_sound {
+        ws.send(M::Text(json!({"type": "tts", "text": text}).to_string()))
+            .await
+            .unwrap();
+        let end = tokio::time::Instant::now() + PATIENT;
+        loop {
+            let m = next_frame(&mut ws, end)
+                .await
+                .expect("nothing is said of it");
+            assert!(!matches!(m, M::Binary(_)), "{text} is played");
+            if m.to_string().contains("could not be spoken") {
+                break;
+            }
+        }
+    }
+}
+
+/// The older way cannot wait, so it leaves out what has no room. The stream is read below the
+/// WebSocket, where nothing answers the server's pings.
+#[actix_web::test]
+async fn older_speech_stops_at_a_client_that_answers_no_ping() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let mut ws = w.speech_as(&w.editor).await;
+    let mut came = 0;
+    let mut some = vec![0; 64 * 1024];
+    // One after another: the next would end the one before.
+    for _ in 0..4 {
+        ws.send(M::Text(
+            json!({"type": "tts", "text": "at length"}).to_string(),
+        ))
+        .await
+        .unwrap();
+        while let Ok(n) = tokio::time::timeout(QUIET, ws.get_mut().read(&mut some)).await {
+            let n = n.unwrap();
+            assert_ne!(n, 0, "closed after {came} bytes");
+            came += n;
+        }
+    }
+    // Two replies whole and most of a third.
+    let most = 4 * 1024 * 1024;
+    assert!((most - 200_000..=most).contains(&came), "{came} bytes");
+}
+
+/// A client that asks and asks and never reads costs the server a few seconds of sound, and
+/// one that reads has all of it.
+#[actix_web::test]
+async fn sound_is_not_piled_up_for_a_socket_that_is_not_read() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let mut ws = w.speech_as(&w.editor).await;
+    for id in 1..=4 {
+        ws.send(speak(id, "at length")).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+    }
+    ws.send(M::Text(r#"{"type":"speak_stop","id":4}"#.into()))
+        .await
+        .unwrap();
+    // Until the stop has arrived; nothing is made after it.
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let mut kept = 0;
+    let end = tokio::time::Instant::now() + QUIET;
+    while let Some(m) = next_frame(&mut ws, end).await {
+        if m.to_string().contains("\"spoken\"") {
+            kept += m.len();
+        }
+    }
+    assert!((100_000..=256 * 1024).contains(&kept), "{kept} bytes");
+    ws.send(speak(5, "at length")).await.unwrap();
+    let (sound, end) = spoken(&mut ws, 5).await;
+    assert_eq!((sound.len(), &end["state"]), (LONG_REPLY, &json!("end")));
+}
+
+#[actix_web::test]
+async fn another_reply_or_a_stop_ends_the_one_before() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let mut ws = w.speech_as(&w.editor).await;
+    ws.send(speak(1, "in two parts")).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    ws.send(speak(2, "brief.")).await.unwrap();
+    // `spoken` fails on any piece of the first; its second part would come in 4 s.
+    assert_eq!(spoken(&mut ws, 2).await.0, "audio of: brief.");
+    ws.send(speak(3, "in two parts")).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    ws.send(M::Text(r#"{"type":"speak_stop","id":3}"#.into()))
+        .await
+        .unwrap();
+    let end = tokio::time::Instant::now() + Duration::from_secs(6);
+    while let Some(m) = next_frame(&mut ws, end).await {
+        assert!(!m.to_string().contains("spoken"), "{m}");
+    }
+}
+
+#[actix_web::test]
+async fn a_reader_has_nothing_spoken() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let mut ws = w.speech_as(&w.editor).await;
+    w.roles
+        .set(&w.editor.public_key().to_hex(), UserRole::Viewer, None)
+        .await
+        .unwrap();
+    let _ = ws.send(speak(1, "Hello.")).await;
+    let end = tokio::time::Instant::now() + QUIET;
+    while let Some(m) = next_frame(&mut ws, end).await {
+        assert!(!m.to_string().contains("spoken"), "{m}");
+    }
+    assert!(w.seen.tts_inputs.lock().unwrap().is_empty());
 }

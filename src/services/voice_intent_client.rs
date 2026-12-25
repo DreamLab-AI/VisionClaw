@@ -184,8 +184,11 @@ impl VoiceIntentClient {
     pub fn new(endpoint: String, keys: Keys, actor_label: Option<String>) -> Self {
         let http = reqwest::Client::builder()
             .timeout(Duration::from_secs(10))
+            // The spoken words go to the configured address and to no other.
+            .redirect(reqwest::redirect::Policy::none())
+            .no_proxy()
             .build()
-            .unwrap_or_default();
+            .expect("the TLS library is there");
         Self {
             http,
             endpoint,
@@ -399,6 +402,30 @@ mod tests {
         "did:nostr:1111111111111111111111111111111111111111111111111111111111111111";
     const DID_USER: &str =
         "did:nostr:2222222222222222222222222222222222222222222222222222222222222222";
+
+    #[tokio::test]
+    async fn a_redirect_does_not_take_the_words_elsewhere() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+        let elsewhere = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let to = format!("http://{}/", elsewhere.local_addr().unwrap());
+        let producer = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let at = format!("http://{}/v1/voice-intent", producer.local_addr().unwrap());
+        tokio::spawn(async move {
+            let (mut sock, _) = producer.accept().await.unwrap();
+            let _ = sock.read(&mut [0; 8192]).await;
+            let answer =
+                format!("HTTP/1.1 307 Elsewhere\r\nLocation: {to}\r\nContent-Length: 0\r\n\r\n");
+            let _ = sock.write_all(answer.as_bytes()).await;
+        });
+        let client = VoiceIntentClient::new(at, Keys::generate(), None);
+        tokio::select! {
+            sent = client.dispatch("find the budget node", DID_A, DID_USER, 1000) => {
+                assert!(matches!(sent, Err(VoiceIntentError::Rejected(_))))
+            }
+            _ = elsewhere.accept() => panic!("the redirect was followed"),
+        }
+    }
 
     #[test]
     fn builds_31402_targeted_at_the_did() {

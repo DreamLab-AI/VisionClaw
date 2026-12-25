@@ -82,8 +82,9 @@ const SPAWNS: &[(&str, usize, &str)] = &[
     ),
     (
         "src/services/speech_service.rs",
-        1,
-        "the test binary itself, to read the log of a spoken task in the test that it stays out",
+        2,
+        "the test binary itself: to read the log of a spoken task in the test that it stays out, \
+         and behind a proxy that must not get the words",
     ),
     (
         "src/utils/unified_gpu_compute/lifecycle_gpu_tests.rs",
@@ -147,4 +148,31 @@ fn every_process_spawn_is_listed_with_its_reason() {
         found, listed,
         "a process spawn was added or removed: say here what it runs and who can cause it"
     );
+}
+
+/// What the list calls test code in a source file is that: the file's test module, which ends with
+/// the file, holds every spawn, so none is compiled into the server.
+#[test]
+fn a_spawn_listed_as_test_code_stays_in_the_test_module() {
+    for name in [
+        "src/config/security_profile.rs",
+        "src/services/github_pr_service.rs",
+        "src/services/proposal_spine.rs",
+        "src/services/role_store.rs",
+        "src/services/speech_service.rs",
+    ] {
+        let text = fs::read_to_string(repo_root().join(name)).unwrap();
+        let (shipped, tests) = text
+            .split_once("\n#[cfg(test)]\nmod tests {\n")
+            .unwrap_or_else(|| panic!("{name}: no test module"));
+        let spawns = |code: &str| {
+            code.lines()
+                .filter(|line| !line.trim_start().starts_with("//"))
+                .any(|line| SPAWN_CALLS.iter().any(|call| line.contains(call)))
+        };
+        assert!(!spawns(shipped), "{name}: a spawn outside the test module");
+        assert!(spawns(tests), "{name}: listed, but its tests start nothing");
+        let end = tests.find("\n}\n").map(|at| at + 3);
+        assert_eq!(end, Some(tests.len()), "{name}: code after the test module");
+    }
 }

@@ -238,6 +238,16 @@ is true and the desktop's status says "No graphics engine". The server tries aga
 one line when an engine is there; each later attempt leaves a few lines at level info. A card that appears later may still need a restart of the server: that a running one
 takes it up was not tested. An engine built this way serves the layout only, not the analytics.
 
+**An engine that stops.** After five failed steps in a row, or when the layout runs away (coordinates that
+are not finite, energy that explodes), the server stops stepping. `engineFailed` is then true and
+`physicsRunning` false, and the desktop's status says "Layout stopped". A changed force, damping, a layout
+reset or switching physics off and on tries again, from the last good positions where there are any. Any
+changed setting the layout reads also starts the count of failures again; a moved pin does not. With physics switched off nothing
+is due once the graph has been laid out, and the status is "Standing still", as before the first attempt
+to start an engine. A graph that is new while physics is off is laid out once; if those steps fail, the
+status is "Layout stopped" here too. The headset does not read `engineFailed` yet and says "paused" for a
+stopped engine.
+
 ---
 
 ## Degree-weighted gravity and isolated nodes

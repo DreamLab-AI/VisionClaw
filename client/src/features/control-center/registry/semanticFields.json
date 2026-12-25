@@ -2,7 +2,7 @@
   "fields": [
     {
       "default": false,
-      "description": "Arranges the hierarchy as flat levels one above the other, and pushes the nodes of a level apart. Meaningful only for hierarchical corpora",
+      "description": "Arranges the hierarchy as flat levels: the most general on top, every class below all its parents. Pushes the nodes of a level apart. Meaningful only for hierarchical corpora",
       "group": "Levels",
       "kind": "toggle",
       "label": "Levels",
@@ -11,7 +11,7 @@
     {
       "actsWhile": "dag.enabled",
       "default": 100.0,
-      "description": "From one level to the next. Acts while Levels is on",
+      "description": "From one level to the next. Acts while Levels is on. If all levels together are taller than the world bounds, the outer ones press against the edge: lower it, or raise the bounds",
       "group": "Levels",
       "kind": "slider",
       "label": "Levels: height between levels",
