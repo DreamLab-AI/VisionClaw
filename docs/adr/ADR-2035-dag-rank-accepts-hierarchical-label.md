@@ -697,9 +697,9 @@ Merging #148, #150, #151 and #154 onto main changes the files this record cites 
 
 **The decision holds.**
 
-## Re-verified 2026-12-25 (`0223abd74`, links in every text a reader gets)
+## Re-verified 2026-12-25 (`61d9caeb2`, links in every text a reader gets)
 
-`src/services/github_sync_service.rs` records the names of the pages it does not publish, and reads every page once for that (ADR-2040). Which pages are public, and what is stored of them, is as before.
+`src/services/github_sync_service.rs` records the names of the pages it does not publish, and reads every page once for that (ADR-2040). Which pages are public, and what is stored of them, is as before. The sync now marks that record as open before it writes the first page and as settled at the end; pages that cannot be read are counted in the log.
 
 **The decision holds.** Checked by reading the diff.
 

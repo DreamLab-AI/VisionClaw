@@ -91,7 +91,12 @@ pub async fn get_ontology_graph(
     state: web::Data<AppState>,
     caller: OptionalAuth,
 ) -> Result<HttpResponse, actix_web::Error> {
-    let hidden = caller_hidden_classes(&state.graph_service_addr, &caller).await?;
+    let hidden = caller_hidden_classes(
+        &state.graph_service_addr,
+        state.ontology_repository.as_ref(),
+        &caller,
+    )
+    .await?;
     answer_get_ontology_graph(&state.ontology_repository, &hidden).await
 }
 
@@ -110,7 +115,7 @@ pub async fn answer_get_ontology_graph(
     match result {
         Ok(Ok(graph)) => {
             info!("Ontology graph loaded successfully via CQRS");
-            if hidden.is_empty() {
+            if hidden.sees_all() {
                 return ok_json!(&*graph);
             }
             match repo.get_axioms().await {
@@ -172,7 +177,12 @@ pub async fn get_owl_class(
     caller: OptionalAuth,
     iri: web::Path<String>,
 ) -> Result<HttpResponse, actix_web::Error> {
-    let hidden = caller_hidden_classes(&state.graph_service_addr, &caller).await?;
+    let hidden = caller_hidden_classes(
+        &state.graph_service_addr,
+        state.ontology_repository.as_ref(),
+        &caller,
+    )
+    .await?;
     answer_get_owl_class(&state.ontology_repository, iri.into_inner(), &hidden).await
 }
 
@@ -219,7 +229,12 @@ pub async fn list_owl_classes(
     state: web::Data<AppState>,
     caller: OptionalAuth,
 ) -> Result<HttpResponse, actix_web::Error> {
-    let hidden = caller_hidden_classes(&state.graph_service_addr, &caller).await?;
+    let hidden = caller_hidden_classes(
+        &state.graph_service_addr,
+        state.ontology_repository.as_ref(),
+        &caller,
+    )
+    .await?;
     answer_list_owl_classes(&state.ontology_repository, &hidden).await
 }
 
@@ -359,7 +374,12 @@ pub async fn get_owl_property(
     caller: OptionalAuth,
     iri: web::Path<String>,
 ) -> Result<HttpResponse, actix_web::Error> {
-    let hidden = caller_hidden_classes(&state.graph_service_addr, &caller).await?;
+    let hidden = caller_hidden_classes(
+        &state.graph_service_addr,
+        state.ontology_repository.as_ref(),
+        &caller,
+    )
+    .await?;
     answer_get_owl_property(&state.ontology_repository, iri.into_inner(), &hidden).await
 }
 
@@ -410,7 +430,12 @@ pub async fn list_owl_properties(
     state: web::Data<AppState>,
     caller: OptionalAuth,
 ) -> Result<HttpResponse, actix_web::Error> {
-    let hidden = caller_hidden_classes(&state.graph_service_addr, &caller).await?;
+    let hidden = caller_hidden_classes(
+        &state.graph_service_addr,
+        state.ontology_repository.as_ref(),
+        &caller,
+    )
+    .await?;
     answer_list_owl_properties(&state.ontology_repository, &hidden).await
 }
 
@@ -533,7 +558,12 @@ pub async fn get_class_axioms(
     caller: OptionalAuth,
     iri: web::Path<String>,
 ) -> Result<HttpResponse, actix_web::Error> {
-    let hidden = caller_hidden_classes(&state.graph_service_addr, &caller).await?;
+    let hidden = caller_hidden_classes(
+        &state.graph_service_addr,
+        state.ontology_repository.as_ref(),
+        &caller,
+    )
+    .await?;
     answer_get_class_axioms(&state.ontology_repository, iri.into_inner(), &hidden).await
 }
 
@@ -666,7 +696,12 @@ pub async fn get_inference_results(
     state: web::Data<AppState>,
     caller: OptionalAuth,
 ) -> Result<HttpResponse, actix_web::Error> {
-    let hidden = caller_hidden_classes(&state.graph_service_addr, &caller).await?;
+    let hidden = caller_hidden_classes(
+        &state.graph_service_addr,
+        state.ontology_repository.as_ref(),
+        &caller,
+    )
+    .await?;
     answer_get_inference_results(
         &state.ontology_repository,
         &state.ontology_view_reasoner,
@@ -825,7 +860,12 @@ pub async fn validate_ontology(
     state: web::Data<AppState>,
     caller: OptionalAuth,
 ) -> Result<HttpResponse, actix_web::Error> {
-    let hidden = caller_hidden_classes(&state.graph_service_addr, &caller).await?;
+    let hidden = caller_hidden_classes(
+        &state.graph_service_addr,
+        state.ontology_repository.as_ref(),
+        &caller,
+    )
+    .await?;
     answer_validate_ontology(&state.ontology_repository, &hidden).await
 }
 
@@ -1024,7 +1064,12 @@ pub async fn query_ontology(
     request: web::Json<QueryRequest>,
 ) -> Result<HttpResponse, actix_web::Error> {
     let caller = OptionalAuth(Some(auth));
-    let hidden = caller_hidden_classes(&state.graph_service_addr, &caller).await?;
+    let hidden = caller_hidden_classes(
+        &state.graph_service_addr,
+        state.ontology_repository.as_ref(),
+        &caller,
+    )
+    .await?;
     answer_query_ontology(
         &state.ontology_repository,
         request.into_inner().query,
@@ -1105,7 +1150,12 @@ pub async fn sparql_query(
     caller: OptionalAuth,
     request: web::Json<QueryRequest>,
 ) -> Result<HttpResponse, actix_web::Error> {
-    let hidden = caller_hidden_classes(&state.graph_service_addr, &caller).await?;
+    let hidden = caller_hidden_classes(
+        &state.graph_service_addr,
+        state.ontology_repository.as_ref(),
+        &caller,
+    )
+    .await?;
     answer_sparql_query(
         &state.ontology_repository,
         request.into_inner().query,
@@ -1159,7 +1209,12 @@ pub async fn get_inferred_graph(
     caller: OptionalAuth,
     page: web::Query<InferredPageQuery>,
 ) -> Result<HttpResponse, actix_web::Error> {
-    let hidden = caller_hidden_classes(&state.graph_service_addr, &caller).await?;
+    let hidden = caller_hidden_classes(
+        &state.graph_service_addr,
+        state.ontology_repository.as_ref(),
+        &caller,
+    )
+    .await?;
     answer_get_inferred_graph_page(
         &state.ontology_repository,
         &state.ontology_view_reasoner,
@@ -1307,7 +1362,7 @@ pub async fn answer_get_inferred_graph_page(
         };
     }
     match repo.read_inferred_graph_page(offset, limit).await {
-        Ok(json) => ok_json!(json),
+        Ok(json) => ok_json!(hidden.triples_json(json)),
         Err(e) => {
             error!("Failed to read inferred graph: {}", e);
             error_json!("Failed to read inferred graph", e.to_string())
@@ -1319,7 +1374,12 @@ pub async fn get_ontology_metrics(
     state: web::Data<AppState>,
     caller: OptionalAuth,
 ) -> Result<HttpResponse, actix_web::Error> {
-    let hidden = caller_hidden_classes(&state.graph_service_addr, &caller).await?;
+    let hidden = caller_hidden_classes(
+        &state.graph_service_addr,
+        state.ontology_repository.as_ref(),
+        &caller,
+    )
+    .await?;
     answer_get_ontology_metrics(&state.ontology_repository, &hidden).await
 }
 

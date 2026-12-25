@@ -9,6 +9,7 @@ use visionclaw_domain::models::node::Node;
 use visionclaw_domain::ports::ontology_repository::{
     AxiomType, OntologyRepository, OwlAxiom, OwlClass,
 };
+use visionclaw_domain::utils::visibility_filter::HiddenLinks;
 use visionclaw_domain::utils::withheld_names::{set_withheld_names, WithheldNames, WithheldPage};
 use visionclaw_server::adapters::oxigraph_ontology_repository::{
     OxigraphOntologyRepository, GRAPH_PROVENANCE,
@@ -16,6 +17,7 @@ use visionclaw_server::adapters::oxigraph_ontology_repository::{
 use visionclaw_server::adapters::whelk_inference_engine::WhelkInferenceEngine;
 use visionclaw_server::handlers::graph_access::hidden_classes;
 use visionclaw_server::services::ontology_query_service::OntologyQueryService;
+use visionclaw_server::services::ontology_visibility::HiddenClasses;
 use visionclaw_server::services::schema_service::SchemaService;
 use visionclaw_server::test_helpers::create_test_ontology_repo;
 
@@ -42,7 +44,7 @@ fn graph() -> Arc<GraphData> {
     graph.nodes = vec![company, plan];
     let names = Arc::new(WithheldNames::complete([&WithheldPage {
         path: "working/Note.md".into(),
-        aliases: vec!["Note alias".into()],
+        aliases: vec!["Note alias".into(), "Über Plan".into()],
         ..WithheldPage::default()
     }]));
     set_withheld_names(names.clone(), names);
@@ -147,4 +149,64 @@ async fn a_class_that_was_withdrawn_is_known_from_the_history() {
         hidden.sparql_json(results(vec![row("mv:Company"), row("mv:Gone")])),
         results(vec![row("mv:Company")])
     );
+}
+
+/// A relation to a page without a class is stored as an IRI made of the page's name. Of a hidden
+/// page it goes, wherever it stands; of a page nobody wrote it stays, and so does a class that is
+/// in the store without a page.
+#[tokio::test]
+async fn an_iri_made_of_a_hidden_pages_name_is_hidden() {
+    let repo =
+        OxigraphOntologyRepository::from_store(Arc::new(oxigraph::store::Store::new().unwrap()));
+    let iri = |slug: &str| format!("urn:ngm:class:{slug}");
+    let parents = [
+        "note-alias",
+        "ber-plan",
+        "second-name",
+        "not-written",
+        "note",
+    ]
+    .map(iri);
+    let class = |iri: &str, parents: &[String]| OwlClass {
+        iri: iri.into(),
+        parent_classes: parents.to_vec(),
+        ..OwlClass::default()
+    };
+    repo.add_owl_class(&class("mv:Company", &parents))
+        .await
+        .unwrap();
+    repo.add_owl_class(&class(&iri("note"), &[])).await.unwrap();
+    let left = |hidden: &HiddenClasses, class: &OwlClass, axioms: &[OwlAxiom]| {
+        let class = hidden.class(Some(class.clone())).unwrap();
+        let mut parents = class.parent_classes;
+        parents.sort();
+        let axioms = hidden.axioms(axioms.to_vec());
+        let mut objects: Vec<String> = axioms.into_iter().map(|a| a.object).collect();
+        objects.sort();
+        assert_eq!(parents, objects);
+        parents
+    };
+    let company = repo.get_owl_class("mv:Company").await.unwrap().unwrap();
+    let axioms = repo.get_axioms().await.unwrap();
+    let graph = graph();
+
+    let anyone = hidden_classes(&graph, None).with_only_named(&repo).await;
+    let kept = left(&anyone.unwrap(), &company, &axioms);
+    assert_eq!(kept, ["not-written", "note"].map(iri));
+    let owner = hidden_classes(&graph, Some(OWNER))
+        .with_only_named(&repo)
+        .await;
+    let kept = left(&owner.unwrap(), &company, &axioms);
+    assert_eq!(kept, ["not-written", "note", "second-name"].map(iri));
+
+    // Nobody knows yet whether `not-written` is a private note.
+    let unknown = Arc::new(WithheldNames::unknown());
+    let links = HiddenLinks::for_caller_without(&graph, None, true, unknown);
+    let hidden = HiddenClasses::none().with_links(links);
+    let kept = left(
+        &hidden.with_only_named(&repo).await.unwrap(),
+        &company,
+        &axioms,
+    );
+    assert_eq!(kept, ["note"].map(iri));
 }

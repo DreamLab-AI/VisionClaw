@@ -206,3 +206,9 @@ The socket sign-in branch and its later tests are merged; comments, some test na
 The .env reader, two argument checks and the help of the vault commands changed; no setting has another meaning.
 
 **The decision holds.**
+
+## Re-verified 2026-12-25 (`61d9caeb2`, names of hidden pages in class IRIs)
+
+`src/handlers/ontology_agent_handler.rs` passes the ontology on when it asks what is hidden from the caller. How proposals are made and decided is as before.
+
+**The decision holds.** Checked by reading the diff.

@@ -52,9 +52,9 @@ Unit tests in `src/services/share_contents.rs` (each format, with and without a 
 
 **Partial**: no running server has opened a share for this record.
 
-## Re-verified 2026-12-25 (`0223abd74`, links in every text a reader gets)
+## Re-verified 2026-12-25 (`61d9caeb2`, links in every text a reader gets)
 
-`src/services/share_contents.rs` also goes by the names of unpublished pages, deleted ones included; the consequence above is brought up to date.
+`src/services/share_contents.rs` also goes by the names of unpublished pages, deleted ones included; the consequence above is brought up to date. The filter it uses now goes through every text of a node.
 
 **The decision holds.** Checked by reading the diff.
 

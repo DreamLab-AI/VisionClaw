@@ -18,7 +18,10 @@ use rayon::prelude::*;
 use crate::services::owl_validator::ValidationReport;
 use visionclaw_adapters::provenance_emitter::ProvenanceChain;
 use visionclaw_domain::models::graph::GraphData;
-use visionclaw_domain::ports::ontology_repository::{OwlAxiom, OwlClass, OwlProperty};
+use visionclaw_domain::ports::ontology_repository::{
+    OntologyRepository, OwlAxiom, OwlClass, OwlProperty,
+};
+use visionclaw_domain::uri::ngm;
 use visionclaw_domain::utils::visibility_filter::HiddenLinks;
 
 /// The class IRIs hidden from one caller
@@ -49,12 +52,52 @@ impl HiddenClasses {
         self
     }
 
+    /// These classes and those the store only names, by the name of a page hidden from the caller:
+    /// a page that says `is-a: "[[Private note]]"` makes an IRI of the note's name. One that a page
+    /// they see could have given stays, and so does one with a class of its own in the store.
+    pub async fn with_only_named(
+        mut self,
+        ontology: &dyn OntologyRepository,
+    ) -> Result<Self, String> {
+        let Some(links) = &self.1 else {
+            return Ok(self);
+        };
+        let slugs = links.hidden_slugs();
+        let slugs = slugs.map(|slugs| slugs.into_iter().map(str::to_string).collect());
+        let mut named = ontology
+            .classes_only_named(slugs)
+            .await
+            .map_err(|e| format!("reading the named classes: {e}"))?;
+        named.retain(|iri| {
+            ngm::parse_class_iri(iri).is_none_or(|slug| !links.is_a_visible_slug(slug))
+        });
+        self.0.extend(named);
+        Ok(self)
+    }
+
     /// `text` without the links to pages hidden from the caller.
     pub fn text(&self, text: String) -> String {
         match &self.1 {
             Some(links) => links.cut(&text),
             None => text,
         }
+    }
+
+    /// `value` without the links to hidden pages, or `None` where that leaves nothing.
+    fn value(&self, value: &mut Option<String>) {
+        if let Some(cut) = value.as_deref().and_then(|value| self.cut(value)) {
+            *value = Some(cut).filter(|cut| !cut.is_empty());
+        }
+    }
+
+    /// What is left of `value` if it loses a link.
+    fn cut(&self, value: &str) -> Option<String> {
+        self.1.as_ref()?.cut_value(value)
+    }
+
+    /// Whether nothing at all is hidden from the caller, neither a class nor a link.
+    pub fn sees_all(&self) -> bool {
+        self.is_empty() && self.1.is_none()
     }
 
     /// Whether no class is hidden. Links in text can still have to go ([`Self::text`]).
@@ -77,9 +120,9 @@ impl HiddenClasses {
         self.contains(&axiom.subject) || self.contains(&axiom.object)
     }
 
-    /// `iris` without the hidden ones.
+    /// `iris` without the hidden ones. A relation can also be stored as it was written, as a link.
     fn keep_visible(&self, iris: &mut Vec<String>) {
-        iris.retain(|iri| !self.contains(iri));
+        iris.retain(|iri| !self.contains(iri) && self.cut(iri).is_none());
     }
 
     /// A single-class read: `None` for a hidden class, as for one never stored.
@@ -91,7 +134,7 @@ impl HiddenClasses {
 
     /// A class list without the hidden classes, each survivor scrubbed of hidden IRIs.
     pub fn classes(&self, classes: Vec<OwlClass>) -> Vec<OwlClass> {
-        if self.is_empty() && self.1.is_none() {
+        if self.sees_all() {
             return classes;
         }
         // The text of a whole corpus: seconds on one thread.
@@ -105,7 +148,7 @@ impl HiddenClasses {
     /// [`Self::classes`] for a read that passes on the page text of a few classes only: that text
     /// is as it was stored, and goes through [`Self::text`] before anyone gets it.
     pub fn classes_with_page_text(&self, classes: Vec<OwlClass>) -> Vec<OwlClass> {
-        if self.is_empty() && self.1.is_none() {
+        if self.sees_all() {
             return classes;
         }
         classes
@@ -122,41 +165,96 @@ impl HiddenClasses {
 
     /// `class` with every edge to a hidden class removed: parents, the ADR-014 relationship
     /// lists, the other relationships (a key left empty goes too) and IRI-valued properties; and
-    /// its text without the links to hidden pages.
+    /// all its text without the links to hidden pages.
     fn scrub_class(&self, mut class: OwlClass) -> OwlClass {
+        // No `..`: a new field of a class has to be put on one side or the other.
+        let OwlClass {
+            parent_classes,
+            has_part,
+            is_part_of,
+            requires,
+            depends_on,
+            enables,
+            relates_to,
+            bridges_to,
+            bridges_from,
+            other_relationships,
+            properties,
+            belongs_to_domain,
+            bridges_to_domain,
+            description,
+            markdown_content,
+            term_id,
+            preferred_term,
+            label,
+            source_domain,
+            version,
+            class_type,
+            status,
+            maturity,
+            content_status,
+            owl_physicality,
+            owl_role,
+            additional_metadata,
+            // No text of the page.
+            iri: _,
+            quality_score: _,
+            authority_score: _,
+            public_access: _,
+            source_file: _,
+            file_sha1: _,
+            last_synced: _,
+        } = &mut class;
         for iris in [
-            &mut class.parent_classes,
-            &mut class.has_part,
-            &mut class.is_part_of,
-            &mut class.requires,
-            &mut class.depends_on,
-            &mut class.enables,
-            &mut class.relates_to,
-            &mut class.bridges_to,
-            &mut class.bridges_from,
+            parent_classes,
+            has_part,
+            is_part_of,
+            requires,
+            depends_on,
+            enables,
+            relates_to,
+            bridges_to,
+            bridges_from,
         ] {
             self.keep_visible(iris);
         }
-        class.other_relationships.retain(|_, targets| {
-            targets.retain(|t| !self.contains(t));
+        other_relationships.retain(|_, targets| {
+            self.keep_visible(targets);
             !targets.is_empty()
         });
-        class.properties.retain(|_, value| !self.contains(value));
-        for text in class.properties.values_mut().chain(
-            [
-                &mut class.description,
-                &mut class.markdown_content,
-                &mut class.additional_metadata,
-            ]
-            .into_iter()
-            .flatten(),
-        ) {
-            *text = self.text(std::mem::take(text));
-        }
-        for domain in [&mut class.belongs_to_domain, &mut class.bridges_to_domain] {
+        properties.retain(|_, value| {
+            let cut = self.cut(value);
+            let gone = self.contains(value) || cut.as_deref() == Some("");
+            if let Some(cut) = cut {
+                *value = cut;
+            }
+            !gone
+        });
+        for domain in [&mut *belongs_to_domain, &mut *bridges_to_domain] {
             if domain.as_deref().is_some_and(|d| self.contains(d)) {
                 *domain = None;
             }
+        }
+        for text in [description, markdown_content].into_iter().flatten() {
+            *text = self.text(std::mem::take(text));
+        }
+        for value in [
+            term_id,
+            preferred_term,
+            label,
+            source_domain,
+            version,
+            class_type,
+            status,
+            maturity,
+            content_status,
+            owl_physicality,
+            owl_role,
+            belongs_to_domain,
+            bridges_to_domain,
+            additional_metadata,
+        ] {
+            self.value(value);
         }
         class
     }
@@ -165,12 +263,13 @@ impl HiddenClasses {
     pub fn property(&self, mut property: OwlProperty) -> OwlProperty {
         self.keep_visible(&mut property.domain);
         self.keep_visible(&mut property.range);
+        self.value(&mut property.label);
         property
     }
 
     /// [`Self::property`] over a list.
     pub fn properties(&self, properties: Vec<OwlProperty>) -> Vec<OwlProperty> {
-        if self.is_empty() {
+        if self.sees_all() {
             return properties;
         }
         properties.into_iter().map(|p| self.property(p)).collect()
@@ -179,6 +278,16 @@ impl HiddenClasses {
     /// Axioms without those that name a hidden class.
     pub fn axioms(&self, mut axioms: Vec<OwlAxiom>) -> Vec<OwlAxiom> {
         axioms.retain(|a| !self.mentions(a));
+        for axiom in &mut axioms {
+            axiom.annotations.retain(|_, note| {
+                let cut = self.cut(note);
+                let gone = cut.as_deref() == Some("");
+                if let Some(cut) = cut {
+                    *note = cut;
+                }
+                !gone
+            });
+        }
         axioms
     }
 
@@ -198,7 +307,7 @@ impl HiddenClasses {
         axioms: &[OwlAxiom],
         axiom_record_iri: impl Fn(&OwlAxiom) -> String,
     ) -> GraphData {
-        if self.is_empty() {
+        if self.sees_all() {
             return graph.clone();
         }
         let mut removed: HashSet<String> = self.0.clone();
@@ -221,6 +330,9 @@ impl HiddenClasses {
             let id = u32::try_from(nodes.len() + 1).expect("node count fits the wire id");
             renumbered.insert(node.id, id);
             node.id = id;
+            if let Some(links) = &self.1 {
+                links.scrub_node(&mut node);
+            }
             nodes.push(node);
         }
         let edges = graph
@@ -236,6 +348,9 @@ impl HiddenClasses {
             .collect();
         let mut metadata = graph.metadata.clone();
         metadata.retain(|key, _| !removed.contains(key));
+        if let Some(links) = &self.1 {
+            metadata.values_mut().for_each(|row| links.scrub_row(row));
+        }
         let mut id_to_metadata = graph.id_to_metadata.clone();
         id_to_metadata.retain(|_, key| !removed.contains(key));
         GraphData {
@@ -284,7 +399,7 @@ impl HiddenClasses {
     pub fn triples_json(&self, mut graph: serde_json::Value) -> serde_json::Value {
         const RDF_TYPE: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
         const VC_AXIOM: &str = "https://narrativegoldmine.com/ns/v1#Axiom";
-        if self.is_empty() && self.1.is_none() {
+        if self.sees_all() {
             return graph;
         }
         let Some(triples) = graph

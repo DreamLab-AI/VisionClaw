@@ -180,8 +180,9 @@ impl KnowledgeGraphParser {
             metadata.insert("tags".to_string(), tags.join(", "));
         }
         // So that a link by one of them is cut too once the page may not be seen.
-        if !meta.aliases.is_empty() {
-            let aliases = serde_json::json!(meta.aliases).to_string();
+        let aliases = Self::own_aliases(&meta);
+        if !aliases.is_empty() {
+            let aliases = serde_json::json!(aliases).to_string();
             metadata.insert(visibility_filter::ALIASES_KEY.to_string(), aliases);
         }
 
@@ -361,6 +362,20 @@ impl KnowledgeGraphParser {
         }
 
         (edges, ambiguous)
+    }
+
+    /// The page's aliases. One written as a link names another page, not this one.
+    fn own_aliases(meta: &PageMeta) -> Vec<&String> {
+        let raw = meta.raw.iter().flatten();
+        let written: Vec<String> = raw
+            .filter(|(key, _)| matches!(key.as_str(), Some("aliases" | "alias")))
+            .filter_map(|(_, value)| serde_yaml::to_string(value).ok())
+            .collect();
+        let is_link = |alias: &str| {
+            let link = format!("[[{alias}");
+            alias.contains("[[") || written.iter().any(|text| text.contains(&link))
+        };
+        meta.aliases.iter().filter(|a| !is_link(a)).collect()
     }
 
     /// A page's tags: the authored frontmatter `tags` property (via

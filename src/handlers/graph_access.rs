@@ -303,11 +303,13 @@ pub fn pages_not_loaded(why: String) -> actix_web::Error {
 
 /// What is hidden from the caller of an ontology route: the [`HiddenClasses`] its reads pass
 /// through. Empty when nothing is (filter off, or full access). Without a graph to judge by
-/// ([`graph_with_pages`]) it answers [`pages_not_loaded`] rather than the unfiltered store.
+/// ([`graph_with_pages`]), or with an unreadable `ontology`, it answers [`pages_not_loaded`] rather
+/// than the unfiltered store.
 ///
 /// [`HiddenClasses`]: crate::services::ontology_visibility::HiddenClasses
 pub async fn caller_hidden_classes(
     supervisor: &Addr<GraphServiceSupervisor>,
+    ontology: &dyn visionclaw_domain::ports::ontology_repository::OntologyRepository,
     caller: &crate::settings::OptionalAuth,
 ) -> Result<crate::services::ontology_visibility::HiddenClasses, actix_web::Error> {
     if !visionclaw_domain::utils::visibility_filter::filter_enabled() {
@@ -316,7 +318,10 @@ pub async fn caller_hidden_classes(
     let graph = graph_with_pages(supervisor)
         .await
         .map_err(pages_not_loaded)?;
-    Ok(hidden_classes(&graph, caller_pubkey(caller)))
+    hidden_classes(&graph, caller_pubkey(caller))
+        .with_only_named(ontology)
+        .await
+        .map_err(pages_not_loaded)
 }
 
 /// The classes of [`hidden_class_iris`], and the links that text loses for the same caller. A page
@@ -334,9 +339,10 @@ pub fn hidden_classes(
 }
 
 /// What a caller may see of a validation report: the classes hidden from them, and whether they see
-/// every page. `Err` as from [`graph_with_pages`].
+/// every page. `Err` as from [`graph_with_pages`], and for an unreadable `ontology`.
 pub async fn report_reader(
     supervisor: &Addr<GraphServiceSupervisor>,
+    ontology: &dyn visionclaw_domain::ports::ontology_repository::OntologyRepository,
     pubkey: Option<&str>,
 ) -> Result<(crate::services::ontology_visibility::HiddenClasses, bool), String> {
     if !visionclaw_domain::utils::visibility_filter::filter_enabled() {
@@ -344,7 +350,8 @@ pub async fn report_reader(
     }
     let graph = graph_with_pages(supervisor).await?;
     let sees_all = partial_size(&graph, pubkey, true).is_none();
-    Ok((hidden_classes(&graph, pubkey), sees_all))
+    let hidden = hidden_classes(&graph, pubkey);
+    Ok((hidden.with_only_named(ontology).await?, sees_all))
 }
 
 /// Node, edge and metadata-row counts of what a caller may see.

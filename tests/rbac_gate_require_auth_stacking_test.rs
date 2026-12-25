@@ -15,7 +15,11 @@
 
 use actix_web::{http::StatusCode, test, web, App, HttpResponse};
 use nostr_sdk::prelude::Keys;
+use std::sync::Arc;
+use visionclaw_server::app_state::AppState;
+use visionclaw_server::config::AppFullSettings;
 use visionclaw_server::middleware::{RbacGate, RequireAuth};
+use visionclaw_server::services::github::{ContentAPI, GitHubClient, GitHubConfig};
 use visionclaw_server::services::nostr_service::NostrService;
 use visionclaw_server::settings::auth_extractor::AuthenticatedUser;
 use visionclaw_server::utils::auth::nip98_request_url;
@@ -55,18 +59,36 @@ async fn gate_and_require_auth_verify_a_nip98_token_once() {
     std::env::remove_var("RBAC_GATE_MODE");
     std::env::remove_var("VISIONCLAW_DEV_MODE");
 
+    // The inbox judges the excerpts of its cases by the graph and the ontology of the server.
+    visionclaw_gpu::test_device::hide_unless_asked_for("rbac_gate_require_auth_stacking");
+    let data = tempfile::tempdir().unwrap();
+    std::env::set_var("DATA_DIR", data.path());
+    std::env::set_var("ELEVATION_ACTOR_ENABLED", "0");
+    std::env::remove_var("ORCHESTRATOR_WS_URL");
+    let settings = AppFullSettings::default();
+    let shared = Arc::new(tokio::sync::RwLock::new(settings.clone()));
+    let github = GitHubClient::new(GitHubConfig::disabled(), shared).await;
+    let github = Arc::new(github.unwrap());
+    let content = Arc::new(ContentAPI::new(github.clone()));
+    let state = AppState::new(settings, github, content, None, None, None, "s".into())
+        .await
+        .expect("application state");
+
     let nostr = web::Data::new(NostrService::new());
     let app = test::init_service(
-        App::new().app_data(nostr.clone()).service(
-            web::scope("/api")
-                .wrap(RbacGate::from_env())
-                .configure(visionclaw_server::handlers::configure_broker_inbox_routes)
-                .service(
-                    web::scope("/probe")
-                        .wrap(RequireAuth::power_user())
-                        .route("/decide", web::post().to(whoami)),
-                ),
-        ),
+        App::new()
+            .app_data(nostr.clone())
+            .app_data(web::Data::new(state))
+            .service(
+                web::scope("/api")
+                    .wrap(RbacGate::from_env())
+                    .configure(visionclaw_server::handlers::configure_broker_inbox_routes)
+                    .service(
+                        web::scope("/probe")
+                            .wrap(RequireAuth::power_user())
+                            .route("/decide", web::post().to(whoami)),
+                    ),
+            ),
     )
     .await;
 

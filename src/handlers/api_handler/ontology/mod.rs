@@ -641,6 +641,7 @@ pub async fn get_validation_report(
     // ADR-060: answer as if the caller's hidden classes were never stored.
     let (hidden, sees_all) = crate::handlers::graph_access::report_reader(
         &state.graph_service_addr,
+        state.ontology_repository.as_ref(),
         crate::handlers::graph_access::caller_pubkey(&caller),
     )
     .await
@@ -891,6 +892,7 @@ pub async fn get_inferences(
     // ADR-060: answer as if the caller's hidden classes were never stored.
     let hidden = match crate::handlers::graph_access::caller_hidden_classes(
         &state.graph_service_addr,
+        state.ontology_repository.as_ref(),
         &caller,
     )
     .await
@@ -1098,6 +1100,7 @@ pub async fn get_hierarchy(
     // ADR-060: the hierarchy of the classes this caller may see.
     let hidden = match crate::handlers::graph_access::caller_hidden_classes(
         &state.graph_service_addr,
+        state.ontology_repository.as_ref(),
         &caller,
     )
     .await
@@ -1287,6 +1290,7 @@ pub async fn get_report_by_id(
     // ADR-060: answer as if the caller's hidden classes were never stored.
     let (hidden, sees_all) = crate::handlers::graph_access::report_reader(
         &state.graph_service_addr,
+        state.ontology_repository.as_ref(),
         crate::handlers::graph_access::caller_pubkey(&caller),
     )
     .await
@@ -1471,9 +1475,12 @@ async fn hidden_in_history(
     state: &AppState,
     caller: &crate::settings::OptionalAuth,
 ) -> Result<crate::services::ontology_visibility::HiddenClasses, actix_web::Error> {
-    let hidden =
-        crate::handlers::graph_access::caller_hidden_classes(&state.graph_service_addr, caller)
-            .await?;
+    let hidden = crate::handlers::graph_access::caller_hidden_classes(
+        &state.graph_service_addr,
+        state.ontology_repository.as_ref(),
+        caller,
+    )
+    .await?;
     if !visionclaw_domain::utils::visibility_filter::filter_enabled() {
         return Ok(hidden);
     }

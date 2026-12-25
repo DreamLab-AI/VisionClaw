@@ -135,9 +135,9 @@ Governed changes in `c108c4b97..2a820b9ce`, branch `revamp/server-truth`:
 
 **The decision holds.**
 
-## Re-verified 2026-12-25 (`0223abd74`, links in every text a reader gets)
+## Re-verified 2026-12-25 (`61d9caeb2`, links in every text a reader gets)
 
-`src/services/ontology_query_service.rs` leaves links to pages the reader may not see out of page texts and summaries. Basis, scope and the three answers are as before.
+`src/services/ontology_query_service.rs` leaves links to pages the reader may not see out of page texts and summaries. Basis, scope and the three answers are as before. The same holds for class IRIs made of a hidden page's name.
 
 **The decision holds.** Checked by reading the diff.
 
