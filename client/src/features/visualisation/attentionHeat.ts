@@ -7,8 +7,8 @@
  * This module subscribes to that SAME event and keeps a decaying accumulator of
  * how much attention each node is currently receiving, so the 3D layer can heat
  * a node up as agents touch it and let it cool once they move on — the file-
- * attention heatmap idiom rendered in our metadata-texture emissive path rather
- * than a 2D grid.
+ * attention heatmap idiom rendered in the brightness of the node's own colour
+ * rather than a 2D grid.
  *
  * Design:
  *  - `touch(nodeId)` adds +1 raw heat (capped), decaying the prior value to now

@@ -44,9 +44,8 @@ const fields: RegistryField[] = [
   { key: 'memoryCinematic', subgroup: 'Memory Explorer', label: 'Cinematic Mode', type: 'toggle', path: `${E}cinematic`, description: 'Director camera, audio beat sync and video export for query routes' },
   // Animation
   { key: 'nodeAnimations', subgroup: 'Animation', label: 'Node Animations', type: 'toggle', path: `${A}enableNodeAnimations`, description: 'Enable node animations' },
-  { key: 'pulseEnabled', subgroup: 'Animation', label: 'Pulse Effect', type: 'toggle', path: `${A}pulseEnabled`, description: 'Pulsing effect on nodes' },
-  { key: 'pulseSpeed', subgroup: 'Animation', label: 'Pulse Speed', type: 'slider', min: 0.1, max: 2, step: 0.1, path: `${A}pulseSpeed`, description: 'Speed of pulse' },
-  { key: 'pulseStrength', subgroup: 'Animation', label: 'Pulse Strength', type: 'slider', min: 0.1, max: 2, step: 0.1, path: `${A}pulseStrength`, description: 'Intensity of the pulse of ontology and agent bodies. Knowledge gems have Gem Pulse' },
+  { key: 'pulseEnabled', subgroup: 'Animation', label: 'Pulse Effect', type: 'toggle', path: `${A}pulseEnabled`, description: 'Page and ontology nodes glow a little stronger and weaker in turn. Agents pulse by their work' },
+  { key: 'pulseSpeed', subgroup: 'Animation', label: 'Pulse Speed', type: 'slider', min: 0.1, max: 2, step: 0.1, path: `${A}pulseSpeed`, description: 'How fast page and ontology nodes pulse. How much is Gem Pulse' },
   { key: 'selectionWave', subgroup: 'Animation', label: 'Selection Wave', type: 'toggle', path: `${A}selectionWaveEnabled`, description: 'Wave effect on selection' },
   { key: 'waveRate', subgroup: 'Animation', label: 'Wave Speed (rad/s)', type: 'slider', min: 0.3, max: 6, step: 0.3, path: `${A}waveRate`, description: 'How fast the selected node swells and shrinks: 6 is about once a second' },
 ];

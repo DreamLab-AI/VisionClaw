@@ -276,6 +276,10 @@ export const GlassEdges = forwardRef<GlassEdgesHandle, GlassEdgesProps>(
     // them through this ref don't lose access on growth.
     const uniformsRef = useRef<any>(null);
 
+    const ior = useSettingsStore(s => s.get<GemMaterialSettings>('visualisation.gemMaterial')?.ior);
+    const iorRef = useRef(ior);
+    iorRef.current = ior;
+
     /** Allocate or grow the mesh to `targetCapacity`. Disposes the old mesh. */
     const reallocate = useCallback((targetCapacity: number): THREE.InstancedMesh => {
       const initialColor = colorOverride || undefined;
@@ -286,6 +290,7 @@ export const GlassEdges = forwardRef<GlassEdgesHandle, GlassEdgesProps>(
         initialColor,
         initialOpacity,
       );
+      if (iorRef.current !== undefined) (nextMesh.material as THREE.MeshPhysicalMaterial).ior = iorRef.current;
       const prev = meshRef.current;
       if (prev) {
         // Copy prior per-instance colours before replacing the attribute
@@ -397,21 +402,11 @@ export const GlassEdges = forwardRef<GlassEdgesHandle, GlassEdgesProps>(
     const glowSettingsRef = useRef(glowSettings);
     glowSettingsRef.current = glowSettings;
 
-    // Apply shared gem material settings (ior, transmission) from settings store
-    const gemSettings = useSettingsStore(s => s.get<GemMaterialSettings>('visualisation.gemMaterial'));
+    // The tubes' index of refraction. Their transmission stays 0 (GlassEdgeMaterial): it would
+    // mask the opacity that edges.opacity sets, and whiten the weave.
     useEffect(() => {
-      if (!gemSettings) return;
-      const m = meshRef.current ?? mesh;
-      const mat = m.material as THREE.MeshPhysicalMaterial;
-      if (gemSettings.ior !== undefined) mat.ior = gemSettings.ior;
-      // Edges intentionally keep transmission 0 so the opacity/alpha channel
-      // (driven by edges.opacity via the TSL opacityNode) has full authority
-      // over edge visibility. The shared gemMaterial.transmission applies to
-      // node gems, NOT edges — applying it here re-introduced the white,
-      // opaque-ish weave (transmission masks alpha) that swamped the nodes.
-      mat.transmission = 0;
-      mat.needsUpdate = true;
-    }, [gemSettings, mesh]);
+      if (ior !== undefined) ((meshRef.current ?? mesh).material as THREE.MeshPhysicalMaterial).ior = ior;
+    }, [ior, mesh]);
 
     /** Ensure capacity is sufficient for `edgeCount`. May reallocate. */
     const ensureCapacity = useCallback((edgeCount: number): THREE.InstancedMesh => {

@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 166f7d5b7a7b1fc930c362c225e1651050254634
+verified_commit: f1c1a64fb35564a9de04c102e0a730a1ed05cddc
 verified_paths: [client/src/features/control-center/registry/placement.ts, client/src/features/control-center/registry/manifest.ts, client/src/features/control-center/registry/ia.json, xr-client/data/ia.json, client/src/store/settings/retiredPaths.ts, client/src/features/control-center/state/settingWrites.ts, client/src/features/control-center/integrationSlots.ts, client/src/features/control-center/drawer/RightDrawer.tsx, client/src/features/control-center/hooks/useExclusiveSidePanels.ts, client/src/features/control-center/macros/MacroBar.tsx]
 relates: [ADR-2179, ADR-2180, ADR-2181, ADR-2182, ADR-2183, ADR-2184, ADR-2185, ADR-2186, ADR-2187, ADR-2188]
 owner: jjohare
@@ -498,5 +498,27 @@ In a window of at most 800 px height the five dials fold into their menu, as in 
 
 From the review of 959e88569: a dialog in place of the menu, which kept Tab from the sliders; in a
 narrow window the words give way; capitals by one rule for every reader; tests for both changes.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`2175efee9`, feat(client): page and ontology nodes shine in their own colour)
+
+The glow was a fixed blue or violet, dimmed by quality, age and authority; it hid the colour
+scale. Gem Glow and Gem Pulse act now, four controls without effect are gone, and Gem IOR is
+called Edge Reflection, since it acts on edges alone (ADR-2273).
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`4260f9274`, fix(client): one glow for pages and ontology nodes, and a touch that shows on every colour)
+
+From the review of 12d882001: the strength of the glow follows Gem Glow and Gem Pulse alone, the
+brightening by an agent's touch is no longer capped, five controls nothing reads are gone, and
+GemNodes and GlassEdges have tests that catch the reviewer's plants.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`f1c1a64fb`, Merge main (node colours, #170) into desk-names)
+
+Text conflicts only, in CHANGELOG and ADR-2189: both sides kept.
 
 **The decision holds.**
