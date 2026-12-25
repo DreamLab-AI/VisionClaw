@@ -511,6 +511,11 @@ mod tests {
                 assert_eq!(hash(method, body), [want], "{method} {body:?}");
             }
             assert_ne!(hash(method, "é"), hash(method, "e"));
+            // All of a long one: NIST's million times "a".
+            assert_eq!(
+                hash(method, &"a".repeat(1_000_000)),
+                ["cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0"]
+            );
         }
         assert!(hash("GET", "").is_empty());
         assert!(hash("HEAD", "").is_empty());
