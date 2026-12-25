@@ -280,6 +280,7 @@ impl SqliteKpiRepository {
     pub async fn open(db_path: &Path) -> Result<Self> {
         let conn = Connection::open(db_path).await.map_err(map_db_err)?;
         conn.call(|c| -> rusqlite::Result<_> {
+            super::sqlite_wal::wait_and_use_wal(c)?;
             c.execute_batch(CREATE_SCHEMA)?;
             apply_additive_migrations(c)?;
             Ok(())

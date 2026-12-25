@@ -438,4 +438,11 @@ The settings store has a table for these targets. No GPU buffer or default chang
 
 names-in-every-spelling c1857c582
 
+## Re-verified 2026-12-25 (`b9c407c9c`, Every SQLite store waits for who writes to its new file)
+
+A file that is not in WAL mode yet, while another connection writes to it, refused the switch at once: SQLite
+does not ask the busy handler there, whatever the timeout. Two parts that open a new store together could
+meet that. All five stores now set the wait and try the switch again through one helper, for ten seconds at
+most. The tests hold the lock from a second connection; without the cure both fail.
+
 **The decision holds.**
