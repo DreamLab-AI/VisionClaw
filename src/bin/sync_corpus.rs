@@ -21,15 +21,17 @@ use visionclaw_server::services::github::config::GitHubConfig;
 use visionclaw_server::services::github::content_enhanced::EnhancedContentAPI;
 use visionclaw_server::services::github_sync_service::GitHubSyncService;
 
-#[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
+fn main() -> Result<(), Box<dyn std::error::Error>> {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
-
-    log::info!("Starting full corpus sync (Oxigraph backend)");
-
+    // Before the runtime: the environment must not change once other threads may read it.
     if let Some(warning) = visionclaw_server::config::env_file::load() {
         log::warn!("{warning}");
     }
+    tokio::runtime::Runtime::new()?.block_on(sync())
+}
+
+async fn sync() -> Result<(), Box<dyn std::error::Error>> {
+    log::info!("Starting full corpus sync (Oxigraph backend)");
 
     // Open Oxigraph store for both KG and ontology (ADR-11 — single embedded store)
     let data_dir = std::env::var("DATA_DIR").unwrap_or_else(|_| "./data".to_string());

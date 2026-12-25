@@ -75,6 +75,13 @@ impl Default for MockOntologyRepository {
 
 #[async_trait]
 impl OntologyRepository for MockOntologyRepository {
+    async fn corpus_classes_but(
+        &self,
+        _: std::collections::HashSet<String>,
+    ) -> OntResult<std::collections::HashSet<String>> {
+        Ok(Default::default())
+    }
+
     async fn load_ontology_graph(&self) -> OntResult<Arc<GraphData>> {
         let g = self.graph.read().await;
         match &*g {

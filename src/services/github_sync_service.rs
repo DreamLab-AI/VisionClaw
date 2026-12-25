@@ -1488,14 +1488,9 @@ impl GitHubSyncService {
         );
 
         self.onto_repo
-            .save_ontology_graph(&ontology_graph)
+            .rebuild_from_corpus(&ontology_graph)
             .await
-            .map_err(|e| format!("save_ontology_graph: {}", e))?;
-        // Without the record the next ordinary sync makes it; nothing else depends on it here.
-        if let Err(e) = self.onto_repo.record_corpus_rebuild(&ontology_graph).await {
-            warn!("The corpus classes were not recorded (non-fatal): {e}");
-            stats.errors.push(format!("assert_record: {e}"));
-        }
+            .map_err(|e| format!("rebuild_from_corpus: {}", e))?;
 
         // Honest reporting: count of ontology class nodes written to the assert
         // graph (was initialised 0 and never incremented before this fix).

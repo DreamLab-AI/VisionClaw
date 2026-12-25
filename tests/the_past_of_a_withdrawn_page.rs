@@ -52,8 +52,7 @@ async fn it_is_not_in_state_at_and_has_no_provenance() {
                 node.metadata.insert("public".into(), "true".into());
                 graph.nodes.push(node);
             }
-            ontology.save_ontology_graph(&graph).await.unwrap();
-            ontology.record_corpus_rebuild(&graph).await.unwrap();
+            ontology.rebuild_from_corpus(&graph).await.unwrap();
             let agent = CorpusAgent::Ready(format!("did:nostr:{}", "b".repeat(64)));
             let at = format!("2026-12-{day:02}T00:00:00Z").parse().unwrap();
             let report = verify_and_record(ontology.store(), &graph, &agent, at);

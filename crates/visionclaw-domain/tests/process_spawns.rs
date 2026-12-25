@@ -61,6 +61,11 @@ const SPAWNS: &[(&str, usize, &str)] = &[
         "the test binary itself, with a value that is not UTF-8 in its environment",
     ),
     (
+        "src/handlers/socket_flow_handler/layout_engine_tests.rs",
+        1,
+        "the test binary itself, with a data folder of its own",
+    ),
+    (
         "src/services/github_pr_service.rs",
         2,
         "git hash-object, to check our blob hash in a unit test",

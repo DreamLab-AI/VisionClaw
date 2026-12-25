@@ -26,6 +26,7 @@ use visionclaw_server::handlers::api_handler::analytics::{
 use visionclaw_server::handlers::api_handler::{ontology, ontology_physics};
 use visionclaw_server::handlers::consolidated_health_handler;
 use visionclaw_server::handlers::ontology_agent_handler::configure_ontology_agent_routes;
+use visionclaw_server::handlers::ontology_derived_handler;
 use visionclaw_server::handlers::socket_flow_handler::socket_flow_handler;
 use visionclaw_server::ports::knowledge_graph_repository::KnowledgeGraphRepository;
 use visionclaw_server::services::github::{ContentAPI, GitHubClient, GitHubConfig};
@@ -140,6 +141,23 @@ async fn told_by_the_socket(port: u16, who: &Keys) -> (Value, Value) {
     (metrics.unwrap(), progress.unwrap())
 }
 
+/// Routes that ask who the caller is before anything else.
+const SIGNED_IN_ONLY: [&str; 2] = ["/state-at", "/provenance"];
+
+/// `reply` is the refusal of a route that has no page to judge by.
+async fn refuses<B: actix_web::body::MessageBody>(
+    path: &str,
+    reply: actix_web::dev::ServiceResponse<B>,
+) {
+    let status = reply.status().as_u16();
+    let retry = reply.headers().contains_key("Retry-After");
+    let said = test::read_body(reply).await;
+    let said = String::from_utf8_lossy(&said);
+    assert_eq!((status, retry), (503, true), "{path}: {said}");
+    assert!(said.contains("graph_loading"), "{path}: {said}");
+    assert!(!said.contains("rivate"), "{path}: {said}");
+}
+
 #[actix_web::test]
 async fn whole_graph_figures_go_only_to_those_who_see_the_whole_graph() {
     visionclaw_gpu::test_device::hide_unless_asked_for("whole_graph_figures_routes");
@@ -165,6 +183,9 @@ async fn whole_graph_figures_go_only_to_those_who_see_the_whole_graph() {
     let mut state = AppState::new(settings, github, content, None, None, None, "s".into())
         .await
         .expect("application state");
+    // Read when the service starts.
+    let power = Keys::generate();
+    std::env::set_var("POWER_USER_PUBKEYS", power.public_key().to_hex());
     state.set_nostr_service(NostrService::new());
 
     let owner = Keys::generate();
@@ -256,6 +277,7 @@ async fn whole_graph_figures_go_only_to_those_who_see_the_whole_graph() {
             .route("/wss", web::get().to(socket_flow_handler))
             .service(
                 web::scope("/api")
+                    .configure(ontology_derived_handler::configure_routes)
                     .configure(ontology::config)
                     .configure(configure_ontology_agent_routes)
                     .configure(analytics::config)
@@ -439,6 +461,15 @@ async fn whole_graph_figures_go_only_to_those_who_see_the_whole_graph() {
     }
 
     // The class of the private pages is for their owner, until the pages are gone.
+    let post = async |path: &str, who: &Keys, body: Value| {
+        let token = token_for(who, "POST", format!("http://localhost{path}"));
+        let request = test::TestRequest::post()
+            .uri(path)
+            .insert_header(("Host", "localhost"))
+            .insert_header(("Authorization", token))
+            .set_json(body);
+        test::call_service(&app, request.to_request()).await
+    };
     let discover = async |who: Option<&Keys>| {
         let path = "/api/ontology-agent/discover";
         let mut request = test::TestRequest::post()
@@ -547,29 +578,60 @@ async fn whole_graph_figures_go_only_to_those_who_see_the_whole_graph() {
     let pages = (1..=PUBLIC + PRIVATE).collect();
     adapter.batch_remove_nodes(pages).await.unwrap();
     graph.send(ReloadGraphFromDatabase).await.unwrap().unwrap();
+    // Every route that hides classes from its caller. One that is missing here can fail open unseen.
     for path in [
-        "/api/ontology/report?jobId=job",
-        "/api/ontology/reports/job",
+        "/graph",
+        "/inferred",
+        "/classes",
+        "/classes/urn:t:PrivateClass",
+        "/classes/urn:t:PrivateClass/axioms",
+        "/properties",
+        "/properties/urn:t:PrivateClass",
+        "/inference",
+        "/validate",
+        "/metrics",
+        "/inferences",
+        "/hierarchy",
+        "/report?jobId=job",
+        "/reports/job",
+        "/state-at?t=2026-12-25T00:00:00Z",
+        "/provenance?entity=urn:t:PrivateClass",
     ] {
-        let status = answer(path, Some(&stranger)).await.status();
-        assert_eq!(status.as_u16(), 503, "{path}");
-    }
-    for path in ["/api/ontology/classes", "/api/ontology/hierarchy"] {
+        let path = format!("/api/ontology{path}");
         for who in [None, Some(&stranger), Some(&owner)] {
-            let reply = answer(path, who).await;
-            assert_eq!(reply.status().as_u16(), 503, "{path}");
-            assert!(reply.headers().contains_key("Retry-After"), "{path}");
-            let said: Value = test::read_body_json(reply).await;
-            assert_eq!(said["error"], "graph_loading", "{path}");
-            assert!(!said.to_string().contains("rivate"), "{path}: {said}");
+            if who.is_none() && SIGNED_IN_ONLY.iter().any(|only| path.contains(only)) {
+                continue;
+            }
+            refuses(&path, answer(&path, who).await).await;
         }
     }
-    let (status, said) = discover(None).await;
-    assert_eq!(status, 503);
-    assert!(
-        said.contains("not loaded yet") && !said.contains("rivate"),
-        "{said}"
-    );
+    let path = "/api/ontology/derived/summary";
+    refuses(path, answer(path, Some(&power)).await).await;
+    let select = json!({ "query": "SELECT ?s WHERE { ?s ?p ?o } LIMIT 1" });
+    for (path, body) in [
+        ("/api/ontology/query", select.clone()),
+        ("/api/ontology/sparql", select),
+        (
+            "/api/ontology-agent/discover",
+            json!({ "query": "Privateclass" }),
+        ),
+        ("/api/ontology-agent/read", json!({ "iri": PRIVATE_CLASS })),
+        (
+            "/api/ontology-agent/query",
+            json!({ "cypher": "MATCH (n) RETURN n" }),
+        ),
+        (
+            "/api/ontology-agent/traverse",
+            json!({ "startIri": PRIVATE_CLASS }),
+        ),
+        ("/api/ontology-agent/validate", json!({ "axioms": [] })),
+        (
+            "/api/ontology-agent/check",
+            json!({ "subject": PRIVATE_CLASS, "class": PRIVATE_CLASS }),
+        ),
+    ] {
+        refuses(path, post(path, &power, body).await).await;
+    }
     let told = validation_told(&mut listening[0], &ontology).await;
     assert_eq!(told["status"], "error", "{told}");
     assert!(told.get("constraints").is_none(), "{told}");

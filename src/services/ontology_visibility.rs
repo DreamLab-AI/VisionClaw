@@ -16,13 +16,14 @@ use std::collections::{HashMap, HashSet};
 use rayon::prelude::*;
 
 use crate::services::owl_validator::ValidationReport;
+use visionclaw_adapters::oxigraph_ontology_repository::node_class_iri;
 use visionclaw_adapters::provenance_emitter::ProvenanceChain;
 use visionclaw_domain::models::graph::GraphData;
 use visionclaw_domain::ports::ontology_repository::{
     OntologyRepository, OwlAxiom, OwlClass, OwlProperty,
 };
 use visionclaw_domain::uri::ngm;
-use visionclaw_domain::utils::visibility_filter::HiddenLinks;
+use visionclaw_domain::utils::visibility_filter::{node_is_visible, HiddenLinks};
 
 /// The class IRIs hidden from one caller
 /// ([`crate::handlers::graph_access::hidden_class_iris`]), and the links their text loses.
@@ -59,6 +60,23 @@ impl HiddenClasses {
     pub fn with_withdrawn(mut self, iris: HashSet<String>) -> Self {
         self.iris.extend(iris);
         self
+    }
+
+    /// These classes and those of the store that pages gave it, but none in `graph` that the caller
+    /// (`pubkey`) sees. During a sync and after a stop in one, the store has classes of pages that
+    /// are not loaded, and nobody can say whose they are.
+    pub async fn with_unknown(
+        mut self,
+        graph: &GraphData,
+        pubkey: Option<&str>,
+        ontology: &dyn OntologyRepository,
+    ) -> Result<Self, String> {
+        let seen = graph.nodes.iter().filter(|n| node_is_visible(n, pubkey));
+        let known = seen.map(node_class_iri).collect();
+        let unknown = ontology.corpus_classes_but(known).await;
+        self.iris
+            .extend(unknown.map_err(|e| format!("reading the classes of the corpus: {e}"))?);
+        Ok(self)
     }
 
     /// These classes and those the store only names, by the name of a page hidden from the caller:

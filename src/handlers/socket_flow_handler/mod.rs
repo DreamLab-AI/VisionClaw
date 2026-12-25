@@ -79,3 +79,6 @@ impl StreamHandler<Result<ws::Message, ws::ProtocolError>> for SocketFlowServer 
         }
     }
 }
+
+#[cfg(test)]
+mod layout_engine_tests;

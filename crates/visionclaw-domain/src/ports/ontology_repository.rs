@@ -6,7 +6,7 @@
 
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use crate::models::graph::GraphData;
@@ -106,6 +106,10 @@ pub trait OntologyRepository: Send + Sync {
         iris.sort();
         Ok(iris)
     }
+
+    /// The classes of the store that a page of the corpus gave it, whatever has become of the page,
+    /// without those `known`. A class written at runtime is not one of them.
+    async fn corpus_classes_but(&self, known: HashSet<String>) -> Result<HashSet<String>>;
 
     async fn add_owl_property(&self, property: &OwlProperty) -> Result<String>;
 

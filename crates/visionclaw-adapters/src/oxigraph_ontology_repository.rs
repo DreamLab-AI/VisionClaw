@@ -30,7 +30,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use crate::sparql_migrations::GRAPH_MIGRATIONS;
-use oxigraph::model::{NamedNodeRef, Subject, Term};
+use oxigraph::model::{NamedNodeRef, QuadRef, Subject, Term};
 use oxigraph::sparql::QueryResults;
 use oxigraph::store::Store;
 
@@ -583,6 +583,8 @@ const P_RUN_ID: &str = "https://narrativegoldmine.com/ns/v1#runId";
 const P_CLOSURE_DIGEST: &str = "https://narrativegoldmine.com/ns/v1#closureDigest";
 /// On the assert graph's own IRI, in [`GRAPH_MIGRATIONS`], which no rebuild clears.
 const P_CORPUS_CLASS_GIVEN: &str = "https://narrativegoldmine.com/ns/v1#corpusClassGiven";
+/// Beside those records: a random text, another one after each change to them.
+const P_CORPUS_CLASSES_REVISION: &str = "https://narrativegoldmine.com/ns/v1#corpusClassesRevision";
 const RDFS_SUBCLASS_OF: &str = "http://www.w3.org/2000/01/rdf-schema#subClassOf";
 const OWL_DISJOINT_WITH: &str = "http://www.w3.org/2002/07/owl#disjointWith";
 const OWL_EQUIVALENT_CLASS: &str = "http://www.w3.org/2002/07/owl#equivalentClass";
@@ -614,6 +616,8 @@ pub struct OxigraphOntologyRepository {
     store: Arc<Store>,
     /// See [`Self::lock_derived`].
     derived: tokio::sync::Mutex<()>,
+    /// The corpus classes as last read, and the revision they had.
+    given: Arc<std::sync::Mutex<Option<(Term, Arc<HashSet<String>>)>>>,
 }
 
 impl OxigraphOntologyRepository {
@@ -666,6 +670,7 @@ impl OxigraphOntologyRepository {
         Self {
             store,
             derived: tokio::sync::Mutex::new(()),
+            given: Default::default(),
         }
     }
 
@@ -783,15 +788,19 @@ impl OxigraphOntologyRepository {
             .collect())
     }
 
-    /// Record that the assert graph was just rebuilt from `graph`: it was given these classes, and
-    /// what it was given before no longer counts.
-    pub async fn record_corpus_rebuild(&self, graph: &GraphData) -> RepoResult<()> {
+    /// [`OntologyRepository::save_ontology_graph`] with a graph read from the corpus, and in the same
+    /// transaction the record that the store was given these classes; what it was given before no
+    /// longer counts. Never one without the other: who may see a class is judged by the record
+    /// ([`OntologyRepository::corpus_classes_but`]).
+    pub async fn rebuild_from_corpus(&self, graph: &GraphData) -> RepoResult<()> {
         let given = given_block(graph.nodes.iter().map(node_class_iri));
         self.run_update(format!(
-            "{PROLOGUE}\
+            "{} ;\n\
              DELETE WHERE {{ GRAPH <{GRAPH_MIGRATIONS}> {{ \
              <{GRAPH_ONTOLOGY}> <{P_CORPUS_CLASS_GIVEN}> ?class }} }} ;\n\
-             INSERT DATA {{\n{given}}}\n"
+             INSERT DATA {{\n{given}}} ;\n{}",
+            replace_assert_graph(graph),
+            new_corpus_revision()
         ))
         .await
     }
@@ -803,8 +812,9 @@ impl OxigraphOntologyRepository {
         self.run_update(format!(
             "{PROLOGUE}{} ;\n\
              DELETE DATA {{ GRAPH <{GRAPH_MIGRATIONS}> {{ \
-             <{GRAPH_ONTOLOGY}> <{P_CORPUS_CLASS_GIVEN}> <{iri}> }} }}\n",
-            remove_class_operations(iri)
+             <{GRAPH_ONTOLOGY}> <{P_CORPUS_CLASS_GIVEN}> <{iri}> }} }} ;\n{}",
+            remove_class_operations(iri),
+            new_corpus_revision()
         ))
         .await
     }
@@ -866,7 +876,8 @@ impl OxigraphOntologyRepository {
         update.push_str(&given_block(
             iris.into_iter().filter(|iri| !given.contains(iri)),
         ));
-        update.push_str("}\n");
+        update.push_str("} ;\n");
+        update.push_str(&new_corpus_revision());
         self.run_update(update).await?;
         Ok(CorpusClassesAdded {
             classes: new.len(),
@@ -1838,6 +1849,27 @@ impl OxigraphOntologyRepository {
 
 #[async_trait]
 impl OntologyRepository for OxigraphOntologyRepository {
+    async fn corpus_classes_but(&self, known: HashSet<String>) -> RepoResult<HashSet<String>> {
+        let store = Arc::clone(&self.store);
+        let read = Arc::clone(&self.given);
+        tokio::task::spawn_blocking(move || {
+            let given = corpus_classes_now(&store, &read)?;
+            let a = NamedNodeRef::new_unchecked(P_TYPE);
+            let class = NamedNodeRef::new_unchecked(T_VC_ONTOLOGY_CLASS);
+            let ontology = NamedNodeRef::new_unchecked(GRAPH_ONTOLOGY);
+            let mut held = HashSet::new();
+            for iri in given.iter().filter(|iri| !known.contains(*iri)) {
+                let quad = QuadRef::new(NamedNodeRef::new_unchecked(iri), a, class, ontology);
+                if store.contains(quad).map_err(db_err)? {
+                    held.insert(iri.clone());
+                }
+            }
+            Ok(held)
+        })
+        .await
+        .map_err(|e| OntologyRepositoryError::DatabaseError(e.to_string()))?
+    }
+
     async fn load_ontology_graph(&self) -> RepoResult<Arc<GraphData>> {
         // SPARQL: stream every triple from the assert graph then fold
         // class subjects into Nodes, edge predicates into Edges.
@@ -2086,25 +2118,7 @@ impl OntologyRepository for OxigraphOntologyRepository {
     }
 
     async fn save_ontology_graph(&self, graph: &GraphData) -> RepoResult<()> {
-        // CLEAR + bulk INSERT pattern. Single atomic SPARQL Update.
-        let mut update = String::with_capacity(8192);
-        update.push_str(PROLOGUE);
-        // First ingest has no assert graph yet. Clearing absent state is an
-        // idempotent initialisation step, not a reason to skip the INSERT.
-        update.push_str(&format!("CLEAR SILENT GRAPH <{GRAPH_ONTOLOGY}> ;\n"));
-        update.push_str(&format!("INSERT DATA {{\n  GRAPH <{GRAPH_ONTOLOGY}> {{\n"));
-        // IRI-object triples (class typing and class relations) come from the
-        // one shared projection the corpus-history writer also uses (ADR-2022),
-        // so the history and the assert graph cannot disagree on what a node or
-        // edge means.
-        for (s, p, o) in ontology_graph_iri_triples(graph) {
-            update.push_str(&format!("    <{s}> <{p}> <{o}> .\n"));
-        }
-        for node in &graph.nodes {
-            push_class_literals(&mut update, node);
-        }
-        update.push_str("  }\n}\n");
-        self.run_update(update).await
+        self.run_update(replace_assert_graph(graph)).await
     }
 
     async fn save_ontology(
@@ -3502,6 +3516,75 @@ fn remove_class_operations(iri: &str) -> String {
     )
 }
 
+/// The operation that ends every change to the record of corpus classes.
+fn new_corpus_revision() -> String {
+    let revision = format!("<{GRAPH_ONTOLOGY}> <{P_CORPUS_CLASSES_REVISION}>");
+    format!(
+        "DELETE {{ GRAPH <{GRAPH_MIGRATIONS}> {{ {revision} ?old }} }}\n\
+         INSERT {{ GRAPH <{GRAPH_MIGRATIONS}> {{ {revision} ?new }} }}\n\
+         WHERE {{ BIND(STRUUID() AS ?new)\n\
+           OPTIONAL {{ GRAPH <{GRAPH_MIGRATIONS}> {{ {revision} ?old }} }} }}\n"
+    )
+}
+
+/// The recorded corpus classes. To read tens of thousands takes a tenth of a second, and every
+/// ontology route asks, so they are `kept` for as long as the store has the same revision of them. A
+/// record without a revision, from before there was one, is read each time.
+fn corpus_classes_now(
+    store: &Store,
+    kept: &std::sync::Mutex<Option<(Term, Arc<HashSet<String>>)>>,
+) -> RepoResult<Arc<HashSet<String>>> {
+    let objects = |predicate| {
+        let quads = store.quads_for_pattern(
+            Some(NamedNodeRef::new_unchecked(GRAPH_ONTOLOGY).into()),
+            Some(NamedNodeRef::new_unchecked(predicate)),
+            None,
+            Some(NamedNodeRef::new_unchecked(GRAPH_MIGRATIONS).into()),
+        );
+        quads.map(|quad| quad.map(|quad| quad.object).map_err(db_err))
+    };
+    // Before the classes: if they change in between, the next caller finds another revision.
+    let revision = objects(P_CORPUS_CLASSES_REVISION).next().transpose()?;
+    let kept_now = || kept.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((of, classes)) = kept_now().as_ref() {
+        if Some(of) == revision.as_ref() {
+            return Ok(Arc::clone(classes));
+        }
+    }
+    let mut classes = HashSet::new();
+    for object in objects(P_CORPUS_CLASS_GIVEN) {
+        if let Term::NamedNode(iri) = object? {
+            classes.insert(iri.into_string());
+        }
+    }
+    let classes = Arc::new(classes);
+    *kept_now() = revision.map(|revision| (revision, Arc::clone(&classes)));
+    Ok(classes)
+}
+
+/// The update that replaces the assert graph by the classes of `graph`: CLEAR and bulk INSERT, one
+/// transaction.
+fn replace_assert_graph(graph: &GraphData) -> String {
+    let mut update = String::with_capacity(8192);
+    update.push_str(PROLOGUE);
+    // First ingest has no assert graph yet. Clearing absent state is an
+    // idempotent initialisation step, not a reason to skip the INSERT.
+    update.push_str(&format!("CLEAR SILENT GRAPH <{GRAPH_ONTOLOGY}> ;\n"));
+    update.push_str(&format!("INSERT DATA {{\n  GRAPH <{GRAPH_ONTOLOGY}> {{\n"));
+    // IRI-object triples (class typing and class relations) come from the
+    // one shared projection the corpus-history writer also uses (ADR-2022),
+    // so the history and the assert graph cannot disagree on what a node or
+    // edge means.
+    for (s, p, o) in ontology_graph_iri_triples(graph) {
+        update.push_str(&format!("    <{s}> <{p}> <{o}> .\n"));
+    }
+    for node in &graph.nodes {
+        push_class_literals(&mut update, node);
+    }
+    update.push_str("  }\n}\n");
+    update
+}
+
 /// The record behind [`OxigraphOntologyRepository::add_new_corpus_classes`], as a `GRAPH` block.
 fn given_block(iris: impl Iterator<Item = String>) -> String {
     let mut block = format!("  GRAPH <{GRAPH_MIGRATIONS}> {{\n");
@@ -3514,7 +3597,8 @@ fn given_block(iris: impl Iterator<Item = String>) -> String {
     block
 }
 
-fn node_class_iri(node: &Node) -> String {
+/// The IRI of the class that the page behind `node` gives the store.
+pub fn node_class_iri(node: &Node) -> String {
     node.owl_class_iri
         .clone()
         .unwrap_or_else(|| ngm::class_iri(&slug(&node.metadata_id)))
@@ -3588,6 +3672,56 @@ mod tests {
 
     fn in_memory_repo() -> OxigraphOntologyRepository {
         OxigraphOntologyRepository::from_store(Arc::new(Store::new().unwrap()))
+    }
+
+    /// Every change to the corpus classes is seen at once, also one made through another handle.
+    #[tokio::test]
+    async fn the_corpus_classes_are_those_of_now() {
+        let store = Arc::new(Store::new().unwrap());
+        let reader = OxigraphOntologyRepository::from_store(Arc::clone(&store));
+        let writer = OxigraphOntologyRepository::from_store(store);
+        let pages = |iris: &[&str]| {
+            let mut graph = GraphData::new();
+            for iri in iris {
+                let mut node = Node::new_with_id(iri.to_string(), None);
+                node.owl_class_iri = Some(iri.to_string());
+                graph.nodes.push(node);
+            }
+            graph
+        };
+        let read = async |known: &[&str]| {
+            let known = known.iter().map(|iri| iri.to_string()).collect();
+            let classes = reader.corpus_classes_but(known).await.unwrap();
+            let mut classes: Vec<String> = classes.into_iter().collect();
+            classes.sort();
+            classes
+        };
+        assert!(read(&[]).await.is_empty());
+        let (a, b, c) = ("urn:t:A", "urn:t:B", "urn:t:C");
+        writer.add_new_corpus_classes(&pages(&[a])).await.unwrap();
+        assert_eq!(read(&[]).await, [a]);
+        let more = pages(&[a, b]);
+        writer.add_new_corpus_classes(&more).await.unwrap();
+        assert_eq!(read(&[]).await, [a, b]);
+        assert_eq!(read(&[a, c]).await, [b], "without the known ones");
+        writer.withdraw_corpus_class(a).await.unwrap();
+        // Written again at runtime, it is no class of the corpus.
+        let runtime = OwlClass {
+            iri: a.into(),
+            ..OwlClass::default()
+        };
+        writer.add_owl_class(&runtime).await.unwrap();
+        assert_eq!(read(&[]).await, [b]);
+        writer.rebuild_from_corpus(&pages(&[a, c])).await.unwrap();
+        assert_eq!(read(&[]).await, [a, c]);
+        // Deleted by hand: on record, and not in the store.
+        writer.remove_owl_class(a).await.unwrap();
+        assert_eq!(read(&[]).await, [c]);
+        writer.rebuild_from_corpus(&pages(&[c, b])).await.unwrap();
+        assert_eq!(read(&[]).await, [b, c]);
+        let more = pages(&[c, b, "urn:t:D"]);
+        writer.add_new_corpus_classes(&more).await.unwrap();
+        assert_eq!(read(&[]).await, [b, c, "urn:t:D"]);
     }
 
     // ---- WS-1: real SHACL shape loading ----------------------------------
