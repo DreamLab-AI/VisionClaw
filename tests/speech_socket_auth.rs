@@ -1695,6 +1695,78 @@ async fn a_used_event_stays_used_however_it_is_spelled() {
     v.done();
 }
 
+/// Without encryption anybody on the network can see a sign-in. The answer to a socket's own
+/// challenge is worth nothing to them, even when it never reached the server.
+#[actix_web::test]
+async fn an_answer_to_a_challenge_signs_in_on_its_own_connection_alone() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let mut v = Verdicts::default();
+    let b64 = |event: &str| base64::engine::general_purpose::STANDARD.encode(event);
+    let frame =
+        |event: &str| M::Text(json!({"type": "authenticate", "event": b64(event)}).to_string());
+    async fn challenge(ws: &mut Ws) -> String {
+        ws.send(M::Text(json!({"type": "challenge"}).to_string()))
+            .await
+            .unwrap();
+        let told: Value = serde_json::from_str(&wait_text(ws, "\"challenge\"").await).unwrap();
+        told["challenge"].as_str().unwrap().to_string()
+    }
+    let answer = |challenge: &str| {
+        let url = format!("{}/ws/speech", w.own_origin());
+        EventBuilder::new(Kind::HttpAuth, "")
+            .tags([
+                Tag::custom(TagKind::Custom("u".into()), [url.as_str()]),
+                Tag::custom(TagKind::Custom("method".into()), ["GET"]),
+                Tag::custom(TagKind::Custom("challenge".into()), [challenge]),
+            ])
+            .sign_with_keys(&w.editor)
+            .unwrap()
+            .as_json()
+    };
+
+    let mut ws = w.unsigned_speech().await;
+    let given = challenge(&mut ws).await;
+    assert_eq!(given.len(), 64);
+    // Seen on the way, and not yet used.
+    let seen = answer(&given);
+    let own = ("Origin", w.own_origin());
+    let header = ("Authorization", format!("Nostr {}", b64(&seen)));
+    for (carrier, credential) in [("protocol", World::as_protocol(&seen)), ("header", header)] {
+        let got = w.status("/ws/speech", &[own.clone(), credential]).await;
+        v.expect(
+            "/ws/speech",
+            &format!("the answer as a {carrier}"),
+            got,
+            401,
+        );
+    }
+    let mut asked_nothing = w.unsigned_speech().await;
+    asked_nothing.send(frame(&seen)).await.unwrap();
+    wait_text(&mut asked_nothing, "authenticate_error").await;
+    let mut asked_too = w.unsigned_speech().await;
+    assert_ne!(challenge(&mut asked_too).await, given);
+    asked_too.send(frame(&seen)).await.unwrap();
+    wait_text(&mut asked_too, "authenticate_error").await;
+
+    // None of which spoils it where it belongs.
+    ws.send(frame(&seen)).await.unwrap();
+    wait_text(&mut ws, "authenticate_success").await;
+    ws.send(frame(&seen)).await.unwrap();
+    wait_text(&mut ws, "authenticate_error").await;
+
+    // Whoever asked must answer, and has one try.
+    let mut ws = w.unsigned_speech().await;
+    let given = challenge(&mut ws).await;
+    ws.send(frame(&w.signed_event(&w.editor, "/ws/speech")))
+        .await
+        .unwrap();
+    wait_text(&mut ws, "authenticate_error").await;
+    ws.send(frame(&answer(&given))).await.unwrap();
+    wait_text(&mut ws, "authenticate_error").await;
+    v.done();
+}
+
 /// A browser session key signs requests for its owner; it may not trade itself
 /// for a session, neither the owner's nor one of its own.
 #[actix_web::test]

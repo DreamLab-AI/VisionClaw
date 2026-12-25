@@ -13,6 +13,8 @@ use actix::prelude::*;
 use actix_web::{web, HttpRequest, HttpResponse};
 use actix_web_actors::ws;
 use log::{debug, error, info, warn};
+use rand::rngs::OsRng;
+use rand::RngCore;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::sync::Arc;
@@ -193,6 +195,8 @@ pub struct SpeechSocket {
     /// HTTP-equivalent URL of the upgrade request: the NIP-98 `u` tag the
     /// client must have signed, as on the graph socket.
     connection_url: String,
+    /// What the next `authenticate` frame must answer, if the client asked for it.
+    challenge: Option<String>,
     /// Where a sign-in by frame is recorded, so that the socket ends with it.
     standing: Standing,
     /// True only when `DEV_AUTH_LOOPBACK=1` and the peer is loopback. Gates the
@@ -225,6 +229,7 @@ impl SpeechSocket {
             utterance: None,
             recognising: None,
             connection_url,
+            challenge: None,
             standing,
             #[cfg(any(debug_assertions, feature = "dev-auth"))]
             dev_bypass_ok,
@@ -755,6 +760,16 @@ impl SpeechSocket {
 
     /// Handle the `authenticate` frame: the graph socket's frame, checked by the
     /// graph socket's own rules ([`ws_auth`]).
+    /// Set a challenge for this connection. A client without encryption asks for one, so that
+    /// whoever sees its answer can use it nowhere else, whatever becomes of this connection.
+    fn set_challenge(&mut self, ctx: &mut ws::WebsocketContext<Self>) {
+        let mut bytes = [0u8; 32];
+        OsRng.fill_bytes(&mut bytes);
+        let challenge = hex::encode(bytes);
+        ctx.text(json!({"type": "challenge", "challenge": challenge}).to_string());
+        self.challenge = Some(challenge);
+    }
+
     fn handle_authenticate(
         &mut self,
         msg: &serde_json::Value,
@@ -812,7 +827,7 @@ impl SpeechSocket {
             }
         }
 
-        let Some((carrier, credential)) = ws_auth::frame_credential(msg) else {
+        let Some((carrier, mut credential)) = ws_auth::frame_credential(msg) else {
             ctx.text(
                 json!({
                     "type": "authenticate_error",
@@ -822,6 +837,13 @@ impl SpeechSocket {
             );
             return;
         };
+
+        // Good for one try.
+        if let Some(challenge) = self.challenge.take() {
+            if let ws_auth::WsCredential::Nip98(signed) = credential {
+                credential = ws_auth::WsCredential::Answer { signed, challenge };
+            }
+        }
 
         let nostr = self.app_state.nostr_service.clone();
         let url = self.connection_url.clone();
@@ -1201,8 +1223,12 @@ impl StreamHandler<Result<ws::Message, ws::ProtocolError>> for SpeechSocket {
                 match serde_json::from_str::<serde_json::Value>(&text) {
                     Ok(msg) => {
                         let msg_type = msg.get("type").and_then(|t| t.as_str());
-                        // `authenticate` is the only frame accepted before this
-                        // socket has a verified identity.
+                        // `authenticate`, and asking what to sign, are the only frames
+                        // accepted before this socket has a verified identity.
+                        if msg_type == Some("challenge") {
+                            self.set_challenge(ctx);
+                            return;
+                        }
                         if msg_type == Some("authenticate") {
                             self.handle_authenticate(&msg, ctx);
                             return;

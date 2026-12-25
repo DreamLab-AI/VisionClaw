@@ -388,6 +388,10 @@ pub enum Nip98ValidationError {
     PayloadHashMissing,
     #[error("Token carries a payload tag but the route accepts no request body")]
     UnexpectedPayloadHash,
+    /// The event answers a challenge that was not set here. Without this, an answer that never
+    /// arrived could be used as an ordinary sign-in by whoever saw it on the way.
+    #[error("Token answers another challenge, or none was set")]
+    OtherChallenge,
     #[error("Invalid signature")]
     InvalidSignature,
     #[error("Failed to verify event: {0}")]
@@ -445,6 +449,35 @@ pub fn validate_nip98_token_bound(
     request_body: Option<&str>,
     binding: BodyBinding,
 ) -> Result<Nip98ValidationResult, Nip98ValidationError> {
+    validate_now(
+        token,
+        expected_url,
+        expected_method,
+        request_body,
+        binding,
+        None,
+    )
+}
+
+/// Validate the answer to `challenge`: a token for `GET expected_url` without a body whose
+/// `challenge` tag repeats it. Every other validator refuses a token with that tag.
+pub fn validate_nip98_answer(
+    token: &str,
+    expected_url: &str,
+    challenge: &str,
+) -> Result<Nip98ValidationResult, Nip98ValidationError> {
+    let none = BodyBinding::NoBody;
+    validate_now(token, expected_url, "GET", None, none, Some(challenge))
+}
+
+fn validate_now(
+    token: &str,
+    expected_url: &str,
+    expected_method: &str,
+    request_body: Option<&str>,
+    binding: BodyBinding,
+    challenge: Option<&str>,
+) -> Result<Nip98ValidationResult, Nip98ValidationError> {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .expect("system clock is before UNIX epoch")
@@ -455,6 +488,7 @@ pub fn validate_nip98_token_bound(
         expected_method,
         request_body,
         binding,
+        challenge,
         now,
         // Keyed on a monotonic `Instant`, not the wall-clock `now` of the
         // freshness window, so a backward clock step cannot extend an entry's
@@ -485,13 +519,16 @@ pub fn validate_nip98_token(
 /// The verifier every entry point ends in. `now` is the server clock in Unix
 /// seconds. `claim` records the event id as used, given the id and the signing
 /// pubkey, and refuses one already used; it is called last, so a refused token
-/// is never recorded.
+/// is never recorded. `challenge` is the one the token must answer; without one
+/// it must answer none.
+#[allow(clippy::too_many_arguments)]
 fn validate_nip98_token_at(
     token: &str,
     expected_url: &str,
     expected_method: &str,
     request_body: Option<&str>,
     binding: BodyBinding,
+    challenge: Option<&str>,
     now: i64,
     claim: impl FnOnce(&str, &str) -> Result<(), Nip98ValidationError>,
 ) -> Result<Nip98ValidationResult, Nip98ValidationError> {
@@ -532,6 +569,7 @@ fn validate_nip98_token_at(
     let mut method: Option<String> = None;
     let mut payload_hash: Option<String> = None;
     let mut session_principal: Option<String> = None;
+    let mut answered: Option<&str> = None;
 
     for tag in &nip98_event.tags {
         if tag.len() >= 2 {
@@ -539,6 +577,7 @@ fn validate_nip98_token_at(
                 "u" => url = Some(tag[1].clone()),
                 "method" => method = Some(tag[1].clone()),
                 "payload" => payload_hash = Some(tag[1].clone()),
+                "challenge" => answered = Some(&tag[1]),
                 "session" => session_principal = Some(tag[1].to_ascii_lowercase()),
                 _ => {}
             }
@@ -564,6 +603,16 @@ fn validate_nip98_token_at(
             expected: expected_method.to_string(),
             actual: method,
         });
+    }
+
+    match (challenge, answered) {
+        (Some(_), None) => {
+            return Err(Nip98ValidationError::MissingTag("challenge".to_string()));
+        }
+        (expected, answered) if expected != answered => {
+            return Err(Nip98ValidationError::OtherChallenge);
+        }
+        _ => {}
     }
 
     // ADR-2002 — body binding, per the route's declared policy.
