@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: d7320614c2e1484c67d24fb09344c7319ba9ba8b
+verified_commit: 2a69fcffaac9c68e919e0b43c3d37aaee4bc558a
 verified_paths: [src/utils/binary_protocol.rs, xr-client/rust/src/binary_protocol.rs, crates/visionclaw-xr-presence/src/wire.rs, crates/visionclaw-xr-presence/src/agent_presence.rs, crates/visionclaw-protocol/src/protocols/binary_settings_protocol.rs]
 owner: jjohare
 review_trigger: allocation of a new opcode/version tag on any binary socket, or a proposal to share one demultiplexer across sockets
@@ -406,5 +406,29 @@ No tag byte, dispatch arm or registry entry changes.
 ## Re-verified 2026-12-24 (`d7320614c`, the headset's menus)
 
 `binary_protocol.rs`: one more outbound text message (`nodePin`), which the server already took. No tag byte is added, dropped or read otherwise.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`f584eb300`, titles in Rust and far shapes)
+
+`xr-client/rust/src/binary_protocol.rs`: candidates for titles are handed to `title_pick.rs` instead of to a script, and an agent's words are kept through keep-alives. No tag byte is added, read differently or dispatched elsewhere.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`cc4cb2e7d`, the headset names the page)
+
+`binary_protocol.rs`: a field more in outbound text messages. No tag byte is added, dropped or read otherwise.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`9ab044389`, a full room in 47 calls, and pages in layout messages)
+
+`binary_protocol.rs`: when an agent's question ends, and the page in outbound layout messages. No tag byte is added or read differently.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`2a69fcffa`, pointers with the frames, a route in two calls)
+
+`binary_protocol.rs`: one test more. No tag byte is added or read differently.
 
 **The decision holds.** Checked by reading the diff.

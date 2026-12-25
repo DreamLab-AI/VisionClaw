@@ -79,11 +79,13 @@ func test_colours_are_nobody_elses() -> void:
 
 # The dark glass is the farthest forward thing on the head, and nothing dark is on the back.
 func test_the_visor_is_in_front() -> void:
-	var arrays: Array = PersonLook.head_mesh().surface_get_arrays(0)
+	var arrays: Array = PersonLook.near_mesh().surface_get_arrays(0)
 	var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 	var paints: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
 	var front: int = 0
 	for i: int in points.size():
+		if paints[i].y > 0.5:
+			continue                     # the body
 		if points[i].z < points[front].z:
 			front = i
 		if points[i].z > 0.06:
@@ -92,8 +94,8 @@ func test_the_visor_is_in_front() -> void:
 
 
 func test_faces_point_outwards() -> void:
-	for mesh: ArrayMesh in [PersonLook.head_mesh(), PersonLook.body_mesh(),
-			PersonLook.hand_mesh(true), PersonLook.hand_mesh(false)]:
+	for mesh: ArrayMesh in [PersonLook.near_mesh(),
+			PersonLook.hand_mesh(), PersonLook.far_mesh(), PersonLook.far_hand_mesh()]:
 		# The signed volume of a closed skin; Godot's front faces run clockwise.
 		var f: PackedVector3Array = mesh.get_faces()
 		var volume: float = 0.0
@@ -102,26 +104,56 @@ func test_faces_point_outwards() -> void:
 		assert_gt(volume, 0.0)
 
 
+# What the shader makes of a hand: UV.y takes each vertex of a left one to the other side.
 func test_left_and_right_hands_differ() -> void:
-	var left: AABB = PersonLook.hand_mesh(true).get_aabb()
-	var right: AABB = PersonLook.hand_mesh(false).get_aabb()
+	var arrays: Array = PersonLook.hand_mesh().surface_get_arrays(0)
+	var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var uv: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
+	var right := AABB(points[0], Vector3.ZERO)
+	var left := AABB(points[0] + Vector3(uv[0].y, 0, 0), Vector3.ZERO)
+	for i: int in points.size():
+		right = right.expand(points[i])
+		left = left.expand(points[i] + Vector3(uv[i].y, 0, 0))
 	assert_gt(left.get_center().x, 0.01, "the left thumb is on its right")
-	assert_almost_eq(right.get_center().x, -left.get_center().x, 0.001, "and the right one mirrored")
+	assert_almost_eq(right.get_center().x, -left.get_center().x, 0.001, "and the right one's on its left")
+	assert_almost_eq(right.size, left.size, Vector3.ONE * 0.001)
 	assert_lt(left.position.z, -0.1, "fingers forward")
-	var cuff := func(mesh: ArrayMesh) -> int:
+	assert_true(PersonLook.hand_mesh().custom_aabb.encloses(left.merge(right)), "neither is cut off at the edge of the view")
+	for mesh: ArrayMesh in [PersonLook.hand_mesh(), PersonLook.far_hand_mesh()]:
 		var a: Array = mesh.surface_get_arrays(0)
 		for i: int in a[Mesh.ARRAY_VERTEX].size():
 			if a[Mesh.ARRAY_VERTEX][i].z > 0.07:
-				return int(a[Mesh.ARRAY_TEX_UV][i].x)
-		return -1
-	assert_eq(cuff.call(PersonLook.hand_mesh(true)), PersonLook.Paint.LIGHT)
-	assert_eq(cuff.call(PersonLook.hand_mesh(false)), PersonLook.Paint.BLACK)
+				assert_eq(int(a[Mesh.ARRAY_TEX_UV][i].x), PersonLook.Paint.CUFF)
+
+
+# Far off somebody is as large as near by, and has the same mark in the same places.
+func test_somebody_far_off_has_the_outline_and_the_paints_of_somebody_near() -> void:
+	var near: Dictionary = _boxes(PersonLook.near_mesh())
+	var far: Dictionary = _boxes(PersonLook.far_mesh())
+	assert_eq(far.size(), near.size(), "the same paints")
+	for paint: int in near:
+		assert_true(far.has(paint), "paint %d" % paint)
+		assert_almost_eq(far[paint].get_center(), near[paint].get_center(), Vector3.ONE * 0.02, "paint %d" % paint)
+		assert_almost_eq(far[paint].size, near[paint].size, Vector3.ONE * 0.04, "paint %d" % paint)
+	var code: String = FileAccess.get_file_as_string("res://materials/person_common.gdshaderinc")
+	assert_string_contains(code, "NECK = vec3(%.1f, %.2f, %.3f)" % [PersonLook.NECK.x, PersonLook.NECK.y, PersonLook.NECK.z])
+
+
+# The box round each paint of `mesh`, with the body hung under a head that looks straight ahead.
+func _boxes(mesh: ArrayMesh) -> Dictionary:
+	var into := {}
+	var a: Array = mesh.surface_get_arrays(0)
+	for i: int in a[Mesh.ARRAY_VERTEX].size():
+		var uv: Vector2 = a[Mesh.ARRAY_TEX_UV][i]
+		var at: Vector3 = a[Mesh.ARRAY_VERTEX][i] + (PersonLook.NECK if uv.y > 0.5 else Vector3.ZERO)
+		into[int(uv.x)] = into[int(uv.x)].expand(at) if into.has(int(uv.x)) else AABB(at, Vector3.ZERO)
+	return into
 
 
 # The numbers are written out in the shader.
 func test_the_shader_knows_the_paints() -> void:
 	assert_eq([PersonLook.Paint.LIGHT, PersonLook.Paint.BLACK, PersonLook.Paint.CROWN, PersonLook.Paint.BAND_1,
-			PersonLook.Paint.BAND_3], [1, 2, 3, 4, 6])
+			PersonLook.Paint.BAND_3, PersonLook.Paint.CUFF], [1, 2, 3, 4, 6, 7])
 	var code: String = FileAccess.get_file_as_string("res://materials/person_common.gdshaderinc")
 	for pair: Array in [["PALE", PersonLook.PALE], ["DARK", PersonLook.DARK]]:
 		var c: Color = pair[1]
@@ -154,11 +186,9 @@ func test_the_body_hangs_from_the_head() -> void:
 
 
 func test_a_person_is_not_shaped_like_an_agent_or_a_node() -> void:
-	var av: Node3D = AvatarScene.instantiate()
-	add_child_autofree(av)
-	_place(av, Quaternion.IDENTITY)
-	var shape: AABB = PersonLook.head_mesh().get_aabb()
-	shape = shape.merge(av.get_node("Body").transform.translated(-av.head_position()) * PersonLook.body_mesh().get_aabb())
+	var boxes: Array = _boxes(PersonLook.near_mesh()).values()
+	var shape: AABB = boxes.reduce(func(a: AABB, b: AABB) -> AABB: return a.merge(b))
+	assert_true(PersonLook.REACH.encloses(shape), "and is not cut off at the edge of the view")
 	assert_gt(shape.size.y, 2.0 * shape.size.x, "tall, where they are round")
 
 

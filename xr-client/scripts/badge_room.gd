@@ -4,7 +4,9 @@ extends RefCounted
 ## Finds room for the agents' badges, so that none lies on another or on a person's name
 ## (ADR-2268). The one pointed at, looked at or selected comes first, then the nearest. A badge
 ## whose place is taken moves up, then is cut to the name, and when there is no room for that
-## either it is left out, and the badge in its way counts it ("+2").
+## either it is left out, and the badge in its way counts it ("+2"). A person's name counts nothing,
+## so a badge that goes first, such as that of an agent that waits for its user, is never left out
+## because of one: it moves further up, and at worst lies over something.
 ##
 ## Places are worked out as directions from the eye in the room's own frame, so turning the head
 ## changes nothing. A badge keeps the place it has while that is free, and goes back to a better
@@ -17,8 +19,10 @@ enum { FULL, NAME, OUT }
 const CHOICES: Array[Vector2i] = [
 	Vector2i(FULL, 0), Vector2i(FULL, 1), Vector2i(FULL, 2), Vector2i(NAME, 0), Vector2i(NAME, 1),
 	Vector2i(NAME, 2), Vector2i(NAME, 3),
+	Vector2i(NAME, 4), Vector2i(NAME, 5), Vector2i(NAME, 6), Vector2i(NAME, 7), Vector2i(NAME, 8),
 ]
-const NONE := 7                         # the choice of a badge that is left out
+const COMMON := 7                       # so many are tried for every badge, the rest for one that goes first
+const NONE := 12                        # the choice of a badge that is left out
 const FIRST_NAME := 3                   # the first choice that is the name alone
 ## Clear space round a badge that looks for a place, as a share of its letters' height. One that
 ## has its place may lose this much before it leaves it.
@@ -137,7 +141,7 @@ func settle(asks: Array[Ask], eye: Vector3, taken: Array[Vector4], delta: float)
 		place.more = 0
 		place.front = ask.first > 0
 		var was: int = place.choice
-		_choose(ask, place, boxes, delta, fresh)
+		_choose(ask, place, _in_reach(ask, boxes), delta, fresh)
 		if place.choice == NONE:
 			out.append(ask)
 			continue
@@ -147,16 +151,39 @@ func settle(asks: Array[Ask], eye: Vector3, taken: Array[Vector4], delta: float)
 		if was == NONE:
 			place.lift = place.goal
 	for ask: Ask in out:
-		_count_with(ask, boxes, owners)
+		if not _count_with(ask, boxes, owners) and ask.first > 0:
+			var place: Place = _places[ask.id]
+			place.choice = NONE - 1
+			place.goal = _lift(ask, place.choice)
+			boxes.append(_box_at(ask, place.choice, 0.0))
+			owners.append(place)
+
+
+# Those of `boxes` that one of the places for this badge could touch: in a crowd few of them, and
+# each place tried is held against them all.
+static func _in_reach(ask: Ask, boxes: Array[Vector4]) -> Array[Vector4]:
+	var whole: Vector4 = _box_at(ask, 0, MARGIN)
+	var name_low: Vector4 = _box_at(ask, FIRST_NAME, MARGIN)
+	var top: Vector4 = _box_at(ask, (NONE if ask.first > 0 else COMMON) - 1, MARGIN)
+	var full_top: Vector4 = _box_at(ask, FIRST_NAME - 1, MARGIN)
+	var low: float = minf(whole.y - whole.w, name_low.y - name_low.w)
+	var high: float = maxf(top.y + top.w, full_top.y + full_top.w)
+	var side: float = maxf(whole.z, name_low.z)
+	var out: Array[Vector4] = []
+	for box: Vector4 in boxes:
+		if box.y + box.w > low and box.y - box.w < high and absf(wrapf(ask.toward.x - box.x, -PI, PI)) < side + box.z:
+			out.append(box)
+	return out
 
 
 func _choose(ask: Ask, place: Place, boxes: Array[Vector4], delta: float, fresh: bool) -> void:
 	var best: int = NONE
-	for choice: int in NONE:
+	var most: int = NONE if ask.first > 0 else COMMON
+	for choice: int in most:
 		if _is_free(ask, boxes, choice, MARGIN):
 			best = choice
 			break
-	var stays: bool = not fresh and (place.choice == NONE or _is_free(ask, boxes, place.choice, 0.0))
+	var stays: bool = not fresh and (place.choice == NONE or (place.choice < most and _is_free(ask, boxes, place.choice, 0.0)))
 	if best < place.choice:
 		place.waited += delta
 		if stays and ask.first == 0 and place.waited < BETTER_AFTER_SEC:
@@ -169,22 +196,28 @@ func _choose(ask: Ask, place: Place, boxes: Array[Vector4], delta: float, fresh:
 	place.choice = best
 
 
-# The badge that covers most of where this one would be stands for it.
-func _count_with(ask: Ask, boxes: Array[Vector4], owners: Array[Place]) -> void:
+# The badge that covers most of where this one would be stands for it. False when none does.
+func _count_with(ask: Ask, boxes: Array[Vector4], owners: Array[Place]) -> bool:
 	var most: float = 0.0
 	var by: Place = null
-	for choice: int in range(FIRST_NAME, NONE):
-		var mine: Vector4 = _box_at(ask, choice, MARGIN)
-		for i: int in boxes.size():
-			var box: Vector4 = boxes[i]
-			if owners[i] == null or absf(mine.y - box.y) >= mine.w + box.w:
-				continue
-			var over: float = overlap(mine, box)
+	var mine: Array[Vector4] = []
+	for choice: int in range(FIRST_NAME, COMMON):
+		mine.append(_box_at(ask, choice, MARGIN))
+	# They are alike but for their height, the first the lowest.
+	var middle: float = (mine[0].y + mine[-1].y) * 0.5
+	var half: float = (mine[-1].y - mine[0].y) * 0.5 + mine[0].w
+	for i: int in boxes.size():
+		var box: Vector4 = boxes[i]
+		if absf(middle - box.y) >= half + box.w or owners[i] == null or absf(wrapf(mine[0].x - box.x, -PI, PI)) >= mine[0].z + box.z:
+			continue
+		for place: Vector4 in mine:
+			var over: float = overlap(place, box)
 			if over > most:
 				most = over
 				by = owners[i]
 	if by != null:
 		by.more += 1
+	return by != null
 
 
 static func _is_free(ask: Ask, boxes: Array[Vector4], choice: int, margin: float) -> bool:

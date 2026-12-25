@@ -132,7 +132,7 @@ pub async fn discover(
     caller: OptionalAuth,
     request: web::Json<DiscoverRequest>,
 ) -> Result<HttpResponse, Error> {
-    let hidden = caller_hidden_classes(&supervisor, &caller).await?;
+    let hidden = caller_hidden_classes(&supervisor, query_service.ontology(), &caller).await?;
     answer_discover(&query_service, request.into_inner(), &hidden).await
 }
 
@@ -167,7 +167,7 @@ pub async fn read_note(
     caller: OptionalAuth,
     request: web::Json<ReadNoteRequest>,
 ) -> Result<HttpResponse, Error> {
-    let hidden = caller_hidden_classes(&supervisor, &caller).await?;
+    let hidden = caller_hidden_classes(&supervisor, query_service.ontology(), &caller).await?;
     answer_read_note(&query_service, request.into_inner(), &hidden).await
 }
 
@@ -197,7 +197,7 @@ pub async fn query(
     caller: OptionalAuth,
     request: web::Json<QueryRequest>,
 ) -> Result<HttpResponse, Error> {
-    let hidden = caller_hidden_classes(&supervisor, &caller).await?;
+    let hidden = caller_hidden_classes(&supervisor, query_service.ontology(), &caller).await?;
     answer_query(&query_service, request.into_inner(), &hidden).await
 }
 
@@ -237,7 +237,7 @@ pub async fn traverse(
     caller: OptionalAuth,
     request: web::Json<TraverseRequest>,
 ) -> Result<HttpResponse, Error> {
-    let hidden = caller_hidden_classes(&supervisor, &caller).await?;
+    let hidden = caller_hidden_classes(&supervisor, query_service.ontology(), &caller).await?;
     answer_traverse(&query_service, request.into_inner(), &hidden).await
 }
 
@@ -326,7 +326,7 @@ pub async fn validate(
     caller: OptionalAuth,
     request: web::Json<ValidateRequest>,
 ) -> Result<HttpResponse, Error> {
-    let hidden = caller_hidden_classes(&supervisor, &caller).await?;
+    let hidden = caller_hidden_classes(&supervisor, query_service.ontology(), &caller).await?;
     answer_validate(&query_service, request.into_inner(), &hidden).await
 }
 
@@ -384,7 +384,7 @@ pub async fn check(
     caller: OptionalAuth,
     request: web::Json<CheckRequest>,
 ) -> Result<HttpResponse, Error> {
-    let hidden = caller_hidden_classes(&supervisor, &caller).await?;
+    let hidden = caller_hidden_classes(&supervisor, query_service.ontology(), &caller).await?;
     answer_check(&query_service, request.into_inner(), &hidden).await
 }
 

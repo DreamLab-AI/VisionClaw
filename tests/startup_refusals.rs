@@ -215,6 +215,94 @@ fn a_data_directory_in_use_refuses_start_up() {
     assert_eq!(stores, ["visionclaw-server.lock"], "no store was opened");
 }
 
+/// What the server prints up to the point where it finds its data directory taken, with this `.env`
+/// and `set`.
+#[cfg(unix)]
+fn first_words(env_file: &[u8], set: &[(&str, &[u8])]) -> String {
+    use std::os::unix::ffi::OsStrExt;
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join(".env"), env_file).unwrap();
+    let data = dir.path().join("data");
+    let _other = visionclaw_server::utils::sole_process::claim(&data).unwrap();
+    let mut cmd = server(&dir);
+    cmd.env("DATA_DIR", &data).env_remove(SIGNED);
+    for (name, value) in set {
+        cmd.env(name, std::ffi::OsStr::from_bytes(value));
+    }
+    let (code, out) = run_to_exit(cmd);
+    assert_eq!(code, Some(1), "{out}");
+    let taken = "another VisionClaw server already uses";
+    assert!(out.contains(taken), "{out}");
+    out
+}
+
+#[cfg(unix)]
+const SIGNED: &str = "ONTOLOGY_REQUIRE_SIGNED_ENVELOPE";
+
+#[cfg(unix)]
+#[test]
+fn the_server_says_whether_signatures_are_required() {
+    for (set, word, warned) in [
+        (&[][..], "optional", false),
+        (&[(SIGNED, &b"off"[..])], "optional", false),
+        (&[(SIGNED, b"on")], "required", false),
+        (&[(SIGNED, b"ture")], "required", true),
+        (&[(SIGNED, b"\xff")], "required", true),
+    ] {
+        let out = first_words(b"", set);
+        let said = format!("Signatures on ontology proposals and decisions are {word}");
+        assert!(out.contains(&said), "{set:?}: {out}");
+        let warning = "neither yes (1, true, yes, on) nor no (0, false, no, off, empty)";
+        assert_eq!(out.contains(warning), warned, "{set:?}: {out}");
+    }
+}
+
+/// The line may hold a secret, so only its number is told.
+#[cfg(unix)]
+#[test]
+fn a_line_in_the_env_file_that_cannot_be_read_is_told_by_its_number() {
+    let file = format!("LOG_DIR=logs\nMY KEY=hunter2\n{SIGNED}=1\n");
+    let out = first_words(file.as_bytes(), &[]);
+    assert!(
+        out.contains("WARN: .env: line 2 cannot be understood"),
+        "{out}"
+    );
+    assert!(!out.contains("hunter2"), "{out}");
+    assert!(out.contains("decisions are optional"), "not read: {out}");
+
+    let out = first_words(b"JWT_SECRET=hunter2\0tail\n", &[]);
+    assert!(out.contains("WARN: .env: line 1 cannot be"), "NUL: {out}");
+    assert!(!out.contains("hunter2"), "{out}");
+
+    let out = first_words(format!("{SIGNED}=1\n").as_bytes(), &[]);
+    assert!(!out.contains(".env"), "{out}");
+    assert!(out.contains("decisions are required"), "read: {out}");
+}
+
+/// Also when the real variable cannot be read, which then means what an unknown spelling does.
+#[cfg(unix)]
+#[test]
+fn a_real_variable_goes_before_the_env_file() {
+    let file = format!("{SIGNED}=off\n");
+    for real in [&b"on"[..], b"\xff"] {
+        let out = first_words(file.as_bytes(), &[(SIGNED, real)]);
+        assert!(out.contains("decisions are required"), "{real:?}: {out}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn an_argument_that_cannot_be_read_is_not_repeated() {
+    use std::os::unix::ffi::OsStrExt;
+    let dir = tempfile::tempdir().unwrap();
+    let mut cmd = server(&dir);
+    cmd.arg(std::ffi::OsStr::from_bytes(b"--key=hunter2\xff"));
+    let (code, out) = run_to_exit(cmd);
+    assert_eq!(code, Some(2), "{out}");
+    assert!(out.contains("argument 1 is not UTF-8"), "{out}");
+    assert!(!out.contains("hunter2"), "{out}");
+}
+
 /// A command the program does not know is a mistake, not a request to serve.
 /// The directory is claimed, so that nothing would be served here either way.
 #[test]
@@ -323,6 +411,21 @@ mod release_build {
         let said = "FATAL: dev env var 'ALLOW_INSECURE_DEFAULTS' set in release build.";
         assert!(out.contains(said), "{out}");
         assert!(!out.contains(PAST_THE_CHECK), "{out}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_development_setting_that_is_not_utf8_refuses_start_up() {
+        use std::os::unix::ffi::OsStrExt;
+        let dir = tempfile::tempdir().unwrap();
+        let mut cmd = server(&dir);
+        cmd.env("SETTINGS_AUTH_BYPASS", std::ffi::OsStr::from_bytes(b"\xff"));
+        let (code, out) = run_to_exit(cmd);
+        assert_eq!(code, Some(2), "{out}");
+        assert!(
+            out.contains("FATAL: dev env var 'SETTINGS_AUTH_BYPASS'"),
+            "{out}"
+        );
     }
 
     #[test]

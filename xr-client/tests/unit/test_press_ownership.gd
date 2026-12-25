@@ -170,9 +170,13 @@ func test_the_frame_after_a_double_click_grabs_nothing() -> void:
 	var at := _seed(scene)
 	_aim_node(scene, RIGHT, at[5])
 	_step(scene, 2)
+	# The test's own time: on a busy machine the presses can come too far apart.
+	var now: Array[int] = [1000]
+	scene._dc_clock_ms = func() -> int: return now[0]
 	for v: float in [0.9, 0.0, 0.9]:
 		_trigger(RIGHT, v)
 		_step(scene)
+		now[0] += 200
 	assert_eq(scene._dc_last_id[RIGHT], -1, "precondition: the second press was the double-click")
 	assert_eq(scene._grab_id[RIGHT], -1, "the double-click itself grabs nothing")
 	_step(scene, 3)
@@ -182,6 +186,21 @@ func test_the_frame_after_a_double_click_grabs_nothing() -> void:
 	scene._grab_eval_vol = &"knowledge"
 	scene._on_node_grabbed(5, Vector3.ZERO)
 	assert_eq(scene._grab_id[RIGHT], -1, "a used press stays used")
+	await _free(scene)
+
+
+func test_two_slow_presses_are_two_grabs() -> void:
+	var scene: Node3D = await _make_scene()
+	var at := _seed(scene)
+	_aim_node(scene, RIGHT, at[5])
+	_step(scene, 2)
+	var now: Array[int] = [1000]
+	scene._dc_clock_ms = func() -> int: return now[0]
+	for v: float in [0.9, 0.0, 0.9]:
+		_trigger(RIGHT, v)
+		_step(scene)
+		now[0] += 230
+	assert_eq(scene._grab_id[RIGHT], 5, "0.46 s apart is no double-click")
 	await _free(scene)
 
 

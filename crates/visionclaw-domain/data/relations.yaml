@@ -87,6 +87,9 @@ relations:
     physics: true
     drawn: true
     colour: "#81C784"
+    # The opposite of `requires`, so not in its green. The two are apart in every kind of colour
+    # vision; from gold and amber it is not with red-green blindness, where the names carry it.
+    alias_colours: { enables: "#E0F070" }
 
   - label: structural
     kind: typed

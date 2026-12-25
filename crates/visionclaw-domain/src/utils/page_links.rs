@@ -151,10 +151,30 @@ fn head(text: &str, max: usize) -> &str {
 /// takes a target as it is written: `Some(true)` for a hidden page, `Some(false)` for anything
 /// else, `None` if it cannot tell.
 pub(super) fn cut_links(text: &str, judge: &dyn Fn(&str) -> Option<bool>) -> String {
-    if !text.contains(['[', '<', ':']) {
-        return text.to_string();
-    }
-    cut_addresses(&cut_written_links(text, judge), judge)
+    let written = has_brackets(text).then(|| cut_written_links(text, judge));
+    cut_addresses(written.as_deref().unwrap_or(text), judge)
+}
+
+fn has_brackets(text: &str) -> bool {
+    text.bytes().any(|b| matches!(b, b'[' | b'<'))
+}
+
+/// Whether `text` can hold a link at all. Most texts cannot, and are not looked at further.
+pub(super) fn may_link(text: &str) -> bool {
+    has_brackets(text)
+        || text
+            .match_indices("://")
+            .any(|(at, _)| vault_scheme(text, at).is_some())
+}
+
+/// The vault scheme that ends at `at`.
+fn vault_scheme(text: &str, at: usize) -> Option<&'static str> {
+    VAULT_SCHEMES.into_iter().find(|scheme| {
+        let word = at
+            .checked_sub(scheme.len())
+            .and_then(|from| text.get(from..at));
+        word.is_some_and(|word| word.eq_ignore_ascii_case(scheme))
+    })
 }
 
 /// The schemes of addresses that open a page or file of the vault.
@@ -165,13 +185,7 @@ fn cut_addresses(text: &str, judge: &dyn Fn(&str) -> Option<bool>) -> String {
     let mut out = String::with_capacity(text.len());
     let mut done = 0;
     for (at, _) in text.match_indices("://") {
-        let scheme = VAULT_SCHEMES.iter().find(|scheme| {
-            let start = at.checked_sub(scheme.len()).filter(|start| *start >= done);
-            start
-                .and_then(|start| text.get(start..at))
-                .is_some_and(|word| word.eq_ignore_ascii_case(scheme))
-        });
-        let Some(scheme) = scheme else {
+        let Some(scheme) = vault_scheme(text, at).filter(|s| at - s.len() >= done) else {
             continue;
         };
         let start = at - scheme.len();
@@ -417,7 +431,12 @@ fn definition(rest: &str, judge: &dyn Fn(&str) -> Option<bool>) -> (bool, usize)
         Some(end) => &body[..end + 2],
         None => &line[..line.find(char::is_whitespace).unwrap_or(line.len())],
     };
-    if judge(target_of(word)) != Some(false) {
+    let verdict = judge(target_of(word));
+    if verdict.is_none() && !word.starts_with('<') && judge(target_of(line)).is_none() {
+        // The word may be the first of a longer name.
+        return (true, blanks + line.len());
+    }
+    if verdict != Some(false) {
         let after = &body[word.len()..];
         let quoted = after.trim_start();
         let title = quoted
@@ -490,7 +509,8 @@ fn holds_address(name: &str) -> bool {
     let last = name.rsplit([':', '-']).next().unwrap_or(name);
     let known = ["href", "src", "srcset", "cite", "poster", "action", "data"];
     known.contains(&last)
-        || (name.starts_with("data-") && ["path", "page", "file", "link"].contains(&last))
+        || (name.starts_with("data-")
+            && ["path", "page", "file", "link", "wikilink"].contains(&last))
 }
 
 /// Whether an address in the tag `inside` leads to a hidden page.

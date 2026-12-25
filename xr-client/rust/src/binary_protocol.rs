@@ -445,16 +445,54 @@ pub fn parse_agent_identities(text: &str) -> Vec<(u32, String)> {
 /// position hands it back to physics. Pure (no Godot deps) so the wire shape is unit-tested.
 /// Server contract: `{"type":"nodePin","data":{"nodeId":<id>,"position":{x,y,z}}}` and
 /// `{"type":"nodeUnpin","data":{"nodeId":<id>}}`, answered by `nodePinAck` / `nodeUnpinAck`,
-/// or `layoutWriteRefused`. A drag leaves nothing pinned (ADR-2169).
-pub fn build_node_pin_msg(node_id: u32, position: Option<[f32; 3]>) -> String {
-    match position {
-        Some([x, y, z]) => serde_json::json!({
-            "type": "nodePin",
-            "data": { "nodeId": node_id, "position": { "x": x, "y": y, "z": z } }
-        }),
-        None => serde_json::json!({ "type": "nodeUnpin", "data": { "nodeId": node_id } }),
+/// or `layoutWriteRefused`. A drag leaves nothing pinned (ADR-2169). `page` as in
+/// [`layout_data`].
+pub fn build_node_pin_msg(node_id: u32, page: &str, position: Option<[f32; 3]>) -> String {
+    let kind = if position.is_some() {
+        "nodePin"
+    } else {
+        "nodeUnpin"
+    };
+    serde_json::json!({ "type": kind, "data": layout_data(node_id, page, position) }).to_string()
+}
+
+/// The `data` of a message that moves, pins or releases a node. A number can go to another page
+/// when the server loads the graph again, so the message names the page too, and the page
+/// decides (ADR-2169 item 13). A node without a page name (`""`) goes by its number.
+fn layout_data(node_id: u32, page: &str, position: Option<[f32; 3]>) -> serde_json::Value {
+    let mut data = serde_json::json!({ "nodeId": node_id });
+    if !page.is_empty() {
+        data["metadataId"] = page.into();
     }
-    .to_string()
+    if let Some([x, y, z]) = position {
+        data["position"] = serde_json::json!({ "x": x, "y": y, "z": z });
+    }
+    data
+}
+
+/// The pages of the nodes this client holds, as they were called when each was taken. A new
+/// graph can give the number to another page before the hand has opened.
+#[derive(Debug, Default)]
+pub struct HeldPages(std::collections::HashMap<u32, String>);
+
+impl HeldPages {
+    /// The page that a drag message about `node_id` names. `now` is the page that has the number
+    /// at present, which only the start of a drag asks.
+    pub fn page_for(&mut self, msg_type: &str, node_id: u32, now: String) -> String {
+        match msg_type {
+            DRAG_START_TYPE => {
+                self.0.insert(node_id, now.clone());
+                now
+            }
+            DRAG_END_TYPE => self.0.remove(&node_id).unwrap_or(now),
+            _ => self.0.get(&node_id).cloned().unwrap_or(now),
+        }
+    }
+
+    /// Another connection holds nothing.
+    pub fn clear(&mut self) {
+        self.0.clear();
+    }
 }
 
 /// Server drag/pin routing literals. The server (`src/handlers/socket_flow_handler/
@@ -468,17 +506,39 @@ pub const DRAG_END_TYPE: &str = "nodeDragEnd";
 
 /// Build a drag message envelope. Pure (no Godot deps) so the wire shape is
 /// unit-tested directly. `position` present → `data.position {x,y,z}`; `None` →
-/// `data` carries only `nodeId`. Data field names are camelCase (`nodeId`,
+/// `data` carries none. `page` as in [`layout_data`]. Data field names are camelCase (`nodeId`,
 /// `position`) exactly as `position_updates.rs::handle_node_drag_*` reads them.
-pub fn build_drag_msg(msg_type: &str, node_id: u32, position: Option<[f32; 3]>) -> String {
-    let data = match position {
-        Some(p) => serde_json::json!({
-            "nodeId": node_id,
-            "position": { "x": p[0], "y": p[1], "z": p[2] },
-        }),
-        None => serde_json::json!({ "nodeId": node_id }),
-    };
+pub fn build_drag_msg(
+    msg_type: &str,
+    node_id: u32,
+    page: &str,
+    position: Option<[f32; 3]>,
+) -> String {
+    let data = layout_data(node_id, page, position);
     serde_json::json!({ "type": msg_type, "data": data }).to_string()
+}
+
+/// What the headset sends as it takes, moves or lets go of `node_id`: the page is the one it was
+/// taken with, whatever has the number in `store` by now.
+pub fn drag_frame(
+    store: &crate::render_store::RenderStore,
+    held: &mut HeldPages,
+    msg_type: &str,
+    node_id: u32,
+    position: Option<[f32; 3]>,
+) -> String {
+    let page = held.page_for(msg_type, node_id, store.meta_id_of(node_id));
+    build_drag_msg(msg_type, node_id, &page, position)
+}
+
+/// What the headset sends to pin `node_id` where it is drawn now, or to unpin it.
+pub fn node_pin_frame(
+    store: &crate::render_store::RenderStore,
+    node_id: u32,
+    pinned: bool,
+) -> String {
+    let position = pinned.then(|| store.position_of(node_id));
+    build_node_pin_msg(node_id, &store.meta_id_of(node_id), position)
 }
 
 /// Whether a node's class bit is set in `mask`; false for an unrecorded class.
@@ -495,12 +555,8 @@ pub fn nodes_near_in_mask(
     max: usize,
     mask: i64,
     class_of: impl Fn(u32) -> Option<u8>,
-) -> Vec<i32> {
-    store
-        .nodes_near_where(center, radius, max, |id| class_in_mask(class_of(id), mask))
-        .into_iter()
-        .map(|id| id as i32)
-        .collect()
+) -> Vec<u32> {
+    store.nodes_near_where(center, radius, max, |id| class_in_mask(class_of(id), mask))
 }
 
 /// Ids from `ids` whose class code bit is set in `mask` (bit `1 << class_code`, XR phase-1
@@ -1051,15 +1107,32 @@ pub fn apply_agent_actions(
     now_s: f64,
 ) {
     for a in actions {
+        // Only the server's keep-alives carry `blocked`, and they have no words of the agent's: for
+        // one on a roster the `intent` is its name (ADR-2266). It must not replace the question.
+        let words = if a.blocked { "" } else { a.task.as_str() };
+        // A question belongs to the wait and to the page it was asked at. Neither is over because
+        // nothing was heard for a while, which clears the agent's status and target.
+        let page = a.target_node_id & crate::render_store::NODE_ID_MASK;
+        let question_ends = words.is_empty()
+            && store.agent_rec(a.source_agent_id).is_some_and(|rec| {
+                if a.blocked {
+                    page != 0 && page != rec.task_page
+                } else {
+                    rec.waits
+                }
+            });
         if let Some(state) = &a.state {
             let applied = store.apply_agent_state_frame(
                 a.source_agent_id,
                 a.target_node_id,
                 state,
-                &a.task,
+                words,
                 &a.name,
                 a.timestamp,
             );
+            if applied && question_ends {
+                store.forget_agent_task(a.source_agent_id);
+            }
             if applied && a.blocked {
                 store.set_agent_blocked(a.source_agent_id);
             } else if let (true, Some(quiet_s)) = (applied, a.quiet_s) {
@@ -1072,8 +1145,11 @@ pub fn apply_agent_actions(
             a.target_node_id,
             a.action_type,
             a.timestamp,
-            &a.task,
+            words,
         );
+        if applied && question_ends {
+            store.forget_agent_task(a.source_agent_id);
+        }
         if applied {
             store.record_agent_drift(a.source_agent_id, a.target_node_id, now_s);
         }
@@ -1248,6 +1324,7 @@ pub struct BinaryProtocolClient {
     /// (VisionClaw) and annotated code nodes (Codescape). Rebuilt on every initialGraphLoad.
     iri_ids: std::collections::HashMap<String, Vec<u32>>,
     code_refs: Vec<crate::link_index::CodeRef>,
+    held_pages: HeldPages,
     /// ADR-2018 consumer freshness gate for the V5 broadcast sequence. Decoding
     /// a frame and deciding whether to apply it are separate steps: a stale frame
     /// is perfectly well-formed, and only this gate stops it overwriting newer
@@ -1317,6 +1394,7 @@ impl BinaryProtocolClient {
             inbox: Arc::new(Mutex::new(VecDeque::new())),
             handle: None,
             outbound: None,
+            held_pages: HeldPages::default(),
             edges_flat: Vec::new(),
             edge_weights: Vec::new(),
             edge_types: Vec::new(),
@@ -1350,6 +1428,7 @@ impl BinaryProtocolClient {
     #[func]
     fn connect_to_url(&mut self, url: GString, nostr_secret_hex: GString) {
         self.store.clear();
+        self.held_pages.clear();
         self.node_class.clear();
         self.iri_ids.clear();
         self.code_refs.clear();
@@ -1552,11 +1631,8 @@ impl BinaryProtocolClient {
         let Some(tx) = self.outbound.as_ref() else {
             return false;
         };
-        let position = pinned.then(|| self.store.position_of(node_id));
-        tx.send(crate::transport::Outbound::Text(build_node_pin_msg(
-            node_id, position,
-        )))
-        .is_ok()
+        let frame = node_pin_frame(&self.store, node_id, pinned);
+        tx.send(crate::transport::Outbound::Text(frame)).is_ok()
     }
 
     // --- WP1 colour mode -------------------------------------------------------
@@ -2464,28 +2540,6 @@ impl BinaryProtocolClient {
         }
     }
 
-    /// [`Self::nodes_near`] over the node classes in `mask` only (as
-    /// [`Self::node_ids_for_mask`]), filtered before the cap: one volume's label
-    /// candidates, however many of another volume's nodes are nearer in graph space.
-    #[func]
-    fn nodes_near_masked(
-        &self,
-        center: Vector3,
-        radius: f32,
-        max: u32,
-        mask: i64,
-    ) -> PackedInt32Array {
-        let ids = nodes_near_in_mask(
-            &self.store,
-            [center.x, center.y, center.z],
-            radius,
-            max as usize,
-            mask,
-            |id| self.node_class.get(&id).copied(),
-        );
-        PackedInt32Array::from(ids.as_slice())
-    }
-
     /// The nodes a spoken name means (ADR-2262), among the classes in `class_mask`:
     /// `{ids, total, sure}`.
     #[func]
@@ -2512,25 +2566,6 @@ impl BinaryProtocolClient {
             .get(&id)
             .is_some_and(|&c| class_mask & (1i64 << (c as u32)) != 0)
             && self.store.on_screen(id)
-    }
-
-    /// Label candidates ordered by priority: centrality, then degree, then id; unknown,
-    /// unlabelled and greyed-out ids dropped (ADR-2186 D2/D3, ADR-2188 D5).
-    #[func]
-    fn rank_labels(&self, ids: PackedInt32Array) -> PackedInt32Array {
-        let v: Vec<u32> = ids
-            .as_slice()
-            .iter()
-            .filter(|&&x| x >= 0)
-            .map(|&x| x as u32)
-            .collect();
-        let out: Vec<i32> = self
-            .store
-            .rank_label_candidates(&v)
-            .into_iter()
-            .map(|id| id as i32)
-            .collect();
-        PackedInt32Array::from(out.as_slice())
     }
 
     /// Top `max` labelled nodes by centrality (highest first), resolved to visible
@@ -2560,6 +2595,15 @@ impl BinaryProtocolClient {
     #[func]
     fn meta_id_of(&self, node_id: u32) -> GString {
         GString::from(self.store.meta_id_of(node_id))
+    }
+
+    /// The number that the page `metadata_id` has in the present graph, or -1. For the few pages
+    /// kept across a new graph: it looks through all of them.
+    #[func]
+    fn node_of_page(&self, metadata_id: GString) -> i64 {
+        self.store
+            .node_of_page(&metadata_id.to_string())
+            .map_or(-1, i64::from)
     }
 
     /// Mark a node as query variable `palette_idx` (visual query builder). The
@@ -2678,6 +2722,21 @@ impl BinaryProtocolClient {
 
 #[cfg(not(test))]
 impl BinaryProtocolClient {
+    /// One volume's candidates for a title, best first: its nodes of a class in `mask` within
+    /// `radius` of `center`, the nearest [`crate::title_pick::CANDIDATES`] of them ranked. The
+    /// class filter runs before that cap, so another volume's crowd cannot use it up.
+    pub fn title_candidates(&self, center: Vector3, radius: f32, mask: i64) -> Vec<u32> {
+        let near = nodes_near_in_mask(
+            &self.store,
+            [center.x, center.y, center.z],
+            radius,
+            crate::title_pick::CANDIDATES,
+            mask,
+            |id| self.node_class.get(&id).copied(),
+        );
+        self.store.rank_label_candidates(&near)
+    }
+
     /// The hot-path store, for the cross-volume link pack ([`crate::link_packer`]).
     pub(crate) fn render_store(&self) -> &crate::render_store::RenderStore {
         &self.store
@@ -2707,9 +2766,8 @@ impl BinaryProtocolClient {
             return;
         };
         let pos = position.map(|p| [p.x, p.y, p.z]);
-        let _ = tx.send(crate::transport::Outbound::Text(build_drag_msg(
-            msg_type, node_id, pos,
-        )));
+        let frame = drag_frame(&self.store, &mut self.held_pages, msg_type, node_id, pos);
+        let _ = tx.send(crate::transport::Outbound::Text(frame));
     }
 
     fn emit_frame(&mut self, bytes: &[u8]) {
@@ -3036,6 +3094,127 @@ mod tests {
         assert_eq!(send(7, 7_000, br#"{"intent":"Gate 3"}"#).0, AGENT_WORKING);
         let joined_late = (AGENT_BLOCKED, "blocked".to_owned());
         assert_eq!(send(8, 6_000, alive), joined_late);
+    }
+
+    /// The keep-alives of an agent on a roster have its name as their `intent`, as
+    /// `RosterFeed::state_event` writes them.
+    #[test]
+    fn a_roster_agents_question_stays_until_it_goes_on_and_goes_with_its_page() {
+        use crate::render_store::{RenderStore, AGENT_BLOCKED, AGENT_WORKING};
+        let asks = br#"{"intent":"Which gate?","state":"blocked","taskId":"t"}"#;
+        let alive = br#"{"blocked":true,"intent":"coder 1","name":"coder 1","state":"working"}"#;
+        let at_work = br#"{"intent":"coder 1","name":"coder 1","state":"working"}"#;
+        let waits = |line: &str| (AGENT_BLOCKED, line.to_owned());
+        let run = |frames: &[(u32, &[u8])]| {
+            let mut store = RenderStore::new();
+            for (i, &(page, payload)) in frames.iter().enumerate() {
+                let ts = 1_000 + i as u32;
+                let frame = build_agent_action_frame(&[(7, page, 0, ts, payload)]);
+                apply_agent_actions(&mut store, &decode_agent_action_frame(&frame).unwrap(), 0.0);
+            }
+            (store.agent_rec(7).unwrap().status, store.agent_line(7))
+        };
+        assert_eq!(
+            run(&[(42, asks), (42, alive), (42, alive)]),
+            waits("Which gate?")
+        );
+        // A frame without a page does not move the agent.
+        assert_eq!(run(&[(42, asks), (0, alive)]), waits("Which gate?"));
+        let new = br#"{"intent":"Or no gate?","state":"blocked"}"#;
+        assert_eq!(
+            run(&[(42, asks), (42, alive), (42, new)]),
+            waits("Or no gate?")
+        );
+        assert_eq!(
+            run(&[(42, asks), (43, alive)]),
+            waits("blocked"),
+            "another page"
+        );
+        assert_eq!(
+            run(&[(42, asks), (42, b"")]),
+            (AGENT_WORKING, String::new())
+        );
+        assert_eq!(
+            run(&[(42, asks), (42, at_work)]),
+            (AGENT_WORKING, "coder 1".to_owned())
+        );
+        // Its roster calls it blocked, and nobody has heard why.
+        assert_eq!(run(&[(42, alive)]), waits("blocked"));
+        assert_eq!(run(&[(42, at_work), (42, alive)]), waits("blocked"));
+    }
+
+    // A gap clears the agent's status and target. The words it said still belong to their page.
+    #[test]
+    fn a_question_does_not_come_back_at_another_page_after_a_silence() {
+        use crate::render_store::{RenderStore, AGENT_BLOCKED, AGENT_IDLE, AGENT_WORKING};
+        let asks = br#"{"intent":"Which gate?","state":"blocked","taskId":"t"}"#;
+        let reads = br#"{"intent":"Reading","state":"working"}"#;
+        let alive = br#"{"blocked":true,"intent":"coder 1","name":"coder 1","state":"working"}"#;
+        let run = |first: &[u8], after: &[(u32, &[u8])]| {
+            let mut store = RenderStore::new();
+            let tell = |store: &mut RenderStore, page, ts, payload: &[u8]| {
+                let frame = build_agent_action_frame(&[(7, page, 0, ts, payload)]);
+                apply_agent_actions(store, &decode_agent_action_frame(&frame).unwrap(), 0.0);
+            };
+            tell(&mut store, 42, 1_000, first);
+            assert_eq!(store.expire_stale_agents(62_000, 30_000), 1);
+            assert_eq!(store.agent_rec(7).unwrap().status, AGENT_IDLE);
+            for (i, &(page, payload)) in after.iter().enumerate() {
+                tell(&mut store, page, 62_000 + i as u32, payload);
+            }
+            (store.agent_rec(7).unwrap().status, store.agent_line(7))
+        };
+        let blocked = |line: &str| (AGENT_BLOCKED, line.to_owned());
+        assert_eq!(run(asks, &[(43, alive)]), blocked("blocked"));
+        assert_eq!(run(asks, &[(43, alive), (42, alive)]), blocked("blocked"));
+        assert_eq!(run(asks, &[(42, alive)]), blocked("Which gate?"));
+        assert_eq!(
+            run(asks, &[(0, alive), (43, alive)]),
+            blocked("blocked"),
+            "a frame without a page in between"
+        );
+        assert_eq!(run(asks, &[(43, b"")]), (AGENT_WORKING, String::new()));
+        assert_eq!(run(reads, &[(43, alive)]), blocked("blocked"));
+    }
+
+    /// Whose words a question is, and at which page, however the agent came to say them.
+    #[test]
+    fn a_question_is_kept_with_its_page_whichever_frame_brought_it() {
+        use crate::render_store::{RenderStore, AGENT_BLOCKED, AGENT_WORKING};
+        let asks = br#"{"intent":"Which gate?","state":"blocked","taskId":"t"}"#;
+        let says = br#"{"intent":"Which gate?"}"#;
+        let empty = br#"{"name":"coder 1","state":"working"}"#;
+        let alive = br#"{"blocked":true,"intent":"coder 1","name":"coder 1","state":"working"}"#;
+        let run = |told: &[(u32, &[u8])]| {
+            let mut store = RenderStore::new();
+            for (i, &(page, payload)) in told.iter().enumerate() {
+                let frame = build_agent_action_frame(&[(7, page, 0, 1_000 + i as u32, payload)]);
+                apply_agent_actions(&mut store, &decode_agent_action_frame(&frame).unwrap(), 0.0);
+            }
+            (store.agent_rec(7).unwrap().status, store.agent_line(7))
+        };
+        let blocked = |line: &str| (AGENT_BLOCKED, line.to_owned());
+        assert_eq!(
+            run(&[(42, says), (42, alive)]),
+            blocked("Which gate?"),
+            "said with an action"
+        );
+        assert_eq!(run(&[(42, says), (43, alive)]), blocked("blocked"));
+        assert_eq!(
+            run(&[(42, b""), (0, asks), (42, alive)]),
+            blocked("Which gate?"),
+            "asked without a page: it is about the one the agent is at"
+        );
+        assert_eq!(
+            run(&[(42, asks), (42, says), (42, empty)]),
+            (AGENT_WORKING, "Which gate?".to_owned()),
+            "an action ends the wait, so what it says is no question and stays"
+        );
+        assert_eq!(
+            run(&[(42, says), (42, alive), (42, empty)]),
+            (AGENT_WORKING, String::new()),
+            "a keep-alive that says blocked begins a wait, and going on ends the question"
+        );
     }
 
     /// Review: whatever a frame claims as `quiet_s`, nothing breaks and only a `working`
@@ -3851,13 +4030,13 @@ mod tests {
     #[test]
     fn build_node_pin_wire_shape() {
         let v: serde_json::Value =
-            serde_json::from_str(&build_node_pin_msg(42, Some([1.0, -2.0, 0.5]))).unwrap();
+            serde_json::from_str(&build_node_pin_msg(42, "Gate", Some([1.0, -2.0, 0.5]))).unwrap();
         assert_eq!(
             v,
             serde_json::json!({"type": "nodePin",
-                "data": {"nodeId": 42, "position": {"x": 1.0, "y": -2.0, "z": 0.5}}})
+                "data": {"nodeId": 42, "metadataId": "Gate", "position": {"x": 1.0, "y": -2.0, "z": 0.5}}})
         );
-        let v: serde_json::Value = serde_json::from_str(&build_node_pin_msg(42, None)).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&build_node_pin_msg(42, "", None)).unwrap();
         assert_eq!(
             v,
             serde_json::json!({"type": "nodeUnpin", "data": {"nodeId": 42}})
@@ -3874,14 +4053,22 @@ mod tests {
         assert_eq!(DRAG_UPDATE_TYPE, "nodeDragUpdate");
         assert_eq!(DRAG_END_TYPE, "nodeDragEnd");
 
-        let start: serde_json::Value =
-            serde_json::from_str(&build_drag_msg(DRAG_START_TYPE, 7, Some([1.0, 2.0, 3.0])))
-                .unwrap();
-        let update: serde_json::Value =
-            serde_json::from_str(&build_drag_msg(DRAG_UPDATE_TYPE, 7, Some([4.0, 5.0, 6.0])))
-                .unwrap();
+        let start: serde_json::Value = serde_json::from_str(&build_drag_msg(
+            DRAG_START_TYPE,
+            7,
+            "",
+            Some([1.0, 2.0, 3.0]),
+        ))
+        .unwrap();
+        let update: serde_json::Value = serde_json::from_str(&build_drag_msg(
+            DRAG_UPDATE_TYPE,
+            7,
+            "Gate",
+            Some([4.0, 5.0, 6.0]),
+        ))
+        .unwrap();
         let end: serde_json::Value =
-            serde_json::from_str(&build_drag_msg(DRAG_END_TYPE, 7, None)).unwrap();
+            serde_json::from_str(&build_drag_msg(DRAG_END_TYPE, 7, "", None)).unwrap();
 
         assert_eq!(start["type"], "nodeDragStart");
         assert_eq!(update["type"], "nodeDragUpdate");
@@ -3891,9 +4078,87 @@ mod tests {
         assert_eq!(start["data"]["position"]["x"], 1.0);
         assert_eq!(start["data"]["position"]["y"], 2.0);
         assert_eq!(start["data"]["position"]["z"], 3.0);
+        // The page beside the number, and no empty name for a node without one.
+        assert!(start["data"].get("metadataId").is_none());
+        assert_eq!(update["data"]["metadataId"], "Gate");
         // drag-end carries only nodeId (no position field).
         assert_eq!(end["data"]["nodeId"], 7);
         assert!(end["data"].get("position").is_none());
+    }
+
+    /// A graph in which number 7 is `page`, drawn at (1, 2, 3).
+    fn graph_with(page: &str) -> crate::render_store::RenderStore {
+        let mut store = crate::render_store::RenderStore::new();
+        store.upsert(7, [1.0, 2.0, 3.0], 0, 0.0, 0.0);
+        store.set_meta(
+            7,
+            page.into(),
+            "A title".into(),
+            String::new(),
+            String::new(),
+        );
+        store
+    }
+
+    #[test]
+    fn what_is_sent_of_a_held_node_names_the_page_it_was_taken_with() {
+        let (gate, wall) = (graph_with("Gate"), graph_with("Wall"));
+        let mut held = HeldPages::default();
+        let mut sent = |store, kind, position| -> serde_json::Value {
+            serde_json::from_str(&drag_frame(store, &mut held, kind, 7, position)).unwrap()
+        };
+        let at = Some([4.0, 5.0, 6.0]);
+        let place = serde_json::json!({"x": 4.0, "y": 5.0, "z": 6.0});
+        assert_eq!(
+            sent(&gate, DRAG_START_TYPE, at),
+            serde_json::json!({"type": "nodeDragStart",
+                "data": {"nodeId": 7, "metadataId": "Gate", "position": place}})
+        );
+        // The graph is loaded again while the node is in the hand.
+        assert_eq!(
+            sent(&wall, DRAG_UPDATE_TYPE, at),
+            serde_json::json!({"type": "nodeDragUpdate",
+                "data": {"nodeId": 7, "metadataId": "Gate", "position": place}})
+        );
+        assert_eq!(
+            sent(&wall, DRAG_END_TYPE, None),
+            serde_json::json!({"type": "nodeDragEnd", "data": {"nodeId": 7, "metadataId": "Gate"}})
+        );
+        assert_eq!(
+            sent(&wall, DRAG_START_TYPE, at)["data"]["metadataId"],
+            "Wall"
+        );
+    }
+
+    #[test]
+    fn what_is_sent_of_a_pin_names_the_page_and_the_place_it_is_drawn_at() {
+        let store = graph_with("Gate");
+        let sent = |pinned| -> serde_json::Value {
+            serde_json::from_str(&node_pin_frame(&store, 7, pinned)).unwrap()
+        };
+        assert_eq!(
+            sent(true),
+            serde_json::json!({"type": "nodePin", "data": {"nodeId": 7, "metadataId": "Gate",
+                "position": {"x": 1.0, "y": 2.0, "z": 3.0}}})
+        );
+        assert_eq!(
+            sent(false),
+            serde_json::json!({"type": "nodeUnpin", "data": {"nodeId": 7, "metadataId": "Gate"}})
+        );
+    }
+
+    #[test]
+    fn a_held_node_keeps_the_page_it_was_taken_with() {
+        let mut held = HeldPages::default();
+        let gate = || "Gate".to_string();
+        let wall = || "Wall".to_string(); // has the number since the graph was loaded again
+        assert_eq!(held.page_for(DRAG_START_TYPE, 7, gate()), "Gate");
+        assert_eq!(held.page_for(DRAG_UPDATE_TYPE, 7, wall()), "Gate");
+        assert_eq!(held.page_for(DRAG_END_TYPE, 7, wall()), "Gate");
+        assert_eq!(held.page_for(DRAG_START_TYPE, 7, wall()), "Wall");
+        assert_eq!(held.page_for(DRAG_UPDATE_TYPE, 9, gate()), "Gate");
+        held.clear();
+        assert_eq!(held.page_for(DRAG_UPDATE_TYPE, 7, gate()), "Gate");
     }
 
     #[test]

@@ -853,35 +853,338 @@ async fn frontmatter_relations_are_typed_edges_and_a_class_wins_its_working_twin
     );
 }
 
-/// Two pages can get one node id: by the same slug, or by different slugs with the same hash. Then
-/// only one of them is in the graph, and every sync says so, also one that reads no page again.
+impl Harness {
+    /// Write a page whose text carries `tag`, by which its node is known.
+    fn write_tagged(&self, path: &str, public: bool, tag: &str) {
+        let path = self.vault.path().join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let page = format!("---\npublic: {public}\n---\n\nAbout it. #{tag}\n");
+        std::fs::write(path, page).unwrap();
+    }
+
+    /// The tags of the nodes that stand in the graph, of those given.
+    async fn shown<'a>(&self, tags: &[&'a str]) -> Vec<&'a str> {
+        let graph = self.kg_repo.load_graph().await.expect("graph");
+        let nodes = graph.nodes.iter();
+        let text: String = nodes.map(|n| format!("{:?}", n.metadata)).collect();
+        let shown = tags.iter().filter(|tag| text.contains(**tag));
+        shown.copied().collect()
+    }
+}
+
+/// Several files can come out at one node: by the same identity, the same slug, or different slugs
+/// with the same hash. One keeps it from sync to sync, and every sync names them all, also one that
+/// reads no page again.
 #[actix_rt::test]
-async fn pages_that_share_a_node_are_reported() {
+async fn files_that_share_a_node_are_named_and_one_keeps_it() {
     let h = harness().await;
     let first = h.service.sync_graphs().await.expect("first sync");
     assert!(first.pages_sharing_a_node.is_empty(), "twins are one page");
 
-    for name in ["C", "C++", "Page 16092", "Page 44560"] {
-        std::fs::write(
-            h.vault.path().join(format!("knowledge/{name}.md")),
-            format!("---\npublic: true\n---\n\n# {name}\n"),
-        )
-        .unwrap();
-    }
-    for sync in ["with them", "without a change"] {
-        let stats = h.service.sync_graphs().await.expect(sync);
+    h.write_tagged("knowledge/C.md", true, "cplain");
+    h.write_tagged("knowledge/Ns___Page.md", true, "oldfile");
+    h.write_tagged("knowledge/Page 16092.md", true, "firsthash");
+    h.write_tagged("knowledge/Page 44560.md", true, "secondhash");
+    h.service.sync_graphs().await.expect("alone");
+    let tags = [
+        "cplain",
+        "cplus",
+        "oldfile",
+        "newfile",
+        "firsthash",
+        "secondhash",
+    ];
+    let kept = ["cplain", "oldfile", "firsthash"];
+    assert_eq!(
+        h.shown(&tags).await,
+        kept,
+        "of two new ones the first by path"
+    );
+
+    // Files that come before the stored ones by path do not take their nodes.
+    h.write_tagged("knowledge/C++.md", true, "cplus");
+    h.write_tagged("knowledge/Ns/Page.md", true, "newfile");
+    for (sync, full) in [("with them", false), ("again", false), ("full", true)] {
+        let stats = h.service.sync_graphs_with(full).await.expect(sync);
+        assert_no_stage_failed(&stats);
         let mut groups = stats.pages_sharing_a_node;
         groups.sort();
-        assert_eq!(
-            groups,
-            [["C", "C++"], ["Page 16092", "Page 44560"]],
-            "{sync}"
-        );
+        let expected = [
+            ["knowledge/C++.md", "knowledge/C.md"],
+            ["knowledge/Ns/Page.md", "knowledge/Ns___Page.md"],
+            ["knowledge/Page 16092.md", "knowledge/Page 44560.md"],
+        ];
+        assert_eq!(groups, expected, "{sync}");
+        assert_eq!(h.shown(&tags).await, kept, "{sync}");
     }
+
+    // One that is deleted leaves its node to the other in the same sync.
+    std::fs::remove_file(h.vault.path().join("knowledge/Ns___Page.md")).unwrap();
+    std::fs::remove_file(h.vault.path().join("knowledge/C.md")).unwrap();
+    let left = h.service.sync_graphs().await.expect("left");
+    assert_no_stage_failed(&left);
+    assert_eq!(h.shown(&tags).await, ["cplus", "newfile", "firsthash"]);
+    assert_eq!(left.pages_sharing_a_node.len(), 1);
+}
+
+/// A file that is held back never has a shared node, and the answer of a sync does not name it.
+#[actix_rt::test]
+async fn a_file_that_is_held_back_has_no_part_in_a_shared_node() {
+    let h = harness().await;
+    let (a, b) = ("knowledge/Ns/Page.md", "knowledge/Ns___Page.md");
+    let tags = ["textofa", "textofb"];
+    h.write_tagged(a, false, "textofa");
+    h.write_tagged(b, true, "textofb");
+    let stats = h.service.sync_graphs().await.expect("one is private");
+    assert_eq!(h.shown(&tags).await, ["textofb"]);
+    assert!(stats.pages_sharing_a_node.is_empty());
+
+    // The one that has the node is held back, and the other public now.
+    h.write_tagged(a, true, "textofa");
+    h.write_tagged(b, false, "textofb");
+    let stats = h.service.sync_graphs().await.expect("exchanged");
+    assert_no_stage_failed(&stats);
+    assert_eq!(h.shown(&tags).await, ["textofa"], "in the same sync");
+    assert!(stats.pages_sharing_a_node.is_empty());
+
+    h.write_tagged(a, false, "textofa");
+    let stats = h.service.sync_graphs().await.expect("none is public");
+    assert_no_stage_failed(&stats);
+    assert!(h.shown(&tags).await.is_empty());
     let graph = h.kg_repo.load_graph().await.expect("graph");
-    let stored = |name: &str| graph.nodes.iter().any(|n| n.metadata_id == name);
-    assert!(stored("C") != stored("C++"));
-    assert!(stored("Page 16092") != stored("Page 44560"));
+    assert!(graph.nodes.iter().all(|n| n.metadata_id != "Ns/Page"));
+}
+
+impl Harness {
+    fn write(&self, path: &str, text: &str) {
+        let path = self.vault.path().join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+
+    /// Whether any graph of the store, of whatever kind, still has `word` in a text or an address.
+    fn store_says(&self, word: &str) -> bool {
+        let quads = self.onto_repo.store().iter();
+        quads.map(|quad| quad.unwrap()).any(|quad| {
+            let quad = quad.to_string();
+            quad.contains(word)
+        })
+    }
+
+    async fn synced(&self, step: &str) -> SyncStatistics {
+        let stats = self.service.sync_graphs().await.expect(step);
+        assert_no_stage_failed(&stats);
+        stats
+    }
+}
+
+fn class_page(public: bool, title: &str, more: &str) -> String {
+    format!(
+        "---\ntype: Class\ntitle: {title}\nstatus: stable\npublic: {public}\ndomain: data\n\
+         maturity: established\nquality: 0.5\n{more}---\n\nAbout {title}.\n"
+    )
+}
+
+/// A class page that is made private while another file takes its node takes its class along. The
+/// ontology routes hide a class by its node, and that one is public again.
+#[actix_rt::test]
+async fn a_class_does_not_outlive_its_page_under_another_file() {
+    let own_address = "resource: urn:ngm:class:formeraddress\n";
+    let note = "---\npublic: true\nvisibility: public\n---\n\nA note.\n";
+    let class = class_page(true, "Successor", "");
+    let successors = [
+        ("knowledge/Ns___Page.md", class.as_str()),
+        ("knowledge/Ns___Page.md", note),
+        ("working/Ns/Page.md", note),
+    ];
+    for address in ["", own_address] {
+        for (path, successor) in successors {
+            for there_before in [true, false] {
+                let case = format!("{path}, {address:?}, there before: {there_before}");
+                let h = harness().await;
+                let parent = format!("{address}is-a:\n- '[[Delta]]'\n");
+                h.write(
+                    "knowledge/Ns/Page.md",
+                    &class_page(true, "Formertitle", &parent),
+                );
+                h.synced("alone").await;
+                if there_before {
+                    h.write(path, successor);
+                    h.synced("both").await;
+                }
+                assert!(h.store_says("Formertitle"), "{case}");
+                h.write(
+                    "knowledge/Ns/Page.md",
+                    &class_page(false, "Formertitle", &parent),
+                );
+                h.write(path, successor);
+                h.synced("private").await;
+                assert!(!h.store_says("Formertitle"), "{case}");
+                assert!(!h.store_says("formeraddress"), "{case}");
+                let classes = h.onto_repo.get_classes().await.unwrap();
+                let labels: Vec<_> = classes.iter().filter_map(|c| c.label.as_deref()).collect();
+                assert_eq!(
+                    labels.contains(&"Successor"),
+                    successor == class,
+                    "{case}: {labels:?}"
+                );
+                let graph = h.kg_repo.load_graph().await.expect("graph");
+                assert!(
+                    graph.nodes.iter().any(|n| n.metadata_id == "Ns/Page"),
+                    "{case}"
+                );
+            }
+        }
+    }
+}
+
+/// Two pages can give one class. When one goes, the class says what the other one says of it.
+#[actix_rt::test]
+async fn a_class_of_two_pages_does_not_keep_the_words_of_the_one_that_went() {
+    let h = harness().await;
+    let address = "resource: urn:ngm:class:twice\n";
+    h.write(
+        "knowledge/One.md",
+        &class_page(true, "Formertitle", address),
+    );
+    h.synced("one").await;
+    h.write("knowledge/Two.md", &class_page(true, "Othertitle", address));
+    h.synced("two").await;
+    h.write(
+        "knowledge/One.md",
+        &class_page(false, "Formertitle", address),
+    );
+    h.synced("private").await;
+    assert!(!h.store_says("Formertitle"));
+    let classes = h.onto_repo.get_classes().await.unwrap();
+    let twice = classes.iter().find(|c| c.iri == "urn:ngm:class:twice");
+    assert_eq!(twice.unwrap().label.as_deref(), Some("Othertitle"));
+}
+
+/// A file with a typing error in its frontmatter leaves the graph, but its node waits for it.
+#[actix_rt::test]
+async fn a_typing_error_does_not_cost_a_file_its_node() {
+    let h = harness().await;
+    let (owner, other) = ("knowledge/Ns___Page.md", "knowledge/Ns/Page.md");
+    let tags = ["ownertext", "othertext"];
+    h.write_tagged(owner, true, "ownertext");
+    h.synced("alone").await;
+    h.write_tagged(other, true, "othertext");
+    h.synced("both").await;
+    for typo in [
+        "---\npublic: true\ntags: [a, b\n---\n\nAbout it. #ownertext\n",
+        "---\npublic: true\n--\n\nAbout it. #ownertext\n",
+    ] {
+        h.write(owner, typo);
+        for sync in ["with the error", "again"] {
+            h.synced(sync).await;
+            assert!(h.shown(&tags).await.is_empty(), "{sync}: {typo}");
+        }
+        h.write_tagged(owner, true, "ownertext");
+        h.synced("mended").await;
+        assert_eq!(h.shown(&tags).await, ["ownertext"], "{typo}");
+    }
+
+    // A new file that nobody can read has no claim yet.
+    h.write(
+        "knowledge/Aa/B.md",
+        "---\npublic: true\ntags: [a\n---\n\nx\n",
+    );
+    h.write_tagged("knowledge/Aa___B.md", true, "othertext");
+    h.synced("a new one").await;
+    assert_eq!(h.shown(&tags).await, tags);
+}
+
+/// A class page that says `public: false` is in the graph for nobody to see, and a public file goes
+/// before it. Between two of them the usual order holds.
+#[actix_rt::test]
+async fn a_public_file_goes_before_a_class_page_that_is_not_public() {
+    let h = harness().await;
+    let hidden =
+        |tag: &str| format!("---\nowl-class: ngm:Page\npublic: false\n---\n\nAbout it. #{tag}\n");
+    let (first, second) = ("knowledge/Ns/Page.md", "knowledge/Ns___Page.md");
+    let tags = ["firsttext", "secondtext"];
+    h.write(first, &hidden("firsttext"));
+    h.write(second, &hidden("secondtext"));
+    let stats = h.synced("both hidden").await;
+    assert_eq!(h.shown(&tags).await, ["firsttext"]);
+    assert!(stats.pages_sharing_a_node.is_empty(), "nobody is told");
+
+    h.write_tagged(second, true, "secondtext");
+    let stats = h.synced("one public").await;
+    assert_eq!(h.shown(&tags).await, ["secondtext"]);
+    assert!(stats.pages_sharing_a_node.is_empty(), "nobody is told");
+}
+
+/// A node says by a random token which file it is from. When the server loses its settings database,
+/// the next sync gives every node the new token of its file, and the classes stay.
+#[actix_rt::test]
+async fn a_node_has_the_token_of_its_file_also_after_a_loss() {
+    let h = harness().await;
+    h.write("knowledge/Ns/Page.md", &class_page(true, "Thetitle", ""));
+    h.synced("first").await;
+    let node = || async {
+        let graph = h.kg_repo.load_graph().await.expect("graph");
+        let mut nodes = graph.nodes.iter();
+        nodes.find(|n| n.metadata_id == "Ns/Page").unwrap().clone()
+    };
+    let token = || async {
+        let path = "knowledge/Ns/Page.md".to_string();
+        let tokens = h.sync_db.file_tokens(vec![path.clone()]).await.unwrap();
+        tokens[&path].clone()
+    };
+    let first = token().await;
+    assert_eq!(node().await.metadata["file_token"], first);
+    assert!(!format!("{:?}", node().await).contains("knowledge/"));
+
+    let db = rusqlite::Connection::open(h._dir.path().join("settings.sqlite3")).unwrap();
+    db.execute_batch(
+        "DELETE FROM sync_file_metadata; DELETE FROM sync_file_tokens; DELETE FROM sync_config;",
+    )
+    .unwrap();
+    h.synced("after the loss").await;
+    assert_ne!(token().await, first);
+    assert_eq!(node().await.metadata["file_token"], token().await);
+    assert!(h.store_says("Thetitle"));
+}
+
+/// Without its records a sync cannot tell which file has a node, so it changes nothing.
+#[actix_rt::test]
+async fn a_sync_that_cannot_read_its_records_changes_no_owner() {
+    let h = harness().await;
+    h.write_tagged("knowledge/Ns___Page.md", true, "ownertext");
+    h.synced("alone").await;
+    h.write_tagged("knowledge/Ns/Page.md", true, "othertext");
+    let db = rusqlite::Connection::open(h._dir.path().join("settings.sqlite3")).unwrap();
+    let rename = |from: &str, to: &str| {
+        db.execute_batch(&format!("ALTER TABLE {from} RENAME TO {to}"))
+            .unwrap()
+    };
+    rename("sync_file_metadata", "elsewhere");
+    assert!(h.service.sync_graphs().await.is_err());
+    let tags = ["ownertext", "othertext"];
+    assert_eq!(h.shown(&tags).await, ["ownertext"]);
+    rename("elsewhere", "sync_file_metadata");
+    h.synced("readable again").await;
+    assert_eq!(h.shown(&tags).await, ["ownertext"]);
+}
+
+/// A public note stands in for its class page while that one is held back, and is read when it
+/// changes.
+#[actix_rt::test]
+async fn a_note_whose_knowledge_page_is_held_back_goes_on_being_read() {
+    let h = harness().await;
+    let write = |path: &str, text: String| std::fs::write(h.vault.path().join(path), text).unwrap();
+    let note = |tag: &str| {
+        format!("---\ntype: Note\npublic: true\nvisibility: public\n---\n\nA note. #{tag}\n")
+    };
+    h.write_tagged("knowledge/Twin.md", false, "hiddentext");
+    let tags = ["hiddentext", "atfirst", "afterwards"];
+    for tag in ["atfirst", "afterwards"] {
+        write("working/Twin.md", note(tag));
+        h.service.sync_graphs().await.expect(tag);
+        assert_eq!(h.shown(&tags).await, [tag]);
+    }
 }
 
 #[actix_rt::test]
@@ -1063,5 +1366,234 @@ async fn without_history_synced_pages_omit_the_temporal_keys() {
         for key in ["last_modified", "last_commit", "change_count"] {
             assert!(!m.contains_key(key), "{id} must not carry {key}: {m:?}");
         }
+    }
+}
+
+/// How the settings database is lost.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Lost {
+    Emptied,
+    /// Restored from a copy that is older than the last pages and the shares.
+    OlderCopy,
+}
+
+const SYNC_TABLES: [&str; 3] = ["sync_file_metadata", "sync_file_tokens", "sync_config"];
+
+/// The links to shares of a synced graph, opened after the settings database was lost. What was
+/// made private, deleted or taken over by another file is not shown, whether that came before the
+/// loss or after it and whether the older copy knew the page or not. The other pages are shown.
+#[actix_rt::test]
+async fn old_shares_show_no_withdrawn_page_after_a_loss_of_the_settings() {
+    use visionclaw_domain::models::graph_export::{ExportFormat, ShareRequest};
+    use visionclaw_server::services::graph_serialization::GraphSerializationService;
+    use visionclaw_server::services::share_contents::{as_of_today, read_pages};
+
+    let withdrawn = [
+        "Earlyprivate",
+        "Earlygone",
+        "Earlytaken",
+        "Lateprivate",
+        "Lategone",
+        "Latetaken",
+    ];
+    for lost in [Lost::Emptied, Lost::OlderCopy] {
+        for withdrawn_first in [true, false] {
+            let case = format!("{lost:?}, withdrawn first: {withdrawn_first}");
+            let h = harness().await;
+            let write = |word: &str, public: bool| {
+                // A page that is taken over has the name of its successor, which tells nothing.
+                let name = match word {
+                    "Earlytaken" => "Ns/One",
+                    "Latetaken" => "Ns/Two",
+                    word => word,
+                };
+                let page = class_page(public, &format!("{word} title"), "");
+                h.write(&format!("knowledge/{name}.md"), &page);
+            };
+            let links: String = withdrawn.map(|word| format!("[[{word} title]] ")).concat();
+            let stays = class_page(true, "Stays title", "") + &links + "[[Alsostays]]\n";
+            h.write("knowledge/Stays.md", &stays);
+            for word in ["Earlyprivate", "Earlygone", "Earlytaken", "Alsostays"] {
+                write(word, true);
+            }
+            h.synced("early").await;
+            let copy = h._dir.path().join("older.sqlite3");
+            let db = rusqlite::Connection::open(h._dir.path().join("settings.sqlite3")).unwrap();
+            db.execute("VACUUM INTO ?1", [copy.to_str().unwrap()])
+                .unwrap();
+            for word in ["Lateprivate", "Lategone", "Latetaken", "Latestays"] {
+                write(word, true);
+            }
+            h.synced("late").await;
+
+            let service = GraphSerializationService::new(h._dir.path().join("graphs"));
+            let graph = h.kg_repo.load_graph().await.expect("graph");
+            let mut shares = Vec::new();
+            for format in [ExportFormat::Json, ExportFormat::Gexf, ExportFormat::Dot] {
+                let request = ShareRequest {
+                    export_format: format.clone(),
+                    ..Default::default()
+                };
+                let share = service.create_shared_graph(&graph, &request, None).await;
+                shares.push((format, share.expect("a share").0.file_path));
+            }
+            let open = || async {
+                let today = h.kg_repo.load_graph().await.expect("graph");
+                let opened = shares.iter().map(|(format, path)| {
+                    let path = std::path::Path::new(path);
+                    let pages = read_pages(path).unwrap();
+                    let bytes = std::fs::read(path).unwrap();
+                    let pages = pages.as_ref();
+                    let seen = as_of_today(bytes, pages, true, format, &today, None, true).unwrap();
+                    let mut text = String::new();
+                    let mut unpacked = flate2::read::GzDecoder::new(seen.bytes.as_slice());
+                    std::io::Read::read_to_string(&mut unpacked, &mut text).unwrap();
+                    (format.clone(), text)
+                });
+                opened.collect::<Vec<_>>()
+            };
+            for (format, text) in open().await {
+                for word in withdrawn {
+                    assert!(
+                        text.contains(word),
+                        "{case}: {format} as it was made: {word}"
+                    );
+                }
+            }
+
+            let withdraw = || {
+                for word in ["Earlyprivate", "Earlytaken", "Lateprivate", "Latetaken"] {
+                    write(word, false);
+                }
+                for word in ["Earlygone", "Lategone"] {
+                    std::fs::remove_file(h.vault.path().join(format!("knowledge/{word}.md")))
+                        .unwrap();
+                }
+                for name in ["Ns___One", "Ns___Two"] {
+                    let page = class_page(true, "Successor", "");
+                    h.write(&format!("knowledge/{name}.md"), &page);
+                }
+            };
+            let lose = || {
+                for table in SYNC_TABLES {
+                    db.execute(&format!("DELETE FROM {table}"), []).unwrap();
+                }
+                if lost == Lost::OlderCopy {
+                    db.execute("ATTACH ?1 AS older", [copy.to_str().unwrap()])
+                        .unwrap();
+                    for table in SYNC_TABLES {
+                        let all = format!("INSERT INTO {table} SELECT * FROM older.{table}");
+                        db.execute(&all, []).unwrap();
+                    }
+                }
+            };
+            let denied = |step: &str, opened: Vec<(ExportFormat, String)>| {
+                for (format, text) in opened {
+                    for word in withdrawn {
+                        assert!(
+                            !text.contains(word),
+                            "{case}, {step}: {format} shows {word}"
+                        );
+                    }
+                    for word in ["Stays title", "Alsostays title", "Latestays title"] {
+                        assert!(text.contains(word), "{case}, {step}: {format} lost {word}");
+                    }
+                }
+            };
+            if withdrawn_first {
+                withdraw();
+                h.synced("withdrawn").await;
+                denied("before the loss", open().await);
+                lose();
+                denied("after the loss, before a sync", open().await);
+            } else {
+                lose();
+                withdraw();
+            }
+            for sync in ["the first sync after", "the second"] {
+                h.synced(sync).await;
+                denied(sync, open().await);
+                for word in withdrawn {
+                    let page = |n: &visionclaw_domain::models::node::Node| {
+                        n.label.contains(word) || n.metadata_id == word
+                    };
+                    let graph = h.kg_repo.load_graph().await.expect("graph");
+                    assert!(!graph.nodes.iter().any(page), "{case}, {sync}: {word}");
+                    let classes = h.onto_repo.get_classes().await.unwrap();
+                    let gone = |c: &visionclaw_domain::ports::owl_types::OwlClass| {
+                        c.label.as_deref() == Some(&format!("{word} title"))
+                    };
+                    assert!(!classes.iter().any(gone), "{case}, {sync}: class {word}");
+                }
+            }
+        }
+    }
+}
+
+/// After a loss of the settings nobody can say which pages were deleted if the listing may lack
+/// some: then every node stays, and the answer of the sync says how many.
+#[actix_rt::test]
+async fn deleted_pages_wait_for_a_listing_that_can_be_trusted() {
+    type Harm = fn(&std::path::Path);
+    let away = |vault: &std::path::Path, from: &str, to: &str| {
+        std::fs::rename(vault.join(from), vault.join(to)).unwrap()
+    };
+    let cases: [(&str, Harm, &str, usize); 3] = [
+        (
+            "half the vault is not mounted",
+            |vault| std::fs::rename(vault.join("working"), vault.join("elsewhere")).unwrap(),
+            "a base path lists no page",
+            4,
+        ),
+        (
+            "most pages are missing",
+            |vault| {
+                std::fs::create_dir(vault.join("elsewhere")).unwrap();
+                for i in 0..12 {
+                    let page = format!("Page {i:02}.md");
+                    let to = vault.join("elsewhere").join(&page);
+                    std::fs::rename(vault.join("knowledge").join(page), to).unwrap();
+                }
+            },
+            "more than the pages that are there",
+            13,
+        ),
+        (
+            "a page cannot be read",
+            |vault| std::fs::write(vault.join("knowledge/Bad.md"), [0xff, 0xfe, 0x00]).unwrap(),
+            "not every page was listed and read",
+            1,
+        ),
+    ];
+    for (case, harm, why, left) in cases {
+        let h = harness().await;
+        h.write_tagged("knowledge/Deleted.md", true, "deletedtext");
+        h.synced(case).await;
+        let before = h.kg_repo.load_graph().await.expect("graph").nodes.len();
+        let db = rusqlite::Connection::open(h._dir.path().join("settings.sqlite3")).unwrap();
+        for table in SYNC_TABLES {
+            db.execute(&format!("DELETE FROM {table}"), []).unwrap();
+        }
+        std::fs::remove_file(h.vault.path().join("knowledge/Deleted.md")).unwrap();
+        harm(h.vault.path());
+        let stats = h.service.sync_graphs().await.expect(case);
+        let told = |e: &&String| e.contains(why) && e.starts_with(&format!("{left} node(s)"));
+        assert!(
+            stats.errors.iter().find(told).is_some(),
+            "{case}: {:?}",
+            stats.errors
+        );
+        let graph = h.kg_repo.load_graph().await.expect("graph");
+        assert_eq!(graph.nodes.len(), before, "{case}");
+
+        match case {
+            "half the vault is not mounted" => away(h.vault.path(), "elsewhere", "working"),
+            "a page cannot be read" => {
+                std::fs::remove_file(h.vault.path().join("knowledge/Bad.md")).unwrap()
+            }
+            _ => continue,
+        }
+        h.synced(case).await;
+        assert!(h.shown(&["deletedtext"]).await.is_empty(), "{case}: later");
     }
 }

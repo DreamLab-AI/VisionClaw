@@ -15,6 +15,7 @@ use visionclaw_server::adapters::{OxigraphGraphRepository, OxigraphOntologyRepos
 use visionclaw_server::ports::knowledge_graph_repository::KnowledgeGraphRepository;
 use visionclaw_server::services::corpus_source::{CorpusPage, CorpusSource, SourceDescriptor};
 use visionclaw_server::services::github_sync_service::{GitHubSyncService, SyncStatistics};
+use visionclaw_server::services::withheld_pages::Reach;
 
 const PRIVATE: &str = "---\npublic: false\n---\n\nHeld back.\n";
 const CLASS: &str =
@@ -33,6 +34,8 @@ struct FakeGitHub {
     incomplete: AtomicU64,
     /// Pages that cannot be read now.
     unreadable: Mutex<BTreeSet<String>>,
+    /// Files it does not list because they are no pages; `None` if it cannot say.
+    no_pages: Mutex<Option<Vec<String>>>,
 }
 
 #[async_trait::async_trait]
@@ -61,6 +64,10 @@ impl CorpusSource for FakeGitHub {
                 ..self.page_at(path).unwrap()
             })
             .collect())
+    }
+    async fn files_left_out(&self) -> Result<Vec<String>, String> {
+        let no_pages = self.no_pages.lock().unwrap().clone();
+        no_pages.ok_or_else(|| "not known".into())
     }
     fn incomplete_listings(&self) -> u64 {
         self.incomplete.load(Ordering::SeqCst)
@@ -299,4 +306,97 @@ async fn a_changed_rule_reaches_the_pages_that_are_not_listed() {
         .await;
     assert!(h.node("Alpha").await.is_some());
     assert!(h.node("Held").await.is_none());
+}
+
+/// `Ns/Page.md` and `Ns___Page.md` are one page. The stored one keeps the node while nothing says
+/// that it is gone, and a file that comes to light meanwhile waits.
+#[actix_rt::test]
+async fn an_unlisted_file_keeps_its_node_from_another_one_of_the_same_name() {
+    let stored = "knowledge/Ns___Page.md";
+    let h = Harness::synced(&[(stored, &public("The old file. #oldfile"))]).await;
+    let tag = |n: Option<Node>| n.and_then(|n| n.metadata.get("tags").cloned());
+    let marker = h.marker(stored).await;
+
+    h.write("knowledge/Ns/Page.md", &public("The new file. #newfile"));
+    for full in [false, true] {
+        h.sync_without(&[stored], full).await;
+        assert_eq!(tag(h.node("Page").await).as_deref(), Some("oldfile"));
+        assert_eq!(h.marker(stored).await, marker);
+        assert_eq!(h.marker("knowledge/Ns/Page.md").await, None);
+    }
+    h.complete_sync().await;
+    assert_eq!(tag(h.node("Page").await).as_deref(), Some("oldfile"));
+
+    h.delete(stored);
+    h.complete_sync().await;
+    assert_eq!(tag(h.node("Page").await).as_deref(), Some("newfile"));
+}
+
+/// The names of the pages that are not published are all known only after a complete listing. Until
+/// then the record holds what there is, and once complete a short listing takes nothing off it.
+#[actix_rt::test]
+async fn the_record_of_unpublished_pages_is_complete_after_a_complete_listing() {
+    let h = Harness::synced(&[
+        ("knowledge/Alpha.md", PRIVATE),
+        ("working/Beta.md", PRIVATE),
+    ])
+    .await;
+    let on_record = || async {
+        let mut paths: Vec<String> = h
+            .settings
+            .withheld_pages()
+            .await
+            .unwrap()
+            .into_iter()
+            .filter(|row| !row.gone && !row.unread)
+            .map(|row| row.page.path)
+            .collect();
+        paths.sort();
+        (paths, h.settings.withheld_reach().await.unwrap())
+    };
+    let both = ["knowledge/Alpha.md", "working/Beta.md"].map(String::from);
+    // The source does not say which files are no pages.
+    assert_eq!(on_record().await, (both.to_vec(), Some(Reach::Listed)));
+
+    let journal = "working/journals/2026-12-24.md".to_string();
+    *h.source.no_pages.lock().unwrap() = Some(vec![journal.clone()]);
+    let all = [both.as_slice(), &[journal]].concat();
+    h.sync_without(&["working/Beta.md"], false).await;
+    assert_eq!(on_record().await, (all.clone(), Some(Reach::Listed)));
+    let stats = h.sync_without(&[], false).await;
+    assert_eq!(on_record().await, (all.clone(), Some(Reach::All)));
+    assert_eq!(stats.kg_files_processed, 0, "nothing is read again for it");
+
+    h.sync_without(&["working/Beta.md"], false).await;
+    assert_eq!(on_record().await, (all, Some(Reach::All)));
+    h.delete("working/Beta.md");
+    *h.source.no_pages.lock().unwrap() = Some(Vec::new());
+    h.complete_sync().await;
+    assert_eq!(on_record().await, (vec![both[0].clone()], Some(Reach::All)));
+}
+
+/// Two files of one node can both be stored: held back both, and public during a short listing,
+/// which takes nothing away. The one that gives way later leaves the graph, and its names with it;
+/// if it cannot be read then, the record says so.
+#[actix_rt::test]
+async fn a_file_that_gives_way_and_cannot_be_read_is_on_record_as_unread() {
+    let (holder, other) = ("knowledge/Ns/Page.md", "knowledge/Ns___Page.md");
+    let h = Harness::synced(&[(holder, PRIVATE), (other, PRIVATE)]).await;
+    h.write(holder, &public("One."));
+    h.write(other, &public("Two."));
+    h.sync_without(&["knowledge/Stays.md"], false).await;
+    assert!(h.marker(holder).await.is_some() && h.marker(other).await.is_some());
+    let record = h.settings.withheld_pages().await.unwrap();
+    assert!(record.is_empty(), "both are public: {record:?}");
+
+    h.source.unreadable.lock().unwrap().insert(other.into());
+    let stats = h.sync_without(&[], false).await;
+    let record = h.settings.withheld_pages().await.unwrap();
+    let unread: Vec<_> = record.iter().map(|r| (&*r.page.path, r.unread)).collect();
+    assert_eq!(unread, [(other, true)]);
+    assert_eq!(stats.unread_pages, 1);
+
+    h.source.unreadable.lock().unwrap().clear();
+    let stats = h.sync_without(&[], false).await;
+    assert_eq!(stats.unread_pages, 0);
 }

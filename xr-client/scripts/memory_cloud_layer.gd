@@ -39,8 +39,8 @@ signal route_stats_changed(line: String)
 
 const ENDPOINT := "/api/memory-cloud"
 const POINT_SHADER := preload("res://materials/memory_point.gdshader")
+const TextBatch := preload("res://scripts/text_batch.gd")
 const ROUTE_SHADER := preload("res://materials/memory_route.gdshader")
-const RING_SHADER := preload("res://materials/memory_ring.gdshader")
 const BEAD_SHADER := preload("res://materials/memory_bead.gdshader")
 const STRIDE := 16        # route bead/ring MultiMeshes: 12 transform + 4 colour
 const CLOUD_STRIDE := 20  # cloud sprites: + 4 custom (flash emphasis), memory_cloud.rs CLOUD_STRIDE
@@ -105,7 +105,6 @@ var _route_root: Node3D = null
 var _tube: MeshInstance3D = null
 var _tube_mat: ShaderMaterial = null
 var _beads: MultiMeshInstance3D = null
-var _rings: MultiMeshInstance3D = null
 var _label: Label3D = null
 
 var _dim: float = 0.0
@@ -155,7 +154,6 @@ func _build_nodes() -> void:
 	_cloud_core.name = "CloudCore"
 	_cloud_root.add_child(_cloud_core)
 	var route_prio: int = int(_route.route_render_priority()) if _route != null else 10
-	var overlay_prio: int = int(_route.overlay_render_priority()) if _route != null else 20
 
 	var sprite := _sprite_triangle_mesh()
 	var pmat := ShaderMaterial.new()
@@ -202,22 +200,6 @@ func _build_nodes() -> void:
 	_beads.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_route_root.add_child(_beads)
 
-	var ring_quad := QuadMesh.new()
-	ring_quad.size = Vector2(2.0, 2.0)
-	var rmat := ShaderMaterial.new()
-	rmat.shader = RING_SHADER
-	rmat.render_priority = route_prio
-	var rmm := MultiMesh.new()
-	rmm.transform_format = MultiMesh.TRANSFORM_3D
-	rmm.use_colors = true
-	rmm.mesh = ring_quad
-	_rings = MultiMeshInstance3D.new()
-	_rings.name = "Rings"
-	_rings.multimesh = rmm
-	_rings.material_override = rmat
-	_rings.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_route_root.add_child(_rings)
-
 	# World-size label: top_level so the GraphRoot fit and cloud scale never
 	# shrink the text; positioned in world space each hover tick.
 	_label = Label3D.new()
@@ -225,7 +207,6 @@ func _build_nodes() -> void:
 	_label.top_level = true
 	_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	_label.no_depth_test = true
-	_label.render_priority = overlay_prio  # above the depth-test-free route
 	_label.fixed_size = false
 	_label.pixel_size = LABEL_PIXEL * body_scale()
 	_label.font_size = 28
@@ -235,6 +216,8 @@ func _build_nodes() -> void:
 	_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
 	_label.visible = false
+	# One call for this and all other texts, which come after the route while one is shown.
+	_label.add_to_group(TextBatch.GROUP)
 	add_child(_label)
 
 
@@ -594,7 +577,6 @@ func _clear_route() -> void:
 		_route_root.visible = false
 		_tube.mesh = null
 		_beads.multimesh.instance_count = 0
-		_rings.multimesh.instance_count = 0
 	route_changed.emit(false, 0)
 
 
@@ -633,11 +615,12 @@ func _tick_route(delta: float) -> void:
 	_tube_mat.set_shader_parameter("walk_width", float(p.get("walk_width", 1.0)))
 	_tube_mat.set_shader_parameter("walk_glow", float(p.get("walk_glow", 1.0)))
 	var o := _cue_origin()
-	_write_mm(_beads.multimesh, _route.bead_buffer(pulse, o[0], o[1]))
+	var discs: PackedFloat32Array = _route.bead_buffer(pulse, o[0], o[1])
 	var root_pulse := 1.0
 	if not reduced_motion:
 		root_pulse = 1.0 + 0.12 * pulse if b.size() == 2 else 1.0 + 0.06 * sin(Time.get_ticks_msec() / 500.0)
-	_write_mm(_rings.multimesh, _route.ring_buffer(root_pulse))
+	discs.append_array(_route.ring_buffer(root_pulse))
+	_write_mm(_beads.multimesh, discs)
 
 
 ## Framing-cue anchor in cloud-local space: [from: Vector3, local_per_m: float].
@@ -963,7 +946,7 @@ func budget() -> Dictionary:
 	var route_calls: int = 0
 	if route_active() and _enabled:
 		route_tris = int(_route.triangle_estimate())  # tube + beads + rings
-		route_calls = 3
+		route_calls = 2                               # the tube, and the beads with the rings
 	return {
 		"cloud_draw_calls": 1 if cloud_tris > 0 else 0,
 		"cloud_triangles": cloud_tris,

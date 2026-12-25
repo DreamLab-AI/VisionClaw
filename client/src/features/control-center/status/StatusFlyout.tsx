@@ -154,7 +154,7 @@ export const StatusFlyout: React.FC<StatusFlyoutProps> = ({ websocketStatus, spa
   const typeCounts = useMemo<GraphTypeCounts>(() => bucketNodeTypes(graphData?.nodes), [graphData]);
 
   const totalNodes = typeCounts.knowledge + typeCounts.ontology + typeCounts.agent;
-  const showOntology = typeCounts.ontology > 0 || constraintStats.axiomsProcessed > 0 || inferredCount > 0;
+  const showOntology = typeCounts.ontology > 0 || (constraintStats.axiomsProcessed ?? 0) > 0 || inferredCount > 0;
   const isFullyConnected = websocketStatus === 'connected' && nodeCount > 0 && feedFresh;
 
   const physics = describePhysicsState(usePhysicsState());
@@ -235,13 +235,13 @@ export const StatusFlyout: React.FC<StatusFlyoutProps> = ({ websocketStatus, spa
           </div>
           <div className="mb-2 grid grid-cols-2 gap-1">
             <MetricTile icon={<GitBranch size={9} />} label="Classes" value={typeCounts.ontology} color="#F2C14E" />
-            <MetricTile icon={<Sigma size={9} />} label="Axioms" value={constraintStats.axiomsProcessed} color="#C9A227" />
+            <MetricTile icon={<Sigma size={9} />} label="Axioms" value={constraintStats.axiomsProcessed ?? '–'} color="#C9A227" />
             <MetricTile icon={<Network size={9} />} label="Inferred" value={inferredCount} color="#FBBF24" />
             <MetricTile
               icon={<Zap size={9} />}
               label="Forces"
-              value={constraintStats.activeConstraints}
-              color={constraintStats.activeConstraints > 0 ? '#22c55e' : '#9ca3af'}
+              value={constraintStats.activeConstraints ?? '–'}
+              color={(constraintStats.activeConstraints ?? 0) > 0 ? '#22c55e' : '#9ca3af'}
             />
           </div>
         </>

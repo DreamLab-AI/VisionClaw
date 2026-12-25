@@ -240,7 +240,7 @@ func test_label_steps_stay_inside_the_pool_and_text_scales_snap() -> void:
 
 
 func test_view_prefs_round_trip_in_the_test_file() -> void:
-	XrPrefs.path_override = "user://xr_prefs.ia_test.cfg"
+	XrPrefs.path_override = XrPrefs.of_this_run("xr_prefs.ia_test.cfg")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(XrPrefs.path()))
 	assert_eq(XrPrefs.get_number(XrPrefs.KEY_DWELL_MS, 600), 600.0, "default when unset")
 	XrPrefs.set_number(XrPrefs.KEY_DWELL_MS, 700)
@@ -254,7 +254,7 @@ func test_view_prefs_round_trip_in_the_test_file() -> void:
 # --- GraphScene owns the values -------------------------------------------------
 
 func test_the_scene_steps_persists_and_applies_the_headset_controls() -> void:
-	XrPrefs.path_override = "user://xr_prefs.ia_scene_test.cfg"
+	XrPrefs.path_override = XrPrefs.of_this_run("xr_prefs.ia_scene_test.cfg")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(XrPrefs.path()))
 	var scene: Node3D = (load("res://scenes/GraphScene.tscn") as PackedScene).instantiate()
 	add_child(scene)
@@ -333,7 +333,7 @@ func test_comfort_and_colour_mode_are_restored_from_the_stored_choice() -> void:
 	if not OS.get_environment("XR_REDUCED_MOTION").is_empty() or not OS.get_environment("XR_VISUAL_QUALITY").is_empty():
 		pending("an XR_REDUCED_MOTION / XR_VISUAL_QUALITY launch value outranks the stored choice")
 		return
-	XrPrefs.path_override = "user://xr_prefs.ia_comfort_test.cfg"
+	XrPrefs.path_override = XrPrefs.of_this_run("xr_prefs.ia_comfort_test.cfg")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(XrPrefs.path()))
 	XrPrefs.set_flag(XrPrefs.KEY_REDUCED_MOTION, false)
 	XrPrefs.set_flag(XrPrefs.KEY_LOW_COST, true)

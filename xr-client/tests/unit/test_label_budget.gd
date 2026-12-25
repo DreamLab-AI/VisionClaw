@@ -1,10 +1,11 @@
 extends "res://addons/gut/test.gd"
 
 # ADR-2188 D5 (ADR-2186): the priority-ranked label budget, and ADR-2188 D4's
-# highlight writer. The pure selection is tested directly; the ranking goes
-# through the real gdext BinaryProtocolClient (rank_labels).
+# highlight writer. The rules of the choice are tested in title_pick.rs; here it is made
+# through the real gdext TitlePicker and BinaryProtocolClient.
 
 const LabelBudget := preload("res://scripts/label_budget.gd")
+const TextBatch := preload("res://scripts/text_batch.gd")
 const HighlightWriter := preload("res://scripts/highlight_writer.gd")
 
 
@@ -15,42 +16,6 @@ func test_budget_and_pool_are_smaller_than_the_desktop_and_keep_the_old_pool() -
 	assert_lt(LabelBudget.DEFAULT_BUDGET, 40, "ADR-2186's desktop overview tier is 40")
 	# Worst-case draw calls: ranked = title only, pinned = title + detail.
 	assert_eq(LabelBudget.DEFAULT_BUDGET + 2 * LabelBudget.PINNED_MAX, 16)
-
-
-func test_pinned_come_first_then_rank_order_up_to_the_budget() -> void:
-	var ranked := PackedInt32Array([10, 11, 12, 13, 14, 15, 16, 17, 18, 19])
-	var out: PackedInt32Array = LabelBudget.select(PackedInt32Array([99, 98]), ranked, 3)
-	assert_eq(out, PackedInt32Array([99, 98, 10, 11, 12]), "selected/hovered always shown, then the top 3")
-
-
-func test_a_pinned_node_is_not_counted_twice_and_pins_are_capped() -> void:
-	var out: PackedInt32Array = LabelBudget.select(PackedInt32Array([5, 5, 6, 7, 8, 9]), PackedInt32Array([5, 1, 2]), 2)
-	assert_eq(out, PackedInt32Array([5, 6, 7, 8, 1, 2]))
-
-
-func test_a_title_that_would_print_over_an_earlier_one_is_skipped() -> void:
-	var cam := Transform3D.IDENTITY   # looking down -Z
-	var at := func(x: float, y: float) -> Rect2: return LabelBudget.rect_of(cam, Vector3(x, y, -1.0), 12)
-	# A 12-character title is about 12.6 cm wide and 2.5 cm tall at 1 m.
-	var rects := {99: at.call(0.5, 0.0), 10: at.call(0.0, 0.0), 11: at.call(0.1, 0.0), 12: at.call(0.4, 0.01), 14: at.call(0.1, 0.03)}
-	var asked: Array[int] = []
-	var rect_for := func(id: int) -> Variant:
-		asked.append(id)
-		return rects.get(id)
-	var out: PackedInt32Array = LabelBudget.select(PackedInt32Array([99]), PackedInt32Array([10, 11, 12, 13, 14, 15]), 2, rect_for)
-	# 11 overlaps 10; 12 overlaps the pinned 99; 13 is out of view; 14 is a line above.
-	assert_eq(out, PackedInt32Array([99, 10, 14]))
-	assert_does_not_have(asked, 15, "nothing is measured once the budget is full")
-
-
-func test_title_rectangles_are_angular_and_behind_the_eye_is_not_labelled() -> void:
-	var cam := Transform3D.IDENTITY
-	assert_null(LabelBudget.rect_of(cam, Vector3(0, 0, 2), 8), "behind")
-	assert_null(LabelBudget.rect_of(cam, Vector3(5, 0, -1), 8), "outside the view cone")
-	var near: Rect2 = LabelBudget.rect_of(cam, Vector3(0.2, 0, -1), 8)
-	var far: Rect2 = LabelBudget.rect_of(cam, Vector3(0.4, 0, -2), 8)
-	assert_true(near.get_center().is_equal_approx(far.get_center()), "same direction")
-	assert_gt(near.size.x, far.size.x, "a nearer title covers more of the view")
 
 
 func test_fade_is_full_inside_and_zero_at_the_reach() -> void:
@@ -113,11 +78,39 @@ func _seeded() -> RefCounted:
 	return client
 
 
+# --- the highlight writer ------------------------------------------------------
+
+class RecordingClient:
+	extends RefCounted
+	var calls: Array = []
+	func set_highlight_ids(bit: int, ids: PackedInt32Array) -> bool:
+		calls.append([bit, ids])
+		return true
+
+
+# The titled nodes of `client`'s volume, in order, for an eye that sees them all.
+func _titled(client: RefCounted, budget: int, texts := PackedFloat32Array()) -> PackedInt32Array:
+	var picker: RefCounted = ClassDB.instantiate(&"TitlePicker")
+	# The nodes stand in a row a metre apart; drawn half as far, 3 m off.
+	var xf := Transform3D(Basis.from_scale(Vector3.ONE * 0.5), Vector3(-1.0, 0.0, -3.0))
+	var shown: int = picker.pick([client], [xf], PackedInt64Array([0b1111]), PackedFloat32Array([0.01]), Vector2(0.7, 1.9),
+		PackedInt32Array(), PackedInt32Array(), true, budget, 5.0, Transform3D.IDENTITY, 1.0, texts)
+	assert_eq(shown, picker.ids().size())
+	assert_eq(shown, picker.places().size())
+	assert_eq(picker.pinned_count(), 0)
+	return picker.ids()
+
+
 func test_rank_is_centrality_then_degree_and_drops_unlabelled() -> void:
-	var client := _seeded()
-	var ranked: PackedInt32Array = client.rank_labels(PackedInt32Array([2, 5, 4, 1, 3]))
 	# 4 has no label; 3 (0.95) > 1 (0.9) > {2, 5} at 0.5, where 5 has degree 2 > 2's 1.
-	assert_eq(ranked, PackedInt32Array([3, 1, 5, 2]))
+	assert_eq(_titled(_seeded(), 8), PackedInt32Array([3, 1, 5, 2]))
+	assert_eq(_titled(_seeded(), 2), PackedInt32Array([3, 1]), "no more than the budget")
+
+
+func test_a_title_keeps_clear_of_a_name() -> void:
+	# Node 1 stands at x = -1; the name is over it.
+	var name_there := PackedFloat32Array([-1.0, 0.02, -3.0, 0.02, 0.2, 0.05])
+	assert_eq(_titled(_seeded(), 8, name_there), PackedInt32Array([3, 5, 2]))
 
 
 func test_a_greyed_node_gets_no_label() -> void:
@@ -129,18 +122,15 @@ func test_a_greyed_node_gets_no_label() -> void:
 	}))
 	client.build_node_buffer(PackedInt32Array([1, 2, 3, 4, 5]), 1.0, 0.7, 1.9)
 	assert_eq(int(client.highlight_level_of(3)), 0)
-	assert_eq(client.rank_labels(PackedInt32Array([1, 2, 3, 5])), PackedInt32Array([1, 5, 2]),
-		"the filtered-out leaf drops from the ranking (ADR-2183 D3)")
+	assert_eq(_titled(client, 8), PackedInt32Array([1, 5, 2]), "the filtered-out leaf drops from the ranking (ADR-2183 D3)")
 
 
-# --- the highlight writer ------------------------------------------------------
-
-class RecordingClient:
-	extends RefCounted
-	var calls: Array = []
-	func set_highlight_ids(bit: int, ids: PackedInt32Array) -> bool:
-		calls.append([bit, ids])
-		return true
+func test_rust_shrinks_a_near_text_as_the_batch_draws_it() -> void:
+	var picker: RefCounted = ClassDB.instantiate(&"TitlePicker")
+	for tall: float in [0.01, 0.0192, 0.04]:
+		for wide: float in [0.0, 0.05, 0.4]:
+			for dist: float in [0.05, 0.3, 0.8, 3.0]:
+				assert_almost_eq(picker.near_scale(tall, wide, dist), TextBatch.near_scale(tall, wide, dist), 1e-5)
 
 
 func test_writer_calls_rust_only_when_the_ids_change() -> void:
@@ -188,22 +178,6 @@ func test_the_client_finds_selection_neighbours_in_rust() -> void:
 
 # --- standing clear of the sphere, and every volume labelled ----------------------
 
-func test_a_title_stands_outside_its_own_sphere() -> void:
-	var cam := Transform3D(Basis.looking_at(Vector3(0.3, -0.4, -1.0)), Vector3(0.0, 1.5, 0.5))
-	var node := cam.origin + cam.basis * Vector3(0.1, -0.1, -1.0)
-	for r: float in [0.004, 0.03, 0.057]:
-		var at: Vector3 = LabelBudget.stand_off(node, r, cam)
-		var up: float = (at - node).dot(cam.basis.y)
-		assert_gt(up - LabelBudget.TITLE_HALF_M, r, "radius %.3f: the text's lower edge clears the sphere" % r)
-		assert_lt(cam.origin.distance_to(at), cam.origin.distance_to(node), "and it is nearer the eye")
-	var with_detail: Vector3 = LabelBudget.stand_off(node, 0.03, cam, 1.0, 0.028)
-	assert_almost_eq((with_detail - LabelBudget.stand_off(node, 0.03, cam)).dot(cam.basis.y), 0.028, 1e-5, "a detail line gets its own room")
-
-
-func test_volumes_take_turns_after_the_focused_one() -> void:
-	assert_eq(LabelBudget.interleave([PackedInt32Array([1, 2, 3]), PackedInt32Array([7])]), PackedInt32Array([1, 7, 2, 3]))
-	assert_eq(LabelBudget.interleave([]), PackedInt32Array())
-
 
 # 200 ontology nodes crowd the eye in graph space; both volumes must still be labelled.
 func test_every_visible_volume_gets_labels() -> void:
@@ -245,11 +219,3 @@ func test_every_visible_volume_gets_labels() -> void:
 		assert_lte(shown, LabelBudget.POOL_SIZE, "one budget for all volumes")
 	scene.queue_free()
 	await get_tree().process_frame
-
-
-func test_a_ranked_title_keeps_clear_of_other_texts_and_a_pinned_one_does_not() -> void:
-	var rect_for := func(id: int) -> Variant: return Rect2(id * 0.1, 0.0, 0.05, 0.02)
-	var badge: Array[Rect2] = [Rect2(0.1, 0.01, 0.15, 0.02)]
-	assert_eq(LabelBudget.select(PackedInt32Array(), PackedInt32Array([1, 2, 3]), 3, rect_for, badge), PackedInt32Array([3]))
-	assert_eq(LabelBudget.select(PackedInt32Array([1]), PackedInt32Array([2, 3]), 3, rect_for, badge), PackedInt32Array([1, 3]))
-	assert_eq(badge.size(), 1, "the caller's list is its own")

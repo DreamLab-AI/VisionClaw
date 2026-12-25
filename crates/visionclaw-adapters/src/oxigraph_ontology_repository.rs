@@ -30,7 +30,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use crate::sparql_migrations::GRAPH_MIGRATIONS;
-use oxigraph::model::Term;
+use oxigraph::model::{NamedNode, NamedNodeRef, QuadRef, Term};
 use oxigraph::sparql::QueryResults;
 use oxigraph::store::Store;
 
@@ -756,6 +756,21 @@ impl OxigraphOntologyRepository {
              SELECT ?class\n\
              FROM <{GRAPH_MIGRATIONS}>\n\
              WHERE {{ <{GRAPH_ONTOLOGY}> <{P_CORPUS_CLASS_GIVEN}> ?class }}\n"
+        ))
+        .await
+    }
+
+    /// The classes that the recorded history knows and the ontology no longer has: their pages were
+    /// withdrawn or deleted.
+    pub async fn withdrawn_classes(&self) -> RepoResult<HashSet<String>> {
+        self.select_iris(format!(
+            "{PROLOGUE}\
+             SELECT DISTINCT ?class WHERE {{\n\
+               GRAPH <{GRAPH_PROVENANCE}> {{\n\
+                 ?version rdf:subject ?class ; rdf:predicate rdf:type ; rdf:object owl:Class .\n\
+               }}\n\
+               FILTER NOT EXISTS {{ GRAPH <{GRAPH_ONTOLOGY}> {{ ?class a ?type }} }}\n\
+             }}\n"
         ))
         .await
     }
@@ -1823,6 +1838,46 @@ impl OxigraphOntologyRepository {
 
 #[async_trait]
 impl OntologyRepository for OxigraphOntologyRepository {
+    async fn classes_only_named(&self, slugs: Option<Vec<String>>) -> RepoResult<HashSet<String>> {
+        let store = Arc::clone(&self.store);
+        tokio::task::spawn_blocking(move || {
+            let a = NamedNodeRef::new_unchecked(P_TYPE);
+            let class = NamedNodeRef::new_unchecked(T_VC_ONTOLOGY_CLASS);
+            let ontology = NamedNodeRef::new_unchecked(GRAPH_ONTOLOGY);
+            let is_class = |iri: NamedNodeRef<'_>| {
+                store
+                    .contains(QuadRef::new(iri, a, class, ontology))
+                    .map_err(db_err)
+            };
+            let mut named = HashSet::new();
+            if let Some(slugs) = slugs {
+                for slug in slugs {
+                    let Ok(iri) = NamedNode::new(ngm::class_iri(&slug)) else {
+                        continue;
+                    };
+                    let mut uses =
+                        store.quads_for_pattern(None, None, Some(iri.as_ref().into()), None);
+                    let used = uses.next().transpose().map_err(db_err)?.is_some();
+                    if used && !is_class(iri.as_ref())? {
+                        named.insert(iri.into_string());
+                    }
+                }
+                return Ok(named);
+            }
+            for quad in store.quads_for_pattern(None, None, None, None) {
+                if let Term::NamedNode(iri) = quad.map_err(db_err)?.object {
+                    let new = ngm::is_class_iri(iri.as_str()) && !named.contains(iri.as_str());
+                    if new && !is_class(iri.as_ref())? {
+                        named.insert(iri.into_string());
+                    }
+                }
+            }
+            Ok(named)
+        })
+        .await
+        .map_err(|e| db_err(format!("join error: {e}")))?
+    }
+
     // ------------------------------------------------------------------
     // Graph-level read/write
     // ------------------------------------------------------------------

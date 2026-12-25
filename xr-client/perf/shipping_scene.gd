@@ -15,13 +15,14 @@ extends SceneTree
 ## and exits 2. Every view is measured with the panel redrawing, its dearest frame. Exit code 1
 ## when a view takes more than MAX_CALLS or 100,000 triangles, or when the scene's own allocator
 ## says it is over budget (frame_budget_pass.gd), which it does from 95,000 triangles. A view that
-## is meant to go over MAX_CALLS is named in OVER_BY_DESIGN. Every view is measured twice: with a
-## few people and agents, and then with a crowd of them. The counts are the renderer's and hold for the headset, where
+## is meant to go over MAX_CALLS is named in OVER_BY_DESIGN. Every view is measured three times: with a
+## few people and agents, with a crowd of them, and with a full room, which has limits of its own
+## (FULL_ROOM). The counts are the renderer's and hold for the headset, where
 ## multiview draws both eyes in one call; the frame time printed is this machine's and says
 ## nothing about a headset.
 ##
 ## key=value after `--`: knowledge, ontology, codescape (nodes), memory_rows, avatars, agents,
-## crowd_avatars, crowd_agents (0 agents: no crowd case), desks, in_use=0 (without hands,
+## crowd_avatars, crowd_agents, full_avatars, full_agents (0 agents: no such case), desks, in_use=0 (without hands,
 ## selection and menu), route=1 (also a query route through the cloud), shots=<folder> (a PNG of
 ## each view).
 
@@ -34,13 +35,25 @@ const DT := 1.0 / 90.0
 const SPARE_CALLS := 4
 const MAX_CALLS: int = Benchmark.MAX_DRAW_CALLS - SPARE_CALLS
 ## Views that may take some of the spare calls. This check shows everything at once, and the
-## dearest views take 44, so a few more marks on a node put them over. First see
-## whether the new thing can share a call with something drawn already. If it cannot, and is on show
-## only for a while, name the view here with the calls it adds and the reason:
+## dearest views take 38. When something new puts one over, first see whether it can share a call
+## with something drawn already. If it cannot, and is on show only for a while, name the view here with the calls it adds and the reason:
 ##     "panel": {"calls": 1, "why": "the ring round the chosen node, while its menu is open"}
 ## Nothing else in that view gets more room, no other view does, and 50 is still the end. What is
 ## always on show does not belong here: something else has to give up its call. MAX_CALLS stays.
 const OVER_BY_DESIGN := {}
+## The most a room is made for, with one of the people speaking and FINISHED of the agents faded, in
+## the views whose names begin so. Each view's limit in calls is what was measured and one more, so that
+## a saving that is lost shows here and not only when the headset's 50 are reached. ALL_AT_ONCE is the
+## dearest of them with what comes on top now and then: agents with a gaze cone, faded agents with a
+## pointer, the name of the memory pointed at, and a query's route through the cloud.
+## In triangles the scene's allocator is over its own 95 000 here, and that is no failure: it has
+## given the graph its least already, and what is over is the reserve it keeps for other layers. The
+## limit is what was first measured, 94 706, and a margin for a name or a panel more. The budget
+## itself is 100 000.
+const FULL_ROOM := {"prefix": "full-", "triangles": 97_000,
+	"calls": {"overview": 42, "panel": 44, "knowledge": 47, "ontology": 37, "codescape": 39, "all": 50}}
+const ALL_AT_ONCE := "all"
+const FINISHED := 8
 ## Quest 3: about 110 by 96 degrees an eye, so every volume that can be seen is counted.
 const FOV_DEG := 96.0
 ## Drawn frames before counting, and scene steps to each: the budget pass holds its peaks for
@@ -58,7 +71,7 @@ const TITLES: Array[String] = ["Violet Gate", "Distributed Ledger Settlement", "
 	"Spatial Anchors", "Provenance", "Federated Learning of Edge Models", "Agent"]
 
 var opts := {"knowledge": 1500, "ontology": 6000, "codescape": 5600, "memory_rows": 6000,
-	"avatars": 2, "agents": 4, "crowd_avatars": 5, "crowd_agents": 10, "desks": 2, "in_use": 1, "route": 0, "shots": ""}
+	"avatars": 2, "agents": 4, "crowd_avatars": 5, "crowd_agents": 10, "full_avatars": 20, "full_agents": 64, "desks": 2, "in_use": 1, "route": 0, "shots": ""}
 var scene: Node3D = null
 var eye: XRCamera3D = null
 var _tick_ms := PackedFloat32Array()
@@ -67,6 +80,9 @@ var _hands: Array[FakeHand] = []
 var _seen := {}                          # what of the scene in use was drawn in the view measured
 var _people: int = 0                     # in the room now
 var _working: int = 0                    # agents, likewise
+var _finished: int = 0                   # and those of them that are done
+var _talking: int = 0                    # agents of the conversation layer, with their cones
+var _aim: Node3D = null                  # points at a memory, while everything is on show
 
 
 func _initialize() -> void:
@@ -108,6 +124,9 @@ func run() -> void:
 	await _measure_views("", int(opts["avatars"]), int(opts["agents"]), views)
 	if int(opts["crowd_agents"]) > 0:
 		await _measure_views("crowd-", int(opts["crowd_avatars"]), int(opts["crowd_agents"]), views)
+	if int(opts["full_agents"]) > 0:
+		await _measure_views(FULL_ROOM["prefix"], int(opts["full_avatars"]), int(opts["full_agents"]), views, FINISHED)
+		await _measure_all_at_once(views)
 	var report := verdict(views)
 	report["opts"] = opts
 	report["parts"] = await _parts()
@@ -122,10 +141,12 @@ func run() -> void:
 	quit(code)
 
 
-# Every view with that many people and agents in the room, into `views`.
-func _measure_views(prefix: String, people: int, agents: int, views: Dictionary) -> void:
+# Every view with that many people and agents in the room, into `views`. With `finished` agents that
+# are done, one of the people speaks.
+func _measure_views(prefix: String, people: int, agents: int, views: Dictionary, finished: int = 0) -> void:
 	_people = people
 	_working = agents
+	_finished = finished
 	_fill_people()
 	_feed_agents()
 	for view: String in ["overview", "panel", "knowledge", "ontology", "codescape"]:
@@ -137,13 +158,67 @@ func _measure_views(prefix: String, people: int, agents: int, views: Dictionary)
 		while int(opts["in_use"]) != 0 and not _hulls_as_there_is_room() and waited < HULLS_WAIT_SEC:
 			await _step(1, SETTLE_STEPS)
 			waited += root.get_process_delta_time()
-		var key: String = prefix + view
-		views[key] = await _measure()
-		views[key]["waited_for_hulls_s"] = snappedf(waited, 0.1)
-		if String(opts["shots"]) != "":
-			await RenderingServer.frame_post_draw
-			root.get_texture().get_image().save_png(String(opts["shots"]).path_join("shipping-%s.png" % key))
-		print("SHIPPING %s %s" % [key, JSON.stringify(views[key])])
+		var found: Dictionary = await _measure(view)
+		found["waited_for_hulls_s"] = snappedf(waited, 0.1)
+		await _note(prefix + view, found, views)
+
+
+func _note(key: String, found: Dictionary, views: Dictionary) -> void:
+	views[key] = found
+	if String(opts["shots"]) != "":
+		await RenderingServer.frame_post_draw
+		root.get_texture().get_image().save_png(String(opts["shots"]).path_join("shipping-%s.png" % key))
+	print("SHIPPING %s %s" % [key, JSON.stringify(found)])
+
+
+# The full room before the knowledge volume, with everything on top that is only there now and then.
+func _measure_all_at_once(views: Dictionary) -> void:
+	_stand("knowledge")
+	await _step(1)
+	_use("knowledge")
+	# No feed brings an agent of this layer today; the scene draws one with its cone.
+	for i: int in 2:
+		scene.spawn_agent("talks-%d" % i, "Talks %d" % i, "did:nostr:%064x" % (500 + i), true)
+	_talking = 2
+	scene._memory_cloud.apply_query_response(Benchmark.synthetic_query_response("shipping", int(opts["memory_rows"]), 12))
+	_aim = Node3D.new()
+	scene.add_child(_aim)
+	scene._memory_cloud.pointer = _aim
+	await _step(SETTLE_FRAMES, SETTLE_STEPS)
+	await _note(FULL_ROOM["prefix"] + ALL_AT_ONCE, await _measure("knowledge"), views)
+	for i: int in 2:
+		scene.despawn_agent("talks-%d" % i)
+	_talking = 0
+	scene._memory_cloud._clear_route()
+	scene._memory_cloud.pointer = scene.right_controller
+	_aim.queue_free()
+	_aim = null
+
+
+# Points at the memory nearest to a place in view, clear of the menu, and gives those done a place to
+# point at, which the scene takes from them when they have left their node.
+func _keep_all_at_once() -> void:
+	if _aim == null:
+		return
+	var cloud: Node3D = scene._memory_cloud
+	var way: Vector3 = (-eye.global_basis.z + eye.global_basis.x * 0.5).normalized()
+	var best: float = -1.0
+	for row: int in range(0, int(opts["memory_rows"]), 7):
+		var to: Vector3 = cloud.world_point(row) - eye.global_position
+		if to.length() > 1.0 and to.length() < cloud.HOVER_REACH_M * cloud.body_scale() and to.normalized().dot(way) > best:
+			best = to.normalized().dot(way)
+			_aim.look_at_from_position(eye.global_position, cloud.world_point(row))
+	for agent: Node3D in scene._agents.values():
+		if agent.alpha() < CrowdView.SOLID and agent.role_frame.visible:
+			agent.set_aim(Vector3.RIGHT)
+			agent._orient_pointer()
+
+
+func _all_at_once() -> Dictionary:
+	var pointing: bool = scene._agents.values().any(func(a: Node3D) -> bool:
+		return a.pointer.visible and a.alpha() > 0.0 and a.alpha() < CrowdView.SOLID)
+	return {"gaze cones": scene._crowd.count("GazeCones") > 0, "faded pointers": pointing,
+		"a memory's name": scene._memory_cloud.hover_text() != "", "route": scene._memory_cloud.route_active()}
 
 
 ## The worst view against the budget. `complete` guards against passing an empty scene. `by_design`
@@ -154,21 +229,26 @@ static func verdict(views: Dictionary, by_design: Dictionary = OVER_BY_DESIGN) -
 	var complete: bool = not views.is_empty()
 	var over := PackedStringArray()
 	var too_many := PackedStringArray()
+	var too_many_tris := PackedStringArray()
 	for key: String in views:
 		var v: Dictionary = views[key]
-		if bool(v["caps"]["over_budget"]):
+		var full: bool = key.begins_with(FULL_ROOM["prefix"])
+		if bool(v["caps"]["over_budget"]) and not full:
 			over.append(key)
 		var more: int = int(by_design.get(key, {}).get("calls", 0))
-		if int(v["draw_calls"]) > mini(MAX_CALLS + more, Benchmark.MAX_DRAW_CALLS):
+		if int(v["draw_calls"]) > (int(FULL_ROOM["calls"][key.trim_prefix(FULL_ROOM["prefix"])]) if full else mini(MAX_CALLS + more, Benchmark.MAX_DRAW_CALLS)):
 			too_many.append(key)
+		if int(v["triangles"]) > (int(FULL_ROOM["triangles"]) if full else Benchmark.MAX_TRIANGLES):
+			too_many_tris.append(key)
 		calls = maxi(calls, int(v["draw_calls"]))
 		tris = maxi(tris, int(v["triangles"]))
 		complete = complete and bool(v["complete"])
 	return {
 		"draw_calls_max": calls, "triangles_max": tris,
 		"max_draw_calls": MAX_CALLS, "max_triangles": Benchmark.MAX_TRIANGLES,
-		"complete": complete, "over_budget": over, "too_many_calls": too_many, "over_by_design": by_design, "views": views,
-		"pass": complete and over.is_empty() and too_many.is_empty() and tris <= Benchmark.MAX_TRIANGLES,
+		"complete": complete, "over_budget": over, "too_many_calls": too_many, "too_many_triangles": too_many_tris,
+		"full_room": FULL_ROOM, "over_by_design": by_design, "views": views,
+		"pass": complete and over.is_empty() and too_many.is_empty() and too_many_tris.is_empty(),
 	}
 
 
@@ -289,6 +369,7 @@ func _step(frames: int, steps: int = 1) -> void:
 			var t0 := Time.get_ticks_usec()
 			scene._physics_process(DT)
 			_tick_ms.append((Time.get_ticks_usec() - t0) / 1000.0)
+		_keep_all_at_once()
 		for l: Node3D in scene._offline_labels.values():
 			l.visible = false
 		if scene._voice.card == null or not scene._voice.card.visible:
@@ -298,7 +379,7 @@ func _step(frames: int, steps: int = 1) -> void:
 		_look_at_in_use()
 
 
-func _measure() -> Dictionary:
+func _measure(view: String) -> Dictionary:
 	var calls: int = 0
 	var tris: int = 0
 	_seen.clear()
@@ -314,13 +395,20 @@ func _measure() -> Dictionary:
 		filled = filled and int(drawn[vid]["nodes"]) > 0 and int(drawn[vid]["edges"]) > 0
 	var missing: Array = []
 	await RenderingServer.frame_post_draw
-	var here := {"graphs": filled, "people": scene._avatars.size() == _people, "agents": scene._agents.size() == _working,
+	var here := {"graphs": filled, "people": scene._avatars.size() == _people, "agents": scene._agents.size() == _working + _talking,
 		"voice card": scene._voice.card.visible, "desk marks": _desks_marked(),
 		"bodies as told": _bodies_as_told(),
 		"memory cloud": scene._focused_volume == &"codescape" or (scene._memory_cloud.visible \
 			and int(scene._memory_cloud.frame_demand()["cloud_rows"]) > 0)}
 	if int(opts["in_use"]) != 0:
 		here.merge(_in_use())
+	if _aim != null:
+		here.merge(_all_at_once())
+	if _finished > 0:
+		# What is behind the wearer is not drawn, so these are asked for where they are in view.
+		var dots: Array = Array(scene._crowd._parts["Glows"].marks).slice(0, scene._crowd.count("Glows"))
+		here["somebody speaking"] = view.ends_with("ontology") or dots.any(func(mark: Color) -> bool: return mark.r > 1.5)
+		here["faded agents"] = view.ends_with("ontology") or scene._crowd._parts["FramesFaded"].count > 0
 	for part: String in here:
 		if not here[part]:
 			missing.append(part)
@@ -442,6 +530,8 @@ func _fill_people() -> void:
 		var head := Vector3((0.45 + 0.4 * float(i / 2)) * side, 1.6, -1.1)
 		scene._on_avatar_pose_updated(id, head, Quaternion(Vector3.UP, PI), true, true,
 			head + Vector3(-0.2, -0.35, 0.2), Quaternion.IDENTITY, head + Vector3(0.2, -0.35, 0.2), Quaternion.IDENTITY)
+	for i: int in _people:
+		scene._avatars["peer-%d" % i].set_speaking(_finished > 0 and i == 0)
 
 
 # One 0x23 frame naming every agent at work on a node, as the server's keep-alives do.
@@ -452,7 +542,7 @@ func _feed_agents() -> void:
 	frame.put_u16(n)
 	for i: int in n:
 		var name: String = "%s %d" % [["coder", "reviewer", "tester", "researcher"][i % 4], i + 1]
-		var payload := JSON.stringify({"state": "working", "name": name, "intent": "Reading the graph"}).to_utf8_buffer()
+		var payload := JSON.stringify({"state": "done" if i < _finished else "working", "name": name, "intent": "Reading the graph"}).to_utf8_buffer()
 		frame.put_u16(15 + payload.size())
 		frame.put_u32(AGENT_FLAG | (900_000 + i))
 		frame.put_u32(1 + i * 7)

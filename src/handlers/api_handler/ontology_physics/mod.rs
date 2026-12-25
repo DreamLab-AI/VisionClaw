@@ -18,7 +18,9 @@ use serde_json::json;
 
 use crate::actors::messages::GetOntologyConstraintStats;
 use crate::adapters::SqliteSettingsRepository;
+use crate::handlers::graph_access::{caller_pubkey, sees_every_page};
 use crate::settings::api::settings_routes::apply_physics_patch;
+use crate::settings::OptionalAuth;
 use crate::AppState;
 use std::sync::Arc;
 use visionclaw_adapters::provenance_emitter;
@@ -143,8 +145,14 @@ pub async fn enable_ontology_physics(
 ///   "ontologyId": "university-ontology"
 /// }
 /// ```
-pub async fn get_constraints(state: web::Data<AppState>) -> impl Responder {
+///
+/// The constraints come from the whole store, so `activeConstraints`, `totalConstraints` and
+/// `axiomsProcessed` are `null` for a caller from whom a page is hidden.
+pub async fn get_constraints(state: web::Data<AppState>, caller: OptionalAuth) -> impl Responder {
     info!("GET /api/ontology-physics/constraints");
+    let sees_all = sees_every_page(&state.graph_service_addr, caller_pubkey(&caller))
+        .await
+        .unwrap_or(false);
 
     check_ontology_feature().await?;
 
@@ -170,14 +178,14 @@ pub async fn get_constraints(state: web::Data<AppState>) -> impl Responder {
         Ok(Ok(stats)) => {
             let on_device = device.map_or(stats.active_ontology_constraints, |d| d.ontology as u32);
             ok_json!(json!({
-                "activeConstraints": on_device,
+                "activeConstraints": sees_all.then_some(on_device),
                 // Constraints currently driving GPU forces. Post-dispatch every
                 // uploaded constraint is active, so total == active here; the
                 // distinct axiom input count is surfaced as `axiomsProcessed`.
-                "totalConstraints": on_device,
-                "userConstraintsOnDevice": device.map(|d| d.user),
+                "totalConstraints": sees_all.then_some(on_device),
+                "userConstraintsOnDevice": device.map(|d| d.user).filter(|_| sees_all),
                 "deviceSynced": device.map(|d| d.synced),
-                "axiomsProcessed": stats.total_axioms_processed,
+                "axiomsProcessed": sees_all.then_some(stats.total_axioms_processed),
                 "constraintEvaluationCount": stats.constraint_evaluation_count,
                 "lastUpdateTimeMs": stats.last_update_time_ms,
                 "gpuFailureCount": stats.gpu_failure_count,
@@ -262,9 +270,13 @@ pub async fn disable_ontology_physics(
 ///
 /// Reports the semantic trust layer health: shapes loaded, provenance
 /// triples stored, gate modes. Enables operators and CI to verify that
-/// WS-0/WS-1/WS-2 are wired live, not silently inert.
-pub async fn get_trust_status(state: web::Data<AppState>) -> impl Responder {
+/// WS-0/WS-1/WS-2 are wired live, not silently inert. `triplesStored` counts the whole store, so
+/// it is `null` for a caller from whom a page is hidden.
+pub async fn get_trust_status(state: web::Data<AppState>, caller: OptionalAuth) -> impl Responder {
     info!("GET /api/ontology-physics/trust-status");
+    let sees_all = sees_every_page(&state.graph_service_addr, caller_pubkey(&caller))
+        .await
+        .unwrap_or(false);
 
     let store = state.ontology_repository.store();
 
@@ -309,7 +321,7 @@ pub async fn get_trust_status(state: web::Data<AppState>) -> impl Responder {
             "healthy": shapes_healthy
         },
         "provenance": {
-            "triplesStored": provenance_triples,
+            "triplesStored": sees_all.then_some(provenance_triples),
             "graphName": "urn:ngm:graph:provenance",
             "appendOnly": true,
             "healthy": provenance_healthy

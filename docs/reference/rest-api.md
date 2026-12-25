@@ -732,6 +732,8 @@ Configured in `ontology_handler.rs`. `POST /api/ontology-agent/propose` is retir
 
 A change to the corpus is proposed with `vault propose <iri> --level content|schema`. It runs the Whelk and conflict checks as blockers and posts a kind-31402 to the forum. A person decides it with a signed kind-31403, and `vault apply <case>` writes the page ([ADR-2234](../adr/ADR-2234-vault-apply-writes-the-page-only-after-a-confirmed-decision.md): proposed, not yet run against a live forum or corpus).
 
+The ontology store does not know which class belongs to a private page; the pages do. So while no page is loaded, as in the first seconds after a start, or in a store that has classes and no page, every ontology read and `/api/ontology-agent/*` route that names classes answers `503` with `{"error": "graph_loading"}` and `Retry-After: 5`. With `PUBKEY_VISIBILITY_FILTER` off nothing is hidden and nothing is refused.
+
 ### GET /api/ontology/classes
 
 List all OWL classes from the loaded ontology.
@@ -863,6 +865,12 @@ Configured in `api_handler/ontology_physics/mod.rs:477-484` (`configure_routes`)
 | PUT | `/api/ontology-physics/weights` | Yes | Store `physics.ontologyConstraintStrength = globalStrength` (required, 0..1; out of range is a 400) through the physics write path (ADR-2192) |
 | GET | `/api/ontology-physics/trust-status` | No | Get trust-weighted constraint status |
 
+Figures over the whole ontology store are `null` for a caller from whom something is hidden: `activeConstraints`,
+`totalConstraints`, `userConstraintsOnDevice` and `axiomsProcessed` of `/constraints`, `provenance.triplesStored` of `/trust-status`, and
+`total_triples`, `statistics` and `constraint_summary` of `/api/ontology/report` and `/reports/{id}`. The `/wss` message
+`ontology_validation_update` goes to everybody when a job ends, with its counts `null`; asked for, it has the caller's own.
+While no page is loaded, nobody can say what is hidden: a report is answered with 503, on the socket with `status: error`.
+
 There is no `POST /api/ontology-physics/constraints` (add-constraint) or `POST /api/ontology-physics/reset` — those are not registered.
 
 ### POST /api/constraints/generate
@@ -950,6 +958,10 @@ The endpoints below are the full, grep-verified `/api/analytics/*` surface. Seve
 | GET | `/api/analytics/dashboard-status` \| `/health-check` \| `/feature-flags` | No | Dashboard/health/feature-flag reads |
 | GET | `/api/analytics/pagerank/result` | No | Last PageRank result |
 | GET | `/api/analytics/ws` (upgrade) | Yes | GPU analytics WebSocket |
+
+Where `/stats`, `/gpu-status` or the socket tells the number of nodes or edges, a caller from whom a page is hidden gets that
+of the nodes and edges they see, not that of the layout. The socket's `clustersFound` is then `null`. Without a readable graph
+`/stats` and `/gpu-status` answer 503.
 
 ### POST /api/analytics/pathfinding/path
 
@@ -1073,16 +1085,17 @@ Pathfinding computation performance statistics.
 
 ### GET /api/analytics/pathfinding/stats/components
 
-Connected components computation statistics.
+Connected components computation statistics. `avg_num_components` and `last_num_components` count the
+components of the whole graph; they are left out for a caller from whom a page is hidden.
 
-**Response** (200 OK):
+**Response** (200 OK), in `data`:
 
 ```json
 {
-  "totalComputations": 25,
-  "avgComputationTimeMs": 38.2,
-  "avgNumComponents": 3.4,
-  "lastNumComponents": 4
+  "total_computations": 25,
+  "avg_computation_time_ms": 38.2,
+  "avg_num_components": 3.4,
+  "last_num_components": 4
 }
 ```
 
@@ -1164,11 +1177,13 @@ Trigger GitHub → graph-store (embedded Oxigraph) synchronization.
 | POST | `/api/admin/sync` | Sync files whose SHA1 changed, then reload the graph |
 | POST | `/api/admin/sync?force_full=true` | Sync every file, then reload the graph |
 
-Needs an Admin or Owner (403 otherwise). The reply carries the statistics of the run; there is no separate status route. `pages_sharing_a_node` in it lists different pages that got one node id (names that differ only in case or punctuation, as `C` and `C++`, or a hash collision). Only one page of each group can be in the graph; rename the others.
+Needs an Admin or Owner (403 otherwise). The reply carries the statistics of the run; there is no separate status route. `pages_sharing_a_node` in it lists the paths of public files that come out at one node: two files of one identity (`Ns/Page.md` and `Ns___Page.md`), names that differ only in case or punctuation (`C` and `C++`), or a hash collision. A `knowledge/` page and its `working/` twin are not listed. Only one file of each group is in the graph: a `knowledge/` page before others, then the one that is there already, then the first by path; rename the others. Files that are not public are not named; the server's log has them at debug level.
 
 Three older routes run the same sync and reload for a power user and keep their own reply shapes: `POST /api/files/process`, `POST /api/files/update_graph` and `POST /api/graph/update`. They name or count only the published pages the sync stored. When the sync met errors, the reply also carries their number in `errors`; when it met errors and stored no page, the reply is a 500. Each run is listed by [`GET /api/broker/decisions/unsigned-writes`](#broker--governance-endpoints) under `corpus-reload`, also when it ended in a 500, because a reload can change the store before it fails.
 
 `GET /api/files/get_content/{filename}` returns a page's markdown from the mirror of a GitHub corpus. It answers 200 only while the loaded graph shows the caller that page with that text, and 404 for everything else, always with a local corpus. An edited page is 404 until a sync has read it; the sync then puts its new text in the mirror. A page the mirror lacks because it failed at the first fill comes with the next sync that reads it: after an edit, or a full sync.
+
+`unread_pages` in the statistics is the number of pages that no sync could ever read. While it is not 0, every view leaves out links to pages the reader cannot see, also to pages that do not exist, because one of them may be an unread page (ADR-2040).
 
 One sync runs at a time. A request that comes while another sync runs waits for it, then runs its own.
 

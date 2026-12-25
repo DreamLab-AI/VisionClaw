@@ -130,7 +130,7 @@ struct PanelPublishArgs {
     #[arg(long, default_value = DEFAULT_RELAY, env = "VAULT_RELAY_URL")]
     relay: String,
     /// The 32-byte hex secret key to sign with.
-    #[arg(long, env = "VAULT_NOSTR_SECRET")]
+    #[arg(long, env = "VAULT_NOSTR_SECRET", hide_env_values = true)]
     secret: Option<String>,
 }
 
@@ -273,7 +273,7 @@ struct ProposeArgs {
     #[arg(long, default_value = DEFAULT_RELAY, env = "VAULT_RELAY_URL")]
     relay: String,
     /// The 32-byte hex secret key to sign with.
-    #[arg(long, env = "VAULT_NOSTR_SECRET")]
+    #[arg(long, env = "VAULT_NOSTR_SECRET", hide_env_values = true)]
     secret: Option<String>,
 }
 
@@ -293,7 +293,7 @@ struct ApplyArgs {
     #[arg(long, default_value = DEFAULT_RELAY, env = "VAULT_RELAY_URL")]
     relay: String,
     /// The 32-byte hex secret of the key that proposed the case.
-    #[arg(long, env = "VAULT_NOSTR_SECRET")]
+    #[arg(long, env = "VAULT_NOSTR_SECRET", hide_env_values = true)]
     secret: Option<String>,
     /// Apply a decision signed by a custodial (agent-held) roster key, with no
     /// human signer. Development vaults only: refused when a production
@@ -321,7 +321,7 @@ struct VerifyArgs {
     events: Option<PathBuf>,
     /// A key to sign the forum API's NIP-98 tokens with (a fresh one if not
     /// given).
-    #[arg(long, env = "VAULT_NOSTR_SECRET")]
+    #[arg(long, env = "VAULT_NOSTR_SECRET", hide_env_values = true)]
     secret: Option<String>,
     /// Name private pages in the output (by default they are shown as
     /// `private:<hash of the id>`).
@@ -1518,5 +1518,23 @@ mod tests {
     fn the_cli_parses_every_subcommand() {
         use clap::CommandFactory;
         Cli::command().debug_assert();
+    }
+
+    /// `--help` prints what the environment holds for an argument unless told not to.
+    #[test]
+    fn help_does_not_print_a_secret_of_the_environment() {
+        fn secrets(command: &clap::Command) -> usize {
+            let named = command.get_arguments().filter(|arg| {
+                let name = arg.get_env().map(|n| n.to_string_lossy().into_owned());
+                name.is_some_and(|n| ["SECRET", "KEY", "TOKEN"].iter().any(|w| n.contains(w)))
+            });
+            let here = named.map(|arg| {
+                let of = command.get_name();
+                assert!(arg.is_hide_env_values_set(), "{of}: {}", arg.get_id());
+            });
+            here.count() + command.get_subcommands().map(secrets).sum::<usize>()
+        }
+        use clap::CommandFactory;
+        assert_eq!(secrets(&Cli::command()), 4);
     }
 }
