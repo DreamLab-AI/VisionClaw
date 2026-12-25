@@ -29,7 +29,8 @@ func _load(text: String) -> void:
 		return
 	var doc: Dictionary = json.data
 	for r: Variant in doc.get("fields", []):
-		if typeof(r) != TYPE_DICTIONARY:
+		# `stored`: kept in the document, read by nothing, so not shown.
+		if typeof(r) != TYPE_DICTIONARY or r["kind"] == "stored":
 			continue
 		rows.append(r)
 		var g: String = String(r["group"])
