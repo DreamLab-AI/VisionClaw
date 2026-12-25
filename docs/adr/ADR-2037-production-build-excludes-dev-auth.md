@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: bcca246df6906067dfb4b01f872671e9b8c93bff
+verified_commit: bafa13cc05aada19848b8402c1fbaeab2c3b440b
 verified_paths: [src/config/security_profile.rs, src/main.rs, .github/workflows/ci.yml, Dockerfile.production]
 owner: jjohare
 review_trigger: any change to the production Dockerfile build line, the dev-auth feature gates, or enforce_release_env_hygiene
@@ -392,6 +392,18 @@ The cited code holds.
 ## Re-verified 2026-12-24 (`bcca246df`, third candidate)
 
 Merging #148, #150, #151 and #154 onto main changes the files this record cites only as those reviewed pull requests do.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`cde8366c5`, reading the environment)
+
+The cited code holds.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`bafa13cc0`, unreadable settings are named by their place)
+
+The .env reader, two argument checks and the help of the vault commands changed; no setting has another meaning.
 
 **The decision holds.**
 

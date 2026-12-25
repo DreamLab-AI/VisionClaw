@@ -44,5 +44,6 @@ pub mod standard_websocket_messages;
 pub use visionclaw_domain::utils::time;
 pub mod unified_gpu_compute;
 pub mod validation;
+pub mod visible_ids;
 pub mod websocket_heartbeat;
 // REMOVED: result_mappers module - no longer exists

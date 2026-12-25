@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: [ADR-2014]
 superseded_by: [ADR-2112]
-verified_commit: ed004f5466b557f72af9bce007ff533c4f6c8b60
+verified_commit: fcd363ca743374047e45615266ae5ee91d880217
 verified_paths: [crates/visionclaw-domain/src/vault/mod.rs, crates/visionclaw-domain/src/vault/link.rs, src/services/file_service.rs, src/services/github_sync_service.rs, src/services/parsers/knowledge_graph_parser.rs, src/services/github/content_enhanced.rs, src/services/ontology_mutation_service.rs, src/services/decision_elevation.rs, docs/VAULT-corpus-format.md, src/services/markdown_mirror.rs]
 owner: jjohare
 review_trigger: "the first GitHub sync run after the corpus repo is converted in place, or 2026-12-01, whichever is earlier — at which point the Logseq `key:: value` tolerance is removed"
@@ -470,6 +470,78 @@ The merge joins two sides that were each verified above. In the files this recor
 
 - A page that was made private stays public for as long as each listing is incomplete and leaves it out: the sync cannot tell it from a page that it failed to list. The next complete listing, or an incomplete one that names the page, withdraws it.
 - Syncs run one after another, and nothing limits how many wait. Several requests from an operator are all worked off, although one waiting sync would do.
+
+## Re-verified 2026-12-24 (`0a2e6d2ec`, one file per node)
+
+The cited code holds.
+
+**The decision holds.**
+
+## Amended 2026-12-25 (the names of pages that are not published)
+
+A page the gate refuses is not in the store. The visibility filter therefore could not tell a link to it from a link to a page nobody has written yet, and left the link in the text of public pages. The rule now:
+
+- **The sync keeps a record of every page that is not public**: path, file name, title, aliases and IRIs, in the table `withheld_pages` of the settings database. A page whose frontmatter is broken counts as not public. Of the files the sync does not read (journals, templates, files outside the base paths) the path is recorded, as far as the source gives it. The names stay in the server; the log gives numbers only.
+- **A link to a name on record goes**, like a link to a hidden page in the graph. If a page the reader sees has the same name, the link stays; the other names of the page on record stay hidden.
+- **Without a complete record only links to visible pages stay.** The record is complete once every page has been read for it, the listing was complete, and no page is left that was never read. A page that was read before and cannot be read now keeps its names and does not count.
+- **A page that is published leaves the record.** The names of a deleted one count only for shares and exports, which may be older than its deletion.
+- `PUBLICATION_RULE` has a new name and an empty record also makes the sync read every page, so the first sync after the update fills it.
+
+One file that can never be read keeps the record incomplete, so links to pages that do not exist yet are missing from every view until it is repaired or removed. The answer of `POST /api/admin/sync` gives the number of such pages (`unread_pages`), and the log warns.
+
+Limits: a tag or parent that has the name of a page on record goes too, because the graph hides those by name (ADR-060). A folder that no source lists stays unknown. With the fallback listing of GitHub the record does not become complete.
+
+Tests: `tests/links_to_private_notes.rs`, `tests/an_incomplete_listing_removes_nothing.rs`, `src/services/withheld_pages.rs`, `crates/visionclaw-domain/src/utils/visibility_filter.rs`.
+
+## Amended 2026-12-25 (text that does not come from the graph)
+
+The rule for links holds for every text of a page the server gives to a reader, with that reader's sight:
+
+- The ontology reads (`read`, `discover`, `traverse`, class lists, a class, the derived graphs): page text, description, properties and summaries. A search does not find a page by a link the reader may not see.
+- The markdown mirror: links as an anonymous reader may see them, whoever asks. The copy itself keeps its text, because the sync compares it with the page.
+- The broker inbox: the excerpt of the source page. The proposed content stays, because it is what the reader decides on. Through the agentbox bridge the reader is the bridge's own identity; the server does not know the person behind it.
+- History (`state-at`, `provenance`): a class whose page was withdrawn or deleted is left out, as in shares.
+
+Left as they are: what agents write (their messages, proposals and reasons). It is their own text and not that of a page.
+
+Tests: `tests/links_to_hidden_pages_at_each_door.rs`, `tests/mirror_follows_the_corpus.rs`, `src/handlers/broker_inbox_handler.rs`.
+
+## Amended 2026-12-25 (every field, and names in IRIs)
+
+- **The rule covers every text by default.** A view goes through each text of a node, of its metadata row and of its class, whatever the key. Exempt is a short list of what is no text of the page (`NOT_PAGE_TEXT` in `visibility_filter.rs`: type, owner, file and token). A new frontmatter key needs no line of its own, and a new field of the structs does not compile until it is on one side or the other. Lists and maps are cut text by text. What is worked out from the fields (legends, schema, community names) is worked out from the view.
+- **An alias written as a link is not a name of the page.**
+- **An IRI made of a hidden page's name is hidden.** A relation to a page without a class is stored as `urn:ngm:class:<slug>` if the ontology was loaded with `load_ontology`. The reads leave it out, with the axioms and edges that point to it, if the slug is that of a hidden page and of no visible one. With an incomplete record every such IRI goes that no visible page can have given. A class of its own in the store stays, with or without a page.
+- **A sync opens the record before it writes the first page and closes it at the end.** While it is open, also after a sync that was cut off, it counts as incomplete.
+- **Views are kept.** What the texts of a graph lose is kept while no text, no reader's sight and no name on record changes, and a view while its graph does not. This changes no answer.
+- The log gives the number of pages that could not be read; their names are in the answer of `POST /api/admin/sync` and at debug level.
+
+Limits: whoever can publish a page can write a link to a guessed name and see from the cut link that a private page has that name. This is accepted: they write to the same corpus. A page that takes the name of a private one as its own title or slug has that name in its IRI. Plain words without a link stay, as before.
+
+Tests: `tests/links_in_every_field.rs`, `tests/links_to_hidden_pages_at_each_door.rs`, `tests/a_sync_that_was_cut_off.rs`, `tests/the_past_of_a_withdrawn_page.rs`, `crates/visionclaw-domain/src/utils/visibility_filter.rs`.
+
+## Re-verified 2026-12-25 (`61d9caeb2`, links in every text a reader gets)
+
+The two amendments of 2026-12-25 above. The gate itself is as before. The third amendment (every field, and names in IRIs) is covered too.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`aea51631f`, One file has the node of a shared name)
+
+What the former file leaves behind goes with it; no decision changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`f8e2f39f7`, The fourth candidate)
+
+Its parts together; no decision changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`fcd363ca7`, The fourth candidate)
+
+Its parts together; no decision changed.
+
+**The decision holds.**
 
 ## Re-verified 2026-12-24 (`73cf094e5`, ADR-2267)
 

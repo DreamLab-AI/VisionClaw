@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: fc5075037c38a941ffecacaf2cb3031f6ca1e633
+verified_commit: bafa13cc05aada19848b8402c1fbaeab2c3b440b
 verified_paths: [crates/vault/src/main.rs, crates/vault-core/Cargo.toml]
 owner: jjohare
 review_trigger: "any reintroduction of a corpus-format converter, a JSON-LD fence reader or migration mapping types; a second supported authored format"
@@ -149,3 +149,9 @@ The socket sign-in branch and its later tests are merged; comments, some test na
 - `crates/vault/src/main.rs`: formatting only; comments only.
 
 **The decision holds.** At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
+
+## Re-verified 2026-12-24 (`bafa13cc0`, unreadable settings are named by their place)
+
+The .env reader, two argument checks and the help of the vault commands changed; no setting has another meaning.
+
+**The decision holds.**

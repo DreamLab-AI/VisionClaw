@@ -26,8 +26,10 @@ const XRTheme := preload("res://scripts/xr_theme.gd")
 const GROUP := &"batched_text"
 const MAX_LABELS := 96                  # LABELS in batched_text.gdshader
 const LAYERS_OWN := 1
-## After the glow and the beams (1), before the memory route (10).
+## After the glow and the beams (1), before the memory route (10); and just after that while there is
+## one, whose light would lie over the name of a memory pointed at.
 const PRIORITY := 2
+const PRIORITY_OVER_ROUTE := 11
 ## Raster size and range of the distance field, in atlas pixels.
 const FIELD_PX := 32
 const FIELD_RANGE := 10
@@ -206,6 +208,11 @@ static func _field_font(base: FontFile) -> FontFile:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_PREDELETE and _task >= 0:
 		WorkerThreadPool.wait_for_task_completion(_task)
+
+
+## Whether a memory route is shown, which the texts then come after.
+func set_route_shown(shown: bool) -> void:
+	_mat.render_priority = PRIORITY_OVER_ROUTE if shown else PRIORITY
 
 
 ## What this frame's texts cost, with the labels that draw themselves.

@@ -238,12 +238,14 @@ func _update_palm_hint() -> void:
 		_palm_hint.render_priority = XRTheme.HINT_PRIORITY
 		_palm_hint.outline_render_priority = XRTheme.HINT_PRIORITY - 1
 		_palm_hint.pixel_size = 0.0004
+		_palm_hint.font = load(XRTheme.FONT_PATH) as Font
 		_palm_hint.font_size = 48
 		_palm_hint.outline_size = 12
 		add_child(_palm_hint)
 	var steps: int = 5
 	var full: int = clampi(int(ceil(charge * steps)), 1, steps)
-	_palm_hint.text = "Hold for the panel\n%s%s" % ["●".repeat(full), "○".repeat(steps - full)]
+	# Both signs are in the app's own font: one that is not brings another font and two more draw calls.
+	_palm_hint.text = "Hold for the panel\n%s%s" % ["●".repeat(full), "·".repeat(steps - full)]
 	_palm_hint.position = _gestures.aim(hand).origin + Vector3.UP * 0.12
 	_palm_hint.visible = true
 

@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: [ADR-2108]
 superseded_by: []
-verified_commit: bcca246df6906067dfb4b01f872671e9b8c93bff
+verified_commit: fcd363ca743374047e45615266ae5ee91d880217
 verified_paths: [src/utils/auth.rs, src/settings/auth_extractor.rs, src/handlers/socket_flow_handler/filter_auth.rs, src/main.rs, docker-compose.unified.yml, env.example, env.development.template]
 owner: jjohare
 review_trigger: any change to verify_access, the dev-auth feature gates, enforce_release_env_hygiene, the WS authenticate handler, or the dev compose environment block
@@ -350,6 +350,40 @@ The cited code holds.
 ## Re-verified 2026-12-24 (`bcca246df`, third candidate)
 
 Merging #148, #150, #151 and #154 onto main changes the files this record cites only as those reviewed pull requests do.
+
+## Re-verified 2026-12-24 (`4237fed0b`, ontology totals)
+
+Totals over the whole ontology store go to those who see all of it.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`62ac01204`, Totals over the whole graph go only to who sees it)
+
+Reports are refused while no page is loaded; no decision changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`cde8366c5`, reading the environment)
+
+The cited code holds.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`bafa13cc0`, unreadable settings are named by their place)
+
+The .env reader, two argument checks and the help of the vault commands changed; no setting has another meaning.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`f8e2f39f7`, The fourth candidate)
+
+Its parts together; no decision changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`fcd363ca7`, The fourth candidate)
+
+Its parts together; no decision changed.
 
 **The decision holds.**
 

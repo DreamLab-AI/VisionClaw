@@ -111,6 +111,11 @@ impl OntologyQueryService {
         }
     }
 
+    /// The ontology the answers come from.
+    pub fn ontology(&self) -> &dyn OntologyRepository {
+        self.ontology_repo.as_ref()
+    }
+
     /// Share `view_reasoner` (and so its per-view cache) with the other ontology routes.
     pub fn with_view_reasoner(mut self, view_reasoner: Arc<ViewReasoner>) -> Self {
         self.view_reasoner = view_reasoner;
@@ -432,7 +437,7 @@ impl OntologyQueryService {
 
         // One snapshot for the whole walk: the classes are listed and the
         // index looked up once, not once per visited node.
-        let all_classes = hidden.classes(
+        let all_classes = hidden.classes_with_page_text(
             self.ontology_repo
                 .list_owl_classes()
                 .await
@@ -515,7 +520,7 @@ impl OntologyQueryService {
         );
 
         // Step 1: Get all OWL classes
-        let classes = hidden.classes(
+        let classes = hidden.classes_with_page_text(
             self.ontology_repo
                 .list_owl_classes()
                 .await
@@ -657,7 +662,7 @@ impl OntologyQueryService {
         iri: &str,
         hidden: &HiddenClasses,
     ) -> Result<EnrichedNote, String> {
-        let all_classes = hidden.classes(
+        let all_classes = hidden.classes_with_page_text(
             self.ontology_repo
                 .list_owl_classes()
                 .await
@@ -668,7 +673,7 @@ impl OntologyQueryService {
     }
 
     /// [`Self::read_note`] against an already-loaded index and class list, both already
-    /// scrubbed for `hidden`.
+    /// scrubbed for `hidden` but for the page text of the classes.
     async fn read_note_in(
         &self,
         loaded: &LoadedOntology,
@@ -742,10 +747,8 @@ impl OntologyQueryService {
                     .basis_to(&c.iri)
                     .map(|b| ("outgoing", b))
                     .or_else(|| view.basis_from(&c.iri).map(|b| ("incoming", b)))?;
-                let summary = c
-                    .markdown_content
-                    .as_deref()
-                    .unwrap_or("")
+                let summary = hidden
+                    .text(c.markdown_content.clone().unwrap_or_default())
                     .chars()
                     .take(150)
                     .collect();
@@ -802,7 +805,7 @@ impl OntologyQueryService {
         let mut hints = Vec::new();
 
         // Get known classes and properties for validation
-        let classes = hidden.classes(
+        let classes = hidden.classes_with_page_text(
             self.ontology_repo
                 .list_owl_classes()
                 .await

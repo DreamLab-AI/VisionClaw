@@ -14,7 +14,10 @@ use visionclaw_domain::models::edge::Edge;
 use visionclaw_domain::models::graph::GraphData;
 use visionclaw_domain::models::graph_export::ExportFormat;
 use visionclaw_domain::models::node::Node;
-use visionclaw_domain::utils::visibility_filter::{node_is_visible, subgraph_where};
+use visionclaw_domain::utils::visibility_filter::{node_is_visible, subgraph_without};
+use visionclaw_domain::utils::withheld_names::withheld_names_ever;
+
+use crate::services::page_claims::FILE_TOKEN_KEY;
 
 /// A stored file as it may be shown today.
 #[derive(Debug)]
@@ -25,13 +28,16 @@ pub struct Contents {
 }
 
 /// Which page each node of a stored GEXF or DOT file was, by its number in the file: the identity,
-/// and whether a corpus page was behind it. Those formats have no place for it, so it lies beside
-/// the file ([`pages_path`]) and is never given out.
-pub type Pages = HashMap<String, (String, bool)>;
+/// whether a corpus page was behind it, and the token of the page's file. Those formats have no
+/// place for it, so it lies beside the file ([`pages_path`]) and is never given out.
+pub type Pages = HashMap<String, (String, bool, Option<String>)>;
 
 /// The record to store with a file of `graph`; `None` for a format that needs none.
 pub fn pages_of(graph: &GraphData, format: &ExportFormat) -> Option<Pages> {
-    let entry = |n: &Node| (n.id.to_string(), (n.metadata_id.clone(), is_page(n)));
+    let entry = |n: &Node| {
+        let token = file_token(n).map(str::to_string);
+        (n.id.to_string(), (n.metadata_id.clone(), is_page(n), token))
+    };
     matches!(format, ExportFormat::Gexf | ExportFormat::Dot)
         .then(|| graph.nodes.iter().map(entry).collect())
 }
@@ -43,10 +49,26 @@ pub fn pages_path(file: &Path) -> PathBuf {
     path.into()
 }
 
+/// An entry of a stored record. The first records had no token.
+#[derive(serde::Deserialize)]
+#[serde(untagged)]
+enum StoredPage {
+    WithToken(String, bool, Option<String>),
+    WithoutToken(String, bool),
+}
+
 /// The record of the stored file `file`; `None` for a file made before there were any.
 pub fn read_pages(file: &Path) -> Result<Option<Pages>> {
     match std::fs::read(pages_path(file)) {
-        Ok(bytes) => Ok(Some(serde_json::from_slice(&bytes)?)),
+        Ok(bytes) => {
+            let stored: HashMap<String, StoredPage> = serde_json::from_slice(&bytes)?;
+            let page = |page| match page {
+                StoredPage::WithToken(identity, was_page, token) => (identity, was_page, token),
+                StoredPage::WithoutToken(identity, was_page) => (identity, was_page, None),
+            };
+            let pages = stored.into_iter().map(|(id, stored)| (id, page(stored)));
+            Ok(Some(pages.collect()))
+        }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(e.into()),
     }
@@ -66,10 +88,11 @@ pub fn remove_stored(file: &Path) -> std::io::Result<()> {
 /// shown: it could not be read, so nobody knows what it holds.
 ///
 /// JSON holds whole nodes and is judged by page identity, and so are GEXF and DOT if `pages` was
-/// recorded with them. Without it they name a node only by its title: every node is left out whose
-/// title the maker does not see today, and every link unless the maker sees one between two nodes
-/// of these titles. GraphML and CSV hold node numbers and weights, which name no page, and stay as
-/// they are.
+/// recorded with them. If the page has another token today, it is shown only if it says nothing that
+/// today's page does not say, and its links only if they are there today. GEXF and DOT without a
+/// record name a node only by its title: every node is left out whose title the maker does not see
+/// today, and every link unless the maker sees one between two nodes of these titles. GraphML and
+/// CSV hold node numbers and weights, which name no page, and stay as they are.
 pub fn as_of_today(
     bytes: Vec<u8>,
     pages: Option<&Pages>,
@@ -113,6 +136,7 @@ type Reduced = Option<(String, usize)>;
 
 /// The present graph as the maker of a file sees it.
 struct Today<'a> {
+    graph: &'a GraphData,
     /// The nodes by identity, with whether the maker sees them.
     nodes: HashMap<&'a str, Vec<(&'a Node, bool)>>,
     /// How many nodes of each title the maker sees.
@@ -144,21 +168,46 @@ impl<'a> Today<'a> {
             .flat_map(|(a, b)| [(a, b), (b, a)])
             .collect();
         Self {
+            graph,
             nodes,
             titles,
             links,
         }
     }
 
+    /// The page of this identity that the maker sees.
+    fn page(&self, identity: &str) -> Option<&'a Node> {
+        let same = self.nodes.get(identity)?.iter();
+        let mut pages = same.filter(|(now, seen)| *seen && is_page(now));
+        pages.next().map(|(now, _)| *now)
+    }
+
     /// A page stays while a page of that identity is seen. A node that never was a page (an agent,
     /// a class without one) stays unless it is there and hidden: it has nothing to be withdrawn.
     fn keeps(&self, identity: &str, was_page: bool) -> bool {
-        let same = self.nodes.get(identity);
         if was_page {
-            same.is_some_and(|same| same.iter().any(|(now, seen)| *seen && is_page(now)))
-        } else {
-            same.is_none_or(|same| same.iter().any(|(_, seen)| *seen))
+            return self.page(identity).is_some();
         }
+        let same = self.nodes.get(identity);
+        same.is_none_or(|same| same.iter().any(|(_, seen)| *seen))
+    }
+
+    fn keeps_node(&self, node: &Node) -> bool {
+        self.keeps(&node.metadata_id, is_page(node))
+    }
+
+    /// The links the maker sees, by the identities of their ends and what they say.
+    fn links_by_identity(&self) -> HashSet<LinkKey<'a>> {
+        let seen: HashMap<u32, &str> = self
+            .nodes
+            .values()
+            .flatten()
+            .filter(|(_, seen)| *seen)
+            .map(|(node, _)| (node.id, node.metadata_id.as_str()))
+            .collect();
+        let ends = |e: &'a Edge| Some((*seen.get(&e.source)?, *seen.get(&e.target)?, e));
+        let links = self.graph.edges.iter().filter_map(ends);
+        links.map(|(a, b, e)| link_key(a, b, e)).collect()
     }
 
     /// The present nodes that the maker does not see.
@@ -175,18 +224,39 @@ impl<'a> Today<'a> {
         pages: Option<&Pages>,
     ) -> Unseen<'t> {
         if let Some(pages) = pages {
+            let titles: HashMap<&str, &str> = nodes
+                .iter()
+                .map(|(id, title)| (*id, title.as_str()))
+                .collect();
+            // The pages that another file may have today. Their title has to be today's.
+            let in_doubt: HashSet<&str> = titles
+                .keys()
+                .copied()
+                .filter(|id| {
+                    pages.get(*id).is_some_and(|(identity, was_page, token)| {
+                        let now = self.page(identity).filter(|_| *was_page);
+                        now.is_some_and(|now| file_token(now) != token.as_deref())
+                    })
+                })
+                .collect();
             let gone = |id: &str| {
                 // A node without an entry cannot be judged.
-                pages
-                    .get(id)
-                    .is_none_or(|(identity, was_page)| !self.keeps(identity, *was_page))
+                pages.get(id).is_none_or(|(identity, was_page, _)| {
+                    let title_now = || self.page(identity).map(|now| now.label.as_str());
+                    !self.keeps(identity, *was_page)
+                        || in_doubt.contains(id) && title_now() != titles.get(id).copied()
+                })
             };
-            let nodes: HashSet<&str> = nodes
-                .iter()
-                .map(|(id, _)| *id)
-                .filter(|id| gone(id))
-                .collect();
-            let gone = |(a, b): &&(&str, &str)| nodes.contains(a) || nodes.contains(b);
+            let nodes: HashSet<&str> = titles.keys().copied().filter(|id| gone(id)).collect();
+            let gone = |(a, b): &&(&str, &str)| {
+                let there_today = || {
+                    let ends = titles.get(a).zip(titles.get(b));
+                    ends.is_some_and(|(a, b)| self.links.contains(&(*a, *b)))
+                };
+                nodes.contains(a)
+                    || nodes.contains(b)
+                    || (in_doubt.contains(a) || in_doubt.contains(b)) && !there_today()
+            };
             let links = links.iter().filter(gone).copied().collect();
             return Unseen { nodes, links };
         }
@@ -230,6 +300,14 @@ impl Unseen<'_> {
     }
 }
 
+/// The two ends of a link and what it says: its type and its property.
+type LinkKey<'t> = (&'t str, &'t str, Option<&'t str>, Option<&'t str>);
+
+fn link_key<'t>(source: &'t str, target: &'t str, link: &'t Edge) -> LinkKey<'t> {
+    let property = link.owl_property_iri.as_deref();
+    (source, target, link.edge_type.as_deref(), property)
+}
+
 /// Whether a corpus page is behind this node. Every page the sync stores names its file; the other
 /// keys and types are those of the older loaders.
 fn is_page(node: &Node) -> bool {
@@ -239,6 +317,69 @@ fn is_page(node: &Node) -> bool {
         .any(|key| node.metadata.contains_key(*key))
         || node.node_type.as_deref().is_some_and(page_type)
         || node.metadata.get("type").is_some_and(|t| page_type(t))
+}
+
+/// The token of the file this node was read from.
+fn file_token(node: &Node) -> Option<&str> {
+    node.metadata.get(FILE_TOKEN_KEY).map(String::as_str)
+}
+
+/// Whether `then` says nothing of its page that `now` does not say, whatever their tokens.
+fn says_no_more(then: &Node, now: &Node) -> bool {
+    then.label == now.label
+        && then.owl_class_iri == now.owl_class_iri
+        && then.node_type == now.node_type
+        && then.group == now.group
+        && then
+            .metadata
+            .iter()
+            .all(|(key, value)| key == FILE_TOKEN_KEY || now.metadata.get(key) == Some(value))
+}
+
+/// The pages of a share that another file may have today.
+#[derive(Default)]
+struct InDoubt {
+    other_words: HashSet<u32>,
+    same_words: HashSet<u32>,
+}
+
+/// Compare the pages of `stored` with those of today whose token is another one. Then another file
+/// has the page, or the share is from before there were tokens, or the server lost its record of
+/// them: only the words can tell. Both texts go through the link filter together, so a link that it
+/// takes out of one is no difference. `spare` and above are the numbers already lent.
+fn in_doubt(stored: &GraphData, spare: u32, today: &Today) -> InDoubt {
+    let mut pairs = Vec::new();
+    let mut both = stored.clone();
+    let used: HashSet<u32> = stored.nodes.iter().map(|n| n.id).collect();
+    let mut numbers = (0..spare).rev().filter(|id| !used.contains(id));
+    for node in &stored.nodes {
+        let now = today.page(&node.metadata_id).filter(|_| is_page(node));
+        if let Some(now) = now.filter(|now| file_token(now) != file_token(node)) {
+            let mut now = now.clone();
+            let Some(id) = numbers.next() else { break };
+            now.id = id;
+            pairs.push((node.id, id));
+            both.nodes.push(now);
+        }
+    }
+    if pairs.is_empty() {
+        return InDoubt::default();
+    }
+    let present: HashSet<u32> = pairs.iter().map(|(_, now)| *now).collect();
+    let cleaned = subgraph_without(
+        &Arc::new(both),
+        |node| present.contains(&node.id) || today.keeps_node(node),
+        withheld_names_ever(),
+    );
+    let by_id: HashMap<u32, &Node> = cleaned.nodes.iter().map(|n| (n.id, n)).collect();
+    let (same, other) = pairs.into_iter().partition::<Vec<_>, _>(|(then, now)| {
+        let texts = by_id.get(then).zip(by_id.get(now));
+        texts.is_some_and(|(then, now)| says_no_more(then, now))
+    });
+    InDoubt {
+        other_words: other.into_iter().map(|(then, _)| then).collect(),
+        same_words: same.into_iter().map(|(then, _)| then).collect(),
+    }
 }
 
 fn json_as_of(text: &str, today: &Today) -> Result<Reduced> {
@@ -266,26 +407,50 @@ fn json_as_of(text: &str, today: &Today) -> Result<Reduced> {
     // names, under a number that no node of the file has, and is itself not kept.
     let used: HashSet<u32> = stored.nodes.iter().map(|n| n.id).collect();
     let numbers = (0..=u32::MAX).rev().filter(|id| !used.contains(id));
-    let hidden = today
-        .hidden()
-        .filter(|n| !today.keeps(&n.metadata_id, is_page(n)));
+    let hidden = today.hidden().filter(|n| !today.keeps_node(n));
+    let mut spare = u32::MAX;
     stored.nodes.extend(numbers.zip(hidden).map(|(id, node)| {
         let mut node = node.clone();
         node.id = id;
+        spare = id;
         node
     }));
-    let kept = subgraph_where(&Arc::new(stored), |node| {
-        today.keeps(&node.metadata_id, is_page(node))
-    });
-    // No node is gone or changed, so no link is gone.
-    if serde_json::to_value(&kept.nodes)? == before {
+    let in_doubt = in_doubt(&stored, spare, today);
+    let links_now = (!in_doubt.same_words.is_empty()).then(|| today.links_by_identity());
+    let identities: HashMap<u32, String> = stored
+        .nodes
+        .iter()
+        .map(|n| (n.id, n.metadata_id.clone()))
+        .collect();
+    let kept = subgraph_without(
+        &Arc::new(stored),
+        |node| today.keeps_node(node) && !in_doubt.other_words.contains(&node.id),
+        withheld_names_ever(),
+    );
+    let held_links = kept.edges.len();
+    let links: Vec<&Edge> = kept
+        .edges
+        .iter()
+        .filter(|e| {
+            let Some(now) = &links_now else {
+                return true;
+            };
+            let doubtful = [e.source, e.target]
+                .iter()
+                .any(|end| in_doubt.same_words.contains(end));
+            let ends = identities.get(&e.source).zip(identities.get(&e.target));
+            !doubtful || ends.is_some_and(|(a, b)| now.contains(&link_key(a, b, e)))
+        })
+        .collect();
+    // No node is gone or changed, so no link went with one.
+    if serde_json::to_value(&kept.nodes)? == before && links.len() == held_links {
         return Ok(None);
     }
     file.insert("nodes".into(), serde_json::to_value(&kept.nodes)?);
-    file.insert("edges".into(), serde_json::to_value(&kept.edges)?);
+    file.insert("edges".into(), serde_json::to_value(&links)?);
     if let Some(metadata) = file.get_mut("metadata").and_then(|m| m.as_object_mut()) {
         metadata.insert("node_count".into(), kept.nodes.len().into());
-        metadata.insert("edge_count".into(), kept.edges.len().into());
+        metadata.insert("edge_count".into(), links.len().into());
     }
     let text = crate::utils::json::to_json_pretty(&file)?;
     Ok(Some((text, held - kept.nodes.len())))
@@ -500,9 +665,10 @@ mod tests {
         };
         let service = GraphSerializationService::new(dir.path().to_path_buf());
         let (_, path) = service.write_export(made, &request).unwrap();
-        let pages = read_pages(&path).unwrap().expect("a record");
+        let pages = read_pages(&path).unwrap();
+        assert_eq!(pages.is_none(), format == ExportFormat::Json, "a record");
         let bytes = std::fs::read(&path).unwrap();
-        as_of_today(bytes, Some(&pages), false, &format, today, MAKER, true).unwrap()
+        as_of_today(bytes, pages.as_ref(), false, &format, today, MAKER, true).unwrap()
     }
 
     fn json(contents: &Contents) -> serde_json::Value {
@@ -728,6 +894,179 @@ mod tests {
         let nobody =
             as_of_today(file, None, false, &ExportFormat::Json, &mine, None, true).unwrap();
         assert!(names(&nobody).is_empty());
+    }
+
+    /// `page`, read from the file with this token.
+    fn from_file(id: u32, name: &str, token: &str, definition: &str) -> Node {
+        let mut node = page(id, name);
+        node.metadata.insert("file_token".into(), token.into());
+        node.metadata.insert("definition".into(), definition.into());
+        node
+    }
+
+    /// Another file has the page's identity today, so what the share says is not public any more.
+    #[test]
+    fn a_page_that_another_file_took_over_is_left_out() {
+        let mut former = from_file(1, "Page", "a", "Former words.");
+        former.label = "Former title".into();
+        let stays = from_file(0, "Stays", "s", "See [[Page]] and [[Former title]].");
+        let made = graph(vec![stays.clone(), former], &[(0, 1)]);
+        let successor = from_file(1, "Page", "b", "New words.");
+        let today = graph(vec![stays, successor], &[(0, 1)]);
+        for format in [ExportFormat::Json, ExportFormat::Gexf, ExportFormat::Dot] {
+            let seen = open_new(&made, format.clone(), &today);
+            assert_eq!(seen.left_out, 1, "{format}");
+            let text = String::from_utf8(seen.bytes).unwrap();
+            assert!(!text.contains("Former"), "{format}: {text}");
+            assert!(text.contains("Stays"));
+        }
+        // The same file with other words is the same page.
+        let mut edited = made.clone();
+        edited.nodes[1] = from_file(1, "Page", "a", "Later words.");
+        for format in [ExportFormat::Json, ExportFormat::Gexf, ExportFormat::Dot] {
+            assert_eq!(open_new(&made, format, &edited).left_out, 0);
+        }
+    }
+
+    /// Tokens differ also when a file was renamed, or when the server lost its record of them. Then
+    /// a page that says the same is shown.
+    #[test]
+    fn a_page_with_another_token_and_the_same_words_stays() {
+        let pages = |token: &str| {
+            vec![
+                from_file(0, "Stays", token, "See [[Page]]."),
+                from_file(1, "Page", &format!("{token}1"), "Words."),
+                from_file(2, "Edited", &format!("{token}2"), "Old words."),
+            ]
+        };
+        let made = graph(pages("a"), &[(0, 1), (1, 0)]);
+        let mut now = pages("b");
+        now[2] = from_file(2, "Edited", "b2", "New words.");
+        now[2].label = "New title".into();
+        let today = graph(now, &[(0, 1)]);
+        let seen = open_new(&made, ExportFormat::Json, &today);
+        assert_eq!(names(&seen), ["Stays", "Page"]);
+        assert_eq!(json(&seen)["edges"].as_array().unwrap().len(), 1);
+        for format in [ExportFormat::Gexf, ExportFormat::Dot] {
+            let seen = open_new(&made, format.clone(), &today);
+            assert_eq!(seen.left_out, 1, "{format}");
+            let text = String::from_utf8(seen.bytes).unwrap();
+            assert!(text.contains("The Page") && !text.contains("The Edited"));
+        }
+    }
+
+    /// The share was made without the links to a page that is hidden from its maker, and today's page
+    /// has them. That is no difference: the tokens are lost, and the share stays whole.
+    #[test]
+    fn a_page_that_differs_only_by_the_links_cut_from_it_stays() {
+        let pages = |token: &str| {
+            graph(
+                vec![
+                    from_file(0, "Stays", token, "See [[Hidden|that]] and [[Kept]]."),
+                    from_file(1, "Kept", &format!("{token}1"), "Words."),
+                    owned(2, "Hidden", "somebody"),
+                ],
+                &[(0, 1)],
+            )
+        };
+        let made = subgraph_without(
+            &Arc::new(pages("a")),
+            |node| node.id != 2,
+            withheld_names_ever(),
+        );
+        let today = pages("b");
+        assert_ne!(
+            made.nodes[0].metadata["definition"], today.nodes[0].metadata["definition"],
+            "a link was cut"
+        );
+        for format in [ExportFormat::Json, ExportFormat::Gexf, ExportFormat::Dot] {
+            let seen = open_new(&made, format.clone(), &today);
+            assert_eq!(seen.left_out, 0, "{format}");
+            let text = String::from_utf8(seen.bytes).unwrap();
+            assert!(text.contains("The Stays") && text.contains("The Kept"));
+            assert!(!text.contains("Hidden"), "{format}: {text}");
+        }
+    }
+
+    /// A share made before nodes had a token cannot say which file it is from. A page stays if it
+    /// says nothing that today's page does not say, and so does a link.
+    #[test]
+    fn without_a_token_only_what_is_said_today_is_shown() {
+        let old = |mut node: Node| {
+            node.metadata.remove("file_token");
+            node
+        };
+        let same = from_file(0, "Same", "s", "See [[Hidden]], [[Gone]] and [[Kept]].");
+        let kept = from_file(1, "Kept", "k", "Kept words.");
+        let former = from_file(2, "Page", "a", "Former words.");
+        let mut titled = from_file(3, "Titled", "t", "Words.");
+        titled.label = "Former title".into();
+        let made = graph(
+            [same.clone(), kept.clone(), former, titled, page(4, "Gone")]
+                .map(old)
+                .into(),
+            &[(0, 1), (1, 0), (0, 2), (0, 4)],
+        );
+        let mut today = graph(
+            vec![
+                kept,
+                same,
+                from_file(2, "Page", "b", "New words."),
+                from_file(3, "Titled", "t", "Words."),
+                owned(4, "Hidden", "somebody"),
+            ],
+            &[(1, 0)],
+        );
+        // What the update adds to a page is no difference.
+        today.nodes[0]
+            .metadata
+            .insert("aliases".into(), "[]".into());
+        let seen = open_new(&made, ExportFormat::Json, &today);
+        assert_eq!(names(&seen), ["Same", "Kept"]);
+        assert_eq!(seen.left_out, 3);
+        let value = json(&seen);
+        assert_eq!(value["edges"].as_array().unwrap().len(), 1);
+        assert_eq!(value["edges"][0]["source"], 1);
+        let text = String::from_utf8(seen.bytes).unwrap();
+        for word in ["Former", "Hidden", "Gone"] {
+            assert!(!text.contains(word), "{word} in {text}");
+        }
+    }
+
+    /// The first records had an identity and whether it was a page, and no token.
+    #[test]
+    fn a_record_without_tokens_is_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("share.gexf");
+        std::fs::write(
+            pages_path(&file),
+            r#"{"0":["Same",true],"1":["Page",true]}"#,
+        )
+        .unwrap();
+        let pages = read_pages(&file).unwrap().expect("a record");
+        assert_eq!(pages["0"], ("Same".to_string(), true, None));
+
+        let mut former = page(1, "Page");
+        former.label = "Former title".into();
+        let made = graph(vec![page(0, "Same"), former], &[(0, 1)]);
+        let today = graph(
+            vec![
+                from_file(0, "Same", "s", "Words."),
+                from_file(1, "Page", "b", "New words."),
+            ],
+            &[(0, 1)],
+        );
+        for format in [ExportFormat::Gexf, ExportFormat::Dot] {
+            let bytes = stored(&made, format.clone(), false);
+            let seen =
+                as_of_today(bytes, Some(&pages), false, &format, &today, MAKER, true).unwrap();
+            assert_eq!(seen.left_out, 1, "{format}");
+            let text = String::from_utf8(seen.bytes).unwrap();
+            assert!(
+                text.contains("The Same") && !text.contains("Former"),
+                "{text}"
+            );
+        }
     }
 
     #[test]

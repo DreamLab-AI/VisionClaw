@@ -1,11 +1,12 @@
 ---
 title: Data Authority & Erasure
 doc_id: VC-DATA
-version: 0.2.12
+version: 0.2.13
 status: draft-for-ratification
 verified_commit: 
 changelog:
-  - "0.2.12 (2026-12-24): one ingest path: the graph is built by the corpus sync alone and never from the markdown mirror (ADR-2267, proposed). No invariant changed."
+  - "0.2.13 (2026-12-24): one ingest path: the graph is built by the corpus sync alone and never from the markdown mirror (ADR-2267, proposed). No invariant changed."
+  - "0.2.12 (2026-12-25): the sync keeps the names of pages it does not publish, so that no text names them (ADR-2040). No invariant changed."
   - "0.2.11 (2026-12-24): a share or export is opened without the pages that are gone or that its maker no longer sees (ADR-2269). No invariant changed."
   - "0.2.10 (2026-12-24): a page that an incomplete GitHub listing leaves out stays (ADR-2040). No invariant changed."
   - "0.2.9 (2026-12-24): what becomes of a withdrawn page in the markdown mirror, and where else text of a page may remain (ADR-2040). No invariant changed."
@@ -137,6 +138,7 @@ Text or facts of the page can remain elsewhere, and no sync removes them:
 
 | Where | What | Until |
 |---|---|---|
+| Record of unpublished pages (`withheld_pages` in `data/settings.sqlite3`, ADR-2040) | path, title, aliases and IRIs of every page that is not public, and of deleted ones, for older shares; no text, never sent | a published page leaves it at the next sync; the names of a deleted page stay until the row is deleted by hand |
 | Graph shares (`data/shared/`) | the file keeps the sharer's view at that time, and a GEXF or DOT file has a record of its pages' names beside it. Whoever opens the share gets it without pages that are gone or that the sharer no longer sees (ADR-2269); a GraphML or CSV share still has their numbers and links, without names | the expiry the sharer set, or deletion; without either it stays |
 | Graph exports | the same, for the maker only | 24 hours |
 | Derived graph `:summary` | what approved proposals wrote about a class | kept: it is rebuilt from the stored decisions |

@@ -12,13 +12,13 @@ use serde::{Deserialize, Serialize};
 use super::caller::Caller;
 use super::gpu_routes::GpuAnalyticsRoutes;
 use crate::actors::gpu::connected_components_actor::{
-    ComputeConnectedComponents, ConnectedComponentsResult,
+    ComputeConnectedComponents, ConnectedComponentsResult, ConnectedComponentsStats,
 };
 use crate::actors::gpu::graph_analytics_supervisor::{
     GetSupervisedComponentsStats, GetSupervisedShortestPathStats,
 };
 use crate::actors::gpu::shortest_path_actor::{APSPResult, ComputeAPSP, ComputeSSP, SSSPResult};
-use crate::handlers::graph_access::{caller_pubkey, gate_for_graph, CallerGate};
+use crate::handlers::graph_access::{caller_pubkey, CallerGate};
 use crate::ports::graph_repository::GraphRepository;
 use crate::services::pathfinding::{
     AStarPathfinder, BidirectionalDijkstra, PathAlgorithm, PathResult as PfPathResult,
@@ -26,7 +26,6 @@ use crate::services::pathfinding::{
 };
 use crate::utils::unified_gpu_compute::sssp::{check_sssp_delta, INVALID_SSSP_DELTA};
 use crate::{error_json, ok_json, AppState};
-use visionclaw_domain::models::graph::GraphData;
 
 /// HTTP 400 for a `delta` that is not a finite number greater than zero, answered before any
 /// graph or GPU is consulted. A `delta` that passes may still be refused by the engine for
@@ -190,7 +189,7 @@ pub async fn compute_sssp(
     if let Some(rejection) = invalid_delta_response(payload.delta) {
         return Ok(rejection);
     }
-    let caller = Caller::of(&data, caller_pubkey(&caller), gate_for_graph);
+    let caller = Caller::of(&data, caller_pubkey(&caller));
     answer_sssp(&caller, GpuAnalyticsRoutes::of(&data).as_ref(), &payload).await
 }
 
@@ -297,7 +296,7 @@ pub async fn compute_apsp(
     caller: crate::settings::OptionalAuth,
 ) -> Result<HttpResponse> {
     info!("API: Computing APSP");
-    let caller = Caller::of(&data, caller_pubkey(&caller), gate_for_graph);
+    let caller = Caller::of(&data, caller_pubkey(&caller));
     answer_apsp(&caller, GpuAnalyticsRoutes::of(&data).as_ref(), &payload).await
 }
 
@@ -388,7 +387,7 @@ pub async fn compute_connected_components(
     caller: crate::settings::OptionalAuth,
 ) -> Result<HttpResponse> {
     info!("API: Computing connected components");
-    let caller = Caller::of(&data, caller_pubkey(&caller), gate_for_graph);
+    let caller = Caller::of(&data, caller_pubkey(&caller));
     answer_components(&caller, GpuAnalyticsRoutes::of(&data).as_ref(), &payload).await
 }
 
@@ -468,18 +467,39 @@ fn sssp_source_out_of_range(source_idx: usize) -> String {
 }
 
 /// `whole` for a caller who sees the whole graph, `view` for one from whom something is hidden
-/// ([`whole_or_view`]). A graph that cannot be read, or has changed during the run, answers 503:
+/// ([`Caller::whole_or_view`]). A graph that cannot be read, or has changed during the run, answers 503:
 /// no visibility decision is possible then.
 async fn answer(
     caller: &Caller,
     view: impl FnOnce(&CallerGate) -> Result<HttpResponse>,
     whole: impl std::future::Future<Output = Result<HttpResponse>>,
 ) -> Result<HttpResponse> {
-    caller.whole_or_view(view, whole).await.unwrap_or_else(|e| {
-        error!("analytics: no graph for the visibility gate: {e}");
-        Ok(HttpResponse::ServiceUnavailable()
-            .json(serde_json::json!({ "success": false, "error": e })))
-    })
+    caller
+        .whole_or_view(view, whole)
+        .await
+        .unwrap_or_else(no_graph)
+}
+
+pub(super) fn no_graph(e: String) -> Result<HttpResponse> {
+    error!("analytics: no graph for the visibility gate: {e}");
+    Ok(
+        HttpResponse::ServiceUnavailable()
+            .json(serde_json::json!({ "success": false, "error": e })),
+    )
+}
+
+/// The numbers of components count those of the whole graph, so somebody from whom a page is hidden
+/// does not get them.
+pub(super) async fn components_stats_for(
+    caller: &Caller,
+    stats: &ConnectedComponentsStats,
+) -> std::result::Result<serde_json::Value, String> {
+    let sees_everything = caller.sees_everything().await?;
+    let mut told = serde_json::to_value(stats).map_err(|e| e.to_string())?;
+    if let (false, Some(fields)) = (sees_everything, told.as_object_mut()) {
+        fields.retain(|key, _| !key.ends_with("num_components"));
+    }
+    Ok(told)
 }
 
 pub async fn get_shortest_path_stats(data: web::Data<AppState>) -> Result<HttpResponse> {
@@ -504,11 +524,18 @@ pub async fn get_shortest_path_stats(data: web::Data<AppState>) -> Result<HttpRe
 }
 
 /// Get connected components statistics
-pub async fn get_connected_components_stats(data: web::Data<AppState>) -> Result<HttpResponse> {
+pub async fn get_connected_components_stats(
+    data: web::Data<AppState>,
+    caller: crate::settings::OptionalAuth,
+) -> Result<HttpResponse> {
+    let caller = Caller::of(&data, caller_pubkey(&caller));
     // ADR-2053: supervised wrapper, see get_shortest_path_stats above.
     if let Some(ref gpu_manager) = data.gpu_manager_addr {
         match gpu_manager.send(GetSupervisedComponentsStats).await {
-            Ok(Ok(stats)) => ok_json!(stats),
+            Ok(Ok(stats)) => match components_stats_for(&caller, &stats).await {
+                Ok(told) => ok_json!(told),
+                Err(e) => no_graph(e),
+            },
             Ok(Err(e)) => {
                 error!("Connected components stats unavailable: {}", e);
                 error_json!(e)
@@ -694,9 +721,9 @@ pub async fn compute_point_to_point(
             }
         }
         PathAlgorithm::Sssp => {
-            let caller = Caller::of(&data, caller_pubkey(&caller), gate_for_graph);
+            let caller = Caller::of(&data, caller_pubkey(&caller));
             let routes = GpuAnalyticsRoutes::of(&data);
-            answer_path_by_sssp(&caller, routes.as_ref(), &graph_data, &payload).await
+            answer_path_by_sssp(&caller, routes.as_ref(), &payload).await
         }
     }
 }
@@ -704,9 +731,12 @@ pub async fn compute_point_to_point(
 pub(super) async fn answer_path_by_sssp(
     caller: &Caller,
     routes: Option<&GpuAnalyticsRoutes>,
-    graph_data: &GraphData,
     payload: &PointToPointRequest,
 ) -> Result<HttpResponse> {
+    let graph_data = match caller.graph().await {
+        Ok(graph) => graph,
+        Err(e) => return no_graph(e),
+    };
     // ADR-060: a caller whose view hides nodes is answered over that view on the CPU.
     // The GPU actor indexes the *full* graph, so a position in the view would name the
     // wrong source, and its run would route through hidden nodes and be published to
@@ -819,7 +849,13 @@ pub(super) async fn answer_path_by_sssp(
             })
         }
     };
-    answer(caller, view, whole).await
+    let reply = answer(caller, view, whole).await;
+    // `answer` compares the numbers from before and after the run. The start was looked up earlier.
+    match caller.graph().await {
+        Ok(now) if now.numbering == graph_data.numbering => reply,
+        Ok(_) => no_graph("The graph changed during the run; try again in a moment".to_string()),
+        Err(e) => no_graph(e),
+    }
 }
 
 // NOTE (task #70 D8b HTTP-route consolidation): the duplicate

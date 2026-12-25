@@ -122,6 +122,13 @@ pub trait CorpusSource: Send + Sync {
         None
     }
 
+    /// The markdown files that [`Self::list_pages`] knew of and left out because they are no pages:
+    /// journals, templates, files outside the base paths. Links can name them. An error means that
+    /// this cannot be told.
+    async fn files_left_out(&self) -> Result<Vec<String>, String> {
+        Err("this source does not say which files it leaves out".into())
+    }
+
     /// Every markdown page under one prefix (a namespace such as the decisions
     /// directory). An absent prefix is an error, not an empty list, so callers
     /// can tell "no such namespace" from "namespace is empty".

@@ -45,8 +45,8 @@ func after_each() -> void:
 func _wipe() -> void:
 	HeadsetConfig.chosen = {}
 	NetTrust.damaged = false
-	if FileAccess.file_exists(HeadsetConfig.TEST_PATH):
-		DirAccess.remove_absolute(ProjectSettings.globalize_path(HeadsetConfig.TEST_PATH))
+	if FileAccess.file_exists(HeadsetConfig.file()):
+		DirAccess.remove_absolute(HeadsetConfig.file())
 
 
 func _server(encrypted: bool = true) -> RefCounted:
@@ -59,7 +59,7 @@ func _server(encrypted: bool = true) -> RefCounted:
 
 func _saved() -> ConfigFile:
 	var cfg := ConfigFile.new()
-	cfg.load(HeadsetConfig.TEST_PATH)
+	cfg.load(HeadsetConfig.file())
 	return cfg
 
 
@@ -198,7 +198,7 @@ func test_a_self_signed_server_is_confirmed_once_and_a_change_is_refused() -> vo
 func test_a_pin_outlives_the_app_and_old_settings_are_kept() -> void:
 	var cfg := ConfigFile.new()
 	cfg.set_value("headset", "room_urn", "urn:visionclaw:room:sha256-12-deadbeefcafe")
-	cfg.save(HeadsetConfig.TEST_PATH)
+	cfg.save(HeadsetConfig.file())
 	var crypto := Crypto.new()
 	var pem: String = crypto.generate_self_signed_certificate(crypto.generate_rsa(2048)).save_to_string()
 	var print_: String = _fingerprint(pem)
@@ -472,7 +472,7 @@ func test_a_damaged_record_of_certificates_is_not_passed_over_in_silence() -> vo
 	var at := "home.local:3001"
 	var cfg := ConfigFile.new()
 	cfg.set_value("servers", at, {"fingerprint": "00:11", "certificate": "nonsense"})
-	cfg.save(HeadsetConfig.TEST_PATH)
+	cfg.save(HeadsetConfig.file())
 	gut.error_tracker.treat_engine_errors_as = GutUtils.TREAT_AS.NOTHING
 	NetTrust.restore()
 	assert_true(NetTrust.damaged)
@@ -482,24 +482,24 @@ func test_a_damaged_record_of_certificates_is_not_passed_over_in_silence() -> vo
 
 
 func test_a_settings_file_that_cannot_be_read_is_kept_aside() -> void:
-	var f := FileAccess.open(HeadsetConfig.TEST_PATH, FileAccess.WRITE)
+	var f := FileAccess.open(HeadsetConfig.file(), FileAccess.WRITE)
 	var text := "[headset]\nbackend_ws=\"wss://a.local:1\"\n[servers]\n\"b.local:1\"={\"public\": tr"
 	f.store_string(text)
 	f.close()
 	gut.error_tracker.treat_engine_errors_as = GutUtils.TREAT_AS.NOTHING
 	NetTrust.restore()
 	assert_true(NetTrust.damaged)
-	assert_eq(FileAccess.get_file_as_string(HeadsetConfig.TEST_PATH + ".damaged"), text)
+	assert_eq(FileAccess.get_file_as_string(HeadsetConfig.file() + ".damaged"), text)
 	NetTrust.restore()
 	assert_true(NetTrust.damaged, "still said after the file has been rewritten")
-	DirAccess.remove_absolute(ProjectSettings.globalize_path(HeadsetConfig.TEST_PATH + ".damaged"))
+	DirAccess.remove_absolute(HeadsetConfig.file() + ".damaged")
 
 
 func test_a_credential_in_a_configured_address_is_not_copied_about() -> void:
 	NetTrust.add_recent({"ws": "wss://me:hunter2@h:1", "http": "", "codescape": ""})
 	NetTrust.add_recent({"ws": "wss://h:2", "http": "https://me:hunter2@h:2", "codescape": ""})
 	NetTrust.save_server({"ws": "wss://h:2", "http": "https://me:hunter2@h:2", "codescape": ""})
-	assert_false(FileAccess.get_file_as_string(HeadsetConfig.TEST_PATH).contains("hunter2"))
+	assert_false(FileAccess.get_file_as_string(HeadsetConfig.file()).contains("hunter2"))
 	assert_eq(NetTrust.recent().size(), 1)
 	await _start("ws://127.0.0.1:9")
 	_panel().show_address("wss://me:hunter2@h:1", [] as Array[String])
@@ -720,7 +720,7 @@ func test_no_script_asks_for_an_unverified_connection() -> void:
 func test_the_recent_list_is_short_without_repeats_or_nonsense() -> void:
 	var cfg := ConfigFile.new()
 	cfg.set_value("recent", "list", [{"ws": "not an address"}, {"ws": "wss://a:1"}])
-	cfg.save(HeadsetConfig.TEST_PATH)
+	cfg.save(HeadsetConfig.file())
 	assert_eq(NetTrust.recent().map(func(e: Dictionary) -> String: return e["ws"]), ["wss://a:1"])
 	for n: int in [2, 3, 1, 4, 5]:
 		NetTrust.add_recent({"ws": "wss://a:%d" % n})
@@ -867,11 +867,11 @@ func test_each_server_chosen_is_warned_about_and_given_its_certificate() -> void
 func test_a_record_that_says_nothing_is_damage_and_not_a_public_server() -> void:
 	var cfg := ConfigFile.new()
 	cfg.set_value("servers", "odd.local:1", {"public": false})
-	cfg.save(HeadsetConfig.TEST_PATH)
+	cfg.save(HeadsetConfig.file())
 	NetTrust.restore()
 	assert_true(NetTrust.damaged)
 	assert_true(ServerTrust.known("odd.local:1").is_empty())
-	DirAccess.remove_absolute(ProjectSettings.globalize_path(HeadsetConfig.TEST_PATH + ".damaged"))
+	DirAccess.remove_absolute(HeadsetConfig.file() + ".damaged")
 
 
 func test_a_server_from_the_environment_is_not_made_the_start_up_one() -> void:

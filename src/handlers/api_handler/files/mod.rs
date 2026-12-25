@@ -9,6 +9,7 @@ use crate::services::github_sync_service::GitHubSyncService;
 use crate::services::markdown_mirror::SyncedPages;
 use crate::AppState;
 use visionclaw_domain::models::graph::GraphData;
+use visionclaw_domain::utils::visibility_filter::HiddenLinks;
 
 /// `POST /api/files/process`: sync the configured corpus and reload the graph.
 /// The reply names the published pages the sync stored, and counts its errors in
@@ -81,6 +82,9 @@ pub async fn get_file_content(
 /// Serve a page from the mirror only while its copy is the present text of a
 /// page the loaded graph shows this caller. With no graph or no sync record
 /// (`corpus` is `None`) nothing is served.
+///
+/// The reply leaves out the links to pages an anonymous reader may not see; the copy keeps them,
+/// because the sync compares it with its page.
 pub fn serve_mirrored_page(
     base_dir: &std::path::Path,
     file_name: &str,
@@ -88,14 +92,24 @@ pub fn serve_mirrored_page(
     caller: Option<&str>,
     filter_on: bool,
 ) -> HttpResponse {
-    serve_file_if(base_dir, file_name, caller, filter_on, &|content| {
-        corpus.is_some_and(|(graph, synced)| {
-            synced.shows(graph, file_name, content, |node| {
-                !filter_on
-                    || visionclaw_domain::utils::visibility_filter::node_is_visible(node, caller)
+    let links = corpus.and_then(|(graph, _)| HiddenLinks::for_caller(graph, None, filter_on));
+    serve_file_if(
+        base_dir,
+        file_name,
+        caller,
+        filter_on,
+        &|content| {
+            corpus.is_some_and(|(graph, synced)| {
+                synced.shows(graph, file_name, content, |node| {
+                    !filter_on
+                        || visionclaw_domain::utils::visibility_filter::node_is_visible(
+                            node, caller,
+                        )
+                })
             })
-        })
-    })
+        },
+        links.as_ref(),
+    )
 }
 
 /// The one "no such file" reply. A page the caller may not see gets exactly this too, so a
@@ -118,6 +132,7 @@ fn serve_file_if(
     caller: Option<&str>,
     filter_on: bool,
     is_current: &dyn Fn(&str) -> bool,
+    links: Option<&HiddenLinks>,
 ) -> HttpResponse {
     // SECURITY: Reject path traversal attempts
     if file_name.contains("..") || file_name.starts_with('/') || file_name.contains('\0') {
@@ -168,7 +183,10 @@ fn serve_file_if(
     let current = is_current(text);
     let visible = (!filter_on || page_is_visible(file_name, text, caller)) && current;
     match content {
-        Some(content) if visible => HttpResponse::Ok().body(content),
+        Some(content) if visible => {
+            let content = links.map_or_else(|| content.clone(), |links| links.cut(&content));
+            HttpResponse::Ok().body(content)
+        }
         _ => file_not_found(file_name),
     }
 }
@@ -181,7 +199,7 @@ pub(crate) fn serve_file_content(
     caller: Option<&str>,
     filter_on: bool,
 ) -> HttpResponse {
-    serve_file_if(base_dir, file_name, caller, filter_on, &|_| true)
+    serve_file_if(base_dir, file_name, caller, filter_on, &|_| true, None)
 }
 
 /// Whether the caller may read this page: project it to the node a sync would build (public iff

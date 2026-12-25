@@ -352,9 +352,11 @@ impl OntologyActor {
                             "ontologyId": job.ontology_id,
                             "jobId": job_id,
                             "status": "completed",
-                            "violations": report.violations.len(),
-                            "inferredTriples": report.inferred_triples.len(),
-                            "constraints": report.constraint_summary.total_constraints,
+                            // Everybody gets this message, so it cannot count what some may
+                            // not see. The job's report has the counts for its reader.
+                            "violations": null,
+                            "inferredTriples": null,
+                            "constraints": null,
                             "durationMs": duration.as_millis(),
                             "timestamp": chrono::Utc::now().timestamp_millis()
                         });

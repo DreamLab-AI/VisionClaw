@@ -441,7 +441,10 @@ pub fn log_signature_setting() {
         "Signatures on ontology proposals and decisions are {word} ({SIGNED_ENVELOPE_SETTING})"
     );
     if !usual {
-        log::warn!("{SIGNED_ENVELOPE_SETTING} is neither yes nor no, so signatures are required");
+        log::warn!(
+            "{SIGNED_ENVELOPE_SETTING} is neither yes (1, true, yes, on) nor no (0, false, no, \
+             off, empty), so signatures are required"
+        );
     }
 }
 

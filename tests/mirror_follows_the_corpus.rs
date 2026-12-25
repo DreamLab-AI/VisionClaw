@@ -427,6 +427,26 @@ async fn an_edited_or_returning_page_is_mirrored_by_the_sync_that_reads_it() {
 }
 
 /// The start fills an empty mirror, and would not if a sync put a page in it.
+/// The answer is cut, not the copy: a sync compares the copy with its page.
+#[actix_rt::test]
+async fn a_copy_is_read_without_the_links_to_hidden_pages() {
+    let h = Harness::new(true).await;
+    let class = "---\ntype: Class\npublic: false\nowl-class: \"urn:t:Plan\"\naliases: [Second name]\n---\n\nMine.\n";
+    let text = public("See [[Second name]] and [[Stays]].");
+    h.publish("knowledge/Plan.md", class);
+    h.publish("knowledge/Linker.md", &text);
+    h.mirror("knowledge/Linker.md");
+    h.sync().await;
+    assert_eq!(
+        h.read("Linker.md").await,
+        (200, public("See  and [[Stays]]."))
+    );
+    let copy = || std::fs::read_to_string(h.pages().join("Linker.md")).unwrap();
+    assert_eq!(copy(), text);
+    h.sync().await;
+    assert_eq!(copy(), text);
+}
+
 #[actix_rt::test]
 async fn a_sync_does_not_begin_a_mirror() {
     let h = Harness::new(true).await;
@@ -478,17 +498,30 @@ async fn a_copy_of_a_page_the_sync_holds_back_is_deleted() {
     assert!(!h.holds("Held.md"));
 }
 
-/// Two pages can share an identity without sharing a file name. Then nobody can
-/// tell whose node it is, and neither is read from the mirror.
+/// Two pages can share an identity without sharing a file name. The stored one keeps the node, and
+/// only it is read; what another source had stored counts for nothing.
 #[actix_rt::test]
-async fn a_page_whose_identity_another_file_has_is_not_read() {
-    let h = Harness::new(false).await;
+async fn of_two_files_with_one_identity_only_the_one_that_has_the_node_is_read() {
+    let mut h = Harness::new(false).await;
     h.publish("working/Ns___Page.md", &public("One."));
     h.mirror("working/Ns___Page.md");
     h.sync().await;
     assert_eq!(h.read("Ns___Page.md").await.0, 200, "alone");
     h.publish("working/Ns/Page.md", &public("The other."));
+    h.mirror("working/Ns/Page.md");
     h.sync().await;
+    assert_eq!(h.read("Ns___Page.md").await, (200, public("One.")));
+    assert_eq!(h.read("Page.md").await.0, 404);
+
+    let source = Arc::new(FakeGitHub {
+        bases: vec!["working".into()],
+        pages: Mutex::new(h.source.pages.lock().unwrap().clone()),
+        ..Default::default()
+    });
+    h.source = source;
+    h.service = service_over(&h.source, &h.graph, &h.onto, &h.settings);
+    h.sync().await;
+    assert_eq!(h.read("Page.md").await, (200, public("The other.")));
     assert_eq!(h.read("Ns___Page.md").await.0, 404);
 }
 

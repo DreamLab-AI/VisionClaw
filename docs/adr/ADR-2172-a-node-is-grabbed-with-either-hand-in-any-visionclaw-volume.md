@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2158, ADR-2166]
-verified_commit: d7320614c2e1484c67d24fb09344c7319ba9ba8b
+verified_commit: 2a69fcffaac9c68e919e0b43c3d37aaee4bc558a
 verified_paths: [xr-client/scripts/graph_scene.gd, xr-client/scripts/spatial_environment.gd, xr-client/scripts/backend_connection.gd, xr-client/scripts/connection_volume_source.gd, xr-client/rust/src/render_store.rs, xr-client/rust/src/binary_protocol.rs, xr-client/materials/edge_flow_common.gdshaderinc, xr-client/materials/edge_flow.tres]
 owner: jjohare
 review_trigger: the first headset session grabbing in the Ontology volume and inside an entered room (reach, depth feel, two-hand comfort); or the server's drag-release unpin (stream GS) merging
@@ -349,3 +349,27 @@ The comments that said a drag end pins a node are corrected in the direction of 
 `connection_volume_source.gd` changes a comment. In `graph_scene.gd` a grab is as it was; a pin is now asked for in the node's menu and counts when the server acknowledges it, and a bare fist takes the panel within 8 cm of its face, not 10. A released node still rejoins the physics.
 
 **The decision holds.** Checked by reading the diff; `test_grab_client.gd` and `test_hand_safety.gd` pass.
+
+## Re-verified 2026-12-24 (`f584eb300`, titles in Rust and far shapes)
+
+Titles are chosen in Rust, a fade changes the pack plan in place, and the 4 Hz chores take turns. Which node a hand takes, holding and letting go are untouched.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`cc4cb2e7d`, the headset names the page)
+
+A drag names the page beside the number and keeps that page until the hand opens, and a drag that the server refuses or ends opens the hand. Which hand may hold what is as decided. With the connection down nothing can be taken.
+
+**The decision holds.** Checked by reading the diff; `test_grab_client.gd` and `test_hand_safety.gd` pass, and the Rust tests of what is sent, which catch a page left out or read anew. No headset.
+
+## Re-verified 2026-12-25 (`9ab044389`, a full room in 47 calls, and pages in layout messages)
+
+A drag, a pin and an unpin name the page (ADR-2169, item 13), and a refused drag lets go. Either hand still grabs in any VisionClaw volume; `test_layout_messages.gd` reads what the client sends.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`2a69fcffa`, pointers with the frames, a route in two calls)
+
+`graph_scene.gd`: one line, which tells the texts when a memory route is shown; `binary_protocol.rs`: one test. Grabbing is untouched.
+
+**The decision holds.** Checked by reading the diff.

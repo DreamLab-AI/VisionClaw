@@ -977,20 +977,30 @@ pub fn bead_instances(knots: usize) -> usize {
     2 * knots + 2 + CUE_DOTS
 }
 
-/// Billboard quads in the ring MultiMesh: root, answer and pulse rings plus a
+/// What a ring's alpha has above its weight, by which `memory_bead.gdshader` tells it from a bead.
+pub const RING_ALPHA: f32 = 2.0;
+
+/// Marks the instances of a [`ring_buffer`] as rings, to be drawn with the beads.
+pub fn mark_as_rings(buf: &mut [f32]) {
+    for ring in buf.chunks_exact_mut(STRIDE) {
+        ring[STRIDE - 1] += RING_ALPHA;
+    }
+}
+
+/// Rings, drawn on the beads' sprite in the same MultiMesh: root, answer and pulse rings plus a
 /// gold mark per sidecar row (`ring_buffer`).
 pub fn ring_instances(sidecar: usize) -> usize {
     3 + sidecar
 }
 
-/// Everything a shown route spends: tube surface, bead discs, ring quads.
+/// Everything a shown route spends: tube surface, bead discs, rings.
 pub fn route_total_triangles(r: &ActiveRoute) -> usize {
     if r.samples.pts.len() < 2 {
         return 0;
     }
     route_triangles(r.samples.pts.len())
         + bead_instances(r.samples.knots.len()) * BEAD_TRIANGLES
-        + ring_instances(r.sidecar_pts.len() + r.ghost_pts.len()) * 2
+        + ring_instances(r.sidecar_pts.len() + r.ghost_pts.len()) * BEAD_TRIANGLES
 }
 
 /// Triangles of a route with `rows` path nodes and `sidecar` marks at full
@@ -1006,7 +1016,9 @@ pub fn route_triangles_at(rows: usize, sidecar: usize, ring_cap: usize) -> usize
         return 0;
     }
     let samples = (rows - 1) * samples_per_hop_within(rows, ring_cap) + 1;
-    route_triangles(samples) + bead_instances(rows) * BEAD_TRIANGLES + ring_instances(sidecar) * 2
+    route_triangles(samples)
+        + bead_instances(rows) * BEAD_TRIANGLES
+        + ring_instances(sidecar) * BEAD_TRIANGLES
 }
 
 /// The largest centreline cap (at most `ROUTE_RING_CAP`) whose route fits in
@@ -1898,17 +1910,16 @@ impl MemoryRoute {
             return PackedFloat32Array::new();
         };
         let cue = self.route.ring_cue(self.reduced);
-        PackedFloat32Array::from(
-            ring_buffer(
-                &self.route.samples,
-                &st,
-                &self.route.sidecar_pts,
-                &self.route.ghost_pts,
-                root_pulse,
-                cue,
-            )
-            .as_slice(),
-        )
+        let mut rings = ring_buffer(
+            &self.route.samples,
+            &st,
+            &self.route.sidecar_pts,
+            &self.route.ghost_pts,
+            root_pulse,
+            cue,
+        );
+        mark_as_rings(&mut rings);
+        PackedFloat32Array::from(rings.as_slice())
     }
 
     /// Opacity of the framing cue now (0 when it is not showing).
@@ -2153,7 +2164,7 @@ mod tests {
             route_total_triangles(&r),
             route_triangles(r.samples.pts.len())
                 + bead_instances(4) * BEAD_TRIANGLES
-                + ring_instances(r.sidecar_pts.len() + 1) * 2
+                + ring_instances(r.sidecar_pts.len() + 1) * BEAD_TRIANGLES
         );
         // the same headset query again is an operator action: it walks again
         assert!(r.set(f, &pos));
@@ -2865,7 +2876,7 @@ mod tests {
         );
         let tube = route_triangles(r.samples.pts.len());
         let beads = (2 * r.samples.knots.len() + 2 + CUE_DOTS) * BEAD_TRIANGLES;
-        let rings = (3 + 1) * 2;
+        let rings = (3 + 1) * BEAD_TRIANGLES;
         assert_eq!(route_total_triangles(&r), tube + beads + rings);
         let st = animate(r.samples.pts.len(), 1.0, 1.0, None, false);
         assert_eq!(
@@ -3344,6 +3355,20 @@ mod tests {
     }
 
     #[test]
+    fn a_ring_is_told_from_a_bead_as_the_shader_has_it() {
+        let mut buf = vec![0.5; 2 * STRIDE];
+        mark_as_rings(&mut buf);
+        assert_eq!((buf[STRIDE - 1], buf[2 * STRIDE - 1]), (2.5, 2.5));
+        assert_eq!(buf.iter().filter(|v| **v != 0.5).count(), 2);
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../materials/memory_bead.gdshader"
+        );
+        let shader = std::fs::read_to_string(path).unwrap();
+        assert!(shader.contains(&format!("const float RING = {RING_ALPHA:.1};")));
+    }
+
+    #[test]
     fn route_draws_above_the_scene_and_below_the_overlay() {
         const {
             assert!(
@@ -3363,7 +3388,7 @@ mod tests {
                 "Godot's render_priority range"
             )
         };
-        for shader in ["memory_route", "memory_bead", "memory_ring"] {
+        for shader in ["memory_route", "memory_bead"] {
             let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
                 .join(format!("../materials/{shader}.gdshader"));
             let src = std::fs::read_to_string(&p).unwrap();
