@@ -1,6 +1,8 @@
 use crate::actors::agent_roster_feed::RosterSource;
 use crate::actors::messages::{GetBotsGraphData, UpdateBotsGraph};
-use crate::actors::{CreateTask, GetTaskStatus, InterruptAgentTask, InterruptError, StopTask};
+use crate::actors::{
+    CreateTask, CreateTaskError, GetTaskStatus, InterruptAgentTask, InterruptError, StopTask,
+};
 use crate::services::agent_source::silence;
 use crate::services::bots_client::Agent;
 use crate::services::liveness_harness::CANARY_D2_STEER;
@@ -614,6 +616,62 @@ pub struct InterruptRequest {
     pub swarm_id: Option<String>,
 }
 
+/// The answer where no new task can be named. `started: false` says that there is none; without it
+/// nobody knows, as after a timeout.
+fn not_created(error: &CreateTaskError) -> HttpResponse {
+    let mut body = json!({
+        "success": false,
+        "error": format!("Failed to create task: {error}"),
+    });
+    if matches!(error, CreateTaskError::NotStarted(_)) {
+        body["started"] = json!(false);
+    }
+    HttpResponse::InternalServerError().json(body)
+}
+
+/// The answer to an interrupt that stopped nobody, or may not have. `stopped: false` says that no
+/// task was stopped; without it nobody knows, as after a timeout.
+fn not_interrupted(requested_id: &str, error: &InterruptError) -> HttpResponse {
+    match error {
+        // Honest capability boundary (D2 final close): the id resolved to NO
+        // task in the registry and to no task's claude_flow_agent_id, so this is
+        // an externally-spawned / MCP-native claude-flow agent. The MCP surface
+        // (`utils/mcp_tcp_client.rs`) has NO terminate verb — it cannot be
+        // stopped from here. Return 422 with a DISTINCT `resolution: "unresolved"`
+        // + `interruptible: false` so the panel discloses a disabled explanatory
+        // state.
+        InterruptError::Unresolved(msg) => HttpResponse::UnprocessableEntity().json(json!({
+            "success": false,
+            "stopped": false,
+            "interruptible": false,
+            "resolution": "unresolved",
+            "requestedId": requested_id,
+            "error": msg,
+            "message": "externally spawned — not interruptible from here",
+        })),
+        InterruptError::Ambiguous(msg) => HttpResponse::Conflict().json(json!({
+            "success": false,
+            "stopped": false,
+            "resolution": "ambiguous",
+            "requestedId": requested_id,
+            "error": msg,
+        })),
+        InterruptError::Transport(_) | InterruptError::Stop(_) => {
+            HttpResponse::InternalServerError().json(json!({
+                "success": false,
+                "stopped": false,
+                "taskId": requested_id,
+                "error": format!("Failed to interrupt task: {error}"),
+            }))
+        }
+        InterruptError::StopUnknown(_) => HttpResponse::InternalServerError().json(json!({
+            "success": false,
+            "taskId": requested_id,
+            "error": format!("It is not known whether the task was stopped: {error}"),
+        })),
+    }
+}
+
 /// `POST /api/bots/submit-task` — start a new agent of a type with a task. No agent
 /// already at work receives it: priority and swarm only go into the evidence.
 /// Mirrors `spawn_agent_hybrid`'s `CreateTask` transport; fires
@@ -689,10 +747,7 @@ pub async fn submit_task(
         }
         Ok(Err(e)) => {
             error!("Failed to submit steer task: {}", e);
-            Ok(HttpResponse::InternalServerError().json(json!({
-                "success": false,
-                "error": format!("Failed to create task: {}", e),
-            })))
+            Ok(not_created(&e))
         }
         Err(e) => {
             error!("Steer submit-task actor communication error: {}", e);
@@ -761,37 +816,9 @@ pub async fn interrupt_task(
                 "message": format!("Agent task {} interrupted", resolved_task_id),
             })))
         }
-        Ok(Err(InterruptError::Unresolved(msg))) => {
-            // Honest capability boundary (D2 final close): the id resolved to NO
-            // task in the registry and to no task's claude_flow_agent_id, so this is
-            // an externally-spawned / MCP-native claude-flow agent. The MCP surface
-            // (`utils/mcp_tcp_client.rs`) has NO terminate verb — it cannot be
-            // stopped from here. Return 422 (the client does NOT retry 4xx, so the
-            // panel no longer spins a dead retrying button) with a DISTINCT
-            // `resolution: "unresolved"` + `interruptible: false` so the panel
-            // discloses a disabled explanatory state.
-            log::warn!(
-                "Interrupt id {requested_id} unresolved — externally-spawned / MCP-native agent \
-                 (no terminate verb on the MCP surface): {msg}"
-            );
-            Ok(HttpResponse::UnprocessableEntity().json(json!({
-                "success": false,
-                "interruptible": false,
-                "resolution": "unresolved",
-                "requestedId": requested_id,
-                "error": msg,
-                "message": "externally spawned — not interruptible from here",
-            })))
-        }
         Ok(Err(e)) => {
-            // Operational fault (task list unavailable, or the stop call failed).
-            // Retryable — a genuine 500.
-            error!("Failed to interrupt id {}: {}", requested_id, e);
-            Ok(HttpResponse::InternalServerError().json(json!({
-                "success": false,
-                "taskId": requested_id,
-                "error": format!("Failed to interrupt task: {}", e),
-            })))
+            log::warn!("Interrupt of id {requested_id} stopped nothing for certain: {e:?}");
+            Ok(not_interrupted(&requested_id, &e))
         }
         Err(e) => {
             error!("Interrupt actor communication error: {}", e);
@@ -846,6 +873,37 @@ pub async fn get_task_status(
 #[cfg(test)]
 mod steering_tests {
     use super::*;
+
+    async fn told(response: HttpResponse) -> (u16, serde_json::Value) {
+        let status = response.status().as_u16();
+        let body = actix_web::body::to_bytes(response.into_body()).await;
+        (status, serde_json::from_slice(&body.unwrap()).unwrap())
+    }
+
+    /// The panel says "no" only where the answer has the word for it.
+    #[actix_web::test]
+    async fn an_answer_says_no_only_where_that_is_certain() {
+        let none = json!(false);
+        let (status, body) = told(not_created(&CreateTaskError::NotStarted("x".into()))).await;
+        assert_eq!((status, body.get("started")), (500, Some(&none)));
+        let (status, body) = told(not_created(&CreateTaskError::Unknown("x".into()))).await;
+        assert_eq!((status, body.get("started")), (500, None));
+
+        for (error, expected, stopped) in [
+            (InterruptError::Unresolved("x".into()), 422, Some(&none)),
+            (InterruptError::Ambiguous("x".into()), 409, Some(&none)),
+            (InterruptError::Transport("x".into()), 500, Some(&none)),
+            (InterruptError::Stop("x".into()), 500, Some(&none)),
+            (InterruptError::StopUnknown("x".into()), 500, None),
+        ] {
+            let (status, body) = told(not_interrupted("a", &error)).await;
+            assert_eq!(
+                (status, body.get("stopped")),
+                (expected, stopped),
+                "{error:?}"
+            );
+        }
+    }
 
     #[test]
     fn submit_task_request_parses_camel_case() {

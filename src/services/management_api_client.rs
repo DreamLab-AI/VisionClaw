@@ -14,7 +14,7 @@
 //! - Task status polling via GET /v1/tasks/:taskId
 //! - Task cancellation via DELETE /v1/tasks/:taskId
 //! - System status via GET /v1/status
-//! - Automatic retry with exponential backoff
+//! - Nothing is sent twice: `TaskOrchestratorActor` tries again where no connection was made
 //! - Bearer token authentication
 
 use crate::types::user_context::UserContext;
@@ -113,6 +113,9 @@ pub struct TaskListResponse {
 
 #[derive(Debug)]
 pub enum ManagementApiError {
+    /// No connection was made, so the request cannot have arrived.
+    NotConnected(String),
+    /// The request may have arrived; its answer did not.
     NetworkError(String),
     ApiError(String, StatusCode),
     DeserializationError(String),
@@ -126,6 +129,7 @@ pub enum ManagementApiError {
 impl std::fmt::Display for ManagementApiError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            ManagementApiError::NotConnected(msg) => write!(f, "No connection: {}", msg),
             ManagementApiError::NetworkError(msg) => write!(f, "Network error: {}", msg),
             ManagementApiError::ApiError(msg, status) => {
                 write!(f, "API error ({}): {}", status, msg)
@@ -143,6 +147,31 @@ impl std::fmt::Display for ManagementApiError {
 }
 
 impl std::error::Error for ManagementApiError {}
+
+impl ManagementApiError {
+    /// What a request that got no answer says of itself.
+    fn unanswered(error: reqwest::Error) -> Self {
+        if error.is_connect() {
+            Self::NotConnected(error.to_string())
+        } else if error.is_timeout() {
+            Self::Timeout
+        } else {
+            Self::NetworkError(error.to_string())
+        }
+    }
+
+    /// Whether it is certain that the request had no effect: it was not sent, or it was refused.
+    /// A server that fails (5xx) may have done its work before.
+    pub fn had_no_effect(&self) -> bool {
+        match self {
+            Self::NotConnected(_) | Self::NotConfigured | Self::InvalidId => true,
+            Self::ApiError(_, status) => {
+                status.is_client_error() && *status != StatusCode::REQUEST_TIMEOUT
+            }
+            Self::NetworkError(_) | Self::DeserializationError(_) | Self::Timeout => false,
+        }
+    }
+}
 
 /// Optional user scoping for [`ManagementApiClient::create_task_with_context`].
 /// The default is an unscoped task with no Beads tracking.
@@ -306,7 +335,7 @@ impl ManagementApiClient {
             .json(&request_body)
             .send()
             .await
-            .map_err(|e| ManagementApiError::NetworkError(e.to_string()))?;
+            .map_err(ManagementApiError::unanswered)?;
 
         let status = response.status();
 
@@ -341,7 +370,7 @@ impl ManagementApiClient {
             .header("Authorization", format!("Bearer {}", self.api_key))
             .send()
             .await
-            .map_err(|e| ManagementApiError::NetworkError(e.to_string()))?;
+            .map_err(ManagementApiError::unanswered)?;
 
         let status = response.status();
 
@@ -371,7 +400,7 @@ impl ManagementApiClient {
             .header("Authorization", format!("Bearer {}", self.api_key))
             .send()
             .await
-            .map_err(|e| ManagementApiError::NetworkError(e.to_string()))?;
+            .map_err(ManagementApiError::unanswered)?;
 
         let status = response.status();
 
@@ -410,7 +439,7 @@ impl ManagementApiClient {
             .header("Authorization", format!("Bearer {}", self.api_key))
             .send()
             .await
-            .map_err(|e| ManagementApiError::NetworkError(e.to_string()))?;
+            .map_err(ManagementApiError::unanswered)?;
         let status = response.status();
         if status == StatusCode::NOT_FOUND {
             return Ok(None);
@@ -440,7 +469,7 @@ impl ManagementApiClient {
             .header("Authorization", format!("Bearer {}", self.api_key))
             .send()
             .await
-            .map_err(|e| ManagementApiError::NetworkError(e.to_string()))?;
+            .map_err(ManagementApiError::unanswered)?;
 
         let status = response.status();
 
@@ -464,7 +493,7 @@ impl ManagementApiClient {
             .get(&url)
             .send()
             .await
-            .map_err(|e| ManagementApiError::NetworkError(e.to_string()))?;
+            .map_err(ManagementApiError::unanswered)?;
 
         Ok(response.status() == StatusCode::OK)
     }

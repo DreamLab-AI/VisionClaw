@@ -1,7 +1,7 @@
 //! Task Orchestrator Actor
 //!
 //! Actix actor wrapper for ManagementApiClient that provides:
-//! - Async task creation with retry logic
+//! - Async task creation, tried again only while no connection was made
 //! - Task state caching and tracking
 //! - Background polling for task completion
 //! - Actor message-based API for integration with VisionClaw actor system
@@ -81,7 +81,13 @@ impl TaskOrchestratorActor {
     }
 }
 
-/// Perform HTTP task creation with retry logic.
+/// No further attempt starts later than this after the first: whoever asked stops waiting after
+/// 30 s, and an agent must not start behind their back.
+const RETRY_WITHIN: Duration = Duration::from_secs(15);
+
+/// Create a task, and try again only while no connection was made. The Management API takes no
+/// idempotency key for a task, so a request that may have arrived (no answer in time, a 5xx) is
+/// never sent again: each could start one more agent.
 ///
 /// This is a free function (not a method) so it can be called from an async
 /// block without borrowing the actor. Only the HTTP client and retry
@@ -95,11 +101,12 @@ async fn create_task_with_retry(
     claude_flow_agent_id: Option<&str>,
     max_retries: u32,
     retry_delay: Duration,
-) -> Result<(TaskResponse, u32), ManagementApiError> {
+) -> Result<(TaskResponse, u32), CreateTaskError> {
+    let started = std::time::Instant::now();
     let mut attempts = 0u32;
 
     loop {
-        match client
+        let error = match client
             .create_task(agent, task, provider, claude_flow_agent_id)
             .await
         {
@@ -110,27 +117,25 @@ async fn create_task_with_retry(
                 );
                 return Ok((response, attempts));
             }
-            Err(e) => {
-                attempts += 1;
-                // An unconfigured Management API cannot succeed on retry.
-                if matches!(e, ManagementApiError::NotConfigured) {
-                    return Err(e);
-                }
-                if attempts >= max_retries {
-                    error!(
-                        "[TaskOrchestratorActor] Task creation failed after {} attempts: {}",
-                        attempts, e
-                    );
-                    return Err(e);
-                }
-
-                warn!(
-                    "[TaskOrchestratorActor] Task creation attempt {} failed: {}, retrying...",
-                    attempts, e
-                );
-                tokio::time::sleep(retry_delay * attempts).await;
-            }
+            Err(e) => e,
+        };
+        attempts += 1;
+        let pause = retry_delay * attempts;
+        let again = matches!(error, ManagementApiError::NotConnected(_))
+            && attempts < max_retries
+            && started.elapsed() + pause <= RETRY_WITHIN;
+        if !again {
+            error!(
+                "[TaskOrchestratorActor] Task creation failed after {} attempts: {}",
+                attempts, error
+            );
+            return Err(CreateTaskError::from(error));
         }
+        warn!(
+            "[TaskOrchestratorActor] Task creation attempt {} failed: {}, retrying...",
+            attempts, error
+        );
+        tokio::time::sleep(pause).await;
     }
 }
 
@@ -188,8 +193,38 @@ impl Handler<crate::actors::messages::InitializeActor> for TaskOrchestratorActor
 // Message Definitions
 // ========================================
 
+/// Why there is no new task to name.
+#[derive(Debug, Clone, PartialEq)]
+pub enum CreateTaskError {
+    /// None was started.
+    NotStarted(String),
+    /// The request may have arrived, so one may have been started all the same.
+    Unknown(String),
+}
+
+impl std::fmt::Display for CreateTaskError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NotStarted(m) => write!(f, "{m}"),
+            Self::Unknown(m) => write!(f, "it is not known whether the task was started: {m}"),
+        }
+    }
+}
+
+impl std::error::Error for CreateTaskError {}
+
+impl From<ManagementApiError> for CreateTaskError {
+    fn from(error: ManagementApiError) -> Self {
+        if error.had_no_effect() {
+            Self::NotStarted(error.to_string())
+        } else {
+            Self::Unknown(error.to_string())
+        }
+    }
+}
+
 #[derive(Message)]
-#[rtype(result = "Result<TaskResponse, String>")]
+#[rtype(result = "Result<TaskResponse, CreateTaskError>")]
 pub struct CreateTask {
     pub agent: String,
     pub task: String,
@@ -246,8 +281,13 @@ pub enum InterruptError {
     Unresolved(String),
     /// The Management-API task list could not be fetched (resolve step failed).
     Transport(String),
-    /// The id resolved to a `task_id` but the stop call itself failed.
+    /// More than one task was made for this agent id, so nobody can say which is meant. None was
+    /// stopped.
+    Ambiguous(String),
+    /// The id resolved to a `task_id` but the stop did not arrive or was refused.
     Stop(String),
+    /// The stop may have arrived, so the task may have ended all the same.
+    StopUnknown(String),
 }
 
 impl std::fmt::Display for InterruptError {
@@ -255,6 +295,8 @@ impl std::fmt::Display for InterruptError {
         match self {
             InterruptError::Unresolved(m)
             | InterruptError::Transport(m)
+            | InterruptError::Ambiguous(m)
+            | InterruptError::StopUnknown(m)
             | InterruptError::Stop(m) => {
                 write!(f, "{m}")
             }
@@ -289,14 +331,18 @@ pub struct CompleteTask {
 // ========================================
 
 impl Handler<CreateTask> for TaskOrchestratorActor {
-    type Result = ResponseActFuture<Self, Result<TaskResponse, String>>;
+    type Result = ResponseActFuture<Self, Result<TaskResponse, CreateTaskError>>;
 
     fn handle(&mut self, msg: CreateTask, _ctx: &mut Self::Context) -> Self::Result {
         // ADR-031 item 7: reject during drain.
         if !self.accepting_tasks {
             return Box::pin(
-                async { Err("Task creation rejected: actor is draining".to_string()) }
-                    .into_actor(self),
+                async {
+                    Err(CreateTaskError::NotStarted(
+                        "Task creation rejected: actor is draining".to_string(),
+                    ))
+                }
+                .into_actor(self),
             );
         }
 
@@ -315,10 +361,10 @@ impl Handler<CreateTask> for TaskOrchestratorActor {
             let cap = self.max_concurrent_tasks;
             return Box::pin(
                 async move {
-                    Err(format!(
+                    Err(CreateTaskError::NotStarted(format!(
                         "At capacity: {}/{} tasks running",
                         running_count, cap
-                    ))
+                    )))
                 }
                 .into_actor(self),
             );
@@ -351,7 +397,6 @@ impl Handler<CreateTask> for TaskOrchestratorActor {
                 )
                 .await
                 .map(|(response, attempts)| (response, attempts, agent, task, provider))
-                .map_err(|e| e.to_string())
             }
             .into_actor(self)
             .map(|result, act, _ctx| {
@@ -471,25 +516,41 @@ impl Handler<InterruptAgentTask> for TaskOrchestratorActor {
                 // agent id, so the old `t.agent == id` fallback was a false-positive
                 // hazard (a role label colliding with an agent id would stop an
                 // unrelated task). D2 re-verification removed it.
-                list.active_tasks
-                    .iter()
-                    .find(|t| t.task_id == id)
-                    .or_else(|| {
-                        list.active_tasks
-                            .iter()
-                            .find(|t| t.claude_flow_agent_id.as_deref() == Some(id.as_str()))
-                    })
-                    .map(|t| t.task_id.clone())
-                    .ok_or_else(|| {
-                        InterruptError::Unresolved(format!("no active task resolves id '{id}'"))
-                    })?
+                let tasks = &list.active_tasks;
+                let made_for =
+                    |t: &&TaskInfo| t.claude_flow_agent_id.as_deref() == Some(id.as_str());
+                let mut matches: Vec<&TaskInfo> =
+                    tasks.iter().filter(|t| t.task_id == id).take(1).collect();
+                if matches.is_empty() {
+                    matches = tasks.iter().filter(made_for).collect();
+                }
+                match matches[..] {
+                    [task] => task.task_id.clone(),
+                    [] => {
+                        return Err(InterruptError::Unresolved(format!(
+                            "no active task resolves id '{id}'"
+                        )))
+                    }
+                    _ => {
+                        return Err(InterruptError::Ambiguous(format!(
+                            "{} active tasks were made for agent '{id}'",
+                            matches.len()
+                        )))
+                    }
+                }
             };
 
             client
                 .stop_task(&resolved)
                 .await
                 .map(|()| resolved)
-                .map_err(|e| InterruptError::Stop(e.to_string()))
+                .map_err(|e| {
+                    if e.had_no_effect() {
+                        InterruptError::Stop(e.to_string())
+                    } else {
+                        InterruptError::StopUnknown(e.to_string())
+                    }
+                })
         })
     }
 }

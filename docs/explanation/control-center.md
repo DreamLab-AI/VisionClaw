@@ -324,6 +324,8 @@ widgets — four sections:
   already at work receives an instruction from the panel. The multi-agent lifecycle affordances
   ported out of the deleted `BotsStatusPanel` live here: **Initialize** (the only
   entry point to `MultiAgentInitializationPrompt`) and **Disconnect**.
+  Either order takes the Editor role. After a timeout or a failed server the panel says that it is
+  not known whether the order was carried out, and an order is not sent twice by itself.
 - **SpacePilot** — connection state, device name, the Connect button
   (`SpaceDriver.scan`), and the WebHID-unsupported / insecure-context guidance
   that used to live in the standalone `SpaceMouseStatus` banner (folded in here,

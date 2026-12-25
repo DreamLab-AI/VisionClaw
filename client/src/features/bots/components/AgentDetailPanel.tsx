@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useBotsData } from '../contexts/BotsDataContext';
 import { Card } from '../../design-system/components/Card';
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '../../design-system/components/Select';
@@ -8,33 +8,21 @@ import { agentState, agentStateText, isFinishedState, stateColour } from '../age
 import { StartAgentForm } from './StartAgentForm';
 import { agentWireId } from '../virtualAgents';
 import type { BotsAgent } from '../types/BotsTypes';
-import { createLogger } from '../../../utils/loggerConfig';
-import { unifiedApiClient } from '../../../services/api/UnifiedApiClient';
+import { STOPPING_TAKES_EDITOR, useIsViewer } from '../agentOrders';
+import { orderStop, settleStopOrders, useStopOrders, type StopOrder } from '../stopOrders';
 
-const logger = createLogger('AgentDetailPanel');
-
-// D2 (PRD-023 WP-3) final close — honest capability boundary. The panel sends
-// `selectedAgent.id` (a claude-flow swarm agent_id). When the server cannot
-// resolve that id to a Management-API task, the agent was spawned OUTSIDE the
-// task registry (e.g. an MCP-native claude-flow agent) — and the MCP surface has
-// NO terminate verb, so it is genuinely not interruptible from here. The server
-// signals this distinctly (HTTP 422, `resolution: "unresolved"`,
-// `interruptible: false`); the panel discloses a disabled explanatory state
-// instead of spinning a dead retrying button.
-const NOT_INTERRUPTIBLE_MESSAGE = 'It was not started through the task list, so it cannot be stopped from here.';
-
-/** The server's distinct "no resolvable task" signal, from a 2xx body. */
-const bodyIsNotInterruptible = (body: unknown): boolean => {
-  if (!body || typeof body !== 'object') return false;
-  const b = body as Record<string, unknown>;
-  return b.resolution === 'unresolved' || b.interruptible === false;
+const TONE: Record<StopOrder['tone'], string> = {
+  busy: 'bg-sky-500/10 text-sky-300',
+  good: 'bg-emerald-500/10 text-emerald-300',
+  unsure: 'bg-amber-500/10 text-amber-300',
+  bad: 'bg-red-500/10 text-red-300',
 };
 
-/** The same signal carried on a thrown ApiError (the 422 the client does not retry). */
-const errorIsNotInterruptible = (error: unknown): boolean => {
-  if (!error || typeof error !== 'object') return false;
-  const e = error as { status?: number; data?: unknown };
-  return e.status === 422 || bodyIsNotInterruptible(e.data);
+const STOP_LABEL: Record<StopOrder['phase'], string> = {
+  asking: 'Stopping…',
+  told: 'Told to stop',
+  open: 'Stop this agent',
+  closed: 'Cannot be stopped from here',
 };
 
 interface AgentDetailPanelProps {
@@ -50,11 +38,8 @@ export const AgentDetailPanel: React.FC<AgentDetailPanelProps> = ({
 }) => {
   const { botsData } = useBotsData();
   const [pickedId, setPickedId] = useState<string | undefined>(undefined);
-  const [interruptStatus, setInterruptStatus] = useState<{
-    status: 'idle' | 'interrupting' | 'done' | 'error' | 'not-interruptible';
-    message?: string;
-  }>({ status: 'idle' });
-
+  const isViewer = useIsViewer();
+  const orders = useStopOrders();
 
   // Read from the roster on every render: a held record goes stale, and the agent may have left.
   const agents = botsData?.agents ?? [];
@@ -63,62 +48,19 @@ export const AgentDetailPanel: React.FC<AgentDetailPanelProps> = ({
   const currentId = selectedAgentId ?? pickedId ?? agents[0]?.id;
   if (currentId !== undefined && currentId !== pickedId) setPickedId(currentId);
   const selectedAgent: BotsAgent | null = agents.find(a => a.id === currentId) ?? null;
-  const shownId = useRef(selectedAgent?.id);
-  shownId.current = selectedAgent?.id;
   const wireId = selectedAgent?.wireId;
   const lifecycle = useAgentTargetStore(s => (wireId === undefined ? undefined : s.agents.get(agentWireId(wireId))));
   const state = agentState(lifecycle, selectedAgent ?? undefined);
 
-  // A newly-selected agent may have a different interruptibility, so clear any
-  // disclosed "not interruptible" state when the selection changes.
-  useEffect(() => {
-    setInterruptStatus({ status: 'idle' });
-  }, [selectedAgent?.id]);
+  const order = selectedAgent ? orders[selectedAgent.id] : undefined;
+  const roster = botsData?.agents;
+  useEffect(() => { if (roster) settleStopOrders(roster); }, [roster, orders]);
 
   const handleAgentChange = (value: string) => {
     const agent = botsData?.agents.find(a => a.id === value);
     setPickedId(agent?.id);
     if (onAgentSelect && agent) {
       onAgentSelect(agent.id);
-    }
-  };
-
-  // Stops the selected agent and nobody else: the server looks the id up among the running tasks (as a task's
-  // id, or as the swarm agent it was made for) and ends that task's process. It cannot be resumed.
-  const handleInterrupt = async () => {
-    if (!selectedAgent) return;
-    // Once disclosed as externally-spawned the control is terminal — do not retry.
-    if (interruptStatus.status === 'not-interruptible') return;
-    const { id } = selectedAgent;
-    const name = selectedAgent.name || id;
-    // The answer is about this agent: it says nothing of one selected meanwhile.
-    const say = (status: typeof interruptStatus) => { if (shownId.current === id) setInterruptStatus(status); };
-    try {
-      say({ status: 'interrupting', message: `Stopping ${name}…` });
-      const apiResponse = await unifiedApiClient.post('/bots/interrupt', {
-        // `taskId` is another name of the same field: with both, the server refuses the request.
-        agentId: id,
-      });
-      const response = apiResponse.data;
-      if (response?.success) {
-        say({ status: 'done', message: `${name} was told to stop.` });
-        setTimeout(() => say({ status: 'idle' }), 3000);
-      } else if (bodyIsNotInterruptible(response)) {
-        say({ status: 'not-interruptible', message: NOT_INTERRUPTIBLE_MESSAGE });
-      } else {
-        say({ status: 'error', message: response?.error || `${name} was not stopped.` });
-      }
-    } catch (error) {
-      // The server returns a DISTINCT 422 for an id with no resolvable task — an
-      // externally-spawned / MCP-native agent with no terminate verb on the MCP
-      // surface. Disclose the disabled explanatory state on this first failure
-      // rather than leaving a dead retrying button (4xx is not retried).
-      if (errorIsNotInterruptible(error)) {
-        say({ status: 'not-interruptible', message: NOT_INTERRUPTIBLE_MESSAGE });
-        return;
-      }
-      logger.error('Failed to stop agent:', error);
-      say({ status: 'error', message: `${name} was not stopped.` });
     }
   };
 
@@ -301,26 +243,18 @@ export const AgentDetailPanel: React.FC<AgentDetailPanelProps> = ({
                   className="w-full"
                   variant="destructive"
                   aria-describedby="stop-agent-note"
-                  disabled={interruptStatus.status !== 'idle' && interruptStatus.status !== 'error'}
-                  onClick={handleInterrupt}
+                  disabled={isViewer || (order !== undefined && order.phase !== 'open')}
+                  onClick={() => void orderStop(selectedAgent.id, selectedAgent.name || selectedAgent.id)}
                 >
-                  {interruptStatus.status === 'interrupting' ? 'Stopping…' :
-                   interruptStatus.status === 'done' ? 'Told to stop' :
-                   interruptStatus.status === 'not-interruptible' ? 'Cannot be stopped from here' :
-                   'Stop this agent'}
+                  {STOP_LABEL[order?.phase ?? 'open']}
                 </Button>
                 <p id="stop-agent-note" className="text-xs text-muted-foreground">
-                  Ends the task of {selectedAgent.name || selectedAgent.id} for good. No other agent is stopped.
+                  {isViewer
+                    ? STOPPING_TAKES_EDITOR
+                    : `Ends the task of ${selectedAgent.name || selectedAgent.id} for good. No other agent is stopped.`}
                 </p>
-                {interruptStatus.message && (
-                  <div role="status" className={`p-2 rounded text-xs ${
-                    interruptStatus.status === 'error' ? 'bg-red-500/10 text-red-300' :
-                    interruptStatus.status === 'not-interruptible' ? 'bg-amber-500/10 text-amber-300' :
-                    interruptStatus.status === 'done' ? 'bg-emerald-500/10 text-emerald-300' :
-                    'bg-sky-500/10 text-sky-300'
-                  }`}>
-                    {interruptStatus.message}
-                  </div>
+                {order && (
+                  <div role="status" className={`p-2 rounded text-xs ${TONE[order.tone]}`}>{order.message}</div>
                 )}
               </div>
             )}
