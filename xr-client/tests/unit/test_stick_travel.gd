@@ -73,6 +73,21 @@ func test_forward_aims_and_letting_go_teleports() -> void:
 	assert_false(scene._travel_marker.visible)
 
 
+func test_in_a_large_room_a_push_forward_aims_further() -> void:
+	var scene: Node3D = await _make("/interaction_profiles/oculus/touch_controller")
+	_tracker.set_pose(&"aim", Transform3D(Basis(Vector3.RIGHT, deg_to_rad(-6.0)), Vector3(0.0, 1.2, 0.0)),
+			Vector3.ZERO, Vector3.ZERO, XRPose.XR_TRACKING_CONFIDENCE_HIGH)
+	_push(scene, Vector2(0.0, 0.9))
+	assert_false(scene._stick.target.is_finite(), "11 m off, outside a room")
+	_push(scene, Vector2.ZERO)
+	scene.set_server_room_width(60.0)
+	scene._vc_conn._connected = true
+	assert_true(scene.enter_volume_space(&"knowledge"))
+	_tracker.set_input(&"primary", Vector2(0.0, 0.9))
+	scene._update_stick()
+	assert_almost_eq(scene._stick.target.length(), 11.4, 0.1)
+
+
 func test_a_vive_trackpad_flies_as_before_and_never_turns() -> void:
 	var scene: Node3D = await _make("/interaction_profiles/htc/vive_controller")
 	_push(scene, Vector2(0.95, 0.0), 20)

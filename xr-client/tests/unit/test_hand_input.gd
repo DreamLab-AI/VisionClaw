@@ -438,6 +438,23 @@ func test_a_pinch_at_the_floor_teleports_on_release() -> void:
 	await _free(scene)
 
 
+func test_in_a_large_room_a_pinch_at_the_floor_goes_further() -> void:
+	var scene: Node3D = await _make_scene()
+	_seed(scene)
+	scene.set_server_room_width(60.0)
+	assert_true(scene.enter_volume_space(&"knowledge"))
+	_step(scene, 90)
+	_head = Transform3D(Basis(Vector3.UP, PI), _head.origin)
+	(scene.get_node("XROrigin3D/XRCamera3D") as Node3D).transform = _head
+	var floor_at := Vector3(-0.4, 0.0, 10.0)
+	_point(scene, RIGHT, "open", floor_at)
+	_point(scene, RIGHT, "pinch", floor_at, 60)
+	assert_true(scene._travel_marker != null and scene._travel_marker.visible)
+	if scene._travel_marker != null:
+		assert_lt(scene._travel_marker.global_position.distance_to(floor_at), 1.0)
+	await _free(scene)
+
+
 func test_a_pinch_pulled_sideways_turns_about_the_head() -> void:
 	var scene: Node3D = await _make_scene()
 	var cam: Node3D = scene.get_node("XROrigin3D/XRCamera3D")

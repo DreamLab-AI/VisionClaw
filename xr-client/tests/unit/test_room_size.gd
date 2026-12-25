@@ -348,6 +348,16 @@ func test_a_name_in_a_large_room_is_as_large_to_the_eye_as_in_the_smallest() -> 
 	await _free(large)
 
 
+func test_the_wearers_text_size_holds_in_every_room() -> void:
+	for width: float in [6.0, 60.0]:
+		var scene: Node3D = await _at(width)
+		scene._label_text_scale = 1.0
+		assert_almost_eq(_name_ahead(scene, 1.0)[0], 0.0192, 1.0e-4)
+		scene._on_hud_control("label_text_plus")
+		assert_almost_eq(_name_ahead(scene, 1.0)[0], 0.0240, 1.0e-4, "%.0f m" % width)
+		await _free(scene)
+
+
 func test_a_room_pulled_large_by_hand_has_its_names_too() -> void:
 	var scene: Node3D = await _at(6.0)
 	for i: int in 2:
