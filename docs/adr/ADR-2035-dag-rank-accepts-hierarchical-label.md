@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: dafad681933b68c52064dce86e9bb1ba00d79343
+verified_commit: e867a419e803778827e2384225ac869005871fe2
 verified_paths: [src/actors/gpu/force_compute_actor.rs, crates/visionclaw-domain/src/models/edge.rs, src/services/github_sync_service.rs, src/services/inferred_edge_materialiser.rs, src/services/semantic_type_registry.rs]
 owner: jjohare
 review_trigger: a producer that writes a 'hierarchical' subclass edge without rdfs:subClassOf in owl_property_iri (it would silently stop ranking), a store path that drops vc:owlProperty, or a new producer of explicit subclass_of labels
@@ -767,5 +767,16 @@ DAG Layering took its levels from links of type hierarchy, which no sync writes,
 real graph. It now uses the ranks the radial layout has, from the subclass links. Maturity Layering knew
 three of the vocabulary's words; established, draft, stub and deprecated had no stage. Both forces are off
 by default. Not run on a card.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`e867a419e`, Every class lies below all its parents, and an old switch that did nothing is turned off once)
+
+A level is the longest way down through subclass links, with the most general classes on top. A public page
+counts public parents only, in the height and in the answer of the route, so neither tells of a hidden page.
+The kernel gets the nodes grouped by level. Levels that do not fit the world bounds are told in the log.
+A stored "DAG Layering: on" from before is archived and turned off once, so that an update moves no layout.
+Not run on a card yet: the new card test, and the goldens semantic_dag and semantic_production, which have to
+be recorded anew because the force changed.
 
 **The decision holds.**

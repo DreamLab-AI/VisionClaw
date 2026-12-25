@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 8980050aa97145ffb77d528c2dab340715a017ba
+verified_commit: e867a419e803778827e2384225ac869005871fe2
 relates: [ADR-2028, ADR-2029, ADR-2035, ADR-2143]
 verified_paths: [crates/relational-field/PREREGISTRATION.md, crates/relational-field/results/h1/summary.json, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu, crates/visionclaw-gpu/src/cuda_sources/semantic_forces.cu, crates/visionclaw-domain/src/types/physics_config.rs, src/utils/unified_gpu_compute/execution.rs]
 owner: jjohare
@@ -186,5 +186,16 @@ Tests only: a GPU test fails when a card is required and says so when it skips.
 ## Re-verified 2026-12-24 (`8980050aa`, GPU tests run on request)
 
 The cited tests ask for the GPU through test_device; the cited code is unchanged.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`e867a419e`, Every class lies below all its parents, and an old switch that did nothing is turned off once)
+
+A level is the longest way down through subclass links, with the most general classes on top. A public page
+counts public parents only, in the height and in the answer of the route, so neither tells of a hidden page.
+The kernel gets the nodes grouped by level. Levels that do not fit the world bounds are told in the log.
+A stored "DAG Layering: on" from before is archived and turned off once, so that an update moves no layout.
+Not run on a card yet: the new card test, and the goldens semantic_dag and semantic_production, which have to
+be recorded anew because the force changed.
 
 **The decision holds.**

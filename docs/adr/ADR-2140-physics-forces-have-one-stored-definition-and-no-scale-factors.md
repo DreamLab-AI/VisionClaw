@@ -9,7 +9,7 @@ evidence_class: source+test
 acceptance_boundary: local runs only, not deployed to any running server or headset. The GPU receipt (adr_2140_layout_mode_gpu_tests) drives merge_physics_patch, not the HTTP handler, because apply_physics_patch needs a live AppState; no test builds an AppState, so the quality-gate handler's decision is tested as a pure function (layout_mode_to_forward) and reset_layout's as reset_document_for, not through the HTTP handlers. The boot path is tested at the repository load (load_all_settings against a store holding only the physics row, and one with frozen leaves) which is what the settings actor calls at startup; OptimizedSettingsActor and AppState::new are not booted. The client round trip is pinned by unit tests, not a browser against a live backend; the removed sssp/params routes are shown absent by a routing test, not by a deployed 404.
 supersedes: []
 superseded_by: []
-verified_commit: dafad681933b68c52064dce86e9bb1ba00d79343
+verified_commit: e867a419e803778827e2384225ac869005871fe2
 verified_paths: [src/handlers/layout_handler.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_restore.rs, crates/visionclaw-domain/src/types/layout.rs, src/utils/unified_gpu_compute/execution.rs, src/adapters/sqlite_settings_repository.rs, src/handlers/api_handler/analytics/sssp_handlers.rs, src/settings/api/settings_routes.rs, crates/visionclaw-domain/src/types/physics_config.rs, src/models/simulation_params.rs, crates/visionclaw-domain/src/models/simulation_params.rs, docs/reference/physics-parameters.md]
 owner: jjohare
 review_trigger: any new force, any new place that holds a physics value, any multiplier or clamp between the settings store and the GPU
@@ -599,5 +599,16 @@ DAG Layering took its levels from links of type hierarchy, which no sync writes,
 real graph. It now uses the ranks the radial layout has, from the subclass links. Maturity Layering knew
 three of the vocabulary's words; established, draft, stub and deprecated had no stage. Both forces are off
 by default. Not run on a card.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`e867a419e`, Every class lies below all its parents, and an old switch that did nothing is turned off once)
+
+A level is the longest way down through subclass links, with the most general classes on top. A public page
+counts public parents only, in the height and in the answer of the route, so neither tells of a hidden page.
+The kernel gets the nodes grouped by level. Levels that do not fit the world bounds are told in the log.
+A stored "DAG Layering: on" from before is archived and turned off once, so that an update moves no layout.
+Not run on a card yet: the new card test, and the goldens semantic_dag and semantic_production, which have to
+be recorded anew because the force changed.
 
 **The decision holds.**
