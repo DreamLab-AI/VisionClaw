@@ -40,7 +40,8 @@ were checked only by the `vault verify` command.
 3. **A query that nothing can answer is not offered.** Defaults do not stand in for data.
 4. **A sync reports approval; it does not enforce it.** Each page the sync admits gets the
    outcome of the offline stamp check on its node, `approval_state`, and the sync's answer
-   counts them, `approvals`. No page is refused, hidden or changed by it.
+   counts them, `approvals`. No page is refused, hidden or changed by it. If a changed page
+   cannot be fetched, its node keeps the state of before until a later sync reads the page.
 5. **An approval is shown as a claim.** The check reads no signature, so the state is
    `approval_claimed` and the panel says "approval claimed, not verified". The stamp matches
    the text and binds neither file name nor identity: a copied or renamed page keeps it.
@@ -51,7 +52,7 @@ were checked only by the `vault verify` command.
 
 ### Removed
 
-`BASE` is `b40706b0b`, the last commit on main that holds all of these. Read one with
+`BASE` is `b40706b0b`, a commit on main that holds all of these. Read one with
 `git show b40706b0b:<path>`; ADR-2238 says how to use an old source.
 
 | Retired feature | Path at BASE | Now |

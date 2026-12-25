@@ -129,6 +129,10 @@ pub struct SyncStatistics {
     /// What the offline check of the approval stamps said of the published
     /// pages this sync stored (ADR-2267); `None` when the roster did not load.
     pub approvals: Option<ApprovalCounts>,
+    /// Whether the store was emptied and built anew. What was made at run time is gone then.
+    pub store_replaced: bool,
+    /// Why this sync read every page and not only the changed ones; empty if it did not.
+    pub every_page_read_because: Vec<&'static str>,
 }
 
 /// Node metadata key: the page's [`ApprovalState`] when a sync last read it.
@@ -492,6 +496,8 @@ impl GitHubSyncService {
             quarantined_relation_targets: 0,
             pages_sharing_a_node: Vec::new(),
             approvals: None,
+            store_replaced: false,
+            every_page_read_because: Vec::new(),
             unread_pages: 0,
         };
         Quarantine::global().clear();
@@ -668,12 +674,11 @@ impl GitHubSyncService {
         if unfinished {
             warn!("The last full sync did not finish, so this one is full");
         }
-        let force_full_sync = force_full_override
-            || base_path_changed
-            || unfinished
-            || std::env::var("FORCE_FULL_SYNC")
-                .map(|v| v == "1" || v.to_lowercase() == "true")
-                .unwrap_or(false);
+        let forced_by_env = std::env::var("FORCE_FULL_SYNC")
+            .map(|v| v == "1" || v.to_lowercase() == "true")
+            .unwrap_or(false);
+        let force_full_sync =
+            force_full_override || base_path_changed || unfinished || forced_by_env;
         // A store of another corpus is replaced in any case. Else a full sync replaces the store
         // only when it knows every page: what is cleared for an unlisted page does not come back.
         let replace_store = force_full_sync && (listing_complete || base_path_changed);
@@ -712,16 +717,45 @@ impl GitHubSyncService {
                 None
             }
         };
-        let read_every_page = rule_changed || reach.is_none();
+        // The nodes as they are before this sync writes: whose they were decides about their class.
+        let before = if replace_store {
+            Default::default()
+        } else {
+            self.kg_repo
+                .load_graph()
+                .await
+                .map_err(|e| format!("Corpus sync failed: load_graph: {}", e))?
+        };
+        // The page markers outlive a graph store that is lost or was emptied by hand.
+        let store_lost = !force_full_sync
+            && self
+                .has_none_of_its_pages(&before, &files, &recorded, &node_id)
+                .await?;
+        let read_every_page = rule_changed || reach.is_none() || store_lost;
+        stats.store_replaced = replace_store;
+        stats.every_page_read_because = [
+            (force_full_override, "a full sync was asked for"),
+            (forced_by_env, "FORCE_FULL_SYNC is set"),
+            (base_path_changed, "the corpus is another one"),
+            (unfinished, "the last full sync was stopped"),
+            (
+                store_lost,
+                "the graph store had none of the published pages",
+            ),
+            (
+                rule_changed,
+                "the publication rule, the vocabulary or the roster changed",
+            ),
+            (reach.is_none(), "the unpublished pages were not on record"),
+        ]
+        .into_iter()
+        .filter_map(|(holds, why)| holds.then_some(why))
+        .collect();
         let mut files_to_process = if force_full_sync || read_every_page {
             info!(
-                "{} — processing ALL {} files (bypassing SHA1 filter)",
-                if force_full_sync {
-                    "Full sync"
-                } else {
-                    "Publication rule changed or unpublished pages not on record"
-                },
-                files.len()
+                "Processing all {} files, changed or not: {}",
+                files.len(),
+                stats.every_page_read_because.join("; ")
             );
             files.clone()
         } else {
@@ -787,15 +821,6 @@ impl GitHubSyncService {
             self.source.page_history(&files_to_process).await
         };
         let read = std::sync::Mutex::default();
-        // The nodes as they are before this sync writes: whose they were decides about their class.
-        let before = if replace_store {
-            Default::default()
-        } else {
-            self.kg_repo
-                .load_graph()
-                .await
-                .map_err(|e| format!("Corpus sync failed: load_graph: {}", e))?
-        };
         let known_tokens: std::collections::HashSet<&str> =
             file_tokens.values().map(String::as_str).collect();
         let judged = std::sync::Mutex::new(judged);
@@ -3311,6 +3336,30 @@ impl GitHubSyncService {
 
         info!("[SHA1] Found {} existing SHA1 hashes", map.len());
         Ok(map)
+    }
+
+    /// Whether earlier syncs published some of `files` and `graph` has not one of them. A page counts
+    /// as published if it was read and is not on the record of the unpublished ones, so a corpus
+    /// without a public page is no reason to read it again at every start.
+    async fn has_none_of_its_pages(
+        &self,
+        graph: &visionclaw_domain::models::graph::GraphData,
+        files: &[CorpusPage],
+        recorded: &std::collections::HashMap<String, String>,
+        node_id: impl Fn(&str) -> Option<u32>,
+    ) -> Result<bool, String> {
+        let withheld = self.sync_db.withheld_pages().await;
+        let withheld = withheld.map_err(|e| format!("record of unpublished pages: {e}"))?;
+        let withheld: std::collections::HashSet<&str> =
+            withheld.iter().map(|row| row.page.path.as_str()).collect();
+        let published: std::collections::HashSet<u32> = files
+            .iter()
+            .map(|f| f.path.as_str())
+            .filter(|path| recorded.get(*path).is_some_and(|marker| !marker.is_empty()))
+            .filter(|path| !withheld.contains(path))
+            .filter_map(node_id)
+            .collect();
+        Ok(!published.is_empty() && !graph.nodes.iter().any(|n| published.contains(&n.id)))
     }
 
     /// Record what this sync settled: each page's marker, the pages that left

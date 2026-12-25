@@ -311,7 +311,7 @@ docker logs visionclaw_container 2>&1 | grep -iE 'oxigraph|degraded|populat'
 | Port already in use | Conflicting process on 3001/4000 | Change `DEV_NGINX_PORT`/`API_PORT` in `.env` |
 | Network missing | `visionclaw_network` not created | `docker network create visionclaw_network` |
 
-Reset the embedded graph dataset (it re-populates from local files on next boot):
+Reset the embedded graph dataset. The next boot fills it again from the corpus; the recorded history and classes made at run time are lost:
 
 ```bash
 ./scripts/launch.sh down
