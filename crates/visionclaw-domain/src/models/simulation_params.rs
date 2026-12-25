@@ -1004,7 +1004,7 @@ mod tests {
     }
 
     // cluster_strength is the raw kernel coefficient and the community-cohesion
-    // force is opt-in, so the contract default is 0.0 (below the >0.0001 gate).
+    // force is opt-in, so the contract default is 0.0 (off).
     #[test]
     fn test_cluster_strength_default_is_raw_coefficient() {
         let physics = PhysicsSettings::default();

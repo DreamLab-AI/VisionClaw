@@ -74,7 +74,7 @@ apart.
 | Cluster Tightness | `centerGravityK` | f32 | 0 – 1 | **0.2** | Linear pull toward the origin. Dominant scale control: reins in disconnected nodes the springs cannot reach. Enables the `ENABLE_CENTERING` flag when > 0 |
 | Gravity | `gravity` | f32 | 0 – 5 | **0.002** | Constant weak pull toward origin, applied on top of `centerGravityK`. Keeps disconnected components from drifting away |
 | Separation Radius | `separationRadius` | f32 | 0 – 50 | **2.1155233** | Minimum enforced node–node separation (collision floor) |
-| Cluster Strength | `clusterStrength` | f32 | 0 – 0.02 | **0** | Community-cohesion force. Opt-in: the Leiden/Louvain detector only runs in the force loop when this exceeds the `> 0.0001` gate, so the default keeps a fresh graph open rather than collapsing each community to its centroid |
+| Cluster Strength | `clusterStrength` | f32 | 0 – 0.02 | **0** | Community-cohesion force. Opt-in: the Leiden/Louvain detector only runs in the force loop when this is above 0, so the default keeps a fresh graph open rather than collapsing each community to its centroid |
 
 > **No separate `attractionK`**: edge attraction is `spring_k`. Earlier UI builds exposed a
 > distinct "Attraction" slider; the kernel only reads `spring_k`, so prefer `springK` and treat

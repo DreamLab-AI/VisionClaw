@@ -668,7 +668,7 @@ impl Default for PhysicsSettings {
             gravity: 0.002,
             // Community-cohesion force is opt-in: off by default so a fresh graph
             // opens out under repulsion. The detector auto-runs in the force loop
-            // only when the user raises this above the >0.0001 gate, so a non-zero
+            // only when the user raises this above 0, so a non-zero
             // default would silently compress every community into its centroid.
             cluster_strength: 0.0,
 
