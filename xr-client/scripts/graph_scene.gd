@@ -4548,13 +4548,12 @@ func _apply_two_hand_manip() -> void:
 
 
 # Centre of the volume arrangement's boxes mapped to world through `xform`
-# (arrangement_aabb is in the arrangement's own unscaled frame).
+# (arrangement_aabb is in the arrangement's own frame, which `xform` scales too).
 func _manip_aabb_centre_world(xform: Transform3D) -> Vector3:
 	if _arrangement != null and _arrangement.has_method("arrangement_aabb"):
 		var box: AABB = _arrangement.arrangement_aabb()
 		if box.has_volume():
-			var unscaled := Transform3D(xform.basis.orthonormalized(), xform.origin)
-			return unscaled * box.get_center()
+			return xform * box.get_center()
 	return xform.origin
 
 
