@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 2b18d556ce26fa4878d1f778fd0ecb4af5ef4e52
+verified_commit: 659a2720aa7a525e4321e645fbe6900c26262fe7
 verified_paths: [src/utils/agent_key.rs, src/handlers/image_gen_handler.rs, src/handlers/liveness_harness_handler.rs, src/handlers/enrichment_proposals_handler.rs]
 owner: jjohare
 review_trigger: any new route that authenticates with VISIONCLAW_AGENT_KEY, or a change to the dev-auth build profile
@@ -250,5 +250,11 @@ The socket sign-in branch and its later tests are merged; comments, some test na
 ## Re-verified 2026-12-25 (`2b18d556c`, an approved case can wait)
 
 The lifecycle view gives the reason an approved case waits; the comparison of the agent key did not change.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`659a2720a`, an elevation applies exactly what was signed)
+
+Two reads, the lifecycle view and the case history, got an additional field. The code that compares the agent key and the routes behind it are unchanged.
 
 **The decision holds.** Checked by reading the diff.

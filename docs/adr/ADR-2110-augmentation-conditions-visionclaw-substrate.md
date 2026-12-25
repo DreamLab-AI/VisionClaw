@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 2b18d556ce26fa4878d1f778fd0ecb4af5ef4e52
+verified_commit: 659a2720aa7a525e4321e645fbe6900c26262fe7
 verified_paths: [src/services/intent_match.rs, src/services/kpi_compute.rs, src/actors/elevation_actor.rs, src/adapters/sqlite_kpi_repository.rs, src/adapters/sqlite_enrichment_repository.rs, src/handlers/broker_inbox_handler.rs, client/src/features/control-center/governance/brokerCaseQueue.ts, client/src/features/control-center/governance/AcspCaseQueue.tsx]
 owner: jjohare
 review_trigger: The forum half of EXP-AC-002/004/006 landing, or the first live case queue with real decided cases
@@ -529,5 +529,11 @@ What the elevation actor proposes comes from public pages only. What this record
 ## Re-verified 2026-12-25 (`2b18d556c`, an approved case can wait)
 
 An elevation case can wait with its approval; the conditions of this record are checked as before.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`659a2720a`, an elevation applies exactly what was signed)
+
+An elevation case whose text is not published ends as failed. Its recorded decision is unchanged, so the KPIs of this record count it as before, and no system actor decides anything.
 
 **The decision holds.** Checked by reading the diff.
