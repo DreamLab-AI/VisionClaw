@@ -126,6 +126,9 @@ different largest set (another graph, growth past 1000 classes, or knowledge nod
 the classes change between the two formulas. Without links or file size that is 0.4 against 1.0, as it
 always was for the gems. Removing it would move one of the two pictures at rest.
 
+**Reset All Settings** writes the default of every physics setting that a panel shows, and leaves the
+others as stored.
+
 An export or an old tab may still carry the values of item 7; they are stored and move nothing, as before.
 
 A new physics number needs one row; tests fail when a panel's copy, the reference page or the client's

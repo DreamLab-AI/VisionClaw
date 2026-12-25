@@ -17,6 +17,8 @@ import type {
   ProfileIdResponse,
 } from './types';
 import { DEFAULT_PHYSICS_SETTINGS } from './defaults';
+import { GROUP_DATA } from '../../features/control-center/registry/manifest';
+import { PHYSICS_PREFIX } from '../../features/control-center/registry/physicsSettings';
 import { stripRemovedPaths } from '../../store/settings/retiredPaths';
 import {
   transformApiToClientSettings,
@@ -360,17 +362,24 @@ export const updateSettingsByPaths = async (
 // Reset / export / import
 // ============================================================================
 
+/** The physics defaults of what the panels show. A reset leaves the rest as stored: nobody could see it change. */
+export const shownPhysicsDefaults = (): Partial<PhysicsSettings> => {
+  const shown = new Set(GROUP_DATA.flatMap((g) => g.fields.map((f) => f.path)));
+  const keep = (doc: object, prefix: string): Record<string, unknown> => Object.fromEntries(
+    Object.entries(doc).flatMap(([key, value]): [string, unknown][] => {
+      if (shown.has(prefix + key)) return [[key, value]];
+      if (value === null || typeof value !== 'object' || Array.isArray(value)) return [];
+      const inner = keep(value, `${prefix}${key}.`);
+      return Object.keys(inner).length > 0 ? [[key, inner]] : [];
+    }),
+  );
+  return keep(DEFAULT_PHYSICS_SETTINGS, PHYSICS_PREFIX) as Partial<PhysicsSettings>;
+};
+
 export const resetSettings = async (): Promise<void> => {
   invalidateSettingsCache();
   try {
-    const defaultPhysics: Partial<PhysicsSettings> = {
-      ...DEFAULT_PHYSICS_SETTINGS,
-      autoBalance: false,
-      autoBalanceIntervalMs: 5000,
-      autoBalanceConfig: { maxIterations: 100, threshold: 0.01 },
-      autoPause: { enabled: false, inactivityThresholdMs: 5000 },
-    };
-    await updatePhysics(defaultPhysics);
+    await updatePhysics(shownPhysicsDefaults());
   } catch (e) {
     // Someone who may not change the shared settings, or has not signed in, still resets their own
     // view. A session that has expired is a failure.
