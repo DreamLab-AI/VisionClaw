@@ -42,7 +42,7 @@ export function storePath(key: string): string {
 
 /** Store paths that no longer count. */
 export const RETIRED_UNIT_PATHS: readonly string[] =
-  VISUAL_CONVERSIONS.flatMap((c) => c.from.filter((s) => !s.kept).map((s) => storePath(s.key)));
+  [...new Set(VISUAL_CONVERSIONS.flatMap((c) => c.from.filter((s) => !s.kept).map((s) => storePath(s.key))))];
 
 type Doc = Record<string, unknown>;
 const isDoc = (v: unknown): v is Doc => v !== null && typeof v === 'object' && !Array.isArray(v);

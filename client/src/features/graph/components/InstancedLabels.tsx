@@ -8,13 +8,13 @@ import { debounceFault, onPipelineError, onRenderFault } from '../../../renderin
 import { isOverviewFaulted, markOverviewFault } from '../overview/overviewLive';
 import type { Node as GraphNode } from '../managers/graphDataManager';
 import type { GraphVisualMode } from '../hooks/useGraphVisualState';
-import { nodeWorldScale } from '../utils/nodeScaling';
+import { nodeWorldScale, type NodeSizes } from '../utils/nodeScaling';
 import type { GraphTypeVisualsSettings } from '../../settings/config/settings';
 
 import { domainWords, getDomainColor } from '../utils/domainColors';
 import { useSettingsStore } from '../../../store/settingsStore';
 import type { GraphViewSettings } from '../../settings/config/settings';
-import { DEFAULT_GRAPH_VIEW, DEFAULT_LABELS_SETTINGS, DEFAULT_NODES_SETTINGS } from '../../../api/settings/defaults';
+import { DEFAULT_GRAPH_VIEW, DEFAULT_LABELS_SETTINGS } from '../../../api/settings/defaults';
 import { nameplatesStand, reserveFocusLabel, reserveLabel, reserveLabelsBegin, reserveLabelsEnd, type FocusLabelBox } from '../../bots/nameplateTier';
 import { occluderRects } from '../utils/sceneOccluders';
 import { FOCAL_RING_PX } from '../../../rendering/materials/OverviewNodeMaterial';
@@ -171,6 +171,7 @@ export interface InstancedLabelsProps {
   connectionCountMap: Map<string, number>;
   hierarchyMap: Map<string, HierarchyNodeLike>;
   graphTypeVisuals: GraphTypeVisualsSettings | undefined;
+  nodeSizes: NodeSizes;
   distances: NodeDistances | null;
 }
 
@@ -300,6 +301,7 @@ export const InstancedLabels: React.FC<InstancedLabelsProps> = (props) => {
     connectionCountMap: props.connectionCountMap,
     hierarchyMap: props.hierarchyMap,
     graphTypeVisuals: props.graphTypeVisuals,
+    nodeSizes: props.nodeSizes,
     distances: props.distances,
   };
 
@@ -315,7 +317,7 @@ type GlyphProps = InstancedLabelsProps;
 const InstancedLabelsGlyph: React.FC<GlyphProps> = ({
   nodes: allNodes, nodeIdToIndexMap, nodePositionsRef, labelPositionsRef,
   settings, graphMode, perNodeVisualModeMap, connectionCountMap,
-  hierarchyMap, graphTypeVisuals, distances,
+  hierarchyMap, graphTypeVisuals, nodeSizes, distances,
 }) => {
   const { camera, size, gl } = useThree();
   const meshRef = useRef<THREE.Mesh>(null);
@@ -557,8 +559,6 @@ const InstancedLabelsGlyph: React.FC<GlyphProps> = ({
       return;
     }
 
-    const nodeSettingsObj = (settings as any)?.visualisation?.graphs?.knowledge?.nodes ?? (settings as any)?.visualisation?.nodes;
-    const nodeSize = nodeSettingsObj?.nodeSize ?? DEFAULT_NODES_SETTINGS.nodeSize;
     const nodes = nodesOn ? allNodes : NO_NODES;
     const metadataEnabled = labelSettings?.showMetadata !== false;
     const textColor = titleColor(labelSettings?.textColor);
@@ -594,7 +594,7 @@ const InstancedLabelsGlyph: React.FC<GlyphProps> = ({
     };
     const modeOf = (node: GraphNode): GraphVisualMode => perNodeVisualModeMap.get(String(node.id)) || graphMode;
     const radiusOf = (node: GraphNode, mode: GraphVisualMode): number =>
-      nodeWorldScale(node, connectionCountMap, mode, hierarchyMap, graphTypeVisuals, nodeSize);
+      nodeWorldScale(node, connectionCountMap, mode, hierarchyMap, graphTypeVisuals, nodeSizes);
     const linesOf = (i: number, bits: number, fontSize: number): LabelLine[] => {
       const node = nodes[i];
       return buildLabelLines(

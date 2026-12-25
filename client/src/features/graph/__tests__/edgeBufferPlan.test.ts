@@ -92,7 +92,7 @@ function makeFixture(seed: number, nodeCount = 300, edgeCount = 2000) {
     graphMode: 'knowledge_graph',
     visibleNodeIds,
     graphTypeVisuals: undefined,
-    nodeSize: 0.5,
+    nodeSizes: { shared: 0.5, largestSet: 1, largestMode: null },
   }
   return { inputs, positions }
 }
@@ -109,7 +109,7 @@ function referenceFrame(
   const tempDirection = new THREE.Vector3()
   const tempSrcOff = new THREE.Vector3()
   const tempTgtOff = new THREE.Vector3()
-  const { nodes, edges, nodeIdToIndexMap, connectionCountMap, perNodeVisualModeMap, hierarchyMap, graphMode, visibleNodeIds, graphTypeVisuals, nodeSize } = inp
+  const { nodes, edges, nodeIdToIndexMap, connectionCountMap, perNodeVisualModeMap, hierarchyMap, graphMode, visibleNodeIds, graphTypeVisuals, nodeSizes } = inp
   const points: number[] = []
   const colors: number[] = []
   const weights: number[] = []
@@ -133,8 +133,8 @@ function referenceFrame(
     const targetNode = nodes[targetNodeIndex]
     const srcMode = perNodeVisualModeMap.get(sourceStr) || graphMode
     const tgtMode = perNodeVisualModeMap.get(targetStr) || graphMode
-    const srcR = nodeWorldScale(sourceNode, connectionCountMap, srcMode, hierarchyMap, graphTypeVisuals, nodeSize)
-    const tgtR = nodeWorldScale(targetNode, connectionCountMap, tgtMode, hierarchyMap, graphTypeVisuals, nodeSize)
+    const srcR = nodeWorldScale(sourceNode, connectionCountMap, srcMode, hierarchyMap, graphTypeVisuals, nodeSizes)
+    const tgtR = nodeWorldScale(targetNode, connectionCountMap, tgtMode, hierarchyMap, graphTypeVisuals, nodeSizes)
     tempSrcOff.copy(tempVec3).addScaledVector(tempDirection, srcR)
     tempTgtOff.copy(tempPosition).addScaledVector(tempDirection, -tgtR)
     if (tempSrcOff.distanceTo(tempTgtOff) > 0.1) {
@@ -167,8 +167,8 @@ function referenceFrame(
       const tgtNode = nodes[targetIdx]
       const srcMode = perNodeVisualModeMap.get(sourceStr) || graphMode
       const tgtMode = perNodeVisualModeMap.get(targetStr) || graphMode
-      const srcR = nodeWorldScale(srcNode, connectionCountMap, srcMode, hierarchyMap, graphTypeVisuals, nodeSize)
-      const tgtR = nodeWorldScale(tgtNode, connectionCountMap, tgtMode, hierarchyMap, graphTypeVisuals, nodeSize)
+      const srcR = nodeWorldScale(srcNode, connectionCountMap, srcMode, hierarchyMap, graphTypeVisuals, nodeSizes)
+      const tgtR = nodeWorldScale(tgtNode, connectionCountMap, tgtMode, hierarchyMap, graphTypeVisuals, nodeSizes)
       tempSrcOff.copy(tempVec3).addScaledVector(tempDirection, srcR)
       tempTgtOff.copy(tempPosition).addScaledVector(tempDirection, -tgtR)
       if (tempSrcOff.distanceTo(tempTgtOff) > 0.2) {
@@ -229,7 +229,7 @@ describe('edgeBufferPlan equivalence with the original per-frame loop', () => {
     const varied: EdgePlanInputs = {
       ...inputs,
       graphMode: 'ontology',
-      nodeSize: 1.75,
+      nodeSizes: { shared: 1.75, largestSet: 0.8, largestMode: 'ontology' },
       graphTypeVisuals: { ontology: { connectionInfluence: 0.4, sizeInfluence: 0.3 }, knowledgeGraph: { nodeSize: 2.6 } } as any,
     }
     const ref = referenceFrame(varied, positions, '3')

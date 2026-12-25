@@ -73,7 +73,7 @@ async function mount(enableLabels = true): Promise<void> {
         nodes={NODES} nodeIdToIndexMap={indexMap} nodePositionsRef={positions} labelPositionsRef={{ current: [] }}
         settings={{ visualisation: { graphs: { knowledge: { labels: { enableLabels, showMetadata: true } } } } }}
         graphMode="knowledge_graph" perNodeVisualModeMap={new Map()} connectionCountMap={new Map()} hierarchyMap={new Map()}
-        graphTypeVisuals={undefined} distances={null}
+        graphTypeVisuals={undefined} nodeSizes={{ shared: 0.4, largestSet: 1, largestMode: null }} distances={null}
       />,
     );
   });

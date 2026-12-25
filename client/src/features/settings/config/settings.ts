@@ -12,7 +12,10 @@ export interface NodeSettings {
   metalness: number;
   opacity: number;
   roughness: number;
-  nodeSize: number; 
+  /** World size of ontology and agent nodes in the smaller sets. */
+  nodeSize: number;
+  /** World size of the smallest ontology or agent node when they are the largest set. */
+  largestSetSize?: number;
   quality: 'low' | 'medium' | 'high';
   enableInstancing: boolean;
   enableMetadataVisualisation: boolean;

@@ -15,12 +15,13 @@
  */
 import { useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
-import { DEFAULT_GRAPH_TYPE_VISUALS } from '../../../api/settings/defaults';
 import { useSettingsStore } from '../../../store/settingsStore';
 import type { Node as GraphNode } from '../managers/graphDataManager';
 import type { GraphTypeVisualsSettings, QualityGatesSettings } from '../../settings/config/settings';
 import { nodeEncoding, type EncodingContext } from '../state/nodeEncoding';
+import type { NodeSizes } from '../utils/nodeScaling';
 import { sharedNodeIndexResolver } from '../state/nodeIndex';
+import type { GraphVisualMode } from '../hooks/useGraphVisualState';
 import { nodeAnalyticsStore } from '../../analytics/store/nodeAnalyticsStore';
 import {
   ANALYTICS_STRIDE, ANALYTICS_CLUSTER_OFFSET, ANALYTICS_COMMUNITY_OFFSET,
@@ -42,18 +43,20 @@ export interface NodeEncodingSyncInputs {
   nodeIdToIndexMap: ReadonlyMap<string, number>;
   connectionCountMap: ReadonlyMap<string, number>;
   hierarchyMap?: Map<string, unknown>;
+  nodeSizes: NodeSizes;
+  perNodeVisualModeMap: ReadonlyMap<string, GraphVisualMode>;
+  graphMode: GraphVisualMode;
 }
 
 /** Comparable snapshot of every encodeAll input. */
 interface Key {
   nodes: unknown; map: unknown; cc: unknown; hier: unknown; gtv: unknown; analytics: unknown;
-  scheme: unknown; base: unknown; anomalies: unknown; nodeSize: unknown; epoch: number; encoder: number; groups: number;
+  scheme: unknown; base: unknown; anomalies: unknown; sizes: unknown; modes: unknown; mode: unknown; epoch: number; encoder: number; groups: number;
 }
 
-export function useNodeEncodingSync({ nodes, nodeIdToIndexMap, connectionCountMap, hierarchyMap }: NodeEncodingSyncInputs): void {
+export function useNodeEncodingSync({ nodes, nodeIdToIndexMap, connectionCountMap, hierarchyMap, nodeSizes, perNodeVisualModeMap, graphMode }: NodeEncodingSyncInputs): void {
   const colorScheme = useSettingsStore((s) => s.get<string>('visualisation.graphs.knowledge.nodes.colorScheme')) ?? 'type';
   const baseNodeColor = useSettingsStore((s) => s.get<string>('visualisation.graphs.knowledge.nodes.baseColor'));
-  const nodeSize = useSettingsStore((s) => s.get<number>('visualisation.graphTypeVisuals.knowledgeGraph.nodeSize')) ?? DEFAULT_GRAPH_TYPE_VISUALS.knowledgeGraph.nodeSize;
   const qualityGates = useSettingsStore((s) => s.get<QualityGatesSettings>('qualityGates'));
   const graphTypeVisuals = useSettingsStore((s) => s.get<GraphTypeVisualsSettings>('visualisation.graphTypeVisuals'));
 
@@ -85,13 +88,13 @@ export function useNodeEncodingSync({ nodes, nodeIdToIndexMap, connectionCountMa
       prev && prev.nodes === nodes && prev.map === nodeIdToIndexMap && prev.cc === connectionCountMap &&
       prev.hier === hierarchyMap && prev.gtv === graphTypeVisuals && prev.analytics === analyticsRef.current &&
       prev.scheme === colorScheme && prev.base === baseNodeColor && prev.anomalies === showAnomalies &&
-      prev.nodeSize === nodeSize && prev.epoch === reencodeEpoch && prev.encoder === nodeEncoding.encoderVersion &&
+      prev.sizes === nodeSizes && prev.modes === perNodeVisualModeMap && prev.mode === graphMode && prev.epoch === reencodeEpoch && prev.encoder === nodeEncoding.encoderVersion &&
       prev.groups === groups
     ) return;
     lastRef.current = {
       nodes, map: nodeIdToIndexMap, cc: connectionCountMap, hier: hierarchyMap, gtv: graphTypeVisuals,
       analytics: analyticsRef.current, scheme: colorScheme, base: baseNodeColor, anomalies: showAnomalies,
-      nodeSize, epoch: reencodeEpoch, encoder: nodeEncoding.encoderVersion, groups,
+      sizes: nodeSizes, modes: perNodeVisualModeMap, mode: graphMode, epoch: reencodeEpoch, encoder: nodeEncoding.encoderVersion, groups,
     };
     const ctx = ctxRef.current;
     ctx.connectionCountMap = connectionCountMap;
@@ -99,8 +102,9 @@ export function useNodeEncodingSync({ nodes, nodeIdToIndexMap, connectionCountMa
     ctx.baseNodeColor = baseNodeColor ?? null;
     ctx.analytics = analyticsRef.current;
     ctx.showAnomalies = showAnomalies;
-    ctx.nodeSize = nodeSize;
-    ctx.graphMode = 'knowledge_graph';
+    ctx.nodeSizes = nodeSizes;
+    ctx.modes = perNodeVisualModeMap;
+    ctx.graphMode = graphMode;
     ctx.hierarchyMap = hierarchyMap;
     ctx.graphTypeVisuals = graphTypeVisuals;
     nodeEncoding.encodeAll(nodes, ctx);

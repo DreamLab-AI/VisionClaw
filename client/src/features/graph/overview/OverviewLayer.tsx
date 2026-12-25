@@ -20,7 +20,7 @@ import type * as THREE from 'three';
 import { clearOverviewFaults, setOverviewPositions } from './overviewLive';
 import { useFrame } from '@react-three/fiber';
 import { useSettingsStore } from '../../../store/settingsStore';
-import { DEFAULT_GRAPH_TYPE_VISUALS, DEFAULT_GRAPH_VIEW } from '../../../api/settings/defaults';
+import { DEFAULT_GRAPH_VIEW } from '../../../api/settings/defaults';
 import type { GraphViewSettings } from '../../settings/config/settings';
 import { highlightLevel, highlightMask, HIGHLIGHT_LEVEL_GREYED } from '../state/highlightMask';
 import { relationVisibility } from '../state/relationVisibility';
@@ -72,15 +72,16 @@ interface Props {
   nodeCount: number;
   /** The population drawn as sprites: the largest at knowledge-graph size (gemLod.spritePopulation). */
   spriteGemRef: React.RefObject<GemNodesHandle | null>;
+  /** The stored size of that population (nodeScaling.nodeSizeOf). */
+  nodeSize: number;
   /** The other populations, drawn as gems at every distance. */
   otherGemRefs: readonly React.RefObject<GemNodesHandle | null>[];
   children?: React.ReactNode;
 }
 
-export const OverviewLayer: React.FC<Props> = ({ planRef, planVersion, nodePositionsRef, nodeCount, spriteGemRef, otherGemRefs, children }) => {
+export const OverviewLayer: React.FC<Props> = ({ planRef, planVersion, nodePositionsRef, nodeCount, spriteGemRef, otherGemRefs, nodeSize, children }) => {
   const stored = useSettingsStore((s) => s.get<GraphViewSettings>('visualisation.graphView'));
   const gv = useMemo(() => resolveGraphView(stored), [stored]);
-  const nodeSize = useSettingsStore((s) => s.get<number>('visualisation.graphTypeVisuals.knowledgeGraph.nodeSize')) ?? DEFAULT_GRAPH_TYPE_VISUALS.knowledgeGraph.nodeSize;
   const background = useSettingsStore((s) => s.get<string>('visualisation.rendering.backgroundColor')) ?? '#000000';
 
   const positions = useMemo(() => new NodePositionTexture(), []);

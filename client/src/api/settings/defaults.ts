@@ -248,6 +248,7 @@ export const DEFAULT_NODES_SETTINGS = {
   opacity: 1.0,
   roughness: 0.6,
   nodeSize: 0.4,
+  largestSetSize: 1.0,
   quality: 'high' as const,
   enableInstancing: true,
   enableMetadataVisualisation: true,

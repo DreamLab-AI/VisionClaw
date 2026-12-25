@@ -4,6 +4,8 @@ import { UNIFIED_SETTINGS_CONFIG } from '../../control-center/registry/commandIn
 import { ALL_PATHS } from '../../control-center/registry/settingsRegistry';
 import { unifiedApiClient } from '../../../services/api/UnifiedApiClient';
 import { ALL_FIELDS } from '../../control-center/registry/settingsRegistry';
+import { actingField } from '../../control-center/registry/nodeSizePair';
+import { largestSet } from '../../graph/state/largestSet';
 import { commandRegistry } from '../../command-palette/CommandRegistry';
 import { planJevCommand, type JevReview } from '../../../services/jev/commandFlow';
 import { applySettingWrites, physicsWrites, type SettingWrite } from '../../control-center/state/settingWrites';
@@ -110,7 +112,8 @@ function buildSettingsContext(): string {
   let used = 0;
   for (const section of Object.values(UNIFIED_SETTINGS_CONFIG)) {
     const fields = (section as unknown as { fields?: Array<Record<string, unknown>> }).fields ?? [];
-    for (const f of fields) {
+    for (const declared of fields) {
+      const f = actingField(declared, largestSet()) as Record<string, unknown>;
       const path = f.path as string | undefined;
       if (!path) continue;
       let current: unknown;
@@ -653,7 +656,8 @@ const StatusText: React.FC<{ text: string; timestamp: number; isAnswer?: boolean
 // patch assembly. Protected settings are filtered again in shortlistSettings.
 function jevFields() {
   const ss = useSettingsStore.getState();
-  return ALL_FIELDS.filter((f) => f.path).map((f) => {
+  return ALL_FIELDS.filter((f) => f.path).map((declared) => {
+    const f = actingField(declared, largestSet());
     let current: unknown;
     try { current = ss.get(f.path as never); } catch { current = undefined; }
     return { ...f, current };

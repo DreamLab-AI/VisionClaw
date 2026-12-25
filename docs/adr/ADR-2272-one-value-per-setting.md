@@ -65,7 +65,8 @@ This amends ADR-2140 and extends its first decision to all settings.
    | `embeddingCloud.rotationSpeed` | `embeddingCloud.rotationRate` (x 60) | rad/s, on a screen of any rate | 0.03 |
    | `glow.edgeGlowStrength` | `glow.edgeEmission` (min(g/3, 1) x 0.15 g) | emission of a tube at rest; no control | 0.0045 |
    | `animations.waveSpeed` | `animations.waveRate` (x 3) | rad/s | 3 |
-   | `nodes.nodeSize` (stays, ontology and agents) x `knowledgeGraph.globalScaleMultiplier` | `knowledgeGraph.nodeSize` | world size of the smallest knowledge node | 1.0 |
+   | `nodes.nodeSize` (stays, ontology and agents outside the largest set) x `knowledgeGraph.globalScaleMultiplier` | `knowledgeGraph.nodeSize` | world size of the smallest knowledge node | 1.0 |
+   | the same product | `nodes.largestSetSize` | world size of the smallest ontology or agent node while they are the largest set | 1.0 |
    | `glow.intensity` (stays, bloom) x inner glow x `knowledgeGraph.glowStrength` | `knowledgeGraph.gemGlow` | emission of a gem at rest | 0.375 |
    | `glow.intensity` x agents' breathing x `animations.pulseStrength` (all stay) | `knowledgeGraph.gemPulse` | what the pulse adds at its height | 0.1 |
 
@@ -107,6 +108,23 @@ tab** still finds its keys and draws its last picture; what it writes to a retir
 drew. The Glow dial also writes the gems' two values, so it does what it did. Asked in the chat for an
 edge opacity of 50 %, both sliders go to their middle; before, that number went through the tubes' slider
 and drew the lines at 60 %.
+
+**The largest set, when it is ontology or agents** (1000 nodes or more), is drawn as before: its gems and
+dots were always sized by their links and by the product above. Its edges and labels were not; they
+followed the other formula, so an edge ended inside a gem or short of it and a label sat at another height.
+One value cannot give both, so they now follow the gem. For a class of d links and no file size an edge ends
+0.6 + 0.08 x sqrt(d) world units further out, at the distance it keeps from a knowledge gem.
+
+The panel has one row for it, "Node size: ontology and agents". It shows the stored number that acts on the
+graph in view (`nodes.largestSetSize` while ontology or agents are the largest set, else `nodes.nodeSize`),
+and any client write of one of them moves the other in the same proportion, so both populations grow
+together, on this graph and on the next.
+
+Which set is the largest is now read from the whole graph delivered, not from what a client-side filter
+leaves, so filtering no longer changes a size. A step remains at one place: when a graph delivers a
+different largest set (another graph, growth past 1000 classes, or knowledge nodes overtaking them),
+the classes change between the two formulas. Without links or file size that is 0.4 against 1.0, as it
+always was for the gems. Removing it would move one of the two pictures at rest.
 
 An export or an old tab may still carry the values of item 7; they are stored and move nothing, as before.
 

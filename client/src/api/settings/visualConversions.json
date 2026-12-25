@@ -430,6 +430,62 @@
       "examples": [
         [
           [
+            0.1,
+            2.5
+          ],
+          0.25
+        ],
+        [
+          [
+            0.4,
+            2.5
+          ],
+          1.0
+        ],
+        [
+          [
+            0.4375,
+            2.5
+          ],
+          1.09375
+        ],
+        [
+          [
+            1.0,
+            2.5
+          ],
+          2.5
+        ]
+      ],
+      "from": [
+        {
+          "kept": true,
+          "key": "nodes.nodeSize",
+          "range": [
+            0.1,
+            1.0
+          ],
+          "was": 0.4
+        },
+        {
+          "kept": false,
+          "key": "graphTypeVisuals.knowledgeGraph.globalScaleMultiplier",
+          "range": [
+            2.5,
+            2.5
+          ],
+          "was": 2.5
+        }
+      ],
+      "to": "nodes.largestSetSize"
+    },
+    {
+      "curve": {
+        "times": 1.0
+      },
+      "examples": [
+        [
+          [
             0.0,
             0.3,
             2.5

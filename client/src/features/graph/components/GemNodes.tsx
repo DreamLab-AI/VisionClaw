@@ -24,7 +24,7 @@ import {
 } from '../../analytics/analyticsLayout';
 
 const logger = createLogger('GemNodes');
-import { nodeWorldScale } from '../utils/nodeScaling';
+import { nodeSizeOf, nodeWorldScale, type NodeSizes } from '../utils/nodeScaling';
 import { nodeEncoding, type EncodingContext } from '../state/nodeEncoding';
 import { highlightLevel, highlightMask, HIGHLIGHT_LEVEL_GREYED, HIGHLIGHT_SELECTED, HIGHLIGHT_HOVERED, HIGHLIGHT_PATH } from '../state/highlightMask';
 import { highlightVisualFor, createHighlightVisual, backgroundFromSetting, type GreyoutStyle } from '../overview/highlightVisual';
@@ -34,7 +34,7 @@ import { isOverviewLive } from '../overview/overviewLive';
 import { anomalyRgb, centralityRank, rampColor } from '../state/analyticColours';
 import { clusterColours, communityColours } from '../state/groupColours';
 import {
-  DEFAULT_ANIMATION_SETTINGS, DEFAULT_GLOW_SETTINGS, DEFAULT_GRAPH_TYPE_VISUALS, DEFAULT_GRAPH_VIEW, DEFAULT_NODES_SETTINGS,
+  DEFAULT_ANIMATION_SETTINGS, DEFAULT_GLOW_SETTINGS, DEFAULT_GRAPH_TYPE_VISUALS, DEFAULT_GRAPH_VIEW,
 } from '../../../api/settings/defaults';
 import type { GraphViewSettings } from '../../settings/config/settings';
 import { agentStatusActivity } from '../../bots/agentVisualConstants';
@@ -68,6 +68,7 @@ export interface GemNodesProps {
    * drawn. Only the mesh whose `dominant` equals this runs the gem LOD.
    */
   spriteMode?: GraphVisualMode | null;
+  nodeSizes: NodeSizes;
   /**
    * Added to each reported instanceId so the parent's shared pointer handler
    * resolves the correct GLOBAL node when this mesh renders a CONTIGUOUS slice
@@ -732,10 +733,10 @@ const GemNodesInner: React.ForwardRefRenderFunction<GemNodesHandle, GemNodesProp
     const visSettings = settings?.visualisation as Record<string, unknown> | undefined;
     const graphsKnowledge = (visSettings?.graphs as Record<string, unknown> | undefined)?.knowledge as Record<string, unknown> | undefined;
     const nodeSettings = graphsKnowledge?.nodes as Record<string, unknown> | undefined;
-    // Knowledge nodes have a stored size of their own; the others share nodes.nodeSize.
     // Per-node magnitude comes from computeNodeScale (degree + content size).
-    const nodeSize = (nodeSettings?.nodeSize as number | undefined) ?? DEFAULT_NODES_SETTINGS.nodeSize;
-    const knowledgeNodeSize = (visSettings?.graphTypeVisuals as GraphTypeVisualsSettings | undefined)?.knowledgeGraph?.nodeSize ?? DEFAULT_GRAPH_TYPE_VISUALS.knowledgeGraph.nodeSize;
+    const sizeVisuals = visSettings?.graphTypeVisuals as GraphTypeVisualsSettings | undefined;
+    const { nodeSizes } = props;
+    const ownNodeSize = nodeSizeOf(dominant, sizeVisuals, nodeSizes);
     const texBuf = metaTexRef.current?.image?.data as Float32Array | undefined;
 
     // Read animation settings for pulse/wave control
@@ -868,7 +869,7 @@ const GemNodesInner: React.ForwardRefRenderFunction<GemNodesHandle, GemNodesProp
     _greyStyle.greyoutMix = gv.explore?.greyoutMix ?? DEFAULT_GRAPH_VIEW.explore.greyoutMix;
     _greyStyle.greyoutOpacity = gv.explore?.greyoutOpacity ?? DEFAULT_GRAPH_VIEW.explore.greyoutOpacity;
     backgroundFromSetting(backgroundHex ?? '#000000', _greyStyle.background);
-    const scaleHash = `${nodeCount}-${connectionCountMap.size}-${nodeSize}-${knowledgeNodeSize}-${hierarchyMap?.size ?? 0}-e${encVersion}-m${maskVersion}`;
+    const scaleHash = `${nodeCount}-${connectionCountMap.size}-${ownNodeSize}-${nodeSizes.largestMode}-${hierarchyMap?.size ?? 0}-e${encVersion}-m${maskVersion}`;
     if (scaleHash !== prevScaleHashRef.current) {
       prevScaleHashRef.current = scaleHash;
       memberVersionRef.current++;
@@ -879,13 +880,12 @@ const GemNodesInner: React.ForwardRefRenderFunction<GemNodesHandle, GemNodesProp
         const srcIdx = props.nodeIdToIndexMap.get(nodeIdStr);
         const ri = srcIdx !== undefined ? srcIdx : i;
         posIdxCache[i] = ri;
-        // Knowledge size is the encoding's (ADR-2184 D4: computeNodeScale × nodeSize
-        // by default, or the explore lane's sizeBy column); other populations
-        // keep their own sizing scheme.
+        // The set drawn as dots takes its size from the encoding (ADR-2184 D4: nodeWorldScale by
+        // default, or the explore lane's sizeBy column); the others are sized here.
         const encoded = mode === props.spriteMode && ri < encSizes.length ? encSizes[ri] : 0;
         const base = encoded > 0
           ? encoded
-          : nodeWorldScale(node, connectionCountMap, mode, hierarchyMap, graphTypeVisuals, nodeSize);
+          : nodeWorldScale(node, connectionCountMap, mode, hierarchyMap, graphTypeVisuals, nodeSizes);
         const bits = ri < mask.length ? mask[ri] : 0;
         scaleCache[i] = base * highlightVisualFor(bits, 0, 0, 0, _greyStyle, bloomScope, _hv).scale;
       }
@@ -902,7 +902,6 @@ const GemNodesInner: React.ForwardRefRenderFunction<GemNodesHandle, GemNodesProp
       ectx.baseNodeColor = baseNodeColor ?? null;
       ectx.analytics = analyticsRef.current;
       ectx.showAnomalies = qualityGates?.showAnomalies === true;
-      ectx.nodeSize = knowledgeNodeSize;
       ectx.graphTypeVisuals = graphTypeVisuals;
       // Cache the UNHEATED base RGB so the 2Hz heat pass can rescale without
       // recomputing computeColor. Sized to the colour capacity (stride 3).

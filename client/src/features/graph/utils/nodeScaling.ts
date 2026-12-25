@@ -1,7 +1,8 @@
 import type { GraphVisualMode } from '../hooks/useGraphVisualState';
 import type { Node as GraphNode } from '../managers/graphDataManager';
-import type { GraphTypeVisualsSettings } from '../../settings/config/settings';
-import { DEFAULT_GRAPH_TYPE_VISUALS } from '../../../api/settings/defaults';
+import type { GraphTypeVisualsSettings, NodeSettings } from '../../settings/config/settings';
+import { spritePopulation } from '../overview/gemLod';
+import { DEFAULT_GRAPH_TYPE_VISUALS, DEFAULT_NODES_SETTINGS } from '../../../api/settings/defaults';
 
 // The shipped defaults, for when settings are not loaded yet or a field is missing.
 const KG_DEFAULTS = DEFAULT_GRAPH_TYPE_VISUALS.knowledgeGraph;
@@ -100,9 +101,53 @@ export const computeNodeScale = (
 };
 
 /**
- * World-unit scale of a node: `computeNodeScale` times the stored size of its population.
- * Knowledge nodes have a size of their own (`graphTypeVisuals.knowledgeGraph.nodeSize`);
- * the others share `nodes.nodeSize`, given as `sharedNodeSize`.
+ * The stored sizes of ontology and agent nodes. Both are the world size of the smallest one; which
+ * of them acts depends on the graph, because the largest set is sized by its links, as knowledge
+ * nodes are, and the others by links and content.
+ */
+export interface NodeSizes {
+  /** `nodes.nodeSize`: for a population that is not the largest set. */
+  shared: number;
+  /** `nodes.largestSetSize`: for the one that is. */
+  largestSet: number;
+  /** The largest set of the whole graph (`largestSetOf`), or null. */
+  largestMode: GraphVisualMode | null;
+}
+
+export const nodeSizesOf = (
+  nodes: Pick<Partial<NodeSettings>, 'nodeSize' | 'largestSetSize'> | undefined,
+  largestMode: GraphVisualMode | null,
+): NodeSizes => ({
+  shared: nodes?.nodeSize ?? DEFAULT_NODES_SETTINGS.nodeSize,
+  largestSet: nodes?.largestSetSize ?? DEFAULT_NODES_SETTINGS.largestSetSize,
+  largestMode,
+});
+
+/**
+ * The largest set of the whole graph, by the rule that picks the set drawn as dots. Taken from
+ * every node delivered, not from those shown, so that a filter never resizes what stays.
+ */
+export const largestSetOf = (modes: ReadonlyMap<string, GraphVisualMode>): GraphVisualMode | null => {
+  const counts = { knowledge_graph: 0, ontology: 0, agent: 0 };
+  for (const mode of modes.values()) counts[mode]++;
+  return spritePopulation([
+    { mode: 'knowledge_graph', count: counts.knowledge_graph },
+    { mode: 'ontology', count: counts.ontology },
+    { mode: 'agent', count: counts.agent },
+  ]);
+};
+
+/** The stored size that acts for a population. */
+export const nodeSizeOf = (
+  mode: GraphVisualMode, visuals: GraphTypeVisualsSettings | undefined, sizes: NodeSizes,
+): number => {
+  if (mode === 'knowledge_graph') return visuals?.knowledgeGraph?.nodeSize ?? KG_DEFAULTS.nodeSize;
+  return mode === sizes.largestMode ? sizes.largestSet : sizes.shared;
+};
+
+/**
+ * World-unit scale of a node, for its gem, its dot, the ends of its edges and its label alike:
+ * `computeNodeScale` times the stored size that acts.
  */
 export const nodeWorldScale = (
   node: GraphNode,
@@ -110,10 +155,8 @@ export const nodeWorldScale = (
   graphMode: GraphVisualMode,
   hierarchyMap: Map<string, any> | undefined,
   visuals: GraphTypeVisualsSettings | undefined,
-  sharedNodeSize: number,
+  sizes: NodeSizes,
 ): number => {
-  const size = graphMode === 'knowledge_graph'
-    ? visuals?.knowledgeGraph?.nodeSize ?? KG_DEFAULTS.nodeSize
-    : sharedNodeSize;
-  return computeNodeScale(node, connectionCountMap, graphMode, hierarchyMap, visuals) * size;
+  const formula = graphMode === sizes.largestMode ? 'knowledge_graph' : graphMode;
+  return computeNodeScale(node, connectionCountMap, formula, hierarchyMap, visuals) * nodeSizeOf(graphMode, visuals, sizes);
 };

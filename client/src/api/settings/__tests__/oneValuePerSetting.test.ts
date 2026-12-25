@@ -18,10 +18,11 @@ import { getNestedValue, transformApiToClientSettings } from '../schemaMappings'
 import { DEFAULT_GRAPH_TYPE_VISUALS } from '../defaults';
 import type { AllSettings } from '../types';
 import { ALL_FIELDS } from '../../../features/control-center/registry/settingsRegistry';
+import { actingField } from '../../../features/control-center/registry/nodeSizePair';
 import { labelMaxWidth } from '../../../features/graph/overview/labelRunner';
 import { densityUserBlend } from '../../../features/graph/overview/edgeDensity';
 import { cloudPlacement, cloudPointSize } from '../../../features/visualisation/memoryCloud/cloudFrame';
-import { nodeWorldScale } from '../../../features/graph/utils/nodeScaling';
+import { largestSetOf, nodeSizeOf, nodeSizesOf, nodeWorldScale } from '../../../features/graph/utils/nodeScaling';
 import { spriteSizePx } from '../../../rendering/materials/OverviewNodeMaterial';
 import { stripRemovedPaths } from '../../../store/settings/retiredPaths';
 
@@ -33,7 +34,7 @@ const at = (doc: unknown, path: string) => getNestedValue(doc as Record<string, 
 
 describe('the browser reads the conversion table as the server does', () => {
   it('gives every worked example of the table', () => {
-    expect(VISUAL_CONVERSIONS.length).toBe(11);
+    expect(VISUAL_CONVERSIONS.length).toBe(12);
     for (const c of VISUAL_CONVERSIONS) for (const { old, now } of cases(c.to)) {
       expect(convertedValue(c, old), `${c.to} of ${old}`).toBeCloseTo(now, 9);
     }
@@ -43,7 +44,8 @@ describe('the browser reads the conversion table as the server does', () => {
     const defaults = transformApiToClientSettings({} as AllSettings);
     for (const c of VISUAL_CONVERSIONS) {
       expect(at(defaults, storePath(c.to)), c.to).toBeCloseTo(convertedValue(c, c.from.map((s) => s.was))!, 9);
-      const field = ALL_FIELDS.find((f) => f.path === storePath(c.to));
+      // The largest set's size is on the row of nodes.nodeSize while it acts.
+      const field = [...ALL_FIELDS, ...ALL_FIELDS.map((f) => actingField(f, 'ontology'))].find((f) => f.path === storePath(c.to));
       // The tubes' emission never had a control.
       if (c.to === 'glow.edgeEmission') { expect(field).toBeUndefined(); continue; }
       const [lowest, highest] = [cases(c.to)[0].now, cases(c.to)[3].now];
@@ -87,13 +89,60 @@ describe('what is drawn is the same before and after', () => {
     const links = new Map([['1', 9]]);
     for (const { old: [size, times], now } of cases('graphTypeVisuals.knowledgeGraph.nodeSize')) {
       const visuals = { ...DEFAULT_GRAPH_TYPE_VISUALS, knowledgeGraph: { ...DEFAULT_GRAPH_TYPE_VISUALS.knowledgeGraph, nodeSize: now } } as never;
-      const scale = (mode: 'knowledge_graph' | 'ontology' | 'agent') => nodeWorldScale(node, links, mode, undefined, visuals, size);
+      const scale = (mode: 'knowledge_graph' | 'ontology' | 'agent') => nodeWorldScale(node, links, mode, undefined, visuals, { shared: size, largestSet: 9, largestMode: null });
       const was = (1 + 3 * 0.4) * (1 + 0.5 * 0.5) * times * size;
       expect(scale('knowledge_graph')).toBeCloseTo(was, 6);
       expect(spriteSizePx(scale('knowledge_graph'), now, 4)).toBeCloseTo(4 * (was / (size * 2.5)), 6);
       expect(scale('ontology')).toBeCloseTo((1 + 3 * 0.8) * size, 6);
       expect(scale('agent')).toBeCloseTo(size, 6);
     }
+  });
+});
+
+describe('the largest set', () => {
+  const node = { id: '1', label: 'n', metadata: { authority: 0.5, file_size: '4000' } } as never;
+  const links = new Map([['1', 9]]);
+  const scaleOf = (stored: { nodeSize?: number; largestSetSize?: number }, largest: 'knowledge_graph' | 'ontology' | 'agent' | null, knowledge = 1) =>
+    (mode: 'knowledge_graph' | 'ontology' | 'agent') => nodeWorldScale(node, links, mode, undefined,
+      { ...DEFAULT_GRAPH_TYPE_VISUALS, knowledgeGraph: { ...DEFAULT_GRAPH_TYPE_VISUALS.knowledgeGraph, nodeSize: knowledge } } as never, nodeSizesOf(stored, largest));
+
+  it('its gems keep the size they had, whichever population it is', () => {
+    for (const { old: [size, times], now } of cases('nodes.largestSetSize')) {
+      const was = (1 + 3 * 0.4) * (1 + 0.5 * 0.5) * times * size;
+      for (const mode of ['ontology', 'agent'] as const) {
+        expect(scaleOf({ nodeSize: size, largestSetSize: now }, mode)(mode)).toBeCloseTo(was, 6);
+      }
+    }
+  });
+
+  it('is sized by its own value alone, and so are its dots', () => {
+    for (const mode of ['ontology', 'agent'] as const) {
+      const at = (largestSetSize: number, nodeSize = 0.4, knowledge = 1) => scaleOf({ nodeSize, largestSetSize }, mode, knowledge)(mode);
+      expect(at(2)).toBeCloseTo(2 * at(1), 9);
+      expect(at(1, 0.9, 2.5)).toBe(at(1));
+      expect(nodeSizeOf(mode, DEFAULT_GRAPH_TYPE_VISUALS as never, nodeSizesOf({ largestSetSize: 1.75 }, mode))).toBe(1.75);
+    }
+    expect(nodeSizeOf('knowledge_graph', DEFAULT_GRAPH_TYPE_VISUALS as never, nodeSizesOf({ largestSetSize: 1.75 }, 'knowledge_graph'))).toBe(1);
+  });
+
+  it('is the largest population of 1000 or more, else knowledge when there is any', () => {
+    const modes = (o: number, k: number, a = 0) => new Map([
+      ...Array.from({ length: o }, (_, i) => [`o${i}`, 'ontology'] as const),
+      ...Array.from({ length: k }, (_, i) => [`k${i}`, 'knowledge_graph'] as const),
+      ...Array.from({ length: a }, (_, i) => [`a${i}`, 'agent'] as const),
+    ]);
+    expect(largestSetOf(modes(1500, 84))).toBe('ontology');
+    expect(largestSetOf(modes(1000, 0))).toBe('ontology');
+    expect(largestSetOf(modes(1500, 1600))).toBe('knowledge_graph');
+    expect(largestSetOf(modes(999, 1))).toBe('knowledge_graph');
+    expect(largestSetOf(modes(999, 0))).toBeNull();
+    expect(largestSetOf(modes(10, 10, 1200))).toBe('agent');
+  });
+
+  it('does not move the smaller sets or knowledge', () => {
+    const small = scaleOf({ nodeSize: 0.4, largestSetSize: 1 }, 'ontology');
+    const grown = scaleOf({ nodeSize: 0.4, largestSetSize: 2 }, 'ontology');
+    for (const mode of ['knowledge_graph', 'agent'] as const) expect(grown(mode)).toBe(small(mode));
   });
 });
 
@@ -104,6 +153,7 @@ describe('old copies and old writers', () => {
   };
   const EXPECTED: [string, number][] = [
     ['visualisation.graphTypeVisuals.knowledgeGraph.nodeSize', 2],
+    ['visualisation.graphs.knowledge.nodes.largestSetSize', 2],
     ['visualisation.graphView.overviewEdges.opacity', 0.3],
     ['visualisation.clusterHulls.outlineOpacity', 0.2],
     ['visualisation.embeddingCloud.radiusInGraphs', 16],

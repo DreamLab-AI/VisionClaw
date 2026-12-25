@@ -21,7 +21,7 @@ import type { GraphData } from '../managers/graphDataManager'
 import type { GraphVisualMode } from './useGraphVisualState'
 import { getEdgeTypeColor } from './useGraphNodeColors'
 import { relationKey, type RelationCount } from '../state/relationVisibility'
-import { nodeWorldScale } from '../utils/nodeScaling'
+import { nodeWorldScale, type NodeSizes } from '../utils/nodeScaling'
 
 /** Everything the plan depends on. A change to any of these needs a new plan. */
 export interface EdgePlanInputs {
@@ -35,8 +35,7 @@ export interface EdgePlanInputs {
   /** IDs of rendered nodes; an edge is planned only when both ends are in it. */
   visibleNodeIds: Set<string>
   graphTypeVisuals: Parameters<typeof nodeWorldScale>[4]
-  /** `nodes.nodeSize`, for the populations without a size of their own. */
-  nodeSize: number
+  nodeSizes: NodeSizes
 }
 
 /**
@@ -80,7 +79,7 @@ type ScaleFn = typeof nodeWorldScale
 export function buildEdgePlan(inputs: EdgePlanInputs, scaleFn: ScaleFn = nodeWorldScale): EdgePlan {
   const {
     nodes, edges, nodeIdToIndexMap, connectionCountMap, perNodeVisualModeMap,
-    hierarchyMap, graphMode, visibleNodeIds, graphTypeVisuals, nodeSize,
+    hierarchyMap, graphMode, visibleNodeIds, graphTypeVisuals, nodeSizes,
   } = inputs
 
   const cap = edges.length
@@ -98,7 +97,7 @@ export function buildEdgePlan(inputs: EdgePlanInputs, scaleFn: ScaleFn = nodeWor
     let r = radiusById.get(id)
     if (r === undefined) {
       const mode = perNodeVisualModeMap.get(id) || graphMode
-      r = scaleFn(nodes[idx], connectionCountMap, mode, hierarchyMap, graphTypeVisuals, nodeSize)
+      r = scaleFn(nodes[idx], connectionCountMap, mode, hierarchyMap, graphTypeVisuals, nodeSizes)
       radiusById.set(id, r)
     }
     return r

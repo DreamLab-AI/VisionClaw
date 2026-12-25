@@ -13,6 +13,8 @@ import { Lock, Info, Users, Cloud, Monitor } from 'lucide-react';
 import type { RegistryField, SettingScope } from '../registry/types';
 import { scopeForField, SCOPE_TEXT } from '../registry/manifest';
 import { ABOVE_0, LAYOUT_MODE_PATH, PHYSICS_PREFIX, actingValue, physicsField } from '../registry/physicsSettings';
+import { actingField } from '../registry/nodeSizePair';
+import { useLargestSet } from '../../graph/state/largestSet';
 import { useSettingField } from '../hooks/useSettingField';
 import { useSettingsStore } from '../../../store/settingsStore';
 import { Tooltip, TooltipProvider } from '../../design-system/components/Tooltip';
@@ -68,7 +70,9 @@ export const ScopeBadge: React.FC<{ scope: SettingScope; testId: string }> = ({ 
 
 const NO_HEADER_TYPES = new Set(['action-button', 'nostr-button', 'readonly']);
 
-export const SettingRow: React.FC<SettingRowProps> = ({ field, groupId, localValues, onLocalChange, disabled }) => {
+export const SettingRow: React.FC<SettingRowProps> = ({ field: declared, groupId, localValues, onLocalChange, disabled }) => {
+  // One control may stand for two stored numbers; it shows the one that acts.
+  const field = actingField(declared, useLargestSet());
   // Rules-of-hooks safe: `field` is stable for the lifetime of this row, so
   // calling useSettingField unconditionally (with '' when unused) never
   // changes the number/order of hooks across renders.
@@ -98,7 +102,7 @@ export const SettingRow: React.FC<SettingRowProps> = ({ field, groupId, localVal
 
   const acting = field.zeroIs && typeof value === 'number' ? actingValue(field.zeroIs, value, layoutMode) : value;
 
-  const testId = testIdFor(field, groupId);
+  const testId = testIdFor(declared, groupId);
   const isWritable = !disabled && (!field.isPowerUserOnly || isPowerUser);
 
   const header = !NO_HEADER_TYPES.has(field.type) && (

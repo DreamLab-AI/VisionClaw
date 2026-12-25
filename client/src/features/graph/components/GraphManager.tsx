@@ -41,12 +41,14 @@ import { nodePageUrl } from '../utils/pageLinks'
 import { setSharedNodePositions, setSharedNodeIdToIndexMap } from '../contexts/NodePositionContext'
 import { OverviewLayer, resolveGraphView } from '../overview/OverviewLayer'
 import { useNodeEncodingSync } from '../overview/useNodeEncodingSync'
+import { largestSetOf, nodeSizeOf, nodeSizesOf } from '../utils/nodeScaling'
+import { publishLargestSet } from '../state/largestSet'
 import { useOverviewLive } from '../overview/overviewLive'
 import { resolveTubeLod, type GlassTubeLod } from '../overview/tubeSelect'
 import { selectedTubeSettings } from '../overview/edgeStyle'
-import { spritePopulation, type OverviewPopulationMode } from '../overview/gemLod'
+import { spritePopulation } from '../overview/gemLod'
 import { setHoveredNodeEmphasis } from '../explore/filterRegistry'
-import { DEFAULT_EDGES_SETTINGS, DEFAULT_NODES_SETTINGS } from '../../../api/settings/defaults'
+import { DEFAULT_EDGES_SETTINGS } from '../../../api/settings/defaults'
 import type { GraphViewSettings } from '../../settings/config/settings'
 
 const logger = createLogger('GraphManager')
@@ -91,9 +93,6 @@ const GraphManager: React.FC<GraphManagerProps> = ({ onDragStateChange }) => {
   const { visibleNodes, nodeIdToIndexMap, expansionState } = useGraphFiltering(graphData, hierarchyMap, connectionCountMap)
 
   useEffect(() => { setSharedNodeIdToIndexMap(nodeIdToIndexMap) }, [nodeIdToIndexMap])
-
-  // ADR-2184 D4: the one encodeAll caller, over the whole delivered node set.
-  useNodeEncodingSync({ nodes: graphData.nodes, nodeIdToIndexMap, connectionCountMap, hierarchyMap })
 
   // ADR-2181/2182 settings: overview edges on → glass tubes become the
   // close-zoom LOD (or nothing, when glassAtCloseZoom is off).
@@ -479,6 +478,25 @@ const GraphManager: React.FC<GraphManagerProps> = ({ onDragStateChange }) => {
     }
   }, -2)
 
+  // ADR-2182: the overview sprites and the gem LOD follow the largest population
+  // at knowledge-graph size, not a fixed name. Live 2026-11-07 the ontology
+  // population is 9,595 and knowledge 84; before this the 9,595 ontology gems
+  // never handed off and the overview was a solid disc.
+  const spriteMode = spritePopulation([
+    { mode: 'knowledge_graph', count: knowledgeNodes.length },
+    { mode: 'ontology', count: ontologyNodes.length },
+    { mode: 'agent', count: agentNodes.length },
+  ])
+  const largestMode = useMemo(() => largestSetOf(perNodeVisualModeMap), [perNodeVisualModeMap])
+  useEffect(() => { publishLargestSet(largestMode) }, [largestMode])
+  const nodeSizes = useMemo(
+    () => nodeSizesOf(nodeSettings, largestMode),
+    [nodeSettings?.nodeSize, nodeSettings?.largestSetSize, largestMode],
+  )
+
+  // ADR-2184 D4: the one encodeAll caller, over the whole delivered node set.
+  useNodeEncodingSync({ nodes: graphData.nodes, nodeIdToIndexMap, connectionCountMap, hierarchyMap, nodeSizes, perNodeVisualModeMap, graphMode })
+
   // === Edge buffer computation (extracted hot loop) — its own useFrame(-0.5), after this pass and GemNodes ===
   const { plan: edgePlan } = useEdgeBufferComputation({
     graphData,
@@ -490,7 +508,7 @@ const GraphManager: React.FC<GraphManagerProps> = ({ onDragStateChange }) => {
     graphMode,
     visibleNodeIds: renderedNodeIds,
     graphTypeVisuals,
-    nodeSize: nodeSettings?.nodeSize ?? DEFAULT_NODES_SETTINGS.nodeSize,
+    nodeSizes,
     // A path is drawn by PathLine; the end node's other links would only hide it.
     selectedNodeId: pathIds ? null : selectedNodeId,
     edgeFlowRef,
@@ -626,11 +644,6 @@ const GraphManager: React.FC<GraphManagerProps> = ({ onDragStateChange }) => {
     { ref: ontologyGemRef,  nodes: ontologyNodes,  mode: 'ontology',        base: ontologyBase },
     { ref: agentGemRef,     nodes: agentNodes,     mode: 'agent',           base: agentBase },
   ]
-  // ADR-2182: the overview sprites and the gem LOD follow the largest population
-  // at knowledge-graph size, not a fixed name. Live 2026-11-07 the ontology
-  // population is 9,595 and knowledge 84; before this the 9,595 ontology gems
-  // never handed off and the overview was a solid disc.
-  const spriteMode = spritePopulation(populationMeshes.map(p => ({ mode: p.mode as OverviewPopulationMode, count: p.nodes.length })))
   const spriteGemRef = populationMeshes.find(p => p.mode === spriteMode)?.ref ?? knowledgeGemRef
   const otherGemRefs = [knowledgeGemRef, ontologyGemRef, agentGemRef].filter(ref => ref !== spriteGemRef)
 
@@ -644,6 +657,7 @@ const GraphManager: React.FC<GraphManagerProps> = ({ onDragStateChange }) => {
             nodes={nodes}
             forceMode={mode}
             spriteMode={spriteMode}
+            nodeSizes={nodeSizes}
             instanceIdBase={base}
             edgeCount={graphData.edges.length}
             graphMode={graphMode}
@@ -707,6 +721,7 @@ const GraphManager: React.FC<GraphManagerProps> = ({ onDragStateChange }) => {
         nodeCount={graphData.nodes.length}
         spriteGemRef={spriteGemRef}
         otherGemRefs={otherGemRefs}
+        nodeSize={nodeSizeOf(spriteMode ?? 'knowledge_graph', graphTypeVisuals, nodeSizes)}
       >
         <InferredEdges nodeIdToIndexMap={nodeIdToIndexMap} />
       </OverviewLayer>
@@ -749,6 +764,7 @@ const GraphManager: React.FC<GraphManagerProps> = ({ onDragStateChange }) => {
         connectionCountMap={connectionCountMap}
         hierarchyMap={hierarchyMap}
         graphTypeVisuals={graphTypeVisuals}
+        nodeSizes={nodeSizes}
         distances={distances}
       />
     </>

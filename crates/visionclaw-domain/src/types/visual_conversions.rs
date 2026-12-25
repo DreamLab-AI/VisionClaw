@@ -76,6 +76,8 @@ pub const VISUAL_CONVERSIONS: &[Conversion] = &[
     Conversion { to: "animations.waveRate", from: &[old("animations.waveSpeed", 1.0, 0.1, 2.0)], curve: Curve::Times(3.0) },
     // the shared node size times the knowledge graph's 2.5
     Conversion { to: "graphTypeVisuals.knowledgeGraph.nodeSize", from: &[kept("nodes.nodeSize", 0.4, 0.1, 1.0), old("graphTypeVisuals.knowledgeGraph.globalScaleMultiplier", 2.5, 2.5, 2.5)], curve: Curve::Times(1.0) },
+    // the gems of the largest set took the same product, ontology and agents too
+    Conversion { to: "nodes.largestSetSize", from: &[kept("nodes.nodeSize", 0.4, 0.1, 1.0), old("graphTypeVisuals.knowledgeGraph.globalScaleMultiplier", 2.5, 2.5, 2.5)], curve: Curve::Times(1.0) },
     // a gem's glow at rest: bloom * inner glow * glow strength
     Conversion { to: "graphTypeVisuals.knowledgeGraph.gemGlow", from: &[kept("glow.intensity", 0.5, 0.0, 1.5), kept("graphTypeVisuals.knowledgeGraph.innerGlowIntensity", 0.3, 0.3, 0.3), old("graphTypeVisuals.knowledgeGraph.glowStrength", 2.5, 2.5, 2.5)], curve: Curve::Times(1.0) },
     // the swing of its pulse: bloom * the agents' breathing * pulse strength
@@ -269,6 +271,7 @@ mod tests {
             ("glow.edgeEmission", |v| (v[0] / 3.0).min(1.0) * 0.15 * v[0]),
             ("animations.waveRate", |v| 3.0 * v[0]),
             ("graphTypeVisuals.knowledgeGraph.nodeSize", |v| v[0] * v[1]),
+            ("nodes.largestSetSize", |v| v[0] * v[1]),
             ("graphTypeVisuals.knowledgeGraph.gemGlow", |v| {
                 v[0] * v[1] * v[2]
             }),
