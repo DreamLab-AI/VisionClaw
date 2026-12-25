@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 4aa1690083b2663ff612cb65fad5092922c610f4
+verified_commit: bcdccbb1dfffa2da467e021aa11796f555612be1
 verified_paths: [src/services/data_reconciliation.rs, src/services/github_sync_service.rs, scripts/backup-sqlite.sh, scripts/backup-secrets.sh]
 owner: jjohare
 review_trigger: an Oxigraph/RocksDB PITR or backup requirement, a cross-store consistency incident, or wiring RuVector delete-propagation
@@ -524,3 +524,9 @@ Class pages read the older key source-domain too. A domain is a plain name; anyt
 `github_sync_service.rs`: a sync that fills an emptied store notes it first and goes on after a stop or an error. The note is a second value of the key that marks a stopped full sync, so there is no new key and nothing more to back up.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`bcdccbb1d`, Eighth bundle: reviewed parts together)
+
+engine-breaks 030047862, spoken-replies e20b6edd2, refill-an-empty-store e957b464e
+
+**The decision holds.**

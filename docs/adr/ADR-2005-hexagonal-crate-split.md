@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: cde58896ae6965e59bf0f12fddecd9c9ea61cbf3
+verified_commit: bcdccbb1dfffa2da467e021aa11796f555612be1
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -1232,3 +1232,9 @@ engine-breaks 030047862 and spoken-replies e20b6edd2
 In `graph_service_supervisor.rs` one comment changed. No crate gained or lost a dependency.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`bcdccbb1d`, Eighth bundle: reviewed parts together)
+
+engine-breaks 030047862, spoken-replies e20b6edd2, refill-an-empty-store e957b464e
+
+**The decision holds.**

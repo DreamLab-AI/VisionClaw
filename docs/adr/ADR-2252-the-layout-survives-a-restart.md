@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2241]
-verified_commit: cde58896ae6965e59bf0f12fddecd9c9ea61cbf3
+verified_commit: bcdccbb1dfffa2da467e021aa11796f555612be1
 verified_paths: [src/actors/gpu/saved_layout.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_supervisor.rs, src/services/github_sync_service.rs, src/actors/graph_state_actor.rs, src/services/node_analytics.rs, src/actors/node_numbers.rs]
 owner: jjohare
 review_trigger: a layout file above about 20 MB, more than one layout per server, or a move of the positions into the graph store
@@ -524,3 +524,9 @@ engine-breaks 030047862 and spoken-replies e20b6edd2
 `github_sync_service.rs`: a sync that fills an emptied store notes it first and goes on after a stop or an error. How a sync treats positions is as before.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`bcdccbb1d`, Eighth bundle: reviewed parts together)
+
+engine-breaks 030047862, spoken-replies e20b6edd2, refill-an-empty-store e957b464e
+
+**The decision holds.**
