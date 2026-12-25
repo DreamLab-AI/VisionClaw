@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: [ADR-2096]
 superseded_by: []
-verified_commit: 1fadba4fecf29142545d8717b6708b4b91412843
+verified_commit: a343fa5ea4e6f50279bfd5aa429ee05b0c55e8e3
 verified_paths: [src/services/page_parser.rs, src/services/corpus_source/mod.rs, src/services/corpus_source/local.rs, crates/visionclaw-domain/src/vault/mod.rs]
 owner: jjohare
 review_trigger: "a second CorpusSource becoming the default; any change to services::page_parser::parse_page delegating to vault_core::page::parse_page; a request to read `key:: value` metadata again"
@@ -220,5 +220,11 @@ The projection for `load_ontology` gives a private page its own name in an IRI, 
 ## Re-verified 2026-12-25 (`1fadba4fe`, both readings of a title)
 
 A relation that may lead to a private page gets an IRI of its own if other folders stand before the name (ADR-2040). Pages are read through the same source and parser as before.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`a343fa5ea`, links on record)
+
+The projection returns the link targets it made IRIs of. What a corpus source is did not change.
 
 **The decision holds.** Checked by reading the diff.
