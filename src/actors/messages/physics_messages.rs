@@ -533,7 +533,16 @@ pub struct SettlementSnapshot {
     /// The GPU actor has no engine, as without a graphics card. The layout stands still.
     #[serde(default)]
     pub engine_missing: bool,
+    /// The engine is there but stopped after failed steps or a layout that ran away.
+    #[serde(default)]
+    pub engine_failed: bool,
 }
+
+/// The orchestrator asks the GPU actor for no more steps, because too many in a row failed or gave no
+/// finite energy. It alone counts them; the GPU actor tells clients.
+#[derive(Message, Debug, Clone)]
+#[rtype(result = "()")]
+pub struct StepsGivenUp;
 
 /// Latch/unlatch the settlement telemetry when the physics loop pauses at
 /// convergence or resumes. Essential because the loop stops calling

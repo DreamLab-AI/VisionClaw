@@ -9,7 +9,7 @@ supersedes: []
 superseded_by: []
 amends: [ADR-2140]
 relates: [ADR-2141, ADR-2172]
-verified_commit: 844e6761b8bf076c3afccaacc14c0f6111764c4e
+verified_commit: b00545810da44ccd420a9253bfa46ffdb0950e59
 verified_paths: [src/utils/unified_gpu_compute/hold_overlay.rs, src/utils/unified_gpu_compute/execution.rs, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu, src/actors/gpu/hold_registry.rs, src/actors/gpu/force_compute_actor.rs, src/actors/physics_orchestrator_actor.rs, src/handlers/socket_flow_handler/position_updates.rs, src/handlers/socket_flow_handler/types.rs, src/handlers/layout_handler.rs, scripts/drag-physics-acceptance.mjs]
 owner: jjohare
 review_trigger: the first headset session after the server carrying this change is deployed (does the graph answer the hand, does it rest about two seconds after release), or any change to the FA2 integrator or the stored `globalSpeed`.
@@ -512,5 +512,44 @@ The pause grows to a minute also where the supervisor sends the same address aga
 ## Re-verified 2026-12-25 (`844e6761b`, A replaced engine actor is asked at once, and the log says less)
 
 The stored address goes to debug; the document says what the log has; the test covers a GPU actor the supervisor replaced.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`14608fccb`, An engine that stops is told, and a changed force starts it again)
+
+After five failed steps in a row, or a layout that ran away, the settlement answer has engineFailed and the desktop says Layout stopped. A changed force now clears the failed mark; before, it gave one step and the layout stood still for good.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`5c1bbf186`, Whatever wakes a layout gives a stopped one a new attempt)
+
+A layout that ran away or whose engine kept failing stays stopped until something is changed. Two ways to
+change something did not reach it: a write of the damping alone, and parameters that reached the
+orchestrator before the card. Now every wake lets it start again from its last good positions, and new
+positions (a reset, an upload, another graph) are kept. The card's actor is told when the orchestrator
+gives up, so there is one count, and with physics switched off the status says paused. Not run on a card.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`18d6610f7`, A layout that ran away gets its good positions back before it steps again)
+
+When the card was busy at the moment of recovery, the halt was cleared and the layout went on from the bad
+positions. The recovery now stays due until it is done.
+A changed setting starts the count of failed steps and of bad frames again; a moved pin does not, or frequent
+wakes would keep the breaker from tripping. The desktop says "Standing still" where nobody paused anything.
+A card test holds new positions, the last good ones and a busy card. It has not run on a card yet.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`b00545810`, A start without a driver does no harm, and every changed setting gives a stopped layout its full attempts)
+
+Where the CUDA toolkit is installed without a driver, its stub library cannot put an error into words, and
+formatting one panicked: the layout actor was restarted for ever and engineMissing stayed false. The first call
+now prints its error by name.
+From the review: a poisoned lock is not a busy one, so a recovery cannot be put off for ever; the orchestrator
+and the GPU actor share one answer to "does this setting change the layout"; a changed repulsion mode or edge
+weighting starts the count of bad frames again; a step between the arrival of new positions and their upload
+does not put the old ones over them.
+Not run on a card yet: the two card tests of a layout that ran away.
 
 **The decision holds.**

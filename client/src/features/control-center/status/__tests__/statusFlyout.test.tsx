@@ -44,8 +44,8 @@ vi.mock('../../agents/AgentOpsSurface', () => ({
   OPEN_AGENT_OPS_EVENT: 'visionclaw:open-agent-ops',
 }));
 const physicsState = vi.hoisted(() => ({
-  current: { isSettled: false, stableFrameCount: 0, kineticEnergy: 0.207, telemetryLive: true, physicsRunning: true, engineMissing: false } as
-    | { isSettled: boolean; stableFrameCount: number; kineticEnergy: number; telemetryLive: boolean; physicsRunning: boolean; engineMissing: boolean }
+  current: { isSettled: false, stableFrameCount: 0, kineticEnergy: 0.207, telemetryLive: true, physicsRunning: true, engineMissing: false, engineFailed: false } as
+    | { isSettled: boolean; stableFrameCount: number; kineticEnergy: number; telemetryLive: boolean; physicsRunning: boolean; engineMissing: boolean; engineFailed: boolean }
     | null,
 }));
 const person = vi.hoisted(() => ({ current: {} as { authenticated?: boolean; user?: { isPowerUser: boolean; pubkey: string } } }));

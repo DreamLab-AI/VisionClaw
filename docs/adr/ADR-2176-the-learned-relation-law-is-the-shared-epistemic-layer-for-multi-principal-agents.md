@@ -335,4 +335,8 @@ One rule for the values of a page changed. What this record decides does not tou
 
 All seven reviewed branches are in.
 
+## Re-verified 2026-12-25 (`14608fccb`, An engine that stops is told, and a changed force starts it again)
+
+After five failed steps in a row, or a layout that ran away, the settlement answer has engineFailed and the desktop says Layout stopped. A changed force now clears the failed mark; before, it gave one step and the layout stood still for good.
+
 **The decision holds.**

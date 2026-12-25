@@ -1427,6 +1427,17 @@ impl Handler<UpdateSimulationParams> for PhysicsOrchestratorActor {
                 || (cur.rest_length - new.rest_length).abs() > eps
         };
 
+        // The new forces get the full number of attempts, whatever the old ones had used up. A
+        // layout that was given up is taken up again below or by the GPU actor's resume request.
+        let forces_changed = physics_changed
+            || !crate::actors::gpu::force_compute_actor::same_layout_inputs(
+                &self.target_params,
+                &msg.params,
+            );
+        if forces_changed && !self.gpu_degraded {
+            self.consecutive_gpu_failures = 0;
+        }
+
         self.target_params = msg.params.clone();
 
         // Preserve transient state fields that are managed by the orchestrator,
@@ -1478,6 +1489,9 @@ impl Handler<UpdateSimulationParams> for PhysicsOrchestratorActor {
             // A frozen layout keeps the new values and uses them once it is switched on.
             if self.simulation_params.is_physics_paused && !self.is_frozen() {
                 self.simulation_params.is_physics_paused = false;
+                // After failed steps this is the new attempt; with the mark left it ends after one step.
+                self.gpu_degraded = false;
+                self.consecutive_gpu_failures = 0;
                 self.broadcast_physics_resumed();
                 info!("PhysicsOrchestratorActor: Unpausing physics for new settle cycle");
             }
@@ -1844,6 +1858,9 @@ impl Handler<crate::actors::messages::PhysicsStepCompleted> for PhysicsOrchestra
                      resume until the GPU recovers and physics is re-triggered.",
                     self.consecutive_gpu_failures
                 );
+                if let Some(ref gpu_addr) = self.gpu_compute_addr {
+                    gpu_addr.do_send(crate::actors::messages::StepsGivenUp);
+                }
                 // With the switch off this was an initial layout (ADR-2241), and clients
                 // must now read off, not settling. A resume carries it on.
                 if !self.simulation_params.enabled {
@@ -2947,6 +2964,63 @@ mod freeze_switch_tests {
         .unwrap();
         assert!(steps_over_a_while(&addr).await > 0, "carried on");
         assert!(!settled().await);
+    }
+
+    /// A changed force is a new attempt after failed steps, and not one of a single step.
+    #[actix::test]
+    async fn a_changed_force_starts_a_failed_layout_again() {
+        use crate::actors::messages::{GetSettlementState, PhysicsStepCompleted};
+        let gpu = ForceComputeActor::headless().start();
+        let mut actor = PhysicsOrchestratorActor::new(params(true, 100.0), Some(gpu.clone()), None);
+        actor.gpu_initialized = true;
+        let addr = actor.start();
+        gpu.send(crate::actors::messages::SetPhysicsOrchestratorAddr { addr: addr.clone() })
+            .await
+            .unwrap();
+        let fail = |times: u32| {
+            let addr = addr.clone();
+            async move {
+                for _ in 0..times {
+                    addr.send(PhysicsStepCompleted {
+                        step_duration_ms: 0.0,
+                        nodes_broadcast: 0,
+                        iteration: 0,
+                        kinetic_energy: f64::NAN,
+                        skipped: false,
+                    })
+                    .await
+                    .unwrap();
+                }
+            }
+        };
+        let told = || async {
+            let state = gpu.send(GetSettlementState).await.unwrap();
+            state.unwrap().engine_failed
+        };
+        fail(MAX_CONSECUTIVE_GPU_FAILURES - 1).await;
+        assert!(!told().await);
+        set(&addr, params(true, 200.0)).await;
+        fail(MAX_CONSECUTIVE_GPU_FAILURES - 1).await;
+        assert!(!told().await, "a changed force counts from the start");
+        let mut also = params(true, 200.0);
+        also.gravity += 0.1;
+        set(&addr, also.clone()).await;
+        fail(MAX_CONSECUTIVE_GPU_FAILURES - 1).await;
+        assert!(!told().await, "and so does one that starts no settle cycle");
+        also.hub_damping += 0.1;
+        set(&addr, also.clone()).await;
+        fail(MAX_CONSECUTIVE_GPU_FAILURES - 1).await;
+        assert!(!told().await, "or a changed edge weighting");
+        set(&addr, also).await;
+        fail(1).await;
+        assert!(addr.send(GetPhysicsStatus).await.unwrap().is_paused);
+        assert!(told().await, "the GPU actor tells clients");
+
+        set(&addr, params(true, 250.0)).await;
+        fail(MAX_CONSECUTIVE_GPU_FAILURES - 1).await; // the count starts again too
+        for _ in 0..3 {
+            assert!(steps_over_a_while(&addr).await > 0);
+        }
     }
 
     /// A settle mode only paces the steps of an initial layout: its damping override keeps the
