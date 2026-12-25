@@ -1616,8 +1616,15 @@ mod tests {
         }
         let low = V3::new(0.0, 0.1, 0.0);
         let flat = V3::new(0.0, -0.035, -1.0).normalize();
-        assert_eq!(floor_point(low, flat, TELEPORT_REACH_M), None, "3 m off, but no aim");
-        assert_eq!(floor_point(low, V3::new(0.0, -0.004, -1.0).normalize(), 60.0), None);
+        assert_eq!(
+            floor_point(low, flat, TELEPORT_REACH_M),
+            None,
+            "3 m off, but no aim"
+        );
+        assert_eq!(
+            floor_point(low, V3::new(0.0, -0.004, -1.0).normalize(), 60.0),
+            None
+        );
         for level in [-V3::z(), V3::new(0.0, 0.02, -1.0).normalize()] {
             assert_eq!(Travel::begin(from, level, 60.0), Travel::Turn { from });
         }
