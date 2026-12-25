@@ -20,7 +20,8 @@ var pinned: Dictionary = {}
 var _scene: Node3D = null
 # The number a request was sent with, which the answer repeats → {page, pin, due}: `due` is when
 # the answer is overdue (msec), INF once it has been. A late answer still counts, unless the number
-# has been asked about again.
+# has been asked about again. `earlier` is the opposite request, if one was still out when this one
+# was sent.
 var _asked: Dictionary = {}
 var _refused: String = ""          # the server told this wearer once that pins are not theirs to set
 
@@ -87,20 +88,24 @@ func ask(id: int, pin: bool) -> void:
 	if not _scene._binary_client.send_node_pin(id, pin):
 		_scene.hud.flash_notice("Not connected, so nothing was %s." % ("pinned" if pin else "unpinned"))
 		return
-	_asked[id] = {"page": _page(id), "pin": pin, "due": Time.get_ticks_msec() + ANSWER_MS}
+	var about := {"page": _page(id), "pin": pin, "due": Time.get_ticks_msec() + ANSWER_MS}
+	var last: Dictionary = _asked.get(id, {})
+	if last.has("pin"):
+		about["earlier"] = last if last["pin"] != pin else last.get("earlier", {})
+	_asked[id] = about
 
 
 ## `nodePinAck` or `nodeUnpinAck`.
 func answered(id: int, pin: bool) -> void:
 	if not _waits(id, pin):
+		# What was asked last may still be refused, and then this holds.
+		var earlier: Dictionary = _take_earlier(id, pin)
+		if not earlier.is_empty():
+			_note(earlier["page"], id, pin)
 		return
 	var about: Dictionary = _asked[id]
 	_asked.erase(id)
-	var now: int = _number_of(about["page"], id)
-	if pin and now != -1:
-		pinned[about["page"]] = now
-	else:
-		pinned.erase(about["page"])
+	var now: int = _note(about["page"], id, pin)
 	if now != -1:
 		_scene._say_of_node("%s is %s, for everyone." % [_called(now), "pinned where it is" if pin else "no longer pinned"], 4.0)
 
@@ -109,12 +114,37 @@ func answered(id: int, pin: bool) -> void:
 ## of a page that has gone, but also while the server is busy with the graph, and a page that has
 ## gone loses its pin with the next topology (`keep_known`).
 func refused(id: int, why: Dictionary) -> void:
-	if not _waits(id, why.get("action") == "nodePin"):
+	var pin: bool = why.get("action") == "nodePin"
+	if not _waits(id, pin):
+		_take_earlier(id, pin)
 		return
+	var earlier: Dictionary = _asked[id].get("earlier", {})
 	_asked.erase(id)
+	if not earlier.is_empty():
+		earlier["due"] = INF             # its answer may still come, and counts
+		_asked[id] = earlier
 	if why.get("requires") in ROLE_NEEDS:
 		var said: String = str(why.get("message", ""))
 		_refused = said if said != "" else "Your role does not allow this."
+
+
+# Takes note that the server has pinned or unpinned `page`, and gives its number now, or -1.
+func _note(page: String, id: int, pin: bool) -> int:
+	var now: int = _number_of(page, id)
+	if pin and now != -1:
+		pinned[page] = now
+	else:
+		pinned.erase(page)
+	return now
+
+
+# The earlier, opposite request for number `id` that this is the answer to, which is then over; or {}.
+func _take_earlier(id: int, pin: bool) -> Dictionary:
+	var earlier: Dictionary = _asked.get(id, {}).get("earlier", {})
+	if earlier.is_empty() or earlier["pin"] != pin:
+		return {}
+	_asked[id].erase("earlier")
+	return earlier
 
 
 # Whether a request of this kind is out for number `id`. The answer to an earlier one of the other

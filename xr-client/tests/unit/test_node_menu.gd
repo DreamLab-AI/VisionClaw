@@ -279,6 +279,48 @@ func test_a_late_answer_to_the_opposite_request_is_not_taken_for_this_one() -> v
 	assert_eq(_item(1, "left")["why"], "asking…")
 
 
+# Pinned and unpinned before the server has answered at all.
+func test_a_refused_unpin_leaves_the_pin_before_it_known() -> void:
+	for late: bool in [false, true]:
+		_fake.pages = {1: "Gate"}
+		_scene._node_menu.ask(1, true)
+		_scene._node_menu.ask(1, false)
+		if not late:
+			_scene._node_menu.answered(1, true)
+		_refuse("nodeUnpin", "page_in_graph", "The server is busy with the graph. Try again in a moment.")
+		if late:
+			_scene._node_menu.answered(1, true)
+		assert_eq(_scene._node_menu.pinned, {"Gate": 1}, "the pin's answer came %s the refusal" % ("after" if late else "before"))
+		assert_eq(_item(1, "left")["action"], "unpin:1")
+		assert_false(_item(1, "left").has("why"))
+		_scene._node_menu.reset()
+
+
+func test_an_unpin_that_is_done_ends_the_pin_before_it() -> void:
+	_scene._node_menu.ask(1, true)
+	_scene._node_menu.ask(1, false)
+	_scene._node_menu.answered(1, true)
+	_scene._node_menu.answered(1, false)
+	assert_eq(_scene._node_menu.pinned, {})
+	# Both refused: nothing was ever pinned.
+	_scene._node_menu.ask(1, true)
+	_scene._node_menu.ask(1, false)
+	_refuse("nodePin", "page_in_graph", "No.")
+	_refuse("nodeUnpin", "page_in_graph", "No.")
+	assert_eq([_scene._node_menu.pinned, _scene._node_menu._asked], [{}, {}])
+
+
+# The number has gone to another page between the two.
+func test_an_earlier_answer_counts_for_the_page_it_was_asked_of() -> void:
+	_fake.pages = {1: "Gate"}
+	_scene._node_menu.ask(1, true)
+	_scene._node_menu._asked[1]["due"] = INF
+	_fake.pages = {1: "Wall", 3: "Gate"}
+	_scene._node_menu.ask(1, false)
+	_scene._node_menu.answered(1, true)
+	assert_eq(_scene._node_menu.pinned, {"Gate": 3})
+
+
 func test_an_answer_to_nothing_asked_pins_nothing() -> void:
 	_scene._on_graph_text(JSON.stringify({"type": "nodePinAck", "data": {"nodeId": 1}}))
 	assert_true(_scene._node_menu.pinned.is_empty())
