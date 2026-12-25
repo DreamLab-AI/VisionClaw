@@ -683,3 +683,15 @@ The registry gains three frames on `/ws/speech` for spoken replies (ADR-2262). N
 The registry says that sound on `/ws/speech` is followed by pings (ADR-2262). Nothing about Codescape changed.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`b741917a7`, No height tells of a hidden page, and the order of the graph decides no level)
+
+From the review. The level at height 0 comes from the public levels only. Cycles are opened by a walk in the
+order of the node ids, which no hidden page changes. Publishing or withdrawing a page, a new maturity and a
+changed relation of a link give the running layout the graph again. The warning about levels that do not fit
+comes only when the bounds act. The measurement runs off, on, on, off.
+GET /api/semantic-forces/hierarchy-levels derives the levels for every caller from one snapshot of what they
+see; GetHierarchyLevels through three actors is gone (ADR-2238 says where to read it).
+Not run on a card yet.
+
+**The decision holds.**

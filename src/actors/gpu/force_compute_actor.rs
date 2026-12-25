@@ -209,7 +209,7 @@ pub struct ForceComputeActor {
     /// consumed when shared_context becomes available)
     pending_graph_data: Option<Arc<visionclaw_domain::models::graph::GraphData>>,
     /// Derives the per-node / per-edge metadata the GPU semantic forces read. Re-run on every
-    /// graph upload; its hierarchy levels back `GET /api/semantic-forces/hierarchy-levels`.
+    /// graph upload.
     semantic_engine: crate::gpu::semantic_forces::SemanticForcesEngine,
     /// The graph the semantic metadata was derived from (for RecalculateHierarchy).
     semantic_graph: Option<Arc<visionclaw_domain::models::graph::GraphData>>,
@@ -894,7 +894,7 @@ impl ForceComputeActor {
     /// amended 2026-10-02).
     ///
     /// [`Edge::asserts_subsumption`]: visionclaw_domain::models::edge::Edge::asserts_subsumption
-    fn hierarchy_pairs(
+    pub(crate) fn hierarchy_pairs(
         edges: &[visionclaw_domain::models::edge::Edge],
         node_indices: &std::collections::HashMap<u32, usize>,
     ) -> Vec<(usize, usize)> {
@@ -1812,6 +1812,8 @@ impl ForceComputeActor {
                     graph_data,
                     &self.simulation_params.semantic,
                 );
+                self.semantic_engine
+                    .tell_if_too_tall(&self.simulation_params);
                 if let Some(before) = &self.semantic_graph {
                     self.holds
                         .renumber(&new_numbers(before, graph_data), Instant::now());
@@ -3468,7 +3470,12 @@ impl ForceComputeActor {
                 || (self.simulation_params.spring_k_agent - msg.params.spring_k_agent).abs() >= eps;
 
         let semantic_changed = self.simulation_params.semantic != msg.params.semantic;
+        let bounds_changed = self.simulation_params.viewport_bounds != msg.params.viewport_bounds;
         self.update_simulation_parameters(msg.params);
+        if semantic_changed || bounds_changed {
+            self.semantic_engine
+                .tell_if_too_tall(&self.simulation_params);
+        }
 
         // The stored semantic group goes to the device as it is: no scaling, no clamping.
         if semantic_changed {
@@ -3649,30 +3656,6 @@ impl Handler<GetPhysicsStats> for ForceComputeActor {
 
     fn handle(&mut self, _msg: GetPhysicsStats, _ctx: &mut Self::Context) -> Self::Result {
         Ok(self.get_physics_stats())
-    }
-}
-
-/// Hierarchy levels derived for the current graph (backs GET /api/semantic-forces/hierarchy-levels).
-impl Handler<GetHierarchyLevels> for ForceComputeActor {
-    type Result = Result<HierarchyLevels, String>;
-
-    fn handle(&mut self, _msg: GetHierarchyLevels, _ctx: &mut Self::Context) -> Self::Result {
-        if !self.semantic_engine.is_initialized() {
-            return Err("no graph has been uploaded yet".to_string());
-        }
-        let node_levels = self.semantic_engine.hierarchy_levels().to_vec();
-        let max_level = node_levels.iter().copied().max().unwrap_or(-1);
-        let mut level_counts = vec![0usize; (max_level.max(-1) + 1) as usize];
-        for &l in &node_levels {
-            if l >= 0 {
-                level_counts[l as usize] += 1;
-            }
-        }
-        Ok(HierarchyLevels {
-            node_levels,
-            max_level,
-            level_counts,
-        })
     }
 }
 

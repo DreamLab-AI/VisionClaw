@@ -226,6 +226,12 @@ Under `xr-client/rust/src/`. Most were one-line doors into Rust state that stays
 | Placement band, cloud scale, gaze source and origin, attention target, microphone state, route query | `set_band` in `proxemics.rs`, `default_cloud_scale` in `cloud_frame.rs`, `last_origin` and `last_source_is_eye` in `gaze.rs`, `attention_tag` and `attention_node` in `avatar_state.rs`, `mic_enabled` in `pulse.rs`, `query_text` in `memory_route.rs` | the Rust types behind each class |
 | Haptic signal | `haptic_pulse` in `interaction.rs` | `trigger_haptic_pulse` in the scene scripts |
 
+### Hierarchy levels asked of the layout engine, 2026-12-25 (all at `76c9e54b6`)
+
+| Job | Message | Now |
+|---|---|---|
+| Hierarchy levels of the whole graph, a list by position | `GetHierarchyLevels` and its reply `HierarchyLevels` in `src/actors/messages/physics_messages.rs`; handlers in `force_compute_actor.rs`, `physics_supervisor.rs` and `gpu_manager_actor.rs` under `src/actors/gpu/` | `levels_reply` in `src/handlers/api_handler/semantic_forces.rs`, from what the caller sees (ADR-2256) |
+
 ### Headset code nothing calls, 2026-12-24 (all at `b40706b0b`)
 
 Under `xr-client/`. No script, scene, resource, Rust source or test named the GDScript rows.

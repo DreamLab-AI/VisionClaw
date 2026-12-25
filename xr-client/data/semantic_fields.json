@@ -2,7 +2,7 @@
   "fields": [
     {
       "default": false,
-      "description": "Pull nodes onto the plane for their hierarchy level. Imposes layers: meaningful only for hierarchical corpora",
+      "description": "Pull each class onto the plane for its level: the most general on top, every class below all its parents. Imposes layers: meaningful only for hierarchical corpora",
       "group": "DAG Layering",
       "kind": "toggle",
       "label": "DAG Layering",
@@ -10,7 +10,7 @@
     },
     {
       "default": 100.0,
-      "description": "Distance between hierarchy levels",
+      "description": "Distance between hierarchy levels. If all levels together are taller than the world bounds, the outer ones press against the edge: lower it, or raise the bounds",
       "group": "DAG Layering",
       "kind": "slider",
       "label": "Level Spacing",

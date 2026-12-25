@@ -2095,12 +2095,14 @@ impl Handler<ProbeTrackedKind> for PhysicsOrchestratorActor {
 }
 
 /// Content fingerprint of a graph's structure: the node ids and identities plus every edge's
-/// `(source, target, type, weight)`. Order-independent, computed once per update.
+/// `(source, target, type, relation, weight)`. Order-independent, computed once per update.
 ///
 /// The GPU holds a CSR and an index→ID map built from the graph it was last given, so
 /// anything that changes either (a swapped node, an edge-only change) must re-upload. So must a
 /// renamed page: the engine saves the layout by identity (ADR-2252).
-/// A node *count* gate cannot see those.
+/// A node *count* gate cannot see those. A page that is published or withdrawn, or gets another
+/// maturity, lies elsewhere in the semantic layouts (ADR-2256): the heights of the others must stop
+/// telling of a page that was withdrawn.
 pub(crate) fn graph_fingerprint(graph: &GraphData) -> u64 {
     use std::hash::{Hash, Hasher};
     // Order-independent: sum (wrapping) a per-item hash so load order is irrelevant.
@@ -2111,11 +2113,24 @@ pub(crate) fn graph_fingerprint(graph: &GraphData) -> u64 {
     };
     let mut acc: u64 = 0;
     for n in &graph.nodes {
-        acc = acc.wrapping_add(item(&|h| (0u8, n.id, &n.metadata_id).hash(h)));
+        let public = visionclaw_domain::utils::visibility_filter::node_is_visible(n, None);
+        let maturity = n.metadata.get("maturity");
+        acc = acc.wrapping_add(item(&|h| {
+            (0u8, n.id, &n.metadata_id, public, maturity).hash(h)
+        }));
     }
     for e in &graph.edges {
         acc = acc.wrapping_add(item(&|h| {
-            (1u8, e.source, e.target, &e.edge_type, e.weight.to_bits()).hash(h)
+            let relation = &e.owl_property_iri;
+            (
+                1u8,
+                e.source,
+                e.target,
+                &e.edge_type,
+                relation,
+                e.weight.to_bits(),
+            )
+                .hash(h)
         }));
     }
     let mut h = std::collections::hash_map::DefaultHasher::new();
@@ -2186,6 +2201,32 @@ mod graph_fingerprint_tests {
         let mut after = g(&[0, 1, 2], &[]);
         after.numbering += 2;
         assert_ne!(graph_fingerprint(&before), graph_fingerprint(&after));
+    }
+
+    #[test]
+    fn what_the_semantic_layouts_read_makes_another_graph() {
+        let base = g(&[0, 1], &[(0, 1, 1.0)]);
+        let with = |change: &dyn Fn(&mut GraphData)| {
+            let mut graph = base.clone();
+            change(&mut graph);
+            graph_fingerprint(&graph)
+        };
+        let set = |key: &'static str, value: &'static str| {
+            with(&|g| drop(g.nodes[0].metadata.insert(key.into(), value.into())))
+        };
+        let public = set("public", "true");
+        assert_ne!(graph_fingerprint(&base), public, "published, or withdrawn");
+        assert_ne!(set("maturity", "draft"), set("maturity", "mature"));
+        let relation = |iri: &str| with(&|g| g.edges[0].owl_property_iri = Some(iri.to_string()));
+        assert_ne!(
+            relation("urn:t:subClassOf"),
+            relation("urn:t:equivalentClass")
+        );
+        assert_eq!(
+            graph_fingerprint(&base),
+            set("description", "a text"),
+            "no force reads it"
+        );
     }
 
     #[test]

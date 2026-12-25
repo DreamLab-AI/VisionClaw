@@ -268,6 +268,35 @@ Not run on a card yet: the two card tests of a layout that ran away.
 UploadPositions had a handler and no sender; UpdateGPUPositions had neither. ADR-2238 says where to read
 them. The card test of a layout that ran away sets the far positions on the engine itself, and new positions
 are tested by the reset. The repulsion mode is now covered in the orchestrator's test of a new attempt.
+
+## Re-verified 2026-12-25 (`dafad6819`, DAG and maturity layering read what the graph stores)
+
+DAG Layering took its levels from links of type hierarchy, which no sync writes, so it moved nothing on a
+real graph. It now uses the ranks the radial layout has, from the subclass links. Maturity Layering knew
+three of the vocabulary's words; established, draft, stub and deprecated had no stage. Both forces are off
+by default. Not run on a card.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`e867a419e`, Every class lies below all its parents, and an old switch that did nothing is turned off once)
+
+A level is the longest way down through subclass links, with the most general classes on top. A public page
+counts public parents only, in the height and in the answer of the route, so neither tells of a hidden page.
+The kernel gets the nodes grouped by level. Levels that do not fit the world bounds are told in the log.
+A stored "DAG Layering: on" from before is archived and turned off once, so that an update moves no layout.
+Not run on a card yet: the new card test, and the goldens semantic_dag and semantic_production, which have to
+be recorded anew because the force changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`b741917a7`, No height tells of a hidden page, and the order of the graph decides no level)
+
+From the review. The level at height 0 comes from the public levels only. Cycles are opened by a walk in the
+order of the node ids, which no hidden page changes. Publishing or withdrawing a page, a new maturity and a
+changed relation of a link give the running layout the graph again. The warning about levels that do not fit
+comes only when the bounds act. The measurement runs off, on, on, off.
+GET /api/semantic-forces/hierarchy-levels derives the levels for every caller from one snapshot of what they
+see; GetHierarchyLevels through three actors is gone (ADR-2238 says where to read it).
 Not run on a card yet.
 
 **The decision holds.**

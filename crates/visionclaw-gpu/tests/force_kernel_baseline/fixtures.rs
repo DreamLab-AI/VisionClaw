@@ -52,6 +52,17 @@ impl Fixture {
         self.pos.len()
     }
 
+    /// The hierarchy level at height 0: half the deepest one.
+    pub fn middle_level(&self) -> f64 {
+        self.hierarchy_level
+            .iter()
+            .copied()
+            .max()
+            .unwrap_or(0)
+            .max(0) as f64
+            / 2.0
+    }
+
     /// The CSR exactly as `GPUResourceActor::create_csr_from_graph_data`
     /// builds it: each edge appended to its source's list and, unless it is a
     /// self-loop, to its target's list; duplicates kept; rows in node order.
