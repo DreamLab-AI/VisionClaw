@@ -1366,7 +1366,8 @@ func test_a_microphone_that_gives_little_over_half_is_named_on_the_card() -> voi
 	_link.events = [{"kind": "utterance", "id": _link.id, "state": "heard", "text": "Help."}] as Array[Dictionary]
 	_voice.step(DT, false)
 	assert_true(_card().contains(LOSING), "also when words came back")
-	_hold(3)
+	_talk_for(0.5, 1.0)
+	assert_eq(_voice.state, State.RECOGNISING)
 	assert_false(_card().contains("losing"), "a new press is judged anew")
 
 
