@@ -48,3 +48,16 @@ describe('the number beside a slider', () => {
     expect(Number(number.value)).toBe(12);
   });
 });
+
+it('a log slider writes the value under the thumb, not the thumb\'s position', () => {
+  const ratio = physicsSlider({ key: 'scalingRatio', label: 'Scaling ratio' });
+  const onChange = vi.fn();
+  render(<SettingSlider field={ratio} testId="l" value={0.1} onChange={onChange} />);
+  const slider = screen.getByTestId('l') as HTMLInputElement;
+  const [low, high] = [Number(slider.min), Number(slider.max)];
+  fireEvent.change(slider, { target: { value: String((low + high) / 2) } });
+  // Half way on a track from 0.01 to 100 is 1, the middle of its four decades.
+  expect(onChange).toHaveBeenLastCalledWith(1);
+  fireEvent.change(slider, { target: { value: String(high) } });
+  expect(onChange).toHaveBeenLastCalledWith(100);
+});

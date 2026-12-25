@@ -217,6 +217,12 @@ function buildHullGeometry(
 // Component
 // ============================================================================
 
+/** Fill and outline each have a stored strength of their own. */
+export const hullOpacities = (stored: { opacity?: number; outlineOpacity?: number } | undefined) => ({
+  fill: stored?.opacity ?? DEFAULT_CLUSTER_HULLS.opacity,
+  outline: stored?.outlineOpacity ?? DEFAULT_CLUSTER_HULLS.outlineOpacity,
+});
+
 export const ClusterHulls: React.FC<ClusterHullsProps> = ({
   nodes,
   nodePositionsRef,
@@ -236,8 +242,7 @@ export const ClusterHulls: React.FC<ClusterHullsProps> = ({
   const colorScheme = String(settings?.visualisation?.graphs?.knowledge?.nodes?.colorScheme ?? 'type');
   const clusterHullsEnabled = settings?.visualisation?.clusterHulls?.enabled;
   const enabled = clusterHullsEnabled;
-  const opacity = settings?.visualisation?.clusterHulls?.opacity ?? DEFAULT_CLUSTER_HULLS.opacity;
-  const outlineOpacity = settings?.visualisation?.clusterHulls?.outlineOpacity ?? DEFAULT_CLUSTER_HULLS.outlineOpacity;
+  const { fill: opacity, outline: outlineOpacity } = hullOpacities(settings?.visualisation?.clusterHulls);
   const padding = settings?.visualisation?.clusterHulls?.padding ?? DEFAULT_CLUSTER_HULLS.padding;
   const maxHulls = settings?.visualisation?.clusterHulls?.maxHulls ?? DEFAULT_CLUSTER_HULLS.maxHulls;
   // Z half-thickness of each hull slab. After the disc projection flattens z to

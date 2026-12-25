@@ -23,6 +23,7 @@ import { labelMaxWidth } from '../../../features/graph/overview/labelRunner';
 import { densityUserBlend } from '../../../features/graph/overview/edgeDensity';
 import { cloudPlacement, cloudPointSize } from '../../../features/visualisation/memoryCloud/cloudFrame';
 import { largestSetOf, nodeSizeOf, nodeSizesOf, nodeWorldScale } from '../../../features/graph/utils/nodeScaling';
+import { hullOpacities } from '../../../features/graph/components/ClusterHulls';
 import { spriteSizePx } from '../../../rendering/materials/OverviewNodeMaterial';
 import { stripRemovedPaths } from '../../../store/settings/retiredPaths';
 
@@ -144,6 +145,11 @@ describe('the largest set', () => {
     const grown = scaleOf({ nodeSize: 0.4, largestSetSize: 2 }, 'ontology');
     for (const mode of ['knowledge_graph', 'agent'] as const) expect(grown(mode)).toBe(small(mode));
   });
+});
+
+it('a hull outline is as strong as its own value says, whatever the fill', () => {
+  expect(hullOpacities({ opacity: 0.02, outlineOpacity: 0.7 })).toEqual({ fill: 0.02, outline: 0.7 });
+  expect(hullOpacities({ opacity: 0.5 })).toEqual({ fill: 0.5, outline: 0.8 });
 });
 
 describe('old copies and old writers', () => {

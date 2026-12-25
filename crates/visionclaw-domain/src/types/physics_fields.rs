@@ -521,6 +521,43 @@ mod tests {
         );
     }
 
+    /// The ranges the server took before the table: a document written under them must still be
+    /// writable, so a range may be widened here and never narrowed.
+    #[test]
+    fn no_range_is_narrower_than_the_server_took_before_the_table() {
+        let before = [
+            ("springK", 0.0, 500.0),
+            ("repelK", 0.0, 500.0),
+            ("maxVelocity", 0.1, 1000.0),
+            ("maxForce", 0.1, 5000.0),
+            ("damping", 0.000_001, 1.0),
+            ("dt", 0.001, 0.1),
+            ("coolingRate", 0.0, 1.0),
+            ("boundaryDamping", 0.0, 1.0),
+            ("gravity", 0.0, 5.0),
+            ("temperature", 0.0, 1.0),
+            ("boundsSize", 100.0, 2000.0),
+            ("maxRepulsionDist", 10.0, 5000.0),
+            ("clusterStrength", 0.0, 0.02),
+            ("clusteringResolution", 0.1, 10.0),
+            ("clusteringIterations", 1.0, 1000.0),
+            ("ssspAlpha", 0.0, 5.0),
+            ("ontologyConstraintStrength", 0.0, 1.0),
+            ("hierarchyAffinity", 0.0, 4.0),
+            ("hubDamping", 0.0, 2.0),
+            ("weightMin", 0.01, 1.0),
+            ("weightMax", 1.0, 100.0),
+            ("streamChunkNodes", 100.0, 20000.0),
+            ("streamMoveThreshold", 0.0, 100.0),
+            ("streamAckTimeoutMs", 20.0, 10000.0),
+        ];
+        for (path, low, high) in before {
+            let field = PHYSICS_FIELDS.iter().find(|f| f.path == path);
+            let (from, to) = field.expect(path).accepts;
+            assert!(from <= low && to >= high, "{path}: {from}..={to}");
+        }
+    }
+
     #[test]
     fn a_stored_value_beyond_a_slider_of_an_unbounded_field_stays_acceptable() {
         for (path, v) in [
