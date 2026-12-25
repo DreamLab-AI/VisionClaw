@@ -18,7 +18,10 @@ use rayon::prelude::*;
 use crate::services::owl_validator::ValidationReport;
 use visionclaw_adapters::provenance_emitter::ProvenanceChain;
 use visionclaw_domain::models::graph::GraphData;
-use visionclaw_domain::ports::ontology_repository::{OwlAxiom, OwlClass, OwlProperty};
+use visionclaw_domain::ports::ontology_repository::{
+    OntologyRepository, OwlAxiom, OwlClass, OwlProperty,
+};
+use visionclaw_domain::uri::ngm;
 use visionclaw_domain::utils::visibility_filter::HiddenLinks;
 
 /// The class IRIs hidden from one caller
@@ -47,6 +50,29 @@ impl HiddenClasses {
     pub fn with_withdrawn(mut self, iris: HashSet<String>) -> Self {
         self.0.extend(iris);
         self
+    }
+
+    /// These classes and those the store only names, by the name of a page hidden from the caller:
+    /// a page that says `is-a: "[[Private note]]"` makes an IRI of the note's name. One that a page
+    /// they see could have given stays, and so does one with a class of its own in the store.
+    pub async fn with_only_named(
+        mut self,
+        ontology: &dyn OntologyRepository,
+    ) -> Result<Self, String> {
+        let Some(links) = &self.1 else {
+            return Ok(self);
+        };
+        let slugs = links.hidden_slugs();
+        let slugs = slugs.map(|slugs| slugs.into_iter().map(str::to_string).collect());
+        let mut named = ontology
+            .classes_only_named(slugs)
+            .await
+            .map_err(|e| format!("reading the named classes: {e}"))?;
+        named.retain(|iri| {
+            ngm::parse_class_iri(iri).is_none_or(|slug| !links.is_a_visible_slug(slug))
+        });
+        self.0.extend(named);
+        Ok(self)
     }
 
     /// `text` without the links to pages hidden from the caller.

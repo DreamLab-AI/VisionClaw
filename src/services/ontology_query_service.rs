@@ -111,6 +111,11 @@ impl OntologyQueryService {
         }
     }
 
+    /// The ontology the answers come from.
+    pub fn ontology(&self) -> &dyn OntologyRepository {
+        self.ontology_repo.as_ref()
+    }
+
     /// Share `view_reasoner` (and so its per-view cache) with the other ontology routes.
     pub fn with_view_reasoner(mut self, view_reasoner: Arc<ViewReasoner>) -> Self {
         self.view_reasoner = view_reasoner;

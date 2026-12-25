@@ -455,6 +455,31 @@ impl HiddenLinks {
         self.0.cut_value(value)
     }
 
+    /// The slugs hidden pages can have and no visible one has, for the class IRIs made of them.
+    /// `None` without a complete record: then it is every slug no visible page has
+    /// ([`Self::is_a_visible_slug`]).
+    pub fn hidden_slugs(&self) -> Option<Vec<&str>> {
+        let names = &self.0;
+        names.withheld.is_complete().then(|| {
+            let is_slug = |name: &&str| {
+                let plain = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-';
+                name.bytes().all(plain)
+            };
+            [&names.hidden, &names.withheld.names]
+                .into_iter()
+                .flat_map(|of| of.full.iter().chain(&of.short).chain(&of.lossy))
+                .map(String::as_str)
+                .filter(is_slug)
+                .filter(|slug| !self.is_a_visible_slug(slug))
+                .collect()
+        })
+    }
+
+    /// Whether a page the caller sees can have this slug.
+    pub fn is_a_visible_slug(&self, slug: &str) -> bool {
+        self.0.visible.has_slug(slug)
+    }
+
     /// Take the links to hidden pages out of every text of `node`, as in a view.
     pub fn scrub_node(&self, node: &mut Node) {
         let changes = self.0.changes(node);
@@ -581,9 +606,26 @@ pub(super) struct Names {
     full: HashSet<String>,
     /// What several pages can easily share: file name without its folder, slug, alias.
     short: HashSet<String>,
+    /// The slugs of names with letters outside ASCII, which lose those letters ([`slug_of`] does
+    /// not count them). A class IRI is made of one.
+    lossy: HashSet<String>,
 }
 
 impl Names {
+    fn insert_slug(&mut self, key: &str) {
+        if let Some(slug) = slug_of(key) {
+            self.short.insert(slug);
+        } else if !holds_link(key) {
+            let slug = vault_core::slug::slugify(key);
+            self.lossy
+                .extend(Some(slug).filter(|slug| !slug.is_empty()));
+        }
+    }
+
+    fn has_slug(&self, slug: &str) -> bool {
+        self.full.contains(slug) || self.short.contains(slug) || self.lossy.contains(slug)
+    }
+
     /// Both as it is written and with blanks, `_` and `-` alike.
     fn insert(names: &mut HashSet<String>, key: String) {
         let blanks = page_links::same_blanks(&key);
@@ -596,13 +638,13 @@ impl Names {
 
     pub(super) fn add(&mut self, name: &str) {
         let key = page_key(name);
-        self.short.extend(slug_of(&key));
+        self.insert_slug(&key);
         Self::insert(&mut self.full, key);
     }
 
     pub(super) fn add_short(&mut self, name: &str) {
         let key = page_key(name);
-        self.short.extend(slug_of(&key));
+        self.insert_slug(&key);
         Self::insert(&mut self.short, key);
     }
 
