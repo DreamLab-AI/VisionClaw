@@ -684,7 +684,7 @@ impl GPUResourceActor {
 mod tests {
     use super::*;
 
-    /// Without a card the server goes on with its fallback, so asking for one has to return.
+    /// Without a card the server goes on running, so asking for one has to return.
     #[actix_web::test]
     async fn asking_for_a_card_returns_without_one() {
         let cards = cudarc::driver::result::init()

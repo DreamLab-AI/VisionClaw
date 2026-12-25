@@ -17,8 +17,8 @@ use crate::actors::messages::PositionSnapshot;
 use crate::actors::messaging::{MessageAck, MessageId, MessageKind, MessageTracker};
 use crate::errors::VisionClawError;
 
-use crate::actors::gpu::force_compute_actor::ForceComputeActor;
 use crate::actors::gpu::force_compute_actor::PhysicsStats;
+use crate::actors::gpu::force_compute_actor::{engine_retry_pause, ForceComputeActor};
 use crate::actors::messages::{InitializeGPU, NodeInteractionType, UpdateGPUGraphData};
 // GraphStateActor will be implemented separately - using direct graph data access
 use crate::actors::messages::{
@@ -128,6 +128,10 @@ pub struct PhysicsOrchestratorActor {
     /// Timestamp when gpu_init_in_progress was set to true.
     /// Used to detect stuck GPU init (no GPUInitialized reply within timeout).
     gpu_init_started_at: Option<Instant>,
+
+    /// Failures of the GPU actor to get an engine, in a row, and when to ask it again.
+    engine_failures: u32,
+    engine_retry_at: Option<Instant>,
 
     /// Number of consecutive GPU physics steps that reported failure
     /// (signalled via `PhysicsStepCompleted { kinetic_energy: f64::MAX }`).
@@ -249,6 +253,8 @@ impl PhysicsOrchestratorActor {
             held_nodes: std::collections::HashMap::new(),
             cpu_fallback_warned: false,
             gpu_init_started_at: None,
+            engine_failures: 0,
+            engine_retry_at: None,
             consecutive_gpu_failures: 0,
             gpu_degraded: false,
             initial_layout_running: false,
@@ -474,6 +480,10 @@ impl PhysicsOrchestratorActor {
     }
 
     fn initialize_gpu_if_needed(&mut self, ctx: &mut Context<Self>) {
+        if self.engine_retry_at.is_some_and(|at| Instant::now() < at) {
+            return;
+        }
+
         // Timeout stuck gpu_init_in_progress after 30 seconds
         if self.gpu_init_in_progress {
             if let Some(started) = self.gpu_init_started_at {
@@ -517,7 +527,7 @@ impl PhysicsOrchestratorActor {
                 return;
             }
 
-            info!("Initializing GPU compute for physics");
+            debug!("Initializing GPU compute for physics");
 
             if let Some(ref graph_data) = self.graph_data_ref {
                 // Only set in_progress when we actually send messages
@@ -558,7 +568,9 @@ impl PhysicsOrchestratorActor {
 
                 // NOTE: Do NOT set gpu_initialized here!
                 // Wait for GPUInitialized message from GPU actor (see handler at end of file)
-                info!("GPU initialization messages sent - waiting for GPUInitialized confirmation");
+                debug!(
+                    "GPU initialization messages sent - waiting for GPUInitialized confirmation"
+                );
             } else {
                 info!("GPU address available but no graph data yet - will retry when graph data arrives");
             }
@@ -856,6 +868,7 @@ impl PhysicsOrchestratorActor {
             is_paused: self.simulation_params.is_physics_paused,
             gpu_enabled: self.gpu_compute_addr.is_some(),
             gpu_initialized: self.gpu_initialized,
+            engine_failures: self.engine_failures,
             node_count: self.last_node_count,
             performance: self.performance_metrics.clone(),
             current_params: self.simulation_params.clone(),
@@ -1070,6 +1083,8 @@ pub struct PhysicsStatus {
     pub is_paused: bool,
     pub gpu_enabled: bool,
     pub gpu_initialized: bool,
+    /// Failures to get an engine, in a row.
+    pub engine_failures: u32,
     pub node_count: usize,
     pub performance: PhysicsPerformanceMetrics,
     pub current_params: SimulationParams,
@@ -1318,6 +1333,7 @@ impl Handler<crate::actors::messages::ForceComputeActorReplaced> for PhysicsOrch
         self.gpu_initialized = false;
         self.gpu_init_in_progress = false;
         self.gpu_init_started_at = None;
+        self.engine_retry_at = None;
         // Said by the old actor; the new one says so itself when it has the graph.
         self.initial_layout_running = false;
         self.gpu_compute_addr = Some(msg.addr);
@@ -1357,17 +1373,17 @@ impl Handler<StoreGPUComputeAddress> for PhysicsOrchestratorActor {
         }
 
         // Actually store the ForceComputeActor address
-        let is_new_addr = msg.addr.is_some();
+        let has_addr = msg.addr.is_some();
+        // The supervisor sends the address every 10 s. Only another actor is asked at once.
+        if msg.addr != self.gpu_compute_addr {
+            self.engine_retry_at = None;
+        }
         self.gpu_compute_addr = msg.addr;
 
-        debug!(
-            "PhysicsOrchestratorActor: GPU address stored: {}",
-            is_new_addr
-        );
+        debug!("PhysicsOrchestratorActor: GPU address stored: {}", has_addr);
 
         // Now that we have the GPU address, try to initialize GPU physics
-        if is_new_addr && !self.gpu_initialized {
-            info!("PhysicsOrchestratorActor: GPU address available, initializing GPU physics");
+        if has_addr && !self.gpu_initialized {
             self.initialize_gpu_if_needed(ctx);
         }
     }
@@ -1671,6 +1687,14 @@ impl Handler<crate::actors::messages::GPUInitialized> for PhysicsOrchestratorAct
         ctx: &mut Self::Context,
     ) -> Self::Result {
         info!("GPU initialization CONFIRMED for PhysicsOrchestrator - GPUInitialized message received");
+        if self.engine_failures > 0 {
+            info!(
+                "PhysicsOrchestratorActor: an engine at last, after {} failures; the layout moves again",
+                self.engine_failures
+            );
+        }
+        self.engine_failures = 0;
+        self.engine_retry_at = None;
         self.gpu_initialized = true;
         self.gpu_init_in_progress = false;
         self.gpu_init_started_at = None;
@@ -1733,9 +1757,8 @@ impl Handler<crate::actors::messages::InitialLayout> for PhysicsOrchestratorActo
     }
 }
 
-/// Handler for GPUInitFailed — unblocks gpu_init_in_progress when ForceComputeActor
-/// exhausts its retry budget. Without this, the orchestrator would wait until the
-/// 30-second timeout fires (which is the last-resort safety net).
+/// The GPU actor has no engine. Ask it again after a growing pause; the 30-second timeout is for one
+/// that says nothing.
 impl Handler<crate::actors::messages::GPUInitFailed> for PhysicsOrchestratorActor {
     type Result = ();
 
@@ -1744,15 +1767,23 @@ impl Handler<crate::actors::messages::GPUInitFailed> for PhysicsOrchestratorActo
         msg: crate::actors::messages::GPUInitFailed,
         _ctx: &mut Self::Context,
     ) -> Self::Result {
-        warn!(
-            "PhysicsOrchestratorActor: Received GPUInitFailed — reason: {}, attempts: {}",
-            msg.reason, msg.attempts
-        );
+        if !self.gpu_init_in_progress {
+            return; // The GPU actor's own next attempt. The pause already runs.
+        }
         self.gpu_init_in_progress = false;
         self.gpu_init_started_at = None;
-        // Do NOT set gpu_initialized = true — GPU is genuinely unavailable.
-        // The next call to initialize_gpu_if_needed() will re-attempt from scratch
-        // if the ForceComputeActor is respawned or a new context arrives.
+        self.engine_failures += 1;
+        let pause = engine_retry_pause(self.engine_failures);
+        self.engine_retry_at = Some(Instant::now() + pause);
+        if self.engine_failures == 1 {
+            error!(
+                "PhysicsOrchestratorActor: no engine ({}). The layout stands still; there is no CPU \
+                 fallback. Trying again ever more rarely, at least once a minute",
+                msg.reason
+            );
+        } else {
+            debug!("PhysicsOrchestratorActor: still no engine, next attempt in {pause:?}");
+        }
     }
 }
 
@@ -2315,6 +2346,56 @@ mod tests {
             actor.gpu_init_started_at.is_none(),
             "Timeout should have cleared gpu_init_started_at"
         );
+    }
+
+    /// Without a card the GPU actor answers every request at once with a failure.
+    #[actix::test]
+    async fn a_missing_engine_is_asked_for_ever_more_rarely() {
+        let gpu = ForceComputeActor::headless().start();
+        let graph = Arc::new(GraphData::default());
+        let actor = PhysicsOrchestratorActor::new(
+            SimulationParams::default(),
+            Some(gpu.clone()),
+            Some(graph),
+        );
+        let addr = actor.start();
+        actix::clock::sleep(Duration::from_millis(2_000)).await;
+        let status = addr.send(GetPhysicsStatus).await.unwrap();
+        assert!(!status.gpu_initialized);
+        assert_eq!(
+            status.engine_failures, 2,
+            "at once, after 1 s, and next after 2 more"
+        );
+
+        // Neither the same address again nor a failure nobody asked about changes the pause.
+        let failures_after = |gpu: Addr<ForceComputeActor>, unasked: usize| {
+            let addr = addr.clone();
+            async move {
+                addr.send(StoreGPUComputeAddress { addr: Some(gpu) })
+                    .await
+                    .unwrap();
+                for _ in 0..unasked {
+                    addr.send(crate::actors::messages::GPUInitFailed {
+                        reason: "own attempt".to_string(),
+                        attempts: 1,
+                    })
+                    .await
+                    .unwrap();
+                }
+                actix::clock::sleep(Duration::from_millis(300)).await;
+                addr.send(GetPhysicsStatus).await.unwrap().engine_failures
+            }
+        };
+        assert_eq!(failures_after(gpu, 3).await, 2);
+        // Another actor is asked at once.
+        let other = ForceComputeActor::headless().start();
+        assert_eq!(failures_after(other, 0).await, 3);
+
+        addr.send(crate::actors::messages::GPUInitialized)
+            .await
+            .unwrap();
+        let status = addr.send(GetPhysicsStatus).await.unwrap();
+        assert!(status.gpu_initialized && status.engine_failures == 0);
     }
 
     // ------------------------------------------------------------------

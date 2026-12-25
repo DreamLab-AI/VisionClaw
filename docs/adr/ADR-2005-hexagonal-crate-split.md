@@ -1121,4 +1121,14 @@ The monitor in `src/actors/` shares its rule for an empty list with the MCP clie
 
 The two merges leave what these records decide unchanged.
 
+## Re-verified 2026-12-25 (`8325de27e`, Try for an engine ever more rarely)
+
+Without a card the attempts have a growing pause, the log stays quiet and the desktop says that the layout stands still. What these records decide is unchanged.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`42b26ed65`, Try for an engine ever more rarely)
+
+The pause grows to a minute also where the supervisor sends the same address again. What these records decide is unchanged.
+
 **The decision holds.**
