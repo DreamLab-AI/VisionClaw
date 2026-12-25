@@ -1,0 +1,566 @@
+{
+  "conversions": [
+    {
+      "curve": {
+        "times": 2.5
+      },
+      "examples": [
+        [
+          [
+            2.0
+          ],
+          5.0
+        ],
+        [
+          [
+            5.0
+          ],
+          12.5
+        ],
+        [
+          [
+            8.75
+          ],
+          21.875
+        ],
+        [
+          [
+            20.0
+          ],
+          50.0
+        ]
+      ],
+      "from": [
+        {
+          "kept": false,
+          "key": "labels.maxLabelWidth",
+          "range": [
+            2.0,
+            20.0
+          ],
+          "was": 5.0
+        }
+      ],
+      "to": "labels.maxWidthEm"
+    },
+    {
+      "curve": {
+        "points": [
+          [
+            0.0,
+            0.0
+          ],
+          [
+            0.15,
+            0.6
+          ],
+          [
+            0.3,
+            1.0
+          ]
+        ]
+      },
+      "examples": [
+        [
+          [
+            0.0
+          ],
+          0.0
+        ],
+        [
+          [
+            0.15
+          ],
+          0.6
+        ],
+        [
+          [
+            0.11249999999999999
+          ],
+          0.45
+        ],
+        [
+          [
+            0.3
+          ],
+          1.0
+        ]
+      ],
+      "from": [
+        {
+          "kept": true,
+          "key": "edges.opacity",
+          "range": [
+            0.0,
+            0.3
+          ],
+          "was": 0.15
+        }
+      ],
+      "to": "graphView.overviewEdges.opacity"
+    },
+    {
+      "curve": {
+        "points": [
+          [
+            0.0,
+            0.0
+          ],
+          [
+            0.085,
+            0.85
+          ]
+        ]
+      },
+      "examples": [
+        [
+          [
+            0.0
+          ],
+          0.0
+        ],
+        [
+          [
+            0.08
+          ],
+          0.8
+        ],
+        [
+          [
+            0.1875
+          ],
+          0.85
+        ],
+        [
+          [
+            0.5
+          ],
+          0.85
+        ]
+      ],
+      "from": [
+        {
+          "kept": true,
+          "key": "clusterHulls.opacity",
+          "range": [
+            0.0,
+            0.5
+          ],
+          "was": 0.08
+        }
+      ],
+      "to": "clusterHulls.outlineOpacity"
+    },
+    {
+      "curve": {
+        "times": 2.0
+      },
+      "examples": [
+        [
+          [
+            0.5
+          ],
+          1.0
+        ],
+        [
+          [
+            5.0
+          ],
+          10.0
+        ],
+        [
+          [
+            7.8125
+          ],
+          15.625
+        ],
+        [
+          [
+            20.0
+          ],
+          40.0
+        ]
+      ],
+      "from": [
+        {
+          "kept": false,
+          "key": "embeddingCloud.cloudScale",
+          "range": [
+            0.5,
+            20.0
+          ],
+          "was": 5.0
+        }
+      ],
+      "to": "embeddingCloud.radiusInGraphs"
+    },
+    {
+      "curve": {
+        "times": 0.2
+      },
+      "examples": [
+        [
+          [
+            0.5
+          ],
+          0.1
+        ],
+        [
+          [
+            7.5
+          ],
+          1.5
+        ],
+        [
+          [
+            9.6875
+          ],
+          1.9375
+        ],
+        [
+          [
+            25.0
+          ],
+          5.0
+        ]
+      ],
+      "from": [
+        {
+          "kept": false,
+          "key": "embeddingCloud.pointSize",
+          "range": [
+            0.5,
+            25.0
+          ],
+          "was": 7.5
+        }
+      ],
+      "to": "embeddingCloud.pointSizeInCloud"
+    },
+    {
+      "curve": {
+        "times": 60.0
+      },
+      "examples": [
+        [
+          [
+            0.0
+          ],
+          0.0
+        ],
+        [
+          [
+            0.0005
+          ],
+          0.03
+        ],
+        [
+          [
+            0.001875
+          ],
+          0.1125
+        ],
+        [
+          [
+            0.005
+          ],
+          0.3
+        ]
+      ],
+      "from": [
+        {
+          "kept": false,
+          "key": "embeddingCloud.rotationSpeed",
+          "range": [
+            0.0,
+            0.005
+          ],
+          "was": 0.0005
+        }
+      ],
+      "to": "embeddingCloud.rotationRate"
+    },
+    {
+      "curve": {
+        "fullAt": 3.0,
+        "times": 0.15
+      },
+      "examples": [
+        [
+          [
+            0.0
+          ],
+          0.0
+        ],
+        [
+          [
+            0.3
+          ],
+          0.0045
+        ],
+        [
+          [
+            1.125
+          ],
+          0.06328125
+        ],
+        [
+          [
+            3.0
+          ],
+          0.45
+        ]
+      ],
+      "from": [
+        {
+          "kept": false,
+          "key": "glow.edgeGlowStrength",
+          "range": [
+            0.0,
+            3.0
+          ],
+          "was": 0.3
+        }
+      ],
+      "to": "glow.edgeEmission"
+    },
+    {
+      "curve": {
+        "times": 3.0
+      },
+      "examples": [
+        [
+          [
+            0.1
+          ],
+          0.3
+        ],
+        [
+          [
+            1.0
+          ],
+          3.0
+        ],
+        [
+          [
+            0.8124999999999999
+          ],
+          2.4375
+        ],
+        [
+          [
+            2.0
+          ],
+          6.0
+        ]
+      ],
+      "from": [
+        {
+          "kept": false,
+          "key": "animations.waveSpeed",
+          "range": [
+            0.1,
+            2.0
+          ],
+          "was": 1.0
+        }
+      ],
+      "to": "animations.waveRate"
+    },
+    {
+      "curve": {
+        "times": 1.0
+      },
+      "examples": [
+        [
+          [
+            0.1,
+            2.5
+          ],
+          0.25
+        ],
+        [
+          [
+            0.4,
+            2.5
+          ],
+          1.0
+        ],
+        [
+          [
+            0.4375,
+            2.5
+          ],
+          1.09375
+        ],
+        [
+          [
+            1.0,
+            2.5
+          ],
+          2.5
+        ]
+      ],
+      "from": [
+        {
+          "kept": true,
+          "key": "nodes.nodeSize",
+          "range": [
+            0.1,
+            1.0
+          ],
+          "was": 0.4
+        },
+        {
+          "kept": false,
+          "key": "graphTypeVisuals.knowledgeGraph.globalScaleMultiplier",
+          "range": [
+            2.5,
+            2.5
+          ],
+          "was": 2.5
+        }
+      ],
+      "to": "graphTypeVisuals.knowledgeGraph.nodeSize"
+    },
+    {
+      "curve": {
+        "times": 1.0
+      },
+      "examples": [
+        [
+          [
+            0.0,
+            0.3,
+            2.5
+          ],
+          0.0
+        ],
+        [
+          [
+            0.5,
+            0.3,
+            2.5
+          ],
+          0.375
+        ],
+        [
+          [
+            0.5625,
+            0.3,
+            2.5
+          ],
+          0.421875
+        ],
+        [
+          [
+            1.5,
+            0.3,
+            2.5
+          ],
+          1.125
+        ]
+      ],
+      "from": [
+        {
+          "kept": true,
+          "key": "glow.intensity",
+          "range": [
+            0.0,
+            1.5
+          ],
+          "was": 0.5
+        },
+        {
+          "kept": true,
+          "key": "graphTypeVisuals.knowledgeGraph.innerGlowIntensity",
+          "range": [
+            0.3,
+            0.3
+          ],
+          "was": 0.3
+        },
+        {
+          "kept": false,
+          "key": "graphTypeVisuals.knowledgeGraph.glowStrength",
+          "range": [
+            2.5,
+            2.5
+          ],
+          "was": 2.5
+        }
+      ],
+      "to": "graphTypeVisuals.knowledgeGraph.gemGlow"
+    },
+    {
+      "curve": {
+        "times": 1.0
+      },
+      "examples": [
+        [
+          [
+            0.0,
+            0.4,
+            0.1
+          ],
+          0.0
+        ],
+        [
+          [
+            0.5,
+            0.4,
+            0.5
+          ],
+          0.1
+        ],
+        [
+          [
+            0.5625,
+            0.4,
+            0.8124999999999999
+          ],
+          0.1828125
+        ],
+        [
+          [
+            1.5,
+            0.4,
+            2.0
+          ],
+          1.2
+        ]
+      ],
+      "from": [
+        {
+          "kept": true,
+          "key": "glow.intensity",
+          "range": [
+            0.0,
+            1.5
+          ],
+          "was": 0.5
+        },
+        {
+          "kept": true,
+          "key": "graphTypeVisuals.agent.breathingAmplitude",
+          "range": [
+            0.4,
+            0.4
+          ],
+          "was": 0.4
+        },
+        {
+          "kept": true,
+          "key": "animations.pulseStrength",
+          "range": [
+            0.1,
+            2.0
+          ],
+          "was": 0.5
+        }
+      ],
+      "to": "graphTypeVisuals.knowledgeGraph.gemPulse"
+    }
+  ],
+  "generatedFrom": "crates/visionclaw-domain/src/types/visual_conversions.rs"
+}

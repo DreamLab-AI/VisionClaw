@@ -20,6 +20,7 @@ use crate::settings::models::{
     AllSettings, ConstraintSettings, NodeFilterSettings, QualityGateSettings,
 };
 use crate::utils::unified_gpu_compute::ComputeMode;
+use visionclaw_domain::types::visual_conversions;
 /// Placeholder for the per-user filter record. Full SQLite migration in Phase 2.
 // Persisted per-user via the `settings` table's owner layer (ADR-11 §D5) —
 // see `update_user_filter` / `get_user_filter`, keyed by `USER_FILTER_KEY`.
@@ -1398,6 +1399,33 @@ pub(crate) fn merge_physics_patch(
     serde_json::from_value::<PhysicsSettings>(base).map(Some)
 }
 
+/// The visual document as stored, with the keys whose unit changed (ADR-2271) filled from the old
+/// ones where they are missing. An absent or unreadable document is an empty one.
+async fn stored_visual(settings_repo: &SqliteSettingsRepository) -> serde_json::Value {
+    let mut visual = match settings_repo.get_setting("visual").await {
+        Ok(Some(SettingValue::Json(json))) if json.is_object() => json,
+        Ok(_) => serde_json::json!({}),
+        Err(e) => {
+            warn!("Failed to load visual settings from repository: {}", e);
+            serde_json::json!({})
+        }
+    };
+    visual_conversions::fill_new_keys(&mut visual);
+    visual
+}
+
+/// Merge a write into the stored visual document. The document is otherwise opaque: a key this
+/// server does not know is stored as it is. Keys that no longer count are left out, so an older
+/// browser tab cannot change what they once meant.
+fn merge_visual_patch(current: &mut serde_json::Value, mut patch: serde_json::Value) {
+    let dropped = visual_conversions::drop_old_keys(&mut patch);
+    if !dropped.is_empty() {
+        info!("Visual settings write from an older client: {dropped:?} no longer count");
+    }
+    visual_conversions::ready_for_patch(current, &patch);
+    deep_merge_json(current, patch);
+}
+
 /// GET /api/settings/visual
 /// Returns the stored visual settings blob (glow, hologram, graphTypeVisuals,
 /// gemMaterial, sceneEffects, clusterHulls, animations, interaction, nodes, edges, labels).
@@ -1407,14 +1435,7 @@ pub async fn get_visual_settings(
     settings_repo: web::Data<Arc<SqliteSettingsRepository>>,
     _auth: OptionalAuth,
 ) -> impl Responder {
-    match settings_repo.get_setting("visual").await {
-        Ok(Some(SettingValue::Json(json))) => HttpResponse::Ok().json(json),
-        Ok(_) => HttpResponse::Ok().json(serde_json::json!({})),
-        Err(e) => {
-            warn!("Failed to load visual settings from repository: {}", e);
-            HttpResponse::Ok().json(serde_json::json!({}))
-        }
-    }
+    HttpResponse::Ok().json(stored_visual(&settings_repo).await)
 }
 
 /// PUT /api/settings/visual
@@ -1436,13 +1457,8 @@ pub async fn update_visual_settings(
     }
 
     // Load current stored settings as merge base
-    let mut current = match settings_repo.get_setting("visual").await {
-        Ok(Some(SettingValue::Json(json))) if json.is_object() => json,
-        _ => serde_json::json!({}),
-    };
-
-    // Deep merge patch into current
-    deep_merge_json(&mut current, patch);
+    let mut current = stored_visual(&settings_repo).await;
+    merge_visual_patch(&mut current, patch);
 
     // Persist merged result to SQLite
     if let Err(e) = settings_repo.set_setting(
@@ -1538,10 +1554,7 @@ async fn get_all_from_actor(
                 _ => QualityGateSettings::default(),
             };
 
-            let visual = match settings_repo.get_setting("visual").await {
-                Ok(Some(SettingValue::Json(json))) => json,
-                _ => serde_json::json!({}),
-            };
+            let visual = stored_visual(&settings_repo).await;
 
             let all = AllSettings {
                 physics,
@@ -1949,6 +1962,38 @@ mod tests {
 
     use super::*;
 
+    /// ADR-2271: an older browser tab still writes the old keys. They are left out, a key the
+    /// server never heard of is stored, and what is served for the new keys does not move.
+    #[test]
+    fn a_visual_write_from_an_old_tab_does_not_change_the_new_values() {
+        let mut stored = serde_json::json!({
+            "embeddingCloud": {"cloudScale": 8.0}, "edges": {"opacity": 0.075}
+        });
+        merge_visual_patch(
+            &mut stored,
+            serde_json::json!({
+                "embeddingCloud": {"cloudScale": 1.0, "opacity": 0.3},
+                "edges": {"opacity": 0.3},
+                "neverHeardOf": {"x": 1}
+            }),
+        );
+        assert_eq!(stored["embeddingCloud"]["radiusInGraphs"], 16.0);
+        assert_eq!(
+            stored["embeddingCloud"]["cloudScale"], 8.0,
+            "not written again"
+        );
+        assert_eq!(stored["embeddingCloud"]["opacity"], 0.3);
+        assert_eq!(stored["edges"]["opacity"], 0.3, "still the tubes' setting");
+        assert_eq!(stored["graphView"]["overviewEdges"]["opacity"], 0.3);
+        assert_eq!(stored["neverHeardOf"]["x"], 1);
+
+        merge_visual_patch(
+            &mut stored,
+            serde_json::json!({"embeddingCloud": {"radiusInGraphs": 4.0}}),
+        );
+        assert_eq!(stored["embeddingCloud"]["radiusInGraphs"], 4.0);
+    }
+
     /// ADR-2179..2186: the graph-view settings live only in the opaque `visual` blob. A one-slider
     /// patch under `graphView` must merge into the nested group without dropping its siblings,
     /// and the mixed `'auto' | number` capacity must round-trip in either form.
@@ -2109,7 +2154,10 @@ mod tests {
             ),
         ];
         for (field, bad) in cases {
-            for refused in [validate_physics_settings(&bad), validate_for_gpu(&bad).map(|_| ())] {
+            for refused in [
+                validate_physics_settings(&bad),
+                validate_for_gpu(&bad).map(|_| ()),
+            ] {
                 let err = refused.expect_err(field);
                 assert!(err.contains(field), "{field}: {err}");
             }

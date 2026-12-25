@@ -7,6 +7,7 @@ pub mod mcp_responses;
 pub mod physics_config;
 pub mod physics_fields;
 pub mod semantic_config;
+pub mod visual_conversions;
 pub mod speech;
 pub mod user_context;
 pub mod vec3;
