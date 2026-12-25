@@ -66,13 +66,9 @@ export const DEFAULT_LIGHTS = {
   directionalLightIntensity: 0.4,
 };
 
+/** The edges' glass; the nodes have none (ADR-2273). */
 export const DEFAULT_GEM_MATERIAL = {
   ior: 2.42,
-  transmission: 0.6,
-  clearcoat: 1.0,
-  clearcoatRoughness: 0.02,
-  emissiveIntensity: 0.6,
-  iridescence: 0.3,
 };
 
 export const DEFAULT_SCENE_EFFECTS = {

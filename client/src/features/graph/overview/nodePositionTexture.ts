@@ -12,7 +12,7 @@
  * uploads nothing.
  *
  * Row-major, POSITION_TEX_WIDTH texels wide (WebGPU caps a texture dimension
- * at 8192; see GemNodes' METADATA_TEX_WIDTH), so index i is texel
+ * at 8192; see GemNodes' INSTANCE_TEX_WIDTH), so index i is texel
  * (i % W, floor(i / W)). Shaders use texelFetch / textureLoad: no filtering.
  */
 import * as THREE from 'three';

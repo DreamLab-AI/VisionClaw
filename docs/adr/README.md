@@ -45,7 +45,7 @@ The [estate status/evidence contract](../../../VisionFlow/docs/architecture/adr-
 **Looking for a feature that is gone?** [ADR-2238](ADR-2238-retired-code-is-deleted-and-indexed-by-commit.md)
 lists retired code by feature, for every domain, with what replaced it and the commit to mine.
 
-_192 record(s). Regenerate with_ `node scripts/adr-index-gen.js docs/adr`.
+_193 record(s). Regenerate with_ `node scripts/adr-index-gen.js docs/adr`.
 
 | ID | Title | Domain | Date | Decision | Impl | Activation | Supersedes | Superseded by | Owner | Repo |
 |----|-------|--------|------|----------|------|------------|------------|---------------|-------|------|
@@ -241,3 +241,4 @@ _192 record(s). Regenerate with_ `node scripts/adr-index-gen.js docs/adr`.
 | [ADR-2270](ADR-2270-the-headset-shows-six-places-mapped-to-the-shared-sections.md) | The headset shows six places of its own, each mapped to the shared sections | XR-client | 2026-12-24 | proposed | complete | inactive | — | — | jjohare | visionclaw |
 | [ADR-2271](ADR-2271-the-size-of-the-room-one-enters-is-a-setting-in-metres.md) | The size of the room one enters is a setting in metres | XR-client | 2026-12-25 | proposed | complete | inactive | — | — | jjohare | visionclaw |
 | [ADR-2272](ADR-2272-one-value-per-setting.md) | A setting is one stored value, applied as stored, with its range stated once | — | 2026-12-25 | proposed | partial | inactive | — | — | jjohare | visionclaw |
+| [ADR-2273](ADR-2273-nodes-shine-in-their-own-colour.md) | Page and ontology nodes shine in their own colour | BASELINE-architecture | 2026-12-25 | accepted | complete | inactive | — | — | jjohare | visionclaw |

@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 2d095f2424adac2bb7c76c363826c3bc50f3b1af
+verified_commit: 4260f9274ef0251e96b7457d4811b58c4fc3988f
 verified_paths: [client/src/features/control-center/registry/placement.ts, client/src/features/control-center/registry/manifest.ts, client/src/features/control-center/registry/ia.json, xr-client/data/ia.json, client/src/store/settings/retiredPaths.ts, client/src/features/control-center/state/settingWrites.ts, client/src/features/control-center/integrationSlots.ts, client/src/features/control-center/drawer/RightDrawer.tsx, client/src/features/control-center/hooks/useExclusiveSidePanels.ts, client/src/features/control-center/macros/MacroBar.tsx]
 relates: [ADR-2179, ADR-2180, ADR-2181, ADR-2182, ADR-2183, ADR-2184, ADR-2185, ADR-2186, ADR-2187, ADR-2188]
 owner: jjohare
@@ -483,5 +483,21 @@ The physics sliders are built from the server's table, the manifest names a slid
 ## Re-verified 2026-12-25 (`2d095f242`, Ninth bundle: formatting of the joined write test, records stamped)
 
 The one write that touches both rules, as cargo fmt wants it.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`2175efee9`, feat(client): page and ontology nodes shine in their own colour)
+
+The glow was a fixed blue or violet, dimmed by quality, age and authority; it hid the colour
+scale. Gem Glow and Gem Pulse act now, four controls without effect are gone, and Gem IOR is
+called Edge Reflection, since it acts on edges alone (ADR-2273).
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`4260f9274`, fix(client): one glow for pages and ontology nodes, and a touch that shows on every colour)
+
+From the review of 12d882001: the strength of the glow follows Gem Glow and Gem Pulse alone, the
+brightening by an agent's touch is no longer capped, five controls nothing reads are gone, and
+GemNodes and GlassEdges have tests that catch the reviewer's plants.
 
 **The decision holds.**

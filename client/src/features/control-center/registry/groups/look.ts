@@ -18,6 +18,7 @@ const fields: RegistryField[] = [
   { key: 'kgEdgeColor', subgroup: 'Edges', label: 'Edge colour: knowledge graph mode', type: 'color', path: 'visualisation.graphTypeVisuals.knowledgeGraph.edgeColor', description: 'The one edge colour for knowledge-graph mode. Shows when edges are not coloured by relationship type' },
   { key: 'ontologyEdgeColor', subgroup: 'Edges', label: 'Edge colour: ontology mode', type: 'color', path: 'visualisation.graphTypeVisuals.ontology.edgeColor', description: 'The one edge colour for ontology mode. Shows when edges are not coloured by relationship type' },
   { key: 'agentEdgeColor', subgroup: 'Edges', label: 'Edge colour: agent mode', type: 'color', path: 'visualisation.graphTypeVisuals.agent.edgeColor', description: 'The one edge colour for agent mode (was the generic Edge colour). Leave unset to colour edges by relationship type' },
+  { key: 'edgeIor', subgroup: 'Edges', label: 'Edge Reflection (close-up tubes)', type: 'slider', min: 1.0, max: 3.0, step: 0.01, path: 'visualisation.gemMaterial.ior', description: 'How strongly the glass tubes mirror the light around them (their index of refraction). Nodes do not use it' },
   // Lighting & Rendering
   { key: 'ambientLight', subgroup: 'Lighting & Rendering', label: 'Ambient Light', type: 'slider', min: 0, max: 2, step: 0.1, path: 'visualisation.rendering.ambientLightIntensity', description: 'Overall scene brightness', macro: 'luminosity' },
   { key: 'directionalLight', subgroup: 'Lighting & Rendering', label: 'Direct Light', type: 'slider', min: 0, max: 2, step: 0.1, path: 'visualisation.rendering.directionalLightIntensity', description: 'Directional light intensity' },
@@ -31,13 +32,8 @@ const fields: RegistryField[] = [
   { key: 'glowRadius', subgroup: 'Bloom / Glow', label: 'Glow Radius', type: 'slider', min: 0, max: 1.0, step: 0.05, path: 'visualisation.glow.radius', description: 'Size of glow spread' },
   { key: 'glowThreshold', subgroup: 'Bloom / Glow', label: 'Glow Threshold', type: 'slider', min: 0, max: 1, step: 0.01, path: 'visualisation.glow.threshold', description: 'With the whole scene glowing: how bright a point must be to glow. Emphasised nodes glow whatever their brightness', actsWhen: { path: 'visualisation.graphView.nodes.bloomScope', equals: 'scene', otherwise: 'Only read when the whole scene glows (Emphasis glow scope)' } },
   // Gem Material
-  { key: 'gemIor', subgroup: 'Gem Material', label: 'Gem IOR', type: 'slider', min: 1.0, max: 3.0, step: 0.01, path: 'visualisation.gemMaterial.ior', description: 'Index of refraction for gem nodes' },
-  { key: 'gemTransmission', subgroup: 'Gem Material', label: 'Gem Transmission', type: 'slider', min: 0, max: 1, step: 0.01, path: 'visualisation.gemMaterial.transmission', description: 'Light transmission through gems' },
-  { key: 'gemClearcoat', subgroup: 'Gem Material', label: 'Gem Clearcoat', type: 'slider', min: 0, max: 1, step: 0.01, path: 'visualisation.gemMaterial.clearcoat', description: 'Clearcoat intensity on gems' },
-  { key: 'gemClearcoatRoughness', subgroup: 'Gem Material', label: 'Clearcoat Rough', type: 'slider', min: 0, max: 0.5, step: 0.01, path: 'visualisation.gemMaterial.clearcoatRoughness', description: 'Clearcoat roughness' },
-  { key: 'gemGlow', subgroup: 'Gem Material', label: 'Gem Glow', type: 'slider', min: 0, max: 1.5, step: 0.025, path: 'visualisation.graphTypeVisuals.knowledgeGraph.gemGlow', description: 'How much a knowledge gem shines by itself, at rest (default 0.375). Glow Intensity is the bloom around it', macro: 'luminosity' },
-  { key: 'gemPulse', subgroup: 'Gem Material', label: 'Gem Pulse', type: 'slider', min: 0, max: 1.2, step: 0.01, path: 'visualisation.graphTypeVisuals.knowledgeGraph.gemPulse', description: 'How much brighter a knowledge gem gets at the height of its pulse (default 0.1)', macro: 'luminosity' },
-  { key: 'gemIridescence', subgroup: 'Gem Material', label: 'Gem Iridescence', type: 'slider', min: 0, max: 1, step: 0.05, path: 'visualisation.gemMaterial.iridescence', description: 'Rainbow sheen intensity' },
+  { key: 'gemGlow', subgroup: 'Gem Material', label: 'Gem Glow', type: 'slider', min: 0, max: 1.5, step: 0.025, path: 'visualisation.graphTypeVisuals.knowledgeGraph.gemGlow', description: 'How much a page or ontology node shines by itself, at rest (default 0.375). Glow Intensity is the bloom around it', macro: 'luminosity' },
+  { key: 'gemPulse', subgroup: 'Gem Material', label: 'Gem Pulse', type: 'slider', min: 0, max: 1.2, step: 0.01, path: 'visualisation.graphTypeVisuals.knowledgeGraph.gemPulse', description: 'How much brighter a page or ontology node gets at the height of its pulse (default 0.1)', macro: 'luminosity' },
 ];
 
 export const look: GroupData = {
