@@ -223,7 +223,7 @@ func _build_nodes() -> void:
 
 # --- configuration -----------------------------------------------------------
 
-## `headers` is GraphScene._auth_headers: (url, method) -> PackedStringArray.
+## `headers` is GraphScene._auth_headers: (url, method, body) -> PackedStringArray.
 func configure(http_base: String, headers: Callable) -> void:
 	_http_base = http_base.rstrip("/")
 	_auth = headers
@@ -305,7 +305,7 @@ func reload() -> void:
 	var url := "%s%s" % [_http_base, ENDPOINT]
 	var headers := PackedStringArray()
 	if _auth.is_valid():
-		headers = _auth.call(url, "GET")
+		headers = _auth.call(url, "GET", "")
 	_requests_sent += 1
 	_set_state("loading", "")
 	if _http_base.is_empty():

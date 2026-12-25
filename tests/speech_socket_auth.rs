@@ -530,6 +530,31 @@ impl World {
         wait_text(ws, "authenticate_success").await;
     }
 
+    /// The signed answer to a socket's challenge, as JSON.
+    fn answer(&self, keys: &Keys, challenge: &str) -> String {
+        let url = format!("{}/ws/speech", self.own_origin());
+        EventBuilder::new(Kind::HttpAuth, "")
+            .tags([
+                Tag::custom(TagKind::Custom("u".into()), [url.as_str()]),
+                Tag::custom(TagKind::Custom("method".into()), ["GET"]),
+                Tag::custom(TagKind::Custom("challenge".into()), [challenge]),
+            ])
+            .sign_with_keys(keys)
+            .unwrap()
+            .as_json()
+    }
+
+    /// Signed in as a headset without encryption does, or whoever passes the challenge on to one.
+    async fn speech_by_answer(&self, keys: &Keys) -> Ws {
+        let mut ws = self.unsigned_speech().await;
+        let given = challenge(&mut ws).await;
+        ws.send(authenticate(&self.answer(keys, &given)))
+            .await
+            .unwrap();
+        wait_text(&mut ws, "authenticate_success").await;
+        ws
+    }
+
     async fn speech_as(&self, keys: &Keys) -> Ws {
         let mut ws = self.unsigned_speech().await;
         self.sign_in(&mut ws, keys).await;
@@ -665,6 +690,20 @@ impl World {
 }
 
 const SESSION_KEY: &str = "/api/auth/nostr/session-key";
+
+fn authenticate(event: &str) -> M {
+    let event = base64::engine::general_purpose::STANDARD.encode(event);
+    M::Text(json!({"type": "authenticate", "event": event}).to_string())
+}
+
+/// Ask the socket for a challenge.
+async fn challenge(ws: &mut Ws) -> String {
+    ws.send(M::Text(json!({"type": "challenge"}).to_string()))
+        .await
+        .unwrap();
+    let told: Value = serde_json::from_str(&wait_text(ws, "\"challenge\"").await).unwrap();
+    told["challenge"].as_str().unwrap().to_string()
+}
 
 fn as_header(event: &str) -> String {
     let b64 = base64::engine::general_purpose::STANDARD.encode(event);
@@ -1711,6 +1750,149 @@ async fn a_used_event_stays_used_however_it_is_spelled() {
         }
     }
     v.done();
+}
+
+/// Without encryption anybody on the network can see a sign-in. The answer to a socket's own
+/// challenge is worth nothing to them, even when it never reached the server.
+#[actix_web::test]
+async fn an_answer_to_a_challenge_signs_in_on_its_own_connection_alone() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let mut v = Verdicts::default();
+    let b64 = |event: &str| base64::engine::general_purpose::STANDARD.encode(event);
+    let frame = authenticate;
+    let answer = |challenge: &str| w.answer(&w.editor, challenge);
+
+    let mut ws = w.unsigned_speech().await;
+    let given = challenge(&mut ws).await;
+    assert_eq!(given.len(), 64);
+    // Seen on the way, and not yet used.
+    let seen = answer(&given);
+    let own = ("Origin", w.own_origin());
+    let header = ("Authorization", format!("Nostr {}", b64(&seen)));
+    for (carrier, credential) in [("protocol", World::as_protocol(&seen)), ("header", header)] {
+        let got = w.status("/ws/speech", &[own.clone(), credential]).await;
+        v.expect(
+            "/ws/speech",
+            &format!("the answer as a {carrier}"),
+            got,
+            401,
+        );
+    }
+    let mut asked_nothing = w.unsigned_speech().await;
+    asked_nothing.send(frame(&seen)).await.unwrap();
+    wait_text(&mut asked_nothing, "authenticate_error").await;
+    let mut asked_too = w.unsigned_speech().await;
+    assert_ne!(challenge(&mut asked_too).await, given);
+    asked_too.send(frame(&seen)).await.unwrap();
+    wait_text(&mut asked_too, "authenticate_error").await;
+
+    // None of which spoils it where it belongs.
+    ws.send(frame(&seen)).await.unwrap();
+    wait_text(&mut ws, "authenticate_success").await;
+    ws.send(frame(&seen)).await.unwrap();
+    wait_text(&mut ws, "authenticate_error").await;
+
+    // Whoever asked must answer, and has one try.
+    let mut ws = w.unsigned_speech().await;
+    let given = challenge(&mut ws).await;
+    ws.send(frame(&w.signed_event(&w.editor, "/ws/speech")))
+        .await
+        .unwrap();
+    wait_text(&mut ws, "authenticate_error").await;
+    ws.send(frame(&answer(&given))).await.unwrap();
+    wait_text(&mut ws, "authenticate_error").await;
+    v.done();
+}
+
+/// Somebody between a headset without encryption and the server can pass the challenge on and
+/// hold the socket themselves. What they hold is good for held speech and nothing else.
+#[actix_web::test]
+async fn an_answer_to_a_challenge_is_good_for_held_speech_only() {
+    let _one = SERIAL.lock().await;
+    let (url, ear) = recogniser().await;
+    let w = hearing(Some(&url)).await;
+    let refused = "held speech only";
+    // Every kind the socket knows that is not held speech, and what shows it was taken.
+    let kinds = [
+        (json!({"type": "tts", "text": "to be said"}), ""),
+        (json!({"type": "cancel_tts"}), ""),
+        (json!({"type": "stt", "action": "start"}), "stt_started"),
+        (json!({"type": "stt", "action": "stop"}), "stt_stopped"),
+        (
+            json!({"type": "set_ptt", "active": true, "actorDid": AGENT_DID}),
+            "",
+        ),
+        (
+            json!({"type": "voice_command", "text": "summarise", "actorDid": AGENT_DID}),
+            "voice_response",
+        ),
+        (
+            json!({"type": "voice_command", "text": "stop"}),
+            "names no agent",
+        ),
+        (json!({"type": "added_later"}), "Unknown message type"),
+        (json!({"type": ["utterance_start"]}), "Unknown message type"),
+        (json!({"text": "summarise"}), "Unknown message type"),
+    ];
+
+    // An administrator, for whom the most could be done.
+    let mut ws = w.speech_by_answer(&w.admin).await;
+    ws.send(audio("spawn a coder agent")).await.unwrap();
+    for (kind, _) in &kinds {
+        ws.send(M::Text(kind.to_string())).await.unwrap();
+        let end = tokio::time::Instant::now() + PATIENT;
+        let Some(M::Text(said)) = next_frame(&mut ws, end).await else {
+            panic!("no answer to {kind}");
+        };
+        assert!(said.contains(refused), "{kind}: {said}");
+    }
+    assert_eq!(overheard(&mut ws, QUIET).await, Vec::<String>::new());
+    assert!(w.seen.intents.lock().unwrap().is_empty());
+    assert!(w.seen.tts_inputs.lock().unwrap().is_empty());
+    assert_eq!(w.seen.stt_posts.load(Ordering::SeqCst), 0);
+    assert_eq!(w.seen.tools(), Vec::<String>::new());
+
+    // Held speech works.
+    ws.send(M::Text(json!({"type": "utterance_status"}).to_string()))
+        .await
+        .unwrap();
+    wait_text(&mut ws, "\"configured\":true").await;
+    hold(&mut ws, 1, 1, 5).await;
+    ws.send(utterance("end", 1)).await.unwrap();
+    assert_eq!(settled(&mut ws, 1).await["text"], PHRASES[1]);
+    hold(&mut ws, 2, 1, 5).await;
+    ws.send(utterance("cancel", 2)).await.unwrap();
+    assert_eq!(settled(&mut ws, 2).await["state"], "cancelled");
+    assert_eq!(ear.streams.load(Ordering::SeqCst), 1);
+
+    // The same frames on a signed upgrade, as over an encrypted connection. What they set off
+    // there is not told to the other socket of the same user.
+    let signed = w.signed_protocol(&w.admin, "/ws/speech");
+    let mut full = w.open("/ws/speech", signed).await.unwrap();
+    wait_text(&mut full, "authenticate_success").await;
+    for (kind, taken) in &kinds {
+        full.send(M::Text(kind.to_string())).await.unwrap();
+        if !taken.is_empty() {
+            wait_text(&mut full, taken).await;
+        }
+    }
+    full.send(M::Text(
+        json!({"type": "tts", "text": "for the desk"}).to_string(),
+    ))
+    .await
+    .unwrap();
+    full.send(audio("dictated at the desk")).await.unwrap();
+    wait_text(&mut full, "dictated at the desk").await;
+    let end = tokio::time::Instant::now() + PATIENT;
+    while w.seen.tts_inputs.lock().unwrap().is_empty() {
+        assert!(tokio::time::Instant::now() < end, "nothing was spoken");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(w.seen.intents.lock().unwrap().len(), 1);
+    let rest = overheard(&mut full, QUIET).await;
+    assert!(!rest.iter().any(|t| t.contains(refused)), "{rest:?}");
+    assert_eq!(overheard(&mut ws, QUIET).await, Vec::<String>::new());
 }
 
 /// A browser session key signs requests for its owner; it may not trade itself

@@ -416,6 +416,20 @@ mod glue {
                 .map(|(say, does)| PackedStringArray::from(&[(*say).into(), (*does).into()]))
                 .collect()
         }
+
+        /// Every sentence that shows or hides something or opens a place. A test says each of
+        /// them over a connection without encryption, one added later too.
+        #[func]
+        fn shows_and_places() -> PackedStringArray {
+            POPULATIONS
+                .iter()
+                .map(|(name, _)| *name)
+                .chain(["labels"])
+                .flat_map(|name| [format!("show {name}"), format!("hide {name}")])
+                .chain(PLACES.iter().map(|(name, _)| name.to_string()))
+                .map(|say| GString::from(&say))
+                .collect()
+        }
     }
 }
 

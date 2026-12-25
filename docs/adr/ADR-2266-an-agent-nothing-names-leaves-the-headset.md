@@ -37,6 +37,7 @@ relates: [ADR-2034, ADR-2109, ADR-2135, ADR-2142]
 9. The headset counts minutes up to an hour, then says "no word for over an hour". `quiet_s: 0` means that the agent has just acted.
 
 ## Consequences
+- **A source that has stopped answering** (since 2026-12-25). The server goes on naming its agents every 5 s, so they stay, and no frame says that they are old. The headset reads `sourceSilent` of `GET /api/bots/data` every 10 s while the list of agents is open, and says it there in the desktop's words. Out in the scene nothing marks them. The form of the frames is not changed.
 - A lost connection empties the scene and the Agents list of agents at once (since 2026-12-24; before, after a minute or at the next dial), because nobody knows what they do now. They return with the first frames.
 - A producer must name its agents at least once a minute. Both of today's do: the server's feed every 5 s, the demo within about 31 s.
 - Nothing tells the server that an agent on no roster has gone, so one that has stands at its last node, for up to 30 minutes, on the desktop as well. The headset says how long it has been silent. The desktop says so too: it reads `quiet_s` (nothing above a day, and "under a minute" below 60), draws the agent in slate and does not count it as at work. It reads `blocked: true` as well (decision 8): such an agent is amber-red, stands first in the list and is not counted as at work. The server cannot tell it from one that waits. A producer can end it at once with an action whose metadata has `"state": "retired"`, or say `"done"`.

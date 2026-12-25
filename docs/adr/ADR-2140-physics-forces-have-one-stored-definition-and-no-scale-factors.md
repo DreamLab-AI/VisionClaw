@@ -720,3 +720,15 @@ The merge joins main's changes to the layout with a table in the settings store.
 names-in-every-spelling c1857c582
 
 **The decision holds.**
+
+## Re-verified 2026-12-25 (`3f1100cc0`, the size of a room is a setting)
+
+`settings_routes.rs` checks the headset's room size before it merges a patch into the `visual` document. The room's size is stored in metres with its own range and is no force. The forces' definition is untouched. The largest room is 66 m instead of 96, and only a test in `settings_routes.rs` changes for it.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`b6c9fcde5`, the headset's pieces together)
+
+Several branches of the headset meet here, each verified on its own above. Where they touch the same files, both changes stand and nothing of this record is altered by their meeting.
+
+**The decision holds.** Checked by reading the diff.

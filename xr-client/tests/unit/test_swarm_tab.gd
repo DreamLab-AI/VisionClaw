@@ -43,6 +43,28 @@ func test_those_who_wait_come_first_then_the_silent_then_the_working() -> void:
 	assert_eq(hud.agents_pages.summary.text, "6 agents, 2 wait for you")
 
 
+func test_a_notice_about_the_agents_moves_no_row_and_fits_the_page() -> void:
+	var hud: Node3D = await _make_hud()
+	var rows: Array = []
+	for i: int in 9:
+		rows.append({"id": i + 1, "name": "A%d" % i, "status": 1, "target": "", "task": ""})
+	hud.set_swarm_roster(rows)
+	hud.show_page("agents")
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var row: Control = hud.agents_pages.list.get_child(0)
+	var was: Rect2 = row.get_global_rect()
+	hud.set_agents_notice("Agents as of 2026-12-24 23:02, source not answering")
+	await get_tree().process_frame
+	await get_tree().process_frame
+	assert_eq(row.get_global_rect(), was)
+	var line: Control = hud.agents_pages.notice
+	assert_true(line.is_visible_in_tree())
+	assert_true(hud._tabs_host.get_global_rect().encloses(line.get_global_rect()), "it is all on the page")
+	hud.set_agents_notice("")
+	assert_false(line.visible)
+
+
 func test_a_row_goes_to_the_agent_or_opens_the_card() -> void:
 	var hud: Node3D = await _make_hud()
 	watch_signals(hud)

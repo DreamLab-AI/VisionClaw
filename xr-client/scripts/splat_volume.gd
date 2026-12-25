@@ -25,7 +25,7 @@ extends "res://scripts/emulated_volume.gd"
 ## transparent `render_priority` (PRIORITY_SHARED = 0, the edge and halo layers' 0 and 1),
 ## so the per-object distance sort orders whole volumes. Entered, it is the backdrop: a
 ## `render_priority` below every graph layer and portal (PRIORITY_ENTERED), fitted to
-## ROOM_BOUNDS by SpacePortals. Splat content between the user and a portal is
+## ROOM_BOUNDS by SpacePortals (the wearer's room size is the graph's, ADR-2271). Splat content between the user and a portal is
 ## overdrawn by the portal; that artefact is accepted and named.
 ##
 ## Budget (decision 7). `update_splat` states the demand with
@@ -52,6 +52,8 @@ extends "res://scripts/emulated_volume.gd"
 
 const EmulatedVolume := preload("res://scripts/emulated_volume.gd")
 const SpacePortals := preload("res://scripts/space_portals.gd")
+## The scene as a room, metres. At life size it is walked in the merged space (ADR-2178).
+const ROOM_BOUNDS := Vector3(6.0, 3.0, 6.0)
 const SPLAT_SHADER := preload("res://materials/splat.gdshader")
 
 const VOLUME_ID := &"splat"
@@ -177,6 +179,7 @@ class SplatSource:
 func _init() -> void:
 	# The arrangement keys on `volume_id` when the volume is added, before the children exist.
 	volume_id = VOLUME_ID
+	room_bounds = ROOM_BOUNDS
 
 
 func _build_extra() -> void:
@@ -706,7 +709,7 @@ func _http_get(url: String, timeout: float, done: Callable) -> void:
 		done.call(code if result == HTTPRequest.RESULT_SUCCESS else 0, body))
 	var headers := PackedStringArray()
 	if auth.is_valid():
-		headers = auth.call(url, "GET")
+		headers = auth.call(url, "GET", "")
 	var err := req.request(url, headers, HTTPClient.METHOD_GET)
 	if err != OK:
 		req.queue_free()

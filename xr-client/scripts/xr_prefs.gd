@@ -180,6 +180,8 @@ static func set_merged_splat_scale(mult: float) -> int:
 ## Show › Labels & size: the ranked label budget (ADR-2188 D5) and node-label text scale.
 const KEY_LABEL_BUDGET := "label_budget"
 const KEY_LABEL_TEXT_SCALE := "label_text_scale"
+## The wearer's own room size in metres (ADR-2271); without one the server's holds.
+const KEY_ROOM_WIDTH := "room_width_m"
 ## Settings › Comfort: gaze-dwell time in ms (selection arbiter band 400–800) and haptics.
 const KEY_DWELL_MS := "dwell_ms"
 const KEY_HAPTICS := "haptics"

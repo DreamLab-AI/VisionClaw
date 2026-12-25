@@ -402,6 +402,20 @@ Checked by reading the diff.
 
 **The decision holds.**
 
+
+
+## Re-verified 2026-12-25 (`d65fb03f0`, small truths in the headset)
+
+`graph_scene.gd`: a sensor that says "not worn" and never takes it back no longer keeps both grips off; both opened and closed again, seen and in focus, count as wearing it. Grabbing a node is untouched.
+
+## Re-verified 2026-12-25 (`3f1100cc0`, the size of a room is a setting)
+
+A node in hand stays as far off as it was caught; one caught beyond 6 m used to leap to 6 m. Rays reach as far as the room is wide. Which hand, which volumes and what is sent are untouched. A flight takes a held node along as before, only faster in a wide room.
+
+## Re-verified 2026-12-25 (`1a1d93ddc`, the headset signs its body)
+
+`graph_scene.gd` signs a write for the text of its body and sends that text. What this record decides is untouched.
+
 ## Re-verified 2026-12-25 (`9f5b4b73c`, spoken replies)
 
 `graph_scene.gd`: the new Spoken replies switch reaches the voice control. Taking a node is untouched.
@@ -419,3 +433,9 @@ The merge joins two changes checked before, each above. The scripts now differ f
 engine-breaks e59177741 and spoken-replies e20b6edd2
 
 **The decision holds.**
+
+## Re-verified 2026-12-25 (`b6c9fcde5`, the headset's pieces together)
+
+Several branches of the headset meet here, each verified on its own above. Where they touch the same files, both changes stand and nothing of this record is altered by their meeting.
+
+**The decision holds.** Checked by reading the diff.

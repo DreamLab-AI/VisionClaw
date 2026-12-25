@@ -7,8 +7,8 @@ use crate::services::session_keys::{
 use crate::utils::json::from_json;
 use crate::utils::json::to_json;
 use crate::utils::nip98::{
-    parse_auth_header, validate_nip98_token, validate_nip98_token_bound, BodyBinding,
-    Nip98ValidationResult,
+    parse_auth_header, validate_nip98_answer, validate_nip98_token, validate_nip98_token_bound,
+    BodyBinding, Nip98ValidationResult,
 };
 use crate::utils::time;
 use base64::Engine as _;
@@ -824,7 +824,30 @@ impl NostrService {
 
         let validation = validate_nip98_token(token, request_url, request_method, request_body)
             .map_err(|e| NostrError::Nip98Error(e.to_string()))?;
+        self.identify(validation).await
+    }
 
+    /// [`Self::verify_nip98_identity`] for the answer to a `challenge` that was
+    /// set on this one connection to `connection_url`.
+    pub async fn verify_nip98_answer(
+        &self,
+        auth_header: &str,
+        connection_url: &str,
+        challenge: &str,
+    ) -> Result<VerifiedNip98, NostrError> {
+        let token = parse_auth_header(auth_header).ok_or_else(|| {
+            NostrError::Nip98Error("Invalid Authorization header format".to_string())
+        })?;
+        let validation = validate_nip98_answer(token, connection_url, challenge)
+            .map_err(|e| NostrError::Nip98Error(e.to_string()))?;
+        self.identify(validation).await
+    }
+
+    /// Whose request a validated token makes it (the table above).
+    async fn identify(
+        &self,
+        validation: Nip98ValidationResult,
+    ) -> Result<VerifiedNip98, NostrError> {
         debug!(
             "NIP-98 token validated for pubkey: {}..., url: {}, method: {}",
             &validation.pubkey[..16.min(validation.pubkey.len())],

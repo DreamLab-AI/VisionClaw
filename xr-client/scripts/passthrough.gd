@@ -8,15 +8,15 @@ extends Node
 ## The room is dimmed: labels and links are drawn for a dark ground, and a white wall would
 ## swallow them.
 
+const RoomSize := preload("res://scripts/room_size.gd")
 const DIM: float = 0.5
-## Beyond everything that is drawn; the veil only fills what is empty.
-const VEIL_M: float = 90.0
 
 var on: bool = false
 var _scene: Node = null
 var _env: Environment = null
 var _before: Dictionary = {}
 var _veil: MeshInstance3D = null
+var _reach_m: float = RoomSize.VEIL_M
 
 
 func setup(scene: Node) -> void:
@@ -71,12 +71,19 @@ func clear_scene(want: bool) -> void:
 		space.set_over_room(want)
 
 
+## The veil goes `metres` out: beyond everything that is drawn, as it only fills what is empty.
+func reach(metres: float) -> void:
+	_reach_m = metres
+	if _veil != null:
+		_veil.scale = Vector3.ONE * metres
+
+
 # A transparent viewport clears to nothing whatever the background's alpha, so the veil is a
 # sphere round the head, drawn before all else that is transparent.
 func _build_veil() -> void:
-	var ball := SphereMesh.new()
-	ball.radius = VEIL_M
-	ball.height = VEIL_M * 2.0
+	var ball := SphereMesh.new()  # of 1 m: `reach` makes it as large as it must be
+	ball.radius = 1.0
+	ball.height = 2.0
 	ball.radial_segments = 16
 	ball.rings = 8
 	var mat := StandardMaterial3D.new()
@@ -91,3 +98,4 @@ func _build_veil() -> void:
 	_veil.mesh = ball
 	_veil.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_scene.get_node("XROrigin3D/XRCamera3D").add_child(_veil)
+	reach(_reach_m)

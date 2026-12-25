@@ -3,6 +3,7 @@
 
 import type { PhysicsSettings, QualityGateSettings, SemanticForceSettings } from './types';
 import semanticDoc from '../../features/control-center/registry/semanticFields.json';
+import headsetDoc from '../../features/control-center/registry/headsetFields.json';
 
 /**
  * Defaults of the physics `semantic` group, taken from the document the Rust definition emits
@@ -219,6 +220,11 @@ export const DEFAULT_EMBEDDING_CLOUD = {
   learningRate: 0.2,
   cinematic: false,
 };
+
+// ADR-2271: from the document the Rust definition emits; the headset loads the same one.
+export const DEFAULT_HEADSET: Record<string, number> = Object.fromEntries(
+  headsetDoc.fields.map((row) => [row.key, row.default]),
+);
 
 // ADR-2179..2186 graph-view overview. Client-only, persisted in the opaque
 // `visual` blob under `graphView`; the render/explore/menu lanes consume it.

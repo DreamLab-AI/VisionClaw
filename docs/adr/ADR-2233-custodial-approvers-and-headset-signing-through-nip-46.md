@@ -876,6 +876,20 @@ All seven reviewed branches are in.
 
 **The decision holds.**
 
+
+
+## Re-verified 2026-12-25 (`d65fb03f0`, small truths in the headset)
+
+`hud.gd`: two small doors for the Agents page, a line of text under its list and whether that list is open. Approvals and signing are untouched.
+
+## Re-verified 2026-12-25 (`d63370f06`, the size of a room is a setting)
+
+`hud.gd` passes the words of the new Room size row to its page. Approval and signing are untouched.
+
+## Re-verified 2026-12-25 (`1a1d93ddc`, the headset signs its body)
+
+`hud_decisions.gd` signs the decision and the cancel request for their bodies, with the same device key. The intent itself and the server's steps are untouched.
+
 ## Re-verified 2026-12-25 (`9f5b4b73c`, spoken replies)
 
 `hud.gd`: one line that passes the state of the new Spoken replies switch to its page. No approval or signing step changes.
@@ -887,3 +901,9 @@ All seven reviewed branches are in.
 engine-breaks e59177741 and spoken-replies e20b6edd2
 
 **The decision holds.**
+
+## Re-verified 2026-12-25 (`b6c9fcde5`, the headset's pieces together)
+
+Several branches of the headset meet here, each verified on its own above. Where they touch the same files, both changes stand and nothing of this record is altered by their meeting.
+
+**The decision holds.** Checked by reading the diff.

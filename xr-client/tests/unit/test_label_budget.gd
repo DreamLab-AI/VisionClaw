@@ -23,6 +23,8 @@ func test_fade_is_full_inside_and_zero_at_the_reach() -> void:
 	assert_eq(LabelBudget.fade(LabelBudget.LABEL_FULL_M), 1.0)
 	assert_almost_eq(LabelBudget.fade(1.25), 0.5, 1e-6)
 	assert_eq(LabelBudget.fade(LabelBudget.LABEL_REACH_M), 0.0)
+	assert_eq(LabelBudget.fade(10.0, 10.0), 1.0, "a room ten times as wide")
+	assert_almost_eq(LabelBudget.fade(12.5, 10.0), 0.5, 1e-6)
 
 
 # --- ranking through the real client -------------------------------------------
@@ -94,7 +96,7 @@ func _titled(client: RefCounted, budget: int, texts := PackedFloat32Array()) -> 
 	# The nodes stand in a row a metre apart; drawn half as far, 3 m off.
 	var xf := Transform3D(Basis.from_scale(Vector3.ONE * 0.5), Vector3(-1.0, 0.0, -3.0))
 	var shown: int = picker.pick([client], [xf], PackedInt64Array([0b1111]), PackedFloat32Array([0.01]), Vector2(0.7, 1.9),
-		PackedInt32Array(), PackedInt32Array(), true, budget, 5.0, Transform3D.IDENTITY, 1.0, texts)
+		PackedInt32Array(), PackedInt32Array(), true, budget, 5.0, Transform3D.IDENTITY, 1.0, 1.0, texts)
 	assert_eq(shown, picker.ids().size())
 	assert_eq(shown, picker.places().size())
 	assert_eq(picker.pinned_count(), 0)

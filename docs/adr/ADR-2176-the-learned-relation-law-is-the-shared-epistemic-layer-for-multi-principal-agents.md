@@ -382,3 +382,9 @@ The merge joins two changes to how the text of a page is judged. Relation laws a
 names-in-every-spelling c1857c582
 
 **The decision holds.**
+
+## Re-verified 2026-12-25 (`b6c9fcde5`, the headset's pieces together)
+
+Several branches of the headset meet here, each verified on its own above. Where they touch the same files, both changes stand and nothing of this record is altered by their meeting.
+
+**The decision holds.** Checked by reading the diff.

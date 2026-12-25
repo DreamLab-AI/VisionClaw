@@ -1,11 +1,12 @@
 ---
 title: Protocol Registry — Wire Frames, Endpoints & Version Policy
 doc_id: VC-PROTOCOL
-version: 0.1.42
+version: 0.1.43
 status: draft-for-ratification
 verified_commit: 
 changelog:
-  - "0.1.42 (2026-12-25): `speak`, `speak_stop` and `spoken` on `/ws/speech`, and `speaks` in `utterance_status` (ADR-2262, proposed), all additive."
+  - "0.1.43 (2026-12-25): `speak`, `speak_stop` and `spoken` on `/ws/speech`, and `speaks` in `utterance_status` (ADR-2262, proposed), all additive."
+  - "0.1.42 (2026-12-25): `challenge` on `/ws/speech` (ADR-2075, amended), additive; an event with a `challenge` tag is refused wherever that challenge was not set. A socket signed in with one takes held speech only."
   - "0.1.41 (2026-12-24): optional node metadata key `approval_state` and optional `approvals` in the `POST /api/admin/sync` answer (ADR-2267, proposed), both additive. Nodes no longer come from `metadata.json`."
   - "0.1.40 (2026-12-24): the payload keys of a `0x23` state frame are written down, with the new `blocked` (ADR-2266, decision 8), additive. No frame layout changes."
   - "0.1.39 (2026-12-24): optional `metadataId` on the `/wss` node hold and pin frames, additive (ADR-2169 item 13, proposed); `layoutWriteRefused` gains `requires: page_in_graph`."
@@ -284,6 +285,7 @@ Handler: `src/handlers/speech_socket_handler.rs`; recogniser: `src/services/spee
 | `utterance_start` | client → server | `id`, `format` (`pcm_s16le`), `sampleRate` (24000) | mono. The binary frames that follow are its audio |
 | `utterance_end` | client → server | `id` | only now does audio go to the recogniser |
 | `utterance_cancel` | client → server | `id` | the audio is dropped |
+| `challenge` | client → server | none | allowed before the sign-in (ADR-2075, amended 2026-12-25); answered with the same type: `challenge`, 64 hex. The next `authenticate` event must carry it in a `challenge` tag. A headset without encryption signs in this way only. The socket is then good for held speech only: any other `type` is answered with `error` |
 | `utterance` | server → client | `id`, `state`: `listening`, `recognising`, `heard`, `failed`, `cancelled`; `text` with `heard`; `code` and `message` with `failed` | only to the socket that sent the speech |
 | `speak` | client → server | `id`, `text` (600 characters at most) | has a sentence spoken to this socket. It takes the place of the one before |
 | `speak_stop` | client → server | none needed | ends the one being spoken |

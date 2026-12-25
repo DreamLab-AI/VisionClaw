@@ -45,7 +45,8 @@
 use actix_web::HttpRequest;
 
 use crate::actors::messages::SessionReadAccess;
-use crate::services::nostr_service::NostrService;
+use crate::models::protected_settings::NostrUser;
+use crate::services::nostr_service::{NostrError, NostrService, VerifiedNip98};
 use crate::utils::auth::AccessLevel;
 
 /// A credential as a carrier extracted it, before verification.
@@ -53,6 +54,8 @@ use crate::utils::auth::AccessLevel;
 pub(crate) enum WsCredential {
     /// A NIP-98 event, as the full `Nostr <base64>` authorisation value.
     Nip98(String),
+    /// The same, for an event that answers the `challenge` this connection was given.
+    Answer { signed: String, challenge: String },
     /// A legacy session token, optionally naming the pubkey it must belong to.
     Session {
         token: String,
@@ -159,12 +162,14 @@ pub(crate) async fn verify_with_roles(
         WsCredential::Nip98(header) => {
             let verified = nostr
                 .verify_nip98_identity(header, connection_url, "GET", None)
-                .await
-                .map_err(|e| WsAuthError::Rejected(e.to_string()))?;
-            let proof = verified
-                .via_session_key
-                .map_or(Proof::OwnKey, Proof::SessionKey);
-            (verified.user, proof)
+                .await;
+            signer(verified)?
+        }
+        WsCredential::Answer { signed, challenge } => {
+            let verified = nostr
+                .verify_nip98_answer(signed, connection_url, challenge)
+                .await;
+            signer(verified)?
         }
         WsCredential::Session {
             token,
@@ -194,6 +199,14 @@ pub(crate) async fn verify_with_roles(
         access,
         proof,
     })
+}
+
+fn signer(verified: Result<VerifiedNip98, NostrError>) -> Result<(NostrUser, Proof), WsAuthError> {
+    let verified = verified.map_err(|e| WsAuthError::Rejected(e.to_string()))?;
+    let proof = verified
+        .via_session_key
+        .map_or(Proof::OwnKey, Proof::SessionKey);
+    Ok((verified.user, proof))
 }
 
 /// The credential an HTTP upgrade carries, if any: the signed subprotocol

@@ -23,6 +23,8 @@ pub struct XRSettings {
     pub client_side_enable_xr: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none", alias = "mode")]
     pub mode: Option<String>,
+    /// Read by nothing. Kept so that stored settings still load (ADR-2271); the size of the
+    /// headset's room is `types::headset_config::ROOM_WIDTH_M`.
     #[serde(alias = "room_scale")]
     pub room_scale: f32,
     #[serde(alias = "space_type")]

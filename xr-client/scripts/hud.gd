@@ -765,6 +765,10 @@ func set_label_controls(budget: int, text_scale: float) -> void:
 	show_pages.set_labels(budget, text_scale)
 
 
+func set_room_size(words: String) -> void:
+	show_pages.set_room_size(words)
+
+
 func set_type_visible(key: String, on: bool) -> void:
 	show_pages.set_type(key, on)
 
@@ -824,6 +828,16 @@ func set_query_edges(concrete: bool) -> void:
 func set_swarm_roster(rows: Array) -> void:
 	agents_pages.set_roster(rows)
 	_refresh_agents_tab()
+
+
+## Said beside the agents, "" for nothing: they may not be those of now.
+func set_agents_notice(text: String) -> void:
+	agents_pages.set_notice(text)
+
+
+## Whether the wearer has the list of agents open.
+func lists_agents() -> bool:
+	return is_visible_in_tree() and _active_page == "agents"
 
 
 func set_agent_offsets_state(on: bool) -> void:

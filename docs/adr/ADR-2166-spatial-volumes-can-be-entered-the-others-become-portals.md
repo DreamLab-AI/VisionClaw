@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2158]
-verified_commit: 2f195c03018f5c222e5920f4b33051b5e0b94ee7
+verified_commit: b6c9fcde5742481704bbcfc05cfbd14efd33edf0
 verified_paths: [xr-client/scripts/space_portals.gd, xr-client/scripts/spatial_volume.gd, xr-client/scripts/emulated_volume.gd, xr-client/scripts/volume_arrangement.gd, xr-client/scripts/graph_scene.gd, xr-client/scripts/hud.gd, xr-client/scripts/hud_show_pages.gd, xr-client/scripts/xr_prefs.gd, xr-client/materials/portal_membrane.gdshader]
 owner: jjohare
 review_trigger: the first headset session with Enter used (stereo membranes, 90 Hz with an entered 6 m room, comfort of the dim); or XE merging FrameBudgetPass.set_volume_weights
@@ -38,7 +38,7 @@ finding from the unchanged stereo, comfort and headset activation gates.
 - Compatibility multiview has a history of a blank second eye, so render-to-texture portals are off the table.
 
 ## Decision
-1. **"Entered" is a new arrangement state, not `IMMERSIVE`.** `SpacePortals` (`xr-client/scripts/space_portals.gd`) enters volume X: X stays `BOUNDED`, gets `ROOM_BOUNDS = (6, 3, 6)` m through `set_runtime_bounds` (past the emulated 4 m clamp), is centred on the user's floor position with the box bottom at the floor, and its frame and handles are hidden (`portal_room`). The room cannot be moved or resized. E7 holds for it. `IMMERSIVE` and the shim's mapping are untouched.
+1. **"Entered" is a new arrangement state, not `IMMERSIVE`.** `SpacePortals` (`xr-client/scripts/space_portals.gd`) enters volume X: X stays `BOUNDED`, gets the size of a room (a setting, 60 × 30 × 60 m by default, ADR-2271; a constant 6 × 3 × 6 m until 2026-12-25) through `set_runtime_bounds` (past the emulated 4 m clamp), is centred on the user's floor position with the box bottom at the floor, and its frame and handles are hidden (`portal_room`). The room cannot be moved or resized. E7 holds for it. `IMMERSIVE` and the shim's mapping are untouched.
 2. **Portals are the other volumes' real boxes.** Every other visible, open volume moves onto a ring about the user, facing the user at eye height. The ring radius is the room's XZ half-diagonal + the largest portal's XZ half-diagonal + 0.3 m, so no portal box can meet the room box (a unit test checks this with a separating-axis test, `boxes_intersect`, itself checked against hand-worked cases, including a resized 4 m portal and swaps; portals are also checked against each other at the maximum count, because the step between neighbours shrinks below 50° from 8 portals on so the ring never wraps). "Seeing in" is looking at the portal's real content through a membrane. There is no `SubViewport`, second camera, stencil, or screen or depth sampling.
 3. **Membrane.** `materials/portal_membrane.gdshader` is unshaded, `blend_add`, `depth_draw_never`, `cull_disabled`, depth test on. It draws a rim and soft edge glow from the quad's UV edge distance plus a fresnel term, so the static look (reduced motion, the default) reads as a portal. The rim pulses only when the `motion` uniform is 1 (reduced motion off). All membranes are one `MultiMesh`: one draw call. Per-instance colour carries the tint (knowledge, ontology, Codescape) and, in alpha, the focus highlight.
 4. **Moving in.** Trigger, grip and two-hand bindings are unchanged. Entering is an explicit action on the focused volume: HUD Session **Enter** (`volume_enter:<id>`), which reads **Leave** (`volume_leave`) while that volume is entered. The radial menu is generic and has no volume section, so it gets nothing. Entering another volume while inside swaps (the room becomes a portal, the target the room). Walk-through is optional and off by default (`xr.portal_walkthrough` in `xr_prefs`): the head inside a portal box for 0.25 s enters it, and it re-arms only after the head has been 0.3 m outside every portal.
@@ -51,7 +51,7 @@ finding from the unchanged stereo, comfort and headset activation gates.
 
 ## Consequences
 - A user can work in one volume at room scale and see the others as real boxes on a ring. The ring layout, the shim, and the trigger/grip/two-hand bindings are unchanged.
-- Portals are small: at 1 m boxes the ring is about 5.3 m out, so their detail reads at that distance only through the fit's content scale. Scaling a portal up is a follow-up, not decided here.
+- Portals are small: at 1 m boxes the ring is about 5.3 m out, so their detail reads at that distance only through the fit's content scale. Scaling a portal up is a follow-up, not decided here. (ADR-2271 does it for rooms wider than 6 m.)
 - Two-hand moves of the arrangement while entered move room and portals together, and leaving discards them (the snapshot restores the arrangement transform).
 - The shader has not been compiled by a real renderer in this change, and the 6 m room's draw cost (the fit grows content to fill it, so the near caps matter) is unmeasured. XE's weights are what keep the portals from taking budget.
 - `spatial_volume.gd` gains `portal_room`, `set_portal_room` and `snap_fit`; `volume_arrangement.gd` gains `snapshot`, `restore`, `ease_volume_to` and `layout_locked`; `xr_prefs.gd` gains `portal_walkthrough`.
@@ -390,6 +390,18 @@ Enter and Leave stand in each box's row under Show › Boxes (`hud_show_pages.gd
 
 **The decision holds.** Checked by reading the diff.
 
+## Re-verified 2026-12-25 (`d65fb03f0`, small truths in the headset)
+
+`graph_scene.gd`: a sensor that says "not worn" and never takes it back no longer keeps both grips off; both opened and closed again, seen and in focus, count as wearing it. That squeeze itself takes nothing. `hud.gd`: two small doors for the Agents page, a line of text under its list and whether that list is open. Entering, leaving and the portals are untouched.
+
+## Re-verified 2026-12-25 (`3f1100cc0`, the size of a room is a setting)
+
+Decision 1 as amended above: the room's size is a setting (ADR-2271), no longer 6 × 3 × 6 m for everybody. Portals, rays and both grips follow it. Entering, leaving and the portals' meaning are as decided. In an entered room names, flight, teleports and the veil follow its size too.
+
+## Re-verified 2026-12-25 (`1a1d93ddc`, the headset signs its body)
+
+`graph_scene.gd` signs a write for the text of its body and sends that text. What this record decides is untouched.
+
 ## Re-verified 2026-12-25 (`9f5b4b73c`, spoken replies)
 
 `graph_scene.gd`: the new Spoken replies switch reaches the voice control. `hud.gd`: one line that passes the state of the new Spoken replies switch to its page. `xr_prefs.gd`: one key for that switch. Boxes, rooms and portals are untouched.
@@ -399,5 +411,11 @@ Enter and Leave stand in each box's row under Show › Boxes (`hud_show_pages.gd
 ## Re-verified 2026-12-25 (`2f195c030`, fixes to spoken replies)
 
 The merge joins two changes checked before, each above. The scripts now differ from main only by the Spoken replies switch and its key.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`b6c9fcde5`, the headset's pieces together)
+
+Several branches of the headset meet here, each verified on its own above. Where they touch the same files, both changes stand and nothing of this record is altered by their meeting.
 
 **The decision holds.** Checked by reading the diff.

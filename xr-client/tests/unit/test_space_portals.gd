@@ -13,6 +13,8 @@ const PORTALS_PATH := "res://scripts/space_portals.gd"
 const SHADER_PATH := "res://materials/portal_membrane.gdshader"
 
 const DT := 1.0 / 90.0
+## These tests are about the smallest room, 6 m wide; the others are in test_room_size.gd.
+const ROOM := Vector3(6.0, 3.0, 6.0)
 const IDS: Array[StringName] = [&"knowledge", &"ontology", &"codescape"]
 
 var _calls := 0          # entered_changed emissions
@@ -55,6 +57,7 @@ func _scene() -> Dictionary:
 		for id: StringName in IDS:
 			arr.volume(id).tick(DT)
 	var p: Node3D = _portals_script().new()
+	p.room_width = ROOM.x
 	p.bind(arr)
 	_calls = 0
 	_offline = {}
@@ -90,7 +93,7 @@ func test_enter_makes_the_room() -> void:
 	assert_eq(p.entered_id(), &"ontology")
 	_settle(p, arr)
 	var room: Node3D = arr.volume(&"ontology")
-	assert_eq(room.bounds, p.ROOM_BOUNDS, "room-scale bounds, past the 4 m emulated clamp")
+	assert_eq(room.bounds, ROOM, "room-scale bounds, past the 4 m emulated clamp")
 	assert_eq(room.bounds_mode, SpatialVolume.BoundsMode.BOUNDED, "never IMMERSIVE")
 	assert_true(room.portal_room)
 	assert_almost_eq(room.position.x, 2.0, 1.0e-4, "centred on the user's x")
@@ -119,7 +122,7 @@ func test_resize_grip_is_refused_on_the_room() -> void:
 	hand.position = room.position + room.bounds * 0.5
 	room.begin_resize(7, hand)
 	assert_false(room.is_resizing(), "the room cannot be resized by a handle")
-	assert_eq(room.bounds, p.ROOM_BOUNDS)
+	assert_eq(room.bounds, ROOM)
 
 
 func test_leave_restores_the_ring_exactly() -> void:
@@ -166,7 +169,7 @@ func test_swap_makes_the_old_room_a_portal() -> void:
 	assert_true(_enter(p, &"ontology", Vector3(-1.0, 1.7, 3.0)))
 	_settle(p, arr)
 	assert_eq(p.entered_id(), &"ontology")
-	assert_eq(arr.volume(&"ontology").bounds, p.ROOM_BOUNDS)
+	assert_eq(arr.volume(&"ontology").bounds, ROOM)
 	assert_eq(arr.volume(&"knowledge").bounds, VolumeArrangement.DEFAULT_BOUNDS, "old room shrinks back")
 	assert_false(arr.volume(&"knowledge").portal_room)
 	assert_true(p.portal_ids().has(&"knowledge"), "the old room is a portal")
@@ -231,7 +234,7 @@ func test_portal_ring_never_meets_the_room() -> void:
 			for id: StringName in IDS:
 				snapshot_bounds[id] = arr.volume(id).bounds
 			if c["big"] == room_id:
-				# The room is resized to ROOM_BOUNDS; the big box is not a portal.
+				# The room is resized to ROOM; the big box is not a portal.
 				pass
 			assert_true(_enter(p, room_id, c["user"], c["head"]), "enter %s" % room_id)
 			_settle(p, arr)
@@ -246,7 +249,7 @@ func test_portal_ring_never_meets_the_room() -> void:
 				assert_true(q.transform.basis.z.is_equal_approx(to_user), "%s faces the user" % pid)
 				assert_almost_eq(q.position.y, clampf(c["user"].y, 0.8, 2.2), 1.0e-4, "at eye height")
 				var d := Vector2(q.position.x - c["user"].x, q.position.z - c["user"].z).length()
-				var floor_r: float = p.half_diagonal_xz(p.ROOM_BOUNDS) + p.half_diagonal_xz(q.bounds) + p.PORTAL_MARGIN
+				var floor_r: float = p.half_diagonal_xz(ROOM) + p.half_diagonal_xz(q.bounds) + p.PORTAL_MARGIN
 				assert_true(d >= floor_r - 1.0e-4, "ring radius %.3f >= %.3f" % [d, floor_r])
 			p.leave()
 			_settle(p, arr)
@@ -278,7 +281,7 @@ func test_arrangement_scale_does_not_shrink_the_room() -> void:
 	_settle(p, arr)
 	var room: Node3D = arr.volume(&"knowledge")
 	assert_true(arr.transform.is_equal_approx(Transform3D.IDENTITY), "unscaled while entered")
-	assert_true((room.global_transform.basis.get_scale() * room.bounds).is_equal_approx(p.ROOM_BOUNDS), "6 m of world")
+	assert_true((room.global_transform.basis.get_scale() * room.bounds).is_equal_approx(ROOM), "6 m of world")
 
 
 func test_floor_is_the_origin_height_not_zero() -> void:
@@ -1117,6 +1120,7 @@ func test_scene_walkthrough_enter_passes_the_origin_floor() -> void:
 		return
 	origin.position.y = 5.0
 	cam.position = Vector3(0.0, 1.6, 0.0)
+	scene.set_server_room_width(ROOM.x)
 	scene._on_hud_control("volume_enter:knowledge")
 	_scene_settle(scene)
 	scene._portals.walkthrough_enabled = true
@@ -1144,11 +1148,11 @@ func test_portals_never_meet_each_other_at_the_maximum_count() -> void:
 		var sizes: Array = []
 		for i: int in n:
 			sizes.append(Vector3(edge, edge, edge))
-		var room_xf: Transform3D = P.room_transform(Vector3.ZERO, heading, P.ROOM_BOUNDS)
-		var xfs: Array[Transform3D] = P.portal_layout(Vector3.ZERO, heading, P.ROOM_BOUNDS, sizes, 1.6)
+		var room_xf: Transform3D = P.room_transform(Vector3.ZERO, heading, ROOM)
+		var xfs: Array[Transform3D] = P.portal_layout(Vector3.ZERO, heading, ROOM, sizes, 1.6)
 		assert_eq(xfs.size(), n)
 		for i: int in n:
-			assert_false(P.boxes_intersect(room_xf, P.ROOM_BOUNDS, xfs[i], sizes[i]), "portal %d clear of the room (%.1f m boxes)" % [i, edge])
+			assert_false(P.boxes_intersect(room_xf, ROOM, xfs[i], sizes[i]), "portal %d clear of the room (%.1f m boxes)" % [i, edge])
 			for j: int in range(i + 1, n):
 				assert_false(P.boxes_intersect(xfs[i], sizes[i], xfs[j], sizes[j]),
 					"portals %d and %d clear of each other (%.1f m boxes, %d portals)" % [i, j, edge, n])

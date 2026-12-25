@@ -111,7 +111,8 @@ async fn an_answer_is_good_for_its_own_challenge_and_once() {
     let event = sign_in(&url, DEMO_ROOM, &theirs).event(&k);
     let entry = answer(socket, auth(&event, DEMO_ROOM)).await;
     refused(entry, "another challenge");
-    // An answer that has been taken, sent again.
+    // An answer that has been taken, sent again. It answers no new connection's challenge, which
+    // is looked at before its use.
     let (socket, challenge) = knock(&url, &[]).await;
     let event = sign_in(&url, DEMO_ROOM, &challenge).event(&k);
     let entry = answer(socket, auth(&event, DEMO_ROOM)).await;
@@ -119,7 +120,7 @@ async fn an_answer_is_good_for_its_own_challenge_and_once() {
     let (socket, _) = knock(&url, &[]).await;
     refused(
         answer(socket, auth(&event, DEMO_ROOM)).await,
-        "used already",
+        "another challenge",
     );
 }
 

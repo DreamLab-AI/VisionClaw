@@ -132,3 +132,14 @@ The gap recorded under Verification, that no test drives the socket end to end, 
 
 Not covered: the agent runtime is told who asked only on the addressed-agent path (`requested_by`).
 Its other tools take no user, so this server's check is the only one.
+
+## Amendment, 2026-12-25: a client may ask for a challenge
+
+Without encryption anybody on the network sees the signed event. One the server has not taken in, because it turned the request away first, a proxy answered, the connection broke or the server restarted, could be used by them for the rest of its minute. Hold to talk is now allowed without encryption on a home network (ADR-2262), so this had to go first.
+
+- `{"type":"challenge"}`, allowed before the sign-in, is answered with `{"type":"challenge","challenge":"<64 hex>"}`, 32 random bytes for this connection. A new request replaces the last.
+- The next `authenticate` event must then carry that value in a `challenge` tag, as for a room (ADR-2264). It has one try.
+- An event with a `challenge` tag is refused wherever that challenge was not set: at an upgrade, on another socket, for an HTTP request (`validate_nip98_token_at`). A refused one is not used up.
+- Nothing changes for a client that does not ask: the web client and encrypted headsets sign as before. The server sends nothing unasked.
+- It does not help against somebody who can change the traffic: they can take over the open socket, or pass the challenge on to the headset and sign their own socket in with its answer.
+- **So a socket signed in by such an answer may do held speech only.** It may send `utterance_status`, `utterance_start`, `utterance_end`, `utterance_cancel` and the sound of an utterance, and `speak` and `speak_stop` once spoken replies are there, which go to the asking socket alone. That is a list of what is allowed (`BY_ANSWER` in `speech_socket_handler.rs`), so a kind added later is refused until somebody puts it there; nothing that acts for the user belongs on it. Everything else is answered with an `error`, sound outside an utterance is dropped, and nothing from the user's other sockets is sent there. An ordinary sign-in on the same socket lifts the limit, since it needs the user's own signature for it. Test: `an_answer_to_a_challenge_is_good_for_held_speech_only`.

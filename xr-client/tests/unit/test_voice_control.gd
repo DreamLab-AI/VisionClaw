@@ -8,6 +8,7 @@ const NetTrust := preload("res://scripts/net_trust.gd")
 const State := preload("res://scripts/voice_control.gd").State
 const DT := 0.1
 const XrPrefs := preload("res://scripts/xr_prefs.gd")
+const GraphParity := preload("res://scripts/graph_parity.gd")
 
 
 class Mic:
@@ -37,10 +38,27 @@ class Mic:
 	func rate() -> float:
 		return 48000.0
 
+	# Each read comes `every_usec` after the last and finds this share of what was due.
+	var clock := 0
+	var every_usec := 100000
+	var share := 1.0
+	var buffer := 48000
+	var cable := true
+
+	func room() -> int:
+		return buffer
+
+	func now_usec() -> int:
+		return clock
+
+	func on_a_cable() -> bool:
+		return cable
+
 	func read() -> PackedVector2Array:
 		var out := PackedVector2Array()
+		clock += every_usec
 		if running and gives:
-			out.resize(4800)
+			out.resize(mini(roundi(every_usec * 0.048 * share), buffer))
 			out.fill(Vector2(0.1, 0.1))
 		return out
 
@@ -237,19 +255,231 @@ func test_a_server_without_a_recogniser_is_said_plainly() -> void:
 	assert_string_contains(_scene.hud.settings_pages.voice_line.text, "no speech recogniser")
 
 
-func test_no_audio_goes_over_a_connection_others_can_read() -> void:
-	_scene._vc_conn.ws_base = "ws://192.0.2.7:3001"
-	_voice.set_on(true)
-	assert_false(_voice.is_on())
-	assert_string_contains(_scene.hud.settings_pages.voice_line.text, "not encrypted")
+func test_nothing_goes_unencrypted_to_an_address_outside() -> void:
+	for outside: String in ["ws://203.0.113.7:3001", "ws://100.64.0.1:3001", "ws://[2606:4700::1111]:3001", "ws://[::ffff:8.8.8.8]:3001", "ws://two words"]:
+		_scene._vc_conn.ws_base = outside
+		_voice.set_on(true)
+		assert_false(_voice.is_on(), outside)
+		assert_eq(_link.opened, 0, "nothing is dialled")
+		assert_string_contains(_line(), "not encrypted")
 	# Nor after a move to such a server.
-	_scene._vc_conn.ws_base = "wss://server.local:3001"
+	_scene._vc_conn.ws_base = "ws://192.168.0.2:3001"
 	_ready_to_hear()
 	_hold(5)
-	_scene._vc_conn.ws_base = "ws://192.0.2.7:3001"
+	_scene._vc_conn.ws_base = "ws://203.0.113.7:3001"
 	_voice.server_changed()
 	assert_false(_voice.is_on())
 	assert_false(_mic.running)
+	assert_string_contains(_line(), "not on your local network")
+
+
+func _line() -> String:
+	return _scene.hud.settings_pages.voice_line.text
+
+
+func test_unencrypted_at_home_it_works_and_says_who_could_listen() -> void:
+	for home: String in ["ws://192.168.0.2:3001", "ws://172.17.0.2:3001", "ws://[fd00::7]:3001", "ws://server.local:3001"]:
+		_scene._vc_conn.ws_base = home
+		assert_false(_line().contains(_voice.EXPOSED), "off, there is nothing to hear")
+		_mic.allowed = false
+		_voice.set_on(true)
+		assert_string_contains(_line(), _voice.EXPOSED, "before the microphone is even allowed")
+		_mic.allowed = true
+		_mic.answered.emit(true)
+		assert_eq(_link.log.count("start"), 0, "before anything is said")
+		assert_string_contains(_card(), _voice.EXPOSED)
+		_ready_to_hear()
+		assert_eq(_link.url, home + "/ws/speech")
+		assert_string_contains(_line(), _voice.EXPOSED)
+		_hold(5)
+		assert_true(_mic.running)
+		assert_string_contains(_card(), _voice.EXPOSED, "and while it listens")
+		_voice.set_muted(true)
+		assert_string_contains(_line(), _voice.EXPOSED)
+		_voice.set_muted(false)
+		_voice.step(DT, false)
+		_voice.set_on(false)
+		assert_false(_line().contains(_voice.EXPOSED))
+		_link.log.clear()
+
+
+# Whoever passes the traffic on can change the words that come back.
+func test_unencrypted_no_command_does_more_than_move_the_wearer_or_the_view() -> void:
+	_load_graph(["Harbour 1", "Harbour 2"])
+	_scene._vc_conn.ws_base = "ws://192.168.0.2:3001"
+	_ready_to_hear()
+	watch_signals(_scene.hud)
+	var said := {
+		"find": "go to harbour", "choose": "two", "dismiss": "cancel", "open_document": "open page",
+		"clear_selection": "clear selection", "fit_view": "fit view", "back": "go back",
+		"show": "hide agents", "place": "legend", "labels": "hide labels", "next_volume": "next box",
+		"volume": "switch to ontology", "help": "help", "mute": "mute",
+	}
+	assert_eq(said.keys().size(), _voice.WITHOUT_ENCRYPTION.size())
+	for kind: String in said:
+		assert_has(_voice.WITHOUT_ENCRYPTION, kind)
+		var names := PackedStringArray()
+		for vid: StringName in _voice._visible_volumes():
+			names.append(str(_scene.VOLUME_BINDINGS[vid]["name"]))
+		if kind == "dismiss":
+			_hear("go to harbour")
+		assert_eq(str(VoiceGrammar.parse(said[kind], names, not _voice._choices.is_empty()).get("kind")), kind)
+		_hear(said[kind])
+		assert_false(_card().contains(_voice.NEEDS_ENCRYPTION), kind)
+		assert_eq(_scene._any_grab_id(), -1, kind)
+		assert_eq(_scene._vc_conn.ws_base, "ws://192.168.0.2:3001", kind)
+		for http: HTTPRequest in _scene.find_children("*", "HTTPRequest", true, false):
+			if http.name not in [&"DocHttp"]:
+				assert_eq(http.get_http_client_status(), HTTPClient.STATUS_DISCONNECTED, "%s asks through %s" % [kind, http.name])
+	assert_signal_not_emitted(_scene.hud, "control_pressed")
+	assert_signal_not_emitted(_scene.hud, "decision_submitted")
+
+
+# Somebody who changes the words could have a signed request sent, read what comes back or use the
+# request again. So what they can have said is said, and two real servers listen for anything at all:
+# one where the signed requests go, one at the other end of the graph's socket.
+func test_unencrypted_nothing_that_can_be_said_has_the_headset_ask_the_server() -> void:
+	var asked := TCPServer.new()
+	assert_eq(asked.listen(0, "127.0.0.1"), OK)
+	OS.set_environment("XR_BACKEND_HTTP", "http://127.0.0.1:%d" % asked.get_local_port())
+	_scene._sync_hud_backend()
+	assert_eq(_scene._memory_cloud._http_base, _scene._http_base(), "precondition: it asks our server")
+	var graph := TCPServer.new()
+	assert_eq(graph.listen(0, "127.0.0.1"), OK)
+	var peer := WebSocketPeer.new()
+	peer.supported_protocols = ["visionclaw"]
+	_scene._vc_conn.client.connect_to_url("ws://127.0.0.1:%d" % graph.get_local_port(), "")
+	for i: int in 600:
+		_scene._vc_conn.client.poll()
+		peer.poll()
+		if graph.is_connection_available():
+			peer.accept_stream(graph.take_connection())
+		if i > 60 and peer.get_ready_state() == WebSocketPeer.STATE_OPEN:
+			break
+		await get_tree().process_frame
+	assert_eq(peer.get_ready_state(), WebSocketPeer.STATE_OPEN, "precondition")
+	_load_graph(["Harbour 1", "Harbour 2"])
+	_scene._vc_conn.ws_base = "ws://192.168.0.2:3001"
+	_ready_to_hear()
+	# What graph_parity.gd asks every few seconds, whatever is said.
+	var by_the_clock: Array[String] = ["GET " + GraphParity.SETTLE_PATH, "GET " + GraphParity.DEMO_PATH]
+	var heard := func(say: String) -> String:
+		_hear(say)
+		var got: String = ""
+		for i: int in 8:
+			_scene._vc_conn.client.poll()
+			peer.poll()
+			await get_tree().process_frame
+		while asked.is_connection_available():
+			var one: StreamPeerTCP = asked.take_connection()
+			for i: int in 60:
+				one.poll()
+				if one.get_available_bytes() > 0:
+					break
+				await get_tree().process_frame
+			var line: String = one.get_utf8_string(one.get_available_bytes()).get_slice(" HTTP", 0)
+			if line not in by_the_clock:
+				got += line + " "
+		while peer.get_available_packet_count() > 0:
+			var frame: String = peer.get_packet().get_string_from_utf8()
+			if not frame.begins_with('{"type":"ping"'):  # it keeps time by itself
+				got += frame
+		return got
+	await heard.call("help")  # the client's own greetings
+	var all: PackedStringArray = VoiceGrammar.shows_and_places()
+	assert_has(all, "show memory")
+	assert_has(all, "hide agents")
+	assert_has(all, "agents")
+	assert_has(all, "server")
+	# Each from both sides: shown when it was hidden, and hidden when it was shown.
+	all += all + PackedStringArray(["go to harbour", "two", "clear selection", "fit view", "go back", "next box", "switch to ontology", "help"])
+	for say: String in all:
+		assert_eq(await heard.call(say), "", "“%s”" % say)
+		assert_eq(_card().contains(_voice.NEEDS_ENCRYPTION), say in ["show memory", "agents"], say)
+	assert_false(_scene._memory_cloud.is_enabled())
+	# Shown by hand, it may be hidden by voice.
+	_scene._memory_cloud._enabled = true
+	assert_eq(await heard.call("hide memory"), "")
+	assert_false(_scene._memory_cloud.is_enabled())
+	# With encryption it is asked for, and the servers above do see it.
+	_scene._vc_conn.ws_base = "wss://192.168.0.2:3001"
+	assert_eq(await heard.call("show memory"), "GET /api/memory-cloud ")
+	assert_eq(await heard.call("agents"), "GET /api/bots/data ")
+	OS.unset_environment("XR_BACKEND_HTTP")
+	peer.close()
+
+
+func test_a_command_added_later_is_refused_without_encryption_until_it_is_allowed() -> void:
+	_ready_to_hear()
+	var vids: Array[StringName] = _voice._visible_volumes()
+	for base: String in ["ws://192.168.0.2:3001", "ws://server.local:3001"]:
+		_scene._vc_conn.ws_base = base
+		_voice._carry_out({"kind": "added_later"}, "do it", vids)
+		assert_string_contains(_card(), _voice.NEEDS_ENCRYPTION, base)
+	for base: String in ["wss://server.local:3001", "ws://127.0.0.1:3001"]:
+		_scene._vc_conn.ws_base = base
+		_voice._carry_out({"kind": "added_later"}, "do it", vids)
+		assert_false(_card().contains(_voice.NEEDS_ENCRYPTION), base)
+
+
+func test_encrypted_or_on_this_device_there_is_no_such_warning() -> void:
+	for base: String in ["wss://server.local:3001", "wss://203.0.113.7:3001", "ws://127.0.0.1:3001", "ws://localhost:3001", "ws://[::1]:3001"]:
+		_scene._vc_conn.ws_base = base
+		_ready_to_hear()
+		assert_false(_line().contains(_voice.EXPOSED), base)
+		_hold(5)
+		assert_true(_mic.running, base)
+		assert_false(_card().contains(_voice.EXPOSED), base)
+		_voice.set_on(false)
+
+
+# Only the connection can tell where a name leads, and it may lead elsewhere the next time.
+func test_a_name_that_turns_out_to_lead_outside_turns_voice_off_and_says_why() -> void:
+	_scene._vc_conn.ws_base = "ws://server.example.org:3001"
+	_ready_to_hear()
+	_hold(5)
+	_link.events = [{"kind": "closed"}] as Array[Dictionary]
+	_voice.step(DT, false)
+	assert_true(_voice.is_on(), "it tries again")
+	for i: int in 30:
+		_voice.step(DT, false)
+	assert_eq(_link.opened, 2)
+	_link.events = [{"kind": "failed", "problem": JSON.stringify({"kind": "exposed", "authority": "server.example.org:3001", "detail": "203.0.113.7"})}] as Array[Dictionary]
+	_voice.step(DT, false)
+	assert_false(_voice.is_on())
+	assert_string_contains(_line(), "not on your local network")
+	assert_string_contains(_card(), "not on your local network")
+	for i: int in 400:
+		_voice.step(DT, false)
+	assert_eq(_link.opened, 2, "and does not try again")
+
+
+func test_a_server_too_old_to_sign_in_to_safely_turns_voice_off_and_says_why() -> void:
+	_scene._vc_conn.ws_base = "ws://192.168.0.2:3001"
+	_ready_to_hear()
+	_link.events = [{"kind": "failed", "problem": JSON.stringify({"kind": "old_server", "authority": "192.168.0.2:3001", "detail": ""})}] as Array[Dictionary]
+	_voice.step(DT, false)
+	assert_false(_voice.is_on())
+	assert_string_contains(_line(), "too old")
+
+
+func test_the_warning_goes_and_comes_with_the_server() -> void:
+	_ready_to_hear()
+	assert_false(_line().contains(_voice.EXPOSED))
+	_scene._vc_conn.ws_base = "ws://192.168.0.2:3001"
+	_voice.server_changed()
+	assert_true(_voice.is_on())
+	assert_string_contains(_line(), _voice.EXPOSED)
+	assert_string_contains(_card(), _voice.EXPOSED, "said before the first word to this server")
+	_scene._vc_conn.ws_base = "wss://server.local:3001"
+	_voice.server_changed()
+	assert_false(_line().contains(_voice.EXPOSED))
+
+
+func test_an_address_says_whether_it_is_a_number_outside() -> void:
+	assert_true(bool(ServerTrust.read_address("ws://203.0.113.7:1")["outside"]))
+	assert_false(bool(ServerTrust.read_address("ws://10.0.0.7:1")["outside"]))
+	assert_false(bool(ServerTrust.read_address("ws://server.example.org:1")["outside"]), "a name says nothing")
 
 
 func test_without_a_key_there_is_no_voice() -> void:
@@ -1106,6 +1336,110 @@ func test_sending_ends_with_a_word_when_the_server_never_answers() -> void:
 	assert_eq(_voice.state, State.CONNECTING, "and made anew")
 
 
+# --- a microphone that loses sound --------------------------------------------------------
+
+const LOSING := "The microphone is losing sound. Check its USB connection."
+
+
+# Holds the control while `seconds` pass by the clock, in 60 reads, and lets go.
+func _talk_for(seconds: float, share: float) -> void:
+	_mic.every_usec = roundi(seconds / 60.0 * 1.0e6)
+	_mic.buffer = 4096
+	_mic.share = share
+	_hold(60)
+	_voice.step(DT, false)
+
+
+func test_a_microphone_that_gives_all_it_states_is_not_spoken_of() -> void:
+	_ready_to_hear()
+	_talk_for(2.0, 1.0)
+	assert_eq(_voice.state, State.RECOGNISING)
+	assert_false(_card().contains("losing"))
+	assert_almost_eq(_voice._tally.pace(), 48000.0, 100.0)
+	_talk_for(2.0, 0.95)
+	assert_false(_card().contains("losing"), "nor one that is a little behind")
+
+
+func test_a_microphone_that_gives_little_over_half_is_named_on_the_card() -> void:
+	_ready_to_hear()
+	_talk_for(2.0, 0.57)
+	assert_true(_card().contains(LOSING), _card())
+	assert_almost_eq(_voice._tally.pace(), 27360.0, 100.0)
+	_link.events = [{"kind": "utterance", "id": _link.id, "state": "heard", "text": "Help."}] as Array[Dictionary]
+	_voice.step(DT, false)
+	assert_true(_card().contains(LOSING), "also when words came back")
+	_talk_for(0.5, 1.0)
+	assert_eq(_voice.state, State.RECOGNISING)
+	assert_false(_card().contains("losing"), "a new press is judged anew")
+
+
+func test_nothing_said_and_a_failure_name_it_too() -> void:
+	_ready_to_hear()
+	_talk_for(2.0, 0.57)
+	_link.events = [{"kind": "utterance", "id": _link.id, "state": "failed", "text": "Nothing was heard."}] as Array[Dictionary]
+	_voice.step(DT, false)
+	assert_true(_card().contains("Nothing was heard.\n" + LOSING), _card())
+
+
+func test_a_headset_with_its_own_microphone_is_told_of_no_cable() -> void:
+	_mic.cable = false
+	_ready_to_hear()
+	_talk_for(2.0, 0.57)
+	assert_true(_card().contains("The microphone is losing sound."))
+	assert_false(_card().contains("USB"))
+
+
+func test_a_picture_that_stands_still_is_not_the_microphones_fault() -> void:
+	_ready_to_hear()
+	_mic.buffer = 4096
+	_mic.every_usec = 33333
+	_hold(30)
+	# A quarter of a second without a read: the buffer went round and holds the end of it only.
+	for i: int in 5:
+		_mic.every_usec = 250000
+		_hold(1)
+		_mic.every_usec = 33333
+		_hold(4)
+	_voice.step(DT, false)
+	assert_eq(_voice.state, State.RECOGNISING)
+	assert_false(_card().contains("losing"), _card())
+	assert_almost_eq(_voice._tally.pace(), 48000.0, 100.0)
+
+
+func test_a_short_press_is_not_judged() -> void:
+	_ready_to_hear()
+	_talk_for(0.9, 0.57)
+	assert_eq(_voice.state, State.RECOGNISING)
+	assert_false(_card().contains("losing"))
+
+
+func test_a_microphone_that_falls_silent_during_the_press_is_named() -> void:
+	_ready_to_hear()
+	_mic.every_usec = 20000
+	_mic.buffer = 4096
+	_hold(30)
+	_mic.gives = false
+	_hold(30)
+	_voice.step(DT, false)
+	assert_true(_card().contains(LOSING))
+
+
+func test_sound_that_comes_in_pieces_is_counted_whole() -> void:
+	# The device hands over 1,024 frames at a time, and nine reads in ten find nothing or one piece.
+	var tally: RefCounted = preload("res://scripts/mic_tally.gd").new()
+	for start: int in [0, 7000, 14000, 21000]:
+		tally.reset()
+		var given: int = 0
+		for i: int in 100:
+			var now: int = start + i * 11111
+			var got: int = int(now * 0.048 / 1024.0) * 1024 - given
+			given += got
+			tally.add(got, now, 48000.0, 4096)
+		assert_gt(tally.seconds, 1.0)
+		assert_false(tally.is_losing(48000.0), "%d: %d" % [start, tally.pace()])
+		assert_almost_eq(tally.pace(), 48000.0, 48000.0 * 0.04)
+
+
 func test_a_touch_of_the_control_leaves_the_last_sentence_alone() -> void:
 	_ready_to_hear()
 	_hold(5)
@@ -1466,6 +1800,13 @@ func test_what_came_of_a_command_is_said_and_nothing_that_was_heard() -> void:
 	_hear("dim the hologram")
 	assert_string_contains(_link.said[1], "not something I know")
 	assert_false(_link.said[1].contains("hologram"), "what was heard stands on the card only")
+
+
+func test_what_is_refused_without_encryption_is_said_too() -> void:
+	_scene._vc_conn.ws_base = "ws://192.168.0.2:3001"
+	_speaking_server()
+	_hear("show memory")
+	assert_eq(_link.said, [_voice.NEEDS_ENCRYPTION] as Array[String])
 
 
 func test_a_reply_is_played_to_its_end() -> void:
