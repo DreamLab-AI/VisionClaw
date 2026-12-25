@@ -10,7 +10,7 @@
  *     control whose slot is empty is hidden or falls back, never dead.
  *  5. The seven section launchers, hotkeys 1–7.
  *
- * When the dock does not fit the viewport, the five dials fold into one "Dials"
+ * When the dock does not fit the viewport, or the window is low, the five dials fold into one "Dials"
  * menu (useDockCompact), so no control is ever positioned off-screen.
  */
 
@@ -118,10 +118,10 @@ const DialsMenu: React.FC = () => (
   </DropdownMenu.Root>
 );
 
-const PhysicsToggle: React.FC = () => {
+const PhysicsToggle: React.FC<{ compact: boolean }> = ({ compact }) => {
   const [enabled, setEnabled] = useSettingField<boolean>(PHYSICS_ENABLED_PATH);
   return (
-    <div className="flex flex-col items-center gap-1" title={`Physics simulation on or off. ${SCOPE_TEXT.shared}`}>
+    <div className={`flex items-center ${compact ? 'gap-2' : 'flex-col gap-1'}`} title={`Physics simulation on or off. ${SCOPE_TEXT.shared}`}>
       <SettingToggle
         field={PHYSICS_FIELD}
         testId="macro-physics"
@@ -305,7 +305,7 @@ export const MacroBar: React.FC = () => {
 
       <Divider />
 
-      <PhysicsToggle />
+      <PhysicsToggle compact={compact} />
       <ResetLayoutButton />
 
       <Divider />

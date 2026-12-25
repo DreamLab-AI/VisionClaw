@@ -485,3 +485,5 @@ The physics sliders are built from the server's table, the manifest names a slid
 The one write that touches both rules, as cargo fmt wants it.
 
 **The decision holds.**
+
+**Note 2026-12-25: the dock is flat in a low window.** In a window of at most 800 px height the five dials fold into the "Dials" menu, as they do in a narrow one (`useDockCompact`), and the Physics switch has its word beside it. On a laptop of 1366x768 the two bottom rows took 138 px; they now take about 100.
