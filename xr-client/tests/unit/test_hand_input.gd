@@ -258,6 +258,33 @@ func test_two_fists_scale_the_arrangement() -> void:
 	await _free(scene)
 
 
+func test_two_fists_turn_and_scale_the_room_one_is_in() -> void:
+	var scene: Node3D = await _make_scene()
+	scene._portals.offline_check = Callable()
+	assert_true(scene._portals.enter(&"ontology", _head.origin))
+	_point(scene, LEFT, "open", FAR)
+	_point(scene, RIGHT, "open", FAR)
+	assert_false(scene._portals.is_transitioning(), "precondition")
+	_hands[LEFT].point_at("fist", FAR, _head)
+	_point(scene, RIGHT, "fist", FAR)
+	assert_true(scene._two_hand_active)
+	for i: int in 20:
+		_hands[LEFT].point_at("fist", FAR + Vector3(-0.5 * i, 0.0, 0.0), _head)
+		_hands[RIGHT].point_at("fist", FAR + Vector3(0.5 * i, 0.0, 0.0), _head)
+		_step(scene)
+	var by_hand: Transform3D = scene._arrangement.transform
+	assert_gt(by_hand.basis.get_scale().x, 1.1)
+	scene.leave_volume_space()
+	_step(scene, 60)
+	assert_eq(scene._arrangement.transform, Transform3D.IDENTITY)
+	scene._portals.enter(&"ontology", _head.origin)
+	_hands[LEFT].point_at("open", FAR, _head)
+	_hands[RIGHT].point_at("open", FAR, _head)
+	_step(scene, 60)
+	assert_true(scene._arrangement.transform.is_equal_approx(by_hand), "found as the fists left it")
+	await _free(scene)
+
+
 func test_a_fist_beside_the_panel_carries_it_and_a_lost_hand_leaves_it() -> void:
 	var scene: Node3D = await _make_scene()
 	_point(scene, RIGHT, "open", FAR)

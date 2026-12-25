@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 2a69fcffaac9c68e919e0b43c3d37aaee4bc558a
+verified_commit: c149ba9b8a3e733b3c7b69569572098bc7341618
 verified_paths: [xr-client/scripts/agent_choreography.gd, xr-client/scripts/agent_effects.gd, xr-client/scripts/agent_role.gd, xr-client/scripts/graph_scene.gd, xr-client/scenes/GraphScene.tscn, xr-client/rust/src/render_store.rs, xr-client/rust/src/binary_protocol.rs, xr-client/scripts/spatial_volume.gd]
 owner: jjohare
 review_trigger: a DID↔wire-id bridge lands (ADR-140 §5), or a second embodiment consumer (Quest build) ships
@@ -479,5 +479,11 @@ Agents' frames, hoops and glows share draws in `crowd_view.gd` and `agent_role.g
 ## Re-verified 2026-12-25 (`2a69fcffa`, pointers with the frames, a route in two calls)
 
 Pointers are drawn with the role frames, in one call, and the struts of a hoop meet without overlapping. Who owns a pose is untouched.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`c149ba9b8`, both grips in a room again)
+
+`graph_scene.gd`: both grips take the room one is in again (ADR-2166, item 5), and Fit view puts it back in the dark. Agents and people are placed as before.
 
 **The decision holds.** Checked by reading the diff.

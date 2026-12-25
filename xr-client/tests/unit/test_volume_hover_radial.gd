@@ -168,43 +168,6 @@ func test_reduce_motion_teleports_by_a_cut_in_the_dark() -> void:
 	await _free(scene)
 
 
-func test_two_hands_do_not_turn_a_room_that_is_entered_or_changing() -> void:
-	var scene: Node3D = await _make_scene()
-	var left := XRControllerTracker.new()
-	left.name = &"left_hand"
-	XRServer.add_tracker(left)
-	var place := func(l: Vector3, r: Vector3) -> void:
-		left.set_pose(&"aim", Transform3D(Basis.IDENTITY, l), Vector3.ZERO, Vector3.ZERO, XRPose.XR_TRACKING_CONFIDENCE_HIGH)
-		_tracker.set_pose(&"aim", Transform3D(Basis.IDENTITY, r), Vector3.ZERO, Vector3.ZERO, XRPose.XR_TRACKING_CONFIDENCE_HIGH)
-	# Runs the gesture alone, hands closed then moved apart and tilted.
-	var gesture := func() -> bool:
-		var was: Transform3D = scene._arrangement.global_transform
-		place.call(Vector3(-0.2, 1.2, 0.0), Vector3(0.2, 1.2, 0.0))
-		for t: XRControllerTracker in [left, _tracker]:
-			t.set_input(&"grip", 1.0)
-		scene._update_two_hand_manip(0.02)
-		place.call(Vector3(-0.4, 1.0, 0.0), Vector3(0.4, 1.4, 0.0))
-		scene._update_two_hand_manip(0.02)
-		var changed: bool = not scene._arrangement.global_transform.is_equal_approx(was)
-		for t: XRControllerTracker in [left, _tracker]:
-			t.set_input(&"grip", 0.0)
-		scene._update_two_hand_manip(0.02)
-		return changed
-	assert_true(scene._portals.enter(&"ontology", Vector3(0.0, 1.6, 0.0)))
-	assert_true(scene._portals.is_transitioning())
-	assert_false(gesture.call(), "while the room is changing")
-	for i: int in 60:
-		scene._tick_portals(0.02)
-	assert_true(scene._portals.is_entered())
-	assert_false(gesture.call(), "while entered")
-	scene._portals.force_leave()
-	for i: int in 60:
-		scene._tick_portals(0.02)
-	assert_true(gesture.call(), "back in the ring it works again")
-	XRServer.remove_tracker(left)
-	await _free(scene)
-
-
 # Not an assertion on speed (the machine is shared): it prints the cost for the record.
 func test_hover_cost_at_thirteen_thousand_nodes() -> void:
 	var scene: Node3D = await _make_scene()

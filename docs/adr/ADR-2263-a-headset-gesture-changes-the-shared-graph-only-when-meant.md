@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2033, ADR-2172]
-verified_commit: 2a69fcffaac9c68e919e0b43c3d37aaee4bc558a
+verified_commit: c149ba9b8a3e733b3c7b69569572098bc7341618
 verified_paths: [xr-client/scripts/graph_scene.gd, xr-client/scripts/hud.gd, xr-client/scripts/hud_decisions.gd, xr-client/scripts/xr_theme.gd, xr-client/rust/src/interaction.rs, xr-client/scenes/HUD.tscn, xr-client/scenes/RadialMenu.tscn]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first headset session with two people in one room; a change to the drag protocol
@@ -130,5 +130,11 @@ A refused or ended drag opens the hand, and messages name the page. What a gestu
 ## Re-verified 2026-12-25 (`2a69fcffa`, pointers with the frames, a route in two calls)
 
 `graph_scene.gd`: one line, which tells the texts when a memory route is shown. No gesture changes.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`c149ba9b8`, both grips in a room again)
+
+`graph_scene.gd`: both grips take the room one is in again (ADR-2166, item 5), and Fit view puts it back in the dark. That is the wearer's own view: nothing is sent, and the shared graph is not changed by it. `hud.gd`: the words of a hint.
 
 **The decision holds.** Checked by reading the diff.
