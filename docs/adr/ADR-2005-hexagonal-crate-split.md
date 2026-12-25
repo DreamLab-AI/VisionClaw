@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 3c5c8674c971e641f9ac2da93959adba0f5029a2
+verified_commit: 24242e0bdd5e669d1592631e159b98c27e88d144
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -1092,3 +1092,9 @@ Asking the driver for a card returned a panic where there is none; it is an erro
 Five reviewed branches together: private names in titles, ontology classes during a sync, figures nobody measures, one ingest path, and the unused pages route. The combination was reviewed and tested at a358dab17.
 
 **The decision holds.**
+
+## Re-verified 2026-12-25 (`24242e0bd`, an emptied graph store is filled again)
+
+In `graph_service_supervisor.rs` one comment changed. No crate gained or lost a dependency.
+
+**The decision holds.** Checked by reading the diff.

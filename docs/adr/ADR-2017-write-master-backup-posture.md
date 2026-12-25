@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 790974b740fa742b4619d96b79c6481eda58e483
+verified_commit: 24242e0bdd5e669d1592631e159b98c27e88d144
 verified_paths: [src/services/data_reconciliation.rs, src/services/github_sync_service.rs, scripts/backup-sqlite.sh, scripts/backup-secrets.sh]
 owner: jjohare
 review_trigger: an Oxigraph/RocksDB PITR or backup requirement, a cross-store consistency incident, or wiring RuVector delete-propagation
@@ -500,3 +500,9 @@ The merge joins two sides that were each verified above. In the files this recor
 `github_sync_service.rs`: a sync reports each published page's approval state (ADR-2267), the roster is part of the publication rule, and a full sync that was stopped is done again. It adds one key to the settings database and no store to back up.
 
 **The decision holds.** Checked by reading the diff to main.
+
+## Re-verified 2026-12-25 (`24242e0bd`, an emptied graph store is filled again)
+
+`github_sync_service.rs`: if the graph store has none of the published pages, a sync reads every page again and fills it, without clearing. This makes the corpus restore a lost graph as this record assumes; the recorded history and what was made at run time are not restored by it. No new store and no new key in the settings database.
+
+**The decision holds.** Checked by reading the diff.

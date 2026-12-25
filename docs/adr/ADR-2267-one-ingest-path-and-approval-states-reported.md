@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 790974b740fa742b4619d96b79c6481eda58e483
+verified_commit: 24242e0bdd5e669d1592631e159b98c27e88d144
 verified_paths: [src/services/file_service.rs, src/services/corpus_source/mod.rs, src/services/corpus_source/local.rs, src/handlers/admin_sync_handler.rs, crates/vault-core/src/apply.rs, src/services/proposal_spine.rs, client/src/features/graph/components/NodeDetailPanel.tsx]
 owner: jjohare
 review_trigger: a second way to build the graph from the corpus, or a proposal that a sync refuse or hide pages by their approval state
@@ -101,3 +101,9 @@ were checked only by the `vault verify` command.
 Main changed some of these files as well: how the setting for signed proposals is read, how the panel follows a page to its new number, and what a withdrawn page leaves in the mirror. None of it adds a second way to build the graph or acts on an approval state.
 
 **The decision holds.** Checked by reading the diff to main.
+
+## Re-verified 2026-12-25 (`24242e0bd`, an emptied graph store is filled again)
+
+The answer of a sync also says whether the store was built anew and why every page was read. It is still the one ingest path, and approval states are reported and not enforced.
+
+**The decision holds.** Checked by reading the diff.

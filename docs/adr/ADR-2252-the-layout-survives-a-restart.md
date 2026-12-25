@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2241]
-verified_commit: 3c5c8674c971e641f9ac2da93959adba0f5029a2
+verified_commit: 24242e0bdd5e669d1592631e159b98c27e88d144
 verified_paths: [src/actors/gpu/saved_layout.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_supervisor.rs, src/services/github_sync_service.rs, src/actors/graph_state_actor.rs, src/services/node_analytics.rs, src/actors/node_numbers.rs]
 owner: jjohare
 review_trigger: a layout file above about 20 MB, more than one layout per server, or a move of the positions into the graph store
@@ -426,3 +426,9 @@ The merge joins two sides that were each verified above. In the files this recor
 Five reviewed branches together: private names in titles, ontology classes during a sync, figures nobody measures, one ingest path, and the unused pages route. The combination was reviewed and tested at a358dab17.
 
 **The decision holds.**
+
+## Re-verified 2026-12-25 (`24242e0bd`, an emptied graph store is filled again)
+
+`github_sync_service.rs`: a graph store that was emptied is filled again by the next sync. The saved layout is a file of its own and not touched by it. How a sync treats positions is as before.
+
+**The decision holds.** Checked by reading the diff.
