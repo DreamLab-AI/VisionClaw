@@ -3,6 +3,7 @@
 
 import type { PhysicsSettings, QualityGateSettings, SemanticForceSettings } from './types';
 import semanticDoc from '../../features/control-center/registry/semanticFields.json';
+import { PHYSICS_FIELD_DEFAULTS } from '../../features/control-center/registry/physicsSettings';
 
 /**
  * Defaults of the physics `semantic` group, taken from the document the Rust definition emits
@@ -19,78 +20,13 @@ export function semanticDefaults(): SemanticForceSettings {
 }
 
 // ============================================================================
-// Physics defaults — must mirror Rust SimParams defaults exactly
+// Physics defaults
 // ============================================================================
 
+/** The server's own defaults, from the document its settings table emits. */
 export const DEFAULT_PHYSICS_SETTINGS: Partial<PhysicsSettings> = {
+  ...(PHYSICS_FIELD_DEFAULTS as Partial<PhysicsSettings>),
   semantic: semanticDefaults(),
-  // --- Simulation control ---
-  enabled: true,
-  autoBalance: false,
-  dt: 0.016,
-  iterations: 50,
-  warmupIterations: 100,
-  coolingRate: 0.001,
-  globalSpeed: 1.0,
-  damping: 0.9,
-
-  // --- Core forces (canonical compact profile — settles within ~400u bounds) ---
-  springK: 12.0,
-  repelK: 120.0,
-  restLength: 50.0,
-  centerGravityK: 0.2,
-  gravity: 0.002,
-  maxForce: 150.0,
-  maxVelocity: 100.0,
-
-  // --- Repulsion & spacing ---
-  maxRepulsionDist: 400.0,
-  separationRadius: 2.1155233,
-  gridCellSize: 50.0,
-  repulsionSofteningEpsilon: 0.0001,
-
-  // --- Bounds ---
-  // Soft-cube containment sized to the ~400-unit graph envelope. Client fallback
-  // only — the backend PhysicsSettings::default() is the single source of truth
-  // and is hydrated over these on connect.
-  enableBounds: true,
-  boundsSize: 1600.0,
-  boundaryDamping: 0.95,
-
-  // --- Layout forces (FA2 / dual-graph) ---
-  linLogMode: true,
-  scalingRatio: 0.1,
-  adaptiveSpeed: true,
-  ssspAlpha: 1.5,
-  axisCompressionZ: 1.0,
-  enableDualDiscLayout: false,
-  dagBiasK: 0.0,
-  dagLevelDistance: 60.0,
-  layoutMode: 'forceDirected',
-
-  // --- Per-population spring strength (independent KG/ontology/agent layout control) ---
-  springKKnowledge: 1.0,
-  springKOntology: 1.0,
-  springKAgent: 1.0,
-  streamChunkNodes: 2500,
-  streamMoveThreshold: 0.05,
-  streamAckTimeoutMs: 500,
-
-  // --- Constraints ---
-  constraintRampFrames: 60,
-  constraintMaxForcePerNode: 50.0,
-  ontologyConstraintsEnabled: true,
-  ontologyConstraintStrength: 0.6,
-  hierarchyAffinity: 0.0,
-  weightingMode: 'legacy',
-  repulsionMode: 'uniform',
-  hubDamping: 0.0,
-  weightMin: 0.25,
-  weightMax: 4.0,
-  clusterStrength: 0.0,
-
-  // --- Misc ---
-  temperature: 0.0,
 };
 
 // ============================================================================

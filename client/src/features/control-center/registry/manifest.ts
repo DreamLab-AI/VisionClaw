@@ -174,6 +174,7 @@ export function buildManifest(): SettingsManifest {
       if (f.min !== undefined) entry.min = f.min;
       if (f.max !== undefined) entry.max = f.max;
       if (f.step !== undefined) entry.step = f.step;
+      if (f.track !== undefined) entry.track = f.track;
       if (f.action !== undefined) entry.action = f.action;
       settings.push(entry);
     }

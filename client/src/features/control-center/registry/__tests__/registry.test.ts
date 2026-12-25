@@ -445,7 +445,7 @@ describe('control-center settings registry', () => {
     expect(ALL_PATHS).not.toContain('qualityGates.layoutMode');
     const field = REGISTRY.flatMap((g) => g.fields).find((f) => f.key === 'layoutMode')!;
     expect(field.options).toEqual([
-      'forceDirected', 'hierarchical', 'radial', 'dagLeftRight', 'typeClustering', 'spectral', 'clustered',
+      'forceDirected', 'hierarchical', 'radial', 'dagLeftRight', 'typeClustering', 'spectral', 'temporal', 'clustered',
     ]);
   });
 
@@ -606,13 +606,6 @@ describe('control-center settings registry', () => {
   // Every slider's range must be an exact whole number of steps: (max - min) / step
   // must be integral, otherwise the max (and any default sitting on it) is off the
   // step grid and silently snaps on first touch/restore — the defect-3 class of bug.
-  // Known pre-existing off-grid sliders are whitelisted by path (out of defect-3
-  // scope; documented here so future drift on the FIXED fields is still caught).
-  const OFF_GRID_WHITELIST = new Set<string>([
-    'visualisation.graphs.knowledge.physics.maxForce',            // (2000-1)/5     = 399.8
-    'visualisation.graphs.knowledge.physics.constraintMaxForcePerNode', // (2000-1)/5 = 399.8
-  ]);
-
   it('(h) every slider range is a whole number of steps (no step-grid drift)', () => {
     const offenders: string[] = [];
     for (const f of ALL_FIELDS) {
@@ -621,7 +614,6 @@ describe('control-center settings registry', () => {
       expect(typeof f.min, `slider ${id} missing min`).toBe('number');
       expect(typeof f.max, `slider ${id} missing max`).toBe('number');
       expect(typeof f.step, `slider ${id} missing step`).toBe('number');
-      if (OFF_GRID_WHITELIST.has(f.path ?? '')) continue;
       const steps = ((f.max as number) - (f.min as number)) / (f.step as number);
       if (Math.abs(Math.round(steps) - steps) > 1e-6) {
         offenders.push(`${id} → (max-min)/step = ${steps}`);

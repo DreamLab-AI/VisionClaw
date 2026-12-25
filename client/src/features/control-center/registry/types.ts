@@ -35,6 +35,8 @@ export interface RegistryField {
   min?: number;
   max?: number;
   step?: number;
+  /** `log` spreads the range by ratio (registry/sliderTrack.ts); the stored number is unchanged. */
+  track?: 'log';
   options?: string[];
   /** Display labels for `options` (stored value → label). Unlisted options show the stored value. */
   optionLabels?: Record<string, string>;
@@ -126,6 +128,8 @@ export interface ManifestEntry {
   min?: number;
   max?: number;
   step?: number;
+  /** on a `log` slider the native input holds the thumb's place, not the value */
+  track?: 'log';
   action?: string;
   clientOnly: boolean;
   /** inferred endpoint bucket: physics|rendering|qualityGates|nodeFilter|constraints|visual|null */

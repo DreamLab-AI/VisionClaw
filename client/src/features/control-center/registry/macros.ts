@@ -9,6 +9,7 @@ import type { LucideIcon } from 'lucide-react';
 import { Atom } from 'lucide-react';
 import { Sun, Wind, Tags, CloudFog } from 'lucide-react';
 import type { MacroDef } from './types';
+import { physicsField } from './physicsSettings';
 import { scopeFor, strongestScope } from './manifest';
 import { ADAPTIVE_SPEED_PATH, LIN_LOG_PATH, adaptiveSpeedOn, linLogOn, type SettingGetter } from './layoutModes';
 
@@ -20,6 +21,8 @@ const num = (get: SettingGetter, path: string, fallback: number): number => {
 
 const P = 'visualisation.graphs.knowledge.physics.';
 const S = 'visualisation.sceneEffects.';
+/** The stored physics value, or the server's default until it has loaded. */
+const physics = (get: SettingGetter, key: string): number => num(get, `${P}${key}`, physicsField(key).default);
 
 const G = 'visualisation.graphView.';
 
@@ -57,12 +60,12 @@ const MACRO_DEFS: Array<Omit<MacroDef, 'scope'>> = [
     ],
     derive: (get) =>
       linLogOn(get)
-        ? scalingRatioToSpread(num(get, `${P}scalingRatio`, 0.1))
-        : clamp01((num(get, `${P}repelK`, 120) - 40) / 360),
+        ? scalingRatioToSpread(physics(get, 'scalingRatio'))
+        : clamp01((physics(get, 'repelK') - 40) / 360),
     describe: (get) =>
       linLogOn(get)
-        ? `repulsion ${num(get, `${P}scalingRatio`, 0.1).toFixed(2)}, centre gravity ${num(get, `${P}centerGravityK`, 0.2).toFixed(2)}`
-        : `repulsion ${Math.round(num(get, `${P}repelK`, 120))}, spacing ${Math.round(num(get, `${P}restLength`, 50))}`,
+        ? `repulsion ${physics(get, 'scalingRatio').toFixed(2)}, centre gravity ${physics(get, 'centerGravityK').toFixed(2)}`
+        : `repulsion ${Math.round(physics(get, 'repelK'))}, spacing ${Math.round(physics(get, 'restLength'))}`,
   },
   {
     id: 'luminosity',
@@ -95,12 +98,12 @@ const MACRO_DEFS: Array<Omit<MacroDef, 'scope'>> = [
     // Read back the value that acts: globalSpeed with adaptive speed on, damping without it.
     derive: (get) =>
       adaptiveSpeedOn(get)
-        ? clamp01((num(get, `${P}globalSpeed`, 1.0) - 0.05) / 1.95)
-        : clamp01((0.98 - num(get, `${P}damping`, 0.9)) / 0.33),
+        ? clamp01((physics(get, 'globalSpeed') - 0.05) / 1.95)
+        : clamp01((0.98 - physics(get, 'damping')) / 0.33),
     describe: (get) =>
       adaptiveSpeedOn(get)
-        ? `speed ${num(get, `${P}globalSpeed`, 1.0).toFixed(2)}`
-        : `damping ${num(get, `${P}damping`, 0.9).toFixed(2)}`,
+        ? `speed ${physics(get, 'globalSpeed').toFixed(2)}`
+        : `damping ${physics(get, 'damping').toFixed(2)}`,
   },
   {
     id: 'focus',

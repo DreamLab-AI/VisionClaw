@@ -13,6 +13,7 @@
 import React, { useCallback, useEffect, useRef } from 'react';
 import type { RegistryField } from '../registry/types';
 import { emitEchoPulse } from '../echo/echoPulseBus';
+import { LOG_TRACK_STEPS, trackPosition, trackValue } from '../registry/sliderTrack';
 import { cn } from '../../../utils/classNameUtils';
 import '../styles/control-center.css';
 
@@ -24,7 +25,8 @@ export interface SettingSliderProps {
   disabled?: boolean;
 }
 
-function formatValue(value: number, step?: number): string {
+function formatValue(value: number, { step, track }: RegistryField): string {
+  if (track === 'log') return String(Number(value.toPrecision(3)));
   if (step !== undefined && step < 0.01) return value.toFixed(5);
   if (step !== undefined && step < 1) return value.toFixed(2);
   return value.toFixed(0);
@@ -36,21 +38,29 @@ export const SettingSlider: React.FC<SettingSliderProps> = ({ field, testId, val
   const min = field.min ?? 0;
   const max = field.max ?? 100;
   const step = field.step ?? 0.1;
+  // On a log track the native control holds the thumb's position; the store, the readout and
+  // the accessible values always hold the setting itself.
+  const log = field.track === 'log';
+  const toThumb = useCallback(
+    (v: number) => (log ? Math.round(trackPosition(field, v) * LOG_TRACK_STEPS) : v),
+    [field, log]
+  );
 
   // Sync external value changes into the DOM only while the user isn't
   // mid-interaction, so a macro co-drive or palette reveal can move the
   // thumb without fighting an in-progress drag.
   useEffect(() => {
     if (!isDraggingRef.current && inputRef.current) {
-      inputRef.current.value = String(value);
+      inputRef.current.value = String(toThumb(value));
     }
-  }, [value]);
+  }, [value, toThumb]);
 
   const handleInput = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
-      onChange(Number(e.target.value));
+      const thumb = Number(e.target.value);
+      onChange(log ? trackValue(field, thumb / LOG_TRACK_STEPS) : thumb);
     },
-    [onChange]
+    [onChange, field, log]
   );
 
   const handleCommit = useCallback(() => {
@@ -66,7 +76,7 @@ export const SettingSlider: React.FC<SettingSliderProps> = ({ field, testId, val
     <div className="flex flex-col gap-1">
       <div className="flex items-center justify-between">
         <span className="cc-value-readout" data-testid={`${testId}-readout`}>
-          {formatValue(value, field.step)}
+          {formatValue(value, field)}
         </span>
         <span className="cc-helper-text">
           {min}–{max}
@@ -77,10 +87,10 @@ export const SettingSlider: React.FC<SettingSliderProps> = ({ field, testId, val
         type="range"
         id={testId}
         data-testid={testId}
-        defaultValue={value}
-        min={min}
-        max={max}
-        step={step}
+        defaultValue={toThumb(value)}
+        min={log ? 0 : min}
+        max={log ? LOG_TRACK_STEPS : max}
+        step={log ? 1 : step}
         disabled={disabled}
         aria-label={field.label}
         aria-valuemin={min}
