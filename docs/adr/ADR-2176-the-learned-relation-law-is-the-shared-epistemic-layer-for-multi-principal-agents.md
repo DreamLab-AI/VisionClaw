@@ -7,7 +7,7 @@ implementation_status: none
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 52907d530f4598634238a992466d38251423f0eb
+verified_commit: 09f5893dcb05f297e5ddff6c6b6030eeeb453d7f
 relates: [ADR-2174, ADR-2139, ADR-2157, ADR-2160, ADR-2170, ADR-2022, ADR-2115]
 verified_paths: [crates/relational-field/src/lib.rs, crates/relational-field/src/bin/h1.rs, crates/relational-field/results/h1/summary.json, crates/relational-field/Cargo.toml, crates/relational-field/PREREGISTRATION.md, crates/relational-field/PREREGISTRATION-D2.md, src/services/semantic_type_registry.rs, crates/visionclaw-domain/src/utils/visibility_filter.rs, src/handlers/api_handler/graph/mod.rs, docs/DATA-authority-erasure.md]
 owner: jjohare
@@ -276,3 +276,9 @@ Its parts together; no decision changed.
 `visibility_filter.rs` keeps more views and judges the slug of a class IRI. The requirements and conditions of this record are untouched.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`09f5893dc`, Survive a missing card, and remove what nothing filled or proved)
+
+Asking the driver for a card returned a panic where there is none; it is an error now, so the server goes on with its fallback. GET /api/pages and the metadata actor are gone: nothing ever filled it (ADR-2254). So is a test that compared two times of a few milliseconds and said nothing of our code.
+
+**The decision holds.**

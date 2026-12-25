@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 3d3eed72955a45f01d1b941664690a211013f89b
+verified_commit: 09f5893dcb05f297e5ddff6c6b6030eeeb453d7f
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -1074,5 +1074,11 @@ The settings file and tests; no decision changed.
 ## Re-verified 2026-12-24 (`3d3eed729`, The fifth candidate)
 
 Merged branches; the decisions are those of their records.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`09f5893dc`, Survive a missing card, and remove what nothing filled or proved)
+
+Asking the driver for a card returned a panic where there is none; it is an error now, so the server goes on with its fallback. GET /api/pages and the metadata actor are gone: nothing ever filled it (ADR-2254). So is a test that compared two times of a few milliseconds and said nothing of our code.
 
 **The decision holds.**

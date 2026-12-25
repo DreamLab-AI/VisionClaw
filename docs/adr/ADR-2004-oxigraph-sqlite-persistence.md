@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 61d9caeb2e3cd2136e2999586fdeeaedc3ec042f
+verified_commit: 09f5893dcb05f297e5ddff6c6b6030eeeb453d7f
 verified_paths: [Cargo.toml, src/app_state.rs]
 owner: jjohare
 review_trigger: a scale requirement that exceeds a single-node embedded store, or any proposal to reintroduce a networked graph database
@@ -489,3 +489,9 @@ The merge joins two sides that were each verified above. In `src/app_state.rs` m
 `src/app_state.rs` loads the names of unpublished pages from the settings database before anything is served; the database has one more table for them (ADR-2040). Stores and their places are the same. Errors of the first sync are counted in the log and named at debug level.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`09f5893dc`, Survive a missing card, and remove what nothing filled or proved)
+
+Asking the driver for a card returned a panic where there is none; it is an error now, so the server goes on with its fallback. GET /api/pages and the metadata actor are gone: nothing ever filled it (ADR-2254). So is a test that compared two times of a few milliseconds and said nothing of our code.
+
+**The decision holds.**
