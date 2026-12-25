@@ -1127,7 +1127,7 @@ func test_no_decision_counts_while_the_voice_card_shows() -> void:
 	assert_string_contains(_scene._decision_blocked(), "voice card")
 	_scene.hud.decisions._card_shown_ms = -100000  # long settled
 	_scene.hud.decisions._press_decision("approve")
-	assert_eq(_scene.hud.decisions._confirm_outcome, "", "the press armed nothing")
+	assert_null(_scene.hud.decisions._confirm.what, "the press armed nothing")
 	_voice.step(DT, true)
 	assert_false(_voice.card_visible())
 	assert_false(_scene._decision_blocked().contains("voice card"))

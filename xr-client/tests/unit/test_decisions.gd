@@ -1,4 +1,5 @@
 extends "res://tests/unit/xr_rig.gd"
+const HeldPress := preload("res://tests/unit/held_press.gd")
 
 # An approval is given by two presses meant for it, made by somebody who can read the card
 # (ADR-2033, ADR-2263). The real GraphScene and panel, driven by scripted controllers.
@@ -34,7 +35,7 @@ func test_two_deliberate_presses_decide() -> void:
 	_read(scene)
 	_press_on(scene, c["approve"])
 	assert_eq(c["decided"], [], "one press asks")
-	scene.hud.decisions._confirm_armed_ms -= scene.hud.CONFIRM_MIN_GAP_MS
+	HeldPress.of(scene.hud.decisions._confirm).seen()
 	_press_on(scene, c["approve"])
 	assert_eq(c["decided"], [["case-1", "approve"]])
 	await _free(scene)
@@ -48,12 +49,12 @@ func test_presses_meant_for_what_was_there_before_the_card_do_not_decide() -> vo
 	for i: int in 4:  # 0.35 s apart, from the moment it opens
 		b.pressed.emit()
 		scene.hud.decisions._card_shown_ms -= 350
-		scene.hud.decisions._confirm_armed_ms -= 350
+		HeldPress.of(scene.hud.decisions._confirm).seen(350)
 		if i == 0:
-			assert_eq(scene.hud.decisions._confirm_outcome, "", "the first is not even counted")
+			assert_null(scene.hud.decisions._confirm.what, "the first is not even counted")
 	for i: int in 4:
 		b.pressed.emit()
-		scene.hud.decisions._confirm_armed_ms -= 350
+		HeldPress.of(scene.hud.decisions._confirm).seen(350)
 	assert_eq(c["decided"], [], "no run of quick presses adds up to a decision")
 	await _free(scene)
 
@@ -71,7 +72,7 @@ func test_a_card_uncovered_under_a_pressing_ray_waits_to_be_read() -> void:
 			scene.hud.decisions.open_reasoning_keyboard()
 			scene.hud.decisions._keyboard.press("cancel")
 		c["approve"].pressed.emit()
-		assert_eq(scene.hud.decisions._confirm_outcome, "", how)
+		assert_null(scene.hud.decisions._confirm.what, how)
 	await _free(scene)
 
 
@@ -83,13 +84,13 @@ func test_nobody_approves_what_is_out_of_their_sight() -> void:
 	cam.rotation.y = PI  # the panel is now behind the wearer
 	for i: int in 2:
 		_press_on(scene, c["approve"])
-		scene.hud.decisions._confirm_armed_ms -= scene.hud.CONFIRM_MIN_GAP_MS
+		HeldPress.of(scene.hud.decisions._confirm).seen()
 	assert_eq(c["decided"], [])
-	assert_eq(scene.hud.decisions._confirm_outcome, "", "not even the first press counts")
+	assert_null(scene.hud.decisions._confirm.what, "not even the first press counts")
 	cam.rotation.y = 0.0
 	_press_on(scene, c["approve"])
-	assert_eq(scene.hud.decisions._confirm_outcome, "approve", "before them again, it does")
-	scene.hud.decisions._confirm_armed_ms -= scene.hud.CONFIRM_MIN_GAP_MS
+	assert_eq(scene.hud.decisions._confirm.what, "approve", "before them again, it does")
+	HeldPress.of(scene.hud.decisions._confirm).seen()
 	cam.rotation.y = PI
 	_press_on(scene, c["approve"])
 	assert_eq(c["decided"], [], "nor the second, once they have turned away")
@@ -105,7 +106,7 @@ func test_nobody_approves_a_card_whose_back_is_to_them() -> void:
 	cam.global_position = panel.global_position - _hud_normal(scene)
 	cam.look_at(panel.global_position, Vector3.UP)
 	c["approve"].pressed.emit()
-	assert_eq(scene.hud.decisions._confirm_outcome, "", "looked at, but only from behind")
+	assert_null(scene.hud.decisions._confirm.what, "looked at, but only from behind")
 	await _free(scene)
 
 
@@ -118,7 +119,7 @@ func test_nobody_approves_a_card_the_node_menu_covers() -> void:
 	scene._radial.open([{"label": "One", "action": "none"}], panel.global_position + Vector3.UP * 0.3 - panel.global_transform.basis.z * 0.2)
 	for i: int in 2:
 		_press_on(scene, c["approve"])
-		scene.hud.decisions._confirm_armed_ms -= scene.hud.CONFIRM_MIN_GAP_MS
+		HeldPress.of(scene.hud.decisions._confirm).seen()
 	assert_eq(c["decided"], [])
 	assert_true(scene._radial.visible, "precondition: the presses missed the menu")
 	await get_tree().process_frame
@@ -136,7 +137,7 @@ func test_nobody_approves_while_the_view_is_dark() -> void:
 	assert_true(scene._portals.enter(&"ontology", Vector3(0.0, 1.6, 0.0)))
 	assert_true(scene._portals.is_transitioning(), "precondition")
 	c["approve"].pressed.emit()
-	assert_eq(scene.hud.decisions._confirm_outcome, "")
+	assert_null(scene.hud.decisions._confirm.what)
 	await _free(scene)
 
 
@@ -145,8 +146,8 @@ func test_a_press_that_does_not_count_forgets_the_one_before_it() -> void:
 	var c: Dictionary = await _case(scene)
 	_read(scene)
 	c["approve"].pressed.emit()
-	assert_eq(scene.hud.decisions._confirm_outcome, "approve", "precondition")
-	scene.hud.decisions._confirm_armed_ms -= scene.hud.CONFIRM_MIN_GAP_MS
+	assert_eq(scene.hud.decisions._confirm.what, "approve", "precondition")
+	HeldPress.of(scene.hud.decisions._confirm).seen()
 	var cam: XRCamera3D = scene.get_node("XROrigin3D/XRCamera3D")
 	cam.rotation.y = PI
 	c["approve"].pressed.emit()
@@ -172,8 +173,7 @@ func test_a_panel_seen_from_behind_takes_no_press() -> void:
 
 func test_a_double_click_is_never_both_presses() -> void:
 	var scene: Node3D = await _make_scene()
-	assert_gt(scene.hud.CONFIRM_MIN_GAP_MS, int(GraphScene.DOUBLE_CLICK_SEC * 1000.0))
-	assert_gt(preload("res://scripts/connection_panel.gd").CONFIRM_MIN_GAP_MS, int(GraphScene.DOUBLE_CLICK_SEC * 1000.0))
+	assert_gt(HeldPress.SecondPress.MIN_GAP_MS, int(GraphScene.DOUBLE_CLICK_SEC * 1000.0))
 	await _free(scene)
 
 
@@ -193,9 +193,9 @@ func test_quick_presses_on_reset_layout_do_not_add_up() -> void:
 	var b := _shared(scene, "Reset layout")
 	for i: int in 4:
 		b.pressed.emit()
-		scene.hud._shared_armed_ms -= 350
+		HeldPress.of(scene.hud._shared_press).seen(350)
 	assert_eq(said, [])
-	scene.hud._shared_armed_ms -= scene.hud.CONFIRM_MIN_GAP_MS
+	HeldPress.of(scene.hud._shared_press).seen()
 	b.pressed.emit()
 	assert_eq(said, ["reset_layout"], "after a pause it is a second press")
 	await _free(scene)
@@ -214,7 +214,7 @@ func test_leaving_the_page_forgets_the_first_press() -> void:
 		else:
 			scene.hud.show_case("case-9", "x")
 		assert_string_starts_with(b.text, "Reset layout", how)
-		scene.hud._shared_armed_ms -= scene.hud.CONFIRM_MIN_GAP_MS
+		HeldPress.of(scene.hud._shared_press).seen()
 	assert_eq(said, [])
 	await _free(scene)
 
@@ -224,14 +224,14 @@ func test_the_first_of_two_presses_lapses_by_itself() -> void:
 	var b := _shared(scene, "Reset layout")
 	b.pressed.emit()
 	assert_string_contains(b.text, "Press again")
-	await _run_out(scene.hud._shared_timer)
+	await _run_out(scene.hud._shared_press)
 	assert_string_starts_with(b.text, "Reset layout")
 	var c: Dictionary = await _case(scene)
 	_read(scene)
 	c["approve"].pressed.emit()
-	assert_eq(scene.hud.decisions._confirm_outcome, "approve")
-	await _run_out(scene.hud.decisions._confirm_timer)
-	assert_eq(scene.hud.decisions._confirm_outcome, "")
+	assert_eq(scene.hud.decisions._confirm.what, "approve")
+	await _run_out(scene.hud.decisions._confirm)
+	assert_null(scene.hud.decisions._confirm.what)
 	await _free(scene)
 
 

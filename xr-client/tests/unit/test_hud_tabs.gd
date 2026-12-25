@@ -1,5 +1,6 @@
 extends "res://addons/gut/test.gd"
 const BackendCaps := preload("res://scripts/backend_caps.gd")
+const HeldPress := preload("res://tests/unit/held_press.gd")
 
 # The panel's pages: one at a time, a hint on every control, every state in words, and what a
 # server cannot do said on the control itself.
@@ -102,7 +103,7 @@ func test_control_button_emits_named_action() -> void:
 		reset.pressed.emit()
 		assert_signal_not_emitted(hud, "control_pressed", "it asks first")
 		assert_string_contains(reset.text, "Press again")
-		hud._shared_armed_ms -= 1000  # past the bounce of one trigger pull
+		HeldPress.of(hud._shared_press).seen(1000)  # past the bounce of one trigger pull
 		reset.pressed.emit()
 		assert_signal_emitted_with_parameters(hud, "control_pressed", ["reset_layout"])
 	hud.queue_free()
@@ -384,7 +385,7 @@ func test_the_demonstration_asks_twice_unless_surely_alone() -> void:
 	assert_string_contains(hud._room_line.text, "not known")
 	assert_string_contains(hud.people_line(), "does not answer")
 	hud.set_people([])
-	hud._disarm_shared()
+	hud._shared_press.forget()
 	assert_string_contains(hud._room_line.text, "nobody else")
 	demo.pressed.emit()
 	assert_eq(said, ["toggle_demo"])
@@ -392,7 +393,7 @@ func test_the_demonstration_asks_twice_unless_surely_alone() -> void:
 	demo.pressed.emit()
 	assert_eq(said.size(), 1)
 	assert_string_contains(demo.text, "again")
-	hud._shared_armed_ms -= 1000
+	HeldPress.of(hud._shared_press).seen(1000)
 	demo.pressed.emit()
 	assert_eq(said, ["toggle_demo", "toggle_demo"])
 	assert_eq(demo.text, "Demonstration")

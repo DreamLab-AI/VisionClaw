@@ -11,6 +11,7 @@ signal replaced(problem: Dictionary)
 signal retry_pressed()
 signal closed()
 
+const SecondPress := preload("res://scripts/second_press.gd")
 const XRTheme := preload("res://scripts/xr_theme.gd")
 const NetTrust := preload("res://scripts/net_trust.gd")
 const ROWS: Array[String] = ["1234567890", "qwertyuiop", "asdfghjkl-", "zxcvbnm._:"]
@@ -19,9 +20,6 @@ const MAX_CHARS: int = 200
 # The entry's width before it is first laid out.
 const ENTRY_MIN_W: float = 1100.0
 const KEY_H: float = 64.0
-# As the HUD's approval buttons: the second press must be another press, and soon.
-const CONFIRM_MIN_GAP_MS: int = 600
-const CONFIRM_SECONDS: float = 6.0
 # A screen can take another's place under a finger or a ray that is pressing already.
 const SETTLE_MS: int = 800
 const WARN := Color("ffcf70")
@@ -37,12 +35,8 @@ var _body: Label
 var _content: VBoxContainer
 var _buttons: HBoxContainer
 var _entry: Label
-var _armed: Button = null
-var _armed_text: String = ""
-var _armed_ms: int = 0
+var _twice := SecondPress.new()
 var _opened_ms: int = 0
-var _clock_ms: Callable = Time.get_ticks_msec   # a test hands in its own
-var _timer: Timer
 
 
 func _init() -> void:
@@ -73,10 +67,7 @@ func _init() -> void:
 	_buttons.name = "Buttons"
 	_buttons.add_theme_constant_override("separation", 12)
 	box.add_child(_buttons)
-	_timer = Timer.new()
-	_timer.one_shot = true
-	_timer.timeout.connect(disarm)
-	add_child(_timer)
+	add_child(_twice)
 
 
 # --- the screens --------------------------------------------------------------------
@@ -256,38 +247,15 @@ func _submit() -> void:
 		_say(str(a["error"]), ALARM)
 		return
 	var button := _buttons.get_child(-1) as Button
-	if not bool(a["secure"]) and not bool(a["loopback"]) and not _twice(button, "Connect anyway"):
+	if not bool(a["secure"]) and not bool(a["loopback"]) and not _twice.press_button(button, "Connect anyway"):
 		_say(NetTrust.EXPOSED + " Use https:// if the server offers it.", ALARM)
 		return
 	address_chosen.emit(str(a["base"]))
 
 
-# --- pressing twice -------------------------------------------------------------------
-
-# True on the second press of `button`; the first one relabels it `again`.
-func _twice(button: Button, again: String) -> bool:
-	if _armed == button:
-		if _clock_ms.call() - _armed_ms < CONFIRM_MIN_GAP_MS:
-			_armed_ms = _clock_ms.call()
-			return false
-		disarm()
-		return true
-	disarm()
-	_armed = button
-	_armed_text = button.text
-	_armed_ms = _clock_ms.call()
-	button.text = again
-	_timer.start(CONFIRM_SECONDS)
-	return false
-
-
 ## Forgets the first of two presses.
 func disarm() -> void:
-	if _timer.is_inside_tree():
-		_timer.stop()
-	if is_instance_valid(_armed):
-		_armed.text = _armed_text
-	_armed = null
+	_twice.forget()
 
 
 # --- building ---------------------------------------------------------------------------
@@ -295,7 +263,7 @@ func disarm() -> void:
 func _open(what: String, title: String, colour: Color) -> void:
 	disarm()
 	screen = what
-	_opened_ms = _clock_ms.call()
+	_opened_ms = _twice.clock_ms.call()
 	problem = {}
 	for box: Container in [_content, _buttons]:
 		for c: Node in box.get_children():
@@ -341,7 +309,7 @@ func _button(text: String, act: Callable, main: bool = false) -> Button:
 func _confirm(text: String, again: String, act: Callable) -> void:
 	var b: Button = _button(text, func() -> void: pass)
 	b.pressed.connect(func() -> void:
-		if _clock_ms.call() - _opened_ms >= SETTLE_MS and _twice(b, again):
+		if _twice.clock_ms.call() - _opened_ms >= SETTLE_MS and _twice.press_button(b, again):
 			act.call())
 
 
