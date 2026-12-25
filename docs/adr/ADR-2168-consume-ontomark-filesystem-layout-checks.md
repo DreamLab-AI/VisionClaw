@@ -260,3 +260,9 @@ The cited code holds.
 `src/services/corpus_source/local.rs` also names the files that are no pages. It reads no text of them, and follows a link to a folder only within the vault. The checks of the configured roots and the page walk are as before.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`bafa13cc0`, unreadable settings are named by their place)
+
+The .env reader, two argument checks and the help of the vault commands changed; no setting has another meaning.
+
+**The decision holds.**

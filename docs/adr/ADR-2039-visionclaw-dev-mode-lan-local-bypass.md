@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: [ADR-2108]
 superseded_by: []
-verified_commit: bcca246df6906067dfb4b01f872671e9b8c93bff
+verified_commit: bafa13cc05aada19848b8402c1fbaeab2c3b440b
 verified_paths: [src/utils/auth.rs, src/settings/auth_extractor.rs, src/handlers/socket_flow_handler/filter_auth.rs, src/main.rs, docker-compose.unified.yml, env.example, env.development.template]
 owner: jjohare
 review_trigger: any change to verify_access, the dev-auth feature gates, enforce_release_env_hygiene, the WS authenticate handler, or the dev compose environment block
@@ -360,5 +360,17 @@ Totals over the whole ontology store go to those who see all of it.
 ## Re-verified 2026-12-24 (`62ac01204`, Totals over the whole graph go only to who sees it)
 
 Reports are refused while no page is loaded; no decision changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`cde8366c5`, reading the environment)
+
+The cited code holds.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`bafa13cc0`, unreadable settings are named by their place)
+
+The .env reader, two argument checks and the help of the vault commands changed; no setting has another meaning.
 
 **The decision holds.**

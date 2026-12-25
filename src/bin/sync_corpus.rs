@@ -27,7 +27,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     log::info!("Starting full corpus sync (Oxigraph backend)");
 
-    dotenvy::dotenv().ok();
+    if let Some(warning) = visionclaw_server::config::env_file::load() {
+        log::warn!("{warning}");
+    }
 
     // Open Oxigraph store for both KG and ontology (ADR-11 — single embedded store)
     let data_dir = std::env::var("DATA_DIR").unwrap_or_else(|_| "./data".to_string());
