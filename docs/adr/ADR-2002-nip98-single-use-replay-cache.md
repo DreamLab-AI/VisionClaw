@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 09f5893dcb05f297e5ddff6c6b6030eeeb453d7f
+verified_commit: 1a1d93ddc731e33d9f15e89b80bbfe27cd443263
 verified_paths: [src/utils/nip98.rs, docs/SECURITY-profiles.md]
 owner: jjohare
 review_trigger: horizontal scaling of the backend (replicas/load balancer), or any change to TOKEN_MAX_AGE_SECONDS
@@ -502,3 +502,9 @@ Every signed POST and PUT of the headset names the SHA-256 of the body it is sen
 - A request without a body stays allowed, since the web client sends no tag with one.
 - Requests with a session token or `X-Agent-Key` carry no signature and would stay as they are, their bodies uncovered.
 - The table comes from reading this repository, agentbox and the forum. Other programs that sign for these routes, if there are any, are not in it.
+
+## Re-verified 2026-12-25 (`1a1d93ddc`, the headset signs its body)
+
+The amendment of 2026-12-25 above; the replay cache and the freshness window are untouched. `docs/SECURITY-profiles.md` says who signs a body.
+
+**The decision holds.** Checked by reading the diff.

@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: d7320614c2e1484c67d24fb09344c7319ba9ba8b
+verified_commit: 1a1d93ddc731e33d9f15e89b80bbfe27cd443263
 verified_paths: [xr-client/rust/src/secure.rs, xr-client/rust/src/transport.rs, xr-client/scripts/net_trust.gd, xr-client/scripts/connection_guide.gd, xr-client/scripts/connection_panel.gd, xr-client/scripts/passthrough.gd, xr-client/scripts/stick_travel.gd]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first session on a Quest 3; the OpenXR Vendors plugin is added; a new kind of connection in the headset client
@@ -100,5 +100,11 @@ Each side was verified on its own above. In the scripts both changed, the one fu
 ## Re-verified 2026-12-24 (`d7320614c`, the headset's menus)
 
 `connection_guide.gd` changes a comment. The connection panel is opened from Settings › Server. While a certificate waits for the wearer's word, or the connection is down, `graph_parity.gd` no longer asks the server for physics, settlement or the demonstration.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`1a1d93ddc`, the headset signs its body)
+
+`transport.rs` passes an empty body to the signer for the upgrade, a `GET`, whose event is as before. Encryption and pins are untouched.
 
 **The decision holds.** Checked by reading the diff.
