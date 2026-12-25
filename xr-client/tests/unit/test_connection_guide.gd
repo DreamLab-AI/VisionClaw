@@ -8,10 +8,12 @@ const HeadsetConfig := preload("res://scripts/headset_config.gd")
 const NetTrust := preload("res://scripts/net_trust.gd")
 const TlsServer := preload("res://tests/fixtures/tls_server.gd")
 const Guide := preload("res://scripts/connection_guide.gd")
+const ConnectionPanel := preload("res://scripts/connection_panel.gd")
 
 var _servers: Array = []
 var _scene: Node3D = null
 var _env := {}
+var _now_ms: int = 0
 
 
 func before_each() -> void:
@@ -114,13 +116,24 @@ func _press(text: String) -> void:
 		b.pressed.emit()
 
 
+# From here on the panel goes by a clock that stands still, so that a machine that does the same
+# between two presses makes no second press of a bounce.
+func _hold_clock() -> void:
+	_now_ms = maxi(_now_ms, Time.get_ticks_msec())
+	_panel()._clock_ms = func() -> int: return _now_ms
+
+
 func _press_twice(text: String, again: String) -> void:
-	await _settle(0.9)
+	_hold_clock()
+	_now_ms += ConnectionPanel.SETTLE_MS
 	_press(text)
+	for sooner: int in [0, ConnectionPanel.CONFIRM_MIN_GAP_MS - 1]:
+		_now_ms += sooner
+		_press(again)
+		assert_not_null(_button(again), "a bounce is not a second press")
+	_now_ms += ConnectionPanel.CONFIRM_MIN_GAP_MS
 	_press(again)
-	assert_not_null(_button(again), "a bounce is not a second press")
-	await _settle(0.65)
-	_press(again)
+	assert_null(_button(again), "and one after the gap is")
 
 
 func _up() -> bool:
@@ -508,10 +521,11 @@ func _question(authority: String = "h:1") -> Dictionary:
 
 func test_a_press_meant_for_the_screen_before_does_not_confirm() -> void:
 	await _start("ws://127.0.0.1:9")
+	_hold_clock()
 	_panel().show_first_use(_question())
 	_press("Trust this server")
 	assert_not_null(_button("Trust this server"), "it has only just appeared")
-	await _settle(0.9)
+	_now_ms += ConnectionPanel.SETTLE_MS
 	_press("Trust this server")
 	assert_not_null(_button("Press again to trust it"))
 
