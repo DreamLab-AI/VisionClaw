@@ -9,7 +9,7 @@ supersedes: []
 superseded_by: []
 amends: [ADR-2140]
 relates: [ADR-2028, ADR-2029, ADR-2143, ADR-2169, ADR-2173]
-verified_commit: 0223abd74afe4bf0abf0fe907cfbf1e130476ffb
+verified_commit: 61d9caeb2e3cd2136e2999586fdeeaedc3ec042f
 verified_paths: [src/adapters/sqlite_settings_repository.rs, src/handlers/api_handler/analytics/pathfinding.rs, scripts/gpu-physics-gate.sh, crates/visionclaw-gpu/tests/force_kernel_baseline/harness.rs, src/utils/unified_gpu_compute/buffers.rs, src/utils/unified_gpu_compute/construction.rs, src/utils/unified_gpu_compute/memory.rs, src/utils/unified_gpu_compute/sssp.rs, src/utils/unified_gpu_compute/community.rs, src/utils/unified_gpu_compute/execution.rs, src/utils/unified_gpu_compute/lifecycle_gpu_tests.rs, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu, crates/visionclaw-domain/src/types/physics_config.rs, src/handlers/api_handler/analytics/sssp_handlers.rs]
 owner: jjohare
 review_trigger: a new device buffer on UnifiedGPUCompute; stage S3 of the physics rework (separate path-length and stiffness buffers), which decides whether SSSP spring adjustment comes back on; any change to relaxation_step_kernel or the SSSP host loop
@@ -339,8 +339,8 @@ Merging #148, #150, #151 and #154 onto main changes the files this record cites 
 
 **The decision holds.**
 
-## Re-verified 2026-12-25 (`0223abd74`, links in every text a reader gets)
+## Re-verified 2026-12-25 (`61d9caeb2`, links in every text a reader gets)
 
-`src/adapters/sqlite_settings_repository.rs` has a new table for the names of unpublished pages (ADR-2040). The settings and their migrations are untouched.
+`src/adapters/sqlite_settings_repository.rs` has a new table for the names of unpublished pages (ADR-2040). The settings and their migrations are untouched. The same database now also says whether a sync has left that record open.
 
 **The decision holds.** Checked by reading the diff.

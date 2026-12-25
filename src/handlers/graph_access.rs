@@ -266,11 +266,12 @@ pub fn hidden_class_iris(gate: &CallerGate) -> HashSet<String> {
 
 /// What is hidden from the caller of an ontology route: the [`HiddenClasses`] its reads pass
 /// through. Empty when nothing is (filter off, or full access). An unreadable graph answers 503
-/// rather than the unfiltered store (fail closed).
+/// rather than the unfiltered store (fail closed), and so does an unreadable `ontology`.
 ///
 /// [`HiddenClasses`]: crate::services::ontology_visibility::HiddenClasses
 pub async fn caller_hidden_classes(
     supervisor: &Addr<GraphServiceSupervisor>,
+    ontology: &dyn visionclaw_domain::ports::ontology_repository::OntologyRepository,
     caller: &crate::settings::OptionalAuth,
 ) -> Result<crate::services::ontology_visibility::HiddenClasses, actix_web::Error> {
     if !visionclaw_domain::utils::visibility_filter::filter_enabled() {
@@ -279,7 +280,10 @@ pub async fn caller_hidden_classes(
     let graph = current_graph(supervisor)
         .await
         .map_err(actix_web::error::ErrorServiceUnavailable)?;
-    Ok(hidden_classes(&graph, caller_pubkey(caller)))
+    hidden_classes(&graph, caller_pubkey(caller))
+        .with_only_named(ontology)
+        .await
+        .map_err(actix_web::error::ErrorServiceUnavailable)
 }
 
 /// The classes of [`hidden_class_iris`], and the links that text loses for the same caller. A page

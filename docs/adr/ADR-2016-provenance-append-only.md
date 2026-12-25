@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 0223abd74afe4bf0abf0fe907cfbf1e130476ffb
+verified_commit: 61d9caeb2e3cd2136e2999586fdeeaedc3ec042f
 verified_paths: [src/services/data_reconciliation.rs, crates/visionclaw-adapters/src/provenance_emitter.rs, crates/visionclaw-adapters/src/oxigraph_ontology_repository.rs, src/services/ontology_mutation_service.rs]
 owner: jjohare
 review_trigger: a GDPR/right-to-erasure obligation landing on provenance-recorded subjects, or introduction of a redaction/crypto-shred mechanism
@@ -364,8 +364,8 @@ Results carry the numbering they were worked out for; values move with their pag
 
 **The decision holds.**
 
-## Re-verified 2026-12-25 (`0223abd74`, links in every text a reader gets)
+## Re-verified 2026-12-25 (`61d9caeb2`, links in every text a reader gets)
 
-`crates/visionclaw-adapters/src/oxigraph_ontology_repository.rs` has one more query that reads the provenance graph. Nothing new writes to it.
+`crates/visionclaw-adapters/src/oxigraph_ontology_repository.rs` has one more query that reads the provenance graph. Nothing new writes to it. A second new query reads which classes the ontology only names.
 
 **The decision holds.** Checked by reading the diff.

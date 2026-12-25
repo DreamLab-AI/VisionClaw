@@ -180,10 +180,14 @@ impl BrokerCase {
 /// What is hidden from the reader of a case. Through the agentbox bridge that is the bridge's
 /// own identity, because the person behind it is not named.
 async fn hidden_from(state: &AppState, caller: &OptionalAuth) -> Option<HiddenClasses> {
-    caller_hidden_classes(&state.graph_service_addr, caller)
-        .await
-        .map_err(|e| warn!("[broker-inbox] excerpts left out, no graph to judge them by: {e}"))
-        .ok()
+    caller_hidden_classes(
+        &state.graph_service_addr,
+        state.ontology_repository.as_ref(),
+        caller,
+    )
+    .await
+    .map_err(|e| warn!("[broker-inbox] excerpts left out, no graph to judge them by: {e}"))
+    .ok()
 }
 
 /// The opt-in Jev triage (VC-24-S1-01), resolved once from the environment.

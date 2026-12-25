@@ -635,11 +635,9 @@ impl AppState {
                     debug!("  Duration: {:?}", stats.duration);
                     if !stats.errors.is_empty() {
                         warn!("  ⚠️  Errors encountered: {}", stats.errors.len());
-                        for (i, error) in stats.errors.iter().enumerate().take(5) {
-                            warn!("    {}. {}", i + 1, error);
-                        }
-                        if stats.errors.len() > 5 {
-                            warn!("    ... and {} more errors", stats.errors.len() - 5);
+                        // An error can name a private page.
+                        for (i, error) in stats.errors.iter().enumerate() {
+                            debug!("    {}. {}", i + 1, error);
                         }
                     }
 
