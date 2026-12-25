@@ -138,6 +138,9 @@ fn audio(words: &str) -> M {
     M::Binary(b)
 }
 
+/// Half a minute of sound.
+const LONG_REPLY: usize = 1_500_000;
+
 async fn backend(seen: Arc<Seen>, req: HttpRequest, body: web::Bytes) -> HttpResponse {
     let path = req.path().to_string();
     if path.contains("/transcription") {
@@ -190,9 +193,23 @@ async fn backend(seen: Arc<Seen>, req: HttpRequest, body: web::Bytes) -> HttpRes
                 _ => None,
             }
         });
-        return HttpResponse::Ok().streaming(parts);
+        return HttpResponse::Ok()
+            .content_type("audio/pcm")
+            .streaming(parts);
     }
-    HttpResponse::Ok().body(format!("audio of: {input}"))
+    if input.contains("at length") {
+        return HttpResponse::Ok()
+            .content_type("audio/pcm")
+            .body(vec![b'a'; LONG_REPLY]);
+    }
+    let kind = match input.as_str() {
+        "a web page" => "text/html; charset=utf-8",
+        "an error in JSON" => "application/json",
+        _ => "audio/pcm",
+    };
+    HttpResponse::Ok()
+        .content_type(kind)
+        .body(format!("audio of: {input}"))
 }
 
 /// An address nobody else in the tests has.
@@ -3419,6 +3436,48 @@ async fn a_reply_is_spoken_to_the_socket_that_asked_and_to_no_other() {
     assert_eq!(end["code"], "unusable");
     let logged = LOGGED.lock().unwrap().join("\n").to_lowercase();
     assert!(!logged.contains("violet"), "the sentence was logged");
+}
+
+#[actix_web::test]
+async fn what_is_not_sound_is_not_played() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let mut ws = w.speech_as(&w.editor).await;
+    for (id, text) in [(1, "a web page"), (2, "an error in JSON")] {
+        ws.send(speak(id, text)).await.unwrap();
+        let (sound, end) = spoken(&mut ws, id).await;
+        assert_eq!(sound, "", "{text}");
+        assert_eq!(end["code"], "unusable", "{text}");
+    }
+}
+
+/// A client that asks and asks and never reads costs the server a few seconds of sound, and
+/// one that reads has all of it.
+#[actix_web::test]
+async fn sound_is_not_piled_up_for_a_socket_that_is_not_read() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let mut ws = w.speech_as(&w.editor).await;
+    for id in 1..=4 {
+        ws.send(speak(id, "at length")).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+    }
+    ws.send(M::Text(r#"{"type":"speak_stop","id":4}"#.into()))
+        .await
+        .unwrap();
+    // Until the stop has arrived; nothing is made after it.
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let mut kept = 0;
+    let end = tokio::time::Instant::now() + QUIET;
+    while let Some(m) = next_frame(&mut ws, end).await {
+        if m.to_string().contains("\"spoken\"") {
+            kept += m.len();
+        }
+    }
+    assert!((100_000..=256 * 1024).contains(&kept), "{kept} bytes");
+    ws.send(speak(5, "at length")).await.unwrap();
+    let (sound, end) = spoken(&mut ws, 5).await;
+    assert_eq!((sound.len(), &end["state"]), (LONG_REPLY, &json!("end")));
 }
 
 #[actix_web::test]

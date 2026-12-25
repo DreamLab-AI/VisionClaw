@@ -287,7 +287,7 @@ Handler: `src/handlers/speech_socket_handler.rs`; recogniser: `src/services/spee
 | `utterance` | server → client | `id`, `state`: `listening`, `recognising`, `heard`, `failed`, `cancelled`; `text` with `heard`; `code` and `message` with `failed` | only to the socket that sent the speech |
 | `speak` | client → server | `id`, `text` (600 characters at most) | has a sentence spoken to this socket. It takes the place of the one before |
 | `speak_stop` | client → server | none needed | ends the one being spoken |
-| `spoken` | server → client | `id`, `state`: `audio`, `end`, `failed`; `audio` with `audio` (base64 of 24 kHz mono `pcm_s16le`, a fifth of a second); `code` with `failed` | only to the socket that asked, unlike the binary frames of `tts`, which go to every socket of the user |
+| `spoken` | server → client | `id`, `state`: `audio`, `end`, `failed`; `audio` with `audio` (base64 of 24 kHz mono `pcm_s16le`, a fifth of a second); `code` with `failed`. Sound is followed by pings with content; at most 256 KB of it is sent before the pong that answers them, as every WebSocket client does by itself | only to the socket that asked, unlike the binary frames of `tts`, which go to every socket of the user |
 | `speech_notice` | server → client | `data`, as in `transcription` | something the server has to say, never the user's words |
 
 `code`: `not_configured`, `unreachable`, `slow`, `busy`, `unusable`, `nothing_heard`, `still_working`,

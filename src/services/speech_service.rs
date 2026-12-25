@@ -106,6 +106,19 @@ pub struct SpeechService {
     recogniser: Recogniser,
 }
 
+/// The client for the speech services. None may hold a request for ever: a stream may be
+/// long, but not silent for half a minute. What people say or have said to them goes only to
+/// the address the operator set, so a redirect is an answer that cannot be used.
+fn speech_client() -> Client {
+    Client::builder()
+        .connect_timeout(Duration::from_secs(5))
+        .read_timeout(Duration::from_secs(30))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        // The default client would follow redirects, and fails for the same reason.
+        .expect("the TLS library is there")
+}
+
 impl SpeechService {
     pub fn new(settings: Arc<RwLock<AppFullSettings>>) -> Self {
         let (tx, rx) = mpsc::channel(100);
@@ -113,15 +126,7 @@ impl SpeechService {
 
         let (audio_tx, _) = broadcast::channel(100);
 
-        // Neither service may hold a request for ever: a stream may be long, but not
-        // silent for half a minute.
-        let http_client = Arc::new(
-            Client::builder()
-                .connect_timeout(Duration::from_secs(5))
-                .read_timeout(Duration::from_secs(30))
-                .build()
-                .unwrap_or_default(),
-        );
+        let http_client = Arc::new(speech_client());
 
         let (transcription_tx, _) = broadcast::channel(100);
 
@@ -539,6 +544,10 @@ impl SpeechService {
         })?;
         if !response.status().is_success() {
             error!("PocketTts answered {}", response.status());
+            return Err(FAILED);
+        }
+        if !spoken_reply::is_raw_sound(&response) {
+            error!("PocketTts answered with something else than raw sound");
             return Err(FAILED);
         }
         let mut stream = Box::pin(response.bytes_stream());
@@ -1055,6 +1064,34 @@ impl SpeechService {
 mod tests {
     use super::*;
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+    #[tokio::test]
+    async fn no_speech_service_can_send_the_words_on_to_another_address() {
+        use tokio::net::TcpListener;
+        for status in [301, 302, 303, 307, 308] {
+            let elsewhere = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let to = format!("http://{}/v1/audio/speech", elsewhere.local_addr().unwrap());
+            let service = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let voice = SpeechVoice {
+                url: Some(format!("http://{}", service.local_addr().unwrap())),
+                voice: "v".into(),
+            };
+            tokio::spawn(async move {
+                let (mut sock, _) = service.accept().await.unwrap();
+                let _ = tokio::io::AsyncReadExt::read(&mut sock, &mut [0; 4096]).await;
+                let answer = format!(
+                    "HTTP/1.1 {status} Elsewhere\r\nLocation: {to}\r\nContent-Length: 0\r\n\r\n"
+                );
+                let _ = sock.write_all(answer.as_bytes()).await;
+            });
+            let client = speech_client();
+            let said = spoken_reply::speak(&client, &voice, "Hello.", async |_| true);
+            tokio::select! {
+                said = said => assert_eq!(said, Err(Silent::Unusable), "{status}"),
+                _ = elsewhere.accept() => panic!("{status} was followed"),
+            }
+        }
+    }
 
     const SENTENCE: &str = "Remind Marguerite that the zirconium invoice is overdue";
     const SPAWN: &str = "Spawn agent Marguerite";

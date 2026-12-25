@@ -664,6 +664,38 @@ mod tests {
         );
     }
 
+    /// The server sends no more of a reply than a few seconds before the answer to a ping.
+    #[test]
+    fn a_ping_after_sound_is_answered_though_nobody_speaks_or_listens() {
+        runtime().block_on(async {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let url = format!("ws://{}/ws/speech", listener.local_addr().unwrap());
+            let link = Link::open(Dialler::shared().clone(), url, "11".repeat(32));
+            let (tcp, _) = listener.accept().await.unwrap();
+            let mut server = tokio_tungstenite::accept_async(tcp).await.unwrap();
+            let sound = BASE64.encode(vec![0; WIRE_RATE as usize / 5 * 2]);
+            let sound = json!({"type": "spoken", "id": 1, "state": "audio", "audio": sound});
+            for ping in [vec![1; 16], vec![2; 16]] {
+                for _ in 0..5 {
+                    let piece = Message::Text(sound.to_string());
+                    server.send(piece).await.unwrap();
+                }
+                server.send(Message::Ping(ping.clone())).await.unwrap();
+                let answered = async {
+                    while let Some(Ok(message)) = server.next().await {
+                        if message == Message::Pong(ping.clone()) {
+                            return true;
+                        }
+                    }
+                    false
+                };
+                let answered = tokio::time::timeout(Duration::from_secs(5), answered).await;
+                assert_eq!(answered, Ok(true));
+            }
+            drop(link);
+        });
+    }
+
     #[test]
     fn sound_of_a_reply_that_was_stopped_or_replaced_is_dropped() {
         let (say, mut said) = mpsc::unbounded_channel();

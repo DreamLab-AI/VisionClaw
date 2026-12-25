@@ -1549,6 +1549,20 @@ func test_everything_that_takes_the_wearers_attention_silences_it() -> void:
 		assert_false(_voice.reply.speaking, way)
 
 
+func test_a_lost_connection_or_voice_turned_off_leaves_nothing_of_the_reply() -> void:
+	# Each by itself: on the way to them something else may have silenced it already.
+	_speaking_server()
+	_hear("clear selection")
+	_voice._connection_lost()
+	assert_false(_voice.reply.speaking, "the rest would come after the next connection")
+	_voice.turn_off("")
+	_voice.step(DT, false)
+	_speaking_server()
+	assert_true(_voice._speaks)
+	_voice.turn_off("")
+	assert_false(_voice._speaks, "whether it can speak is asked anew")
+
+
 func test_it_is_silent_when_muted_switched_off_or_the_server_cannot_speak() -> void:
 	_speaking_server()
 	_voice.set_replies(false)
