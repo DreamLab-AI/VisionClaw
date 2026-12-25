@@ -14,6 +14,8 @@ use async_trait::async_trait;
 use nostr_bbs_core::event::{verify_event_strict, NostrEvent};
 use nostr_bbs_core::{has_visible_text, is_refused_request_char};
 use serde::Serialize;
+use unicode_security::{confusable_detection::skeleton, MixedScript};
+use uuid::Uuid;
 
 use crate::utils::nip98::urls_match;
 
@@ -40,6 +42,8 @@ pub struct Task {
     pub agent_name: String,
     /// The words, exactly as shown and as sent.
     pub text: String,
+    /// What [`name_warning`] says of the agent's name.
+    pub warning: String,
 }
 
 /// Where a task would go, as shown with the proposal.
@@ -113,13 +117,50 @@ pub trait TaskReceiver: Send + Sync {
     /// Hand over again what is signed and was not accepted, the same events. Without a new
     /// confirmation (`confirmed`) only the taking back of a task goes out, never a task.
     async fn again(&self, asker: &str, id: &str, confirmed: bool) -> TaskStanding;
-    /// Send nothing more of a confirmed task, and take back what it left on the board.
-    /// `None` when it is too late or unknown.
-    async fn give_up(&self, asker: &str, id: &str) -> Option<TaskStanding>;
+    /// Send nothing more of a task, and take back what it left on the board. One that never
+    /// came here is told as never sent, and is refused if it comes after all.
+    async fn give_up(&self, asker: &str, id: &str) -> TaskStanding;
     /// Whether this deployment passes tasks on at all.
     fn is_set_up(&self) -> bool {
         true
     }
+}
+
+/// The id of a new proposal, which says when it was made ([`made_at`]).
+pub fn proposal_id() -> String {
+    Uuid::now_v7().to_string()
+}
+
+/// When the proposal `id` was made, in milliseconds since 1970.
+pub fn made_at(id: &str) -> Option<u64> {
+    let (secs, nanos) = Uuid::parse_str(id).ok()?.get_timestamp()?.to_unix();
+    Some(secs * 1000 + u64::from(nanos) / 1_000_000)
+}
+
+/// What the wearer should know of the agent's `name`, or nothing: that it could be taken for
+/// another one on the `roster` (names and keys), or is written in more than one script.
+pub fn name_warning<'a>(
+    name: &str,
+    key: &str,
+    roster: impl IntoIterator<Item = (&'a str, Option<&'a str>)>,
+) -> String {
+    let look = |name: &str| skeleton(name.trim()).collect::<String>();
+    let (seen, small) = (look(name), look(&name.to_lowercase()));
+    let alike = roster.into_iter().any(|(other, its_key)| {
+        !its_key.is_some_and(|k| k.eq_ignore_ascii_case(key))
+            && (look(other) == seen || look(&other.to_lowercase()) == small)
+    });
+    [
+        (alike, "Another agent here has a name that looks the same."),
+        (
+            !name.is_single_script(),
+            "This agent's name mixes letters of different scripts.",
+        ),
+    ]
+    .iter()
+    .filter_map(|(so, said)| so.then_some(*said))
+    .collect::<Vec<_>>()
+    .join(" ")
 }
 
 /// The words as a task, if every reader up to the agent will take them. As strict as the
@@ -272,8 +313,8 @@ impl TaskReceiver for NoReceiver {
         TaskStanding::NotSent(no_receiver())
     }
 
-    async fn give_up(&self, _: &str, _: &str) -> Option<TaskStanding> {
-        None
+    async fn give_up(&self, _: &str, _: &str) -> TaskStanding {
+        TaskStanding::NotSent(no_receiver())
     }
 
     fn is_set_up(&self) -> bool {
@@ -296,6 +337,7 @@ mod tests {
             agent: "b".into(),
             agent_name: "Mira".into(),
             text: "tidy the garden notes".into(),
+            warning: String::new(),
         }
     }
 
@@ -492,5 +534,43 @@ mod tests {
             task_text(&"a".repeat(401)).unwrap_err().code,
             "task_too_long"
         );
+    }
+
+    #[test]
+    fn a_name_that_could_be_taken_for_another_is_marked() {
+        let roster = [
+            ("Mira", Some("AA")),
+            ("Nemo", None),
+            ("Nell", Some("ee")),
+            ("Мира", Some("cc")),
+        ];
+        let warning = |name: &str, key: &str| name_warning(name, key, roster);
+        // The agent itself, as another of its rows may have it.
+        for (name, key) in [
+            ("Mira", "aa"),
+            ("Ada", "dd"),
+            ("Мира", "cc"),
+            ("Ada 2.0", "dd"),
+        ] {
+            assert_eq!(warning(name, key), "", "{name}");
+        }
+        // The same name, capitals, a capital I for an L, and a name without a key.
+        for name in ["Mira", " MIRA", "NeIl", "nemo"] {
+            assert!(warning(name, "bb").contains("looks the same"), "{name}");
+        }
+        let both = warning("M\u{456}ra", "bb");
+        assert!(both.contains("looks the same") && both.contains("different scripts"));
+        assert!(!warning("Ad\u{430}", "bb").contains("looks the same"));
+        assert!(warning("Ad\u{430}", "bb").contains("different scripts"));
+    }
+
+    #[test]
+    fn a_proposals_id_says_when_it_was_made() {
+        let now = || chrono::Utc::now().timestamp_millis().unsigned_abs();
+        let before = now();
+        let made = made_at(&proposal_id()).unwrap();
+        assert!((before..=now()).contains(&made));
+        assert_eq!(made_at("one"), None);
+        assert_eq!(made_at(&Uuid::new_v4().to_string()), None);
     }
 }

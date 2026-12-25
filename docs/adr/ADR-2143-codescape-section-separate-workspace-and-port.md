@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 91270725678a19ef1c84d72b2796dc7d895827c4
+verified_commit: 26c2dd004db4569ebd5ff57f4432bfd14e82726b
 verified_paths: [codescape, docs/PROTOCOL-registry.md]
 owner: jjohare
 review_trigger: a graphicle rev bump; any change to the V3 record, the V5 envelope or 0x23; Codescape gaining a compose service, a published port or a new egress target; a proposal to merge the workspace into the root
@@ -693,5 +693,11 @@ The registry gains the frames of a spoken task on `/ws/speech` and two routes un
 ## Re-verified 2026-12-25 (`912707256`, spoken work needs a confirmation)
 
 The registry says that a `voice_command` is answered and not sent (ADR-2262, decision 15). Nothing about Codescape changed; its own voice is not covered by that rule.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`26c2dd004`, what became of a spoken task)
+
+The registry gains `warning` in a proposed `task` and two codes for `task_cancel` (ADR-2262). Nothing about Codescape changed.
 
 **The decision holds.** Checked by reading the diff.

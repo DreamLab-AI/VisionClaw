@@ -9,7 +9,8 @@ use crate::services::speech_recogniser::{
 use crate::services::spoken_reply::Silent;
 use crate::services::voice_authority::{authorise, VoiceAction};
 use crate::services::voice_task::{
-    task_text, Gate, NotSent, Proposal, Task, TaskStanding, PROPOSAL_LIFE,
+    name_warning, proposal_id, task_text, Gate, NotSent, Proposal, Task, TaskStanding,
+    PROPOSAL_LIFE,
 };
 use crate::types::speech::{SpeechAudio, SpeechCaller, SpeechOptions, Transcript};
 use crate::utils::auth::{effective_access_level, AccessLevel};
@@ -662,13 +663,14 @@ impl SpeechSocket {
         let number = asked.id;
         let proposal = async move {
             let text = task_text(&asked.text)?;
-            let (agent_name, agent) = Self::agent_on_roster(&state, asked.agent).await?;
+            let (agent_name, agent, warning) = Self::agent_on_roster(&state, asked.agent).await?;
             let task = Task {
-                id: uuid::Uuid::new_v4().to_string(),
+                id: proposal_id(),
                 asker: caller.pubkey,
                 agent,
                 agent_name,
                 text,
+                warning,
             };
             let to = state.task_receiver.destination(&task).await?;
             Ok::<_, NotSent>(Proposal {
@@ -708,6 +710,7 @@ impl SpeechSocket {
             "proposal": made.task.id,
             "agent": made.task.agent_name,
             "key": made.task.agent,
+            "warning": made.task.warning,
             "text": made.task.text,
             "to": made.to,
             "again": made.again,
@@ -731,7 +734,7 @@ impl SpeechSocket {
         }
         let receiver = self.app_state.task_receiver.clone();
         if let Some((mut task, to)) = receiver.kept(&caller.pubkey, &asked.proposal) {
-            task.id = uuid::Uuid::new_v4().to_string();
+            task.id = proposal_id();
             let again = Some(asked.proposal);
             // The agent was chosen for the first card; this one has no number.
             let made = Proposal {
@@ -750,8 +753,12 @@ impl SpeechSocket {
         });
     }
 
-    /// The name and key of the agent the roster has under `wire_id`.
-    async fn agent_on_roster(state: &AppState, wire_id: u32) -> Result<(String, String), NotSent> {
+    /// The name and key of the agent the roster has under `wire_id`, and what to say of the
+    /// name.
+    async fn agent_on_roster(
+        state: &AppState,
+        wire_id: u32,
+    ) -> Result<(String, String, String), NotSent> {
         let roster = match state.graph_service_addr.send(GetBotsGraphData).await {
             Ok(Ok(roster)) => roster,
             _ => {
@@ -760,6 +767,10 @@ impl SpeechSocket {
                     "The server cannot look up its agents now.",
                 ))
             }
+        };
+        let key_of = |node: &crate::models::node::Node| {
+            let did = node.metadata.get("did_nostr")?;
+            did.strip_prefix("did:nostr:").map(str::to_ascii_lowercase)
         };
         let agent = roster
             .nodes
@@ -772,20 +783,24 @@ impl SpeechSocket {
                 "That agent has no name to show you, so it takes no tasks here.",
             ));
         }
-        let key = agent
-            .metadata
-            .get("did_nostr")
-            .and_then(|did| did.strip_prefix("did:nostr:"))
-            .ok_or_else(|| {
-                NotSent::new(
-                    "agent_without_identity",
-                    format!(
-                        "{} has no identity in the forum, so it takes no tasks.",
-                        agent.label
-                    ),
-                )
-            })?;
-        Ok((agent.label.clone(), key.to_ascii_lowercase()))
+        let key = key_of(agent).ok_or_else(|| {
+            NotSent::new(
+                "agent_without_identity",
+                format!(
+                    "{} has no identity in the forum, so it takes no tasks.",
+                    agent.label
+                ),
+            )
+        })?;
+        let others: Vec<_> = roster
+            .nodes
+            .iter()
+            .filter(|node| node.id != wire_id)
+            .map(|node| (node.label.as_str(), key_of(node)))
+            .collect();
+        let others = others.iter().map(|(name, key)| (*name, key.as_deref()));
+        let warning = name_warning(&agent.label, &key, others);
+        Ok((agent.label.clone(), key, warning))
     }
 
     fn tell_task(ctx: &mut ws::WebsocketContext<Self>, proposal: &str, standing: &TaskStanding) {
@@ -812,12 +827,6 @@ impl SpeechSocket {
         // take a card off the board.
         actix_web::rt::spawn(async move {
             let standing = receiver.give_up(&caller.pubkey, &id).await;
-            let standing = standing.unwrap_or_else(|| {
-                TaskStanding::NotSent(NotSent::new(
-                    "too_late",
-                    "Too late to drop: it is on its way, or over.",
-                ))
-            });
             socket.do_send(TaskTold { id, standing });
         });
     }

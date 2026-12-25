@@ -89,6 +89,10 @@ solid_pod_rs=warn
 
 Production defaults to `RUST_LOG=info`.
 
+The debug and trace lines of `nostr_relay_pool` and `tungstenite` hold whole messages: spoken tasks,
+decisions, what the relay sends. A level for everything (`RUST_LOG=trace`) leaves them out. To see them,
+name the crate: `RUST_LOG=info,nostr_relay_pool=debug`.
+
 ---
 
 ## Authentication and security

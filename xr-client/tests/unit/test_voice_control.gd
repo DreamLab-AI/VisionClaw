@@ -1657,6 +1657,7 @@ func _agent(id: int, called: String) -> void:
 
 # A server that passes tasks on, and three agents. The card's clock is the test's.
 var _now: int = 0
+const KEY := "7e7e9c42a91bfef19fa929e5fda1b72e0ebc1a4c1141673e2794234d86addf4e"
 
 func _task_server() -> void:
 	_speaking_server()
@@ -1672,7 +1673,7 @@ func _task_server() -> void:
 
 func _task_says(answer: Dictionary) -> void:
 	var e: Dictionary = {"kind": "task", "id": 0, "state": "", "proposal": "p1", "agent": "Mira",
-			"text": "", "board": "", "column": "", "code": "", "message": "", "key": "k7", "again": ""}
+			"text": "", "board": "", "column": "", "code": "", "message": "", "key": KEY, "again": "", "warning": ""}
 	e.merge(answer, true)
 	_link.events = [e] as Array[Dictionary]
 	_voice.step(DT, false)
@@ -1697,7 +1698,7 @@ func test_a_task_is_shown_whole_and_sent_by_a_press_on_send() -> void:
 	assert_eq(_link.about, [] as Array[String], "asking confirms nothing")
 	_task_says({"id": 1, "state": "proposed", "text": "tidy the violet notes.", "board": "Work", "column": "Mira"})
 	var shown: String = _scene.hud.task.text()
-	for part: String in ["Ask Mira to", "tidy the violet notes.", "board: Work", "column: Mira", "until you press Send"]:
+	for part: String in ["Ask Mira to\nIts key: npub10elfc…zvjptg\n", "tidy the violet notes.", "board: Work", "column: Mira", "until you press Send"]:
 		assert_string_contains(shown, part)
 	assert_eq(_link.said[-1], "Ask Mira to tidy the violet notes. Send it?")
 	assert_false(_scene.hud._root.visible, "nothing behind the card can be pressed")
@@ -1711,7 +1712,7 @@ func test_a_task_is_shown_whole_and_sent_by_a_press_on_send() -> void:
 	send.pressed.emit()
 	assert_eq(_link.about, ["confirm p1"] as Array[String], "pressed twice, sent once")
 	assert_eq(_link.signed, [{"agent": "Mira", "text": "tidy the violet notes.", "board": "Work", "column": "Mira",
-			"node": 7, "key": "k7"}] as Array[Dictionary], "what the card shows, for the agent that was chosen")
+			"node": 7, "key": KEY}] as Array[Dictionary], "what the card shows, for the agent that was chosen")
 	assert_string_contains(_scene.hud.task.text(), "on its way to the server")
 	_task_says({"state": "awaiting_signer"})
 	assert_string_contains(_scene.hud.task.text(), "Waiting for your signer")
@@ -1754,7 +1755,7 @@ func test_what_the_card_cannot_show_whole_is_not_sent() -> void:
 	for change: Dictionary in [
 			{"text": "tidy\u202e up"}, {"text": "tidy\u200b up"}, {"text": "tidy\u00ad up"}, {"text": "tidy \u05d0\u05d1 up"},
 			{"text": "tidy \U0E0041 up"}, {"text": "tidy \uE000 up"}, {"text": "tidy up ".repeat(400)},
-			{"board": "Work\nIn the column: Mira"}, {"board": "Wo\u2066rk"}, {"column": ""}]:
+			{"board": "Work\nIn the column: Mira"}, {"board": "Wo\u2066rk"}, {"column": ""}, {"key": "k7"}]:
 		var e: Dictionary = {"state": "proposed", "text": "tidy up", "board": "Work", "column": "Mira"}.merged(change, true)
 		_hear("Ask Mira to wait")
 		_voice.tasks._text = e["text"]
@@ -1763,7 +1764,7 @@ func test_what_the_card_cannot_show_whole_is_not_sent() -> void:
 		assert_true(_scene.hud.task.visible, str(change))
 		assert_null(_task_button("send"), str(change))
 		assert_string_contains(_scene.hud.task.text(), "Not all of this can be shown here")
-		if change != {"column": ""} and str(change).length() < 60:
+		if not change in [{"column": ""}, {"key": "k7"}] and str(change).length() < 60:
 			assert_string_contains(_scene.hud.task.text(), "?")
 		_scene.summon_hud()
 		_hear("Send it.")
@@ -1785,8 +1786,73 @@ func test_sent_is_said_only_when_the_server_says_it() -> void:
 	_voice.tasks.step(2.0)
 	assert_string_contains(_scene.hud.task.text(), "It is not known whether this was sent")
 	assert_eq(_link.about[-1], "last", "and it is asked again")
+	_task_says({"state": "awaiting_signer"})
+	assert_eq(_link.said[-1], "Your task has reached the server. It waits for your signer.")
 	_task_says({"state": "none", "proposal": ""})
 	assert_string_contains(_card(), "no longer knows of your task")
+
+
+# Send was pressed, and the line dropped before anything was heard of it. It is up again.
+func _cut_off_while_sending() -> void:
+	_task_server()
+	_task_shown()
+	_task_button("send").pressed.emit()
+	_link.events = [{"kind": "closed"}] as Array[Dictionary]
+	_voice.step(DT, false)
+	assert_string_contains(_scene.hud.task.text(), "It is not known whether this was sent")
+	_link.events = [{"kind": "ready", "configured": true, "speaks": true, "tasks": true}] as Array[Dictionary]
+	_voice.step(DT, false)
+	assert_eq(_link.about, ["confirm p1", "last"] as Array[String])
+
+
+func test_a_confirmation_that_never_arrived_is_told_as_not_sent() -> void:
+	# The server remembers an earlier task of this headset, or none.
+	for last: Dictionary in [{"state": "sent", "proposal": "p0"}, {"state": "kept", "proposal": "p0"},
+			{"state": "awaiting_signer", "proposal": "p0"}, {"state": "none", "proposal": ""}]:
+		_link.asked.clear()
+		_link.about.clear()
+		_cut_off_while_sending()
+		_task_says(last)
+		assert_eq(_link.about[-1], "withdraw p1", "so that it is not sent after all")
+		assert_eq(_voice.tasks.at, _voice.tasks.Step.SIGNING, "nothing is claimed yet")
+		_task_says({"state": "not_sent", "code": "never_confirmed", "message": "Your confirmation did not get to the server, so nothing was sent. Ask again."})
+		assert_false(_scene.hud.task.visible)
+		assert_string_contains(_card(), "nothing was sent")
+		assert_string_contains(_link.said[-1], "nothing was sent")
+		_hear("Ask Mira to wait")
+		assert_eq(_link.asked.size(), 2, "the next one is free")
+		_voice.tasks.drop("")
+
+
+func test_a_confirmation_whose_answer_was_lost_is_told_as_under_way() -> void:
+	_cut_off_while_sending()
+	_task_says({"state": "awaiting_signer"})
+	assert_eq(_link.said[-1], "Your task has reached the server. It waits for your signer.")
+	assert_string_contains(_scene.hud.task.text(), "Waiting for your signer")
+	assert_does_not_have(_link.about, "withdraw p1")
+	var said: int = _link.said.size()
+	_task_says({"state": "awaiting_signer"})
+	assert_eq(_link.said.size(), said, "said once")
+	_task_says({"state": "sent"})
+	assert_string_contains(_card(), "No agent has picked it up yet")
+
+
+func test_what_a_restarted_server_forgot_is_not_told_as_not_sent() -> void:
+	_cut_off_while_sending()
+	_task_says({"state": "none", "proposal": ""})
+	_task_says({"state": "not_sent", "code": "task_not_known", "message": "The server no longer knows of your task. Look at the forum's board."})
+	assert_string_contains(_card(), "Not known")
+	assert_false(_card().contains("Not sent"))
+	assert_eq(_voice.tasks.at, _voice.tasks.Step.NONE)
+
+
+func test_a_name_like_another_is_marked_on_the_card_and_read_out() -> void:
+	_task_server()
+	_hear("Ask Mira to wait")
+	var warning := "Another agent here has a name that looks the same."
+	_task_says({"id": 1, "state": "proposed", "text": "wait", "board": "Work", "column": "Mira", "warning": warning})
+	assert_string_contains(_scene.hud.task.text(), warning)
+	assert_eq(_link.said[-1], "Ask Mira to wait. %s Send it?" % warning)
 
 
 func test_a_kept_task_of_an_earlier_connection_is_shown_whole_before_it_goes() -> void:
@@ -1827,7 +1893,7 @@ func test_the_press_that_asked_never_confirms() -> void:
 
 
 func _task_says_held(answer: Dictionary) -> void:
-	var e: Dictionary = {"kind": "task", "proposal": "p1", "agent": "Mira", "code": "", "message": "", "key": "k7", "again": ""}
+	var e: Dictionary = {"kind": "task", "proposal": "p1", "agent": "Mira", "code": "", "message": "", "key": KEY, "again": "", "warning": ""}
 	e.merge(answer, true)
 	_link.events = [e] as Array[Dictionary]
 	_voice.step(DT, true)

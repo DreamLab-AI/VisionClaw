@@ -20,7 +20,7 @@ use nostr_bbs_core::{
 use serde::{Deserialize, Serialize};
 
 use crate::services::acsp::client::SendAttempt;
-use crate::services::forum_task::{line, Forum, Person};
+use crate::services::forum_task::{line, Forum, Person, NOTE};
 use crate::services::headset_signer::{HeadsetSigner, SignerDecisionState, SignerPairing};
 
 /// The most cards read at once: the relay's query holds a hundred values.
@@ -356,7 +356,7 @@ impl ForumResults {
         decision: ResultDecision,
     ) -> Result<SignerDecisionState, Refusal> {
         let pairing = self.admin(&key.0).await?;
-        let person = Person::new(&pairing, &self.signer);
+        let person = Person::new(&pairing, &self.signer, NOTE);
         let request = match self.settled(key).await? {
             Ok(request) => request,
             Err(over) => return Ok(over),
@@ -366,10 +366,20 @@ impl ForumResults {
             .map(|k| (k.event.clone(), k.decision.clone(), k.unsure));
         if let Some((event, before, unsure)) = kept {
             if before.action == decision.action && before.reasoning == decision.reasoning {
+                // Signed for what was shown then, and handed over for what is there now.
+                self.still_as_shown(&request, &decision).map_err(|(code, _)| {
+                    refused(
+                        code,
+                        "The card or its board has changed since you signed, so your approval was not sent again. Look at it again.",
+                    )
+                })?;
                 return Ok(self.deliver(key, event, before).await);
             }
-            // The relay may have the first one, and takes only one.
-            if unsure {
+            // The relay may have the first one, and takes only one. An approval of what has
+            // changed since is not sent again, so it holds up nothing.
+            if unsure
+                && (before.action == ResultAction::Reject || request.0.waiting(&request.1).is_ok())
+            {
                 return Err(refused(
                     "decision_waiting",
                     format!(
@@ -652,7 +662,7 @@ mod tests {
         };
         verify_event_strict(event).unwrap();
         assert_eq!(event.pubkey, hex(&w.human));
-        assert_eq!(event.tags.last(), Some(&note(event.created_at)));
+        assert_eq!(event.tags.last(), Some(&note(NOTE, event.created_at)));
         let read = parse_approval_decision(event).unwrap();
         assert!(read.approved && read.request_id == id);
         let content: serde_json::Value = serde_json::from_str(&event.content).unwrap();
@@ -725,10 +735,7 @@ mod tests {
     async fn what_changed_since_it_was_shown_is_not_approved() {
         let (w, results, id) = waiting_world().await;
         let before = shown(&w, &results).await;
-        let other = board(&w.admin, &hex(&w.agent), PROMPT, |tags| {
-            tags[4] = vec!["col", "review", "Publish", "2"];
-        });
-        let first = w.stand.board.lock().unwrap().replace(other);
+        let first = w.stand.board.lock().unwrap().replace(renamed(&w));
         let state = results.decide(&w.device, &id, approve(&before)).await;
         assert_eq!(code(&state), "result_changed");
         *w.stand.board.lock().unwrap() = first;
@@ -744,6 +751,61 @@ mod tests {
         let state = results.decide(&w.device, &id, reject()).await;
         assert!(
             matches!(state, SignerDecisionState::Recorded { outcome, .. } if outcome == "rejected")
+        );
+    }
+
+    /// Mira's board, whose results go to a column of another name.
+    fn renamed(w: &World) -> NostrEvent {
+        board(&w.admin, &hex(&w.agent), PROMPT, |tags| {
+            tags[4] = vec!["col", "review", "Publish", "2"];
+        })
+    }
+
+    #[tokio::test]
+    async fn what_changes_while_the_person_signs_is_not_approved() {
+        let (w, results, id) = waiting_world().await;
+        let shown = shown(&w, &results).await;
+        let other = renamed(&w);
+        let (state, ()) = tokio::join!(results.decide(&w.device, &id, approve(&shown)), async {
+            // The signer takes 50 ms.
+            tokio::time::sleep(Duration::from_millis(25)).await;
+            assert_eq!(w.asked(), 0, "signed already");
+            w.stand.board.lock().unwrap().replace(other);
+        });
+        assert_eq!(code(&state), "result_changed");
+        assert_eq!((w.asked(), w.got().len()), (1, 0));
+    }
+
+    #[tokio::test]
+    async fn a_kept_approval_is_not_sent_again_for_what_has_changed() {
+        let (w, results, id) = waiting_world().await;
+        let before = shown(&w, &results).await;
+        let press = |decision| results.decide(&w.device, &id, decision);
+        let lost = SendAttempt::Transport("gone".into());
+        *w.stand.answers.lock().unwrap() = vec![lost.clone(), lost].into();
+        assert_eq!(code(&press(approve(&before)).await), "forum_unknown");
+        w.stand.board.lock().unwrap().replace(renamed(&w));
+        let SignerDecisionState::Refused { code: why, error } = press(approve(&before)).await
+        else {
+            panic!("sent")
+        };
+        assert_eq!(why, "result_changed");
+        assert!(error.contains("has changed") && error.contains("not sent again"));
+        assert_eq!((w.asked(), w.got().len()), (1, 1));
+        // Looked at again and pressed again, it goes as it was signed.
+        let now = shown(&w, &results).await;
+        assert_eq!(code(&press(approve(&now)).await), "forum_unknown");
+        assert_eq!(code(&press(reject()).await), "decision_waiting");
+        // The card itself is another one: nothing to approve, and it can be rejected.
+        tokio::time::sleep(Duration::from_millis(1100)).await;
+        let [card, _] = result(&w, &w.agent, "one", "all notes").await;
+        w.stand.held.lock().unwrap().push(card);
+        assert_eq!(code(&press(approve(&now)).await), "result_not_shown");
+        assert_eq!((w.asked(), w.got().len()), (1, 2));
+        let state = press(reject()).await;
+        assert!(
+            matches!(state, SignerDecisionState::Recorded { .. }),
+            "{state:?}"
         );
     }
 

@@ -3687,8 +3687,8 @@ impl TaskReceiver for Passed {
         TaskStanding::Sent { event: id.into() }
     }
 
-    async fn give_up(&self, _: &str, _: &str) -> Option<TaskStanding> {
-        None
+    async fn give_up(&self, _: &str, _: &str) -> TaskStanding {
+        TaskStanding::NotSent(NotSent::new("never_confirmed", "Nothing was sent."))
     }
 }
 
@@ -3823,6 +3823,40 @@ async fn a_task_is_sent_once_and_only_when_it_is_confirmed() {
     // Neither of the older ways to an agent was taken.
     assert!(w.seen.intents.lock().unwrap().is_empty());
     assert!(w.seen.tools().is_empty());
+}
+
+#[actix_web::test]
+async fn an_agent_whose_name_passes_for_anothers_is_marked() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let [mira, _] = w.two_agents().await;
+    let mut ws = w.speech_as(&w.editor).await;
+    let shown = proposed(&mut ws, mira, TASK).await;
+    assert_eq!(shown["warning"], "");
+    let agent = |id: &str, name: &str, did: &str| {
+        serde_json::from_value(json!({
+            "id": id, "name": name, "type": "coder", "status": "active", "did_nostr": did
+        }))
+        .unwrap()
+    };
+    let other = format!("did:nostr:{}", w.other_editor.public_key().to_hex());
+    // The second letter is Cyrillic.
+    let name = "M\u{456}ra";
+    w.graph.do_send(UpdateBotsGraph {
+        source: RosterSource::Rest,
+        agents: vec![agent("Mira", "Mira", AGENT_DID), agent("two", name, &other)],
+        targets: Vec::new(),
+    });
+    let roster = w.graph.send(GetBotsGraphData).await.unwrap().unwrap();
+    // Nemo stays on the roster for a while.
+    let both = roster.nodes.iter().filter(|n| n.label != "Nemo");
+    assert_eq!(both.clone().count(), 2);
+    for node in both {
+        let shown = proposed(&mut ws, u64::from(node.id), TASK).await;
+        let warning = shown["warning"].as_str().unwrap();
+        assert!(warning.contains("looks the same"), "{shown}");
+        assert_eq!(warning.contains("different scripts"), node.label == name);
+    }
 }
 
 #[actix_web::test]

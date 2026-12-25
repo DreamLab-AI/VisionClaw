@@ -90,6 +90,8 @@ pub struct TaskAnswer {
     pub agent: String,
     /// The agent's public key.
     pub key: String,
+    /// What is odd about the agent's name, or empty.
+    pub warning: String,
     pub text: String,
     /// The kept task that a new card is for, or empty.
     pub again: String,
@@ -474,6 +476,7 @@ fn read_frame(text: &str) -> Option<LinkEvent> {
             proposal: line("proposal"),
             agent: line("agent"),
             key: line("key"),
+            warning: line("warning"),
             text: line("text"),
             again: line("again"),
             board: clean(&v["to"]["board"]),
@@ -735,6 +738,7 @@ mod glue {
                     LinkEvent::Task(t) => dict! {
                         "kind": "task", "id": t.id as i64, "state": t.state,
                         "proposal": t.proposal, "agent": t.agent, "key": t.key, "text": t.text,
+                        "warning": t.warning,
                         "again": t.again,
                         "board": t.board, "column": t.column,
                         "code": t.code, "message": t.message,
@@ -908,7 +912,7 @@ mod tests {
             json!({"type": "task_last"})
         );
         let shown = json!({"type": "task", "id": 2, "state": "proposed", "proposal": "p",
-            "agent": "Mira", "text": "tidy the notes", "seconds": 60,
+            "agent": "Mira", "text": "tidy the notes", "seconds": 60, "warning": "It looks odd.",
             "to": {"board": "Work", "column": "Mira"}});
         assert_eq!(
             read_frame(&shown.to_string()),
@@ -918,6 +922,7 @@ mod tests {
                 proposal: "p".into(),
                 agent: "Mira".into(),
                 text: "tidy the notes".into(),
+                warning: "It looks odd.".into(),
                 board: "Work".into(),
                 column: "Mira".into(),
                 ..Default::default()
