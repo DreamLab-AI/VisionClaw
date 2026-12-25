@@ -377,8 +377,8 @@ a dial waits for the wearer instead of retrying when their answer is needed. A r
 to this device or a private or link-local address, judged by what the connection reached and before the
 sign-in is written. While Voice is on there, the Voice line and every voice card say "Not encrypted: others on
 this network could listen." 100.64/10 does not count as home. There the headset signs a challenge the
-open socket sets (ADR-2075), so a listener cannot reuse what they saw; somebody who can change the traffic still can act as
-the wearer (ADR-2262).
+open socket sets (ADR-2075), so a listener cannot reuse what they saw; somebody who can change the traffic can
+hold such a socket, which the server lets do held speech only (ADR-2262).
 
 **Room sign-in (ADR-2264, proposed; no headset evidence).** The headset signs a NIP-98
 event that names the address it dialled, the room it wants and the server's challenge

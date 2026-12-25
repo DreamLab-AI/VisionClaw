@@ -5,7 +5,7 @@ version: 0.1.42
 status: draft-for-ratification
 verified_commit: 
 changelog:
-  - "0.1.42 (2026-12-25): `challenge` on `/ws/speech` (ADR-2075, amended), additive; an event with a `challenge` tag is refused wherever that challenge was not set."
+  - "0.1.42 (2026-12-25): `challenge` on `/ws/speech` (ADR-2075, amended), additive; an event with a `challenge` tag is refused wherever that challenge was not set. A socket signed in with one takes held speech only."
   - "0.1.41 (2026-12-24): optional node metadata key `approval_state` and optional `approvals` in the `POST /api/admin/sync` answer (ADR-2267, proposed), both additive. Nodes no longer come from `metadata.json`."
   - "0.1.40 (2026-12-24): the payload keys of a `0x23` state frame are written down, with the new `blocked` (ADR-2266, decision 8), additive. No frame layout changes."
   - "0.1.39 (2026-12-24): optional `metadataId` on the `/wss` node hold and pin frames, additive (ADR-2169 item 13, proposed); `layoutWriteRefused` gains `requires: page_in_graph`."
@@ -280,7 +280,7 @@ Handler: `src/handlers/speech_socket_handler.rs`; recogniser: `src/services/spee
 
 | `type` | Direction | Fields | Notes |
 |--------|-----------|--------|-------|
-| `challenge` | client → server | none | allowed before the sign-in (ADR-2075, amended 2026-12-25); answered with the same type: `challenge`, 64 hex. The next `authenticate` event must carry it in a `challenge` tag. A headset without encryption signs in this way only |
+| `challenge` | client → server | none | allowed before the sign-in (ADR-2075, amended 2026-12-25); answered with the same type: `challenge`, 64 hex. The next `authenticate` event must carry it in a `challenge` tag. A headset without encryption signs in this way only. The socket is then good for held speech only: any other `type` is answered with `error` |
 | `utterance_status` | client → server | none | answered with the same type: `configured`, `maxSeconds` (12) |
 | `utterance_start` | client → server | `id`, `format` (`pcm_s16le`), `sampleRate` (24000) | mono. The binary frames that follow are its audio |
 | `utterance_end` | client → server | `id` | only now does audio go to the recogniser |

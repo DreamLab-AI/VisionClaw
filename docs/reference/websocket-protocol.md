@@ -473,6 +473,8 @@ seconds (1008).
 `{"type":"challenge"}` asks for a value (`challenge`, 64 hex) that the next `authenticate`
 event must repeat in a `challenge` tag. Such an event is good on that connection alone. A
 client without encryption should sign in this way ([ADR-2075](../adr/ADR-2075-ws-speech-post-upgrade-nip98-auth.md)).
+A connection signed in like that is good for held speech only: every other message is answered with an
+`error`, and it is sent no transcripts or speech from the user's other connections.
 
 A headset sends *held speech* here: `utterance_start`, binary 24 kHz mono 16-bit PCM,
 `utterance_end`, and is answered with `utterance` frames. At most 12 seconds, one at a
