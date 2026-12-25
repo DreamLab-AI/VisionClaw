@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 0c28f6cf4e1ea920fcf6eb05da1e31403100ea33
+verified_commit: 5425a9347e627ed1f07ae43d5629051d94854855
 verified_paths: [src/actors/mod.rs, src/actors/graph_service_supervisor.rs, tests/orchestration_improvements_test.rs]
 owner: jjohare
 review_trigger: a new supervision requirement that GraphServiceSupervisor cannot express
@@ -349,5 +349,11 @@ The cited code holds.
 ## Re-verified 2026-12-25 (`0c28f6cf4`, a silent source of agents)
 
 `src/actors/mod.rs` no longer re-exports the status query of the Management API, which nobody sent. Nothing of the supervision machinery came back.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`5425a9347`, an agent is ordered once)
+
+A re-export and the error type in one test changed. No supervision came back.
 
 **The decision holds.** Checked by reading the diff.
