@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 9f5b4b73c04b70a17d7702abb66287f02f4dc7fe
+verified_commit: 2f195c03018f5c222e5920f4b33051b5e0b94ee7
 verified_paths: [xr-client/scripts/agent_choreography.gd, xr-client/scripts/agent_effects.gd, xr-client/scripts/agent_role.gd, xr-client/scripts/graph_scene.gd, xr-client/scenes/GraphScene.tscn, xr-client/rust/src/render_store.rs, xr-client/rust/src/binary_protocol.rs, xr-client/scripts/spatial_volume.gd]
 owner: jjohare
 review_trigger: a DID↔wire-id bridge lands (ADR-140 §5), or a second embodiment consumer (Quest build) ships
@@ -488,8 +488,20 @@ Pointers are drawn with the role frames, in one call, and the struts of a hoop m
 
 **The decision holds.** Checked by reading the diff.
 
+## Re-verified 2026-12-25 (`21ba01c35`, both grips turn about the boxes)
+
+`graph_scene.gd`: both grips turn and scale about the middle of the boxes at any size, and end when the space changes, the view goes dark, the server changes or the headset is taken off or loses focus; one must open before they start again. Agents and people are placed as before.
+
+**The decision holds.** Checked by reading the diff.
+
 ## Re-verified 2026-12-25 (`9f5b4b73c`, spoken replies)
 
 `graph_scene.gd`: the new Spoken replies switch reaches the voice control. Agents and people are placed as before.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`2f195c030`, fixes to spoken replies)
+
+The merge joins two changes checked before, each above. The scripts now differ from main only by the Spoken replies switch and its key.
 
 **The decision holds.** Checked by reading the diff.

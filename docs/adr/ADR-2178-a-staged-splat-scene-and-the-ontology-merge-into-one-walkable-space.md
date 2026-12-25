@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 9f5b4b73c04b70a17d7702abb66287f02f4dc7fe
+verified_commit: 2f195c03018f5c222e5920f4b33051b5e0b94ee7
 verified_paths: [crates/visionclaw-splat/src/manifest.rs, xr-client/rust/src/splat_loader.rs, xr-client/scripts/space_portals.gd, xr-client/scripts/splat_volume.gd, xr-client/scripts/graph_scene.gd, xr-client/scripts/hud.gd, xr-client/scripts/hud_show_pages.gd, xr-client/scripts/xr_prefs.gd]
 owner: jjohare
 review_trigger: The first headset session in the merged space, a second staged asset, or any change to ADR-2170's placement or budget rules.
@@ -307,8 +307,20 @@ As in ADR-2166; the merged space is untouched.
 
 **The decision holds.** Checked by reading the diff.
 
+## Re-verified 2026-12-25 (`21ba01c35`, both grips turn about the boxes)
+
+`graph_scene.gd`: both grips turn and scale about the middle of the boxes at any size, and end when the space changes, the view goes dark, the server changes or the headset is taken off or loses focus; one must open before they start again. `space_portals.gd`: another server clears what was done to this space, and one that is stood in goes back in the dark. Placement, the guest and the stored multiplier are untouched.
+
+**The decision holds.** Checked by reading the diff.
+
 ## Re-verified 2026-12-25 (`9f5b4b73c`, spoken replies)
 
 `graph_scene.gd`: the new Spoken replies switch reaches the voice control. `hud.gd`: one line that passes the state of the new Spoken replies switch to its page. `xr_prefs.gd`: one key for that switch. The merged space is untouched.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`2f195c030`, fixes to spoken replies)
+
+The merge joins two changes checked before, each above. The scripts now differ from main only by the Spoken replies switch and its key.
 
 **The decision holds.** Checked by reading the diff.

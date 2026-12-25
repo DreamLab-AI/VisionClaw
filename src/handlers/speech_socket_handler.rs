@@ -22,6 +22,7 @@ use log::{debug, error, info, warn};
 use nostr_bbs_core::event::NostrEvent;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 // DEPRECATED: HybridHealthManager removed - use TaskOrchestratorActor instead
@@ -48,6 +49,9 @@ const FRAME_WINDOW: Duration = Duration::from_secs(10);
 /// How long after its start an utterance is given up if its end does not come: the
 /// longest one, and some for the network.
 const UTTERANCE_DEADLINE: Duration = Duration::from_secs(MAX_UTTERANCE.as_secs() + 3);
+/// How long a piece of a spoken reply waits before it is offered again to a client that has
+/// not read what came before.
+const NO_ROOM_WAIT: Duration = Duration::from_millis(50);
 /// The one form of audio an utterance is taken in.
 const UTTERANCE_FORMAT: &str = "pcm_s16le";
 
@@ -228,6 +232,52 @@ impl FrameBudget {
     }
 }
 
+/// Sound on its way to one client, as far as is known. A client that does not read makes the
+/// server keep what it is sent, so sound is followed by pings, and what a ping comes after has
+/// been read once its pong is here. Their content cannot be guessed.
+#[derive(Default)]
+struct Untaken {
+    bytes: usize,
+    /// Since the last ping.
+    unmarked: usize,
+    pings: VecDeque<([u8; 16], usize)>,
+}
+
+impl Untaken {
+    /// The most sound of a spoken reply kept for one socket: some four seconds as sent.
+    const ROOM: usize = 256 * 1024;
+    /// The same for the older way, which cannot be made to wait: what has no room is left out.
+    const BROADCAST_ROOM: usize = 4 * 1024 * 1024;
+    const PING_AFTER: usize = 64 * 1024;
+
+    fn has_room(&self, bytes: usize, room: usize) -> bool {
+        self.bytes + bytes <= room
+    }
+
+    /// Count what is sent; answers the content of a ping to send after it, if one is due.
+    fn sent(&mut self, bytes: usize) -> Option<[u8; 16]> {
+        self.bytes += bytes;
+        self.unmarked += bytes;
+        if self.unmarked < Self::PING_AFTER {
+            return None;
+        }
+        let ping = uuid::Uuid::new_v4().into_bytes();
+        self.pings
+            .push_back((ping, std::mem::take(&mut self.unmarked)));
+        Some(ping)
+    }
+
+    fn pong(&mut self, content: &[u8]) {
+        if let Some(at) = self.pings.iter().position(|(ping, _)| ping == content) {
+            self.bytes -= self
+                .pings
+                .drain(..=at)
+                .map(|(_, bytes)| bytes)
+                .sum::<usize>();
+        }
+    }
+}
+
 pub struct SpeechSocket {
     id: String,
     app_state: Arc<AppState>,
@@ -251,6 +301,7 @@ pub struct SpeechSocket {
     gate: Gate,
     /// The proposal being made; another takes its place.
     proposing: Option<SpawnHandle>,
+    untaken: Untaken,
     /// HTTP-equivalent URL of the upgrade request: the NIP-98 `u` tag the
     /// client must have signed, as on the graph socket.
     connection_url: String,
@@ -288,6 +339,7 @@ impl SpeechSocket {
             speaking: None,
             gate: Gate::default(),
             proposing: None,
+            untaken: Untaken::default(),
             connection_url,
             standing,
             #[cfg(any(debug_assertions, feature = "dev-auth"))]
@@ -547,7 +599,19 @@ impl SpeechSocket {
                 };
                 speech
                     .reply(&asked.text, async |pcm| {
-                        socket.send(SpokenPiece { id, pcm }).await.is_ok()
+                        let mut waiting = Some(pcm);
+                        // Read no faster than the client does. `MAX_REPLY_TIME` ends it.
+                        while let Some(pcm) = waiting.take() {
+                            match socket.send(SpokenPiece { id, pcm }).await {
+                                Ok(Some(back)) => {
+                                    waiting = Some(back);
+                                    tokio::time::sleep(NO_ROOM_WAIT).await;
+                                }
+                                Ok(None) => {}
+                                Err(_) => return false,
+                            }
+                        }
+                        true
                     })
                     .await
             })
@@ -1504,7 +1568,15 @@ impl Handler<Streamed<SpeechAudio>> for SpeechSocket {
 
     fn handle(&mut self, Streamed(audio): Streamed<SpeechAudio>, ctx: &mut Self::Context) {
         if self.is_for_our_user(&audio.listener) {
+            // A little for the frame itself: the pieces may be tiny.
+            let size = audio.bytes.len() + 64;
+            if !self.untaken.has_room(size, Untaken::BROADCAST_ROOM) {
+                return;
+            }
             ctx.binary(audio.bytes);
+            if let Some(ping) = self.untaken.sent(size) {
+                ctx.ping(&ping);
+            }
         }
     }
 }
@@ -1533,27 +1605,35 @@ impl Handler<Streamed<Transcript>> for SpeechSocket {
 }
 
 /// A fifth of a second of a spoken reply. Tagged text and not a binary frame, for those
-/// carry what every socket of the user is sent.
+/// carry what every socket of the user is sent. Answers with the samples when the client has
+/// not read enough of what came before.
 #[derive(Message)]
-#[rtype(result = "()")]
+#[rtype(result = "Option<Vec<u8>>")]
 struct SpokenPiece {
     id: u64,
     pcm: Vec<u8>,
 }
 
 impl Handler<SpokenPiece> for SpeechSocket {
-    type Result = ();
+    type Result = Option<Vec<u8>>;
 
-    fn handle(&mut self, piece: SpokenPiece, ctx: &mut Self::Context) {
-        ctx.text(
-            json!({
-                "type": "spoken",
-                "id": piece.id,
-                "state": "audio",
-                "audio": BASE64.encode(piece.pcm)
-            })
-            .to_string(),
-        );
+    fn handle(&mut self, piece: SpokenPiece, ctx: &mut Self::Context) -> Self::Result {
+        let frame = json!({
+            "type": "spoken",
+            "id": piece.id,
+            "state": "audio",
+            "audio": BASE64.encode(&piece.pcm)
+        })
+        .to_string();
+        if !self.untaken.has_room(frame.len(), Untaken::ROOM) {
+            return Some(piece.pcm);
+        }
+        let ping = self.untaken.sent(frame.len());
+        ctx.text(frame);
+        if let Some(ping) = ping {
+            ctx.ping(&ping);
+        }
+        None
     }
 }
 
@@ -1606,7 +1686,8 @@ impl StreamHandler<Result<ws::Message, ws::ProtocolError>> for SpeechSocket {
                 self.heartbeat = Instant::now();
                 ctx.pong(&msg);
             }
-            Ok(ws::Message::Pong(_)) => {
+            Ok(ws::Message::Pong(content)) => {
+                self.untaken.pong(&content);
                 self.heartbeat = Instant::now();
             }
             Ok(ws::Message::Text(text)) => {
@@ -1740,5 +1821,25 @@ mod tests {
         assert!(!b.admit(1, start));
         assert!(b.admit(MAX_BYTES_PER_WINDOW, start + FRAME_WINDOW));
         assert!(!b.admit(1, start + FRAME_WINDOW));
+    }
+
+    #[test]
+    fn only_the_pong_of_what_was_read_makes_room() {
+        let mut u = Untaken::default();
+        let mut pings = vec![];
+        while u.has_room(16 * 1024, Untaken::ROOM) {
+            pings.extend(u.sent(16 * 1024));
+        }
+        assert_eq!((u.bytes, pings.len()), (Untaken::ROOM, 4));
+        // The heartbeat's, an invented one, and one twice.
+        u.pong(b"");
+        u.pong(&[0; 16]);
+        assert_eq!(u.bytes, Untaken::ROOM);
+        for _ in 0..2 {
+            u.pong(&pings[1]);
+            assert_eq!(u.bytes, Untaken::ROOM / 2);
+        }
+        u.pong(&pings[3]);
+        assert_eq!((u.bytes, u.pings.len()), (0, 0));
     }
 }

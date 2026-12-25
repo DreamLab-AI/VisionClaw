@@ -89,6 +89,10 @@ pub async fn speak(
         );
         return Err(Silent::Unusable);
     }
+    if !is_raw_sound(&response) {
+        warn!("[spoken-reply] the speech service answered with something else than raw sound");
+        return Err(Silent::Unusable);
+    }
     // Sound at another rate would be played too fast or too slowly.
     let rate = response
         .headers()
@@ -99,6 +103,24 @@ pub async fn speak(
         return Err(Silent::Unusable);
     }
     in_pieces(response.bytes_stream(), piece).await
+}
+
+/// Whether `response` says that it is what was asked for, samples and nothing else. A web
+/// page or an error in JSON would be played as noise.
+pub(crate) fn is_raw_sound(response: &reqwest::Response) -> bool {
+    let kind = response.headers().get(reqwest::header::CONTENT_TYPE);
+    let kind = kind.and_then(|v| v.to_str().ok()).unwrap_or_default();
+    let kind = kind.split(';').next().unwrap_or_default().trim();
+    [
+        "audio/pcm",
+        "audio/x-pcm",
+        "audio/l16",
+        "audio/raw",
+        "audio/x-raw",
+        "application/octet-stream",
+    ]
+    .iter()
+    .any(|known| known.eq_ignore_ascii_case(kind))
 }
 
 /// Cut `sound` into whole samples and pieces of a fifth of a second.
