@@ -14,6 +14,7 @@ use std::sync::Arc;
 
 use crate::actors::graph_service_supervisor::GraphServiceSupervisor;
 use crate::actors::messages::GetGraphData;
+use visionclaw_domain::models::edge::Edge;
 use visionclaw_domain::models::graph::GraphData;
 
 /// The part of `graph` the caller may see: the ADR-060 policy the `/wss` `initialGraphLoad`
@@ -153,6 +154,17 @@ pub fn gate_for_graph_with(
     })
 }
 
+/// Whether no page of the present graph is hidden from this caller, so that a figure about the
+/// whole graph or store tells them nothing ([`partial_size`]).
+pub async fn sees_every_page(
+    supervisor: &Addr<GraphServiceSupervisor>,
+    pubkey: Option<&str>,
+) -> Result<bool, String> {
+    let graph = current_graph(supervisor).await?;
+    let filter_on = visionclaw_domain::utils::visibility_filter::filter_enabled();
+    Ok(partial_size(&graph, pubkey, filter_on).is_none())
+}
+
 /// [`gate_for_graph`] over the current graph. `Ok(None)` means nothing is hidden from this
 /// caller, and the graph is not fetched at all when the filter is off. `Err` means the graph
 /// could not be read; the route must then answer with an error rather than an unfiltered
@@ -264,9 +276,34 @@ pub fn hidden_class_iris(gate: &CallerGate) -> HashSet<String> {
         .collect()
 }
 
+/// The current graph, to judge the ontology store by. `Err` when it cannot be read, and for a graph
+/// without a page: it looks the same as one that is not loaded yet, and would hide no class of the
+/// store from anybody.
+async fn graph_with_pages(
+    supervisor: &Addr<GraphServiceSupervisor>,
+) -> Result<Arc<GraphData>, String> {
+    let graph = current_graph(supervisor).await?;
+    if graph.nodes.is_empty() {
+        return Err("no page is loaded".into());
+    }
+    Ok(graph)
+}
+
+/// The 503 of an ontology route while [`graph_with_pages`] has none. `why` goes to the log only.
+pub fn pages_not_loaded(why: String) -> actix_web::Error {
+    log::warn!("An ontology read was refused: {why}");
+    let answer = actix_web::HttpResponse::ServiceUnavailable()
+        .insert_header(("Retry-After", "5"))
+        .json(serde_json::json!({
+            "error": "graph_loading",
+            "message": "The pages are not loaded yet; retry shortly."
+        }));
+    actix_web::error::InternalError::from_response(why, answer).into()
+}
+
 /// What is hidden from the caller of an ontology route: the [`HiddenClasses`] its reads pass
-/// through. Empty when nothing is (filter off, or full access). An unreadable graph answers 503
-/// rather than the unfiltered store (fail closed).
+/// through. Empty when nothing is (filter off, or full access). Without a graph to judge by
+/// ([`graph_with_pages`]) it answers [`pages_not_loaded`] rather than the unfiltered store.
 ///
 /// [`HiddenClasses`]: crate::services::ontology_visibility::HiddenClasses
 pub async fn caller_hidden_classes(
@@ -276,9 +313,9 @@ pub async fn caller_hidden_classes(
     if !visionclaw_domain::utils::visibility_filter::filter_enabled() {
         return Ok(Default::default());
     }
-    let graph = current_graph(supervisor)
+    let graph = graph_with_pages(supervisor)
         .await
-        .map_err(actix_web::error::ErrorServiceUnavailable)?;
+        .map_err(pages_not_loaded)?;
     Ok(hidden_classes(&graph, caller_pubkey(caller)))
 }
 
@@ -294,6 +331,20 @@ pub fn hidden_classes(
         .unwrap_or_default();
     crate::services::ontology_visibility::HiddenClasses::from(iris)
         .with_links(HiddenLinks::for_caller(graph, pubkey, true))
+}
+
+/// What a caller may see of a validation report: the classes hidden from them, and whether they see
+/// every page. `Err` as from [`graph_with_pages`].
+pub async fn report_reader(
+    supervisor: &Addr<GraphServiceSupervisor>,
+    pubkey: Option<&str>,
+) -> Result<(crate::services::ontology_visibility::HiddenClasses, bool), String> {
+    if !visionclaw_domain::utils::visibility_filter::filter_enabled() {
+        return Ok((Default::default(), true));
+    }
+    let graph = graph_with_pages(supervisor).await?;
+    let sees_all = partial_size(&graph, pubkey, true).is_none();
+    Ok((hidden_classes(&graph, pubkey), sees_all))
 }
 
 /// Node, edge and metadata-row counts of what a caller may see.
@@ -322,6 +373,50 @@ pub fn visible_counts(
         edges: view.edges.len(),
         metadata: view.metadata.len(),
     }
+}
+
+/// The size of what a caller sees, if that is not everything.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ViewSize {
+    /// Visible nodes.
+    pub nodes: usize,
+    /// Edges with both ends visible.
+    pub edges: usize,
+}
+
+/// The size of the caller's view, `None` when no node is hidden from them. It counts what
+/// [`caller_view_for`] would keep without building it, for what is asked often.
+///
+/// The supervisor answers with an empty graph when it cannot reach the graph actor, so an empty
+/// graph never counts as everything.
+pub fn partial_size(graph: &GraphData, pubkey: Option<&str>, filter_on: bool) -> Option<ViewSize> {
+    use visionclaw_domain::utils::visibility_filter::node_is_visible;
+    if graph.nodes.is_empty() {
+        return Some(ViewSize { nodes: 0, edges: 0 });
+    }
+    let shown: Vec<bool> = graph
+        .nodes
+        .iter()
+        .map(|n| !filter_on || node_is_visible(n, pubkey))
+        .collect();
+    let nodes = shown.iter().filter(|shown| **shown).count();
+    if nodes == shown.len() {
+        return None;
+    }
+    // The graph actor gives each node the number of its position, which spares hashing both ends of
+    // every edge.
+    let mut numbered = graph.nodes.iter().map(|n| n.id as usize).enumerate();
+    let edges = if numbered.all(|(position, id)| position == id) {
+        let seen = |id: u32| shown.get(id as usize).copied().unwrap_or(false);
+        let both = |e: &&Edge| seen(e.source) && seen(e.target);
+        graph.edges.iter().filter(both).count()
+    } else {
+        let visible = graph.nodes.iter().zip(&shown).filter(|(_, shown)| **shown);
+        let ids: HashSet<u32> = visible.map(|(n, _)| n.id).collect();
+        let both = |e: &&Edge| ids.contains(&e.source) && ids.contains(&e.target);
+        graph.edges.iter().filter(both).count()
+    };
+    Some(ViewSize { nodes, edges })
 }
 
 /// Fetch the current graph, or a message saying why it is unavailable.

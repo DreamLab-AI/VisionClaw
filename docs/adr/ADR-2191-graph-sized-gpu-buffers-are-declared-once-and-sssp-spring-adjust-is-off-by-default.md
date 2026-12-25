@@ -349,4 +349,20 @@ Merging #148, #150, #151 and #154 onto main changes the files this record cites 
 
 What the former file leaves behind goes with it; no decision changed.
 
+## Re-verified 2026-12-24 (`c5e940961`, answers to a restricted caller)
+
+The cited code holds.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`37132a939`, answers to a restricted caller)
+
+The cited code holds.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`30743e646`, sizes told by the caller's view)
+
+The cited code holds.
+
 **The decision holds.**

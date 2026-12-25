@@ -650,6 +650,8 @@ The cited code holds.
 
 ## Re-verified 2026-12-24 (`85ab3f562`, the second candidate)
 
+## Re-verified 2026-12-24 (`30743e646`, sizes told by the caller's view)
+
 The cited code holds.
 
 **The decision holds.**
@@ -700,3 +702,9 @@ Merging #148, #150, #151 and #154 onto main changes the files this record cites 
 `src/services/github_sync_service.rs` records the names of the pages it does not publish, and reads every page once for that (ADR-2040). Which pages are public, and what is stored of them, is as before.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`4237fed0b`, ontology totals)
+
+Totals over the whole ontology store go to those who see all of it.
+
+**The decision holds.**

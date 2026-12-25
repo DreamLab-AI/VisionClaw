@@ -140,3 +140,9 @@ Governed changes in `c108c4b97..2a820b9ce`, branch `revamp/server-truth`:
 `src/services/ontology_query_service.rs` leaves links to pages the reader may not see out of page texts and summaries. Basis, scope and the three answers are as before.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-24 (`4c186ac6e`, The ontology routes wait for the pages)
+
+They answer 503 while no page is loaded; no decision changed.
+
+**The decision holds.**

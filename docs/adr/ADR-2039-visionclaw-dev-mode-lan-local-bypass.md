@@ -351,4 +351,14 @@ The cited code holds.
 
 Merging #148, #150, #151 and #154 onto main changes the files this record cites only as those reviewed pull requests do.
 
+## Re-verified 2026-12-24 (`4237fed0b`, ontology totals)
+
+Totals over the whole ontology store go to those who see all of it.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`62ac01204`, Totals over the whole graph go only to who sees it)
+
+Reports are refused while no page is loaded; no decision changed.
+
 **The decision holds.**

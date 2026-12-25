@@ -732,6 +732,8 @@ Configured in `ontology_handler.rs`. `POST /api/ontology-agent/propose` is retir
 
 A change to the corpus is proposed with `vault propose <iri> --level content|schema`. It runs the Whelk and conflict checks as blockers and posts a kind-31402 to the forum. A person decides it with a signed kind-31403, and `vault apply <case>` writes the page ([ADR-2234](../adr/ADR-2234-vault-apply-writes-the-page-only-after-a-confirmed-decision.md): proposed, not yet run against a live forum or corpus).
 
+The ontology store does not know which class belongs to a private page; the pages do. So while no page is loaded, as in the first seconds after a start, or in a store that has classes and no page, every ontology read and `/api/ontology-agent/*` route that names classes answers `503` with `{"error": "graph_loading"}` and `Retry-After: 5`. With `PUBKEY_VISIBILITY_FILTER` off nothing is hidden and nothing is refused.
+
 ### GET /api/ontology/classes
 
 List all OWL classes from the loaded ontology.
@@ -863,6 +865,12 @@ Configured in `api_handler/ontology_physics/mod.rs:477-484` (`configure_routes`)
 | PUT | `/api/ontology-physics/weights` | Yes | Store `physics.ontologyConstraintStrength = globalStrength` (required, 0..1; out of range is a 400) through the physics write path (ADR-2192) |
 | GET | `/api/ontology-physics/trust-status` | No | Get trust-weighted constraint status |
 
+Figures over the whole ontology store are `null` for a caller from whom something is hidden: `activeConstraints`,
+`totalConstraints`, `userConstraintsOnDevice` and `axiomsProcessed` of `/constraints`, `provenance.triplesStored` of `/trust-status`, and
+`total_triples`, `statistics` and `constraint_summary` of `/api/ontology/report` and `/reports/{id}`. The `/wss` message
+`ontology_validation_update` goes to everybody when a job ends, with its counts `null`; asked for, it has the caller's own.
+While no page is loaded, nobody can say what is hidden: a report is answered with 503, on the socket with `status: error`.
+
 There is no `POST /api/ontology-physics/constraints` (add-constraint) or `POST /api/ontology-physics/reset` — those are not registered.
 
 ### POST /api/constraints/generate
@@ -950,6 +958,10 @@ The endpoints below are the full, grep-verified `/api/analytics/*` surface. Seve
 | GET | `/api/analytics/dashboard-status` \| `/health-check` \| `/feature-flags` | No | Dashboard/health/feature-flag reads |
 | GET | `/api/analytics/pagerank/result` | No | Last PageRank result |
 | GET | `/api/analytics/ws` (upgrade) | Yes | GPU analytics WebSocket |
+
+Where `/stats`, `/gpu-status` or the socket tells the number of nodes or edges, a caller from whom a page is hidden gets that
+of the nodes and edges they see, not that of the layout. The socket's `clustersFound` is then `null`. Without a readable graph
+`/stats` and `/gpu-status` answer 503.
 
 ### POST /api/analytics/pathfinding/path
 
@@ -1073,16 +1085,17 @@ Pathfinding computation performance statistics.
 
 ### GET /api/analytics/pathfinding/stats/components
 
-Connected components computation statistics.
+Connected components computation statistics. `avg_num_components` and `last_num_components` count the
+components of the whole graph; they are left out for a caller from whom a page is hidden.
 
-**Response** (200 OK):
+**Response** (200 OK), in `data`:
 
 ```json
 {
-  "totalComputations": 25,
-  "avgComputationTimeMs": 38.2,
-  "avgNumComponents": 3.4,
-  "lastNumComponents": 4
+  "total_computations": 25,
+  "avg_computation_time_ms": 38.2,
+  "avg_num_components": 3.4,
+  "last_num_components": 4
 }
 ```
 

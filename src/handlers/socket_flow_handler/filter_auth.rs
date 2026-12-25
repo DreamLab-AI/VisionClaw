@@ -4,6 +4,8 @@ use log::{error, info, warn};
 use super::types::SocketFlowServer;
 use crate::adapters::sqlite_settings_repository::CURRENT_OWNER_PUBKEY;
 use crate::ports::settings_repository::{SettingValue, SettingsRepository};
+use crate::services::ontology_visibility::HiddenClasses;
+use crate::services::owl_validator::ValidationReport;
 use crate::settings::api::settings_routes::UserFilter;
 
 /// The `filter_update` frame's filter as the coordinator message. The frame's keys are snake
@@ -451,6 +453,36 @@ fn apply_filter(
         );
 }
 
+fn report_unavailable() -> serde_json::Value {
+    serde_json::json!({
+        "type": "ontology_validation_update",
+        "status": "error",
+        "message": "Failed to retrieve validation report",
+        "timestamp": chrono::Utc::now().timestamp_millis()
+    })
+}
+
+/// The counts of a report for somebody from whom the `hidden` classes are hidden and who sees every
+/// page or not, as
+/// `GET /api/ontology/report` lists them.
+fn validation_reply(
+    ontology_id: &str,
+    (hidden, sees_all): (&HiddenClasses, bool),
+    report: ValidationReport,
+) -> serde_json::Value {
+    let told = hidden.told_report(report, sees_all);
+    let count = |list: &str| told[list].as_array().map(Vec::len);
+    serde_json::json!({
+        "type": "ontology_validation_update",
+        "ontologyId": ontology_id,
+        "status": "completed",
+        "violations": count("violations"),
+        "inferredTriples": count("inferred_triples"),
+        "constraints": told["constraint_summary"]["total_constraints"],
+        "timestamp": chrono::Utc::now().timestamp_millis()
+    })
+}
+
 /// Handle ontology validation requests.
 pub(crate) fn handle_ontology_validation(
     act: &mut SocketFlowServer,
@@ -466,25 +498,25 @@ pub(crate) fn handle_ontology_validation(
 
     if let Some(ref ontology_addr) = act.app_state.ontology_actor_addr {
         let addr = ontology_addr.clone();
+        let supervisor = act.app_state.graph_service_addr.clone();
+        let pubkey = act.pubkey.clone();
         let fut = async move {
             use crate::actors::messages::GetOntologyReport;
+            use crate::handlers::graph_access::report_reader;
+            let (hidden, sees_all) = match report_reader(&supervisor, pubkey.as_deref()).await {
+                Ok(reader) => reader,
+                Err(e) => {
+                    warn!("[WebSocket] No graph to judge the validation report by: {e}");
+                    return report_unavailable();
+                }
+            };
             match addr
                 .send(GetOntologyReport {
                     report_id: Some(ontology_id.clone()),
                 })
                 .await
             {
-                Ok(Ok(Some(report))) => {
-                    serde_json::json!({
-                        "type": "ontology_validation_update",
-                        "ontologyId": ontology_id,
-                        "status": "completed",
-                        "violations": report.violations.len(),
-                        "inferredTriples": report.inferred_triples.len(),
-                        "constraints": report.constraint_summary.total_constraints,
-                        "timestamp": chrono::Utc::now().timestamp_millis()
-                    })
-                }
+                Ok(Ok(Some(report))) => validation_reply(&ontology_id, (&hidden, sees_all), report),
                 Ok(Ok(None)) => {
                     serde_json::json!({
                         "type": "ontology_validation_update",
@@ -494,14 +526,7 @@ pub(crate) fn handle_ontology_validation(
                         "timestamp": chrono::Utc::now().timestamp_millis()
                     })
                 }
-                _ => {
-                    serde_json::json!({
-                        "type": "ontology_validation_update",
-                        "status": "error",
-                        "message": "Failed to retrieve validation report",
-                        "timestamp": chrono::Utc::now().timestamp_millis()
-                    })
-                }
+                _ => report_unavailable(),
             }
         };
 
@@ -665,5 +690,50 @@ mod filter_update_wire_tests {
         assert_eq!(u.quality_threshold, 0.9);
         assert_eq!(u.filter_mode, "and");
         assert_eq!(u.max_nodes, Some(50));
+    }
+}
+
+#[cfg(test)]
+mod validation_reply_tests {
+    use super::{validation_reply, HiddenClasses, ValidationReport};
+    use serde_json::{json, Value};
+
+    /// Two inferred triples, one of them naming `urn:hidden`.
+    fn report() -> ValidationReport {
+        let triple = |s: &str| {
+            json!({ "subject": s, "predicate": "urn:p", "object": "urn:o",
+                    "is_literal": false, "datatype": null, "language": null })
+        };
+        serde_json::from_value(json!({
+            "id": "r", "timestamp": "2026-01-01T00:00:00Z", "duration_ms": 1,
+            "graph_signature": "sig", "total_triples": 10, "violations": [],
+            "inferred_triples": [triple("urn:seen"), triple("urn:hidden")],
+            "statistics": {
+                "classes_checked": 2, "properties_checked": 0, "individuals_checked": 0,
+                "constraints_evaluated": 7, "inference_rules_applied": 0,
+                "cache_hits": 0, "cache_misses": 0
+            },
+            "constraint_summary": {
+                "total_constraints": 7, "semantic_constraints": 7, "structural_constraints": 0
+            }
+        }))
+        .expect("a report")
+    }
+
+    #[test]
+    fn a_reply_does_not_count_what_is_hidden() {
+        let hidden = HiddenClasses::from(std::collections::HashSet::from(["urn:hidden".into()]));
+        let told = validation_reply("o", (&hidden, false), report());
+        assert_eq!(
+            (&told["violations"], &told["inferredTriples"]),
+            (&json!(0), &json!(1))
+        );
+        assert_eq!(told["constraints"], Value::Null);
+
+        let told = validation_reply("o", (&HiddenClasses::none(), true), report());
+        assert_eq!(
+            (&told["inferredTriples"], &told["constraints"]),
+            (&json!(2), &json!(7))
+        );
     }
 }
