@@ -3239,7 +3239,7 @@ func _request_fold(delta: int) -> void:
 	var url := "%s/api/graph/fold?level=%d" % [_http_base(), target]
 	if pinned_csv != "":
 		url += "&pinned=" + pinned_csv
-	var headers := _auth_headers(url, "GET")
+	var headers := _auth_headers(url, "GET", "")
 	var err := _fold_http.request(url, headers, HTTPClient.METHOD_GET)
 	if err != OK:
 		push_warning("GraphScene: fold GET failed to start (%d)" % err)
@@ -3331,7 +3331,7 @@ func _fetch_cycles() -> void:
 	if not _gate_for_volume(_focused_volume, BackendCaps.CYCLES, "cycle analysis"):
 		return
 	var url := "%s/api/analytics/cycles" % _http_base()
-	var headers := _auth_headers(url, "GET")
+	var headers := _auth_headers(url, "GET", "")
 	var err := _cycles_http.request(url, headers, HTTPClient.METHOD_GET)
 	if err != OK:
 		push_warning("GraphScene: cycles GET failed to start (%d)" % err)
@@ -3442,9 +3442,8 @@ func _post_layout_mode(mode: String) -> bool:
 	if _physics_pending or not _gate_for_volume(_focused_volume, BackendCaps.LAYOUT_MODE, "layout modes"):
 		return false
 	var url := "%s/api/layout/mode" % _http_base()
-	var headers := _auth_headers(url, "POST")
-	var body := {"mode": mode, "transitionMs": 800}
-	var err := _physics_http.request(url, headers, HTTPClient.METHOD_POST, JSON.stringify(body))
+	var body := JSON.stringify({"mode": mode, "transitionMs": 800})
+	var err := _physics_http.request(url, _auth_headers(url, "POST", body), HTTPClient.METHOD_POST, body)
 	if err != OK:
 		push_warning("GraphScene: layout mode POST failed to start (%d)" % err)
 		return false
@@ -3465,8 +3464,8 @@ func _post_radial(body: Dictionary) -> bool:
 	if not _gate_for_volume(_focused_volume, BackendCaps.RADIAL, "radial shells"):
 		return false
 	var url := "%s/api/layout/radial" % _http_base()
-	var headers := _auth_headers(url, "POST")
-	var err := _physics_http.request(url, headers, HTTPClient.METHOD_POST, JSON.stringify(body))
+	var text := JSON.stringify(body)
+	var err := _physics_http.request(url, _auth_headers(url, "POST", text), HTTPClient.METHOD_POST, text)
 	if err != OK:
 		push_warning("GraphScene: radial POST failed to start (%d)" % err)
 		return false
@@ -3525,10 +3524,11 @@ func _on_physics_completed(result: int, response_code: int, _headers: PackedStri
 # the legacy dev bearer (which the server takes as its own dev user) only when no
 # real secret was supplied — the dev flow. In release builds the dev bearer
 # 401s, so a real secret is mandatory there.
-func _auth_headers(url: String, method: String) -> PackedStringArray:
+## A write is signed for the text of its body, which must then be sent as it is; a read has "".
+func _auth_headers(url: String, method: String, body: String) -> PackedStringArray:
 	var headers := PackedStringArray()
 	if _nostr_auth != null and _nostr_secret_present and _nostr_auth.has_method("nip98_header"):
-		headers.push_back("Authorization: %s" % str(_nostr_auth.nip98_header(url, method)))
+		headers.push_back("Authorization: %s" % str(_nostr_auth.nip98_header(url, method, body)))
 	else:
 		headers.push_back("Authorization: %s" % PHYSICS_BEARER)
 	headers.push_back("Content-Type: application/json")
@@ -3541,8 +3541,8 @@ func _post_physics_reset() -> bool:
 	if _physics_http == null or not _gate_for_volume(_focused_volume, BackendCaps.PHYSICS_WRITE, "layout reset"):
 		return false
 	var url := "%s/api/settings/physics/reset-layout" % _http_base()
-	var headers := _auth_headers(url, "POST")
-	var err := _physics_http.request(url, headers, HTTPClient.METHOD_POST, "{}")
+	var body := "{}"
+	var err := _physics_http.request(url, _auth_headers(url, "POST", body), HTTPClient.METHOD_POST, body)
 	if err != OK:
 		push_warning("GraphScene: reset-layout POST failed to start (%d)" % err)
 		return false
@@ -3585,8 +3585,8 @@ func _put_physics_body(body: Dictionary) -> bool:
 	if _physics_pending or not _gate_for_volume(_focused_volume, BackendCaps.PHYSICS_WRITE, "physics settings"):
 		return false
 	var url := "%s/api/settings/physics?graph=knowledge" % _http_base()
-	var headers := _auth_headers(url, "PUT")
-	var err := _physics_http.request(url, headers, HTTPClient.METHOD_PUT, JSON.stringify(body))
+	var text := JSON.stringify(body)
+	var err := _physics_http.request(url, _auth_headers(url, "PUT", text), HTTPClient.METHOD_PUT, text)
 	if err != OK:
 		push_warning("GraphScene: physics PUT failed to start (%d)" % err)
 		return false
@@ -6668,7 +6668,7 @@ func _request_node_relations(node_id: int) -> void:
 	if not _gate_for_volume(_radial_vol, BackendCaps.NODE_RELATIONS, "node relations", true):
 		return
 	var url := "%s/api/graph/node/%d/relations" % [_http_base(), node_id]
-	var headers := _auth_headers(url, "GET")
+	var headers := _auth_headers(url, "GET", "")
 	_relations_http.cancel_request()  # supersede any in-flight fetch for a prior node
 	var err := _relations_http.request(url, headers, HTTPClient.METHOD_GET)
 	if err != OK:
@@ -6722,10 +6722,9 @@ func _expand_node(node_id: int, direction: String, edge_type: String) -> void:
 	if not _gate_for_volume(_radial_vol, BackendCaps.NODE_RELATIONS, "node expansion"):
 		return
 	var url := "%s/api/graph/node/%d/expand" % [_http_base(), node_id]
-	var headers := _auth_headers(url, "POST")
-	var payload := {"edgeType": edge_type, "direction": direction, "limit": EXPAND_LIMIT}
+	var body := JSON.stringify({"edgeType": edge_type, "direction": direction, "limit": EXPAND_LIMIT})
 	_expand_http.cancel_request()
-	var err := _expand_http.request(url, headers, HTTPClient.METHOD_POST, JSON.stringify(payload))
+	var err := _expand_http.request(url, _auth_headers(url, "POST", body), HTTPClient.METHOD_POST, body)
 	if err != OK:
 		push_warning("GraphScene: expand POST failed to start (%d)" % err)
 
@@ -7089,9 +7088,9 @@ func _send_query_count() -> void:
 		_refresh_query_hud()
 		return
 	var url := "%s/api/graph/query/pattern" % _http_base()
-	var headers := _auth_headers(url, "POST")
+	var body := JSON.stringify(payload)
 	_query_http.cancel_request()  # supersede any in-flight preview
-	var err := _query_http.request(url, headers, HTTPClient.METHOD_POST, JSON.stringify(payload))
+	var err := _query_http.request(url, _auth_headers(url, "POST", body), HTTPClient.METHOD_POST, body)
 	if err != OK:
 		push_warning("GraphScene: query count POST failed to start (%d)" % err)
 		return
@@ -7156,8 +7155,8 @@ func _execute_query() -> void:
 	if not _gate_for_volume(_focused_volume, BackendCaps.PATTERN_QUERY, "pattern queries"):
 		return
 	var url := "%s/api/graph/query/pattern" % _http_base()
-	var headers := _auth_headers(url, "POST")
-	var err := _exec_http.request(url, headers, HTTPClient.METHOD_POST, JSON.stringify(payload))
+	var body := JSON.stringify(payload)
+	var err := _exec_http.request(url, _auth_headers(url, "POST", body), HTTPClient.METHOD_POST, body)
 	if err != OK:
 		push_warning("GraphScene: query execute POST failed to start (%d)" % err)
 		return
@@ -7211,9 +7210,8 @@ func _post_demo(running: bool) -> bool:
 	if not _gate_for_volume(_focused_volume, BackendCaps.DEMO, "agent demo"):
 		return false
 	var url := "%s/api/agents/demo" % _http_base()
-	var headers := _auth_headers(url, "POST")
-	headers.append("Content-Type: application/json")
-	var err := _demo_http.request(url, headers, HTTPClient.METHOD_POST, JSON.stringify({"running": running}))
+	var body := JSON.stringify({"running": running})
+	var err := _demo_http.request(url, _auth_headers(url, "POST", body), HTTPClient.METHOD_POST, body)
 	if err != OK:
 		push_warning("GraphScene: demo POST failed to start (%d)" % err)
 		return false

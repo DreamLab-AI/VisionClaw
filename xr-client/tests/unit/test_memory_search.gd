@@ -51,7 +51,7 @@ func _run_route(layer: Node3D, seconds: float) -> void:
 		layer._route.tick(0.1, 1.2, -1.0, 0.0, true)
 
 
-func _auth(url: String, method: String) -> PackedStringArray:
+func _auth(url: String, method: String, _body: String) -> PackedStringArray:
 	return PackedStringArray(["Authorization: Nostr test %s %s" % [method, url], "Content-Type: application/json"])
 
 

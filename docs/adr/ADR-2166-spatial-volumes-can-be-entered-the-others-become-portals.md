@@ -398,4 +398,8 @@ Enter and Leave stand in each box's row under Show › Boxes (`hud_show_pages.gd
 
 Decision 1 as amended above: the room's size is a setting (ADR-2271), no longer 6 × 3 × 6 m for everybody. Portals, rays and both grips follow it. Entering, leaving and the portals' meaning are as decided. In an entered room names, flight, teleports and the veil follow its size too.
 
+## Re-verified 2026-12-25 (`1a1d93ddc`, the headset signs its body)
+
+`graph_scene.gd` signs a write for the text of its body and sends that text. What this record decides is untouched.
+
 **The decision holds.** Checked by reading the diff.

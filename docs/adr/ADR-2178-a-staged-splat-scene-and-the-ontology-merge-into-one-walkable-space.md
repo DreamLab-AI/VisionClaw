@@ -321,4 +321,8 @@ As in ADR-2166; the merged space is untouched.
 
 The scanned scene keeps its 6 m as a room of its own, and the merged space its life size: neither follows the new room setting. The panel gains a Room size row on Show › In view. In the merged space names, flight and teleports go by its width as it stands.
 
+## Re-verified 2026-12-25 (`1a1d93ddc`, the headset signs its body)
+
+`graph_scene.gd` signs a write for the text of its body and sends that text. What this record decides is untouched.
+
 **The decision holds.** Checked by reading the diff.

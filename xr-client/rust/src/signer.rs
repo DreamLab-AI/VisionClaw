@@ -94,13 +94,17 @@ impl NostrSigner {
     /// Both the WebSocket envelope and the HTTP `Authorization` header wrap this
     /// same signed event, so the two auth paths interop byte-for-byte with the
     /// server's `verify_nip98_auth` decoder.
-    fn nip98_event_b64(&self, url: &str, method: &str) -> String {
+    fn nip98_event_b64(&self, url: &str, method: &str, body: Option<&str>) -> String {
         // NIP-98 events are single use. Reconnects within one clock second
         // must not mint the same deterministic event id for the same URL.
         use secp256k1::rand::RngCore;
         let mut nonce = [0u8; 16];
         secp256k1::rand::thread_rng().fill_bytes(&mut nonce);
-        self.nip98_event_with(url, method, &[["nonce", &hex::encode(nonce)]])
+        let nonce = hex::encode(nonce);
+        let payload = body.map(|body| hex::encode(Sha256::digest(body.as_bytes())));
+        let mut more = vec![["nonce", nonce.as_str()]];
+        more.extend(payload.iter().map(|hash| ["payload", hash.as_str()]));
+        self.nip98_event_with(url, method, &more)
     }
 
     /// The event with `more` tags after the two that NIP-98 asks for.
@@ -143,7 +147,7 @@ impl NostrSigner {
     /// `{"type":"authenticate","event":"<base64(event)>"}` envelope. Unlocks
     /// mutating `/wss` messages (node drag/pin) for this session.
     pub fn nip98_authenticate_json(&self, url: &str, method: &str) -> String {
-        let event_b64 = self.nip98_event_b64(url, method);
+        let event_b64 = self.nip98_event_b64(url, method, None);
         serde_json::json!({ "type": "authenticate", "event": event_b64 }).to_string()
     }
 
@@ -154,8 +158,12 @@ impl NostrSigner {
     /// gate the desktop control centre uses. `method` must be upper-case
     /// (`POST`) and `url` the fully-qualified request URL the server will
     /// reconstruct, or the NIP-98 `u`/`method` tag check fails.
-    pub fn nip98_http_authorization(&self, url: &str, method: &str) -> String {
-        format!("Nostr {}", self.nip98_event_b64(url, method))
+    ///
+    /// Unless `method` only reads, the event names the SHA-256 of `body`, an empty one too, so
+    /// that the server refuses another body under this signature (ADR-2002).
+    pub fn nip98_http_authorization(&self, url: &str, method: &str, body: &str) -> String {
+        let body = (!matches!(method, "GET" | "HEAD")).then_some(body);
+        format!("Nostr {}", self.nip98_event_b64(url, method, body))
     }
 }
 
@@ -260,13 +268,14 @@ impl NostrAuth {
     /// The `Authorization` header value (`Nostr <base64(event)>`) for a NIP-98
     /// request to `url` with `method` (upper-case). `url` must be the
     /// fully-qualified request URL the server reconstructs, or the tag check
-    /// fails server-side.
+    /// fails server-side. `body` is the text sent with a write, exactly.
     #[func]
-    fn nip98_header(&self, url: GString, method: GString) -> GString {
-        GString::from(
-            self.signer
-                .nip98_http_authorization(&url.to_string(), &method.to_string()),
-        )
+    fn nip98_header(&self, url: GString, method: GString, body: GString) -> GString {
+        GString::from(self.signer.nip98_http_authorization(
+            &url.to_string(),
+            &method.to_string(),
+            &body.to_string(),
+        ))
     }
 
     /// This identity's x-only pubkey hex — the `broker_pubkey` attribution field
@@ -429,8 +438,8 @@ mod tests {
     #[test]
     fn repeated_upgrades_mint_distinct_single_use_events() {
         let signer = NostrSigner::generate();
-        let first = signer.nip98_http_authorization("http://localhost/wss", "GET");
-        let second = signer.nip98_http_authorization("http://localhost/wss", "GET");
+        let first = signer.nip98_http_authorization("http://localhost/wss", "GET", "");
+        let second = signer.nip98_http_authorization("http://localhost/wss", "GET", "");
         assert_ne!(
             first, second,
             "rapid reconnects must not replay an event id"
@@ -441,7 +450,7 @@ mod tests {
     fn http_authorization_carries_a_verifiable_nip98_event() {
         let s = NostrSigner::generate();
         let url = "http://localhost:4000/api/broker/cases/case-7/decide";
-        let header = s.nip98_http_authorization(url, "POST");
+        let header = s.nip98_http_authorization(url, "POST", "{}");
 
         // The scheme prefix is exactly what auth_extractor.rs:109 matches.
         let b64 = header
@@ -476,6 +485,42 @@ mod tests {
         assert!(SECP256K1.verify_schnorr(&sig, &message, &xonly).is_ok());
     }
 
+    #[test]
+    fn a_write_is_signed_for_its_body_and_a_read_for_none() {
+        let s = NostrSigner::generate();
+        let hash = |method: &str, body: &str| -> Vec<String> {
+            let header = s.nip98_http_authorization("http://localhost/x", method, body);
+            let json = base64_decode(header.strip_prefix("Nostr ").unwrap());
+            let event: serde_json::Value = serde_json::from_slice(&json).unwrap();
+            let tags = event["tags"].as_array().unwrap();
+            let payloads = tags.iter().filter(|t| t[0] == "payload");
+            payloads.map(|t| t[1].as_str().unwrap().into()).collect()
+        };
+        for method in ["POST", "PUT", "PATCH", "DELETE"] {
+            // The published SHA-256 of "" and of "abc" (FIPS 180-4 examples).
+            for (body, want) in [
+                (
+                    "",
+                    "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+                ),
+                (
+                    "abc",
+                    "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+                ),
+            ] {
+                assert_eq!(hash(method, body), [want], "{method} {body:?}");
+            }
+            assert_ne!(hash(method, "é"), hash(method, "e"));
+            // All of a long one: NIST's million times "a".
+            assert_eq!(
+                hash(method, &"a".repeat(1_000_000)),
+                ["cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0"]
+            );
+        }
+        assert!(hash("GET", "").is_empty());
+        assert!(hash("HEAD", "").is_empty());
+    }
+
     /// The server decodes the header with `nostr::Event::from_json` and checks
     /// it with `Event::verify` (`src/utils/nip98.rs`). Prove the headset's
     /// event passes that exact library, for the URL shapes the HUD signs: a
@@ -496,7 +541,7 @@ mod tests {
             ),
             ("https://visionclaw.example.org/api/layout/mode", "POST"),
         ] {
-            let header = s.nip98_http_authorization(url, method);
+            let header = s.nip98_http_authorization(url, method, "");
             let b64 = header.strip_prefix("Nostr ").unwrap();
             let json = String::from_utf8(base64_decode(b64)).unwrap();
             let event = nostr::Event::from_json(&json).expect("server decoder parses the event");

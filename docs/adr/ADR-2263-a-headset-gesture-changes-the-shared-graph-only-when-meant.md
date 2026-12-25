@@ -153,4 +153,8 @@ A refused or ended drag opens the hand, and messages name the page. What a gestu
 
 The range of a ray is given to the picking instead of fixed at 30 m, and the grips' ends are metres of the room. What changes the shared graph, and when, is untouched; both grips still change the wearer's own view only. Names and flight follow the size of the room; both change only what the wearer sees.
 
+## Re-verified 2026-12-25 (`1a1d93ddc`, the headset signs its body)
+
+`graph_scene.gd` and `hud_decisions.gd` sign a write for the text of its body and send that text. When something is written is untouched.
+
 **The decision holds.** Checked by reading the diff.

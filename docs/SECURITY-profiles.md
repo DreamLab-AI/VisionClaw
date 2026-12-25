@@ -142,7 +142,8 @@ re-enable replay.
 
 **Body.** When an event carries a `payload` tag, `src/middleware/signed_body.rs`
 compares it with the body (at most 2 MiB) before any gate runs. A write whose event
-has no such tag is still accepted, with its body unbound (ADR-2002, open).
+has no such tag is still accepted, with its body unbound (ADR-2002, open). The web client and the headset
+(since 2026-12-25) send the tag with every text body.
 
 **Process-local scope:** the cache lives in one process's memory. Replay
 protection does **not** span replicas; horizontal scaling requires shared

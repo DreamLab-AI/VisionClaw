@@ -1,10 +1,11 @@
 ---
 title: XR Client Architecture
 doc_id: VC-XR
-version: 0.1.62
+version: 0.1.63
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.63 (2026-12-25): every signed write of the headset names the hash of its body, which the server compares (ADR-2002, amended)."
   - "0.1.62 (2026-12-25): the size of the room one enters is a setting in metres, 6 to 66, 60 by default, set for everybody at the desk and for oneself in the headset (ADR-2271, proposed). Portals, rays, a held node, the grips' ends, names, flight and teleports follow it, and the edge of the view darkens in fast flight. Rust, headless GUT and software GL only; no headset run."
   - "0.1.61 (2026-12-25): the Agents page says when a source of agents has fallen silent, the Physics line says when the layout stands still for want of a graphics engine or after its errors, choosing the server already in use forgets nothing, and a sensor that never says worn again no longer keeps both grips off. No invariant changed. Headless GUT and software-GL evidence only, no headset; the server fields are on branches not yet merged."
   - "0.1.60 (2026-12-25): both grips turn and scale the view about the middle of its boxes at any size; the pivot left out the scale, which threw a scaled room metres away. Grips held through a change of space, a dark moment, or the headset losing focus or being taken off must open before they take anything again, and another server clears what was done to each room (ADR-2166, item 5). No invariant changed. Headless GUT evidence only, no headset."
@@ -366,6 +367,7 @@ and `XR_GRAPH_TOKEN` no longer exists (ADR-2076). Since `6b811f7a1` a configured
 and the **V5 wrapper** (`0x05` + 8-byte broadcast seq) — see VC protocol doc and
 README gdext-class table. HTTP origin for writes is derived by swapping the ws
 scheme (`_http_base`, `graph_scene.gd:1141-1152`) or `XR_BACKEND_HTTP`.
+A signed POST or PUT names the SHA-256 of its body (`payload`), so another body under that signature is refused (ADR-2002).
 
 **Encryption (ADR-2246, proposed; no headset evidence).** `secure.rs` opens every
 socket (graph, position stream, presence, Codescape). `wss://` accepts a certificate

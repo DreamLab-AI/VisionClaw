@@ -518,4 +518,8 @@ Checked by reading the diff.
 
 `graph_scene.gd` opens a room at the size set, and `spatial_volume.gd` holds a volume's own room size, if it has one. Agents' poses and their owner are untouched. Names, flight and teleports go by the size of the room, and the edge of the view darkens in fast flight.
 
+## Re-verified 2026-12-25 (`1a1d93ddc`, the headset signs its body)
+
+`graph_scene.gd` signs a write for the text of its body and sends that text. What this record decides is untouched.
+
 **The decision holds.** Checked by reading the diff.

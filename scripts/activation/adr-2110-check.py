@@ -29,6 +29,7 @@ accepts. The key is passed to node on stdin and never printed.
 Output: one JSON object on stdout. Diagnostics go to stderr.
 """
 
+import hashlib
 import json
 import os
 import re
@@ -58,9 +59,14 @@ def data_dir():
     return d if d.startswith("/") else os.path.normpath(os.path.join(APP_ROOT, d))
 
 
+def encoded(body):
+    """The bytes `body` is sent as, which are also the ones a signature names."""
+    return json.dumps(body).encode() if body is not None else None
+
+
 def http(method, url, body=None, headers=None, timeout=30):
     """Return (status, parsed-json-or-text). Never raises on HTTP status."""
-    data = json.dumps(body).encode() if body is not None else None
+    data = encoded(body)
     req = urllib.request.Request(url, data=data, method=method)
     req.add_header("Accept", "application/json")
     if data is not None:
@@ -91,9 +97,9 @@ import { hexToBytes } from 'nostr-tools/utils';
 import { getToken } from 'nostr-tools/nip98';
 let input = '';
 for await (const chunk of process.stdin) input += chunk;
-const { key, url, method, nonce } = JSON.parse(input);
+const { key, url, method, more } = JSON.parse(input);
 const secret = hexToBytes(key);
-const sign = (event) => finalizeEvent({ ...event, tags: [...event.tags, ['nonce', nonce]] }, secret);
+const sign = (event) => finalizeEvent({ ...event, tags: [...event.tags, ...more] }, secret);
 process.stdout.write(await getToken(url, method, sign, true));
 """
 
@@ -103,11 +109,14 @@ def signed_http(method, url, body=None):
     key = os.environ.get("ADR2110_PROBE_NOSTR_PRIVKEY", "").strip()
     if not key:
         return http(method, url, body)
+    more = [["nonce", secrets.token_hex(8)]]
+    if body is not None:
+        more.append(["payload", hashlib.sha256(encoded(body)).hexdigest()])
     try:
         signed = subprocess.run(
             ["node", "--input-type=module", "-e", SIGN_JS], cwd=os.path.join(APP_ROOT, "client"),
             input=json.dumps({"key": key, "url": url, "method": method,
-                              "nonce": secrets.token_hex(8)}),
+                              "more": more}),
             capture_output=True, text=True, timeout=30)
     except (OSError, subprocess.TimeoutExpired) as e:
         return None, f"could not sign the request: {type(e).__name__}"

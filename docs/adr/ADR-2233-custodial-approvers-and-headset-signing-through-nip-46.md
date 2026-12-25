@@ -884,4 +884,8 @@ All seven reviewed branches are in.
 
 `hud.gd` passes the words of the new Room size row to its page. Approval and signing are untouched.
 
+## Re-verified 2026-12-25 (`1a1d93ddc`, the headset signs its body)
+
+`hud_decisions.gd` signs the decision and the cancel request for their bodies, with the same device key. The intent itself and the server's steps are untouched.
+
 **The decision holds.** Checked by reading the diff.

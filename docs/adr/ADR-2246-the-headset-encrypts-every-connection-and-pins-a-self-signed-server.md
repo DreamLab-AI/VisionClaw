@@ -111,4 +111,8 @@ Each side was verified on its own above. In the scripts both changed, the one fu
 
 `stick_travel.gd` and `passthrough.gd` take the reach of a teleport and of the veil from the size of the room (ADR-2271). Connections, trust and the address panel are untouched.
 
+## Re-verified 2026-12-25 (`1a1d93ddc`, the headset signs its body)
+
+`transport.rs` passes an empty body to the signer for the upgrade, a `GET`, whose event is as before. Encryption and pins are untouched.
+
 **The decision holds.** Checked by reading the diff.

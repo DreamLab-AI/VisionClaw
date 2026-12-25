@@ -295,11 +295,12 @@ func request_pairing_code() -> void:
 	if _nostr_auth == null or _http_base.is_empty() or _pair_code_http == null:
 		return
 	var url := "%s/api/broker/headset-signer/device-codes" % _http_base
-	var auth: String = _nostr_auth.nip98_header(url, "POST")
+	var body := "{}"
+	var auth: String = _nostr_auth.nip98_header(url, "POST", body)
 	var err := _pair_code_http.request(url, PackedStringArray([
 		"Authorization: %s" % auth,
 		"Content-Type: application/json",
-	]), HTTPClient.METHOD_POST, "{}")
+	]), HTTPClient.METHOD_POST, body)
 	if err != OK:
 		push_warning("HUD: pairing code request failed to start (%d)" % err)
 
@@ -390,13 +391,13 @@ func _submit_decision(outcome: String) -> void:
 		push_warning("HUD: intervention not configured; decision not dispatched")
 		return
 	var url := "%s/api/broker/cases/%s/signer-decisions" % [_http_base, case_id]
-	var auth: String = _nostr_auth.nip98_header(url, "POST")
-	var body := signer_decision_body(outcome, _decision_reasoning)
+	var body := JSON.stringify(signer_decision_body(outcome, _decision_reasoning))
+	var auth: String = _nostr_auth.nip98_header(url, "POST", body)
 	var headers := PackedStringArray([
 		"Authorization: %s" % auth,
 		"Content-Type: application/json",
 	])
-	var err := _decide_http.request(url, headers, HTTPClient.METHOD_POST, JSON.stringify(body))
+	var err := _decide_http.request(url, headers, HTTPClient.METHOD_POST, body)
 	if err != OK:
 		push_warning("HUD: decide request failed to start (%d)" % err)
 		return
@@ -410,7 +411,7 @@ func _poll_signer_request() -> void:
 	if _signer_request_id.is_empty() or _nostr_auth == null or _decide_http == null:
 		return
 	var url := "%s/api/broker/signer-decisions/%s" % [_http_base, _signer_request_id]
-	var auth: String = _nostr_auth.nip98_header(url, "GET")
+	var auth: String = _nostr_auth.nip98_header(url, "GET", "")
 	var err := _decide_http.request(url, PackedStringArray(["Authorization: %s" % auth]), HTTPClient.METHOD_GET)
 	if err != OK:
 		push_warning("HUD: signer state poll failed to start (%d)" % err)
