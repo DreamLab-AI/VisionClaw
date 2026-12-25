@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 54dd290d3977e26049fbe4de8aa82a9d948f3d50
+verified_commit: 99e4ee3e0c1ddd373965d2d0d4f01a3d60845327
 verified_paths: [src/services/speech_recogniser.rs, src/services/speech_upload.rs, src/services/speech_service.rs, src/handlers/speech_socket_handler.rs, xr-client/rust/src/voice_command.rs, xr-client/rust/src/voice_link.rs, xr-client/scripts/voice_control.gd, xr-client/scripts/voice_mic.gd]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first session on a headset; a spoken command that would write anything; a second recogniser protocol
@@ -85,8 +85,8 @@ The grammar gains sentences: go back, fit view, show or hide a population, the n
 
 **The decision holds.** Checked by reading the diff.
 
-## Re-verified 2026-12-25 (`54dd290d3`, voice on a local network)
+## Re-verified 2026-12-25 (`99e4ee3e0`, voice on a local network)
 
-Decision 3 as amended above, with its consequences. What voice may do is untouched. The server lets a socket signed in by the answer to a challenge do held speech only, and without encryption the headset carries out listed commands only. `localhost` that leads to another machine is given up.
+Decision 3 as amended above, with its consequences. What voice may do is untouched. The server lets a socket signed in by the answer to a challenge do held speech only, and without encryption the headset carries out listed commands only, none of which asks the server for anything. `localhost` that leads to another machine is given up.
 
 **The decision holds.** Checked by reading the diff.
