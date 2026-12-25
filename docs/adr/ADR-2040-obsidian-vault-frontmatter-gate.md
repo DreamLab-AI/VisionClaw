@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: [ADR-2014]
 superseded_by: [ADR-2112]
-verified_commit: fcd363ca743374047e45615266ae5ee91d880217
+verified_commit: d16542da5e7750cdd3adea9b14ea170b9a832941
 verified_paths: [crates/visionclaw-domain/src/vault/mod.rs, crates/visionclaw-domain/src/vault/link.rs, src/services/file_service.rs, src/services/github_sync_service.rs, src/services/parsers/knowledge_graph_parser.rs, src/services/github/content_enhanced.rs, src/services/ontology_mutation_service.rs, src/services/decision_elevation.rs, docs/VAULT-corpus-format.md, src/services/markdown_mirror.rs]
 owner: jjohare
 review_trigger: "the first GitHub sync run after the corpus repo is converted in place, or 2026-12-01, whichever is earlier — at which point the Logseq `key:: value` tolerance is removed"
@@ -547,5 +547,11 @@ Its parts together; no decision changed.
 ## Re-verified 2026-12-24 (`fcd363ca7`, The fourth candidate)
 
 Its parts together; no decision changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-24 (`d16542da5`, Classes without a loaded page)
+
+ADR-2040 gains the rule; elsewhere no decision changed.
 
 **The decision holds.**
