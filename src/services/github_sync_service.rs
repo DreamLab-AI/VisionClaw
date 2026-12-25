@@ -87,6 +87,11 @@ const UNREAD_CLASSES_KEY: &str = "corpus_history_unread_classes";
 /// this tells the next sync that the pages are not stored.
 const FULL_SYNC_UNFINISHED_KEY: &str = "corpus_full_sync_unfinished";
 
+/// Sync-database key with the public classes of the graph as they were before a full sync emptied
+/// it, each with the node ids of its pages. Counts only while [`FULL_SYNC_UNFINISHED_KEY`] is "1":
+/// the sync that finishes the work has to know whose classes they were.
+const CLASSES_BEFORE_KEY: &str = "corpus_classes_before_full_sync";
+
 /// What comes before the roster's digest in the recorded rule.
 const ROSTER_PART: &str = ";roster=";
 
@@ -818,7 +823,14 @@ impl GitHubSyncService {
             }
             Err(e) => return Err(format!("Corpus sync failed: load_graph: {}", e)),
         };
-        let classes_before = public_classes(&stored);
+        // After a full sync that was stopped, the graph has only what that one had written.
+        let kept = if unfinished {
+            self.classes_before_the_stop().await?
+        } else {
+            None
+        };
+        let kept_before = kept.is_some();
+        let classes_before = kept.unwrap_or_else(|| public_classes(&stored));
         let before = if replace_store {
             Default::default()
         } else {
@@ -862,6 +874,16 @@ impl GitHubSyncService {
         // an unchanged corpus leaves the store empty after the clear + no-op
         // batch loop, wiping out the previous good state.
         if replace_store {
+            // Kept first and never replaced by a later stop: what counts is the graph that was whole.
+            if !kept_before {
+                let classes = serde_json::to_string(&classes_before).map_err(|e| e.to_string())?;
+                self.sync_db
+                    .set_sync_config(CLASSES_BEFORE_KEY, &classes)
+                    .await
+                    .map_err(|e| {
+                        format!("Not emptying the store, noting its classes failed: {e}")
+                    })?;
+            }
             self.sync_db
                 .set_sync_config(FULL_SYNC_UNFINISHED_KEY, "1")
                 .await
@@ -950,14 +972,6 @@ impl GitHubSyncService {
                 // The graph has no name of a file that gives way, whatever it had before.
                 |path| reach.is_some() && recorded.contains_key(path) && !gives_way.contains(path),
                 |path| record_is_current && recorded.contains_key(path),
-                // The row of a page can be left over, if the server stopped before it was taken off.
-                |path, iri| {
-                    let ids = classes_before
-                        .get(iri)
-                        .filter(|_| !gives_way.contains(path));
-                    ids.zip(node_id(path))
-                        .is_some_and(|(ids, id)| ids.contains(&id))
-                },
                 scope,
             )
             .await;
@@ -1185,6 +1199,20 @@ impl GitHubSyncService {
         // The CLEAR+INSERT is a full corpus replace, so it runs only on an operator-driven full
         // sync; the CLEAR-vs-decision-provenance tradeoff is documented on `rebuild_assert_graph`.
         // An ordinary sync adds the corpus classes the store was never given, and removes nothing.
+        let withheld = {
+            let files = files_to_process.iter();
+            let (withheld, other): (Vec<_>, Vec<_>) =
+                files.partition(|f| verdicts.get(&f.path) == Some(&false));
+            let ids = |files: Vec<&CorpusPage>| -> std::collections::HashSet<u32> {
+                files.iter().filter_map(|f| node_id(&f.path)).collect()
+            };
+            // The node of a private copy is that of the page it is a copy of.
+            &ids(withheld) - &ids(other)
+        };
+        let listed: std::collections::HashSet<u32> =
+            files.iter().filter_map(|f| node_id(&f.path)).collect();
+        let gone = vanished.iter().filter_map(|path| node_id(path));
+        let gone = gone.filter(|id| !listed.contains(id)).collect();
         let histories = Histories {
             // What the history has of a withheld page is known only if the record goes with it.
             in_doubt: match &on_record {
@@ -1192,7 +1220,10 @@ impl GitHubSyncService {
                 _ => Default::default(),
             },
             before: &classes_before,
-            replaced: replace_store,
+            withheld,
+            gone,
+            // One that was stopped emptied the store too.
+            replaced: replace_store || unfinished,
             // With another corpus nothing of the old one stays.
             unread: (!base_path_changed).then(|| {
                 let read = files_to_process.iter().map(|f| f.path.as_str());
@@ -3290,7 +3321,6 @@ impl GitHubSyncService {
         left_out: &[String],
         read_before: impl Fn(&str) -> bool,
         was_public: impl Fn(&str) -> bool,
-        gave_class: impl Fn(&str, &str) -> bool,
         scope: SyncScope<'_>,
     ) -> Result<(Vec<Withheld>, std::collections::HashSet<String>), String> {
         let failed = |e| format!("record of unpublished pages: {}", e);
@@ -3327,14 +3357,11 @@ impl GitHubSyncService {
         // A page that was read before and is not on record was public until now. A new one never was.
         let closing: Vec<String> = rows
             .iter()
-            .flat_map(|row| {
+            .filter(|row| {
                 let path = row.page.path.as_str();
-                let public = !known.contains_key(path) && was_public(path);
-                let iris = row.page.iris.iter();
-                iris.filter(|iri| public || gave_class(path, iri))
-                    .cloned()
-                    .collect::<Vec<_>>()
+                !known.contains_key(path) && was_public(path)
             })
+            .flat_map(|row| row.page.iris.iter().cloned())
             .collect();
         self.onto_repo
             .close_class_history(&closing)
@@ -3407,12 +3434,24 @@ impl GitHubSyncService {
                 unread_classes.insert(iri.clone(), still.into_iter().collect());
             }
         }
-        // The store was replaced: a class it lacks has left, unless its page was not read.
+        // The store was replaced: a class it lacks has left, unless its page was not read. So has
+        // that of a page that is withheld now, whatever class the page names today and whichever
+        // other page gives this one; and that of a page that is gone, unless a page has it that did
+        // not have it before: that can be the same page under another name.
         if histories.replaced {
             let open = self.onto_repo.classes_with_open_history().await;
             for iri in open.map_err(failed)? {
-                let ids = histories.before.get(&iri).into_iter().flatten();
-                let ids: Vec<u32> = ids.copied().filter(page_unread).collect();
+                let gave = histories.before.get(&iri).into_iter().flatten().copied();
+                let ids: Vec<u32> = gave.clone().filter(page_unread).collect();
+                let moved = || {
+                    let mut ids = now.get(&iri).into_iter().flatten();
+                    ids.any(|id| !gave.clone().any(|before| before == *id))
+                };
+                if gave.clone().any(|id| histories.withheld.contains(&id))
+                    || gave.clone().any(|id| histories.gone.contains(&id)) && !moved()
+                {
+                    closing.push(iri.clone());
+                }
                 if !ids.is_empty() {
                     unread_classes.entry(iri).or_default().extend(ids);
                 } else if !now.contains_key(&iri) && !unread_classes.contains_key(&iri) {
@@ -3486,6 +3525,16 @@ impl GitHubSyncService {
         Ok(map)
     }
 
+    /// What a full sync that was stopped kept of the graph it emptied; `None` if it kept nothing.
+    async fn classes_before_the_stop(&self) -> Result<Option<PublicClasses>, String> {
+        let kept = self.sync_db.get_sync_config(CLASSES_BEFORE_KEY).await;
+        let kept = kept.map_err(|e| format!("Reading the classes before the stop failed: {e}"))?;
+        kept.filter(|kept| !kept.is_empty())
+            .map(|kept| serde_json::from_str(&kept))
+            .transpose()
+            .map_err(|e| format!("The classes before the stop cannot be read: {e}"))
+    }
+
     /// The instant of the last sync the history has recorded, empty if there is none.
     fn history_instant(&self) -> Result<String, String> {
         let latest = self.onto_repo.latest_history_instant();
@@ -3496,7 +3545,8 @@ impl GitHubSyncService {
 
     /// Record what this sync settled: each page's marker, the pages that left
     /// the corpus, the publication rule all of it was judged by, the source it
-    /// came from, and last that no full sync is unfinished.
+    /// came from, and last that no full sync is unfinished. If the histories could not be closed, a
+    /// full sync stays unfinished: the next one closes them, and has to know the classes of before.
     async fn record_outcome(
         &self,
         marks: &[(String, String)],
@@ -3528,8 +3578,15 @@ impl GitHubSyncService {
             .set_sync_config(SOURCE_IDENTITY_KEY, &self.source.describe().identity())
             .await
             .map_err(failed)?;
+        if !histories_closed {
+            return Ok(());
+        }
         self.sync_db
             .set_sync_config(FULL_SYNC_UNFINISHED_KEY, "0")
+            .await
+            .map_err(failed)?;
+        self.sync_db
+            .set_sync_config(CLASSES_BEFORE_KEY, "")
             .await
             .map_err(failed)
     }
@@ -3846,6 +3903,10 @@ struct Histories<'a> {
     in_doubt: std::collections::HashSet<String>,
     /// The public classes before this sync.
     before: &'a PublicClasses,
+    /// The nodes whose page is withheld now.
+    withheld: std::collections::HashSet<u32>,
+    /// The nodes whose page is no longer in the corpus. None of a listing that is not complete.
+    gone: std::collections::HashSet<u32>,
     /// Whether the store was cleared and built anew.
     replaced: bool,
     /// Whether this sync could not tell what became of the page with this node id: it was neither
