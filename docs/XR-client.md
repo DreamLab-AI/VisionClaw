@@ -5,7 +5,7 @@ version: 0.1.64
 status: draft-for-ratification
 verified_commit: 
 changelog:
-  - "0.1.64 (2026-12-25): the voice card says when the microphone gives far fewer frames than it states (ADR-2262, decision 10). No invariant changed. Headless GUT and software-GL evidence with a stand-in microphone; no headset."
+  - "0.1.64 (2026-12-25): the voice card says when the microphone gives far fewer frames than it states (ADR-2262). No invariant changed. Headless GUT and software-GL evidence with a stand-in microphone; no headset."
   - "0.1.63 (2026-12-25): every signed write of the headset names the hash of its body, which the server compares (ADR-2002, amended)."
   - "0.1.62 (2026-12-25): the size of the room one enters is a setting in metres, 6 to 66, 60 by default, set for everybody at the desk and for oneself in the headset (ADR-2271, proposed). Portals, rays, a held node, the grips' ends, names, flight and teleports follow it, and the edge of the view darkens in fast flight. Rust, headless GUT and software GL only; no headset run."
   - "0.1.61 (2026-12-25): the Agents page says when a source of agents has fallen silent, the Physics line says when the layout stands still for want of a graphics engine or after its errors, choosing the server already in use forgets nothing, and a sensor that never says worn again no longer keeps both grips off. No invariant changed. Headless GUT and software-GL evidence only, no headset; the server fields are on branches not yet merged."

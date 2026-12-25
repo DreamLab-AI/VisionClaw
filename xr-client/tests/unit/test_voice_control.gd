@@ -1088,6 +1088,109 @@ func test_sending_ends_with_a_word_when_the_server_never_answers() -> void:
 	assert_eq(_voice.state, State.CONNECTING, "and made anew")
 
 
+# --- a microphone that loses sound --------------------------------------------------------
+
+const LOSING := "The microphone is losing sound. Check its USB connection."
+
+
+# Holds the control while `seconds` pass by the clock, in 60 reads, and lets go.
+func _talk_for(seconds: float, share: float) -> void:
+	_mic.every_usec = roundi(seconds / 60.0 * 1.0e6)
+	_mic.buffer = 4096
+	_mic.share = share
+	_hold(60)
+	_voice.step(DT, false)
+
+
+func test_a_microphone_that_gives_all_it_states_is_not_spoken_of() -> void:
+	_ready_to_hear()
+	_talk_for(2.0, 1.0)
+	assert_eq(_voice.state, State.RECOGNISING)
+	assert_false(_card().contains("losing"))
+	assert_almost_eq(_voice._tally.pace(), 48000.0, 100.0)
+	_talk_for(2.0, 0.95)
+	assert_false(_card().contains("losing"), "nor one that is a little behind")
+
+
+func test_a_microphone_that_gives_little_over_half_is_named_on_the_card() -> void:
+	_ready_to_hear()
+	_talk_for(2.0, 0.57)
+	assert_true(_card().contains(LOSING), _card())
+	assert_almost_eq(_voice._tally.pace(), 27360.0, 100.0)
+	_link.events = [{"kind": "utterance", "id": _link.id, "state": "heard", "text": "Help."}] as Array[Dictionary]
+	_voice.step(DT, false)
+	assert_true(_card().contains(LOSING), "also when words came back")
+	_hold(3)
+	assert_false(_card().contains("losing"), "a new press is judged anew")
+
+
+func test_nothing_said_and_a_failure_name_it_too() -> void:
+	_ready_to_hear()
+	_talk_for(2.0, 0.57)
+	_link.events = [{"kind": "utterance", "id": _link.id, "state": "failed", "text": "Nothing was heard."}] as Array[Dictionary]
+	_voice.step(DT, false)
+	assert_true(_card().contains("Nothing was heard.\n" + LOSING), _card())
+
+
+func test_a_headset_with_its_own_microphone_is_told_of_no_cable() -> void:
+	_mic.cable = false
+	_ready_to_hear()
+	_talk_for(2.0, 0.57)
+	assert_true(_card().contains("The microphone is losing sound."))
+	assert_false(_card().contains("USB"))
+
+
+func test_a_picture_that_stands_still_is_not_the_microphones_fault() -> void:
+	_ready_to_hear()
+	_mic.buffer = 4096
+	_mic.every_usec = 33333
+	_hold(30)
+	# A quarter of a second without a read: the buffer went round and holds the end of it only.
+	for i: int in 5:
+		_mic.every_usec = 250000
+		_hold(1)
+		_mic.every_usec = 33333
+		_hold(4)
+	_voice.step(DT, false)
+	assert_eq(_voice.state, State.RECOGNISING)
+	assert_false(_card().contains("losing"), _card())
+	assert_almost_eq(_voice._tally.pace(), 48000.0, 100.0)
+
+
+func test_a_short_press_is_not_judged() -> void:
+	_ready_to_hear()
+	_talk_for(0.9, 0.57)
+	assert_eq(_voice.state, State.RECOGNISING)
+	assert_false(_card().contains("losing"))
+
+
+func test_a_microphone_that_falls_silent_during_the_press_is_named() -> void:
+	_ready_to_hear()
+	_mic.every_usec = 20000
+	_mic.buffer = 4096
+	_hold(30)
+	_mic.gives = false
+	_hold(30)
+	_voice.step(DT, false)
+	assert_true(_card().contains(LOSING))
+
+
+func test_sound_that_comes_in_pieces_is_counted_whole() -> void:
+	# The device hands over 1,024 frames at a time, and nine reads in ten find nothing or one piece.
+	var tally: RefCounted = preload("res://scripts/mic_tally.gd").new()
+	for start: int in [0, 7000, 14000, 21000]:
+		tally.reset()
+		var given: int = 0
+		for i: int in 100:
+			var now: int = start + i * 11111
+			var got: int = int(now * 0.048 / 1024.0) * 1024 - given
+			given += got
+			tally.add(got, now, 48000.0, 4096)
+		assert_gt(tally.seconds, 1.0)
+		assert_false(tally.is_losing(48000.0), "%d: %d" % [start, tally.pace()])
+		assert_almost_eq(tally.pace(), 48000.0, 48000.0 * 0.04)
+
+
 func test_a_touch_of_the_control_leaves_the_last_sentence_alone() -> void:
 	_ready_to_hear()
 	_hold(5)
@@ -1427,106 +1530,3 @@ func test_every_card_says_so_while_muted() -> void:
 	_voice.set_muted(true)
 	_voice._say("Something else", "Words", Color.WHITE)
 	assert_string_contains(_card(), "× Muted")
-
-
-# --- a microphone that loses sound --------------------------------------------------------
-
-const LOSING := "The microphone is losing sound. Check its USB connection."
-
-
-# Holds the control while `seconds` pass by the clock, in 60 reads, and lets go.
-func _talk_for(seconds: float, share: float) -> void:
-	_mic.every_usec = roundi(seconds / 60.0 * 1.0e6)
-	_mic.buffer = 4096
-	_mic.share = share
-	_hold(60)
-	_voice.step(DT, false)
-
-
-func test_a_microphone_that_gives_all_it_states_is_not_spoken_of() -> void:
-	_ready_to_hear()
-	_talk_for(2.0, 1.0)
-	assert_eq(_voice.state, State.RECOGNISING)
-	assert_false(_card().contains("losing"))
-	assert_almost_eq(_voice._tally.pace(), 48000.0, 100.0)
-	_talk_for(2.0, 0.95)
-	assert_false(_card().contains("losing"), "nor one that is a little behind")
-
-
-func test_a_microphone_that_gives_little_over_half_is_named_on_the_card() -> void:
-	_ready_to_hear()
-	_talk_for(2.0, 0.57)
-	assert_true(_card().contains(LOSING), _card())
-	assert_almost_eq(_voice._tally.pace(), 27360.0, 100.0)
-	_link.events = [{"kind": "utterance", "id": _link.id, "state": "heard", "text": "Help."}] as Array[Dictionary]
-	_voice.step(DT, false)
-	assert_true(_card().contains(LOSING), "also when words came back")
-	_hold(3)
-	assert_false(_card().contains("losing"), "a new press is judged anew")
-
-
-func test_nothing_said_and_a_failure_name_it_too() -> void:
-	_ready_to_hear()
-	_talk_for(2.0, 0.57)
-	_link.events = [{"kind": "utterance", "id": _link.id, "state": "failed", "text": "Nothing was heard."}] as Array[Dictionary]
-	_voice.step(DT, false)
-	assert_true(_card().contains("Nothing was heard.\n" + LOSING), _card())
-
-
-func test_a_headset_with_its_own_microphone_is_told_of_no_cable() -> void:
-	_mic.cable = false
-	_ready_to_hear()
-	_talk_for(2.0, 0.57)
-	assert_true(_card().contains("The microphone is losing sound."))
-	assert_false(_card().contains("USB"))
-
-
-func test_a_picture_that_stands_still_is_not_the_microphones_fault() -> void:
-	_ready_to_hear()
-	_mic.buffer = 4096
-	_mic.every_usec = 33333
-	_hold(30)
-	# A quarter of a second without a read: the buffer went round and holds the end of it only.
-	for i: int in 5:
-		_mic.every_usec = 250000
-		_hold(1)
-		_mic.every_usec = 33333
-		_hold(4)
-	_voice.step(DT, false)
-	assert_eq(_voice.state, State.RECOGNISING)
-	assert_false(_card().contains("losing"), _card())
-	assert_almost_eq(_voice._tally.pace(), 48000.0, 100.0)
-
-
-func test_a_short_press_is_not_judged() -> void:
-	_ready_to_hear()
-	_talk_for(0.9, 0.57)
-	assert_eq(_voice.state, State.RECOGNISING)
-	assert_false(_card().contains("losing"))
-
-
-func test_a_microphone_that_falls_silent_during_the_press_is_named() -> void:
-	_ready_to_hear()
-	_mic.every_usec = 20000
-	_mic.buffer = 4096
-	_hold(30)
-	_mic.gives = false
-	_hold(30)
-	_voice.step(DT, false)
-	assert_true(_card().contains(LOSING))
-
-
-func test_sound_that_comes_in_pieces_is_counted_whole() -> void:
-	# The device hands over 1,024 frames at a time, and nine reads in ten find nothing or one piece.
-	var tally: RefCounted = preload("res://scripts/mic_tally.gd").new()
-	for start: int in [0, 7000, 14000, 21000]:
-		tally.reset()
-		var given: int = 0
-		for i: int in 100:
-			var now: int = start + i * 11111
-			var got: int = int(now * 0.048 / 1024.0) * 1024 - given
-			given += got
-			tally.add(got, now, 48000.0, 4096)
-		assert_gt(tally.seconds, 1.0)
-		assert_false(tally.is_losing(48000.0), "%d: %d" % [start, tally.pace()])
-		assert_almost_eq(tally.pace(), 48000.0, 48000.0 * 0.04)
