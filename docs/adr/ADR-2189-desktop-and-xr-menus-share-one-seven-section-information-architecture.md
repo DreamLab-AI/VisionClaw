@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 9fa6e55b4e3e9e9e8be125aec30672070dc4e876
+verified_commit: cf2fbcf261b462cd660001f66ba33fe55a631084
 verified_paths: [client/src/features/control-center/registry/placement.ts, client/src/features/control-center/registry/manifest.ts, client/src/features/control-center/registry/ia.json, xr-client/data/ia.json, client/src/store/settings/retiredPaths.ts, client/src/features/control-center/state/settingWrites.ts, client/src/features/control-center/integrationSlots.ts, client/src/features/control-center/drawer/RightDrawer.tsx, client/src/features/control-center/hooks/useExclusiveSidePanels.ts, client/src/features/control-center/macros/MacroBar.tsx]
 relates: [ADR-2179, ADR-2180, ADR-2181, ADR-2182, ADR-2183, ADR-2184, ADR-2185, ADR-2186, ADR-2187, ADR-2188]
 owner: jjohare
@@ -467,5 +467,11 @@ The panel no longer shows the seven sections as tabs. It has six places in plain
 ## Re-verified 2026-12-25 (`9fa6e55b4`, one value per setting)
 
 The physics sliders are built from the server's table, the manifest names a slider's track, the hierarchy's three shapes stand under Layout > Hierarchy, three controls that moved nothing are gone from the panel, and `retiredPaths.ts` holds the visual keys whose unit changed. Seven sections, their order and the generator are the same.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`cf2fbcf26`, one value per setting, second part)
+
+`MacroBar.tsx` hands the arrow keys to the Spread dial as steps; `settingWrites.ts` moves the two stored node sizes of ontology and agents together, behind one row under Look. Seven sections, their order and the generator are the same.
 
 **The decision holds.** Checked by reading the diff.

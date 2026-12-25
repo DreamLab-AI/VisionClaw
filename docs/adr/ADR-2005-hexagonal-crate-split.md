@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 9fa6e55b4e3e9e9e8be125aec30672070dc4e876
+verified_commit: cf2fbcf261b462cd660001f66ba33fe55a631084
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -1174,5 +1174,11 @@ All seven reviewed branches are in.
 ## Re-verified 2026-12-25 (`9fa6e55b4`, one value per setting)
 
 `physics_bounds.rs` re-exports the ranges from the domain crate, where they moved; `physics_restore.rs` repairs a refused row. The dependency runs downwards, as decided.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`cf2fbcf26`, one value per setting, second part)
+
+`physics_restore.rs`: what the start did with the physics row in `app_state.rs` is done there, still through the settings port. No layer gained a dependency.
 
 **The decision holds.** Checked by reading the diff.

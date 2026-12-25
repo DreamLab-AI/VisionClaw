@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 9fa6e55b4e3e9e9e8be125aec30672070dc4e876
+verified_commit: cf2fbcf261b462cd660001f66ba33fe55a631084
 verified_paths: [Cargo.toml, src/app_state.rs]
 owner: jjohare
 review_trigger: a scale requirement that exceeds a single-node embedded store, or any proposal to reintroduce a networked graph database
@@ -529,5 +529,11 @@ Five reviewed branches together: private names in titles, ontology classes durin
 ## Re-verified 2026-12-25 (`9fa6e55b4`, one value per setting)
 
 `app_state.rs`: before the start replaces a physics row the simulation refuses, the row as it was goes to an archive key in the same SQLite store. Which store owns what is unchanged.
+
+**The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`cf2fbcf26`, one value per setting, second part)
+
+`app_state.rs`: the start reads the physics row through one function in `physics_restore.rs`, which archives any row it replaces in the same SQLite store. Which store owns what is unchanged.
 
 **The decision holds.** Checked by reading the diff.
