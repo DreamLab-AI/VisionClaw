@@ -2,10 +2,10 @@
 // person's colour and how solid they are, and INSTANCE_CUSTOM.r their mark. UV.x says what a vertex
 // is painted with (Paint in person_look.gd).
 //
-// A hand is a right one, INSTANCE_CUSTOM.g is 1 for a left one, and UV.y is how far along X a
-// vertex of the thumb then goes to the other side. With FAR a person is one mesh that stands where
-// the head is: UV.y is 1 for the body, which hangs from the neck and turns by INSTANCE_CUSTOM.gb,
-// its own X axis.
+// Head and body are one mesh that stands where the head is: UV.y is 1 for the body, which hangs from
+// the neck and turns by INSTANCE_CUSTOM.gb, its own X axis. With HAND the mesh is a right hand,
+// INSTANCE_CUSTOM.g is 1 for a left one, and UV.y is how far along X a vertex of the thumb then goes
+// to the other side.
 #include "res://materials/linear_colour.gdshaderinc"
 
 const vec3 PALE = vec3(0.949, 0.961, 0.980);
@@ -17,7 +17,7 @@ varying vec4 v_ink;
 
 void vertex() {
 	bool left = false;
-#ifdef FAR
+#ifndef HAND
 	if (UV.y > 0.5) {
 		vec2 right = INSTANCE_CUSTOM.gb;
 		mat3 turned = transpose(mat3(MODEL_MATRIX)) * mat3(vec3(right.x, 0.0, right.y), vec3(0.0, 1.0, 0.0), vec3(-right.y, 0.0, right.x));

@@ -1,8 +1,8 @@
 extends Node3D
 ## Used via `const CrowdView := preload("res://scripts/crowd_view.gd")`.
 
-## Draws the bodies of all the people and agents, with one MultiMesh for each part: heads,
-## bodies, hands, voice dots and the rings on the floor; agents' cores, glows, frames, pointers
+## Draws the bodies of all the people and agents, with one MultiMesh for each part: heads
+## with their bodies, hands and the rings on the floor; agents' cores, glows, frames, pointers
 ## and gaze cones. As things of their own a person was four draw calls and an agent as many, so five
 ## people and ten agents took more than the whole frame's fifty (perf/shipping_scene.gd).
 ##
@@ -28,6 +28,12 @@ const AGENTS := &"agent_bodies"
 ## Agents whose frames one call can draw (AGENTS in agent_frame_common.gdshaderinc). The farthest beyond
 ## that keep the core and lose the frame.
 const MAX_FRAMES := 128
+## Likewise the rings on the floor. More people do not stand within arm's reach.
+const MAX_RINGS := 8
+const RING := "ring"                    # in place of a role
+const RING_RADIUS := 0.255
+const RING_THICK := 0.03
+const DOT_M := 0.06
 ## So many of each, the nearest in view, have their full shape. Who they are is found out this often,
 ## and one who has it counts as so much nearer, so two at like distances do not take turns.
 const FULL_PEOPLE := 5
@@ -49,8 +55,7 @@ const CONE_M := 0.65
 
 var _parts := {}                        # part -> Part
 # The same by what they are, the solid and then the faded, for the work of every frame.
-var _heads: Array[Part] = []
-var _bodies: Array[Part] = []
+var _near_people: Array[Part] = []
 var _hands: Array[Part] = []
 var _far_people: Part = null            # these are never faded: that is for somebody too close
 var _far_hands: Part = null
@@ -58,10 +63,9 @@ var _cores: Array[Part] = []
 var _far_cores: Array[Part] = []
 var _pointers: Array[Part] = []
 var _struts: Array[Part] = []
-var _hoops: Array[Part] = []
-var _far_struts: Array[Part] = []
-var _floor_rings: Part = null
-var _voice_dots: Part = null
+var _rings: Array[Node3D] = []          # on the floor in this frame, and their colours
+var _ring_inks := PackedColorArray()
+var _ring_struts: Array[Transform3D] = []
 var _glows: Part = null
 var _gaze_cones: Part = null
 var _each_frame: Array[Part] = []       # all but those of the frames
@@ -76,10 +80,14 @@ var _seen: Array[AgentAvatar] = []      # agents to draw this frame
 var _faint: Array[AgentAvatar] = []     # those of them that are faded
 var _roles := PackedStringArray()       # what the struts were last laid out for, an entry a frame
 var _faded := PackedByteArray()
-var _far := PackedByteArray()
+var _slot: int = 0                      # the next of them, while they are gone through,
+var _laid: bool = true                  # whether the struts are still right,
+var _moved: bool = false                # whether the shader must be told,
+var _low := Vector3.ZERO                # and the box they are all in
+var _high := Vector3.ZERO
 var _places := PackedVector4Array()
 var _tints := PackedColorArray()
-var _frames: Array[ShaderMaterial] = [] # of the frames, near and far, solid and faded
+var _frames: Array[ShaderMaterial] = [] # of the solid frames, and of the faded
 
 
 ## One MultiMesh, with what each of its instances was last set to. Only those that changed are set
@@ -157,31 +165,20 @@ func _init() -> void:
 	# After everything that moves a body this frame, and before the texts over them.
 	process_priority = 990
 	top_level = true
-	_places.resize(MAX_FRAMES)
-	_tints.resize(MAX_FRAMES)
+	_places.resize(MAX_FRAMES + MAX_RINGS)
+	_tints.resize(MAX_FRAMES + MAX_RINGS)
+	AgentRole.hoop(_ring_struts, Transform3D.IDENTITY, RING_RADIUS, RING_THICK)
 
 
 func _ready() -> void:
 	var person: Array[Material] = [_shaded("person"), _shaded("person_faded")]
+	var hands: Array[Material] = [_shaded("person_hand"), _shaded("person_hand_faded")]
 	for faded: int in 2:
 		var suffix: String = "Faded" if faded == 1 else ""
-		_heads.append(_add("Heads" + suffix, PersonLook.head_mesh(), person[faded], true))
-		_bodies.append(_add("Bodies" + suffix, PersonLook.body_mesh(), person[faded], true))
-		_hands.append(_add("Hands" + suffix, PersonLook.hand_mesh(), person[faded], true))
-	_far_people = _add("FarPeople", PersonLook.far_mesh(), _shaded("person_far"), true)
-	_far_hands = _add("FarHands", PersonLook.far_hand_mesh(), person[0], true)
-	var ring := TorusMesh.new()
-	ring.inner_radius = 0.24
-	ring.outer_radius = 0.27
-	ring.rings = 32
-	ring.ring_segments = 6
-	_floor_rings = _add("FloorRings", ring, _flat(false), false)
-	var dot := SphereMesh.new()
-	dot.radius = 0.03
-	dot.height = 0.06
-	dot.radial_segments = 8
-	dot.rings = 4
-	_voice_dots = _add("VoiceDots", _without_slivers(dot), _flat(false), false)
+		_near_people.append(_add("People" + suffix, PersonLook.near_mesh(), person[faded], true))
+		_hands.append(_add("Hands" + suffix, PersonLook.hand_mesh(), hands[faded], true))
+	_far_people = _add("FarPeople", PersonLook.far_mesh(), person[0], true)
+	_far_hands = _add("FarHands", PersonLook.far_hand_mesh(), hands[0], true)
 
 	var core := SphereMesh.new()
 	core.radius = CORE_RADIUS
@@ -194,7 +191,6 @@ func _ready() -> void:
 	pointer.height = 0.09
 	pointer.radial_segments = 8
 	pointer.rings = 0
-	var hoop: ArrayMesh = AgentRole.hoop_mesh()
 	var ball: ArrayMesh = _without_slivers(core)
 	var disc: ArrayMesh = NodeLod.disc_mesh()
 	for faded: int in 2:
@@ -202,13 +198,10 @@ func _ready() -> void:
 		_cores.append(_add("Cores" + suffix, ball, _shaded("agent_core_faded" if faded == 1 else "agent_core"), true))
 		_far_cores.append(_add("FarCores" + suffix, disc, _shaded("agent_core_far_faded" if faded == 1 else "agent_core_far"), true))
 		var frame: ShaderMaterial = _shaded("agent_frame_faded" if faded == 1 else "agent_frame")
-		var far_frame: ShaderMaterial = _shaded("agent_frame_far_faded" if faded == 1 else "agent_frame_far")
-		_frames.append_array([frame, far_frame])
-		_far_struts.append(_add("FarFrames" + suffix, _strip(), far_frame, true))
-		_struts.append(_add("Frames" + suffix, BoxMesh.new(), frame, true))
-		_hoops.append(_add("Hoops" + suffix, hoop, frame, true))
+		_frames.append(frame)
+		_struts.append(_add("Frames" + suffix, _strip(), frame, true))
 		_pointers.append(_add("Pointers" + suffix, _without_slivers(pointer), _flat(faded == 1), false))
-	# The nodes' halo, in one triangle.
+	# The nodes' halo, in one triangle, and the dot over somebody who speaks.
 	var glow: ShaderMaterial = preload("res://materials/node_halo_quad.tres").duplicate()
 	glow.set_shader_parameter("halo_width", GLOW_WIDTH / (CORE_RADIUS * 2.0))
 	glow.set_shader_parameter("to_eye", true)
@@ -222,8 +215,8 @@ func _ready() -> void:
 	cone.cap_top = false
 	cone.cap_bottom = false
 	_gaze_cones = _add("GazeCones", cone, preload("res://materials/gaze_cone.tres"), false)
-	_each_frame = [_floor_rings, _voice_dots, _glows, _gaze_cones, _far_people, _far_hands]
-	for pair: Array[Part] in [_heads, _bodies, _hands, _cores, _far_cores, _pointers]:
+	_each_frame = [_glows, _gaze_cones, _far_people, _far_hands]
+	for pair: Array[Part] in [_near_people, _hands, _cores, _far_cores, _pointers]:
 		_each_frame.append_array(pair)
 
 
@@ -298,6 +291,8 @@ func _process(delta: float) -> void:
 	_from = eye.global_position if eye != null else Vector3.ZERO
 	_ahead = -eye.global_basis.z.normalized() if eye != null else Vector3.ZERO
 	_ranked += delta
+	_rings.clear()
+	_ring_inks.clear()
 	var people: Array[Avatar] = []
 	for av: Avatar in get_tree().get_nodes_in_group(PEOPLE):
 		if av.is_visible_in_tree() and _in_sight(av.head_position(), PERSON_M):
@@ -348,23 +343,20 @@ func _add_person(av: Avatar) -> void:
 	var solidity: float = av.solidity()
 	var look: Vector2i = av.look()
 	var ink: Color = PersonLook.COLOURS[look.x]
-	if av.near_ring.visible:
-		_floor_rings.add(av.near_ring.global_transform, ink)
+	if av.near_ring.visible and _rings.size() < MAX_RINGS:
+		_rings.append(av.near_ring)
+		_ring_inks.append(ink)
 	if av.voice_indicator.visible:
-		_voice_dots.add(av.voice_indicator.global_transform, Color.WHITE)
+		_glows.add(Transform3D(Basis.from_scale(Vector3.ONE * DOT_M), av.voice_indicator.global_position), Color.WHITE, Color(2.0, 0.0, 0.0, 1.0))
 	if solidity <= 0.0:
 		return
 	var faded: int = int(solidity < 1.0)
-	var mark := Color(look.y, 0.0, 0.0)
+	var far: bool = faded == 0 and not _full_people.has(av)
+	# The shader hangs the body under the head and turns it by this.
+	var right: Vector3 = av.body.global_basis.x
 	ink.a = solidity
-	if faded == 0 and not _full_people.has(av):
-		var right: Vector3 = av.body.global_basis.x
-		_far_people.add(av.head.global_transform, ink, Color(look.y, right.x, right.z))
-		_add_hands(_far_hands, av, ink, look.y)
-		return
-	_heads[faded].add(av.head.global_transform, ink, mark)
-	_bodies[faded].add(av.body.global_transform, ink, mark)
-	_add_hands(_hands[faded], av, ink, look.y)
+	(_far_people if far else _near_people[faded]).add(av.head.global_transform, ink, Color(look.y, right.x, right.z))
+	_add_hands(_far_hands if far else _hands[faded], av, ink, look.y)
 
 
 func _add_hands(part: Part, av: Avatar, ink: Color, mark: int) -> void:
@@ -423,50 +415,29 @@ func _add_agent(agent: AgentAvatar, faded: int) -> void:
 		_gaze_cones.add(at * agent.gaze_cone.transform, Color(1.0, 1.0, 1.0, alpha))
 
 
-# The struts are laid out again only when somebody comes, goes, fades, takes another role, or
-# comes or stops being one of the nearest. What moves is one shader entry an agent.
+# The struts are laid out again only when somebody comes, goes, fades or takes another role. What
+# moves is one shader entry an agent. The rings on the floor come last, so that one more or less
+# leaves the agents' struts where they are.
 func _add_frames(agents: Array[AgentAvatar]) -> void:
-	var slot: int = 0
-	var laid: bool = true
-	var moved: bool = false
-	var low := Vector3.INF
-	var high := -Vector3.INF
+	_slot = 0
+	_laid = true
+	_moved = false
+	_low = Vector3.INF
+	_high = -Vector3.INF
 	for agent: AgentAvatar in agents:
-		if not agent.role_frame.visible:
-			continue
-		var at: Vector3 = agent.global_position
-		var alpha: float = agent.alpha()
-		var place := Vector4(at.x, at.y, at.z, agent.body_scale())
-		var tint := Color(agent.accent(), alpha)
-		if _places[slot] != place or _tints[slot] != tint:
-			_places[slot] = place
-			_tints[slot] = tint
-			moved = true
-		low = low.min(at)
-		high = high.max(at)
-		var faded: int = int(alpha < SOLID)
-		var far: int = int(not _full_agents.has(agent))
-		if slot >= _roles.size():
-			_roles.append(agent.role())
-			_faded.append(faded)
-			_far.append(far)
-			laid = false
-		elif _roles[slot] != agent.role() or _faded[slot] != faded or _far[slot] != far:
-			_roles[slot] = agent.role()
-			_faded[slot] = faded
-			_far[slot] = far
-			laid = false
-		slot += 1
-	if slot < _roles.size():
-		_roles.resize(slot)
-		_faded.resize(slot)
-		_far.resize(slot)
-		laid = false
-	if not laid:
+		if agent.role_frame.visible:
+			_add_frame(agent.role(), agent.global_position, agent.body_scale(), Color(agent.accent(), agent.alpha()))
+	for i: int in _rings.size():
+		_add_frame(RING, _rings[i].global_position, 1.0, _ring_inks[i])
+	if _slot < _roles.size():
+		_roles.resize(_slot)
+		_faded.resize(_slot)
+		_laid = false
+	if not _laid:
 		_lay_struts()
-	if slot > 0 and (moved or not laid):
-		var box := AABB(low, high - low).grow(AGENT_M)
-		for part: Part in _struts + _hoops + _far_struts:
+	if _slot > 0 and (_moved or not _laid):
+		var box := AABB(_low, _high - _low).grow(maxf(AGENT_M, RING_RADIUS + RING_THICK))
+		for part: Part in _struts:
 			# The shader places the struts, so their own box says nothing.
 			part.view.custom_aabb = box
 		for frame: ShaderMaterial in _frames:
@@ -474,17 +445,31 @@ func _add_frames(agents: Array[AgentAvatar]) -> void:
 			frame.set_shader_parameter("tints", _tints)
 
 
+func _add_frame(role: String, at: Vector3, size: float, tint: Color) -> void:
+	var place := Vector4(at.x, at.y, at.z, size)
+	if _places[_slot] != place or _tints[_slot] != tint:
+		_places[_slot] = place
+		_tints[_slot] = tint
+		_moved = true
+	_low = _low.min(at)
+	_high = _high.max(at)
+	var faded: int = int(tint.a < SOLID)
+	if _slot >= _roles.size():
+		_roles.append(role)
+		_faded.append(faded)
+		_laid = false
+	elif _roles[_slot] != role or _faded[_slot] != faded:
+		_roles[_slot] = role
+		_faded[_slot] = faded
+		_laid = false
+	_slot += 1
+
+
 func _lay_struts() -> void:
 	for slot: int in _roles.size():
-		var faded: int = _faded[slot]
-		var whose := Color(slot, 0.0, 0.0)
-		if _far[slot] == 1:
-			for strut: Transform3D in AgentRole.struts(_roles[slot]) + AgentRole.far_hoops(_roles[slot]):
-				_far_struts[faded].add(strut, Color.WHITE, whose)
-			continue
-		for strut: Transform3D in AgentRole.struts(_roles[slot]):
-			_struts[faded].add(strut, Color.WHITE, whose)
-		for ring: Transform3D in AgentRole.hoops(_roles[slot]):
-			_hoops[faded].add(ring, Color.WHITE, whose)
-	for part: Part in _struts + _hoops + _far_struts:
+		var ring: bool = _roles[slot] == RING
+		var whose := Color(slot, float(ring), 0.0)
+		for strut: Transform3D in _ring_struts if ring else AgentRole.struts(_roles[slot]):
+			_struts[_faded[slot]].add(strut, Color.WHITE, whose)
+	for part: Part in _struts:
 		part.send()

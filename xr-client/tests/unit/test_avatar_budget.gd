@@ -9,7 +9,7 @@ const PersonLook := preload("res://scripts/person_look.gd")
 
 func test_a_person_is_budget_sized() -> void:
 	var total: int = 0
-	for mesh: ArrayMesh in [PersonLook.head_mesh(), PersonLook.body_mesh(), PersonLook.hand_mesh(), PersonLook.hand_mesh()]:
+	for mesh: ArrayMesh in [PersonLook.near_mesh(), PersonLook.hand_mesh(), PersonLook.hand_mesh()]:
 		total += mesh.get_faces().size() / 3
 		assert_eq(mesh.get_surface_count(), 1, "one draw call each")
 	gut.p("triangles of one person: %d" % total)

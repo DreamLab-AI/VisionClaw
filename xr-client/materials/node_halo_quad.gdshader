@@ -24,6 +24,8 @@ uniform float halo_energy = 0.65;
 uniform float cen_boost = 0.25;
 // Turned to the camera itself and not along its axis, as the agents' cores are
 // (agent_core_common.gdshaderinc). The nodes' impostors are not.
+// There INSTANCE_CUSTOM.r above 1 is no centrality but a plain disc without a halo: the dot over
+// somebody who speaks (crowd_view.gd).
 uniform bool to_eye = false;
 uniform float badge_width = 0.04;
 uniform float badge_boost = 0.45;
@@ -74,7 +76,8 @@ void vertex() {
 void fragment() {
 	// Projected radius ρ in mesh units: the quad spans [-halo_r, halo_r].
 	float rho = length(UV * 2.0 - 1.0) * halo_r;
-	if (rho > halo_r || rho < 0.5 || halo_level < 0.5) {
+	bool disc = to_eye && halo_cen > 1.5;
+	if (disc ? rho > 0.5 : (rho > halo_r || rho < 0.5 || halo_level < 0.5)) {
 		discard;
 	}
 	float q = rho / halo_r;
@@ -90,4 +93,8 @@ void fragment() {
 	float beat_mul = 1.0 + beat_halo_gain * clamp(beat_pulse, 0.0, 1.0);
 	ALBEDO = halo_tint * halo_energy * cen_mul * badge_mul * query_mul * beat_mul;
 	ALPHA = fres * cen_mul * query_mul * halo_alpha;
+	if (disc) {
+		ALBEDO = halo_tint;
+		ALPHA = 1.0;
+	}
 }

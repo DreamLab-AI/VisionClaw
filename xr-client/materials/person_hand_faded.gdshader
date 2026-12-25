@@ -1,3 +1,4 @@
 shader_type spatial;
-#define FAR
+#define HAND
+#define FADED
 #include "res://materials/person_common.gdshaderinc"

@@ -13,7 +13,6 @@ extends RefCounted
 const FRAME_HALF_WIDTH := 0.21      # overall width ≈ 0.42 m
 const STRUT := 0.018                # strut thickness (m)
 const RING_SEGMENTS := 28
-const FAR_SIDES := 12
 const HOOP_RADIUS := FRAME_HALF_WIDTH - 0.02
 
 const ROLES: Dictionary = {
@@ -37,7 +36,6 @@ const KEYWORDS: Array = [
 ]
 
 static var _struts: Dictionary = {}
-static var _far_hoops: Dictionary = {}
 
 
 static func role_keys() -> Array:
@@ -79,8 +77,8 @@ static func _match(text: String) -> String:
 	return "generic"
 
 
-## The straight struts of a role's frame, each the transform of a unit box in the agent's own
-## space. The roles with hoops have none.
+## The straight struts of a role's frame, hoops too, each the transform of a unit box in the agent's
+## own space.
 static func struts(key: String) -> Array[Transform3D]:
 	var k: String = key if ROLES.has(key) else "generic"
 	if not _struts.has(k):
@@ -122,54 +120,29 @@ static func _build_frame(key: String) -> Array[Transform3D]:
 				var tangent := Vector3(-sin(ang), cos(ang), 0.0)
 				_strut(out, dir * 0.15, dir * w)
 				_strut(out, dir * w - tangent * 0.05, dir * w + tangent * 0.05)
+		"analyst":
+			# One hoop, a little wider, tilted 30° about X so it reads as a ring from the front too.
+			var wide: float = w / HOOP_RADIUS
+			hoop(out, Transform3D(Basis(Vector3.RIGHT, deg_to_rad(30.0)).scaled_local(Vector3(wide, 1.0, wide)), Vector3.ZERO))
+		"optimizer":
+			# Two parallel ones above and below the equator.
+			hoop(out, Transform3D(Basis.IDENTITY, Vector3(0.0, 0.09, 0.0)))
+			hoop(out, Transform3D(Basis.IDENTITY, Vector3(0.0, -0.09, 0.0)))
+		_:
+			hoop(out)
 	return out
 
 
-## The hoops of a role's frame as twelve straight struts each, for an agent that is far off.
-static func far_hoops(key: String) -> Array[Transform3D]:
-	if not _far_hoops.has(key):
-		var out: Array[Transform3D] = []
-		for hoop: Transform3D in hoops(key):
-			for i: int in FAR_SIDES:
-				var ends: Array = [i, i + 1].map(func(k: int) -> Vector3:
-					return hoop * (Vector3(cos(TAU * k / FAR_SIDES), 0.0, sin(TAU * k / FAR_SIDES)) * HOOP_RADIUS * 1.02))
-				_strut(out, ends[0], ends[1], STRUT * 0.8)
-		_far_hoops[key] = out
-	return _far_hoops[key]
-
-
-## The hoops of a role's frame, each the transform of [method hoop_mesh] in the agent's own space.
-static func hoops(key: String) -> Array[Transform3D]:
-	match key:
-		"architect", "coder", "reviewer", "tester":
-			return []
-		"analyst":
-			# One, a little wider, tilted 30° about X so it reads as a ring from the front too.
-			var wide: float = FRAME_HALF_WIDTH / HOOP_RADIUS
-			return [Transform3D(Basis(Vector3.RIGHT, deg_to_rad(30.0)).scaled_local(Vector3(wide, 1.0, wide)), Vector3.ZERO)]
-		"optimizer":
-			# Two parallel ones above and below the equator.
-			return [Transform3D(Basis.IDENTITY, Vector3(0.0, 0.09, 0.0)), Transform3D(Basis.IDENTITY, Vector3(0.0, -0.09, 0.0))]
-	return [Transform3D.IDENTITY]
-
-
-## A level hoop of [constant HOOP_RADIUS], square across, with mitred joints.
-static func hoop_mesh() -> ArrayMesh:
-	var half: float = STRUT * 0.4
-	var out: float = half / cos(PI / RING_SEGMENTS)
-	# Round the square, outwards and up; seen along the hoop the corners run the same way.
-	var corners: Array[Vector2] = [Vector2(out, half), Vector2(-out, half), Vector2(-out, -half), Vector2(out, -half)]
-	var at := func(joint: int, corner: int) -> Vector3:
-		var a: float = TAU * joint / RING_SEGMENTS
-		var c: Vector2 = corners[corner % 4]
-		return Vector3(cos(a) * (HOOP_RADIUS + c.x), c.y, sin(a) * (HOOP_RADIUS + c.x))
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+## A level hoop of `radius` as struts, turned and widened by `at`. A strut reaches a little past the
+## joint, so that no notch shows on the outside.
+static func hoop(out: Array[Transform3D], at := Transform3D.IDENTITY, radius: float = HOOP_RADIUS, thickness: float = STRUT * 0.8) -> void:
+	var past: float = 0.5 * thickness * tan(PI / RING_SEGMENTS)
 	for i: int in RING_SEGMENTS:
-		for k: int in 4:
-			for p: Vector2i in [Vector2i(0, 0), Vector2i(1, 0), Vector2i(1, 1), Vector2i(0, 0), Vector2i(1, 1), Vector2i(0, 1)]:
-				st.add_vertex(at.call(i + p.x, k + p.y))
-	return st.commit()
+		var ends: Array[Vector3] = []
+		for k: int in [i, i + 1]:
+			ends.append(at * (Vector3(cos(TAU * k / RING_SEGMENTS), 0.0, sin(TAU * k / RING_SEGMENTS)) * radius))
+		var more: Vector3 = (ends[1] - ends[0]).normalized() * past
+		_strut(out, ends[0] - more, ends[1] + more, thickness)
 
 
 # Point in the XY plane (plane 0) or the ZY plane (plane 1).

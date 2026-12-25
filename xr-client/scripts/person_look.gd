@@ -34,9 +34,10 @@ enum Paint {
 
 ## Where the head turns, seen from the eyes, and so where the body hangs from.
 const NECK := Vector3(0.0, -0.11, 0.085)
+## Room for the body whichever way it hangs from the head, which the meshes know nothing of.
+const REACH := AABB(Vector3(-0.8, -0.8, -0.8), Vector3(1.6, 1.6, 1.6))
 
-static var _head: ArrayMesh = null
-static var _body: ArrayMesh = null
+static var _near: ArrayMesh = null
 static var _hand: ArrayMesh = null
 static var _far: ArrayMesh = null
 static var _far_hand: ArrayMesh = null
@@ -50,11 +51,23 @@ static func of_key(did: String) -> Vector2i:
 	return Vector2i(digest[0] % COLOURS.size(), digest[1] % MARKS)
 
 
-## The head, seen from the eyes: the pose sent is the headset's, so the visor is at the origin and
-## the skull behind it. It looks along -Z.
-static func head_mesh() -> ArrayMesh:
-	if _head == null:
+## Somebody near by, in the place of the head: seen from the eyes, as the pose sent is the headset's,
+## so the visor is at the origin and the skull behind it. It looks along -Z. The body is neck,
+## shoulders and chest down from [constant NECK], ending in a point: a suggestion of somebody standing
+## there, with nothing that could be taken for tracked arms or legs. It turns under the head, so its
+## vertices have UV.y 1 and the shader hangs them there (person_common.gdshaderinc).
+static func near_mesh() -> ArrayMesh:
+	if _near == null:
 		var st := _begin()
+		_loft(st, Vector3.AXIS_Y, 14, 2.3, [
+			[-0.620, 0.0, 0.0, 0.030, 0.024], [-0.540, 0.0, 0.0, 0.092, 0.066],
+			[-0.405, 0.0, 0.0, 0.146, 0.092], [-0.375, 0.0, 0.0, 0.155, 0.096],
+			[-0.340, 0.0, 0.0, 0.165, 0.099], [-0.310, 0.0, 0.0, 0.172, 0.101],
+			[-0.275, 0.0, 0.0, 0.180, 0.103], [-0.245, 0.0, 0.0, 0.186, 0.103],
+			[-0.150, 0.0, 0.0, 0.186, 0.092], [-0.105, 0.0, 0.0, 0.130, 0.072],
+			[-0.075, 0.0, 0.0, 0.056, 0.052], [0.020, 0.0, 0.0, 0.044, 0.046],
+		], [Paint.OWN, Paint.OWN, Paint.BAND_3, Paint.OWN, Paint.BAND_2, Paint.OWN, Paint.BAND_1,
+			Paint.OWN, Paint.OWN, Paint.OWN, Paint.OWN], 1.0)
 		_loft(st, Vector3.AXIS_Y, 14, 2.4, [
 			[-0.135, 0.0, 0.060, 0.040, 0.050], [-0.105, 0.0, 0.070, 0.066, 0.082],
 			[-0.030, 0.0, 0.085, 0.080, 0.100], [0.050, 0.0, 0.088, 0.084, 0.104],
@@ -70,26 +83,9 @@ static func head_mesh() -> ArrayMesh:
 			[-0.058, 0.0, 0.005, 0.066, 0.024], [-0.046, 0.0, 0.005, 0.078, 0.034],
 			[-0.030, 0.0, 0.005, 0.078, 0.034],
 		], [Paint.BLACK, Paint.BLACK])
-		_head = _end(st)
-	return _head
-
-
-## Neck, shoulders and chest down from [constant NECK], ending in a point: a suggestion of somebody
-## standing there, with nothing that could be taken for tracked arms or legs.
-static func body_mesh() -> ArrayMesh:
-	if _body == null:
-		var st := _begin()
-		_loft(st, Vector3.AXIS_Y, 14, 2.3, [
-			[-0.620, 0.0, 0.0, 0.030, 0.024], [-0.540, 0.0, 0.0, 0.092, 0.066],
-			[-0.405, 0.0, 0.0, 0.146, 0.092], [-0.375, 0.0, 0.0, 0.155, 0.096],
-			[-0.340, 0.0, 0.0, 0.165, 0.099], [-0.310, 0.0, 0.0, 0.172, 0.101],
-			[-0.275, 0.0, 0.0, 0.180, 0.103], [-0.245, 0.0, 0.0, 0.186, 0.103],
-			[-0.150, 0.0, 0.0, 0.186, 0.092], [-0.105, 0.0, 0.0, 0.130, 0.072],
-			[-0.075, 0.0, 0.0, 0.056, 0.052], [0.020, 0.0, 0.0, 0.044, 0.046],
-		], [Paint.OWN, Paint.OWN, Paint.BAND_3, Paint.OWN, Paint.BAND_2, Paint.OWN, Paint.BAND_1,
-			Paint.OWN, Paint.OWN, Paint.OWN, Paint.OWN])
-		_body = _end(st)
-	return _body
+		_near = _end(st)
+		_near.custom_aabb = REACH
+	return _near
 
 
 ## A mitten that points along -Z, as the controller's aim does, with the thumb on the inner side.
@@ -113,8 +109,7 @@ static func hand_mesh() -> ArrayMesh:
 	return _hand
 
 
-## Somebody far off: head and body in one, in the place of the head, and UV.y is 1 for the body
-## (person_common.gdshaderinc). The outline, the visor, the bands and the crown are those of the
+## Somebody farther off, made as [method near_mesh] is. The outline, the visor, the bands and the crown are those of the
 ## near shapes, with fewer corners.
 static func far_mesh() -> ArrayMesh:
 	if _far == null:
@@ -135,8 +130,7 @@ static func far_mesh() -> ArrayMesh:
 			[-0.075, 0.0, 0.0, 0.058, 0.054],
 		], [Paint.OWN, Paint.BAND_3, Paint.OWN, Paint.BAND_2, Paint.OWN, Paint.BAND_1, Paint.OWN, Paint.OWN], 1.0)
 		_far = _end(st)
-		# The body turns under the head, which the mesh knows nothing of.
-		_far.custom_aabb = AABB(Vector3.ONE * -0.8, Vector3.ONE * 1.6)
+		_far.custom_aabb = REACH
 	return _far
 
 
