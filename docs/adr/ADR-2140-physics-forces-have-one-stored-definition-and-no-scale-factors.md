@@ -706,6 +706,8 @@ of semantic_dag node by node. Both approved by an independent reader by checksum
 ## Amendment (2026-12-25)
 [ADR-2272](ADR-2272-one-value-per-setting.md) extends decision 2 to every setting, visual ones included, and gives the ranges of the physics numbers one table that both panels read.
 
+The repulsion charge by domain (1.2 / 0.6) and the kernel's factors for pairs of domains (0.1 and 3) are no longer code constants: they are the four stored numbers `repulsionSameDomain`, `repulsionCrossDomain`, `repulsionOneWithoutDomain` and `repulsionBothWithoutDomain`, and `domain_charge.rs` is gone. Class mass stays derived.
+
 ## Re-verified 2026-12-25 (`9fa6e55b4`, one value per setting)
 
 ADR-2272 extends this record. The ranges moved to `physics_fields.rs`; a row the simulation refuses is replaced by what acted; `clusterStrength` lost its clamp; `numbers_for_a_stored_zero` states what a stored 0 stands for, taken from `resolve_mode_defaults`, which is unchanged.

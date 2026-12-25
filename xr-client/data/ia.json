@@ -676,6 +676,34 @@
               "scope": "shared"
             },
             {
+              "key": "repulsionSameDomain",
+              "label": "Repulsion: Same Domain",
+              "path": "visualisation.graphs.knowledge.physics.repulsionSameDomain",
+              "control": "slider",
+              "scope": "shared"
+            },
+            {
+              "key": "repulsionCrossDomain",
+              "label": "Repulsion: Different Domains",
+              "path": "visualisation.graphs.knowledge.physics.repulsionCrossDomain",
+              "control": "slider",
+              "scope": "shared"
+            },
+            {
+              "key": "repulsionOneWithoutDomain",
+              "label": "Repulsion: One Without Domain",
+              "path": "visualisation.graphs.knowledge.physics.repulsionOneWithoutDomain",
+              "control": "slider",
+              "scope": "shared"
+            },
+            {
+              "key": "repulsionBothWithoutDomain",
+              "label": "Repulsion: Both Without Domain",
+              "path": "visualisation.graphs.knowledge.physics.repulsionBothWithoutDomain",
+              "control": "slider",
+              "scope": "shared"
+            },
+            {
               "key": "gridCellSize",
               "label": "Grid Cell Size",
               "path": "visualisation.graphs.knowledge.physics.gridCellSize",

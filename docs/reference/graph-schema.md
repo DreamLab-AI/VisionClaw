@@ -163,7 +163,7 @@ public by the `COALESCE` pattern in §7d, so new fields are backwards-compatible
 `vf:nodeId` is a 32-bit unsigned integer allocated by the global `NEXT_NODE_ID` atomic counter,
 starting at 1. The low 26 bits hold the sequential identifier; the high bits encode the node
 type as flags. The same integer indexes the node into the CUDA physics buffers, so the encoding
-is read on the GPU via the per-node `class_id` / `class_charge` buffers for ontology constraint
+is read on the GPU via the per-node `class_id` buffer for ontology constraint
 forces — not for general rendering.
 
 | Bits | Mask | Meaning |

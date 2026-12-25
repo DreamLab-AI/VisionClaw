@@ -106,25 +106,13 @@ impl UnifiedGPUCompute {
     }
 
     /// Upload ontology class metadata for class-based physics
-    /// Maps owl_class_iri to integer class IDs and sets class-specific force parameters
-    pub fn upload_class_metadata(
-        &mut self,
-        class_ids: &[i32],
-        class_charges: &[f32],
-        class_masses: &[f32],
-    ) -> Result<()> {
+    /// (the integer id of each node's domain, 0 for none, and its mass factor)
+    pub fn upload_class_metadata(&mut self, class_ids: &[i32], class_masses: &[f32]) -> Result<()> {
         if class_ids.len() != self.num_nodes {
             return Err(anyhow!(
                 "Class ID array size mismatch: expected {} nodes, got {}",
                 self.num_nodes,
                 class_ids.len()
-            ));
-        }
-        if class_charges.len() != self.num_nodes {
-            return Err(anyhow!(
-                "Class charge array size mismatch: expected {} nodes, got {}",
-                self.num_nodes,
-                class_charges.len()
             ));
         }
         if class_masses.len() != self.num_nodes {
@@ -138,14 +126,11 @@ impl UnifiedGPUCompute {
         // Pad to allocated_nodes for overallocated device buffers
         let alloc = self.class_id.len();
         let mut padded_ids = class_ids.to_vec();
-        let mut padded_charges = class_charges.to_vec();
         let mut padded_masses = class_masses.to_vec();
-        padded_ids.resize(alloc, 0);
-        padded_charges.resize(alloc, 1.0);
+        padded_ids.resize(alloc, -1);
         padded_masses.resize(alloc, 1.0);
 
         checked_copy_from(&mut self.class_id, &padded_ids, "class_id")?;
-        checked_copy_from(&mut self.class_charge, &padded_charges, "class_charge")?;
         checked_copy_from(&mut self.class_mass, &padded_masses, "class_mass")?;
 
         Ok(())
@@ -761,6 +746,17 @@ impl UnifiedGPUCompute {
         if self.force_extras_bound != extras {
             self.write_module_global(c"g_force_extras", &extras)?;
             self.force_extras_bound = extras;
+        }
+        Ok(())
+    }
+
+    /// Put `self.force_settings` into the force module's `g_force_settings`. Writes only on change;
+    /// every launch binds first, so no kernel runs before the stored numbers are there.
+    pub(crate) fn bind_force_settings(&mut self) -> Result<()> {
+        let image = super::types::ForceSettingsImage::from(&self.force_settings);
+        if self.force_settings_bound != Some(image) {
+            self.write_module_global(c"g_force_settings", &image)?;
+            self.force_settings_bound = Some(image);
         }
         Ok(())
     }

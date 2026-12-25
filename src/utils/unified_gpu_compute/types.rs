@@ -166,9 +166,8 @@ pub type GpuCommunityOutput = (Vec<i32>, usize, f32, u32, Vec<i32>, bool);
 #[repr(C)]
 #[derive(Debug, Default, Clone, Copy, PartialEq)]
 pub(crate) struct ForceExtras {
-    /// Per-node class ids and charges, read by `force_pass_with_stability_kernel`.
+    /// Per-node class ids, read by `force_pass_with_stability_kernel`.
     pub class_id: u64,
-    pub class_charge: u64,
     /// Per-node repulsion already summed by `repulsion_all_pairs_kernel`; 0 = walk the grid.
     pub repulsion_x: u64,
     pub repulsion_y: u64,
@@ -180,6 +179,19 @@ pub(crate) struct ForceExtras {
 }
 // SAFETY: `repr(C)`, `u64` device addresses then one `f32`; the device struct has the same layout.
 unsafe impl cust::memory::DeviceCopy for ForceExtras {}
+
+/// The kernels' `ForceSettings` (`g_force_settings`): the stored numbers, field for field.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct ForceSettingsImage([f32; 4]);
+// SAFETY: plain `f32`s, no padding.
+unsafe impl cust::memory::DeviceCopy for ForceSettingsImage {}
+
+impl From<&crate::models::simulation_params::ForceSettings> for ForceSettingsImage {
+    fn from(s: &crate::models::simulation_params::ForceSettings) -> Self {
+        Self(s.fields().map(|(_, value)| value))
+    }
+}
 
 /// The uniform grid of one step: the padded box, cells per axis, cell edge and cell count.
 #[derive(Debug, Clone, Copy)]

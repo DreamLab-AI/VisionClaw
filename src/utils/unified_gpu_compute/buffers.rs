@@ -143,8 +143,7 @@ graph_sized_buffers! {
     // Per-node inputs the actor uploads after a graph upload; defaults leave each term inert.
     mass: f32, Nodes, fill(1.0);
     node_graph_id: i32, Nodes, zero;
-    class_id: i32, Nodes, zero;
-    class_charge: f32, Nodes, fill(1.0);
+    class_id: i32, Nodes, fill(-1);
     class_mass: f32, Nodes, fill(1.0);
     spring_scale: f32, Nodes, fill(1.0);
     pinned_mask: i32, Nodes, zero;

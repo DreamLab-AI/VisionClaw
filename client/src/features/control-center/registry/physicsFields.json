@@ -42,7 +42,11 @@
     "planeBiasK": 0.0,
     "planeSpacing": 60.0,
     "repelK": 120.0,
+    "repulsionBothWithoutDomain": 1.44,
+    "repulsionCrossDomain": 3.0,
     "repulsionMode": "uniform",
+    "repulsionOneWithoutDomain": 0.72,
+    "repulsionSameDomain": 0.1,
     "repulsionSofteningEpsilon": 0.0001,
     "restLength": 50.0,
     "scalingRatio": 0.1,
@@ -112,6 +116,50 @@
       "min": 0.0,
       "path": "repelK",
       "step": 10.0,
+      "track": "linear"
+    },
+    {
+      "accepts": {
+        "min": 0.0
+      },
+      "default": 0.1,
+      "max": 2.0,
+      "min": 0.0,
+      "path": "repulsionSameDomain",
+      "step": 0.01,
+      "track": "linear"
+    },
+    {
+      "accepts": {
+        "min": 0.0
+      },
+      "default": 3.0,
+      "max": 30.0,
+      "min": 0.0,
+      "path": "repulsionCrossDomain",
+      "step": 0.1,
+      "track": "linear"
+    },
+    {
+      "accepts": {
+        "min": 0.0
+      },
+      "default": 0.72,
+      "max": 10.0,
+      "min": 0.0,
+      "path": "repulsionOneWithoutDomain",
+      "step": 0.01,
+      "track": "linear"
+    },
+    {
+      "accepts": {
+        "min": 0.0
+      },
+      "default": 1.44,
+      "max": 15.0,
+      "min": 0.0,
+      "path": "repulsionBothWithoutDomain",
+      "step": 0.01,
       "track": "linear"
     },
     {

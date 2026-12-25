@@ -1592,10 +1592,9 @@ impl ForceComputeActor {
                     "ForceComputeActor: [DIAG] node_graph_id done, about to upload class metadata"
                 );
 
-                // Upload domain-based class_id and class_charge for domain clustering.
+                // Upload each node's domain, for the repulsion by domain.
                 if let Some(ref graph_data) = self.pending_graph_data {
                     let mut class_ids = Vec::with_capacity(num_nodes);
-                    let mut class_charges = Vec::with_capacity(num_nodes);
                     let class_masses = vec![1.0f32; num_nodes];
 
                     for node in &graph_data.nodes {
@@ -1605,14 +1604,10 @@ impl ForceComputeActor {
                             .map(|s| s.as_str())
                             .unwrap_or("");
                         let id = vault_core::domains::domain_class_id(domain);
-                        let charge = super::domain_charge::domain_class_charge(id);
                         class_ids.push(id);
-                        class_charges.push(charge);
                     }
 
-                    if let Err(e) =
-                        compute.upload_class_metadata(&class_ids, &class_charges, &class_masses)
-                    {
+                    if let Err(e) = compute.upload_class_metadata(&class_ids, &class_masses) {
                         warn!("ForceComputeActor: Failed to upload class metadata: {}", e);
                     } else {
                         debug!(
@@ -1783,8 +1778,7 @@ impl ForceComputeActor {
                         .map(|w| (0.5 + w * 2.0).min(5.0))
                         .collect();
                     // Pad to allocated_nodes (= compute.class_id.len()) so the
-                    // replacement DeviceBuffer stays the same size as class_id and
-                    // class_charge. Without padding, from_slice creates a buffer of
+                    // replacement DeviceBuffer stays the same size as class_id. Without padding, from_slice creates a buffer of
                     // exactly num_nodes elements; the next upload_class_metadata call
                     // then tries to copy a padded (allocated_nodes) slice into this
                     // smaller buffer and panics with checked_copy_from size mismatch.
@@ -5384,6 +5378,8 @@ fn same_gpu_inputs(cur: &SimulationParams, new: &SimulationParams) -> bool {
             && cur.layout_mode == new.layout_mode
             // The semantic group is not part of the SimParams image: compare it directly.
             && cur.semantic == new.semantic
+            // Nor are the numbers the kernels read beside it.
+            && cur.force_settings == new.force_settings
             // Catch-all: anything else the GPU would receive differently (see gpu_image_changed).
             && !gpu_image_changed(cur, new)
 }
@@ -5442,6 +5438,26 @@ mod gpu_image_gate_tests {
             changed(|p| p.max_repulsion_dist += 10.0),
             "max_repulsion_dist"
         );
+    }
+
+    /// The numbers beside `SimParams` are in no image of it: without a comparison of their own, a
+    /// slider would be stored and shown and move nothing.
+    #[test]
+    fn a_change_of_the_numbers_beside_sim_params_is_seen() {
+        use crate::models::simulation_params::ForceSettings;
+        let cur = SimulationParams::default();
+        for (name, value) in ForceSettings::default().fields() {
+            let camel = visionclaw_domain::types::physics_fields::PHYSICS_FIELDS
+                .iter()
+                .find(|f| f.name == name)
+                .unwrap()
+                .path;
+            let mut doc = serde_json::to_value(&cur).unwrap();
+            doc["forceSettings"][camel] = serde_json::json!(value + 0.01);
+            let new: SimulationParams = serde_json::from_value(doc).unwrap();
+            assert!(!same_layout_inputs(&cur, &new), "{name}");
+        }
+        assert!(same_layout_inputs(&cur, &cur.clone()));
     }
 
     #[test]
