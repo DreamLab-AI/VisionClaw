@@ -324,3 +324,9 @@ Five reviewed branches together: private names in titles, ontology classes durin
 Without a card the attempts have a growing pause, the log stays quiet and the desktop says that the layout stands still. What these records decide is unchanged.
 
 **The decision holds.**
+
+## Re-verified 2026-12-25 (`7969cf708`, values checked like text)
+
+One rule for the values of a page changed. What this record decides does not touch it.
+
+**The decision holds.** Checked by reading the diff.
