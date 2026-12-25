@@ -290,11 +290,11 @@ Handler: `src/handlers/speech_socket_handler.rs`; recogniser: `src/services/spee
 | `speak_stop` | client → server | none needed | ends the one being spoken |
 | `spoken` | server → client | `id`, `state`: `audio`, `end`, `failed`; `audio` with `audio` (base64 of 24 kHz mono `pcm_s16le`, a fifth of a second); `code` with `failed` | only to the socket that asked, unlike the binary frames of `tts`, which go to every socket of the user |
 | `task_propose` | client → server | `id`, `agent` (wire id), `text` (400 characters at most) | proposes a task. Starts nothing, and takes the place of the proposal before |
-| `task_confirm` | client → server | `proposal`, nothing else | sends the task as proposed, once, within 60 s, from the same socket and user |
+| `task_confirm` | client → server | `proposal`, `signed` | sends the task as proposed, once, within 60 s, from the same socket and user. `signed` is an event of kind 27262 with empty content by the key that is signed in, and exactly these tags in this order: `u` (the address of this socket), `proposal`, `node` (the wire id that was asked for, 0 after `task_again`), `agent` (key), `agent-name`, `text`, `board`, `column`, each as the client showed it. Anything else is `not_confirmed` and ends the proposal |
 | `task_cancel` | client → server | `proposal`, nothing else | withdraws it. After a confirmation: sends nothing more, and takes a card that is already on the board off again |
-| `task_again` | client → server | `proposal`, nothing else | hands over again what was signed and not accepted |
+| `task_again` | client → server | `id`, `proposal` (the kept task) | proposes what was signed and not accepted once more, under a new `proposal` and with `again` naming the kept one. Sends nothing, except for a task that is being taken off the board |
 | `task_last` | client → server | none | how this user's last confirmed task stands |
-| `task` | server → client | `state`: `proposed`, `not_sent`, `awaiting_signer`, `sent`, `kept`, `taking_back`, `none`; `id` in the answer to a proposal, else `proposal`; `agent`, `text`, `to` (`board`, `column`) and `seconds` with `proposed`; `event` with `sent`; `code` and `message` with `not_sent` and `kept` | only to this socket |
+| `task` | server → client | `state`: `proposed`, `not_sent`, `awaiting_signer`, `sent`, `kept`, `taking_back`, `none`; `id` in the answer to a proposal, else `proposal`; `agent`, `key` (the agent's), `text`, `to` (`board`, `column`), `again` and `seconds` with `proposed`; `event` with `sent`; `code` and `message` with `not_sent` and `kept` | only to this socket |
 | `speech_notice` | server → client | `data`, as in `transcription` | something the server has to say, never the user's words |
 
 `code`: `not_configured`, `unreachable`, `slow`, `busy`, `unusable`, `nothing_heard`, `still_working`,
