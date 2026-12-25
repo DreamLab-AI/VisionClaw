@@ -301,14 +301,18 @@ impl AcspClient {
                 )
                 .await
             }
-            Err(why) => {
-                let held = match EventId::from_hex(request_id) {
-                    Ok(id) => relay_holds_id(client, id).await,
-                    Err(_) => None,
-                };
-                recheck_unsendable(held, why)
-            }
+            Err(why) => self.look_up_request(request_id, why).await,
         }
+    }
+
+    /// Ask the relay whether it holds `request_id`, and send nothing: `why`
+    /// says for what reason it is not sent again.
+    pub async fn look_up_request(&self, request_id: &str, why: String) -> RequestCheck {
+        let held = match EventId::from_hex(request_id) {
+            Ok(id) => relay_holds_id(&self.client, id).await,
+            Err(_) => None,
+        };
+        recheck_unsendable(held, why)
     }
 
     /// Forward an event someone else already signed (a human's kind-31403

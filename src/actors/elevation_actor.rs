@@ -29,6 +29,7 @@ use log::{error, info, warn};
 use serde_json::json;
 
 use crate::actors::case_application::{self, Claimed, PointOfUse};
+use crate::actors::elevation_sight::{Everybody, DEFAULT_DOMAIN, EVERYBODY, SEEN_BY};
 use crate::actors::elevation_voice::{
     harvest_mentions, parse_elevation_intent, ConceptIndex, VoiceDemandLedger,
 };
@@ -185,16 +186,39 @@ fn opened_at(p: &StoredProposal) -> i64 {
 /// then ask the relay again about every unconfirmed request
 /// ([`case_application::recheck_unconfirmed`]). `Err` when the store could
 /// not be read.
+///
+/// Nothing is sent to the relay that it may not have yet and that not
+/// everybody may see (`sight`): the receipt is left out, and the request is
+/// only looked up. Without `sight` nothing can be judged, and the relay is
+/// not asked again.
 async fn maintain_pending(
     repo: &SqliteEnrichmentRepository,
     acsp: &AcspClient,
     now_s: i64,
-    recheck: bool,
+    sight: Option<&Everybody>,
 ) -> Result<(usize, case_application::RecheckReport), String> {
+    let rows = repo.cases_with_prefix(CASE_PREFIX).await;
+    let rows = rows.map_err(|e| format!("cases of {CASE_PREFIX} unreadable: {e}"))?;
+    let unseen: Vec<&StoredProposal> = rows
+        .iter()
+        .filter(|p| !sight.is_some_and(|s| s.may_send(p)))
+        .collect();
+    let lookup_only: HashSet<String> = unseen
+        .iter()
+        .filter_map(|p| case_lifecycle::recorded_request_id(p))
+        .collect();
+    let no_receipt: HashSet<&str> = unseen
+        .iter()
+        .filter(|p| {
+            case_lifecycle::recorded_request_id(p).is_none()
+                || case_lifecycle::unconfirmed_marker_of(p).is_some()
+        })
+        .map(|p| p.case_id.as_str())
+        .collect();
     let ttl_s = OPEN_CASE_TTL.as_secs() as i64;
     let expired =
         case_application::expire_stale_pending(repo, CASE_PREFIX, now_s, ttl_s, opened_at).await?;
-    for case_id in &expired {
+    for case_id in expired.iter().filter(|c| !no_receipt.contains(c.as_str())) {
         if let Err(e) = acsp
             .publish(&build_case_status_update(
                 PANEL_ID,
@@ -207,9 +231,17 @@ async fn maintain_pending(
             warn!("[Elevation] expiry receipt publish failed for {case_id}: {e}");
         }
     }
-    let report = if recheck {
-        case_application::recheck_unconfirmed(repo, CASE_PREFIX, |id| async move {
-            acsp.recheck_request(&id).await
+    let report = if sight.is_some() {
+        case_application::recheck_unconfirmed(repo, CASE_PREFIX, |id| {
+            let lookup_only = lookup_only.contains(&id);
+            async move {
+                if lookup_only {
+                    let why = "the request is not known to be for everybody and is not sent again";
+                    acsp.look_up_request(&id, why.into()).await
+                } else {
+                    acsp.recheck_request(&id).await
+                }
+            }
         })
         .await?
     } else {
@@ -219,7 +251,8 @@ async fn maintain_pending(
     // may hold the request): the same receipt an expired case gets, best
     // effort. When the relay cannot be reached
     // the forum shows the case open and VisionClaw refuses a decision on it.
-    for case_id in &report.at_bound {
+    let at_bound = report.at_bound.iter();
+    for case_id in at_bound.filter(|c| !no_receipt.contains(c.as_str())) {
         if let Err(e) = acsp
             .publish(&build_case_status_update(
                 PANEL_ID,
@@ -523,6 +556,7 @@ impl ElevationActor {
                 "title": spec.title,
                 "label": pending.label,
                 "request_event_id": pending.request_event_id,
+                SEEN_BY: EVERYBODY,
             }),
             status: "pending".to_string(),
             created_at: 0,
@@ -541,68 +575,65 @@ pub struct FrontierCandidate {
     pub referenced_by: Vec<String>,
 }
 
-/// Pure candidate selection over a loaded graph snapshot — unit-testable
-/// without actors or relays. Frontier = `owl_class` nodes with no
-/// `source_file` metadata (nothing authored them). Degree ranks importance;
-/// `referenced_by` carries up to 8 neighbouring labels for the case panel;
-/// the domain is the majority `source_domain` among referencing neighbours.
+/// Pure candidate selection over what everybody may see of a graph snapshot
+/// ([`Everybody::frontier`]) — unit-testable without actors or relays. Degree
+/// ranks importance.
 pub fn select_frontier_candidates(
-    graph: &visionclaw_domain::models::graph::GraphData,
+    sight: &Everybody,
     skip: &HashSet<String>,
     limit: usize,
 ) -> Vec<FrontierCandidate> {
-    let mut degree: HashMap<u32, usize> = HashMap::new();
-    let mut neighbours: HashMap<u32, Vec<u32>> = HashMap::new();
-    for e in &graph.edges {
-        *degree.entry(e.source).or_insert(0) += 1;
-        *degree.entry(e.target).or_insert(0) += 1;
-        neighbours.entry(e.source).or_default().push(e.target);
-        neighbours.entry(e.target).or_default().push(e.source);
-    }
-    let by_id: HashMap<u32, &visionclaw_domain::models::node::Node> =
-        graph.nodes.iter().map(|n| (n.id, n)).collect();
-
-    let mut candidates: Vec<FrontierCandidate> = graph
-        .nodes
+    let mut candidates: Vec<FrontierCandidate> = sight
+        .frontier()
         .iter()
-        .filter(|n| n.node_type.as_deref() == Some("owl_class"))
-        .filter(|n| !n.metadata.contains_key("source_file"))
-        .filter(|n| !n.label.trim().is_empty())
         // `skip` holds labels and base case ids (`vc-elev-<slug>`): a label
         // whose case exists in any status is not offered again.
-        .filter(|n| !skip.contains(&n.label) && !skip.contains(&base_case_id(&n.label)))
-        .map(|n| {
-            let nbrs = neighbours.get(&n.id).cloned().unwrap_or_default();
-            let mut domains: HashMap<String, usize> = HashMap::new();
-            let mut referenced_by: Vec<String> = Vec::new();
-            for nb in nbrs.iter().take(64) {
-                if let Some(node) = by_id.get(nb) {
-                    if referenced_by.len() < 8 && !node.label.trim().is_empty() {
-                        referenced_by.push(node.label.clone());
-                    }
-                    if let Some(d) = node.metadata.get("source_domain") {
-                        *domains.entry(d.clone()).or_insert(0) += 1;
-                    }
-                }
-            }
-            let domain = domains
-                .into_iter()
-                .max_by_key(|(_, c)| *c)
-                .map(|(d, _)| d)
-                .unwrap_or_else(|| "infrastructure".into());
-            FrontierCandidate {
-                label: n.label.clone(),
-                degree: degree.get(&n.id).copied().unwrap_or(0),
-                domain,
-                referenced_by,
-            }
-        })
+        .filter(|c| !skip.contains(&c.label) && !skip.contains(&base_case_id(&c.label)))
+        .cloned()
         .collect();
 
     candidates.sort_by(|a, b| b.degree.cmp(&a.degree).then(a.label.cmp(&b.label)));
     candidates.truncate(limit);
     candidates
 }
+
+/// The candidate a spoken command names. The refusal does not say why: that
+/// would tell the speaker of a page they may not see.
+fn spoken_candidate(sight: &Everybody, label: &str) -> Result<FrontierCandidate, String> {
+    if !sight.may_name(label, None) {
+        return Err(NOT_NOW.to_string());
+    }
+    Ok(FrontierCandidate {
+        label: label.to_string(),
+        degree: 0,
+        domain: DEFAULT_DOMAIN.into(),
+        referenced_by: Vec::new(),
+    })
+}
+
+/// Why a spoken command opens no case, if the name or the graph is the reason.
+const NOT_NOW: &str = "it cannot be proposed now";
+
+/// Fail an approved case whose draft is not, or no longer, made only of what
+/// everybody may see ([`Everybody::may_send`]); whether it was one.
+async fn refuse_unseen(
+    repo: &SqliteEnrichmentRepository,
+    sight: &Everybody,
+    case: &StoredProposal,
+) -> bool {
+    if sight.may_send(case) {
+        return false;
+    }
+    match repo.claim_application(&case.case_id).await {
+        Ok(true) => case_application::fail(repo, &case.case_id, NOT_FOR_EVERYBODY).await,
+        Ok(false) => {}
+        Err(e) => warn!("[Elevation] claim of {} failed (store): {e}", case.case_id),
+    }
+    true
+}
+
+const NOT_FOR_EVERYBODY: &str =
+    "the draft is not known to be made only of what everybody may see; propose the class again";
 
 /// Canonical Title Case page name from a frontier label (the corpus
 /// convention: descriptive Title Case filenames, e.g. "Fairness Auditing
@@ -1257,12 +1288,7 @@ impl Handler<VoiceTranscript> for ElevationActor {
                 self.opening.remove(&base);
                 return;
             };
-            let candidate = FrontierCandidate {
-                label: label.clone(),
-                degree: 0,
-                domain: "infrastructure".into(),
-                referenced_by: Vec::new(),
-            };
+            let kg = self.kg_repo.clone();
             let demand = self.voice.demand(&label).cloned();
             let repo = self.enrichment_repo.clone();
             ctx.spawn(
@@ -1274,6 +1300,11 @@ impl Handler<VoiceTranscript> for ElevationActor {
                     // from before requests were recorded), as a NEW case
                     // (next generation); refused while a case for it is open,
                     // being applied, or applied.
+                    let sight = Everybody::load(kg.as_ref()).await.map_err(|e| {
+                        warn!("[Elevation] spoken command: {e}");
+                        NOT_NOW.to_string()
+                    })?;
+                    let candidate = spoken_candidate(&sight, &label)?;
                     let stored = repo
                         .cases_with_prefix(CASE_PREFIX)
                         .await
@@ -1380,7 +1411,8 @@ impl Handler<RunCycle> for ElevationActor {
                     .duration_since(std::time::UNIX_EPOCH)
                     .unwrap_or_default()
                     .as_secs() as i64;
-                match maintain_pending(&repo, &acsp, now_s, true).await {
+                let sight = Everybody::load(kg.as_ref()).await;
+                match maintain_pending(&repo, &acsp, now_s, sight.as_ref().ok()).await {
                     Ok((expired, r)) if expired + r.confirmed.len() + r.closed.len() + r.unconfirmed.len() > 0 => info!(
                         "[Elevation] cycle upkeep: {expired} expired; requests: {} confirmed, {} closed, {} still unconfirmed",
                         r.confirmed.len(),
@@ -1407,15 +1439,15 @@ impl Handler<RunCycle> for ElevationActor {
                 }
                 let skip: HashSet<String> =
                     proposed_bases(&stored).into_iter().chain(in_flight).collect();
-                let graph = match kg.load_graph().await {
-                    Ok(g) => g,
+                let sight = match sight {
+                    Ok(sight) => sight,
                     Err(e) => {
-                        warn!("[Elevation] load_graph failed: {e}");
+                        warn!("[Elevation] nothing proposed: {e}");
                         return (Vec::new(), 0, Vec::new(), Some(open));
                     }
                 };
                 // Wide candidate pool, then voice-first ordering.
-                let mut candidates = select_frontier_candidates(&graph, &skip, budget * 8);
+                let mut candidates = select_frontier_candidates(&sight, &skip, budget * 8);
                 candidates.sort_by(|a, b| {
                     let va = voice_scores.get(&a.label).copied().unwrap_or(0.0);
                     let vb = voice_scores.get(&b.label).copied().unwrap_or(0.0);
@@ -1426,21 +1458,11 @@ impl Handler<RunCycle> for ElevationActor {
                 });
                 candidates.truncate(budget);
 
-                let frontier_size = graph
-                    .nodes
-                    .iter()
-                    .filter(|n| n.node_type.as_deref() == Some("owl_class"))
-                    .filter(|n| !n.metadata.contains_key("source_file"))
-                    .count();
+                let frontier_size = sight.frontier().len();
 
                 // Refresh the concept index from this snapshot: frontier stubs
                 // plus working pages are the vocabulary voice mentions match.
-                let index_labels: Vec<String> = graph
-                    .nodes
-                    .iter()
-                    .filter(|n| matches!(n.node_type.as_deref(), Some("owl_class") | Some("page")))
-                    .map(|n| n.label.clone())
-                    .collect();
+                let index_labels: Vec<String> = sight.labels().map(str::to_string).collect();
 
                 let mut opened: Vec<String> = Vec::new();
                 for c in candidates {
@@ -1527,7 +1549,7 @@ impl Handler<Reconcile> for ElevationActor {
                 let open = rows.iter().filter(|p| p.status == CaseState::Pending.as_str()).count();
                 // The same expiry rule every cycle runs.
                 let expired = match acsp.as_ref() {
-                    Some(acsp) => match maintain_pending(&repo, acsp, now_s, false).await {
+                    Some(acsp) => match maintain_pending(&repo, acsp, now_s, None).await {
                         Ok((n, _)) => n,
                         Err(e) => {
                             warn!("[Elevation] boot expiry failed: {e}");
@@ -1643,6 +1665,7 @@ impl Handler<Drive> for ElevationActor {
         self.driving = true;
         let repo = self.enrichment_repo.clone();
         let base_src = self.consistency_base.clone();
+        let kg = self.kg_repo.clone();
         ctx.spawn(
             actix::fut::wrap_future::<_, Self>(async move {
                 acsp.settle_parked_supersessions(&repo).await;
@@ -1658,7 +1681,21 @@ impl Handler<Drive> for ElevationActor {
                 } else {
                     Vec::new()
                 };
+                let sight = if approved.is_empty() {
+                    None
+                } else {
+                    let sight = Everybody::load(kg.as_ref()).await;
+                    sight
+                        .map_err(|e| warn!("[Elevation] nothing applied: {e}"))
+                        .ok()
+                };
+                // Without it the cases stay approved for a later drive.
                 for case in approved {
+                    let Some(sight) = &sight else { break };
+                    if refuse_unseen(&repo, sight, &case).await {
+                        outcomes.push(ApplyOutcome::Failed { gate: false });
+                        continue;
+                    }
                     outcomes.push(apply_case(&repo, &acsp, base_src.clone(), &case.case_id).await);
                 }
                 let awaiting = case_application::cases_in(&repo, CASE_PREFIX, CaseState::Elevating)
@@ -2070,6 +2107,12 @@ mod tests {
     use visionclaw_domain::models::edge::Edge;
     use visionclaw_domain::models::graph::GraphData;
     use visionclaw_domain::models::node::Node;
+    use visionclaw_domain::utils::withheld_names::{WithheldNames, WithheldPage};
+
+    /// `graph` as everybody may see it, with no unpublished pages beside it.
+    fn seen(graph: GraphData) -> Everybody {
+        Everybody::of(&Arc::new(graph), Arc::new(WithheldNames::complete([]))).unwrap()
+    }
 
     // -----------------------------------------------------------------
     // Finding 1 and informational item
@@ -2125,17 +2168,15 @@ mod tests {
             }
         }
 
-        fn frontier(label: &str) -> GraphData {
-            GraphData {
-                nodes: vec![Node {
-                    id: 1,
-                    label: label.into(),
-                    metadata_id: slugify(label),
-                    node_type: Some("owl_class".into()),
-                    ..Default::default()
-                }],
+        fn frontier(label: &str) -> Everybody {
+            seen(GraphData {
+                nodes: vec![
+                    node(1, label, "owl_class", false, None),
+                    node(2, "Some Page", "page", true, None),
+                ],
+                edges: vec![edge(2, 1)],
                 ..Default::default()
-            }
+            })
         }
 
         /// The restart scenario of the independent review (2026-12-21,
@@ -2205,10 +2246,12 @@ mod tests {
             // label is already proposed, so the cycle does not select it, and
             // an attempt to open X again is refused without publishing.
             let rows = repo.cases_with_prefix(CASE_PREFIX).await.unwrap();
-            let seen = proposed_bases(&rows);
-            assert!(seen.contains(&x));
+            let proposed = proposed_bases(&rows);
+            assert!(proposed.contains(&x));
+            let all = select_frontier_candidates(&frontier(label), &HashSet::new(), 8);
+            assert_eq!(all.len(), 1);
             assert!(
-                select_frontier_candidates(&frontier(label), &seen, 8).is_empty(),
+                select_frontier_candidates(&frontier(label), &proposed, 8).is_empty(),
                 "after a restart the closed case's label was proposed again"
             );
             let (spec_again, pending_again) =
@@ -2907,6 +2950,7 @@ mod tests {
         if authored {
             n.metadata
                 .insert("source_file".into(), format!("{label}.md"));
+            n.metadata.insert("public".into(), "true".into());
         }
         if let Some(d) = domain {
             n.metadata.insert("source_domain".into(), d.into());
@@ -2949,7 +2993,7 @@ mod tests {
 
     #[test]
     fn frontier_selection_ranks_by_degree_and_skips_authored() {
-        let g = frontier_graph();
+        let g = seen(frontier_graph());
         let picked = select_frontier_candidates(&g, &HashSet::new(), 10);
         assert_eq!(picked.len(), 2, "only unauthored owl_class stubs qualify");
         assert_eq!(picked[0].label, "finality mechanism");
@@ -2962,7 +3006,7 @@ mod tests {
 
     #[test]
     fn frontier_selection_honours_skip_list_and_limit() {
-        let g = frontier_graph();
+        let g = seen(frontier_graph());
         let mut skip = HashSet::new();
         skip.insert("finality mechanism".to_string());
         let picked = select_frontier_candidates(&g, &skip, 10);
@@ -2971,6 +3015,26 @@ mod tests {
 
         let limited = select_frontier_candidates(&g, &HashSet::new(), 1);
         assert_eq!(limited.len(), 1);
+    }
+
+    /// A spoken name is judged like one from the graph, and the refusal does
+    /// not repeat it.
+    #[test]
+    fn a_spoken_name_is_one_everybody_may_see() {
+        let mut g = frontier_graph();
+        g.nodes.push(node(6, "Qzplan", "page", false, None));
+        let withheld = WithheldPage {
+            path: "working/Qznote.md".into(),
+            ..Default::default()
+        };
+        let withheld = Arc::new(WithheldNames::complete([&withheld]));
+        let sight = Everybody::of(&Arc::new(g), withheld).unwrap();
+        for hidden in ["Qzplan", "qzplan", "Qznote"] {
+            assert_eq!(spoken_candidate(&sight, hidden).unwrap_err(), NOT_NOW);
+        }
+        for open in ["finality mechanism", "Some Page", "never heard of"] {
+            assert_eq!(spoken_candidate(&sight, open).unwrap().label, open);
+        }
     }
 
     #[test]

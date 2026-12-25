@@ -197,6 +197,12 @@ re-implementing transport. An agentic actor owns four things:
 implementation and the template for queued candidates — sync governance, physics
 health, agent telemetry. It closes the informal-to-formal ontology loop:
 
+- **See** — its cases go to the forum and its drafts to the corpus, so both are made
+  only of what everybody may see (`src/actors/elevation_sight.rs`): references,
+  their number and the domain come from public pages, and a class that no public
+  page refers to, or that is called like a page not everybody may see, is not
+  proposed. A stored case is judged again before it is sent again or applied. If
+  the record of unpublished pages cannot be read, nothing is proposed.
 - **Select** — rank unauthored `owl_class` frontier stubs by degree; cap open
   cases at five; keep a session skip-list for rejected candidates.
 - **Draft** — generate a canonical Title Case page name and a frontmatter-only Class

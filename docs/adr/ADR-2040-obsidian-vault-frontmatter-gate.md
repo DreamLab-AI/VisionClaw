@@ -508,6 +508,7 @@ Tests: `tests/links_to_hidden_pages_at_each_door.rs`, `tests/mirror_follows_the_
 
 ## Amended 2026-12-25 (every field, and names in IRIs)
 
+- **What VisionClaw proposes itself has the sight of everybody.** The elevation actor makes its cases and drafts only of what a reader without a key may see (`src/actors/elevation_sight.rs`), whatever the filter of the server is set to.
 - **The rule covers every text by default.** A view goes through each text of a node, of its metadata row and of its class, whatever the key. Exempt is a short list of what is no text of the page (`NOT_PAGE_TEXT` in `visibility_filter.rs`: type, owner, file and token). A new frontmatter key needs no line of its own, and a new field of the structs does not compile until it is on one side or the other. Lists and maps are cut text by text. What is worked out from the fields (legends, schema, community names) is worked out from the view.
 - **An alias written as a link is not a name of the page.**
 - **What is made of a title goes with it.** A page without a slug of its own has one made of its title as written. If the title loses a link, that slug is left out of the view. It is not replaced by one of the shorter title, which can be another page's. The client then takes the page's address from its path, as for a page without a slug.
