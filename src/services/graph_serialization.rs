@@ -21,6 +21,29 @@ pub struct GraphSerializationService {
     pub compression_level: u32,
 }
 
+/// `text` as it stands between the quotes of a DOT string, on one line.
+pub fn dot_quoted(text: &str) -> String {
+    let text = text.replace('\\', r"\\").replace('"', r#"\""#);
+    text.replace('\n', r"\n")
+}
+
+/// The text of a DOT string that [`dot_quoted`] wrote.
+pub fn dot_unquoted(quoted: &str) -> String {
+    let mut text = String::with_capacity(quoted.len());
+    let mut chars = quoted.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' => match chars.next() {
+                Some('n') => text.push('\n'),
+                Some(other) => text.push(other),
+                None => text.push('\\'),
+            },
+            c => text.push(c),
+        }
+    }
+    text
+}
+
 impl GraphSerializationService {
     pub fn new(storage_path: PathBuf) -> Self {
         Self {
@@ -320,7 +343,7 @@ impl GraphSerializationService {
         let mut dot_data = String::from("graph G {\n");
 
         for node in &graph.nodes {
-            let label = &node.label;
+            let label = dot_quoted(&node.label);
             dot_data.push_str(&format!("  {} [label=\"{}\"];\n", node.id, label));
         }
 
