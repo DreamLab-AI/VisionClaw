@@ -303,6 +303,25 @@ pub async fn caller_hidden_classes(
         .map_err(actix_web::error::ErrorServiceUnavailable)
 }
 
+/// What a caller may see of a validation report: the classes hidden from them, and whether they see
+/// every page. `Err` also for a graph without a page: it looks the same as one that is not loaded,
+/// and would hide nothing from anybody.
+pub async fn report_reader(
+    supervisor: &Addr<GraphServiceSupervisor>,
+    pubkey: Option<&str>,
+) -> Result<(crate::services::ontology_visibility::HiddenClasses, bool), String> {
+    if !visionclaw_domain::utils::visibility_filter::filter_enabled() {
+        return Ok((Default::default(), true));
+    }
+    let graph = current_graph(supervisor).await?;
+    if graph.nodes.is_empty() {
+        return Err("no page is loaded to judge the report by".into());
+    }
+    let hidden = gate_for_graph(&graph, pubkey).map(|gate| hidden_class_iris(&gate));
+    let sees_all = partial_size(&graph, pubkey, true).is_none();
+    Ok((hidden.unwrap_or_default().into(), sees_all))
+}
+
 /// Node, edge and metadata-row counts of what a caller may see.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 pub struct VisibleCounts {

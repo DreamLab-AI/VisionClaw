@@ -282,11 +282,11 @@ impl HiddenClasses {
     }
 
     /// [`Self::validation_report`] as a reply. The totals count hidden classes too, and cannot be
-    /// taken over the rest without validating again, so they are `null` for somebody from whom a
-    /// class is hidden.
-    pub fn told_report(&self, report: ValidationReport) -> serde_json::Value {
+    /// taken over the rest without validating again, so they are `null` for somebody who does not
+    /// see everything (`sees_all`).
+    pub fn told_report(&self, report: ValidationReport, sees_all: bool) -> serde_json::Value {
         let mut told = serde_json::json!(self.validation_report(report));
-        if !self.is_empty() {
+        if !(sees_all && self.is_empty()) {
             for total in ["total_triples", "statistics", "constraint_summary"] {
                 told[total] = serde_json::Value::Null;
             }

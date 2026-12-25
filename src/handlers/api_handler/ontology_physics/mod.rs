@@ -183,7 +183,7 @@ pub async fn get_constraints(state: web::Data<AppState>, caller: OptionalAuth) -
                 // uploaded constraint is active, so total == active here; the
                 // distinct axiom input count is surfaced as `axiomsProcessed`.
                 "totalConstraints": sees_all.then_some(on_device),
-                "userConstraintsOnDevice": device.map(|d| d.user),
+                "userConstraintsOnDevice": device.map(|d| d.user).filter(|_| sees_all),
                 "deviceSynced": device.map(|d| d.synced),
                 "axiomsProcessed": sees_all.then_some(stats.total_axioms_processed),
                 "constraintEvaluationCount": stats.constraint_evaluation_count,

@@ -462,14 +462,15 @@ fn report_unavailable() -> serde_json::Value {
     })
 }
 
-/// The counts of a report for somebody from whom the `hidden` classes are hidden, as
+/// The counts of a report for somebody from whom the `hidden` classes are hidden and who sees every
+/// page or not, as
 /// `GET /api/ontology/report` lists them.
 fn validation_reply(
     ontology_id: &str,
-    hidden: &HiddenClasses,
+    (hidden, sees_all): (&HiddenClasses, bool),
     report: ValidationReport,
 ) -> serde_json::Value {
-    let told = hidden.told_report(report);
+    let told = hidden.told_report(report, sees_all);
     let count = |list: &str| told[list].as_array().map(Vec::len);
     serde_json::json!({
         "type": "ontology_validation_update",
@@ -501,22 +502,21 @@ pub(crate) fn handle_ontology_validation(
         let pubkey = act.pubkey.clone();
         let fut = async move {
             use crate::actors::messages::GetOntologyReport;
-            use crate::handlers::graph_access::caller_hidden_class_iris;
-            let hidden: HiddenClasses =
-                match caller_hidden_class_iris(&supervisor, pubkey.as_deref()).await {
-                    Ok(hidden) => hidden.into(),
-                    Err(e) => {
-                        warn!("[WebSocket] No graph to judge the validation report by: {e}");
-                        return report_unavailable();
-                    }
-                };
+            use crate::handlers::graph_access::report_reader;
+            let (hidden, sees_all) = match report_reader(&supervisor, pubkey.as_deref()).await {
+                Ok(reader) => reader,
+                Err(e) => {
+                    warn!("[WebSocket] No graph to judge the validation report by: {e}");
+                    return report_unavailable();
+                }
+            };
             match addr
                 .send(GetOntologyReport {
                     report_id: Some(ontology_id.clone()),
                 })
                 .await
             {
-                Ok(Ok(Some(report))) => validation_reply(&ontology_id, &hidden, report),
+                Ok(Ok(Some(report))) => validation_reply(&ontology_id, (&hidden, sees_all), report),
                 Ok(Ok(None)) => {
                     serde_json::json!({
                         "type": "ontology_validation_update",
@@ -723,14 +723,14 @@ mod validation_reply_tests {
     #[test]
     fn a_reply_does_not_count_what_is_hidden() {
         let hidden = HiddenClasses::from(std::collections::HashSet::from(["urn:hidden".into()]));
-        let told = validation_reply("o", &hidden, report());
+        let told = validation_reply("o", (&hidden, false), report());
         assert_eq!(
             (&told["violations"], &told["inferredTriples"]),
             (&json!(0), &json!(1))
         );
         assert_eq!(told["constraints"], Value::Null);
 
-        let told = validation_reply("o", &HiddenClasses::none(), report());
+        let told = validation_reply("o", (&HiddenClasses::none(), true), report());
         assert_eq!(
             (&told["inferredTriples"], &told["constraints"]),
             (&json!(2), &json!(7))

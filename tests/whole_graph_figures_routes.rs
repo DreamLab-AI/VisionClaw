@@ -12,15 +12,21 @@ use serde_json::{json, Value};
 use tokio_tungstenite::tungstenite::{client::IntoClientRequest, Message};
 
 use visionclaw_domain::models::edge::Edge;
-use visionclaw_server::actors::messages::{GetPhysicsStats, ReloadGraphFromDatabase};
+use visionclaw_server::actors::messages::{
+    GetPhysicsStats, LoadOntologyAxioms, ReloadGraphFromDatabase, ValidateOntology, ValidationMode,
+};
 use visionclaw_server::app_state::AppState;
 use visionclaw_server::config::AppFullSettings;
-use visionclaw_server::handlers::api_handler::analytics::{self, ClusteringTask, CLUSTERING_TASKS};
-use visionclaw_server::handlers::api_handler::ontology_physics;
+use visionclaw_server::handlers::api_handler::analytics::{
+    self, ClusteringTask, CLUSTERING_TASKS, FEATURE_FLAGS,
+};
+use visionclaw_server::handlers::api_handler::{ontology, ontology_physics};
 use visionclaw_server::handlers::consolidated_health_handler;
+use visionclaw_server::handlers::socket_flow_handler::socket_flow_handler;
 use visionclaw_server::ports::knowledge_graph_repository::KnowledgeGraphRepository;
 use visionclaw_server::services::github::{ContentAPI, GitHubClient, GitHubConfig};
 use visionclaw_server::services::nostr_service::NostrService;
+use visionclaw_server::services::owl_validator::PropertyGraph;
 use visionclaw_server::utils::nip98::{generate_nip98_token, Nip98Config};
 
 /// Pages everybody sees, and those of the owner beside them. Without a card the engine reports no
@@ -40,24 +46,53 @@ fn token(keys: &Keys, url: String) -> String {
     format!("Nostr {token}")
 }
 
-/// The metrics and the clustering progress that the analytics socket on `port` sends `who`.
-async fn told_by_the_socket(port: u16, who: &Keys) -> (Value, Value) {
+type Socket =
+    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+
+/// Open the socket at `path` as `who`.
+async fn dial(port: u16, path: &str, who: &Keys) -> Socket {
     let at = format!("127.0.0.1:{port}");
-    let mut request = format!("ws://{at}/api/analytics/ws")
-        .into_client_request()
-        .unwrap();
+    let mut request = format!("ws://{at}{path}").into_client_request().unwrap();
     for (name, value) in [
         ("Origin", format!("http://{at}")),
-        (
-            "Authorization",
-            token(who, format!("http://{at}/api/analytics/ws")),
-        ),
+        ("Authorization", token(who, format!("http://{at}{path}"))),
     ] {
         request.headers_mut().insert(name, value.parse().unwrap());
     }
-    let (mut socket, _) = tokio_tungstenite::connect_async(request)
+    let opened = tokio_tungstenite::connect_async(request).await;
+    opened.expect("the socket opens").0
+}
+
+/// The next message on `socket` that `wanted` says yes to.
+async fn next(socket: &mut Socket, wanted: impl Fn(&Value) -> bool) -> Value {
+    let listen = async {
+        loop {
+            let frame = socket.next().await.expect("the socket stays open").unwrap();
+            let Message::Text(text) = frame else { continue };
+            let message: Value = serde_json::from_str(&text).unwrap_or_default();
+            if wanted(&message) {
+                return message;
+            }
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(60), listen)
         .await
-        .expect("the socket opens");
+        .expect("the message comes")
+}
+
+/// What `/wss` answers when asked for the validation of `ontology`.
+async fn validation_told(socket: &mut Socket, ontology: &str) -> Value {
+    let ask = json!({ "type": "ontology_validation", "ontologyId": ontology });
+    socket.send(Message::Text(ask.to_string())).await.unwrap();
+    next(socket, |m| {
+        m["type"] == "ontology_validation_update" && m.get("jobId").is_none()
+    })
+    .await
+}
+
+/// The metrics and the clustering progress that the analytics socket on `port` sends `who`.
+async fn told_by_the_socket(port: u16, who: &Keys) -> (Value, Value) {
+    let mut socket = dial(port, "/api/analytics/ws", who).await;
     let ask = json!({ "messageType": "requestImmediateUpdate", "data": null,
                       "timestamp": 0, "clientId": null });
     socket.send(Message::Text(ask.to_string())).await.unwrap();
@@ -159,14 +194,19 @@ async fn whole_graph_figures_go_only_to_those_who_see_the_whole_graph() {
         error: None,
     };
     CLUSTERING_TASKS.lock().await.insert("run".into(), run);
+    FEATURE_FLAGS.lock().await.ontology_validation = true;
+    let validator = state.ontology_actor_addr.clone().expect("the validator");
 
+    let adapter = state.graph_adapter.clone();
     let state = web::Data::new(state);
     let app = move || {
         App::new()
             .app_data(state.clone())
             .app_data(web::Data::new(NostrService::new()))
+            .route("/wss", web::get().to(socket_flow_handler))
             .service(
                 web::scope("/api")
+                    .configure(ontology::config)
                     .configure(analytics::config)
                     .configure(ontology_physics::configure_routes)
                     .configure(consolidated_health_handler::configure_routes),
@@ -179,7 +219,7 @@ async fn whole_graph_figures_go_only_to_those_who_see_the_whole_graph() {
     let port = server.addrs()[0].port();
     actix_web::rt::spawn(server.run());
     let app = test::init_service(app()).await;
-    let ask = async |path: &str, who: Option<&Keys>| -> Value {
+    let answer = async |path: &str, who: Option<&Keys>| {
         let mut request = test::TestRequest::get()
             .uri(path)
             .insert_header(("Host", "localhost"));
@@ -187,13 +227,44 @@ async fn whole_graph_figures_go_only_to_those_who_see_the_whole_graph() {
             let token = token(keys, format!("http://localhost{path}"));
             request = request.insert_header(("Authorization", token));
         }
-        let reply = test::call_service(&app, request.to_request()).await;
+        test::call_service(&app, request.to_request()).await
+    };
+    let ask = async |path: &str, who: Option<&Keys>| -> Value {
+        let reply = answer(path, who).await;
         assert!(reply.status().is_success(), "{path}: {}", reply.status());
         let body: Value = test::read_body_json(reply).await;
         body.get("data").cloned().unwrap_or(body)
     };
 
     let stranger = Keys::generate();
+
+    // A finished validation. Everybody connected hears that it is done.
+    let mut listening = Vec::new();
+    for who in [&stranger, &owner] {
+        listening.push(dial(port, "/wss", who).await);
+    }
+    let source = "Ontology(<urn:t:o>\nDeclaration(Class(<urn:t:Class>))\n)".to_string();
+    let format = Some("functional".to_string());
+    let load = validator.send(LoadOntologyAxioms { source, format }).await;
+    let ontology = load.unwrap().expect("the ontology loads");
+    let job = ValidateOntology {
+        ontology_id: ontology.clone(),
+        graph_data: PropertyGraph {
+            nodes: Vec::new(),
+            edges: Vec::new(),
+            metadata: Default::default(),
+        },
+        mode: ValidationMode::Full,
+        job_id: Some("job".into()),
+    };
+    validator.send(job).await.unwrap().expect("a job");
+    for socket in &mut listening {
+        let done = next(socket, |m| m["jobId"] == "job").await;
+        assert_eq!(done["status"], "completed", "{done}");
+        for count in ["violations", "inferredTriples", "constraints"] {
+            assert_eq!(done.get(count), Some(&Value::Null), "{count}: {done}");
+        }
+    }
     for (name, who, sees) in [
         ("signed out", None, PUBLIC),
         ("a stranger", Some(&stranger), PUBLIC),
@@ -262,13 +333,33 @@ async fn whole_graph_figures_go_only_to_those_who_see_the_whole_graph() {
 
         // Totals over the whole ontology store: a number, also when it is 0, or nothing at all.
         let constraints = ask("/api/ontology-physics/constraints", who).await;
-        for total in ["activeConstraints", "totalConstraints", "axiomsProcessed"] {
+        for total in [
+            "activeConstraints",
+            "totalConstraints",
+            "userConstraintsOnDevice",
+            "axiomsProcessed",
+        ] {
             assert!(constraints.get(total).is_some(), "{name}: {constraints}");
             assert_eq!(
                 constraints[total].is_u64(),
                 everything,
                 "{name}, {total}: {constraints}"
             );
+        }
+        for path in [
+            "/api/ontology/report?jobId=job",
+            "/api/ontology/reports/job",
+        ] {
+            let report = ask(path, who).await;
+            assert_eq!(report["id"], "job", "{name}: {report}");
+            for total in ["total_triples", "statistics", "constraint_summary"] {
+                assert!(report.get(total).is_some(), "{name}, {total}: {report}");
+                assert_eq!(
+                    !report[total].is_null(),
+                    everything,
+                    "{name}, {path}, {total}: {report}"
+                );
+            }
         }
         let trust = ask("/api/ontology-physics/trust-status", who).await;
         assert!(trust["shacl"]["shapesLoaded"].is_u64(), "{name}: {trust}");
@@ -288,6 +379,27 @@ async fn whole_graph_figures_go_only_to_those_who_see_the_whole_graph() {
             };
             assert_eq!(progress["clustersFound"], found, "{name}: {progress}");
             assert_eq!(progress["taskId"], "run", "{name}: {progress}");
+
+            let socket = &mut listening[usize::from(everything)];
+            let told = validation_told(socket, &ontology).await;
+            assert_eq!(told["status"], "completed", "{name}: {told}");
+            assert_eq!(told["constraints"].is_u64(), everything, "{name}: {told}");
         }
     }
+
+    // Without a page nothing is hidden from anybody, as before the graph is loaded. Then nobody is
+    // told anything.
+    let pages = (1..=PUBLIC + PRIVATE).collect();
+    adapter.batch_remove_nodes(pages).await.unwrap();
+    graph.send(ReloadGraphFromDatabase).await.unwrap().unwrap();
+    for path in [
+        "/api/ontology/report?jobId=job",
+        "/api/ontology/reports/job",
+    ] {
+        let status = answer(path, Some(&stranger)).await.status();
+        assert_eq!(status.as_u16(), 503, "{path}");
+    }
+    let told = validation_told(&mut listening[0], &ontology).await;
+    assert_eq!(told["status"], "error", "{told}");
+    assert!(told.get("constraints").is_none(), "{told}");
 }

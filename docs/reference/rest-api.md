@@ -864,9 +864,10 @@ Configured in `api_handler/ontology_physics/mod.rs:477-484` (`configure_routes`)
 | GET | `/api/ontology-physics/trust-status` | No | Get trust-weighted constraint status |
 
 Figures over the whole ontology store are `null` for a caller from whom something is hidden: `activeConstraints`,
-`totalConstraints` and `axiomsProcessed` of `/constraints`, `provenance.triplesStored` of `/trust-status`, and
+`totalConstraints`, `userConstraintsOnDevice` and `axiomsProcessed` of `/constraints`, `provenance.triplesStored` of `/trust-status`, and
 `total_triples`, `statistics` and `constraint_summary` of `/api/ontology/report` and `/reports/{id}`. The `/wss` message
 `ontology_validation_update` goes to everybody when a job ends, with its counts `null`; asked for, it has the caller's own.
+While no page is loaded, nobody can say what is hidden: a report is answered with 503, on the socket with `status: error`.
 
 There is no `POST /api/ontology-physics/constraints` (add-constraint) or `POST /api/ontology-physics/reset` — those are not registered.
 
