@@ -1836,6 +1836,7 @@ func _volume_offline(vid: StringName) -> bool:
 # Budget hook (stream XE): favour the entered space in the near-cap split. The
 # method is guarded so this works before and after FrameBudgetPass has it.
 func _on_portal_entered_changed(_entered_id: StringName) -> void:
+	_end_two_hand()  # what the grips held is not what is there next
 	# Entering, swapping or leaving a space snaps every volume's Content transform
 	# (and turns a held volume into a portal): no node stays held through it.
 	_release_grab()
@@ -2853,6 +2854,9 @@ func use_server() -> void:
 	_cs_conn.ws_base = _cs_base()
 	# Another server, and perhaps another person: nothing of the last one stays to be read.
 	_history.clear()
+	_end_two_hand()
+	if _portals != null:
+		_portals.forget_by_hand()
 	_clear_query()
 	if _find_last != "":
 		_find_last = "find_top"  # what was typed was the last person's
@@ -3791,6 +3795,13 @@ func _build_hands() -> void:
 		xr.connect("session_focussed", _set_hands_focus.bind(true))
 		for lost: String in ["session_visible", "session_stopping"]:
 			xr.connect(lost, _set_hands_focus.bind(false))
+	if xr != null and xr.has_signal("user_presence_changed"):
+		xr.connect("user_presence_changed", _on_worn)
+
+
+func _on_worn(worn: bool) -> void:
+	if not worn:
+		_end_two_hand()
 
 
 func _set_hands_focus(on: bool) -> void:
@@ -3806,6 +3817,7 @@ func _apply_hands_focus() -> void:
 		# The trigger can no longer be read, and a paused app runs no more frames: let go now,
 		# and tell the room now, or the node stays held for everyone until the server gives up.
 		_release_grab()
+		_end_two_hand()
 		_state_wait = 0.0
 		_share_state(0.0)
 	if _guide != null and not on:
@@ -4411,6 +4423,8 @@ const MANIP_ABS_SCALE_MAX: float = 50.0          # ×session (fitted) baseline
 const MANIP_MIN_SPAN: float = 0.02               # hands too coincident → no axis
 
 var _two_hand_active: bool = false
+# The gesture ended while the grips were closed (_end_two_hand).
+var _manip_spent: bool = false
 # Permanent authority latch: while true the adaptive fit is disabled and the
 # graph transform is whatever the last manual gesture left it at.
 var _manual_transform: bool = false
@@ -4429,21 +4443,39 @@ var _manip_session_base_scale: float = -1.0
 
 
 ## The two-hand gesture may run only with both wands tracking and no node,
-## HUD or box grab holding a hand, in the ring view and in a room alike, but not while the
-## view is dark for a change.
-static func two_hand_eligible(left_active: bool, right_active: bool, grabbed_id: int, hud_grab: bool, box_grab: bool, changing: bool = false) -> bool:
-	return left_active and right_active and grabbed_id == -1 and not hud_grab and not box_grab and not changing
+## HUD or box grab holding a hand, in the ring view and in a room alike.
+static func two_hand_eligible(left_active: bool, right_active: bool, grabbed_id: int, hud_grab: bool, box_grab: bool) -> bool:
+	return left_active and right_active and grabbed_id == -1 and not hud_grab and not box_grab
+
+
+# Ends the gesture for a reason other than the hands opening. Grips that stay closed through
+# it take nothing: one of them must open first.
+func _end_two_hand() -> void:
+	var was: bool = _two_hand_active
+	_two_hand_active = false
+	_manip_spent = true
+	if was:
+		_sync_back()
 
 
 func _update_two_hand_manip(_delta: float) -> void:
 	var lc := left_controller
 	var rc := right_controller
+	if not _xr_focused or _app_paused or (_portals != null and _portals.is_transitioning()):
+		_end_two_hand()
+		return
+	if _manip_spent:
+		for c: XRController3D in [lc, rc]:
+			if _hand_tracked(c) and c.get_float("grip") < GRIP_MANIP_RELEASE:
+				_manip_spent = false
+		if _manip_spent:
+			return
 	# Eligible only when both wands are tracking and no competing grab owns a hand.
 	# A node grab uses the trigger and the HUD grab uses a single grip; either one
 	# taking a hand blocks the two-hand gesture (and vice versa).
 	var eligible: bool = lc != null and rc != null and two_hand_eligible(
 		_hand_tracked(lc), _hand_tracked(rc), _any_grab_id(),
-		_hud_grab_controller != null, _box_grab_ctrl != null, _portals != null and _portals.is_transitioning())
+		_hud_grab_controller != null, _box_grab_ctrl != null)
 	if _two_hand_active:
 		# End when either grip relaxes below the release threshold, a wand drops
 		# out, or a grab claims a hand. Hysteresis: release < engage so a grip held
