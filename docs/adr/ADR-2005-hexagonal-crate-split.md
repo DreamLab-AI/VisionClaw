@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: bcdccbb1dfffa2da467e021aa11796f555612be1
+verified_commit: 8b8ea80538f82ba1e12c20be9e515226d4b98ac6
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -1268,5 +1268,12 @@ comes only when the bounds act. The measurement runs off, on, on, off.
 GET /api/semantic-forces/hierarchy-levels derives the levels for every caller from one snapshot of what they
 see; GetHierarchyLevels through three actors is gone (ADR-2238 says where to read it).
 Not run on a card yet.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`8b8ea8053`, The two references of the hierarchy force, recorded anew)
+
+semantic_dag agrees with its reference on the processor. semantic_production has none: its change equals that
+of semantic_dag node by node. Both approved by an independent reader by checksum.
 
 **The decision holds.**

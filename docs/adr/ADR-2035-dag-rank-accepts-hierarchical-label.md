@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: bcdccbb1dfffa2da467e021aa11796f555612be1
+verified_commit: 8b8ea80538f82ba1e12c20be9e515226d4b98ac6
 verified_paths: [src/actors/gpu/force_compute_actor.rs, crates/visionclaw-domain/src/models/edge.rs, src/services/github_sync_service.rs, src/services/inferred_edge_materialiser.rs, src/services/semantic_type_registry.rs]
 owner: jjohare
 review_trigger: a producer that writes a 'hierarchical' subclass edge without rdfs:subClassOf in owl_property_iri (it would silently stop ranking), a store path that drops vc:owlProperty, or a new producer of explicit subclass_of labels
@@ -894,5 +894,12 @@ comes only when the bounds act. The measurement runs off, on, on, off.
 GET /api/semantic-forces/hierarchy-levels derives the levels for every caller from one snapshot of what they
 see; GetHierarchyLevels through three actors is gone (ADR-2238 says where to read it).
 Not run on a card yet.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`8b8ea8053`, The two references of the hierarchy force, recorded anew)
+
+semantic_dag agrees with its reference on the processor. semantic_production has none: its change equals that
+of semantic_dag node by node. Both approved by an independent reader by checksum.
 
 **The decision holds.**

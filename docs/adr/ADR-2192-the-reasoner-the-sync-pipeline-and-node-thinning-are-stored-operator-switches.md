@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: bcdccbb1dfffa2da467e021aa11796f555612be1
+verified_commit: 8b8ea80538f82ba1e12c20be9e515226d4b98ac6
 verified_paths: [crates/visionclaw-domain/src/types/physics_config.rs, src/actors/gpu/ontology_constraint_actor.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_supervisor.rs, src/actors/messages/physics_messages.rs, src/settings/models.rs, src/settings/api/settings_routes.rs, src/services/github_sync_service.rs, src/handlers/api_handler/ontology_physics/mod.rs, src/actors/client_filter.rs, src/actors/client_coordinator_actor.rs, src/handlers/api_handler/graph/mod.rs, client/src/features/control-center/registry/groups/quality.ts, client/src/features/control-center/registry/groups/motion.ts, client/src/features/ontology/components/OntologyForcesPanel.tsx]
 relates: [ADR-2140, ADR-2183, ADR-2189, ADR-2173, ADR-2071, ADR-098]
 owner: jjohare
@@ -705,5 +705,12 @@ comes only when the bounds act. The measurement runs off, on, on, off.
 GET /api/semantic-forces/hierarchy-levels derives the levels for every caller from one snapshot of what they
 see; GetHierarchyLevels through three actors is gone (ADR-2238 says where to read it).
 Not run on a card yet.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`8b8ea8053`, The two references of the hierarchy force, recorded anew)
+
+semantic_dag agrees with its reference on the processor. semantic_production has none: its change equals that
+of semantic_dag node by node. Both approved by an independent reader by checksum.
 
 **The decision holds.**
