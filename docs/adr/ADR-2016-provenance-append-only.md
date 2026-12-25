@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 52907d530f4598634238a992466d38251423f0eb
+verified_commit: ce13d65c217c99084ed64a7cbe7f5bcbf343d9cd
 verified_paths: [src/services/data_reconciliation.rs, crates/visionclaw-adapters/src/provenance_emitter.rs, crates/visionclaw-adapters/src/oxigraph_ontology_repository.rs, src/services/ontology_mutation_service.rs]
 owner: jjohare
 review_trigger: a GDPR/right-to-erasure obligation landing on provenance-recorded subjects, or introduction of a redaction/crypto-shred mechanism
@@ -374,8 +374,8 @@ Results carry the numbering they were worked out for; values move with their pag
 
 In the repository file only reads changed: the lookup of named classes is gone, and the class IRIs come from the index. No write to the provenance graph changed.
 
-## Re-verified 2026-12-25 (`38ae347de`, the history of a class that came back)
+## Re-verified 2026-12-25 (`ce13d65c2`, the history of a class that came back)
 
-A withdrawal notes on the class, in the migrations graph, up to which instant its history is closed. The only DELETE replaces that note. The provenance graph still gets inserts alone.
+A withdrawal notes on the class, in the migrations graph, up to which instant its history is closed. The only DELETE replaces that note. The provenance graph still gets inserts alone; the new lookups only read it.
 
 **The decision holds.** Checked by reading the diff.

@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: [ADR-2014]
 superseded_by: [ADR-2112]
-verified_commit: 52907d530f4598634238a992466d38251423f0eb
+verified_commit: ce13d65c217c99084ed64a7cbe7f5bcbf343d9cd
 verified_paths: [crates/visionclaw-domain/src/vault/mod.rs, crates/visionclaw-domain/src/vault/link.rs, src/services/file_service.rs, src/services/github_sync_service.rs, src/services/parsers/knowledge_graph_parser.rs, src/services/github/content_enhanced.rs, src/services/ontology_mutation_service.rs, src/services/decision_elevation.rs, docs/VAULT-corpus-format.md, src/services/markdown_mirror.rs]
 owner: jjohare
 review_trigger: "the first GitHub sync run after the corpus repo is converted in place, or 2026-12-01, whichever is earlier — at which point the Logseq `key:: value` tolerance is removed"
@@ -567,8 +567,8 @@ Three limits. A page that replaces a deleted one in the same full sync counts as
 
 Tests: `tests/history_of_a_withdrawn_class.rs`, `tests/history_in_full_syncs.rs`, `class_that_came_back_tests` in `src/handlers/api_handler/ontology/mod.rs`.
 
-## Re-verified 2026-12-25 (`38ae347de`, the history of a class that came back)
+## Re-verified 2026-12-25 (`ce13d65c2`, the history of a class that came back)
 
-The amendment on the history of a class that came back. The gate itself is as before.
+The amendment on the history of a class that came back: which pages close it, what a full sync closes, and what stays open because it could not be read. The gate itself is as before.
 
 **The decision holds.** Checked by reading the diff.

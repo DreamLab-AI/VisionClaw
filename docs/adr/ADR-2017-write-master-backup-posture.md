@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: fcd363ca743374047e45615266ae5ee91d880217
+verified_commit: ce13d65c217c99084ed64a7cbe7f5bcbf343d9cd
 verified_paths: [src/services/data_reconciliation.rs, src/services/github_sync_service.rs, scripts/backup-sqlite.sh, scripts/backup-secrets.sh]
 owner: jjohare
 review_trigger: an Oxigraph/RocksDB PITR or backup requirement, a cross-store consistency incident, or wiring RuVector delete-propagation
@@ -471,8 +471,8 @@ Its parts together; no decision changed.
 
 **The decision holds.**
 
-## Re-verified 2026-12-25 (`38ae347de`, the history of a class that came back)
+## Re-verified 2026-12-25 (`ce13d65c2`, the history of a class that came back)
 
-`src/services/github_sync_service.rs` closes the history of a class whose page was withdrawn, and reads every page again when the settings database and the history are of different times (ADR-2040). What this record decides is untouched.
+`src/services/github_sync_service.rs` closes the history of a class whose public page was withdrawn, and reads every page again when the settings database and the history do not fit (ADR-2040). A full sync also reads the graph before it replaces it, and notes in the settings database the classes of public pages it could not read. What this record decides is untouched.
 
 **The decision holds.** Checked by reading the diff.
