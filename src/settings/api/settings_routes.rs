@@ -2224,11 +2224,16 @@ mod tests {
 
     #[test]
     fn a_room_size_outside_its_range_is_refused_and_changes_nothing() {
-        let mut stored = serde_json::json!({"headset": {"roomWidthM": 60}, "glow": {"enabled": true}});
+        let mut stored =
+            serde_json::json!({"headset": {"roomWidthM": 60}, "glow": {"enabled": true}});
         let before = stored.clone();
-        let patch = |m: f64| serde_json::json!({"headset": {"roomWidthM": m}, "glow": {"enabled": false}});
+        let patch =
+            |m: f64| serde_json::json!({"headset": {"roomWidthM": m}, "glow": {"enabled": false}});
         for bad in [5.0, 67.0, 600.0] {
-            assert!(merge_visual_patch(&mut stored, patch(bad)).is_err(), "{bad}");
+            assert!(
+                merge_visual_patch(&mut stored, patch(bad)).is_err(),
+                "{bad}"
+            );
             assert_eq!(stored, before);
         }
         for good in [6.0, 66.0] {
