@@ -277,7 +277,18 @@ impl SemanticForcesEngine {
         let mut pairs = ForceComputeActor::hierarchy_pairs(&graph.edges, &index_of);
         pairs.retain(|&(parent, child)| parent != child && (public[parent] || !public[child]));
         let ids: Vec<u32> = graph.nodes.iter().map(|n| n.id).collect();
-        Self::longest_ways_down(&ids, &pairs)
+        let mut levels = Self::longest_ways_down(&ids, &pairs);
+        // A public class whose only subclasses are hidden has no level, for the owner too: 0 where
+        // a stranger's graph gives -1 would say that they are there.
+        let mut linked: Vec<bool> = public.iter().map(|public| !public).collect();
+        for &(parent, child) in pairs.iter().filter(|(_, child)| public[*child]) {
+            linked[parent] = true;
+            linked[child] = true;
+        }
+        for (level, _) in levels.iter_mut().zip(linked).filter(|(_, linked)| !linked) {
+            *level = -1;
+        }
+        levels
     }
 
     /// [`Self::levels`] from `(parent, child)` pairs of node indices. A walk down from the roots,
@@ -546,6 +557,59 @@ mod tests {
         // Without a public class there is nobody to tell.
         let private = graph(&[""; 3], vec![subclass(2, 1), subclass(3, 2)]);
         assert_eq!(derived(&private).middle(), 1.0);
+    }
+
+    #[test]
+    fn a_hidden_subclass_gives_its_public_parent_no_level() {
+        let mut graph = graph(&[""; 2], vec![subclass(2, 1)]);
+        let node = &mut graph.nodes[0];
+        node.metadata.insert("public".into(), "true".into());
+        assert_eq!(SemanticForcesEngine::levels(&graph), [-1, 1]);
+    }
+
+    /// The rule itself, on small graphs of every kind: loops, cycles, double links, hidden classes
+    /// above, below and between.
+    #[test]
+    fn hidden_classes_change_nothing_in_any_small_graph() {
+        let mut seed = 1u32;
+        let mut below = |n: u32| {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (seed >> 16) % n
+        };
+        let mut told = 0;
+        for round in 0..5_000 {
+            let nodes = 2 + below(6);
+            let links =
+                (0..below(2 * nodes + 1)).map(|_| subclass(1 + below(nodes), 1 + below(nodes)));
+            let links = links.collect();
+            let mut whole = graph(&vec![""; nodes as usize], links);
+            for node in &mut whole.nodes {
+                if below(2) == 0 {
+                    node.metadata.insert("public".into(), "true".into());
+                }
+            }
+            let mut public = whole.clone();
+            public.nodes.retain(|n| n.metadata.contains_key("public"));
+            let seen: Vec<u32> = public.nodes.iter().map(|n| n.id).collect();
+            public
+                .edges
+                .retain(|e| seen.contains(&e.source) && seen.contains(&e.target));
+
+            let (with, without) = (derived(&whole), derived(&public));
+            let with_hidden = whole.nodes.iter().zip(with.hierarchy_levels());
+            let with_hidden = with_hidden.filter(|(n, _)| seen.contains(&n.id));
+            let with_hidden: Vec<i32> = with_hidden.map(|(_, level)| *level).collect();
+            assert_eq!(
+                with_hidden,
+                without.hierarchy_levels(),
+                "{round}: {whole:?}"
+            );
+            if with_hidden.iter().any(|level| *level >= 0) {
+                assert_eq!(with.middle(), without.middle(), "{round}: {whole:?}");
+                told += 1;
+            }
+        }
+        assert!(told > 500, "graphs with public levels: {told}");
     }
 
     #[test]
