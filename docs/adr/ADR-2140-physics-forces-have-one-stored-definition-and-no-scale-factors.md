@@ -9,7 +9,7 @@ evidence_class: source+test
 acceptance_boundary: local runs only, not deployed to any running server or headset. The GPU receipt (adr_2140_layout_mode_gpu_tests) drives merge_physics_patch, not the HTTP handler, because apply_physics_patch needs a live AppState; no test builds an AppState, so the quality-gate handler's decision is tested as a pure function (layout_mode_to_forward) and reset_layout's as reset_document_for, not through the HTTP handlers. The boot path is tested at the repository load (load_all_settings against a store holding only the physics row, and one with frozen leaves) which is what the settings actor calls at startup; OptimizedSettingsActor and AppState::new are not booted. The client round trip is pinned by unit tests, not a browser against a live backend; the removed sssp/params routes are shown absent by a routing test, not by a deployed 404.
 supersedes: []
 superseded_by: []
-verified_commit: d63370f065aa99eef46ac8f3f0e4774bb25697fb
+verified_commit: 3f1100cc09c562965171fc78e888518ed3ec23e7
 verified_paths: [src/handlers/layout_handler.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_restore.rs, crates/visionclaw-domain/src/types/layout.rs, src/utils/unified_gpu_compute/execution.rs, src/adapters/sqlite_settings_repository.rs, src/handlers/api_handler/analytics/sssp_handlers.rs, src/settings/api/settings_routes.rs, crates/visionclaw-domain/src/types/physics_config.rs, src/models/simulation_params.rs, crates/visionclaw-domain/src/models/simulation_params.rs, docs/reference/physics-parameters.md]
 owner: jjohare
 review_trigger: any new force, any new place that holds a physics value, any multiplier or clamp between the settings store and the GPU
@@ -593,8 +593,8 @@ Unmeasured GPU, frame and network figures and the inference depth are null inste
 
 **The decision holds.**
 
-## Re-verified 2026-12-25 (`d63370f06`, the size of a room is a setting)
+## Re-verified 2026-12-25 (`3f1100cc0`, the size of a room is a setting)
 
-`settings_routes.rs` checks the headset's room size before it merges a patch into the `visual` document. The room's size is stored in metres with its own range and is no force. The forces' definition is untouched.
+`settings_routes.rs` checks the headset's room size before it merges a patch into the `visual` document. The room's size is stored in metres with its own range and is no force. The forces' definition is untouched. The largest room is 66 m instead of 96, and only a test in `settings_routes.rs` changes for it.
 
 **The decision holds.** Checked by reading the diff.

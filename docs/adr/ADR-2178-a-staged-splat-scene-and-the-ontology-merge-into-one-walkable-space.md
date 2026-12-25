@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: d63370f065aa99eef46ac8f3f0e4774bb25697fb
+verified_commit: 3f1100cc09c562965171fc78e888518ed3ec23e7
 verified_paths: [crates/visionclaw-splat/src/manifest.rs, xr-client/rust/src/splat_loader.rs, xr-client/scripts/space_portals.gd, xr-client/scripts/splat_volume.gd, xr-client/scripts/graph_scene.gd, xr-client/scripts/hud.gd, xr-client/scripts/hud_show_pages.gd, xr-client/scripts/xr_prefs.gd]
 owner: jjohare
 review_trigger: The first headset session in the merged space, a second staged asset, or any change to ADR-2170's placement or budget rules.
@@ -313,8 +313,8 @@ As in ADR-2166; the merged space is untouched.
 
 **The decision holds.** Checked by reading the diff.
 
-## Re-verified 2026-12-25 (`d63370f06`, the size of a room is a setting)
+## Re-verified 2026-12-25 (`3f1100cc0`, the size of a room is a setting)
 
-The scanned scene keeps its 6 m as a room of its own, and the merged space its life size: neither follows the new room setting. The panel gains a Room size row on Show › In view.
+The scanned scene keeps its 6 m as a room of its own, and the merged space its life size: neither follows the new room setting. The panel gains a Room size row on Show › In view. In the merged space names, flight and teleports go by its width as it stands.
 
 **The decision holds.** Checked by reading the diff.

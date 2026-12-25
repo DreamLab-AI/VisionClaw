@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: d63370f065aa99eef46ac8f3f0e4774bb25697fb
+verified_commit: 3f1100cc09c562965171fc78e888518ed3ec23e7
 verified_paths: [xr-client/scripts/agent_choreography.gd, xr-client/scripts/agent_effects.gd, xr-client/scripts/agent_role.gd, xr-client/scripts/graph_scene.gd, xr-client/scenes/GraphScene.tscn, xr-client/rust/src/render_store.rs, xr-client/rust/src/binary_protocol.rs, xr-client/scripts/spatial_volume.gd]
 owner: jjohare
 review_trigger: a DID↔wire-id bridge lands (ADR-140 §5), or a second embodiment consumer (Quest build) ships
@@ -494,8 +494,8 @@ Pointers are drawn with the role frames, in one call, and the struts of a hoop m
 
 **The decision holds.** Checked by reading the diff.
 
-## Re-verified 2026-12-25 (`d63370f06`, the size of a room is a setting)
+## Re-verified 2026-12-25 (`3f1100cc0`, the size of a room is a setting)
 
-`graph_scene.gd` opens a room at the size set, and `spatial_volume.gd` holds a volume's own room size, if it has one. Agents' poses and their owner are untouched.
+`graph_scene.gd` opens a room at the size set, and `spatial_volume.gd` holds a volume's own room size, if it has one. Agents' poses and their owner are untouched. Names, flight and teleports go by the size of the room, and the edge of the view darkens in fast flight.
 
 **The decision holds.** Checked by reading the diff.

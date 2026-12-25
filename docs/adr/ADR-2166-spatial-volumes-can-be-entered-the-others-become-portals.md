@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2158]
-verified_commit: d63370f065aa99eef46ac8f3f0e4774bb25697fb
+verified_commit: 3f1100cc09c562965171fc78e888518ed3ec23e7
 verified_paths: [xr-client/scripts/space_portals.gd, xr-client/scripts/spatial_volume.gd, xr-client/scripts/emulated_volume.gd, xr-client/scripts/volume_arrangement.gd, xr-client/scripts/graph_scene.gd, xr-client/scripts/hud.gd, xr-client/scripts/hud_show_pages.gd, xr-client/scripts/xr_prefs.gd, xr-client/materials/portal_membrane.gdshader]
 owner: jjohare
 review_trigger: the first headset session with Enter used (stereo membranes, 90 Hz with an entered 6 m room, comfort of the dim); or XE merging FrameBudgetPass.set_volume_weights
@@ -390,8 +390,8 @@ Enter and Leave stand in each box's row under Show › Boxes (`hud_show_pages.gd
 
 **The decision holds.** Checked by reading the diff.
 
-## Re-verified 2026-12-25 (`d63370f06`, the size of a room is a setting)
+## Re-verified 2026-12-25 (`3f1100cc0`, the size of a room is a setting)
 
-Decision 1 as amended above: the room's size is a setting (ADR-2271), no longer 6 × 3 × 6 m for everybody. Portals, rays and both grips follow it. Entering, leaving and the portals' meaning are as decided.
+Decision 1 as amended above: the room's size is a setting (ADR-2271), no longer 6 × 3 × 6 m for everybody. Portals, rays and both grips follow it. Entering, leaving and the portals' meaning are as decided. In an entered room names, flight, teleports and the veil follow its size too.
 
 **The decision holds.** Checked by reading the diff.

@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2033, ADR-2172]
-verified_commit: d63370f065aa99eef46ac8f3f0e4774bb25697fb
+verified_commit: 3f1100cc09c562965171fc78e888518ed3ec23e7
 verified_paths: [xr-client/scripts/graph_scene.gd, xr-client/scripts/hud.gd, xr-client/scripts/hud_decisions.gd, xr-client/scripts/xr_theme.gd, xr-client/rust/src/interaction.rs, xr-client/scenes/HUD.tscn, xr-client/scenes/RadialMenu.tscn]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first headset session with two people in one room; a change to the drag protocol
@@ -145,8 +145,8 @@ A refused or ended drag opens the hand, and messages name the page. What a gestu
 
 **The decision holds.** Checked by reading the diff.
 
-## Re-verified 2026-12-25 (`d63370f06`, the size of a room is a setting)
+## Re-verified 2026-12-25 (`3f1100cc0`, the size of a room is a setting)
 
-The range of a ray is given to the picking instead of fixed at 30 m, and the grips' ends are metres of the room. What changes the shared graph, and when, is untouched; both grips still change the wearer's own view only.
+The range of a ray is given to the picking instead of fixed at 30 m, and the grips' ends are metres of the room. What changes the shared graph, and when, is untouched; both grips still change the wearer's own view only. Names and flight follow the size of the room; both change only what the wearer sees.
 
 **The decision holds.** Checked by reading the diff.

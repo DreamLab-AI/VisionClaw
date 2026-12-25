@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2166]
-verified_commit: d63370f065aa99eef46ac8f3f0e4774bb25697fb
+verified_commit: 3f1100cc09c562965171fc78e888518ed3ec23e7
 verified_paths: [crates/visionclaw-domain/src/types/headset_config.rs, crates/visionclaw-domain/src/config/xr.rs, src/settings/api/settings_routes.rs, client/src/features/control-center/registry/groups/headset.ts, client/src/features/control-center/registry/headsetFields.json, xr-client/data/headset_fields.json, xr-client/scripts/room_size.gd, xr-client/scripts/space_portals.gd]
 owner: jjohare
 review_trigger: the first headset session in a room at the default size (frame rate, the dim, half of the graph below the floor); unease in fast flight
@@ -58,18 +58,18 @@ acceptance_boundary: headless tests and software-GL pictures of layout, sizes, d
 ## Verification
 
 - `cargo test -p visionclaw-domain`, and 33 server tests of the settings routes (a size outside the range is refused and changes nothing). Client: 625 tests of the control centre, settings and store, registry test c8 among them, and `tsc` without a message.
-- Headset: 684 Rust tests; GUT, headless, 1,215 tests, 1,212 passed, 3 pending for want of a GL renderer. `test_room_size.gd` (21) covers both ends, the default, whose size holds, the dark, Fit view, the grips' ends, and a 6 m room pulled to ten times against a 60 m one.
-- 25 faults planted in the headset's scripts. All are caught; one, a size chosen while Back was still in the dark, only after a test was added for it.
+- Headset: 685 Rust tests; GUT, headless, 1,229 tests, 1,226 passed, 3 pending for want of a GL renderer. `test_room_size.gd` (32) covers both ends, the default, whose size holds, the dark, Fit view, the grips' ends, a 6 m room pulled to ten times against a 60 m one, names, flight, teleports and the veil.
+- 43 faults planted in the headset's scripts. All are caught, five of them only after a test was added: a size chosen while Back was still in the dark, the grips' release on a new size, the size read again after a change of server, and the teleport's reach by hand and by stick.
 - Draw calls / triangles, software GL, 1,500 nodes, 6,000 and 5,600 links in the volumes, five people and ten agents in the room, looking ahead, left, back and down:
 
 | Room | Ahead | Left | Back | Down |
 |---|---|---|---|---|
 | 6 m | 30 / 84,162 | 24 / 26,338 | 24 / 26,256 | 30 / 83,433 |
-| 6 m pulled to ten times by the grips | 22 / 77,988 | 21 / 20,422 | 21 / 17,514 | 24 / 78,876 |
-| 60 m | 25 / 78,646 | 21 / 20,470 | 22 / 17,632 | 25 / 78,906 |
-| 96 m | 25 / 78,616 | 21 / 20,440 | 22 / 17,542 | 25 / 78,906 |
+| 6 m pulled to ten times by the grips | 26 / 78,739 | 21 / 21,899 | 21 / 17,861 | 27 / 80,436 |
+| 60 m | 28 / 79,585 | 21 / 22,007 | 22 / 17,723 | 28 / 80,574 |
+| 66 m | 28 / 79,615 | 21 / 22,037 | 22 / 17,693 | 28 / 80,604 |
 
-  No view was over the frame budget, and a node's radius is 3 cm in all four. The large rooms show no names from where the wearer stands, because names end at 1.5 m; the room pulled by hand does the same.
+  No view was over the frame budget, and a node's radius is 3 cm in all four. Before names went by the size of the room, 60 m took 25 / 78,646 ahead and showed none; now it shows 8, as the 6 m room does. The darkening in fast flight is one draw call more while it is seen.
 - Outside a room nothing grew: `perf/shipping_scene.gd` drew 37 calls / 80,865 triangles in the overview and 37 / 85,770 with a crowd, complete and inside the budget.
 - One difference from the picture made by hand: there the grips leave the wearer some 11 m off the middle, and here Enter puts them in it, as it always has, so more links pass close by.
 - **Not tried:** a headset. Frame rate in the lenses, how the dark feels, half of the graph below the floor, portals of that size in stereo and pointing over 50 m are unproven.

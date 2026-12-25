@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: d63370f065aa99eef46ac8f3f0e4774bb25697fb
+verified_commit: 3f1100cc09c562965171fc78e888518ed3ec23e7
 verified_paths: [src/layout/scc.rs, src/handlers/api_handler/analytics/cycles_handlers.rs, src/settings/api/settings_routes.rs, client/src/api/layoutApi.ts, client/src/features/graph/hooks/useCyclicNodeIds.ts, xr-client/rust/src/render_store.rs, xr-client/scripts/hud.gd, xr-client/scripts/hud_show_pages.gd]
 owner: jjohare
 review_trigger: "Activation (staged → live): the XR Shapes tab first run on a headset against a live graph. Review: before any cycle datum is added to the 52-byte position frame"
@@ -396,8 +396,8 @@ The controls of decision 5 have moved: Planes and Radial are under Layout › Sh
 
 **The decision holds.** Checked by reading the diff.
 
-## Re-verified 2026-12-25 (`d63370f06`, the size of a room is a setting)
+## Re-verified 2026-12-25 (`3f1100cc0`, the size of a room is a setting)
 
-`settings_routes.rs` checks the headset's room size before it merges a patch into the `visual` document. `hud.gd` passes the words of the new Room size row to its page. The analysis and its row are untouched.
+`settings_routes.rs` checks the headset's room size before it merges a patch into the `visual` document. `hud.gd` passes the words of the new Room size row to its page. The analysis and its row are untouched. The largest room is 66 m instead of 96, and only a test in `settings_routes.rs` changes for it.
 
 **The decision holds.** Checked by reading the diff.
