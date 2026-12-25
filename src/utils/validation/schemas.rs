@@ -1,6 +1,6 @@
-use crate::actors::gpu::physics_bounds as bounds;
 use super::errors::DetailedValidationError;
 use super::{ValidationContext, ValidationResult, ValidationUtils};
+use crate::actors::gpu::physics_bounds as bounds;
 use serde_json::Value;
 use std::collections::HashMap;
 
@@ -484,62 +484,29 @@ impl ApiSchemas {
 
     pub fn physics_params() -> ValidationSchema {
         ValidationSchema::new()
-            .add_optional_field(
-                "damping",
-                physics_number(bounds::DAMPING),
-            )
-            .add_optional_field(
-                "iterations",
-                physics_number(bounds::ITERATIONS),
-            )
-            .add_optional_field(
-                "springK",
-                physics_number(bounds::SPRING_K),
-            )
-            .add_optional_field(
-                "repelK",
-                physics_number(bounds::REPEL_K),
-            )
+            .add_optional_field("damping", physics_number(bounds::DAMPING))
+            .add_optional_field("iterations", physics_number(bounds::ITERATIONS))
+            .add_optional_field("springK", physics_number(bounds::SPRING_K))
+            .add_optional_field("repelK", physics_number(bounds::REPEL_K))
             .add_optional_field(
                 "attractionK",
                 FieldValidator::number().min_value(0.0).max_value(10.0),
             )
-            .add_optional_field(
-                "boundsSize",
-                physics_number(bounds::BOUNDS_SIZE),
-            )
+            .add_optional_field("boundsSize", physics_number(bounds::BOUNDS_SIZE))
             .add_optional_field(
                 "separationRadius",
                 FieldValidator::number().min_value(0.01).max_value(100.0),
             )
-            .add_optional_field(
-                "maxVelocity",
-                physics_number(bounds::MAX_VELOCITY),
-            )
+            .add_optional_field("maxVelocity", physics_number(bounds::MAX_VELOCITY))
             .add_optional_field(
                 "massScale",
                 FieldValidator::number().min_value(0.01).max_value(100.0),
             )
-            .add_optional_field(
-                "boundaryDamping",
-                physics_number(bounds::BOUNDARY_DAMPING),
-            )
-            .add_optional_field(
-                "timeStep",
-                physics_number(bounds::DT),
-            )
-            .add_optional_field(
-                "dt",
-                physics_number(bounds::DT),
-            )
-            .add_optional_field(
-                "temperature",
-                physics_number(bounds::TEMPERATURE),
-            )
-            .add_optional_field(
-                "gravity",
-                physics_number(bounds::GRAVITY),
-            )
+            .add_optional_field("boundaryDamping", physics_number(bounds::BOUNDARY_DAMPING))
+            .add_optional_field("timeStep", physics_number(bounds::DT))
+            .add_optional_field("dt", physics_number(bounds::DT))
+            .add_optional_field("temperature", physics_number(bounds::TEMPERATURE))
+            .add_optional_field("gravity", physics_number(bounds::GRAVITY))
             .add_optional_field(
                 "updateThreshold",
                 FieldValidator::number().min_value(0.0).max_value(10.0),
