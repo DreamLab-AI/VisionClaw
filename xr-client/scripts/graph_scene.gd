@@ -3314,7 +3314,12 @@ func _spheres_apart() -> float:
 
 # Whether the hierarchy's spheres act: switched on, or asked for by the layout mode itself.
 func _spheres_act() -> bool:
-	return _dag_bias_on or PhysicsFields.acting("dagBiasK", 0.0, PhysicsFields.layout_modes()[_layout_mode_idx]) > 0.0
+	return _dag_bias_on or _mode_has_spheres()
+
+
+# In such a mode a stored 0 stands for the mode's own pull, so they cannot be switched off.
+func _mode_has_spheres() -> bool:
+	return PhysicsFields.acting("dagBiasK", 0.0, PhysicsFields.layout_modes()[_layout_mode_idx]) > 0.0
 
 
 # Hierarchy toggle: PUT dagBiasK (the table's "on" value / 0.0 off). Same one-in-flight gate and
@@ -3323,6 +3328,10 @@ func _spheres_act() -> bool:
 func _request_hierarchy_toggle() -> void:
 	if _physics_pending:
 		push_warning("GraphScene: physics change already in flight; ignoring")
+		return
+	if _mode_has_spheres():
+		# The button's own strength is less than the mode's: a press would weaken them.
+		_say("This layout mode keeps the spheres on; choose another to switch them off")
 		return
 	var want_on := not _dag_bias_on
 	var k: float = PhysicsFields.on_value("dagBiasK") if want_on else 0.0

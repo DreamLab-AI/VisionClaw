@@ -134,7 +134,8 @@ restart, to the sixth figure). When one of them would pass its end, a press is
 refused for all, and a drag stops for all. Before, the dial wrote its curve's centre gravity, so a stored
 0.13 was lost by one press, and the headset's minus was not the inverse of its plus. With LinLog off the
 dial's place is now even by ratio (a stored repulsion of 120 stands at 48 %, before at 22 %), and the
-headset's presses move the centre gravity too.
+headset's presses move the centre gravity too. In a layout mode that brings its own spheres the headset's
+Spheres button writes nothing, since its strength is below the mode's.
 
 **Reset All Settings** writes the default of every physics setting that a panel shows, and leaves the
 others as stored.

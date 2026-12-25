@@ -135,6 +135,17 @@ func test_the_spread_buttons_write_from_the_stored_numbers() -> void:
 	scene.free()
 
 
+func test_a_press_on_spheres_never_weakens_those_of_the_mode() -> void:
+	var scene: SpreadScene = SpreadScene.new()
+	scene._layout_mode_idx = PhysicsFields.layout_modes().find("radial")
+	scene._request_hierarchy_toggle()
+	assert_eq(scene.sent, {})
+	scene._layout_mode_idx = 0
+	scene._request_hierarchy_toggle()
+	assert_almost_eq(float(scene.sent["dagBiasK"]), PhysicsFields.on_value("dagBiasK"), 1e-6)
+	scene.free()
+
+
 ## The panel shows whole numbers; the buttons go on from the stored one.
 func test_a_press_starts_from_the_stored_number_not_the_shown_one() -> void:
 	var scene: SpreadScene = SpreadScene.new()
