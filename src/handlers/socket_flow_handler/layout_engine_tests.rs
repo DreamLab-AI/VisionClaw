@@ -1,0 +1,227 @@
+//! Which nodes the engine is told to hold and pin, driven over a real connection. The answers on
+//! the socket carry the number the client used, so only the engine shows which page was meant.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use actix_web::{web, App, HttpServer};
+use base64::Engine as _;
+use futures_util::{SinkExt, StreamExt};
+use nostr_sdk::prelude::*;
+use serde_json::{json, Value};
+use tokio_tungstenite::tungstenite::{client::IntoClientRequest, http::HeaderValue, Message as M};
+
+use crate::actors::gpu::force_compute_actor::{ForceComputeActor, ProbeDragState};
+use crate::actors::messages::{GetGraphData, ReloadGraphFromDatabase, SetAppGpuComputeAddr};
+use crate::adapters::OxigraphGraphRepository;
+use crate::app_state::AppState;
+use crate::config::AppFullSettings;
+use crate::models::graph::GraphData;
+use crate::models::node::Node;
+use crate::ports::knowledge_graph_repository::KnowledgeGraphRepository;
+use crate::services::github::{ContentAPI, GitHubClient, GitHubConfig};
+use crate::services::nostr_service::NostrService;
+
+type Ws =
+    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+
+/// Load `page-1` to `page-12` without those `gone`, with these `hidden`. Gives a way from a
+/// page's name to its number.
+async fn replace(state: &AppState, gone: &[u32], hidden: &[u32]) -> impl Fn(&str) -> u32 {
+    let ids = (1..=12).filter(|id| !gone.contains(id));
+    let nodes = ids.map(|id| {
+        let mut node = Node::new_with_id(format!("page-{id}"), Some(id));
+        let public = !hidden.contains(&id);
+        node.metadata.insert("public".into(), public.to_string());
+        if !public {
+            node.metadata.insert("owner_pubkey".into(), "9".repeat(64));
+        }
+        node
+    });
+    let pages = GraphData {
+        nodes: nodes.collect(),
+        ..Default::default()
+    };
+    let store = OxigraphGraphRepository::from_store(state.ontology_repository.store().clone());
+    store.save_graph(&pages).await.expect("saved");
+    let graph = &state.graph_service_addr;
+    graph.send(ReloadGraphFromDatabase).await.unwrap().unwrap();
+    let there = graph.send(GetGraphData).await.unwrap().unwrap();
+    move |page| {
+        let node = there.nodes.iter().find(|node| node.metadata_id == page);
+        node.expect("the page is there").id
+    }
+}
+
+async fn dial(port: u16, keys: &Keys) -> Ws {
+    let event = EventBuilder::new(Kind::HttpAuth, "")
+        .tags([
+            Tag::custom(
+                TagKind::Custom("u".into()),
+                [format!("http://127.0.0.1:{port}/wss")],
+            ),
+            Tag::custom(TagKind::Custom("method".into()), ["GET"]),
+        ])
+        .sign_with_keys(keys)
+        .unwrap()
+        .as_json();
+    let b64 = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(event);
+    let mut req = format!("ws://127.0.0.1:{port}/wss")
+        .into_client_request()
+        .unwrap();
+    let headers = req.headers_mut();
+    let origin = format!("http://127.0.0.1:{port}");
+    headers.insert("Origin", HeaderValue::from_str(&origin).unwrap());
+    headers.insert(
+        "Sec-WebSocket-Protocol",
+        HeaderValue::from_str(&format!("visionclaw, nostr.{b64}")).unwrap(),
+    );
+    tokio_tungstenite::connect_async(req)
+        .await
+        .expect("opens")
+        .0
+}
+
+/// Send a layout write and wait for the server to have read it.
+async fn write(ws: &mut Ws, kind: &str, node: u32, page: Option<&str>) {
+    let mut data = json!({"nodeId": node, "position": {"x": 1.0, "y": 2.0, "z": 3.0}});
+    if let Some(page) = page {
+        data["metadataId"] = page.into();
+    }
+    let msg = json!({"type": kind, "data": data});
+    ws.send(M::Text(msg.to_string())).await.unwrap();
+    let mark = chrono::Utc::now().timestamp_micros();
+    let ping = json!({"type": "ping", "timestamp": mark});
+    ws.send(M::Text(ping.to_string())).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(60), async {
+        while let Some(Ok(frame)) = ws.next().await {
+            let M::Text(text) = frame else { continue };
+            let v: Value = serde_json::from_str(&text).unwrap_or_default();
+            if v["type"] == "pong" && v["timestamp"] == mark {
+                return;
+            }
+        }
+        panic!("the socket closed");
+    })
+    .await
+    .expect("answered");
+}
+
+#[actix_web::test]
+async fn the_engine_is_told_the_node_of_the_page_that_was_meant() {
+    let data = tempfile::tempdir().unwrap();
+    if std::env::var_os("DATA_DIR").is_none() {
+        std::env::set_var("DATA_DIR", data.path());
+    }
+    let settings = AppFullSettings::default();
+    let shared = Arc::new(tokio::sync::RwLock::new(settings.clone()));
+    let github = GitHubClient::new(GitHubConfig::disabled(), shared);
+    let github = Arc::new(github.await.unwrap());
+    let content = Arc::new(ContentAPI::new(github.clone()));
+    let session = "session".into();
+    let mut state = AppState::new(settings, github, content, None, None, None, session)
+        .await
+        .expect("application state");
+    replace(&state, &[], &[12]).await;
+    let power = Keys::generate();
+    let other_power = Keys::generate();
+    let both = [&power, &other_power].map(|keys| keys.public_key().to_hex());
+    std::env::set_var("POWER_USER_PUBKEYS", both.join(","));
+    state.nostr_service = Some(web::Data::new(NostrService::new()));
+
+    // The application hands out its own engine some time after it starts. Ours takes its place.
+    for _ in 0..600 {
+        if state.gpu_compute_addr.read().await.is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    // Every ten seconds the supervisor hands it out again, to wherever it was told to: not here.
+    let elsewhere = Arc::new(tokio::sync::RwLock::new(None));
+    state
+        .graph_service_addr
+        .send(SetAppGpuComputeAddr { addr: elsewhere })
+        .await
+        .unwrap();
+    let engine = actix::Actor::start(ForceComputeActor::new());
+    *state.gpu_compute_addr.write().await = Some(engine.clone());
+    // The nodes the engine keeps in place, and how many of them a hand has.
+    let anchored = async || {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let probe = engine.send(ProbeDragState::Read).await.unwrap();
+        (probe.pinned, probe.held)
+    };
+
+    let state = web::Data::new(state);
+    let app = state.clone();
+    let server = HttpServer::new(move || {
+        App::new()
+            .app_data(app.clone())
+            .route("/wss", web::get().to(super::socket_flow_handler))
+    })
+    .workers(1)
+    .bind("127.0.0.1:0")
+    .unwrap();
+    let port = server.addrs()[0].port();
+    actix_web::rt::spawn(server.run());
+    let mut ws = dial(port, &power).await;
+
+    // Numbers are asked for after each load: a page keeps one until another page needs it. A
+    // client that has not read the new graph is stood in for by a number that nothing has.
+    const OLD: u32 = 50;
+
+    // ---- the number the client sends is not the number of the page it names ----
+    let number = replace(&state, &[1], &[12]).await;
+    let four = number("page-4");
+    let other = number("page-9");
+    write(&mut ws, "nodeDragStart", other, Some("page-4")).await;
+    assert_eq!(
+        anchored().await,
+        (vec![four], 1),
+        "a drag holds the page named"
+    );
+    write(&mut ws, "nodeDragEnd", other, Some("page-4")).await;
+    assert_eq!(anchored().await, (vec![], 0));
+    write(&mut ws, "nodePin", other, Some("page-4")).await;
+    assert_eq!(
+        anchored().await,
+        (vec![four], 0),
+        "a pin pins the page named"
+    );
+    write(&mut ws, "nodeUnpin", other, Some("page-4")).await;
+    assert_eq!(anchored().await, (vec![], 0));
+
+    // ---- one's own pin on a page hidden since comes off that page and no other ----
+    let number = replace(&state, &[], &[12]).await;
+    let six = number("page-6");
+    write(&mut ws, "nodePin", OLD, Some("page-6")).await;
+    assert_eq!(anchored().await, (vec![six], 0));
+    replace(&state, &[], &[6, 12]).await;
+    write(&mut ws, "nodeUnpin", OLD, Some("page-6")).await;
+    assert_eq!(anchored().await, (vec![], 0), "the hidden page is free");
+
+    // ---- somebody else's pin on a page hidden since stays on it ----
+    let number = replace(&state, &[], &[12]).await;
+    let six = number("page-6");
+    let mut theirs = dial(port, &other_power).await;
+    write(&mut ws, "nodePin", six, Some("page-6")).await;
+    write(&mut theirs, "nodePin", six, Some("page-6")).await;
+    assert_eq!(anchored().await, (vec![six], 0));
+    replace(&state, &[], &[6, 12]).await;
+    write(&mut ws, "nodeUnpin", OLD, Some("page-6")).await;
+    assert_eq!(anchored().await, (vec![six], 0), "another's pin stays");
+    write(&mut theirs, "nodeUnpin", OLD, Some("page-6")).await;
+    assert_eq!(anchored().await, (vec![], 0), "the last pin frees it");
+
+    // ---- a still hand: the engine gets the node back, before and after the hand goes on ----
+    let number = replace(&state, &[], &[12]).await;
+    let four = number("page-4");
+    write(&mut ws, "nodeDragStart", four, Some("page-4")).await;
+    assert_eq!(anchored().await, (vec![four], 1));
+    for hand in ["kept still", "kept still again"] {
+        tokio::time::sleep(Duration::from_millis(4500)).await;
+        assert_eq!(anchored().await, (vec![], 0), "{hand}");
+        write(&mut ws, "nodeDragUpdate", four, Some("page-4")).await;
+        assert_eq!(anchored().await, (vec![four], 1), "{hand}: it goes on");
+    }
+}
