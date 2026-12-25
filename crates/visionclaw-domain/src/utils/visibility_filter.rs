@@ -513,12 +513,8 @@ fn holds_link(name: &str) -> bool {
 }
 
 /// The slug of a page key, as `vault_core::slug::slugify` makes it. `None` for a name with letters
-/// outside ASCII: the slug would drop them, and other names would share what is left. Nor has a
-/// link a slug: a page titled `[[Other]]` is not called `Other`.
+/// outside ASCII: the slug would drop them, and other names would share what is left.
 fn slug_of(key: &str) -> Option<String> {
-    if holds_link(key) {
-        return None;
-    }
     let mut slug = String::with_capacity(key.len());
     for c in key.chars() {
         if c.is_ascii_alphanumeric() {
@@ -613,9 +609,13 @@ pub(super) struct Names {
 
 impl Names {
     fn insert_slug(&mut self, key: &str) {
+        // A page titled `[[Other]]` is not called `Other`.
+        if holds_link(key) {
+            return;
+        }
         if let Some(slug) = slug_of(key) {
             self.short.insert(slug);
-        } else if !holds_link(key) {
+        } else {
             let slug = vault_core::slug::slugify(key);
             self.lossy
                 .extend(Some(slug).filter(|slug| !slug.is_empty()));
