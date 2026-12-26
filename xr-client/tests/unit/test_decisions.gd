@@ -317,7 +317,7 @@ func test_a_result_is_read_but_not_decided_without_encryption() -> void:
 			_read(scene)
 			button.pressed.emit()
 			assert_eq(button.visible, base.begins_with("https:"), base)
-			assert_eq(d._confirm_outcome != "", base.begins_with("https:"), base)
+			assert_eq(d._confirm.what != null, base.begins_with("https:"), base)
 		d.put_off()
 	await _free(scene)
 
@@ -352,10 +352,10 @@ func test_what_cannot_be_read_in_full_is_not_approved_here() -> void:
 	assert_string_contains(d._summary.text, "Too long to read here")
 	_read(scene)
 	d._approve.pressed.emit()
-	assert_eq(d._confirm_outcome, "")
+	assert_null(d._confirm.what)
 	assert_string_contains(scene.hud._notice_text, "too long to read here")
 	d._deny.pressed.emit()
-	assert_eq(d._confirm_outcome, "reject", "it can still be denied")
+	assert_eq(d._confirm.what, "reject", "it can still be denied")
 	await _free(scene)
 
 
