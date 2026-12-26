@@ -975,4 +975,47 @@ mod tests {
         let sim = provider.cosine_similarity(&a, &b);
         assert_eq!(sim, 0.0);
     }
+
+    /// 0–1 (1), 1–2 (1), 0–2 (3), 2–3 (2), and an isolated 4. No two paths to any node tie.
+    fn numbered_graph() -> GraphData {
+        let mut graph = GraphData::new();
+        for id in 0..5 {
+            let mut node = Node::new(format!("n{id}"));
+            node.id = id;
+            graph.nodes.push(node);
+        }
+        graph.edges = [(0, 1, 1.0), (1, 2, 1.0), (0, 2, 3.0), (2, 3, 2.0)]
+            .map(|(a, b, w)| Edge::new(a, b, w))
+            .to_vec();
+        graph
+    }
+
+    #[test]
+    fn single_source_gives_distances_and_paths() {
+        let sp = single_source(&numbered_graph(), 0).unwrap();
+        assert_eq!(sp.distances.len(), 4, "the isolated node is not reached");
+        for (id, distance, path) in [
+            (0, 0.0, vec![0]),
+            (1, 1.0, vec![0, 1]),
+            (2, 2.0, vec![0, 1, 2]),
+            (3, 4.0, vec![0, 1, 2, 3]),
+        ] {
+            assert_eq!((sp.distances[&id], sp.path_to(id)), (distance, path));
+        }
+    }
+
+    #[test]
+    fn single_source_follows_edges_both_ways() {
+        let sp = single_source(&numbered_graph(), 3).unwrap();
+        assert_eq!((sp.distances[&0], sp.path_to(0)), (4.0, vec![3, 2, 1, 0]));
+    }
+
+    #[test]
+    fn single_source_leaves_what_is_outside_the_graph() {
+        let mut graph = numbered_graph();
+        graph.edges.push(Edge::new(3, 9, 1.0));
+        assert!(single_source(&graph, 99).is_none());
+        let sp = single_source(&graph, 0).unwrap();
+        assert!(!sp.distances.contains_key(&9), "an edge invents no node");
+    }
 }

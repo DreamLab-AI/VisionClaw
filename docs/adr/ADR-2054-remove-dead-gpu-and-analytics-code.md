@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: 977f325bdc3817c3881bae6a5da020f89a5fe8ac
 verified_paths: [src/gpu/mod.rs, src/actors/gpu/connected_components_actor.rs, src/handlers/socket_flow_handler/mod.rs, src/handlers/socket_flow_handler/actor_messages.rs, src/handlers/socket_flow_handler/types.rs, tests/gpu_safety_tests.rs]
 owner: jjohare
 review_trigger: Any reintroduction of a message type, module or kernel with no caller at merge time
@@ -313,3 +313,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - The ComputeAPSP handler is retained and returns an explicit NFR-7 refusal naming the O(n^2) reason (`src/actors/gpu/shortest_path_actor.rs:284-301`)
 - ComputeShortestPaths and ComputeConnectedComponents handlers are retained on GPUManagerActor and GraphAnalyticsSupervisor (`src/actors/gpu/gpu_manager_actor.rs:759`, `src/actors/gpu/graph_analytics_supervisor.rs:514`)
 - ADR-2053 makes ComputeConnectedComponents the live entry for the /pathfinding routes (`pathfinding.rs:413`, `gpu_routes.rs`)
+
+## One route for shortest paths, 2026-12-26 at `977f325bd`
+
+The second point under **Differs** is settled: the two handlers of `ComputeShortestPaths` that this record kept had no sender and are gone, with the route that used the same message elsewhere (ADR-2238). `ComputeConnectedComponents` stays, as the live entry of its route.

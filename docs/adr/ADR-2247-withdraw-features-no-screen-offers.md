@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: 977f325bdc3817c3881bae6a5da020f89a5fe8ac
 verified_paths: [src/handlers/retired_handler.rs, src/handlers/speech_socket_handler.rs, src/handlers/api_handler/analytics/mod.rs, tests/speech_socket_auth.rs]
 relates: [ADR-2189, ADR-2238]
 owner: jjohare
@@ -176,3 +176,7 @@ Where an earlier section says, in any wording, that the decision holds or is una
 - 6. The status chip no longer reports voice (`client/src/features/control-center/status/StatusSurface.tsx`, `voiceSupport.ts`)
 - 7. Raw research output and duplicate media are removed (by search)
 - Consequence: the page loads no face-tracking code (by search)
+
+## One route for shortest paths, 2026-12-26 at `977f325bd`
+
+One address more is withdrawn by the rule of decision 2: `/api/analytics/sssp/compute`, which answered no distances. It answers 410 and names the route that does. A write is still asked to sign in first. `every_withdrawn_address_says_it_is_gone` covers it.

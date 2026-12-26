@@ -18,6 +18,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Gone: pins in the desktop's graph worker and a type of user settings, neither of which anything used. A log line no longer
   says that a stored filter was applied at sign-in.
 
+### 2026-12-26: one route for shortest paths
+
+- `POST /api/analytics/sssp/compute` is withdrawn and answers 410. It ran over the whole graph, held up the graph's own actor
+  for that time and threw the result away. `POST /api/analytics/pathfinding/sssp` answers with the distances.
+
 ### 2026-12-26: the layout keeps what it was given
 
 - Validating the ontology no longer takes the reasoner's constraints off the layout until the next sync.

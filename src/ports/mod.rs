@@ -26,6 +26,5 @@ pub use visionclaw_domain::ports::ontology_repository::OntologyRepository;
 // rewriting to the visionclaw_domain path. The TYPES themselves are
 // canonical in visionclaw-domain; this just preserves the legacy module
 // alias as a compatibility surface inside webxr.
-pub use visionclaw_domain::ports::gpu_semantic_analyzer;
 pub use visionclaw_domain::ports::inference_engine;
 pub use visionclaw_domain::ports::ontology_repository;
