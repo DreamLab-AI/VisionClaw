@@ -514,3 +514,9 @@ A correction of the note above. That the user's constraints stay when the constr
 ## One writer for the constraints on the card, 2026-12-26 at `d244bb982`
 
 The point still open is settled: `ConstraintActor`, the last one beside `ForceComputeActor` that wrote constraints to the engine, is gone. In the server only `sync_constraints` does now, so the clause "not every writer goes through the actor" no longer holds. The rest of the decision is unchanged.
+
+## Re-verified 2026-12-25 (`0c1ec6d03`, repulsion by domain as stored numbers)
+
+The pair repulsion takes its factors from the new global; the constraint index and its loop are untouched, and the arities are the same.
+
+**Not checked clause by clause.** Checked by reading the diff.

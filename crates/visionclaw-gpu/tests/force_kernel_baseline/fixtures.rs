@@ -32,6 +32,7 @@ pub struct Fixture {
     pub pos: Vec<[f32; 3]>,
     pub edges: Vec<Edge>,
     pub class_id: Vec<i32>,
+    /// Read by no kernel any more; kept because the recorded fingerprints cover it.
     pub class_charge: Vec<f32>,
     pub spring_scale: Vec<f32>,
     pub sssp: Vec<f32>,

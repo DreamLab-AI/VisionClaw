@@ -249,7 +249,6 @@ first contact unchanged: PageRank cleared its 1e-4 bar by seven orders of magnit
 Louvain its 0.05 allowance by 2.7×, so no adjustment is proposed. The 1e-3 LOF bar is
 deliberately left where it is; the kernel, not the number, is what needs to move.
 
-
 ## Numerical closeout — 2026-09-07
 
 Implementation `1ad881cab` corrects neighbour k-distance and includes ties at the
@@ -558,3 +557,9 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - The layout does not wait: search on its own thread, one at a time, given up on a graph change, retried after a panic or 3,600 steps, no skipped steps while searching (`src/utils/unified_gpu_compute/community.rs`, `buffers.rs:302-315`)
 - Detection route: engine released after copying links and ids, runs take turns, up to three runs if the graph changes, starts from wire groups for the same method and resolution, community_id is the … (`src/actors/gpu/clustering_actor.rs`)
 - The trust table records a kernel as trusted only once its test passes (`docs/GPU-wire-abi.md:233-250`)
+
+## Re-verified 2026-12-25 (`0c1ec6d03`, repulsion by domain as stored numbers)
+
+The document changed for the force kernels only; no analytics kernel and no row of the trust table did.
+
+**Not checked clause by clause.** Checked by reading the diff.

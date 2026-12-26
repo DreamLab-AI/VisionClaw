@@ -350,7 +350,6 @@ The merge joins two sides that were each verified above. In the files this recor
 
 The cited code holds.
 
-
 ## Re-verified 2026-12-24 (`bcca246df`, third candidate)
 
 Merging #148, #150, #151 and #154 onto main changes the files this record cites only as those reviewed pull requests do.
@@ -626,3 +625,9 @@ The point under **Differs** is settled: the layout is saved in the step in which
 ## One writer for the constraints on the card, 2026-12-26 at `d244bb982`
 
 `force_compute_actor.rs` changed in one error text, and the physics supervisor starts one actor less. What is saved, when, and who takes it up are untouched. The clauses hold.
+
+## Re-verified 2026-12-25 (`0c1ec6d03`, repulsion by domain as stored numbers)
+
+`force_compute_actor.rs` uploads domains without charges and compares the new numbers; the snapshot and its restore are untouched.
+
+**Not checked clause by clause.** Checked by reading the diff.

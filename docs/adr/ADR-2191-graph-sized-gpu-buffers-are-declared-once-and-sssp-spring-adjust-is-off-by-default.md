@@ -429,6 +429,18 @@ of semantic_dag node by node. Both approved by an independent reader by checksum
 
 **Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
+## Re-verified 2026-12-25 (`9fa6e55b4`, one value per setting)
+
+`execution.rs`: `clusterStrength` is used as stored, without a second clamp and without its own 0.0001 threshold; 0 is off. The settings repository serves a refused physics row as what acts. `physics_config.rs`: comments only. Buffers and the SSSP default are untouched.
+
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`e280a0d99`, merge with candidate-8)
+
+The two branches read above are joined. `execution.rs`: one side applies the community pull as stored, so it also runs between 0 and 0.0001; the other only adds a measurement. `sqlite_settings_repository.rs`: the seed of the snapshot and the one-time switch-off of the levels meet; each is as it was on its side.
+
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
+
 ## Re-verified 2026-12-25 (`a343fa5ea`, links on record)
 
 The settings store has a table for these targets. No GPU buffer or default changed.
@@ -453,18 +465,6 @@ most. The tests hold the lock from a second connection; without the cure both fa
 names c1857c582, headset-eight 5b63fba11, stores-wait-to-open 1daa805e0
 
 **Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-25 (`9fa6e55b4`, one value per setting)
-
-`execution.rs`: `clusterStrength` is used as stored, without a second clamp and without its own 0.0001 threshold; 0 is off. The settings repository serves a refused physics row as what acts. `physics_config.rs`: comments only. Buffers and the SSSP default are untouched.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`e280a0d99`, merge with candidate-8)
-
-The two branches read above are joined. `execution.rs`: one side applies the community pull as stored, so it also runs between 0 and 0.0001; the other only adds a measurement. `sqlite_settings_repository.rs`: the seed of the snapshot and the one-time switch-off of the levels meet; each is as it was on its side.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`2d095f242`, Ninth bundle: formatting of the joined write test, records stamped)
 
@@ -527,3 +527,9 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 ## One route for shortest paths, 2026-12-26 at `977f325bd`
 
 `src/handlers/api_handler/analytics/sssp_handlers.rs` lost `compute_sssp`, which ran on the CPU and touched no device buffer. The fallback of `/sssp/status` (decision 6) is unchanged. The clauses hold.
+
+## Re-verified 2026-12-25 (`0c1ec6d03`, repulsion by domain as stored numbers)
+
+`class_charge` left the list of graph-sized buffers and `class_id` starts at -1 (never uploaded). The rest of the list and the resize are the same.
+
+**Not checked clause by clause.** Checked by reading the diff.

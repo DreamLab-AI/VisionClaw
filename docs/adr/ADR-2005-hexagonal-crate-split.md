@@ -1274,24 +1274,6 @@ of semantic_dag node by node. Both approved by an independent reader by checksum
 
 **Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
-## Re-verified 2026-12-25 (`e61beea4c`, orders that outlive their panel)
-
-The task orchestrator tells a task that has ended from one that could not be stopped. No crate boundary moved.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`8441fb4d5`, a refused stop says what the task API says)
-
-The change is in the handler, the orchestrator actor and the Management API client of the root crate; no crate boundary or dependency moved.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`c34365721`, Ninth bundle: reviewed parts together)
-
-names c1857c582, headset-eight 5b63fba11, stores-wait 1daa805e0, orders cb26b7226
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
 ## Re-verified 2026-12-25 (`9fa6e55b4`, one value per setting)
 
 `physics_bounds.rs` re-exports the ranges from the domain crate, where they moved; `physics_restore.rs` repairs a refused row. The dependency runs downwards, as decided.
@@ -1309,6 +1291,24 @@ names c1857c582, headset-eight 5b63fba11, stores-wait 1daa805e0, orders cb26b722
 The two branches read above are joined. The governed files were changed on one side only.
 
 **Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`e61beea4c`, orders that outlive their panel)
+
+The task orchestrator tells a task that has ended from one that could not be stopped. No crate boundary moved.
+
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`8441fb4d5`, a refused stop says what the task API says)
+
+The change is in the handler, the orchestrator actor and the Management API client of the root crate; no crate boundary or dependency moved.
+
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`c34365721`, Ninth bundle: reviewed parts together)
+
+names c1857c582, headset-eight 5b63fba11, stores-wait 1daa805e0, orders cb26b7226
+
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`2d095f242`, Ninth bundle: formatting of the joined write test, records stamped)
 
@@ -1412,5 +1412,11 @@ What everybody may see is looked at in the actor's own files in `src/actors/`, a
 ## Re-verified 2026-12-25 (`659a2720a`, an elevation applies exactly what was signed)
 
 The changes are inside `src/actors/` and the store module; no crate boundary moved.
+
+**Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`0c1ec6d03`, repulsion by domain as stored numbers)
+
+The new struct `ForceSettings` lives in the domain crate and the server re-exports it, like `SimulationParams`; `domain_charge.rs` is gone. No new dependency between crates.
 
 **Not checked clause by clause.** Checked by reading the diff.

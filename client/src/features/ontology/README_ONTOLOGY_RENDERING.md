@@ -9,7 +9,7 @@ VisionClaw now supports ontology-based semantic visualization using OWL class IR
 ### Phase 1-4 Implementation Complete:
 - ✅ Database schema with `owl_class_iri` foreign key
 - ✅ OntologyConverter service populates owl_class_iri
-- ✅ GPU metadata buffers (`class_id`, `class_charge`, `class_mass`)
+- ✅ GPU metadata buffers (`class_id`, `class_mass`)
 - ✅ WebSocket protocol sends `owl_class_iri` in InitialNodeData
 - ✅ TypeScript types updated (GraphNode interface)
 
@@ -125,7 +125,6 @@ From `bin/load_ontology.rs`:
 ### GPU Physics
 The GPU already has:
 - `class_id` buffer (integer class IDs)
-- `class_charge` buffer (class-specific charge modifiers)
 - `class_mass` buffer (class-specific mass modifiers)
 
 **TODO**: Populate these from owl_class_iri mappings in GraphManager

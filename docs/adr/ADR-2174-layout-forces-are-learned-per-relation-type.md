@@ -279,3 +279,9 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - Kernel, ABI, settings and wire are untouched by this decision until a follow-on ADR accepts an integration; no learned parameters ship to live physics (`visionclaw_unified.cu:118`, `ptx_loader.rs:353`)
 - The space, earth-observation and supply-chain slice is descriptive, has no thresholds, and every arm trains on the whole graph (`h1.rs:24-30`, `summary.json`)
 - Result reconciliation 2026-11-14: H1 not supported as stated; gates 2, 4 and 6 pass, 1, 3 and 5 fail; the negative result is preserved with the D2 exposure disclosure (`crates/relational-field/results/h1/summary.json`, `PREREGISTRATION.md:263-303`)
+
+## Re-verified 2026-12-25 (`0c1ec6d03`, repulsion by domain as stored numbers)
+
+Four fields were added to the physics settings and one to the kernels' globals; the weights by relation type are untouched.
+
+**Not checked clause by clause.** Checked by reading the diff.

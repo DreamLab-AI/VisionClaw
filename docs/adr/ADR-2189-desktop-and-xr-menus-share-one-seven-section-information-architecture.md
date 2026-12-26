@@ -360,7 +360,6 @@ Desktop built on `feat/gv-menus` (rebased onto the integration branch; final wir
 - Live probe: at 800x700, each of four open sequences showed one surface at a time, with 0 controls covered. At 1024x768, both stayed open side by side (0 of 57 covered). Dragging the panel to 700 px hid the drawer (0 of 54 covered).
 - The probe also found that the DOM width lags the store during a drag, which first left the drawer over "Close settings". Widths now come from the store.
 
-
 ## Amendment — 2026-11-06 (settings-integrity merge; re-verified at `809a859aa`)
 
 **The XR side is built.** Earlier text in this record said the XR HUD was not built, and that is wrong. The acceptance boundary, the status line and the "Not built yet" list are corrected to point here.
@@ -469,10 +468,6 @@ The desktop panel shows 20 subsections folded until someone opens them: the adva
 
 The panel no longer shows the seven sections as tabs. It has six places in plain words, each mapped to these sections, and four actions on every page; ADR-2270 has the rule and its reasons. That replaces, for the headset only, the table of XR tabs in part 1, "`hud.gd` builds its tab bar from the XR copy" in part 2 and the HUD's header buttons in part 3. The sections, their order, `ia.json` and its generator, the scopes, and all of the desktop stay as decided here. `hud_ia.gd` still reads `ia.json`, and a test fails when a section has no place in the headset.
 
-## Re-verified 2026-12-25 (`d63370f06`, the size of a room is a setting)
-
-The desktop gains one row, Look › Headset › Room Size, in its shared section, and both copies of `ia.json` carry it. The seven sections are unchanged.
-
 ## Re-verified 2026-12-25 (`9fa6e55b4`, one value per setting)
 
 The physics sliders are built from the server's table, the manifest names a slider's track, the hierarchy's three shapes stand under Layout > Hierarchy, three controls that moved nothing are gone from the panel, and `retiredPaths.ts` holds the visual keys whose unit changed. Seven sections, their order and the generator are the same.
@@ -484,6 +479,10 @@ The physics sliders are built from the server's table, the manifest names a slid
 `MacroBar.tsx` hands the arrow keys to the Spread dial as steps; `settingWrites.ts` moves the two stored node sizes of ontology and agents together, behind one row under Look. Seven sections, their order and the generator are the same.
 
 **Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`d63370f06`, the size of a room is a setting)
+
+The desktop gains one row, Look › Headset › Room Size, in its shared section, and both copies of `ia.json` carry it. The seven sections are unchanged.
 
 ## Re-verified 2026-12-25 (`2d095f242`, Ninth bundle: formatting of the joined write test, records stamped)
 
@@ -610,3 +609,9 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - S5: filters write the highlight mask by default; one 'Hide filtered nodes' switch, off by default, removes; Populations is scoping (`useGraphFiltering.ts`, `features/graph/explore/filterRegistry.ts:97`)
 - S6: Timeline diff and Memory explorer share the registry's setting path (`TimelineScrubber.tsx:80`, `MemoryExplorerPanel.tsx:599`)
 - S6: technical force names gain a plain subtitle; enum options get display labels (`registry/groups/motion.ts:49`, `registry/types.ts:56`)
+
+## Re-verified 2026-12-25 (`0c1ec6d03`, repulsion by domain as stored numbers)
+
+Four rows join Forces > Advanced in both copies of `ia.json`, which stay equal. Sections and levels are the same.
+
+**Not checked clause by clause.** Checked by reading the diff.

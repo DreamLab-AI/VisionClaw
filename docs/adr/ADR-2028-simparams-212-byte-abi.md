@@ -176,7 +176,6 @@ the end|SIMPARAMS_MANIFEST|AbiDrift|offset_of`; `grep -n
 'static_assert(sizeof(SimParams)' …visionclaw_unified.cu`; `cargo test --lib
 --no-default-features simulation_params` → **11 passed, 0 failed**.
 
-
 ## Source closeout verification — 2026-09-07
 
 The CUDA changes add a hard positional clamp and a separate connected-node extent kernel, with no SimParams field, type or offset changes. The actual nvcc integration fixture compiles the production CUDA declaration and passes on a GPU; default-feature Rust binary checking passes. Existing host manifest/offset tests remain in the full library suite.
@@ -298,3 +297,9 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - Growing the struct requires bumping both assertions in the same change (`simulation_params.rs:238`, `visionclaw_unified.cu:118`)
 - Constraints ride a separate device buffer, not a struct field (Context, ADR-098 D2) (by search)
 - Amendment 2026-09-05 and note 2026-11-02: keep a versioned field/type/offset manifest and conformance checks (`simulation_params.rs:320`)
+
+## Re-verified 2026-12-25 (`0c1ec6d03`, repulsion by domain as stored numbers)
+
+`SimParams` keeps its 212 bytes, fields and offsets. The new stored numbers were put into a global of their own for that reason.
+
+**Not checked clause by clause.** Checked by reading the diff.

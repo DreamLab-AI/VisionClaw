@@ -13,7 +13,7 @@ use cust_core::DeviceCopy;
 // Re-export the domain-owned shapes so existing
 // `use crate::models::simulation_params::SimulationParams` imports keep working.
 pub use visionclaw_domain::models::simulation_params::{
-    FeatureFlags, SettleMode, SimulationMode, SimulationParams, SimulationPhase,
+    FeatureFlags, ForceSettings, SettleMode, SimulationMode, SimulationParams, SimulationPhase,
 };
 
 use visionclaw_domain::types::layout::LayoutMode;
@@ -197,6 +197,7 @@ impl SimParams {
             // semantic module, written from the stored settings): this lossy reverse view
             // reports the defaults, never a value that was applied.
             semantic: visionclaw_domain::types::SemanticForces::default(),
+            force_settings: ForceSettings::default(),
             lin_log_mode: self.lin_log_mode != 0,
             scaling_ratio: self.scaling_ratio,
             adaptive_speed: self.adaptive_speed != 0,
@@ -1177,5 +1178,55 @@ mod adr_2140_layout_mode_wire {
         let direct = SimParams::from(&ps);
         let via = SimParams::from(&SimulationParams::from(&ps));
         assert_eq!(bytemuck::bytes_of(&direct), bytemuck::bytes_of(&via));
+    }
+}
+
+#[cfg(test)]
+mod force_settings_tests {
+    use super::*;
+
+    /// The kernel reads `g_force_settings` by position: same names, same order, floats only.
+    #[test]
+    fn the_kernel_struct_has_the_same_fields_in_the_same_order() {
+        let source =
+            include_str!("../../crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu");
+        let body = source
+            .split_once("struct ForceSettings {")
+            .and_then(|(_, rest)| rest.split_once("};"))
+            .expect("struct ForceSettings")
+            .0;
+        let kernel: Vec<&str> = body
+            .lines()
+            .map(|l| l.split("//").next().unwrap_or("").trim())
+            .filter(|l| !l.is_empty())
+            .map(|l| {
+                l.strip_prefix("float ")
+                    .and_then(|l| l.strip_suffix(';'))
+                    .unwrap_or_else(|| panic!("not a plain float: {l}"))
+            })
+            .collect();
+        let host: Vec<&str> = ForceSettings::default()
+            .fields()
+            .iter()
+            .map(|f| f.0)
+            .collect();
+        assert_eq!(kernel, host);
+    }
+
+    /// Every one of them comes from the stored field of the same name.
+    #[test]
+    fn each_field_carries_the_stored_number_of_its_name() {
+        use visionclaw_domain::types::physics_fields::PHYSICS_FIELDS;
+        for (i, (name, _)) in ForceSettings::default().fields().into_iter().enumerate() {
+            let row = PHYSICS_FIELDS
+                .iter()
+                .find(|f| f.name == name)
+                .unwrap_or_else(|| panic!("{name} is not a stored setting"));
+            let mut doc = serde_json::to_value(PhysicsSettings::default()).unwrap();
+            doc[row.path] = serde_json::json!(0.625);
+            let stored: PhysicsSettings = serde_json::from_value(doc).unwrap();
+            let now = SimulationParams::from(&stored).force_settings.fields();
+            assert_eq!(now[i], (name, 0.625));
+        }
     }
 }

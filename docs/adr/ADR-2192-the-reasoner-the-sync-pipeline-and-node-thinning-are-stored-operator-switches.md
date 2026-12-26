@@ -599,18 +599,6 @@ All seven reviewed branches are in.
 
 **Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
-## Re-verified 2026-12-25 (`3f1100cc0`, the size of a room is a setting)
-
-`settings_routes.rs` checks the headset's room size before it merges a patch into the `visual` document. The operator switches are untouched. The largest room is 66 m instead of 96, and only a test in `settings_routes.rs` changes for it.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`b6c9fcde5`, the headset's pieces together)
-
-Several branches of the headset meet here, each verified on its own above. Where they touch the same files, both changes stand and nothing of this record is altered by their meeting.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
 ## Re-verified 2026-12-25 (`14608fccb`, An engine that stops is told, and a changed force starts it again)
 
 After five failed steps in a row, or a layout that ran away, the settlement answer has engineFailed and the desktop says Layout stopped. A changed force now clears the failed mark; before, it gave one step and the layout stood still for good.
@@ -726,12 +714,6 @@ of semantic_dag node by node. Both approved by an independent reader by checksum
 
 **Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
-## Re-verified 2026-12-25 (`1f4fa7b12`, Ninth bundle: reviewed parts together)
-
-names-in-every-spelling c1857c582, headset-eight 5b63fba11
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
 ## Re-verified 2026-12-25 (`9fa6e55b4`, one value per setting)
 
 The constraint strength's range, step and default are read from the server's table in both places that show it. The three switches, their keys and defaults are the same.
@@ -749,6 +731,24 @@ The constraint strength's range, step and default are read from the server's tab
 The two branches read above are joined. The governed files were changed on one side only.
 
 **Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`3f1100cc0`, the size of a room is a setting)
+
+`settings_routes.rs` checks the headset's room size before it merges a patch into the `visual` document. The operator switches are untouched. The largest room is 66 m instead of 96, and only a test in `settings_routes.rs` changes for it.
+
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`b6c9fcde5`, the headset's pieces together)
+
+Several branches of the headset meet here, each verified on its own above. Where they touch the same files, both changes stand and nothing of this record is altered by their meeting.
+
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`1f4fa7b12`, Ninth bundle: reviewed parts together)
+
+names-in-every-spelling c1857c582, headset-eight 5b63fba11
+
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`2d095f242`, Ninth bundle: formatting of the joined write test, records stamped)
 
@@ -835,5 +835,11 @@ The two notes above met in a merge. Both changes were read together: the hold co
 ## Re-verified 2026-12-25 (`61caeab54`, one second press)
 
 `settings_routes.rs`: line breaks in one test. No code changed.
+
+**Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`0c1ec6d03`, repulsion by domain as stored numbers)
+
+Four sliders and four stored fields were added beside the switches; the switches are untouched.
 
 **Not checked clause by clause.** Checked by reading the diff.

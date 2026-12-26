@@ -709,6 +709,7 @@ impl UnifiedGPUCompute {
         } else {
             self.force_pass_kernel_name
         };
+        self.bind_force_settings()?;
         let stream = &self.stream;
 
         let d_sssp = if params.feature_flags
@@ -798,7 +799,6 @@ impl UnifiedGPUCompute {
                     self.repulsion_out_z.as_device_ptr(),
                     self.num_nodes as i32,
                     self.class_id.as_device_ptr(),
-                    self.class_charge.as_device_ptr(),
                     d_node_degrees,
                     compute_mask_ptr,
                     compute_mask_len
@@ -814,7 +814,6 @@ impl UnifiedGPUCompute {
         };
         self.bind_force_extras(ForceExtras {
             class_id: self.class_id.as_device_ptr().as_raw(),
-            class_charge: self.class_charge.as_device_ptr().as_raw(),
             repulsion_x,
             repulsion_y,
             repulsion_z,
@@ -894,7 +893,7 @@ impl UnifiedGPUCompute {
                     self.node_constraint_force.as_device_ptr(),
                     // Ontology class metadata
                     self.class_id.as_device_ptr(),
-                    self.class_charge.as_device_ptr(),
+                    DevicePointer::<f32>::null(), // class_charge: not read
                     self.class_mass.as_device_ptr(),
                     // FA2 degree-scaled repulsion
                     d_node_degrees,
@@ -1067,7 +1066,7 @@ impl UnifiedGPUCompute {
         // SAFETY: Integration kernel launch is safe because:
         // 1. All input buffers (pos_in_*, vel_in_*, force_*, mass) contain data from force pass
         // 2. All output buffers (pos_out_*, vel_out_*) are valid DeviceBuffers with capacity >= num_nodes
-        // 3. class_id, class_charge, class_mass are ontology metadata buffers loaded at construction
+        // 3. class_id and class_mass are ontology metadata buffers loaded at construction
         // 4. The kernel performs Verlet integration using c_params constants from device memory
         // 5. After this kernel, swap_buffers() exchanges input/output for next iteration
         unsafe {
@@ -1092,7 +1091,7 @@ impl UnifiedGPUCompute {
                 self.num_nodes as i32,
                 // Ontology class metadata
                 self.class_id.as_device_ptr(),
-                self.class_charge.as_device_ptr(),
+                DevicePointer::<f32>::null(), // class_charge: not read
                 self.class_mass.as_device_ptr(),
                 // FA2 adaptive speed: previous-step forces for swing/traction
                 self.prev_force_x.as_device_ptr(),
@@ -1233,6 +1232,7 @@ impl UnifiedGPUCompute {
         if self.hold_overlay.is_active() {
             sim_params.adaptive_speed = 0;
         }
+        self.force_settings = params.force_settings;
         // Held-only gain: the spring is `gain` times stronger and its force cap scales with it,
         // or the cap would still saturate the pull at the stored `max_force / spring_k` stretch.
         if self.hold_overlay.springs_active() {
@@ -3996,7 +3996,8 @@ mod hold_spring_overlay_gpu_tests {
         g.upload_edges_csr(&offsets, &cols, &w)
             .expect("upload edges");
         if sh.mass != 1.0 {
-            g.upload_class_metadata(&vec![0i32; n], &vec![1.0f32; n], &vec![sh.mass; n])
+            // Masses only: -1 keeps the repulsion free of the factors by domain.
+            g.upload_class_metadata(&vec![-1i32; n], &vec![sh.mass; n])
                 .expect("upload masses");
         }
         Some((ctx, g))

@@ -132,7 +132,6 @@ Governed paths changed in the Wave 3 landing commit: docs/GPU-wire-abi.md: the k
 
 Governed paths changed in the doc-sync commit: docs/GPU-wire-abi.md — frontmatter `version`/`verified_commit` bump and changelog entry for the Remediation — 2026-09-05 section, plus narrative corrections; no code or citation this record depends on changed. `verified_commit` moved to the doc-sync commit.
 
-
 ## Source closeout verification — 2026-09-07
 
 The governed ABI document now reports the corrected LOF fixture. Coordinator/supervisor source is unchanged by this commit; the existing coordinator ownership decision is unaffected by the analytics numerical fix.
@@ -335,3 +334,9 @@ Where an earlier section says, in any wording, that the decision holds or is una
 ## One writer for the constraints on the card, 2026-12-26 at `d244bb982`
 
 The physics supervisor now runs `ForceComputeActor` and `OntologyConstraintActor`; `ConstraintActor` is gone, because the only message that reached it was one it refused. The coordinator, its four supervisors, the restart of all physics actors together and the hand-over of the context are unchanged. The physics health counts the actors that exist; it said five and ran three.
+
+## Re-verified 2026-12-25 (`0c1ec6d03`, repulsion by domain as stored numbers)
+
+`mod.rs` loses one helper module (`domain_charge`), the governing document gains the global `g_force_settings`. The coordinators and their supervision are untouched.
+
+**Not checked clause by clause.** Checked by reading the diff.

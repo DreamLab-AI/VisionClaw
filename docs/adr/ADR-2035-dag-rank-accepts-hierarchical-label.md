@@ -284,7 +284,6 @@ was not verified here; the post-`up dev` check is a census of
 `GET /api/graph/data` showing `domain_member` spokes and no provenance-free
 `hierarchical` edges, plus a `Uploaded DAG ranks` log line back at 9796 edges.
 
-
 ## Follow-up — 2026-10-02: one domain root per domain, reconciled every sync (`8a501fbbc`)
 
 The amendment above relabelled new spokes, but after the next `up dev` the
@@ -678,7 +677,6 @@ The merge joins two sides that were each verified above. In the files this recor
 
 The cited code holds.
 
-
 ## Re-verified 2026-12-24 (`bcca246df`, third candidate)
 
 Merging #148, #150, #151 and #154 onto main changes the files this record cites only as those reviewed pull requests do.
@@ -944,3 +942,9 @@ Where an earlier section says, in any wording, that the decision holds or is una
 ## One writer for the constraints on the card, 2026-12-26 at `d244bb982`
 
 `force_compute_actor.rs` changed in one error text. The ranker and the edges it takes are untouched. The clauses hold.
+
+## Re-verified 2026-12-25 (`0c1ec6d03`, repulsion by domain as stored numbers)
+
+`force_compute_actor.rs` uploads domains without charges and compares the new numbers. The rank detection is untouched.
+
+**Not checked clause by clause.** Checked by reading the diff.

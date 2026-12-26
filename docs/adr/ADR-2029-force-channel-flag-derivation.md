@@ -184,7 +184,6 @@ is_read_only|ENABLE_CONSTRAINTS|ENABLE_SSSP|to_sim_params|execute_physics_step`;
 `awk` dumps of `execution.rs:930-1000`; `cargo test --lib --no-default-features
 force_channels` → **19 passed, 0 failed** (1248 filtered out).
 
-
 ## Source closeout verification — 2026-09-07
 
 Connected extent is a separate reduction consumed only by the unbounded isolated-shell radius. The all-node spatial-index extent and final force-channel flag derivation remain intact. Constraints ownership and the deferred array representation are unchanged; this fix does not certify every runtime force/residency combination.
@@ -483,3 +482,9 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - ENABLE_CONSTRAINTS is set iff num_constraints > 0; SSSP is the setting or the runtime toggle; repel/spring/centre need a strictly positive scalar (`src/models/force_channels.rs:488-508`, `execution.rs:3108`)
 - Constraints is a read-only channel and apply() is a no-op for it (`src/models/force_channels.rs:185`)
 - No second flag-deriving authority; the registry does not own constraint enablement (`src/models/simulation_params.rs:788-799`, `execution.rs:1229`)
+
+## Re-verified 2026-12-25 (`0c1ec6d03`, repulsion by domain as stored numbers)
+
+The feature flags are derived as before; none of the four new numbers sets or clears one.
+
+**Not checked clause by clause.** Checked by reading the diff.

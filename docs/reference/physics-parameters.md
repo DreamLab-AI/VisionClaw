@@ -82,6 +82,20 @@ apart.
 
 ---
 
+## Repulsion by domain
+
+With LinLog off, `repelK` is multiplied for each pair of nodes by one of four stored numbers, chosen by the
+domains (`source_domain`) of the two (ADR-2272). A graph whose domains were not uploaded has no factor.
+
+| UI label | Settings key | Type | Range (slider) | Default | Effect |
+|---|---|---|---|---|---|
+| Repulsion: Same Domain | `repulsionSameDomain` | f32 | 0 – 2 | **0.1** | Two nodes of one domain. Lower = each domain a tight cluster |
+| Repulsion: Different Domains | `repulsionCrossDomain` | f32 | 0 – 30 | **3** | Two nodes of different domains. Higher = the domains move apart |
+| Repulsion: One Without Domain | `repulsionOneWithoutDomain` | f32 | 0 – 10 | **0.72** | A node with a domain and one without |
+| Repulsion: Both Without Domain | `repulsionBothWithoutDomain` | f32 | 0 – 15 | **1.44** | Two nodes without a domain |
+
+---
+
 ## Integration, damping and annealing
 
 | UI label | Settings key | Type | Range (slider) | Default | Effect |
@@ -344,8 +358,8 @@ device holds. The actor neither preserves a mode of its own nor fills defaults; 
 
 `POST /sssp/toggle` writes the store (closed 2026-10-31), and `/analytics/sssp/status` reads it. The
 `GET/POST /analytics/sssp/params` pair, which answered from hard-coded values, was deleted (nothing called it).
-Per-node derived values (degree-weighted gravity, class mass, per-domain repulsion charge in
-`src/actors/gpu/domain_charge.rs`) are computed from the graph on upload, not stored settings.
+Per-node derived values (degree-weighted gravity, class mass) are computed from the graph on upload, not
+stored settings.
 
 ---
 

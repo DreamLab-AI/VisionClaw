@@ -12,6 +12,7 @@ import { ADAPTIVE_SPEED_PATH, LIN_LOG_PATH } from '../layoutModes';
 const P = PHYSICS_PREFIX;
 
 const HOOKE_ONLY = { path: LIN_LOG_PATH, equals: false };
+const BY_DOMAIN = { ...HOOKE_ONLY, otherwise: 'No effect while LinLog Mode is on: that repulsion does not look at domains' };
 const LIN_LOG_ONLY = { path: LIN_LOG_PATH, equals: true };
 
 const fields: RegistryField[] = [
@@ -38,6 +39,10 @@ const fields: RegistryField[] = [
   // Repulsion & Spacing
   physicsSlider({ key: 'maxRepulsionDist', subgroup: 'Repulsion & Spacing', label: 'Max Repulsion Dist', description: 'Maximum repulsion range — larger affects more distant nodes.' }),
   physicsSlider({ key: 'separationRadius', subgroup: 'Repulsion & Spacing', label: 'Separation Radius', description: 'Minimum node separation — tiny for dense, large for spacing.' }),
+  physicsSlider({ key: 'repulsionSameDomain', subgroup: 'Repulsion & Spacing', label: 'Repulsion: Same Domain', description: 'Times Repulsion, for two nodes of one domain. Lower: each domain draws together into a tight cluster.', actsWhen: BY_DOMAIN }),
+  physicsSlider({ key: 'repulsionCrossDomain', subgroup: 'Repulsion & Spacing', label: 'Repulsion: Different Domains', description: 'Times Repulsion, for two nodes of different domains. Higher: the domains move apart.', actsWhen: BY_DOMAIN }),
+  physicsSlider({ key: 'repulsionOneWithoutDomain', subgroup: 'Repulsion & Spacing', label: 'Repulsion: One Without Domain', description: 'Times Repulsion, between a node with a domain and one without. Higher: nodes without a domain are pushed out of the clusters.', actsWhen: BY_DOMAIN }),
+  physicsSlider({ key: 'repulsionBothWithoutDomain', subgroup: 'Repulsion & Spacing', label: 'Repulsion: Both Without Domain', description: 'Times Repulsion, for two nodes without a domain. Higher: they spread out among themselves.', actsWhen: BY_DOMAIN }),
   physicsSlider({ key: 'gridCellSize', subgroup: 'Repulsion & Spacing', label: 'Grid Cell Size', description: 'Spatial grid cell size — larger for spread-out graphs.' }),
   physicsSlider({ key: 'repulsionSofteningEpsilon', subgroup: 'Repulsion & Spacing', label: 'Repulsion Epsilon', description: 'Softening for close nodes.' }),
   // Bounds

@@ -81,23 +81,9 @@ All others were rewritten for the new places.
 
 **Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
-## Re-verified 2026-12-25 (`d65fb03f0`, small truths in the headset)
-
-`hud.gd`: two small doors for the Agents page, a line of text under its list and whether that list is open. Places, pages and buttons are unchanged.
-
-## Re-verified 2026-12-25 (`d63370f06`, the size of a room is a setting)
-
-The shared section Look gains a row that the headset shows on Show › In view, as its own Room size. The six places are unchanged.
-
 ## Re-verified 2026-12-25 (`9f5b4b73c`, spoken replies)
 
 `hud.gd`: one line that passes the state of the new Spoken replies switch to its page. The switch stands on Settings, under Voice & beat; no place or page is added.
-
-## Re-verified 2026-12-25 (`b6c9fcde5`, the headset's pieces together)
-
-Several branches of the headset meet here, each verified on its own above. Where they touch the same files, both changes stand and nothing of this record is altered by their meeting.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`9fa6e55b4`, one value per setting)
 
@@ -108,6 +94,20 @@ Several branches of the headset meet here, each verified on its own above. Where
 ## Re-verified 2026-12-25 (`e280a0d99`, merge with candidate-8)
 
 The two branches read above are joined. `hud.gd`: one side passes on whether Spheres act, the other the switch for spoken replies.
+
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`d65fb03f0`, small truths in the headset)
+
+`hud.gd`: two small doors for the Agents page, a line of text under its list and whether that list is open. Places, pages and buttons are unchanged.
+
+## Re-verified 2026-12-25 (`d63370f06`, the size of a room is a setting)
+
+The shared section Look gains a row that the headset shows on Show › In view, as its own Room size. The six places are unchanged.
+
+## Re-verified 2026-12-25 (`b6c9fcde5`, the headset's pieces together)
+
+Several branches of the headset meet here, each verified on its own above. Where they touch the same files, both changes stand and nothing of this record is altered by their meeting.
 
 **Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
@@ -182,5 +182,11 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 ## Re-verified 2026-12-25 (`d238bd563`, one second press)
 
 The second press is one script for its four places and counts from when its question was drawn; a teleport reaches across the room and stays inside it; a refused write says what is missing. Nothing this record decides is altered.
+
+**Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`0c1ec6d03`, repulsion by domain as stored numbers)
+
+Four rows were added under Forces > Advanced in `ia.json`; the six places and their mapping are the same.
 
 **Not checked clause by clause.** Checked by reading the diff.

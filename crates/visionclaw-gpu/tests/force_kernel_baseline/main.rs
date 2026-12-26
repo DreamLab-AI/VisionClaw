@@ -31,8 +31,8 @@ mod reference;
 use fixtures::Fixture;
 use golden::Golden;
 use harness::{
-    flags, gpu, kind, Centroids, ConstraintData, ForceInputs, ForceKernel, Forces, Gpu,
-    Relationship, Repulsion, SemanticConfig, SemanticKernel, SimParams, TYPE_SLOTS,
+    flags, gpu, kind, Centroids, ConstraintData, ForceInputs, ForceKernel, ForceSettings, Forces,
+    Gpu, Relationship, Repulsion, SemanticConfig, SemanticKernel, SimParams, TYPE_SLOTS,
 };
 
 // ===========================================================================
@@ -169,7 +169,6 @@ unified!(
     |fx, _| {
         let inputs = ForceInputs {
             class_id: Some(fx.class_id.clone()),
-            class_charge: Some(fx.class_charge.clone()),
             ..ForceInputs::default()
         };
         (fx.clone(), repulsion_only(), inputs)
@@ -417,7 +416,6 @@ fn combined_setup(fx: &Fixture, g: &Gpu) -> (Fixture, SimParams, ForceInputs) {
     let i = ForceInputs {
         node_degrees: Some(fx.degrees()),
         class_id: Some(fx.class_id.clone()),
-        class_charge: Some(fx.class_charge.clone()),
         spring_scale: Some(fx.spring_scale.clone()),
         node_rank: Some(fx.rank.clone()),
         node_plane: Some(fx.plane.clone()),
@@ -445,7 +443,6 @@ fn classic_setup(fx: &Fixture, _: &Gpu) -> (Fixture, SimParams, ForceInputs) {
     };
     let i = ForceInputs {
         class_id: Some(fx.class_id.clone()),
-        class_charge: Some(fx.class_charge.clone()),
         sssp: Some(fx.sssp.clone()),
         constraints: constraints_for(fx),
         ..ForceInputs::default()
@@ -1075,7 +1072,6 @@ fn both_kernels_apply_class_repulsion() {
         };
         let i = ForceInputs {
             class_id: Some(fx.class_id.clone()),
-            class_charge: Some(fx.class_charge.clone()),
             ..ForceInputs::default()
         };
         (fx.clone(), p, i)
@@ -1135,7 +1131,6 @@ fn all_pairs_match_the_grid_class_modulated() {
     all_pairs_match_the_grid("all_pairs_match_the_grid_class_modulated", |fx, _| {
         let i = ForceInputs {
             class_id: Some(fx.class_id.clone()),
-            class_charge: Some(fx.class_charge.clone()),
             ..ForceInputs::default()
         };
         (fx.clone(), repulsion_only(), i)
@@ -1166,4 +1161,66 @@ fn all_pairs_match_the_grid_fa2() {
 fn both_kernels_agree_on_every_term() {
     both_kernels_agree("both_kernels_agree_on_every_term/linlog", combined_setup);
     both_kernels_agree("both_kernels_agree_on_every_term/classic", classic_setup);
+}
+
+// ===========================================================================
+// Stored numbers in place of factors in the code (ADR-2272). No device needed.
+// ===========================================================================
+
+/// The kernel's repulsion factor by domain as it was in the code, with the two charges the server
+/// uploaded: 1.2 for a node without a domain, 0.6 for one with.
+fn domain_factor_in_the_code(a: i32, b: i32, repulsion: f32) -> f32 {
+    let charge = |c: i32| if c == 0 { 1.2f32 } else { 0.6 };
+    match (a, b) {
+        (0, _) | (_, 0) => repulsion * (charge(a) * charge(b)),
+        (a, b) if a == b => repulsion * 0.1,
+        _ => repulsion * 3.0,
+    }
+}
+
+/// The settings that are filled in give the same repulsion, to the last bit.
+#[test]
+fn carried_over_domain_factors_give_the_same_repulsion() {
+    for (a, b) in [(1, 1), (1, 2), (2, 1), (0, 1), (2, 0), (0, 0)] {
+        for step in 0..20_000 {
+            let repulsion = 1e-4 * 1.001f32.powi(step);
+            let now = repulsion * reference::domain_factor(&ForceSettings::CARRIED_OVER, a, b);
+            let before = domain_factor_in_the_code(a, b, repulsion);
+            assert_eq!(now.to_bits(), before.to_bits(), "{a} {b} {repulsion}");
+        }
+    }
+    // Before any domain is uploaded the charge was 1.
+    assert_eq!(
+        reference::domain_factor(&ForceSettings::CARRIED_OVER, -1, -1),
+        1.0
+    );
+}
+
+/// Each stored number reaches its pairs, and only those.
+#[test]
+#[ignore = "needs a CUDA device; see README.md"]
+fn every_stored_domain_factor_acts_on_its_pairs() {
+    let g = require_gpu("every_stored_domain_factor_acts_on_its_pairs");
+    let mut fx = two_nodes([0.0, 0.0, 0.0], [6.0, 8.0, 0.0], 1.0, 0);
+    let settings = ForceSettings {
+        repulsion_same_domain: 2.0,
+        repulsion_cross_domain: 5.0,
+        repulsion_one_without_domain: 7.0,
+        repulsion_both_without_domain: 11.0,
+    };
+    let mut force = |classes: [i32; 2]| {
+        fx.class_id = classes.to_vec();
+        let i = ForceInputs {
+            class_id: Some(fx.class_id.clone()),
+            settings: Some(settings),
+            ..ForceInputs::default()
+        };
+        g.force_pass(&fx, &repulsion_only(), &i, ForceKernel::Main)[1][1]
+    };
+    let plain = force([-1, -1]);
+    assert!(plain > 0.0);
+    for (classes, factor) in [([3, 3], 2.0), ([3, 4], 5.0), ([0, 4], 7.0), ([0, 0], 11.0)] {
+        let ratio = force(classes) / plain;
+        assert!((ratio - factor).abs() < 1e-4, "{classes:?}: {ratio}");
+    }
 }

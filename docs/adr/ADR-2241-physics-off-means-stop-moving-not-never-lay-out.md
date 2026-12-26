@@ -362,3 +362,9 @@ The two notes above met in a merge. Both changes were read together: the hold co
 ## One writer for the constraints on the card, 2026-12-26 at `d244bb982`
 
 `force_compute_actor.rs` changed in one error text. The first layout and its end are untouched. The clauses hold.
+
+## Re-verified 2026-12-25 (`0c1ec6d03`, repulsion by domain as stored numbers)
+
+Both actors compare the new numbers when settings change; what physics off means is untouched.
+
+**Not checked clause by clause.** Checked by reading the diff.

@@ -20,7 +20,7 @@ const { resolve } = getBuiltin('path') as typeof import('path');
 
 /** Fields per SOURCE group (the files that declare them), after the ADR-2189 deletions. */
 const EXPECTED_GROUP_COUNTS: Record<string, number> = {
-  motion: 84, // + the two stored ontology-constraint keys (ADR-2192); - Iterations and the maturity spacing, which nothing reads (ADR-2272)
+  motion: 88, // + the four repulsion factors by domain (ADR-2272); + the two stored ontology-constraint keys (ADR-2192); - Iterations and the maturity spacing, which nothing reads (ADR-2272)
   look: 18, // + knowledge node size, Gem Glow and Gem Pulse; - five gem controls nothing drawn reads (ADR-2272, ADR-2273)
   labels: 5, // - Label Layout Cadence (nothing read it); Label Draw Distance retired (ADR-2186: no distance cull)
   quality: 36, // + Hull Outline (ADR-2272); // RuVector Integration removed (dead, settings audit 2026-11-06); + Max Nodes, Nodes Shown and the three Ontology Pipeline switches (ADR-2192)
@@ -38,7 +38,7 @@ const EXPECTED_SECTION_COUNTS: Record<string, number> = {
   layers: 17, // + Community Labels and Highlight Bridges (ADR-2206)
   explore: 30, // + Max Nodes and Nodes Shown (ADR-2192)
   encode: 18, // Label Draw Distance retired (ADR-2186); edge width, opacity and the three mode colours moved to Look › Edges
-  layout: 80, // + Reasoner Constraints and their strength (ADR-2192)
+  layout: 84, // + the four repulsion factors by domain (ADR-2272); + Reasoner Constraints and their strength (ADR-2192)
   look: 46, // + Room Size of the headset (ADR-2271); - Pulse Strength (ADR-2273)
   agents: 25,
   system: 26, // - Label Layout Cadence; + the three Ontology Pipeline switches in Services (ADR-2192)
@@ -206,7 +206,10 @@ const OWN_VALUE_PATHS: string[] = [
   'visualisation.graphTypeVisuals.knowledgeGraph.gemGlow',
   'visualisation.graphTypeVisuals.knowledgeGraph.gemPulse',
 ];
-const ADR_2272_PATHS = [...NEW_UNIT_PATHS, ...OWN_VALUE_PATHS];
+/** Numbers that stood in the force kernels. */
+const KERNEL_FACTOR_PATHS = ['repulsionSameDomain', 'repulsionCrossDomain', 'repulsionOneWithoutDomain', 'repulsionBothWithoutDomain']
+  .map((k) => `visualisation.graphs.knowledge.physics.${k}`);
+const ADR_2272_PATHS = [...NEW_UNIT_PATHS, ...OWN_VALUE_PATHS, ...KERNEL_FACTOR_PATHS];
 
 const LEGACY_KNOWLEDGE_PATHS = (legacyFixture as { paths: string[] }).paths
   .map((q) => q.replace('visualisation.graphs.logseq.', 'visualisation.graphs.knowledge.'));

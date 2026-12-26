@@ -1,10 +1,11 @@
 ---
 title: GPU & Wire ABI
 doc_id: VC-GPU-ABI
-version: 0.1.13
+version: 0.1.14
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.14 (2026-12-25): ADR-2272 — the numbers that stood in the force kernels are stored settings and travel in the new `__device__` global `g_force_settings`; `class_charge` is read by no kernel (its parameters stay for the frozen arities, `ForceExtras` drops the field). `SimParams` and the arities of `force_pass_kernel` (30) and `force_pass_with_stability_kernel` (29) are unchanged; `repulsion_all_pairs_kernel`, which only this server launches, loses the parameter"
   - "0.1.13 (2026-12-24): each GPU kernel is compiled once. `visionclaw_unified.cu` and `semantic_forces.cu` are PTX only (the grid key sort moves to `thrust_sort.cu`); the connected-components PTX is no longer built; one PageRank iteration kernel and one bounding-box kernel (`compute_aabb_reduction_kernel` takes a degree-weight buffer, null for every node); `execute_physics_step` removed in favour of its only target. No change to `SimParams`, the wire or the arities `force_pass_kernel` 30 and `force_pass_with_stability_kernel` 29 (ADR-2238)"
   - "0.1.12 (2026-12-23): the outlier analysis (LOF) runs three staged kernels over every pair, not the grid; its row in the trust table names their oracle test, and nothing the server runs on demand reads the grid outside a step. Line citations refreshed on the merged tree. No ABI change"
   - "0.1.11 (2026-12-23): layout engine — both force kernels are launchers around one inlined body, `write_node_force`, so gravity and class repulsion no longer stop when the stability bypass ends; a third optional-input global, `g_force_extras`, carries the class buffers to `force_pass_with_stability_kernel`; new `repulsion_all_pairs_kernel`, chosen per step when the grid is small on every axis or the graph has few nodes, hands its sums to the force body through the same global; the temperature decay counts from the new global `g_anneal_start`, not from engine start. Kernel arities, `SimParams` (212 B) and the feature word are unchanged"
@@ -154,7 +155,7 @@ no parameter for; null means absent. The host mirror is `types.rs::ForceExtras`,
 
 | Field | Read by | Meaning |
 |---|---|---|
-| `class_id`, `class_charge` | `force_pass_with_stability_kernel` | per-node class metadata, which `force_pass_kernel` takes as parameters |
+| `class_id` | `force_pass_with_stability_kernel` | each node's domain (0 none, -1 never uploaded), which `force_pass_kernel` takes as a parameter |
 | `repulsion_x`, `repulsion_y`, `repulsion_z` | both | each node's repulsion, already summed this step by `repulsion_all_pairs_kernel`; null = walk the grid |
 
 **Repulsion path.** Each step sums the pair repulsion either through the 3x3x3 grid stencil or with
@@ -163,6 +164,19 @@ use the same cutoff and the same pair law (`add_pair_repulsion`), so they differ
 order. An all-pairs step skips the grid build and sort, and a position or graph upload marks an
 existing grid stale. A reader of the grid outside a step must call `ensure_spatial_grid` first. No
 analysis needs to: local outlier factor compares every pair (see the trust table).
+
+### Stored numbers beside `SimParams` (`g_force_settings`)
+
+`SimParams` is frozen at 212 bytes, so stored settings that came later travel in the `__device__` struct
+`ForceSettings` (ADR-2272): plain floats, in the order of
+`visionclaw_domain::models::simulation_params::ForceSettings::fields()`, which a test compares with the
+kernel source. `memory.rs::bind_force_settings` writes it before the first launch and on every change. The
+struct has no values of its own in the kernel. A host that does not bind it (Codescape) gets the same forces
+as before as long as it passes no class ids.
+
+| Field | Meaning |
+|---|---|
+| `repulsion_same_domain`, `repulsion_cross_domain`, `repulsion_one_without_domain`, `repulsion_both_without_domain` | factor on the classic repulsion of a pair, by the domains of its nodes |
 
 ### Temperature anneal (`g_anneal_start`)
 
@@ -334,7 +348,7 @@ paragraph are those of the older kernel.
 7. The force kernels' arities (`force_pass_kernel` 30, ADR-2143 I7; `force_pass_with_stability_kernel`
    29) and `c_params` (212 bytes) do not change for optional per-launch inputs: they travel in
    `__device__` globals bound with `get_global`: `g_constraint_index` (ADR-2173),
-   `g_edge_rest_snapshot` (ADR-2169 item 8), `g_force_extras` and `g_anneal_start`. A node's constraint list is ascending and holds each
+   `g_edge_rest_snapshot` (ADR-2169 item 8), `g_force_extras`, `g_force_settings` and `g_anneal_start`. A node's constraint list is ascending and holds each
    constraint once, so accumulation order, and the result, equals a walk over every constraint.
    `codescape_abi_tests` reads the built PTX and asserts the arities and `c_params[212]`.
 8. Every device buffer whose length follows the node or edge count is declared once in

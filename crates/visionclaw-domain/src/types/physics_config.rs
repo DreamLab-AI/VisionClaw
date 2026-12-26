@@ -190,6 +190,18 @@ fn default_plane_spacing() -> f32 {
 fn default_layer_bias_k() -> f32 {
     0.0
 }
+fn default_repulsion_same_domain() -> f32 {
+    0.1
+}
+fn default_repulsion_cross_domain() -> f32 {
+    3.0
+}
+fn default_repulsion_one_without_domain() -> f32 {
+    0.72
+}
+fn default_repulsion_both_without_domain() -> f32 {
+    1.44
+}
 fn default_layer_spacing() -> f32 {
     60.0
 }
@@ -585,6 +597,32 @@ pub struct PhysicsSettings {
     #[serde(default = "default_layer_spacing", alias = "layer_spacing")]
     pub layer_spacing: f32,
 
+    /// What `repelK` is multiplied by for a pair of nodes of the same domain (default 0.1). The
+    /// four numbers act with LinLog off and are applied as stored (ADR-2272).
+    #[serde(
+        default = "default_repulsion_same_domain",
+        alias = "repulsion_same_domain"
+    )]
+    pub repulsion_same_domain: f32,
+    /// The same for two nodes of different domains (default 3).
+    #[serde(
+        default = "default_repulsion_cross_domain",
+        alias = "repulsion_cross_domain"
+    )]
+    pub repulsion_cross_domain: f32,
+    /// The same when one of the two has no known domain (default 0.72).
+    #[serde(
+        default = "default_repulsion_one_without_domain",
+        alias = "repulsion_one_without_domain"
+    )]
+    pub repulsion_one_without_domain: f32,
+    /// The same when neither has one (default 1.44).
+    #[serde(
+        default = "default_repulsion_both_without_domain",
+        alias = "repulsion_both_without_domain"
+    )]
+    pub repulsion_both_without_domain: f32,
+
     /// Alignment constraint strength (ADR-141 P4b). `0` = off (default). Scales the
     /// per-axis pull of live-kernel ALIGNMENT constraints (e.g. sibling-class
     /// alignment emitted by the OWL→constraint mapper).
@@ -720,6 +758,10 @@ impl Default for PhysicsSettings {
             plane_spacing: default_plane_spacing(),
             layer_bias_k: default_layer_bias_k(),
             layer_spacing: default_layer_spacing(),
+            repulsion_same_domain: default_repulsion_same_domain(),
+            repulsion_cross_domain: default_repulsion_cross_domain(),
+            repulsion_one_without_domain: default_repulsion_one_without_domain(),
+            repulsion_both_without_domain: default_repulsion_both_without_domain(),
             alignment_strength: default_alignment_strength(),
             spring_k_knowledge: 1.0,
             spring_k_ontology: 1.0,

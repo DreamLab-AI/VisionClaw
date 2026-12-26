@@ -234,7 +234,6 @@ The held-node change and the kernel clean-up from main now stand beside the init
 
 **Not checked clause by clause** (corrected 2026-12-26). Checked by reading the merged tree, with its tests: the server workspace (4,669 passed; the one failure was the process-spawn list, corrected in `a034ffa42`) and the GPU tests on an RTX A6000 (160 passed).
 
-
 ## Re-verified 2026-12-23 (`753963027`, access follows the stored role)
 
 ## Re-verified 2026-12-23 (`6581f3852`, withdrawn features)
@@ -692,3 +691,9 @@ Decision 3 again. With holds counted by holder and node, a release that was neve
 ## One writer for the constraints on the card, 2026-12-26 at `d244bb982`
 
 `force_compute_actor.rs` changed in one error text. Holds, pins and releases are untouched. The clauses hold.
+
+## Re-verified 2026-12-25 (`0c1ec6d03`, repulsion by domain as stored numbers)
+
+The factors by domain act on the classic repulsion alone; the hold, its springs and its force gain are untouched. A change of the new numbers wakes the layout like any other.
+
+**Not checked clause by clause.** Checked by reading the diff.
