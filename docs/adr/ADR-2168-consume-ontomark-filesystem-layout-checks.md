@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 38d8389ec93f140f6acb8901cbc919ae7bedd210
+verified_commit: a9a594029de16100a30715665d80e65424d6f34d
 verified_paths: [Cargo.toml, Cargo.lock, crates/vault/Cargo.toml, crates/vault/src/main.rs, crates/vault/tests/shared_layout.rs, src/services/corpus_source/local.rs]
 owner: jjohare
 review_trigger: a layout or discovery change, Ontomark dependency upgrade, or producer cutover
@@ -322,3 +322,7 @@ Where an earlier section says, in any wording, that the decision holds or is una
 ## Merged with the vault follow-ups, 2026-12-26 at `36170d76e`
 
 The library versions met the checks of `vault apply` in a merge. The two libraries are used there for verifying events and for the request a proposal is signed into, and both do what they did except for refusing upper-case keys and signatures (read by the reviewer in the published sources too). The filesystem layout checks come from ontomark's crates, whose pins did not move. The clauses hold.
+
+## Merged with the fifth read, 2026-12-26 at `a9a594029`
+
+The library versions met the repairs after the fifth read. `Cargo.lock` differs from that branch by the two libraries, `ipnet` and `percent-encoding`, which they now ask for (the earlier note names only the first). The `ontomark-compile` entry is the same. The clauses hold.

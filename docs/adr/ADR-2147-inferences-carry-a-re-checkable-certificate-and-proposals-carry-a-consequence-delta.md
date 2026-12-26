@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 38d8389ec93f140f6acb8901cbc919ae7bedd210
+verified_commit: a9a594029de16100a30715665d80e65424d6f34d
 verified_paths: [crates/vault/Cargo.toml, crates/vault-core/Cargo.toml, crates/vault/src/certificate.rs, crates/vault/src/propose.rs, crates/vault/src/main.rs, crates/vault-core/src/proposal.rs, crates/vault/tests/certificate_oo_cert.rs, crates/visionclaw-ontology/shapes/ontology-class.shacl.ttl, crates/visionclaw-ontology/src/services/jsonld_validator/shacl.rs]
 owner: jjohare
 review_trigger: "Activation (staged → live): the `vault certify` step of ontology-publish.yml exiting 0 on a published generation. Review: the emitter putting a restriction or an equivalence on the subclass side of rdfs:subClassOf (Whelk parity would no longer be structural), a new release of the oo-cert checker changing the oo-cert/1 grammar, or `vault certify` exiting 1 on a published generation"
@@ -251,3 +251,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 ## Merged with the vault follow-ups, 2026-12-26 at `36170d76e`
 
 The library versions met the checks of `vault apply` in a merge. The two libraries are used there for verifying events and for the request a proposal is signed into, and both do what they did except for refusing upper-case keys and signatures (read by the reviewer in the published sources too). The certificate and the consequence delta use neither. The clauses hold.
+
+## Merged with the fifth read, 2026-12-26 at `a9a594029`
+
+The library versions met the repairs after the fifth read. `git diff` against that branch shows only the versions, the lock file and notes. What was read for each holds for both: the listing of the lines nobody signed uses `similar`, neither library. The clauses hold.
