@@ -15,6 +15,7 @@ vi.mock('../../../graph/managers/graphDataManager', () => ({
 }));
 
 import { AgentOpsSurface } from '../AgentOpsSurface';
+import { useControlCenterUI } from '../../state/useControlCenterUI';
 import { useAgentTargetStore } from '../../../../store/agentTargetStore';
 import { reportNameless } from '../../../bots/namedAgents';
 import { useSelectedAgent } from '../../../bots/selectedAgentStore';
@@ -52,6 +53,16 @@ describe('Agent Ops with demo agents and an empty roster', () => {
     act(() => useAgentTargetStore.getState().pushActions([{ sourceAgentId: demoIds[2], targetNodeId: 1, actionType: 0, timestamp: 1, durationMs: 0 }]));
     act(() => { window.dispatchEvent(new CustomEvent('visionclaw:node-selected', { detail: agentMarkerSelection(demoIds[2], undefined, undefined) })); });
     expect(useSelectedAgent.getState().wireId).toBe(demoIds[2]);
+  });
+
+  it('a selected agent does not take the place of a panel somebody works in', () => {
+    render(<AgentOpsSurface />);
+    act(() => useControlCenterUI.getState().setCornerPanel('left', 'governance'));
+    act(() => useAgentTargetStore.getState().pushActions([{ sourceAgentId: demoIds[1], targetNodeId: 1, actionType: 0, timestamp: 1, durationMs: 0 }]));
+    act(() => { window.dispatchEvent(new CustomEvent('visionclaw:node-selected', { detail: agentMarkerSelection(demoIds[1], undefined, undefined) })); });
+    expect(useControlCenterUI.getState().cornerPanel.left).toBe('governance');
+    act(() => useControlCenterUI.getState().setCornerPanel('left', null));
+    expect(useSelectedAgent.getState().wireId).toBe(demoIds[1]);
   });
 
   it('says beside the count that the source or the roster does not answer, the panel closed', () => {

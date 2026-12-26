@@ -8,7 +8,7 @@
 
 import React, { useState } from 'react';
 import { Gauge } from 'lucide-react';
-import { GlassPanel } from '../primitives/GlassPanel';
+import { CornerPanel, useCornerPanel } from '../primitives/CornerPanel';
 import { useKpiSummary } from './useKpiSummary';
 import type { KpiTileView } from './kpiSummary';
 
@@ -52,20 +52,18 @@ const Tile: React.FC<{ tile: KpiTileView }> = ({ tile }) => (
 );
 
 export const KpiPanel: React.FC = () => {
-  const { tiles, loading } = useKpiSummary();
-  const [expanded, setExpanded] = useState(false);
+  const { tiles, loading, failed } = useKpiSummary();
+  const { open: expanded, setOpen: setExpanded, toggle } = useCornerPanel('right', 'kpi');
 
   const headline = tiles.find((t) => t.computed && t.valueText);
 
   return (
     <div className="relative flex flex-col items-end gap-2" data-corner-item="kpi">
       {expanded && (
-        <GlassPanel
-          elevation="overlay"
+        <CornerPanel
+          side="right"
           data-testid="kpi-panel"
-          role="region"
           aria-label="Organisational KPI dashboard"
-          className="w-80 max-h-[60vh] overflow-y-auto p-3 text-foreground"
         >
           <div className="flex items-center justify-between mb-2">
             <span className="text-sm font-semibold">Organisational KPIs</span>
@@ -79,8 +77,13 @@ export const KpiPanel: React.FC = () => {
             </button>
           </div>
 
-          {loading && tiles.length === 0 ? (
-            <p className="text-xs text-muted-foreground">Computing KPIs…</p>
+          {failed && tiles.length > 0 && (
+            <p role="status" className="mb-2 text-xs text-amber-300">Not up to date: the last request failed.</p>
+          )}
+          {tiles.length === 0 ? (
+            <p role="status" className="text-xs text-muted-foreground">
+              {loading ? 'Computing KPIs…' : failed ? 'The KPIs could not be loaded. The next try is within a minute.' : 'No KPIs yet.'}
+            </p>
           ) : (
             <div className="grid grid-cols-2 gap-2">
               {tiles.map((tile) => (
@@ -88,7 +91,7 @@ export const KpiPanel: React.FC = () => {
               ))}
             </div>
           )}
-        </GlassPanel>
+        </CornerPanel>
       )}
 
       <button
@@ -96,7 +99,7 @@ export const KpiPanel: React.FC = () => {
         data-testid="kpi-indicator"
         aria-label="Organisational KPI dashboard"
         aria-expanded={expanded}
-        onClick={() => setExpanded((v) => !v)}
+        onClick={toggle}
         className="cc-glass flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs text-foreground hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <Gauge size={13} aria-hidden="true" />

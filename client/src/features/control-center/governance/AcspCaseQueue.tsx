@@ -33,10 +33,10 @@
 //   * the queue sorts oldest first and badges each case's age, so a stalled case
 //     is visible rather than silently buried.
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Scale } from 'lucide-react';
 import { useUnsavedWork } from '../../../services/unsavedWork';
-import { GlassPanel } from '../primitives/GlassPanel';
+import { CornerPanel, useCornerPanel } from '../primitives/CornerPanel';
 import { useBrokerCaseQueue, type DecideResult } from './useBrokerCaseQueue';
 import { rationaleShortfall } from './signedDecision';
 import { retryCase, useAgentOnlyDecisions, useCaseHistory, useCaseLifecycle, useSupersessions } from './useDecisionHistory';
@@ -651,13 +651,13 @@ interface CaseCardProps {
   now: number;
   /** The outcome of this card's last decision attempt, if it failed. */
   error?: string;
+  /** The human's own words. Starts empty and is never seeded by the UI. */
+  rationale: string;
+  onRationale: (caseId: string, rationale: string) => void;
   onDecide: (caseId: string, outcome: string, rationale: string) => void;
 }
 
-const CaseCard: React.FC<CaseCardProps> = ({ view, busy, now, error, onDecide }) => {
-  // The human's own words. Starts empty and is never seeded by the UI.
-  const [rationale, setRationale] = useState('');
-  useUnsavedWork(rationale.trim() ? 'the reason for a decision' : null);
+const CaseCard: React.FC<CaseCardProps> = ({ view, busy, now, error, rationale, onRationale, onDecide }) => {
   const required = rationaleRequired(view.tier);
   // Approve and reject are gated alike, so one verdict covers both buttons.
   const shortfall = rationaleShortfall(view.tier, 'approve', rationale);
@@ -726,7 +726,7 @@ const CaseCard: React.FC<CaseCardProps> = ({ view, busy, now, error, onDecide })
         id={`rationale-${view.id}`}
         data-testid="acsp-rationale"
         value={rationale}
-        onChange={(e) => setRationale(e.target.value)}
+        onChange={(e) => onRationale(view.id, e.target.value)}
         rows={2}
         placeholder="Why this decision, in your own words"
         className="w-full mt-1 mb-2 text-[10px] rounded bg-black/20 p-1 text-foreground placeholder:text-muted-foreground"
@@ -786,9 +786,12 @@ const CaseCard: React.FC<CaseCardProps> = ({ view, busy, now, error, onDecide })
 
 export const AcspCaseQueue: React.FC = () => {
   const { cases, openCount, loading, decide } = useBrokerCaseQueue();
-  const [expanded, setExpanded] = useState(false);
+  const { open: expanded, setOpen: setExpanded, toggle } = useCornerPanel('left', 'governance');
   const [busyId, setBusyId] = useState<string | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
+  // Kept here, by case: the cards go when another view or another panel takes their place.
+  const [rationales, setRationales] = useState<Record<string, string>>({});
+  const onRationale = useCallback((caseId: string, text: string) => setRationales((prev) => ({ ...prev, [caseId]: text })), []);
   const [view, setView] = useState<'pending' | 'agent-only' | 'superseded' | 'lifecycle'>('pending');
   // What the last accepted decision says about whose key signed it.
   const [notice, setNotice] = useState<string | null>(null);
@@ -798,6 +801,7 @@ export const AcspCaseQueue: React.FC = () => {
     () => sortOldestFirst(cases.filter((c) => c.status !== 'decided')),
     [cases],
   );
+  useUnsavedWork(pending.some((c) => rationales[c.id]?.trim()) ? 'the reason for a decision' : null);
   const now = Date.now();
 
   const onDecide = async (caseId: string, outcome: string, rationale: string) => {
@@ -807,6 +811,7 @@ export const AcspCaseQueue: React.FC = () => {
       const typed = rationale.trim();
       const result: DecideResult = await decide(caseId, outcome, typed.length > 0 ? rationale : undefined);
       setNotice(result.ok ? (decideDisclosure(result.approverLabel, result.noHumanSigner, result.attribution) ?? null) : null);
+      if (result.ok) onRationale(caseId, '');
       setErrors((prev) => {
         const next = { ...prev };
         if (result.ok) delete next[caseId];
@@ -821,12 +826,10 @@ export const AcspCaseQueue: React.FC = () => {
   return (
     <div className="relative flex flex-col items-start gap-2" data-corner-item="governance">
       {expanded && (
-        <GlassPanel
-          elevation="overlay"
+        <CornerPanel
+          side="left"
           data-testid="acsp-case-queue"
-          role="region"
           aria-label="Broker case queue"
-          className="w-80 max-h-[60vh] overflow-y-auto p-3 text-foreground"
         >
           <div className="flex items-center justify-between mb-2">
             <span className="text-sm font-semibold">Governance Queue</span>
@@ -881,12 +884,14 @@ export const AcspCaseQueue: React.FC = () => {
                   busy={busyId === c.id}
                   now={now}
                   error={errors[c.id]}
+                  rationale={rationales[c.id] ?? ''}
+                  onRationale={onRationale}
                   onDecide={onDecide}
                 />
               ))}
             </ul>
           )}
-        </GlassPanel>
+        </CornerPanel>
       )}
 
       <button
@@ -894,7 +899,7 @@ export const AcspCaseQueue: React.FC = () => {
         data-testid="acsp-indicator"
         aria-label={`Governance queue — ${openCount} open case${openCount === 1 ? '' : 's'}`}
         aria-expanded={expanded}
-        onClick={() => setExpanded((v) => !v)}
+        onClick={toggle}
         className="cc-glass flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs text-foreground hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <Scale size={13} aria-hidden="true" />

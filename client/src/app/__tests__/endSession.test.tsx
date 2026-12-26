@@ -34,6 +34,7 @@ import { unifiedApiClient } from '../../services/api/UnifiedApiClient';
 import { useAgentActivityStore } from '../../features/bots/agentActivityStore';
 import { useSelectedAgent } from '../../features/bots/selectedAgentStore';
 import { GraphLoadOverlay } from '../../features/graph/components/GraphLoadOverlay';
+import { useControlCenterUI } from '../../features/control-center/state/useControlCenterUI';
 import { exploreStore } from '../../features/graph/explore/exploreStore';
 import { SOURCE, writeEmphasis } from '../../features/graph/explore/filterRegistry';
 import { graphDataManager } from '../../features/graph/managers/graphDataManager';
@@ -94,6 +95,7 @@ function useEverything(): void {
     useAgentActivityStore.getState().push([action]);
     useAgentTargetStore.getState().pushActions([action]);
     useSelectedAgent.setState({ wireId: 5 });
+    useControlCenterUI.setState({ cornerPanel: { left: 'governance', right: 'room' } });
     usePopulationStore.setState({ population: 'knowledge' });
     graphDataManager.setGraphTypeFilter('knowledge');
     useOntologyContributionStore.setState({ lastUpdate: 1, error: 'refused', loading: true });
@@ -112,13 +114,13 @@ function traces(): Record<string, unknown> {
     agents: useAgentTargetStore.getState().seenAt.size, agent: useSelectedAgent.getState().wireId,
     population: usePopulationStore.getState().population, filter: graphDataManager.getGraphTypeFilter(),
     inferred: useInferredEdgesStore.getState().inferredEdges.length, cloud: useMemoryCloudStore.getState().snapshot,
-    ontologyRead: ontology.lastUpdate, ontologyError: ontology.error, ontologyLoading: ontology.loading,
+    ontologyRead: ontology.lastUpdate, ontologyError: ontology.error, ontologyLoading: ontology.loading, corners: useControlCenterUI.getState().cornerPanel,
   };
 }
 const NOTHING = {
   nodes: 0, ids: 0, pins: 0, path: null, explore: 0, table: null, marks: [], said: 0, agents: 0, agent: undefined,
   population: 'all', filter: null, inferred: 0, cloud: null,
-  ontologyRead: null, ontologyError: null, ontologyLoading: false,
+  ontologyRead: null, ontologyError: null, ontologyLoading: false, corners: { left: null, right: null },
 };
 
 describe('the person changes', () => {

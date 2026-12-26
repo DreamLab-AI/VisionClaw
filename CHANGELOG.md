@@ -14,6 +14,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a node goes to its level; its default is 1.0. A server that has the former 0.03 stored keeps it, and then needs
   tens of thousands of steps: set it to 1.0 in the panel. With "Levels" off nothing changes.
 
+### 2026-12-26: the panels in the corners
+
+- KPIs, Status, Governance and Headset signer open above the dock, as Room and Agents do (ADR-2189). They used to lie on
+  its controls and move the other chips. One is open per side, and the legend steps aside for every one at the right.
+- When the KPIs cannot be loaded, their panel says so. It was empty.
+
+### 2026-12-25: group names look like group names
+
+- While a filter is on, Fit reads "Fit matches" and brings what was found into view (ADR-2180).
+- The name of a community is set in capitals and in the community's colour (ADR-2206). It was almost white and could not be
+  told from a page's title.
+- A second line stands closer under the first in every label, so under a large name it no longer lies on its neighbours.
+- In a low window, as on a laptop, the five dials fold into the "Dials" menu, and the graph gets the height.
+  The folded dials can be reached by keyboard, which they could not in a narrow window either.
+
 ### 2026-12-25: nodes in their own colour
 
 - **Close up, page and ontology nodes glow in their own colour** (ADR-2273). They glowed in blue and violet,

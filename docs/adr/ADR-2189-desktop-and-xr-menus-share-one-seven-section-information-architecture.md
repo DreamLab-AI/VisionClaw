@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 4260f9274ef0251e96b7457d4811b58c4fc3988f
+verified_commit: 793521f42c44143a85343153ad7c4d1c02988466
 verified_paths: [client/src/features/control-center/registry/placement.ts, client/src/features/control-center/registry/manifest.ts, client/src/features/control-center/registry/ia.json, xr-client/data/ia.json, client/src/store/settings/retiredPaths.ts, client/src/features/control-center/state/settingWrites.ts, client/src/features/control-center/integrationSlots.ts, client/src/features/control-center/drawer/RightDrawer.tsx, client/src/features/control-center/hooks/useExclusiveSidePanels.ts, client/src/features/control-center/macros/MacroBar.tsx]
 relates: [ADR-2179, ADR-2180, ADR-2181, ADR-2182, ADR-2183, ADR-2184, ADR-2185, ADR-2186, ADR-2187, ADR-2188]
 owner: jjohare
@@ -153,6 +153,10 @@ Rules for the seven sections:
   - Bottom-right: Status, then KPI. Fit moves into the dock.
   - Bottom-centre: the dock only. The layout-mode label moves into the Layout dial tooltip and the Status flyout.
   - Top-right: Explore, Memory explorer, and NodeDetailPanel as tabs of one right-hand drawer.
+  - What a chip opens is pinned to its edge of the screen, above the dock, beside the settings panel or
+    the drawer where one is open, and one is open per side (`CornerPanel`, 2026-12-26). What was typed in a panel
+    that gives way is kept. KPI, Status, Governance and Headset signer opened from the chip itself: they lay on the dock's controls and
+    pushed the other chips aside. Agents, which opens when its node is selected, does not take the place of an open panel.
 - Warnings (voice and similar) go to a mounted toast region at the top-centre, never over controls.
 
 ### 5. Filters follow ADR-2183
@@ -486,6 +490,21 @@ The one write that touches both rules, as cargo fmt wants it.
 
 **The decision holds.**
 
+**Note 2026-12-25: the dock is flat in a low window.** In a window of at most 800 px height the five dials fold into the "Dials" menu, as they do in a narrow one (`useDockCompact`), and the Physics switch has its word beside it if the window is wide enough. In a narrow one the Fit button has only its sign, which leaves room for the last buttons. The dials open in a dialog and no longer in a menu, narrow windows included: a menu keeps Tab and the arrow keys to itself, so no dial could be reached by keyboard. On a laptop of 1366x768 the two bottom rows took 138 px; they now take about 100.
+
+## Re-verified 2026-12-25 (`7426466f4`, feat(client): the dock is flat in a low window)
+
+In a window of at most 800 px height the five dials fold into their menu, as in a narrow one.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`166f7d5b7`, fix(client): the folded dials by keyboard, and every dock control on screen)
+
+From the review of 959e88569: a dialog in place of the menu, which kept Tab from the sliders; in a
+narrow window the words give way; capitals by one rule for every reader; tests for both changes.
+
+**The decision holds.**
+
 ## Re-verified 2026-12-25 (`2175efee9`, feat(client): page and ontology nodes shine in their own colour)
 
 The glow was a fixed blue or violet, dimmed by quality, age and authority; it hid the colour
@@ -499,5 +518,31 @@ called Edge Reflection, since it acts on edges alone (ADR-2273).
 From the review of 12d882001: the strength of the glow follows Gem Glow and Gem Pulse alone, the
 brightening by an agent's touch is no longer capped, five controls nothing reads are gone, and
 GemNodes and GlassEdges have tests that catch the reviewer's plants.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`f1c1a64fb`, Merge main (node colours, #170) into desk-names)
+
+Text conflicts only, in CHANGELOG and ADR-2189: both sides kept.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`3519d59f4`, feat(client): Fit frames what a filter leaves)
+
+While a clause of Explore is active the dock's button reads Fit matches and frames the nodes that pass.
+
+**The decision holds.**
+
+## Re-verified 2026-12-25 (`d9c8c4511`, fix(client): the dock measures anew at another height, and the dials stay above their button)
+
+From the review of 492f14dc4: a dock that had folded for width stayed so after the window became low, and
+the open dials kept their place when the window changed.
+
+**The decision holds.**
+
+## Re-verified 2026-12-26 (`793521f42`, fix(client): Fit matches frames the rows the Explore panel counts)
+
+From the review of 216e4ed8a: the camera followed a changed filter, a shown path or an all-passing clause
+left the button without effect, and the tests did not notice an inverted mask.
 
 **The decision holds.**
