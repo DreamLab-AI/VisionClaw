@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 3efa066353119fb7127f0dad370761e76f9f5788
+verified_commit: e3a1adb8e9fd9c8b81956021bd4c25b97a4480ac
 verified_paths: [crates/vault-core/src/promotion.rs, crates/vault-core/src/visibility.rs, crates/vault-core/src/page.rs, crates/vault-core/tests/ontomark_adversarial.rs, crates/vault-core/tests/visibility_rule.rs, crates/vault/src/projection.rs, crates/vault/src/build/publish.rs, crates/vault-core/src/roster.rs, crates/vault-core/src/lifecycle.rs, crates/vault-core/src/principal.rs, crates/vault-core/tests/ontomark_v3_parity.rs, crates/visionclaw-domain/tests/ontomark_v3_parity.rs, crates/vault/tests/journal_source_target.rs, crates/vault-core/src/vocabulary.rs, crates/vault-core/src/okf.rs, crates/vault/tests/vocabulary_2_refused.rs]
 owner: jjohare
 review_trigger: a vocabulary version after 3, or the corpus sync being taught to honour authored clocks
@@ -204,3 +204,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 Change of 2026-12-26 (`b4ebfd738`): `page.rs` has a new method, `Page::credentials`, and the staging in `publish.rs` calls it, so a page with a credential in its header is refused as one with it in the body is. Which pages are public (`is_public`, `is_held_back`) and how reviews are counted did not change.
 
 Later on 2026-12-26: The same method now reads the header value by value instead of as re-rendered text (`3efa06635`), so an escaped tab hides nothing. Which pages are public and how reviews are counted were read again: unchanged.
+
+## Vault follow-ups, 2026-12-26 at `e3a1adb8e`
+
+`crates/vault-core/src/roster.rs` gained `Roster::with_human`: a signed change is made again under the roster as it was when a signer has since left it. How a header's actors are read and who counts as human for a new review did not change. The clauses hold, with the points under **Differs**.

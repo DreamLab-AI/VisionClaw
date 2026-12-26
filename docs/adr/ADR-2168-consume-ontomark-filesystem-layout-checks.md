@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: e3a1adb8e9fd9c8b81956021bd4c25b97a4480ac
 verified_paths: [Cargo.toml, Cargo.lock, crates/vault/Cargo.toml, crates/vault/src/main.rs, crates/vault/tests/shared_layout.rs, src/services/corpus_source/local.rs]
 owner: jjohare
 review_trigger: a layout or discovery change, Ontomark dependency upgrade, or producer cutover
@@ -306,3 +306,7 @@ Where an earlier section says, in any wording, that the decision holds or is una
 - Feature-off builds preserve the old path (`src/services/corpus_source/local.rs:92-93`, `crates/vault/src/main.rs:433-439`)
 - Root checks are configuration validation, not a defence against concurrent replacement; GitHub ingestion is outside (`layout.rs:180-189`, `docs/VAULT-corpus-format.md`)
 - The format contract moves to 3.0.0 (`docs/VAULT-corpus-format.md:577`)
+
+## Vault follow-ups, 2026-12-26 at `e3a1adb8e`
+
+`crates/vault/src/main.rs` gained options for `vault propose` and a verdict for `vault verify`. The discovery of the layout and its refusal with exit code 2 are unchanged. The clauses hold.

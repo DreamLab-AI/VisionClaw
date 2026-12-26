@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: e3a1adb8e9fd9c8b81956021bd4c25b97a4480ac
 verified_paths: [crates/vault/src/main.rs, crates/vault-core/Cargo.toml]
 owner: jjohare
 review_trigger: "any reintroduction of a corpus-format converter, a JSON-LD fence reader or migration mapping types; a second supported authored format"
@@ -174,3 +174,7 @@ Where an earlier section says, in any wording, that the decision holds or is una
 - Retain rejection of obsolete authoring syntax (`crates/vault/src/validate.rs:216`)
 - Retain current body and fence repair (`crates/vault/src/main.rs:138-144`, `repair.rs`)
 - Stated consequence: there is one supported authored format (`Cargo.toml:342-343`, `src/bin/validate_md.rs`)
+
+## Vault follow-ups, 2026-12-26 at `e3a1adb8e`
+
+`crates/vault/src/main.rs` gained options for `vault propose` and a verdict for `vault verify`. No migration command or reader came back. The clauses hold.

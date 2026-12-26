@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: b4ebfd738e37c49b5f880fe8049061cb1fd389e7
+verified_commit: e3a1adb8e9fd9c8b81956021bd4c25b97a4480ac
 verified_paths: [crates/vault-core/src/consistency.rs, crates/vault-core/src/lib.rs, crates/vault/src/model.rs, crates/vault/src/build/turtle.rs, crates/vault/src/whelk.rs, crates/vault/src/validate.rs, crates/vault/src/build/mod.rs, crates/vault/src/propose.rs, crates/vault/tests/probe_consistency.rs, src/actors/elevation_actor.rs]
 owner: jjohare
 review_trigger: the `disjoint-with` key entering ontology/vocabulary.yaml; any proposal to re-enable domain-root disjointness; a WHELK_INCONSISTENT blocker firing on a real proposal
@@ -271,3 +271,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - Consequence: no_domain_disjointness_is_emitted replaced by a test that domain roots never receive owl:disjointWith (`crates/vault/src/build/turtle.rs:1530`)
 
 Change of 2026-12-26 (`b4ebfd738`): the credential loop of `validate.rs` now asks the page for its credentials, header included. 1d, the refusal of members without a shared parent, is the clause that rests on this file, and its lines did not change.
+
+## Vault follow-ups, 2026-12-26 at `e3a1adb8e`
+
+`crates/vault/src/propose.rs` gained blockers for a diff that touches a review and a report on a whole page; the consistency gate, its code `WHELK_INCONSISTENT` and its order are the same. The probe test names two new options and is otherwise unchanged, and passes. The clauses hold.

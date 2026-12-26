@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: [ADR-2042]
 superseded_by: []
-verified_commit: 3efa066353119fb7127f0dad370761e76f9f5788
+verified_commit: e3a1adb8e9fd9c8b81956021bd4c25b97a4480ac
 verified_paths: [crates/vault/src/build/mod.rs, crates/vault/src/build/rvdb.rs, crates/vault/src/nostr.rs, crates/vault/tests/golden_parity.rs]
 owner: jjohare
 review_trigger: "`vault build --with-rvdb` run against the live Xinference endpoint, and `vault propose` posting a signed 31402 to the local forum relay (the WS-F end-to-end test); at that point implementation_status moves to complete"
@@ -546,3 +546,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - build --with-rvdb uses a fixed LAN endpoint unless the flag or VAULT_EMBED_ENDPOINT names another (`crates/vault/src/main.rs:392-398`, `crates/vault/src/build/rvdb.rs`)
 
 Later on 2026-12-26: The search reads the header as written and value by value (`3efa06635`): a review found that an escaped tab before a key hid it from both earlier readings. What it does not cover: the names of files.
+
+## Vault follow-ups, 2026-12-26 at `e3a1adb8e`
+
+`crates/vault/src/nostr.rs` refuses to sign a proposal over the relay's 65,536 bytes. The tags, the kind, the id and the signature are made as before. The clauses on the crate pair and on what `vault propose` posts were read again and hold; the page check and the history reader moved from `vault` to `vault-core`, which this decision allows: `vault` still owns the commands.

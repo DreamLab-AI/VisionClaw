@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 3efa066353119fb7127f0dad370761e76f9f5788
+verified_commit: e3a1adb8e9fd9c8b81956021bd4c25b97a4480ac
 verified_paths: [crates/vault-core/src/apply.rs, crates/vault-core/src/proposal.rs, crates/vault-core/src/page.rs, crates/vault-core/src/patch.rs, crates/vault-core/src/verify.rs, crates/vault/tests/apply_cli.rs, crates/vault/src/propose.rs, src/services/vault_verify.rs, crates/vault/src/nostr.rs, crates/vault/src/main.rs, src/services/vault_apply.rs, src/services/vault_files.rs, crates/vault-core/src/header_edit.rs, crates/vault-core/src/history.rs, src/adapters/sqlite_enrichment_repository/approval_rule.rs, src/actors/case_application.rs, src/services/acsp/forum_confirmation.rs, src/adapters/sqlite_enrichment_repository/lifecycle.rs]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; a change to the forum's receipt endpoint (authority or stage ladder); a forum route that lists admins; grouped (multi-page) proposals becoming appliable; a demand that vault cases be applied by the server
@@ -374,3 +374,7 @@ The fourth read of the same review found three faults in the branch of the note 
 The digest, and so the case, covers `page_check` and the named characters. A proposal with neither hashes as before, so cases already filed keep their ids. One made with `--whole-page` before this note is refused if the page is not in order, and has to be proposed again.
 
 **Not done:** a history rewritten whole cannot be told from an honest one; one made-up stamp on any branch still holds a page until a person looks; a squash merge of two changes, or a renamed vault directory, still makes an honest page unproven; the whole vault's exit code stays at 15 while pages without a recorded review are stable.
+
+## Vault follow-ups, 2026-12-26 at `e3a1adb8e`
+
+Both notes above were compared with the code when they were written. The clauses of the decision and of the earlier notes that rest on the changed files were read again: the order (refuse, claim, admit, compute, confirm, write, record, receipt) is the same, with the check between computing and confirming; a run again still changes nothing twice. Two are replaced: the exit codes (17 to 20, and 5), and what is said of a page whose stamp was taken away. `cargo test -p vault -p vault-core` and the same with `--features apply` pass, 52 of them against the built command; the server library passes (2,577). Fourteen planted faults, one for each new check, each fail at least one of the 52.
