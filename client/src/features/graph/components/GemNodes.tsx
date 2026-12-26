@@ -498,6 +498,10 @@ const GemNodesInner: React.ForwardRefRenderFunction<GemNodesHandle, GemNodesProp
   const distancesSeenRef = useRef({ of: distances, version: 0 });
   if (distancesSeenRef.current.of !== distances) distancesSeenRef.current = { of: distances, version: distancesSeenRef.current.version + 1 };
   const distancesVersion = distancesSeenRef.current.version;
+  // Another report can name other nodes and be of the same size.
+  const cyclicSeenRef = useRef({ ids: cyclicIds, version: 0 });
+  if (cyclicSeenRef.current.ids !== cyclicIds) cyclicSeenRef.current = { ids: cyclicIds, version: cyclicSeenRef.current.version + 1 };
+  const cyclicVersion = cyclicSeenRef.current.version;
 
   const computeColor = useCallback((node: GraphNode, mode: GraphVisualMode, nodeIndex?: number): THREE.Color => {
     // The user asked for this on one node, so it wins over the standing scheme.
@@ -824,7 +828,7 @@ const GemNodesInner: React.ForwardRefRenderFunction<GemNodesHandle, GemNodesProp
     }
 
     // --- Colour cache: recompute + upload only when colour inputs change -----
-    const colorHash = `${nodeCount}-${connectionCountMap.size}-${colorScheme}-${cyclicIds?.size ?? ''}-${baseNodeColor ?? ''}-${selectedNodeId ?? ''}-${distancesVersion}-${qualityGates?.showAnomalies ? 1 : 0}${qualityGates?.showCentrality ? 1 : 0}-${analyticsVersionRef.current}-${heatEnabled ? 1 : 0}-${timelineVersion}-e${encVersion}-m${maskVersion}-${_greyStyle.greyoutMix}-${backgroundHex ?? ''}`;
+    const colorHash = `${nodeCount}-${connectionCountMap.size}-${colorScheme}-${cyclicVersion}-${baseNodeColor ?? ''}-${selectedNodeId ?? ''}-${distancesVersion}-${qualityGates?.showAnomalies ? 1 : 0}${qualityGates?.showCentrality ? 1 : 0}-${analyticsVersionRef.current}-${heatEnabled ? 1 : 0}-${timelineVersion}-e${encVersion}-m${maskVersion}-${_greyStyle.greyoutMix}-${backgroundHex ?? ''}`;
     if (colorHash !== prevColorHashRef.current) {
       prevColorHashRef.current = colorHash;
       const ectx = encodingCtxRef.current;

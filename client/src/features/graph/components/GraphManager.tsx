@@ -18,7 +18,7 @@ import { PathLine } from '../paths/PathLine'
 import { TransientBeamsLayer, type BeamPositionResolver } from '../../visualisation/components/TransientBeamsLayer'
 import { VirtualAgentMarkers } from '../../visualisation/components/VirtualAgentMarkers'
 import { RoomMarks } from '../../room-presence/RoomMarks'
-import { agentMarkers, agentMarkerPosition, liveMarkerDeps, SceneEdgeWatch } from '../../bots/agentMarkerPass'
+import { agentMarkers, agentMarkerPosition, liveMarkerDeps, anyAgentPresent, SceneEdgeWatch } from '../../bots/agentMarkerPass'
 import { resolveNodeWorldPosition } from '../../visualisation/cameraFocus'
 import { drawnPositions, fillLabelPositions } from '../utils/drawnPositions'
 import { lerpLayoutTransition, slotDegrees } from '../utils/layoutTransition'
@@ -436,7 +436,7 @@ const GraphManager: React.FC<GraphManagerProps> = ({ onDragStateChange }) => {
       }
 
       const markerDeps = liveMarkerDeps()
-      const edge = sceneEdge.step(markerDeps.registry.seenAt.size, () =>
+      const edge = sceneEdge.step(anyAgentPresent(markerDeps.registry.seenAt, Date.now()), () =>
         sceneFitBounds(positions, Math.min(graphData.nodes.length, Math.floor(positions.length / 3)), cloudFitInput()))
 
       // The marker pass, once, after the copy: every agent's drawn point (hover beside its target, drift, the

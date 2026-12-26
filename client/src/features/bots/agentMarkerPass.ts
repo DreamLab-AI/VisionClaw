@@ -59,6 +59,12 @@ export interface MarkerPassInput {
   wallMs: number
 }
 
+/** Whether any agent is still heard. `seenAt` keeps a silent one until the next agent's message. */
+export function anyAgentPresent(seenAt: ReadonlyMap<number, number>, wallMs: number): boolean {
+  for (const id of seenAt.keys()) if (livePresence(id, seenAt, wallMs)) return true;
+  return false;
+}
+
 const EDGE_EVERY = 30;
 
 /**
@@ -69,8 +75,8 @@ export class SceneEdgeWatch {
   private edge: SceneEdge | null = null
   private frames = 0
 
-  step(agents: number, measure: () => SceneEdge | null): SceneEdge | null {
-    if (agents === 0) this.edge = null
+  step(agents: boolean, measure: () => SceneEdge | null): SceneEdge | null {
+    if (!agents) this.edge = null
     else if (this.edge === null || ++this.frames >= EDGE_EVERY) {
       this.frames = 0
       this.edge = measure() ?? this.edge

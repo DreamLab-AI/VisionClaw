@@ -57,6 +57,12 @@ describe('what a position frame changes', () => {
       expect(now[5 + offset]).toBe(value);
     });
 
+  it('makes a new one when the first of two changes and the second does not', () => {
+    const buf = nodeAnalyticsStore.getIndexedBuffer(map);
+    nodeAnalyticsStore.ingest([of(1, { communityId: 7 }), of(2, {})]);
+    expect(nodeAnalyticsStore.getIndexedBuffer(map)).not.toBe(buf);
+  });
+
   it('makes a new one when a node arrives', () => {
     const three = new Map([...map, ['3', 2]]);
     const buf = nodeAnalyticsStore.getIndexedBuffer(three);
