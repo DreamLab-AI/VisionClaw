@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: b4ebfd738e37c49b5f880fe8049061cb1fd389e7
+verified_commit: e3a1adb8e9fd9c8b81956021bd4c25b97a4480ac
 verified_paths: [crates/vault-core/src/definition.rs, crates/vault-core/src/lib.rs, crates/vault-core/src/vocabulary.rs, crates/vault/src/whelk.rs, crates/vault/src/build/turtle.rs, crates/vault/src/build/mod.rs, crates/vault/src/validate.rs, crates/vault/src/model.rs, crates/vault/src/projection.rs, crates/vault/tests/defined_classes.rs]
 owner: jjohare
 review_trigger: the first `defines-as` key accepted into ontology/vocabulary.yaml; a corpus build whose wall time with Restrictions::Relevant exceeds the CI budget; any proposal to emit a non-EL class expression
@@ -221,3 +221,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - D5: a subsumption entailed by a definition lands in ontology-inferred.ttl and is not written back into a page (`crates/vault/src/build/mod.rs:383-386`, `build/mod.rs:1150-1212`)
 
 Change of 2026-12-26 (`b4ebfd738`): the credential loop of `validate.rs` now asks the page for its credentials, header included. D2, the refusal of constructs outside EL, is the clause that rests on this file, and its lines did not change.
+
+## Vault follow-ups, 2026-12-26 at `e3a1adb8e`
+
+`crates/vault-core/src/lib.rs` declares two modules, `history` and `verify`. Defined classes, the vocabulary and the reasoner are untouched. The clauses hold.

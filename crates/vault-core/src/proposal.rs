@@ -162,6 +162,86 @@ pub struct PatchProposal {
     /// `vault apply` refuses).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base: Option<String>,
+    /// What `vault verify` said of the page when a change whose diff shows the
+    /// whole of it was proposed (`vault propose --whole-page`). Its signer is
+    /// sent every line, and nothing in the diff says which of them no signed
+    /// change made. Inside the digest.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page_check: Option<PageCheck>,
+    /// The characters in the diff and the hypothesis that a reader does not see
+    /// ([`hidden_characters`]). Inside the digest.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hidden_characters: Vec<String>,
+}
+
+/// What was known of a page when a change that shows the whole of it was
+/// proposed, in the words its signer reads.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PageCheck {
+    /// The verdict's label ([`crate::verify::Verdict::label`]).
+    pub verdict: String,
+    /// Its reason, if it gives one.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub reason: String,
+    /// Decisions on this page that git history holds and the page does not:
+    /// signing this change leaves them out for good, unless they were
+    /// overturned.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub decisions_not_on_the_page: Vec<String>,
+    /// What [`PageCheck::changed_since`] compares the page with.
+    pub compared_with: String,
+    /// Every line taken from (`-`) or added to (`+`) the page since then, that
+    /// no signed change made.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub changed_since: Vec<String>,
+}
+
+/// The characters in `text` that are not shown, or change how the text around
+/// them is shown: each kind once, with how many there are and the first line it
+/// is on. A tab, a line feed, and a carriage return before one are not named;
+/// nor is the selector that gives an emoji its colour.
+#[must_use]
+pub fn hidden_characters(what: &str, text: &str) -> Vec<String> {
+    let mut found: std::collections::BTreeMap<char, (usize, usize)> =
+        std::collections::BTreeMap::new();
+    let mut line = 1;
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        let hidden = match c {
+            '\n' => {
+                line += 1;
+                false
+            }
+            '\t' | '\u{fe0f}' => false,
+            '\r' => chars.peek() != Some(&'\n'),
+            c => is_hidden(c),
+        };
+        if hidden {
+            found.entry(c).or_insert((0, line)).0 += 1;
+        }
+    }
+    found
+        .into_iter()
+        .map(|(c, (count, line))| {
+            format!(
+                "U+{:04X} in the {what}: {count}, first on line {line}",
+                u32::from(c)
+            )
+        })
+        .collect()
+}
+
+/// Unicode's default-ignorable, bidirectional and other blank characters, and
+/// the controls.
+fn is_hidden(c: char) -> bool {
+    c.is_control()
+        || matches!(c,
+            '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}' | '\u{1160}' | '\u{17b4}' | '\u{17b5}'
+            | '\u{180b}'..='\u{180f}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}'
+            | '\u{2060}'..='\u{206f}' | '\u{2800}' | '\u{3164}' | '\u{fe00}'..='\u{fe0f}'
+            | '\u{feff}' | '\u{ffa0}' | '\u{fff0}'..='\u{fffc}' | '\u{13430}'..='\u{1343f}'
+            | '\u{1bca0}'..='\u{1bca3}' | '\u{1d173}'..='\u{1d17a}'
+            | '\u{e0000}'..='\u{e0fff}')
 }
 
 pub use rdfs_certificate::{
@@ -209,6 +289,8 @@ impl PatchProposal {
             preexisting: Vec::new(),
             consequences: None,
             base: None,
+            page_check: None,
+            hidden_characters: Vec::new(),
             proposer: proposer.into(),
             generation: generation.into(),
             stale_after: stale_after.into(),
@@ -250,6 +332,8 @@ impl PatchProposal {
             preexisting: Vec::new(),
             consequences: None,
             base: None,
+            page_check: None,
+            hidden_characters: Vec::new(),
             proposer: proposer.into(),
             generation: generation.into(),
             stale_after: stale_after.into(),
@@ -295,9 +379,71 @@ impl PatchProposal {
         self
     }
 
+    /// Say what was known of the page ([`PatchProposal::page_check`]),
+    /// recomputing the digest.
+    #[must_use]
+    pub fn with_page_check(mut self, check: PageCheck) -> Self {
+        self.page_check = Some(check);
+        self.digest = self.recompute_digest();
+        self
+    }
+
+    /// The hidden characters this proposal's signer has to be told of.
+    #[must_use]
+    pub fn find_hidden_characters(&self) -> Vec<String> {
+        let mut found = hidden_characters("diff", &self.diff);
+        found.extend(hidden_characters("hypothesis", &self.hypothesis));
+        found
+    }
+
+    /// Name the hidden characters ([`PatchProposal::hidden_characters`]),
+    /// recomputing the digest.
+    #[must_use]
+    pub fn with_hidden_characters(mut self) -> Self {
+        self.hidden_characters = self.find_hidden_characters();
+        self.digest = self.recompute_digest();
+        self
+    }
+
     /// The digest over this proposal's own fields (what `digest` must equal).
+    /// What the signer is told of the page is folded in only when there is
+    /// something to tell, so every other proposal hashes as it always has.
     #[must_use]
     pub fn recompute_digest(&self) -> String {
+        let change = self.digest_of_the_change();
+        if self.page_check.is_none() && self.hidden_characters.is_empty() {
+            return change;
+        }
+        // The fields in their order, each preceded by its length.
+        let mut h = Sha256::new();
+        let mut part = |text: &str| {
+            h.update(text.len().to_string());
+            h.update(b":");
+            h.update(text.as_bytes());
+        };
+        part(&change);
+        for found in &self.hidden_characters {
+            part("hidden");
+            part(found);
+        }
+        if let Some(check) = &self.page_check {
+            part("page-check");
+            part(&check.verdict);
+            part(&check.reason);
+            part(&check.compared_with);
+            for decision in &check.decisions_not_on_the_page {
+                part("decision");
+                part(decision);
+            }
+            for line in &check.changed_since {
+                part("line");
+                part(line);
+            }
+        }
+        format!("sha256:{}", hex::encode(h.finalize()))
+    }
+
+    fn digest_of_the_change(&self) -> String {
         Self::compute_digest_full(
             self.level,
             self.kind,
@@ -601,5 +747,53 @@ mod tests {
         }
         assert_eq!(json["level"], "content");
         assert_eq!(json["kind"], "amend");
+    }
+
+    #[test]
+    fn hidden_characters_are_named_and_ordinary_text_is_not() {
+        let text = "one\ttab\r\n\u{2764}\u{fe0f} caf\u{e9}\nzero\u{200b}width\u{200b}\nlone\rreturn \u{202e}x\u{e0041}\n";
+        assert_eq!(
+            hidden_characters("diff", text),
+            [
+                "U+000D in the diff: 1, first on line 4",
+                "U+200B in the diff: 2, first on line 3",
+                "U+202E in the diff: 1, first on line 4",
+                "U+E0041 in the diff: 1, first on line 4",
+            ]
+        );
+    }
+
+    /// The digest, and so the case and the signature, covers every word the
+    /// signer is told; a proposal that tells nothing hashes as before.
+    #[test]
+    fn the_digest_covers_what_the_signer_is_told() {
+        let plain = proposal(vec![]);
+        assert_eq!(plain.clone().with_hidden_characters().digest, plain.digest);
+        let check = PageCheck {
+            verdict: "INVALID".into(),
+            reason: "edited".into(),
+            decisions_not_on_the_page: vec!["d".into()],
+            compared_with: "v".into(),
+            changed_since: vec!["-a".into(), "+b".into()],
+        };
+        let told = plain.clone().with_page_check(check);
+        let mut digests = vec![plain.digest.clone(), told.digest.clone()];
+        for change in [
+            (|c| c.verdict = "VERIFIED".into()) as fn(&mut PageCheck),
+            |c| c.reason.clear(),
+            |c| c.decisions_not_on_the_page.clear(),
+            |c| c.compared_with.clear(),
+            |c| c.changed_since = vec!["-a+b".into()],
+        ] {
+            let mut other = told.clone();
+            change(other.page_check.as_mut().unwrap());
+            digests.push(other.recompute_digest());
+        }
+        let mut hidden = plain;
+        hidden.hypothesis.push('\u{200b}');
+        digests.push(hidden.recompute_digest());
+        digests.push(hidden.with_hidden_characters().digest);
+        let all: std::collections::HashSet<_> = digests.iter().collect();
+        assert_eq!(all.len(), digests.len());
     }
 }

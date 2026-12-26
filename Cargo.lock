@@ -2852,9 +2852,9 @@ checksum = "06432fb54d3be7964ecd3649233cddf80db2832f47fec34c01f65b3d9d774983"
 
 [[package]]
 name = "ipnet"
-version = "2.11.0"
+version = "2.12.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "469fb0b9cefa57e3ef31275ee7cacb78f2fdca44e4765491884a2b119d4eb130"
+checksum = "007d6e6b91097094791302ccc6cd0588e0700ddac5c6829035bcd71eff4dc433"
 
 [[package]]
 name = "iri-string"
@@ -3415,9 +3415,9 @@ dependencies = [
 
 [[package]]
 name = "nostr-bbs-core"
-version = "1.0.0-beta.23"
+version = "1.0.0-beta.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "207f580da75884cc78853801c9a53f9cd5b1503c9e04e0ffd2daeb016456ae6b"
+checksum = "42040c05a44d01748f0ce15d575b8a43a0403aa8659295e7885662030e7866a9"
 dependencies = [
  "aes",
  "async-trait",
@@ -3433,6 +3433,7 @@ dependencies = [
  "js-sys",
  "k256",
  "nostr 0.44.8",
+ "percent-encoding",
  "serde",
  "serde-wasm-bindgen",
  "serde_json",
@@ -5275,9 +5276,9 @@ dependencies = [
 
 [[package]]
 name = "solid-pod-rs"
-version = "0.5.0-alpha.26"
+version = "0.5.0-alpha.30"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4a0b4429258bdd7ec7b95a871d223a9715ec601d7fe887482b9aa612725a93ac"
+checksum = "dac5f911b5d2af428ae3a87b9a12603af432eb4445f98b09aee3ff91cd5fac9b"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -5290,6 +5291,7 @@ dependencies = [
  "getrandom 0.4.3",
  "hex",
  "hmac 0.12.1",
+ "ipnet",
  "k256",
  "lru 0.18.5",
  "mime_guess",
@@ -6458,6 +6460,7 @@ dependencies = [
  "serde_json",
  "serde_yaml",
  "sha2 0.10.9",
+ "similar",
  "tempfile",
  "thiserror 2.0.21",
  "time",

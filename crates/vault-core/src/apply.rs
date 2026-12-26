@@ -186,12 +186,14 @@ pub enum ApplyRefusal {
         /// The case id.
         case: String,
     },
-    /// A change that removes, alters or adds a `verified` stamp under a
-    /// decision that is not a human's.
-    #[error("case {case}: the change removes, alters or adds a `verified` (review) stamp, which only a human's decision may do; ask a roster human to decide it")]
+    /// A diff that changes the record of reviews ([`check_review_entries`]),
+    /// or, under a decision that is not a human's, any `verified` stamp.
+    #[error("case {case}: the diff may not change the page's `verified` (review) stamps: {detail}; propose the change without that")]
     ReviewStampChanged {
         /// The case id.
         case: String,
+        /// What it does.
+        detail: String,
     },
     /// The page was edited after its latest decision stamp was written
     /// ([`check_own_stamp`]): the signed diff does not show that edit, and the
@@ -460,6 +462,54 @@ pub fn check_own_stamp(text: &str) -> Result<(), String> {
     }
 }
 
+/// Whether the diff `proposal` carries shows every line of `before`, the page
+/// it is made against ([`patch::FilePatch::shows_all_of`]): its signer saw the
+/// whole page, so nothing in it passes unseen.
+#[must_use]
+pub fn shows_whole_page(before: &str, proposal: &PatchProposal) -> bool {
+    patch::parse(&proposal.diff)
+        .is_ok_and(|files| matches!(&files[..], [f] if f.shows_all_of(before)))
+}
+
+/// The `verified` entries of `page` that say a person reviewed it: each that
+/// cites a decision, and each that may be a human's.
+fn review_entries(page: &Page, roster: &Roster) -> Vec<Yaml> {
+    verified_entries(page)
+        .into_iter()
+        .filter(|e| e.get("decision").is_some() || may_be_human(e, roster))
+        .collect()
+}
+
+/// Whether the change from `before` (`None`: a creation) to `after` leaves the
+/// record of reviews to `vault apply`: it adds no `verified` entry that reads
+/// as a person's review, and takes away or alters none that cites a decision.
+///
+/// # Errors
+/// What it does instead, or a page that does not parse.
+pub fn check_review_entries(
+    before: Option<&str>,
+    after: &str,
+    roster: &Roster,
+) -> Result<(), String> {
+    let read =
+        |text: &str| parse_page("", text).map_err(|e| format!("the page does not parse: {e}"));
+    let old = match before {
+        Some(text) => review_entries(&read(text)?, roster),
+        None => Vec::new(),
+    };
+    let new = review_entries(&read(after)?, roster);
+    if new.iter().any(|e| !old.contains(e)) {
+        return Err("it adds or alters a review stamp, which only `vault apply` writes".to_owned());
+    }
+    if old
+        .iter()
+        .any(|e| e.get("decision").is_some() && !new.contains(e))
+    {
+        return Err("it takes away the stamp of a signed decision".to_owned());
+    }
+    Ok(())
+}
+
 /// Whether any of the lines `proposal` changed is left in `text`
 /// ([`patch::FilePatch::is_left_in`]), whatever stamps the page has. A diff
 /// that cannot be read is taken to be left.
@@ -518,8 +568,8 @@ fn parse_page(page_id: &str, text: &str) -> crate::error::Result<Page> {
 /// Apply a decided proposal to the page.
 ///
 /// `current` is the page text as it stands (`None` when the page does not
-/// exist). In order: a page that already cites the decision is
-/// [`Applied::AlreadyApplied`] and nothing else is checked; the diff is applied
+/// exist). A caller asks [`cites_decision`] first: this function does not look for a
+/// change that is already in the page. In order: the diff is applied
 /// strictly; the result is parsed; and the promotion state machine is driven
 /// through [`promotion::apply`] under `roster`. A page still in `Draft`
 /// first receives the proposer's `Propose` stamp. A content or schema decision
@@ -582,9 +632,14 @@ pub fn apply_promotion(
         }
         None => return Err(ApplyRefusal::NoBase { case }),
     }
+    if let Some(Err(e)) = current.map(decision_stamps) {
+        return Err(malformed(e));
+    }
     // `base` commits to the page's bytes, but the human is shown only the
-    // diff: an edit already in the page must not pass under this signature.
-    if let Some(Err(detail)) = current.map(check_own_stamp) {
+    // diff: an edit already in the page must not pass under this signature,
+    // unless the diff shows the whole page.
+    let unseen = current.filter(|text| !shows_whole_page(text, proposal));
+    if let Some(Err(detail)) = unseen.map(check_own_stamp) {
         return Err(ApplyRefusal::EditedAfterReview {
             case,
             page: page_id.to_owned(),
@@ -644,7 +699,10 @@ pub fn apply_promotion(
             return Err(ApplyRefusal::CustodialOverReview { case });
         }
         if stamps_after != stamps_before {
-            return Err(ApplyRefusal::ReviewStampChanged { case });
+            return Err(ApplyRefusal::ReviewStampChanged {
+                case,
+                detail: "it removes, alters or adds one, and no human decided it".to_owned(),
+            });
         }
         // Also any key another YAML reader could take for one of the two
         // (`Status`, `<<`).
@@ -652,8 +710,11 @@ pub fn apply_promotion(
             return Err(ApplyRefusal::CustodialOverReview { case });
         }
     }
-    // A human's decision may remove or alter an existing stamp: the human was
-    // shown the diff that does it. Nothing else may (above).
+    // A human's decision may take away an old stamp that cites no decision: the
+    // human was shown the diff that does it. No diff writes a review.
+    if let Err(detail) = check_review_entries(current, &text, roster) {
+        return Err(ApplyRefusal::ReviewStampChanged { case, detail });
+    }
     let mut state = before_state.unwrap_or_else(|| PromotionState::of(&page.okf(), roster));
 
     let refuse = |e: PromotionError| match e {
@@ -804,7 +865,7 @@ pub fn apply_promotion(
 /// A `verified` stamp that cites a decision, as `vault apply` writes one
 /// (read back by `vault apply` to tell whether a case is already applied, and
 /// by `vault verify`).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct DecisionStamp {
     /// Its position in the page's `verified` sequence.
     pub index: usize,
@@ -1398,6 +1459,41 @@ mod tests {
         );
     }
 
+    /// Steps the promotion rules do not have: a proposal in a human's name, and a
+    /// demotion of a page that is deprecated already.
+    #[test]
+    fn a_step_the_promotion_rules_do_not_have_is_refused() {
+        let mut p = amend();
+        p.proposer = format!("did:nostr:{B41}");
+        let c = citation(&p, B41, true);
+        let r = apply_bound(PAGE, Some(DRAFT), &p, &c, &roster());
+        assert_eq!(code(r), "ILLEGAL_TRANSITION");
+
+        let before = stable_page().replace("status: stable", "status: deprecated");
+        let after = before.replace("body", "body, again");
+        let p = proposal_with(Level::Demotion, swap_diff(&before, &after));
+        let c = citation(&p, B41, true);
+        let r = apply_bound(PAGE, Some(&before), &p, &c, &roster());
+        assert_eq!(code(r), "ILLEGAL_TRANSITION");
+    }
+
+    /// A header whose `status` or `verified` cannot be edited in place is refused, not rendered
+    /// again.
+    #[test]
+    fn a_header_that_cannot_be_edited_in_place_is_refused() {
+        for header in [
+            "type: &t Class\nalso: *t\n",
+            "type: Class\nverified: []\nstatus: >\n  draft\n",
+        ] {
+            let before = format!("---\n{header}---\nbody\n");
+            let after = before.replace("body", "text");
+            let p = proposal_with(Level::Content, swap_diff(&before, &after));
+            let c = citation(&p, B41, true);
+            let r = apply_bound(PAGE, Some(&before), &p, &c, &roster());
+            assert_eq!(code(r), "HEADER_NOT_EDITABLE", "{header}");
+        }
+    }
+
     #[test]
     fn a_custodial_demotion_is_refused() {
         let before = stable_page();
@@ -1759,11 +1855,13 @@ mod tests {
         assert!(carries(&after));
         assert!(carries(&after.replace("first claim", "another claim")));
         assert!(carries(&after.replace("second claim\n", "")));
-        assert!(!carries(
-            &after
-                .replace("first claim", "x")
-                .replace("second claim", "y")
-        ));
+        let altered = |t: &str| t.replace("first claim", "x").replace("second claim", "y");
+        assert!(!carries(&altered(&after)));
+        // The page still says its last change was this one.
+        let stamped = apply_promotion(PAGE, Some(DRAFT), &p, &citation(&p, B41, true), &roster())
+            .unwrap()
+            .text;
+        assert!(!change_is_left(&altered(&stamped), &p) && carries(&altered(&stamped)));
         // A change that only removed a line is taken out by putting it back.
         let shorter = DRAFT.replace("body\n", "");
         let p = proposal_with(Level::Content, whole_diff(DRAFT, &shorter))
@@ -1774,7 +1872,8 @@ mod tests {
     }
 
     /// A page edited after its last decision stamp takes no further change,
-    /// though the proposal commits to the page as edited.
+    /// though the proposal commits to the page as edited, unless its diff
+    /// shows the whole page.
     #[test]
     fn a_page_edited_after_its_stamp_takes_no_further_change() {
         let p = amend().with_base(page_digest(Some(DRAFT)));
@@ -1789,19 +1888,94 @@ mod tests {
             ),
         ] {
             let after = format!("{current}the change proposed\n");
-            let p = proposal_with(Level::Content, whole_diff(&current, &after))
-                .with_base(page_digest(Some(&current)));
-            let refused = apply_promotion(
-                PAGE,
-                Some(&current),
-                &p,
-                &citation(&p, B41, true),
-                &roster(),
-            )
-            .err()
-            .map(|e| e.code());
-            assert_eq!(refused, expected);
+            let last = current.lines().count();
+            let line = current.lines().last().unwrap();
+            let part = format!(
+                "--- a/{PAGE}\n+++ b/{PAGE}\n@@ -{last},1 +{last},2 @@\n {line}\n+the change proposed\n"
+            );
+            for (diff, expected) in [(part, expected), (whole_diff(&current, &after), None)] {
+                let p = proposal_with(Level::Content, diff).with_base(page_digest(Some(&current)));
+                let refused = apply_promotion(
+                    PAGE,
+                    Some(&current),
+                    &p,
+                    &citation(&p, B41, true),
+                    &roster(),
+                )
+                .err()
+                .map(|e| e.code());
+                assert_eq!(refused, expected);
+            }
         }
+    }
+
+    /// No diff writes a person's review, or takes away the stamp of a signed
+    /// decision, though a person approves it; a process's attestation, and an
+    /// old stamp that cites no decision, are the author's to change.
+    #[test]
+    fn a_diff_never_writes_a_review() {
+        let p = amend().with_base(page_digest(Some(DRAFT)));
+        let page = apply_promotion(PAGE, Some(DRAFT), &p, &citation(&p, B41, true), &roster())
+            .unwrap()
+            .text;
+        let entry = |by: &str, more: &str| {
+            page.replacen(
+                "verified:\n",
+                &format!("verified:\n- by: {by}\n  at: 2026-01-01T00:00:00Z\n{more}"),
+                1,
+            )
+        };
+        let by_hand =
+            format!("verified:\n- by: did:nostr:{B41}\n  at: 2026-01-01T00:00:00Z\n---\nbody");
+        let old = DRAFT.replacen("---\nbody", &by_hand, 1);
+        assert_ne!(old, DRAFT);
+        for (before, after, allowed) in [
+            (&page, entry("process:check/1.0", ""), true),
+            (&page, entry(&format!("did:nostr:{B41}"), ""), false),
+            (
+                &page,
+                entry("process:x/1.0", "  decision: invented\n"),
+                false,
+            ),
+            (&page, page.replace("decision:", "decided:"), false),
+            (
+                &page,
+                page.replace("  case: vault-", "  case: vault-0"),
+                false,
+            ),
+            (&old, DRAFT.to_owned(), true),
+        ] {
+            assert_eq!(
+                check_review_entries(Some(before), &after, &roster()).is_ok(),
+                allowed,
+                "{after}"
+            );
+            let p = proposal_with(Level::Content, whole_diff(before, &after))
+                .with_base(page_digest(Some(before)));
+            let refused =
+                apply_promotion(PAGE, Some(before), &p, &citation(&p, B41, true), &roster());
+            let code = refused.err().map(|e| e.code());
+            assert_eq!(
+                code,
+                (!allowed).then_some("REVIEW_STAMP_CHANGED"),
+                "{after}"
+            );
+        }
+        assert!(
+            check_review_entries(None, &page, &roster()).is_err(),
+            "a creation"
+        );
+    }
+
+    /// A page that does not parse is said to be that, not edited since a
+    /// review it never had.
+    #[test]
+    fn a_page_that_does_not_parse_is_malformed() {
+        let broken = "---\ntype: Class\ntype: Class\n---\nbody\n";
+        let diff = format!("--- a/{PAGE}\n+++ b/{PAGE}\n@@ -5,1 +5,1 @@\n-body\n+better\n");
+        let p = proposal_with(Level::Content, diff).with_base(page_digest(Some(broken)));
+        let refused = apply_promotion(PAGE, Some(broken), &p, &citation(&p, B41, true), &roster());
+        assert_eq!(refused.unwrap_err().code(), "MALFORMED");
     }
 
     #[test]

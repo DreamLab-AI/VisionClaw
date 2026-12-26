@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: f1032502623923b655384f7221a1e837a63c88ce
 verified_paths: [src/actors/mod.rs, src/actors/graph_service_supervisor.rs, tests/orchestration_improvements_test.rs]
 owner: jjohare
 review_trigger: a new supervision requirement that GraphServiceSupervisor cannot express
@@ -404,3 +404,11 @@ Where an earlier section says, in any wording, that the decision holds or is una
 - A loss is logged once and added to AppState::degraded_reason, so /readyz answers 503 and names the actor (`graph_service_supervisor.rs:552-557`, `app_state.rs:739-748`)
 - Restart, backoff, escalation, buffering and routing code, including the Escalate branch, is deleted from this supervisor (`supervisor_messages.rs:86`)
 - GraphServiceSupervisor::new takes AppState's ClientCoordinatorActor; SetClientCoordinatorAddr is deleted (`graph_service_supervisor.rs:370-373`, `app_state.rs:740-744`)
+
+## One route for shortest paths, 2026-12-26 at `977f325bd`
+
+`src/actors/graph_service_supervisor.rs` lost one forwarded message, `ComputeShortestPaths`. How children are checked, how a loss is reported and what the constructor takes are untouched. The clauses hold.
+
+## After the review, 2026-12-26 at `f10325026`
+
+`graph_service_supervisor.rs` gained one forwarding handler (`ReleaseHolder`, to the orchestrator, beside the one for `NodeInteractionMessage`). It does not restart, buffer or escalate anything, which is what this record removed. The clauses hold.

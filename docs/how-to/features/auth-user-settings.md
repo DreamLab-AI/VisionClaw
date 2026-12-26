@@ -38,14 +38,9 @@ Implemented server-side authentication middleware and per-user settings lookup f
 - Extracts pubkey and power_user status
 
 #### Settings Repository (`src/adapters/sqlite_settings_repository.rs`)
-- `User` row - Nostr pubkey-based user identity
-- `UserSettings` row - Full AppFullSettings per user
-- `UserFilter` row - Graph filter preferences per user
-- Methods:
-  - `get_user_settings(&pubkey)` - Retrieve user's personal settings
-  - `save_user_settings(&pubkey, settings)` - Save user's settings
-  - `get_user_filter(&pubkey)` - Retrieve user's filter
-  - `save_user_filter(&pubkey, filter)` - Save user's filter
+- `get_setting` and `set_setting` read and write the caller's own layer over the shared one, by public key
+- The personal graph filter is the key `user_filter` in that layer. It is stored and given back; a client states its own
+  filter when it connects, so the stored one does not change what a new connection is sent
 
 ### API Endpoints
 

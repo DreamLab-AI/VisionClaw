@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: a9a594029de16100a30715665d80e65424d6f34d
 verified_paths: [Cargo.toml, Cargo.lock, crates/vault/Cargo.toml, crates/vault/src/main.rs, crates/vault/tests/shared_layout.rs, src/services/corpus_source/local.rs]
 owner: jjohare
 review_trigger: a layout or discovery change, Ontomark dependency upgrade, or producer cutover
@@ -306,3 +306,23 @@ Where an earlier section says, in any wording, that the decision holds or is una
 - Feature-off builds preserve the old path (`src/services/corpus_source/local.rs:92-93`, `crates/vault/src/main.rs:433-439`)
 - Root checks are configuration validation, not a defence against concurrent replacement; GitHub ingestion is outside (`layout.rs:180-189`, `docs/VAULT-corpus-format.md`)
 - The format contract moves to 3.0.0 (`docs/VAULT-corpus-format.md:577`)
+
+## Vault follow-ups, 2026-12-26 at `e3a1adb8e`
+
+`crates/vault/src/main.rs` gained options for `vault propose` and a verdict for `vault verify`. The discovery of the layout and its refusal with exit code 2 are unchanged. The clauses hold.
+
+## The fifth read, 2026-12-26 at `38d8389ec`
+
+`Cargo.lock` gains one edge, `vault-core` to `similar`, a crate it held already. The `ontomark-compile` entry, both layout features and the refusal with exit code 2 are unchanged. The clauses hold.
+
+## The estate's libraries, 2026-12-26 at `868a4db1a`
+
+`Cargo.toml` moves two of the estate's own libraries, `nostr-bbs-core` to 1.0.0-beta.27 and `solid-pod-rs` to 0.5.0-alpha.30; `Cargo.lock` follows with `ipnet`, which the pod library now asks for, and nothing else. `ontomark-compile` stays at 0.6.3 without its reasoner, and the two features are as they were. The clauses hold.
+
+## Merged with the vault follow-ups, 2026-12-26 at `36170d76e`
+
+The library versions met the checks of `vault apply` in a merge. The two libraries are used there for verifying events and for the request a proposal is signed into, and both do what they did except for refusing upper-case keys and signatures (read by the reviewer in the published sources too). The filesystem layout checks come from ontomark's crates, whose pins did not move. The clauses hold.
+
+## Merged with the fifth read, 2026-12-26 at `a9a594029`
+
+The library versions met the repairs after the fifth read. `Cargo.lock` differs from that branch by the two libraries, `ipnet` and `percent-encoding`, which they now ask for (the earlier note names only the first). The `ontomark-compile` entry is the same. The clauses hold.

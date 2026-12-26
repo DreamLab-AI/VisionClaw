@@ -440,7 +440,7 @@ Where an earlier section says, in any wording, that the decision holds or is una
 
 **Differs**
 
-- Decision events do not write `prov:Agent` (`provenance_writer.rs:504-615`), so the triad is incomplete there. (VC-PROV-AGENT-MISSING)
+- Decision events do not write `prov:Agent` (`provenance_writer.rs:504-615`), so the triad is incomplete there. (VC-PROV-AGENT-MISSING) Settled 2026-12-26: versions and closures name their agent as one.
 - Not every activity is built by `build_activity_quads`: `build_assertion_version` and `build_closure` build their own. (VC-PROV-AGENT-MISSING)
 
 The decision is not changed by this note. The ids are rows of the open-work register.

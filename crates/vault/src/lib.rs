@@ -68,7 +68,6 @@ pub mod conflicts;
 mod diff;
 pub mod gaps;
 pub mod gate;
-pub mod history;
 #[cfg(feature = "jev")]
 pub mod jev_rank;
 pub mod model;
@@ -77,7 +76,9 @@ pub mod projection;
 pub mod propose;
 pub mod repair;
 pub mod validate;
-pub mod verify;
 pub mod whelk;
 
 pub use model::{ClassRecord, Corpus};
+// `vault apply` (the server library) makes the same check before it writes, so
+// the rule is `vault-core`'s.
+pub use vault_core::{history, verify};
