@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: bfd5442bae9c3f0e691d832591c9c0bf4cabed71
+verified_commit: 4add2aef4c9961434e9402482869bdd2ac02be29
 verified_paths: [src/services/acsp/forum_confirmation.rs, src/services/signed_decision.rs, src/services/headset_signer.rs, src/handlers/headset_signer_handler.rs, src/handlers/enrichment_proposals_handler.rs, src/adapters/sqlite_enrichment_repository.rs, migrations/sqlite/0008_decision_approver_label.sql, migrations/sqlite/0009_decision_supersessions.sql, migrations/sqlite/0010_case_lifecycle.sql, src/adapters/sqlite_enrichment_repository/lifecycle.rs, src/actors/case_application.rs, src/services/acsp/client.rs, src/actors/elevation_actor.rs, src/actors/decision_elevation_actor.rs, src/services/github_pr_service.rs, src/adapters/sqlite_enrichment_repository/lifecycle_properties.rs, src/adapters/sqlite_enrichment_repository/writer_scan.rs, src/config/security_profile.rs, xr-client/scripts/hud.gd, xr-client/scripts/hud_decisions.gd, client/src/features/control-center/governance/decisionHistory.ts, client/src/features/control-center/governance/AcspCaseQueue.tsx]
 owner: jjohare
 review_trigger: a change to VISIONCLAW_DECISION_APPROVERS labels or to the agent-only sign-off default; leaving development (see the checklist); a `nostr` or `nostr-sdk` version change (NIP-44 properties below); a headset that can hold a signer itself; a request to offer nostrconnect:// pairing
@@ -1050,7 +1050,7 @@ The elevation actor publishes the draft an approval was signed for, byte for byt
 - An open case whose text is from an earlier version is closed (`expired`) at boot, before the relay intake starts, and makes room for a new case in the same way.
 - While the server cannot judge a draft, the approved case waits: it stays `approved`, or goes back there from `applying`, under the cause `waiting` (`hold_application`), and is tried again once a cycle. As long as it goes on waiting its log does not grow. A supersession stops it as before, and a claim needs the outcome in force as before (I1, I2).
 - The case history and the lifecycle view give one general phrase as the reason (`NOT_NOW` in `src/actors/elevation_sight.rs`), and the view says in `nothing_proposed` when no cases are opened at all. `exact_reason` is added for a person who may see everything the draft names. A request that is not sent again has the same phrase.
-- The log says less too. The id of a case holds the name of its class, so the log's writer puts a reference in its place (`without_case_names` in `src/utils/log_filter.rs`). A case keeps its reference until the server stops. The words of a decision's reasoning are not logged, at any level, only how many characters there are.
+- The log says less too. The id of a case holds the name of its class, so the log's writer puts a reference in its place (`vc-elev-` and `vc-decelev-` ids; `without_case_names` in `src/utils/log_filter.rs`). A case keeps its reference until the server stops. The words of a decision's reasoning are not logged, at any level, only how many characters there are.
 
 A case that closed only because its request may not be sent again does not keep its class from being proposed again, as a new case.
 
@@ -1082,8 +1082,8 @@ The human's own signer (D5) now also signs the card and the intent of a spoken t
 
 The person's signer now also signs the card and intent of a spoken task and the decision on an agent's result, each compared with what was asked for (`forum_task.rs`, `forum_result.rs`), and every decision in `hud_decisions.gd` takes the shared second press and signs the hash of its body. In `elevation_actor.rs` an approved case waits or closes if not everybody may see its text; it is still claimed from the store and confirmed with the forum directly before the pull request. The clauses hold.
 
-## Re-verified, 2026-12-26 at `bfd5442ba`
+## Re-verified, 2026-12-26 at `4add2aef4`
 
-`elevation_actor.rs` changes the reason stored for a request that is not sent again, and no longer logs the reasoning of a decision. This makes the note "an elevation applies exactly what was signed" true for such a request too. D2 holds: the line in the log still has the approver's label. How a decision is signed, admitted and applied did not change. A decision is printed without the words of its reasoning (`RecordedDecision`'s `Debug`).
+`elevation_actor.rs` changes the reason stored for a request that is not sent again, and no longer logs the reasoning of a decision. This makes the note "an elevation applies exactly what was signed" true for such a request too. `decision_elevation_actor.rs` logged the reasoning until this revision; both actors now share one line without it (`log_decision` in `case_application.rs`). D2 holds: the line in the log still has the approver's label. How a decision is signed, admitted and applied did not change. A decision is printed without the words of its reasoning (`RecordedDecision`'s `Debug`).
 
 **Not checked clause by clause.** Checked by reading the diff against the decision.

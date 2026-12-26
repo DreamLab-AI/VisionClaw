@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: d40acfde3d141ee112a87db48bd6075e6cb61342
+verified_commit: 4add2aef4c9961434e9402482869bdd2ac02be29
 verified_paths: [crates/vault-core/src/apply.rs, crates/vault-core/src/proposal.rs, crates/vault-core/src/page.rs, crates/vault-core/src/patch.rs, crates/vault/src/verify.rs, crates/vault/tests/apply_cli.rs, crates/vault/src/propose.rs, src/services/vault_verify.rs, crates/vault/src/nostr.rs, crates/vault/src/main.rs, src/services/vault_apply.rs, src/services/vault_files.rs, crates/vault-core/src/header_edit.rs, crates/vault/src/history.rs, src/adapters/sqlite_enrichment_repository/approval_rule.rs, src/actors/case_application.rs, src/services/acsp/forum_confirmation.rs, src/adapters/sqlite_enrichment_repository/lifecycle.rs]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; a change to the forum's receipt endpoint (authority or stage ladder); a forum route that lists admins; grouped (multi-page) proposals becoming appliable; a demand that vault cases be applied by the server
@@ -427,3 +427,9 @@ The state table gained the wait of an approved application; `vault apply` still 
 ## Re-verified, 2026-12-26 at `d40acfde3`
 
 `src/adapters/sqlite_enrichment_repository/lifecycle.rs` gains a wait that keeps an approval, and a way to close a case so that its subject is proposed anew; `src/actors/case_application.rs` gains the call for the wait. Only the elevation actor calls either, so `vault apply` keeps its states, its claim and its confirmation directly before the write. `src/services/acsp/forum_confirmation.rs` changed in its stand-in for tests only. The difference in the wording of the reference, recorded on 2026-12-26, stands. The other clauses hold.
+
+## Re-verified, 2026-12-26 at `4add2aef4`
+
+`case_application.rs` gains `log_decision`, which logs a decision without its reasoning. How a confirmed decision is claimed, applied, held or failed did not change.
+
+**Not checked clause by clause.** Checked by reading the diff against the decision.
