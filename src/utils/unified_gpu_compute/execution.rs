@@ -78,6 +78,10 @@ fn peripheral_shell_radius(aabb: &Aabb, viewport_bounds: f32) -> f32 {
     diagonal.min(PERIPHERAL_SHELL_UNBOUNDED_CAP)
 }
 
+/// A synchronous copy, as is [`safe_copy_from_device`]: both run on stream 0. They are in order with
+/// the kernels only because the step stream is a blocking one. The engine asks for NON_BLOCKING, but
+/// `cust` 0.3 drops that flag. `step_truth_gpu_tests` fail if a stream that does not wait for stream 0
+/// ever takes its place; then every copy here has to be ordered by hand.
 fn safe_copy_to_device<T: cust::memory::DeviceCopy>(
     dest: &mut DeviceBuffer<T>,
     src: &[T],
@@ -5737,5 +5741,108 @@ mod step_truth_gpu_tests {
         );
         assert!(got.is_err(), "the step reported success");
         assert_eq!(before, after, "the buffers were swapped");
+    }
+
+    #[test]
+    #[ignore = "needs CUDA device"]
+    fn the_scene_box_is_read_after_its_kernel() {
+        let Some((_ctx, mut g)) = engine() else {
+            return;
+        };
+        // Once before: loading a kernel for its first launch waits for the card by itself.
+        g.reduce_scene_aabb().expect("box");
+        let one = vec![7.0; N];
+        g.upload_positions(&one, &one, &one).expect("positions");
+        hold_up(&g);
+        let scene = g.reduce_scene_aabb().expect("box");
+        assert_eq!(
+            (scene.min, scene.max),
+            ([7.0; 3], [7.0; 3]),
+            "the box of the positions before"
+        );
+    }
+
+    #[test]
+    #[ignore = "needs CUDA device"]
+    fn the_stability_answer_is_read_after_its_kernel() {
+        let Some((_ctx, mut g)) = engine() else {
+            return;
+        };
+        let mut p = quiet();
+        p.stability_threshold = 0.1;
+        // Once before, as above.
+        g.system_at_rest(&p).expect("check");
+        hold_up(&g);
+        let at_rest = g.system_at_rest(&p).expect("check");
+        assert!(
+            at_rest,
+            "no node moves, but the check was read as not at rest"
+        );
+    }
+
+    #[test]
+    #[ignore = "needs CUDA device"]
+    fn positions_are_read_after_the_work_that_writes_them() {
+        let Some((_ctx, mut g)) = engine() else {
+            return;
+        };
+        hold_up(&g);
+        // SAFETY: a memset over a whole live allocation, ordered on the step stream.
+        unsafe { g.pos_in_x.set_32_async(0, &g.stream).expect("memset") };
+        let (x, _, _) = g.get_node_positions().expect("positions");
+        assert!(x.iter().all(|&v| v == 0.0), "read before the write");
+    }
+
+    /// A step that was given up can still be running when the next one starts, and must keep the
+    /// parameters it was started with.
+    #[test]
+    #[ignore = "needs CUDA device"]
+    fn new_parameters_do_not_reach_work_already_queued() {
+        let Some((_ctx, mut g)) = engine() else {
+            return;
+        };
+        let mut old = quiet();
+        old.feature_flags = FeatureFlags::ENABLE_REPULSION;
+        old.repel_k = 100.0;
+        old.repulsion_cutoff = 400.0;
+        let queue = |g: &UnifiedGPUCompute| {
+            let kernel = g
+                ._module
+                .get_function("repulsion_all_pairs_kernel")
+                .unwrap();
+            let stream = &g.stream;
+            // SAFETY: every buffer holds N elements; the three optional inputs are null.
+            unsafe {
+                launch!(kernel<<<(N as u32).div_ceil(256), 256, 0, stream>>>(
+                    g.degree_weight.as_device_ptr(),
+                    g.spring_scale.as_device_ptr(),
+                    g.node_rank.as_device_ptr(),
+                    g.repulsion_out_x.as_device_ptr(),
+                    g.repulsion_out_y.as_device_ptr(),
+                    g.repulsion_out_z.as_device_ptr(),
+                    N as i32,
+                    DevicePointer::<i32>::null(),
+                    DevicePointer::<f32>::null(),
+                    DevicePointer::<i32>::null(),
+                    0i32
+                ))
+                .expect("launch");
+            }
+        };
+        // Three buffers no quiet step writes stand in for the positions, so that only the
+        // parameters differ between the two launches.
+        let spread: Vec<f32> = (0..g.degree_weight.len()).map(|i| i as f32).collect();
+        g.degree_weight.copy_from(&spread).expect("x");
+        g.spring_scale.copy_from(&spread).expect("y");
+        g.node_rank.copy_from(&spread).expect("z");
+        g.execute(old).expect("step");
+        queue(&g);
+        let want = read(&g.repulsion_out_x);
+        assert!(want.iter().any(|&v| v != 0.0));
+
+        hold_up(&g);
+        queue(&g);
+        g.execute(quiet_with_repel(0.0)).expect("step");
+        assert_eq!(read(&g.repulsion_out_x), want);
     }
 }
