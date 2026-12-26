@@ -56,7 +56,8 @@ export function resolvePath(path: string): string {
       /^https?:\/\/[^/]*(?:visionclaw-jss|jss|localhost)[^/]*(?::\d+)?\/(.*)$/;
     const match = path.match(jssPattern);
     if (match) {
-      return `${SOLID_POD_BASE_URL}/${match[1]}`;
+      // The server names a pod by its whole address, which has the proxy's prefix already.
+      return `${SOLID_POD_BASE_URL}/${match[1].replace(/^solid\//, '')}`;
     }
     return path;
   }

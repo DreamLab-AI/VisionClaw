@@ -445,8 +445,8 @@ read-only guard defaults off (`public_demo.rs:29-33`, `unwrap_or(false)`).
   (border points → noise), PageRank (dangling-kernel block bound bug); LOF fixed.
   Node embeddings (legacy ADR-072) are effectively random (hash bag-of-characters).
 - **Sources-of-truth conflict**: Oxigraph (132) vs Pod write-master (050/052) vs
-  GitHub `public::true` (051) vs RuVector agent memory (030). `deleteAgentMemory()`
-  has no reverse tombstone to RuVector — deletion does not revoke agent memory.
+  GitHub `public::true` (051) vs RuVector agent memory (030). The browser's
+  own way to delete agent memory in a pod was never called and has gone (ADR-2238); RuVector has no erasure by subject.
 - **No estate-wide erasure/backup design**: `scripts/backup-sqlite.sh` covers
   SQLite only. Oxigraph now has a point-in-time backup (corrected 2026-11-23): the
   server checkpoints the store every 6 hours (`src/main.rs:717-721`, on by default in

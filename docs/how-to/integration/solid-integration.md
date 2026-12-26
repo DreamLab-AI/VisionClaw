@@ -11,7 +11,6 @@ tags:
   - authentication
   - ldp
   - rdf
-  - agent-memory
   - sparql-patch
   - type-index
 updated-date: 2026-04-03
@@ -25,7 +24,7 @@ dependencies:
 
 ## Overview
 
-VisionClaw integrates with [Solid](https://solidproject.org/) (Social Linked Data) via the [JavaScript Solid Server (JSS)](https://github.com/JavaScriptSolidServer/JavaScriptSolidServer) to provide decentralized, user-controlled data storage. Each user gets a personal Pod where they own their graph views, ontology contributions, agent memory, and preferences.
+VisionClaw integrates with [Solid](https://solidproject.org/) (Social Linked Data) via the [JavaScript Solid Server (JSS)](https://github.com/JavaScriptSolidServer/JavaScriptSolidServer) to provide decentralized, user-controlled data storage. Each user gets a personal Pod where they own their saved graph views and whatever they put there themselves.
 
 ### About JSS
 
@@ -63,8 +62,7 @@ Browser (React + Three.js)
     │   └── Graph Views (save/load/list)         │
     │                                            ▼
     ├── Nginx (/solid/* proxy) ──────────► JSS (port 3030)
-    │   ├── /solid/{pod}/settings/               │
-    │   ├── /solid/{pod}/agents/{id}/memory/     │
+    │   ├── /solid/{pod}/preferences/            │
     │   └── /solid/.notifications (WebSocket)    │
     │                                            │
     └── (ontology reads: services/jss) ──────────┘
@@ -142,27 +140,19 @@ The client no longer has either: nothing called them. ADR-2238 names the last co
 
 ## Pod Structure
 
-Each user's Pod follows this directory structure:
+The server names these folders when it is asked for a pod (`pod_structure` in `src/handlers/solid_proxy_handler.rs`).
+VisionClaw writes the graph views; the others are there for their owner.
 
 ```
 /{npub}/
-  profile/
-    card                           # WebID profile (JSON-LD)
-  settings/
-    graph-views/                   # Saved graph views
+  profile/card                     # WebID profile
+  preferences/
+    graph-views/                   # Saved graph views, made by the first save
       ai-research.jsonld
-      default.jsonld
-    publicTypeIndex.jsonld         # Type Index for discovery
-    preferences/                   # App preferences
-  ontology_contributions/          # Proposed ontology changes
-  ontology_proposals/              # Formal proposals
-  ontology_annotations/            # Node/edge annotations
-  agents/
-    coder-agent/
-      memory/                      # Agent memory entries
-        auth-pattern.jsonld
-        debug-strategy.jsonld
-      .acl                         # WAC: agent Read+Append, user full Control
+  ontology/
+    contributions/
+    proposals/
+    annotations/
   inbox/                           # Linked Data Notifications
   .acl                             # Root access control
 ```

@@ -15,6 +15,7 @@ import {
   JsonLdDocument,
   sanitizePreferenceKey,
   fetchWithAuth,
+  resolvePath,
   fetchJsonLd,
   putResource,
   postResource,
@@ -149,6 +150,14 @@ class SolidPodService {
     return work(structure);
   }
 
+  /** The same for reading: what is still on its way when the person changes is not given to the next one. */
+  private async readOwnPod<T>(none: T, work: (structure: PodStructure) => Promise<T>): Promise<T> {
+    const who = nostrAuth.getCurrentUser()?.pubkey;
+    const found = await this.inOwnPod(none, work);
+    if (nostrAuth.getCurrentUser()?.pubkey !== who) throw new Error('The person signed in has changed.');
+    return found;
+  }
+
   // =========================================================================
   // Graph views
   // =========================================================================
@@ -176,9 +185,9 @@ class SolidPodService {
   }
 
   public async loadGraphView(name: string): Promise<Record<string, unknown> | null> {
-    const safeName = sanitizePreferenceKey(name);
-    return this.inOwnPod<Record<string, unknown> | null>(null, async (structure) => {
+    return this.readOwnPod<Record<string, unknown> | null>(null, async (structure) => {
       try {
+        const safeName = sanitizePreferenceKey(name);
         return (await fetchJsonLd(`${structure.preferences}graph-views/${safeName}.jsonld`)) as Record<string, unknown>;
       } catch { logger.warn(`Graph view "${name}" not found in Pod`); return null; }
     });
@@ -186,9 +195,9 @@ class SolidPodService {
 
   /** Names of the saved views, or null when the Pod could not be read. */
   public async listGraphViews(): Promise<string[] | null> {
-    return this.inOwnPod<string[] | null>(null, async (structure) => {
+    return this.readOwnPod<string[] | null>(null, async (structure) => {
       try {
-        const response = await fetchWithAuth(`/solid${structure.preferences}graph-views/`, {
+        const response = await fetchWithAuth(resolvePath(`${structure.preferences}graph-views/`), {
           headers: { Accept: 'application/ld+json' },
         });
         // The folder is created by the first save, so a missing one holds no views.

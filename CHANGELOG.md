@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   their sign-in ends and the card says why. Only role changes and the like were refused before.
 - A graph view goes to the pod of the person who saved it, or nowhere: it could reach the next one's sign-in while the pod was
   being asked for.
+- Listing the saved views asked for an address that does not exist, and on localhost so did saving and loading.
 - Keys that older versions left in the tab's storage are wiped at the start. They used to be read back.
 
 ### 2026-12-26: the graph in levels

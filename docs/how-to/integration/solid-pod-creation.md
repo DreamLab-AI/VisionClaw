@@ -2,7 +2,7 @@
 
 ## Overview
 
-VisionClaw integrates with JavaScript Solid Server (JSS) to provide user-owned data pods for ontology contributions, personal preferences, and agent memory. This document describes the pod creation and management flow.
+VisionClaw integrates with JavaScript Solid Server (JSS) to provide user-owned data pods. VisionClaw keeps saved graph views there. This document describes the pod creation and management flow.
 
 ## Architecture
 

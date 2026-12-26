@@ -196,6 +196,64 @@ describe('SolidPodService', () => {
       expect(JSON.parse(mockFetch.mock.calls[1][1].body)).toMatchObject({ name: 'mine', physics: { damping: 1 } });
     });
 
+    // The server names a pod by its whole address: `pod_structure` in src/handlers/solid_proxy_handler.rs.
+    it.each([
+      ['http://localhost:3001', '/solid/npub1p/preferences/graph-views/'],
+      ['https://vc.example.org', 'https://vc.example.org/solid/npub1p/preferences/graph-views/'],
+    ])('finds the views of a pod the server at %s names', async (origin, folder) => {
+      const { default: solidPodService } = await import('../SolidPodService');
+      const named = { ok: true, json: async () => ({ structure: { preferences: `${origin}/solid/npub1p/preferences/` } }) };
+      const asked = async (work: () => Promise<unknown>, answer: object) => {
+        mockFetch.mockReset().mockResolvedValueOnce(named).mockResolvedValueOnce({ ok: true, status: 200, json: async () => answer });
+        await work();
+        return mockFetch.mock.calls[1][0];
+      };
+      expect(await asked(() => solidPodService.saveGraphView('mine', {}), {})).toBe(`${folder}mine.jsonld`);
+      expect(await asked(() => solidPodService.loadGraphView('mine'), {})).toBe(`${folder}mine.jsonld`);
+      expect(await asked(() => solidPodService.listGraphViews(), {})).toBe(folder);
+    });
+
+    it('gives nobody what the person before them asked for', async () => {
+      const { default: solidPodService } = await import('../SolidPodService');
+      const { nostrAuth } = await import('../nostrAuthService');
+      const first = nostrAuth.getCurrentUser();
+      try {
+        for (const work of [() => solidPodService.loadGraphView('mine'), () => solidPodService.listGraphViews()]) {
+          (nostrAuth.getCurrentUser as Mock).mockReturnValue(first);
+          mockFetch.mockReset().mockResolvedValueOnce(pod).mockResolvedValueOnce({ ok: true, status: 200, json: async () => {
+            (nostrAuth.getCurrentUser as Mock).mockReturnValue({ pubkey: 'other' });
+            return { physics: { damping: 1 } };
+          } });
+          await expect(work()).rejects.toThrow(/changed/);
+        }
+      } finally {
+        (nostrAuth.getCurrentUser as Mock).mockReturnValue(first);
+      }
+    });
+
+    it('starts the second request in the very step that checked the person', async () => {
+      const { default: solidPodService } = await import('../SolidPodService');
+      const who = (await import('../nostrAuthService')).nostrAuth.getCurrentUser as Mock;
+      const first = who();
+      let podKnown = false;
+      // They leave right after the check: the request has to know its person by then, or it goes out as nobody's.
+      who.mockImplementation(() => { if (podKnown) queueMicrotask(() => who.mockReturnValue(null)); return first; });
+      mockFetch.mockReset().mockResolvedValue({ ok: true, json: async () => { podKnown = true; return pod.json(); } });
+      try {
+        await expect(solidPodService.saveGraphView('mine', {})).rejects.toThrow(/changed/);
+        expect(mockFetch).toHaveBeenCalledOnce();
+      } finally {
+        who.mockReset().mockReturnValue(first);
+      }
+    });
+
+    it('cleans the name, and does not call a refused save a saved one', async () => {
+      const { default: solidPodService } = await import('../SolidPodService');
+      mockFetch.mockReset().mockResolvedValueOnce(pod).mockResolvedValueOnce({ ok: false, status: 403, text: async () => '' });
+      expect(await solidPodService.saveGraphView('a/../b', {})).toBe(false);
+      expect(mockFetch.mock.calls[1][0]).toMatch(/graph-views\/[^/]+\.jsonld$/);
+    });
+
     it('says so when there is no pod', async () => {
       const { default: solidPodService } = await import('../SolidPodService');
       mockFetch.mockResolvedValue({ ok: false, json: async () => ({ error: 'no' }) });

@@ -59,7 +59,7 @@ Connecting VisionClaw to external services and the Solid data plane.
 |-------|------|
 | [ComfyUI Service Integration](integration/comfyui-service-integration.md) | Run ComfyUI as a supervised service on port 8188 with the API bridge. |
 | [Git over HTTP](integration/git-over-http.md) | Enable the git smart-HTTP backend on a Solid pod, then clone and push pod containers as git remotes with WAC authorisation and NIP-98 signed push. |
-| [Solid Pod Integration](integration/solid-integration.md) | Wire decentralised user data, graph views, ontology governance, agent memory, and Type Index discovery via JSS. |
+| [Solid Pod Integration](integration/solid-integration.md) | The user's pod: saved graph views, the pod browser and the editor. |
 | [Solid Pod Creation](integration/solid-pod-creation.md) | Provision and manage per-user Solid Pods. |
 
 ---
