@@ -301,7 +301,6 @@ An independent review read the redesign at `723b5d747` and would not merge it un
 
 **What remains.** Reversing an applied change, a supersession that brings an approval back into force, and timing around the pull-request call (register VC-H-0826) stay for a person (pending review). Two VisionClaw processes on one data directory are still not supported. Not run: a live relay, forum, signer, GitHub, server start, or the actors' message ordering.
 
-
 ## Re-verification — 2026-12-21 (`adc4ba296`)
 
 `adc4ba296` removes a needless `mut` from the single-writer scan (`writer_scan.rs`); behaviour is unchanged. The note above holds.
@@ -705,7 +704,6 @@ The merged tree of the revamp branches. `src/handlers/enrichment_proposals_handl
 
 **Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (792 passed, 3 ignored) and the GUT suite under software GL (827 of 827 passed). No headset was used.
 
-
 ## Re-verified 2026-12-23 (`753963027`, access follows the stored role)
 
 ## Re-verified 2026-12-23 (`6581f3852`, withdrawn features)
@@ -876,8 +874,6 @@ All seven reviewed branches are in.
 
 **Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
-
-
 ## Re-verified 2026-12-25 (`d65fb03f0`, small truths in the headset)
 
 `hud.gd`: two small doors for the Agents page, a line of text under its list and whether that list is open. Approvals and signing are untouched.
@@ -896,17 +892,17 @@ All seven reviewed branches are in.
 
 **Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
-## Re-verified 2026-12-25 (`16cbfaa71`, Eighth bundle: reviewed parts together)
-
-engine-breaks e59177741 and spoken-replies e20b6edd2
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
 ## Re-verified 2026-12-25 (`b6c9fcde5`, the headset's pieces together)
 
 Several branches of the headset meet here, each verified on its own above. Where they touch the same files, both changes stand and nothing of this record is altered by their meeting.
 
 **Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`16cbfaa71`, Eighth bundle: reviewed parts together)
+
+engine-breaks e59177741 and spoken-replies e20b6edd2
+
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`1f4fa7b12`, Ninth bundle: reviewed parts together)
 
@@ -1037,3 +1033,9 @@ The first form of the shared poll read the list of approvers and the time once f
 ## A helper for tests, 2026-12-26 at `5c07a8e91`
 
 `lifecycle.rs` gained a helper compiled for tests only, which makes the store refuse to change one case. The state machine, its transitions and the single writer of the case tables are untouched. The clauses hold.
+
+## Re-verified 2026-12-25 (`d238bd563`, one second press)
+
+`hud_decisions.gd`: Approve and Deny still take two presses, and the second now counts from when its question has been drawn. What is signed and sent is untouched.
+
+**Not checked clause by clause.** Checked by reading the diff.

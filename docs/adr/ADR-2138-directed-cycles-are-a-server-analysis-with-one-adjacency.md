@@ -408,6 +408,12 @@ The controls of decision 5 have moved: Planes and Radial are under Layout › Sh
 
 `hud.gd`: one line that passes the state of the new Spoken replies switch to its page. Cycles are untouched.
 
+## Re-verified 2026-12-25 (`b6c9fcde5`, the headset's pieces together)
+
+Several branches of the headset meet here, each verified on its own above. Where they touch the same files, both changes stand and nothing of this record is altered by their meeting.
+
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
+
 ## Re-verified 2026-12-25 (`9fa6e55b4`, one value per setting)
 
 `settings_routes.rs`: ranges come from one table and old visual keys are converted. `hud.gd` passes on whether the hierarchy's spheres act. The cycle switch is untouched.
@@ -423,12 +429,6 @@ The controls of decision 5 have moved: Planes and Radial are under Layout › Sh
 ## Re-verified 2026-12-25 (`e280a0d99`, merge with candidate-8)
 
 The two branches read above are joined. `hud.gd`: one side passes on whether Spheres act, the other the switch for spoken replies.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`b6c9fcde5`, the headset's pieces together)
-
-Several branches of the headset meet here, each verified on its own above. Where they touch the same files, both changes stand and nothing of this record is altered by their meeting.
 
 **Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
@@ -470,3 +470,9 @@ Where an earlier section says, in any wording, that the decision holds or is una
 ## One writer for the constraints on the card, 2026-12-26 at `d244bb982`
 
 `settings_routes.rs`: saving the constraint settings no longer sends them on. The list of layout modes and the cycles route are untouched. The clauses hold.
+
+## Re-verified 2026-12-25 (`61caeab54`, one second press)
+
+The second press is one script for its four places and counts from when its question was drawn; a teleport reaches across the room and stays inside it; a refused write says what is missing. Nothing this record decides is altered.
+
+**Not checked clause by clause.** Checked by reading the diff.

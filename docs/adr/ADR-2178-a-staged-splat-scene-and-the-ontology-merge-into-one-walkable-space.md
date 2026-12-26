@@ -335,6 +335,12 @@ The scanned scene keeps its 6 m as a room of its own, and the merged space its l
 
 The merge joins two changes checked before, each above. The scripts now differ from main only by the Spoken replies switch and its key.
 
+## Re-verified 2026-12-25 (`b6c9fcde5`, the headset's pieces together)
+
+Several branches of the headset meet here, each verified on its own above. Where they touch the same files, both changes stand and nothing of this record is altered by their meeting.
+
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
+
 ## Re-verified 2026-12-25 (`9fa6e55b4`, one value per setting)
 
 `graph_scene.gd`: the Spread, Spheres and distance buttons take step, range and default from the server's table; with LinLog on, Spread writes the scaling ratio. `hud.gd` passes on whether the hierarchy's spheres act. The splat scene is untouched.
@@ -350,12 +356,6 @@ The merge joins two changes checked before, each above. The scripts now differ f
 ## Re-verified 2026-12-25 (`e280a0d99`, merge with candidate-8)
 
 The two branches read above are joined. `hud.gd`: one side passes on whether Spheres act, the other the switch for spoken replies. `graph_scene.gd`: one side reads step and range of the layout buttons from the server's table, the other passes on the switch for spoken replies.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`b6c9fcde5`, the headset's pieces together)
-
-Several branches of the headset meet here, each verified on its own above. Where they touch the same files, both changes stand and nothing of this record is altered by their meeting.
 
 **Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
@@ -394,3 +394,9 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - 3a. Viewer scale = metresPerUnit x multiplier in {0.25, 0.5, 0.71, 1, 1.41, 2}, stored in xr.merged_splat_scale; a step re-scales about the user's floor point (`space_portals.gd:101`, `graph_scene.gd:2051-2062`)
 - 3b. Amendment 2026-12-25: both grips also turn, move and scale the space, unstored, kept through a step, dropped by Fit view (`graph_scene.gd:4696-4698`, `space_portals.gd`)
 - 4. Off by default: only with the splat scene on (XR_SPLATS=1 or the HUD toggle) and a staged asset loaded (`xr_prefs.gd:144-150`, `graph_scene.gd:1747`)
+
+## Re-verified 2026-12-25 (`d238bd563`, one second press)
+
+The second press is one script for its four places and counts from when its question was drawn; a teleport reaches across the room and stays inside it; a refused write says what is missing. Nothing this record decides is altered.
+
+**Not checked clause by clause.** Checked by reading the diff.

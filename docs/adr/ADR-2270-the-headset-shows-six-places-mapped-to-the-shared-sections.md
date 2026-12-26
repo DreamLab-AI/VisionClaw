@@ -93,6 +93,12 @@ The shared section Look gains a row that the headset shows on Show › In view, 
 
 `hud.gd`: one line that passes the state of the new Spoken replies switch to its page. The switch stands on Settings, under Voice & beat; no place or page is added.
 
+## Re-verified 2026-12-25 (`b6c9fcde5`, the headset's pieces together)
+
+Several branches of the headset meet here, each verified on its own above. Where they touch the same files, both changes stand and nothing of this record is altered by their meeting.
+
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
+
 ## Re-verified 2026-12-25 (`9fa6e55b4`, one value per setting)
 
 `ia.json`: three settings left the list and the hierarchy's words changed. `hud.gd` passes on whether the hierarchy's spheres act. The six places are the same.
@@ -102,12 +108,6 @@ The shared section Look gains a row that the headset shows on Show › In view, 
 ## Re-verified 2026-12-25 (`e280a0d99`, merge with candidate-8)
 
 The two branches read above are joined. `hud.gd`: one side passes on whether Spheres act, the other the switch for spoken replies.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`b6c9fcde5`, the headset's pieces together)
-
-Several branches of the headset meet here, each verified on its own above. Where they touch the same files, both changes stand and nothing of this record is altered by their meeting.
 
 **Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
@@ -178,3 +178,9 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - 6c. Layout mode, rings and forces take one press and say "for everyone" (`hud_layout_pages.gd:49`)
 - 7. Voice shows, hides, moves, opens and mutes; it does not unmute and changes nothing that others see (`xr-client/rust/src/voice_command.rs:14-36`, `voice_control.gd`)
 - 8. Sizes are given in degrees, and a panel summoned by a bare hand stands at 0.46 m (`docs/XR-client.md:1374-1387`, `graph_scene.gd:4181-4185`)
+
+## Re-verified 2026-12-25 (`d238bd563`, one second press)
+
+The second press is one script for its four places and counts from when its question was drawn; a teleport reaches across the room and stays inside it; a refused write says what is missing. Nothing this record decides is altered.
+
+**Not checked clause by clause.** Checked by reading the diff.

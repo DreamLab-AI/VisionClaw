@@ -412,6 +412,12 @@ Decision 1 as amended above: the room's size is a setting (ADR-2271), no longer 
 
 The merge joins two changes checked before, each above. The scripts now differ from main only by the Spoken replies switch and its key.
 
+## Re-verified 2026-12-25 (`b6c9fcde5`, the headset's pieces together)
+
+Several branches of the headset meet here, each verified on its own above. Where they touch the same files, both changes stand and nothing of this record is altered by their meeting.
+
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
+
 ## Re-verified 2026-12-25 (`9fa6e55b4`, one value per setting)
 
 `graph_scene.gd`: the Spread, Spheres and distance buttons take step, range and default from the server's table; with LinLog on, Spread writes the scaling ratio. `hud.gd` passes on whether the hierarchy's spheres act. Entering a volume is untouched.
@@ -427,12 +433,6 @@ The merge joins two changes checked before, each above. The scripts now differ f
 ## Re-verified 2026-12-25 (`e280a0d99`, merge with candidate-8)
 
 The two branches read above are joined. `hud.gd`: one side passes on whether Spheres act, the other the switch for spoken replies. `graph_scene.gd`: one side reads step and range of the layout buttons from the server's table, the other passes on the switch for spoken replies.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`b6c9fcde5`, the headset's pieces together)
-
-Several branches of the headset meet here, each verified on its own above. Where they touch the same files, both changes stand and nothing of this record is altered by their meeting.
 
 **Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
@@ -480,3 +480,9 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - 7. Refusals return false and change nothing: native arm active or pending; unknown, closed, hidden or offline target; already entered; transition in flight. Room loss ends the space through the dim. (`space_portals.gd`, `graph_scene.gd:1848-1857`)
 - 8. The ring stays the default, portal mode is opt-in, and Codescape drag is still refused locally in portal mode. (`backend_caps.gd`, `graph_scene.gd:362-383`)
 - 9. Budget hook: weights 1.0 for the entered volume and 0.15 for the others, all 1.0 on leave, guarded by has_method. (`space_portals.gd`, `graph_scene.gd:1862-1868`)
+
+## Re-verified 2026-12-25 (`d238bd563`, one second press)
+
+The second press is one script for its four places and counts from when its question was drawn; a teleport reaches across the room and stays inside it; a refused write says what is missing. Nothing this record decides is altered.
+
+**Not checked clause by clause.** Checked by reading the diff.

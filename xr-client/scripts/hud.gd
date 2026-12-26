@@ -10,6 +10,7 @@ extends Node3D
 ##   Root/Header, Root/TabBar, Root/Tabs (rail and pages, "<PageId>Page"), Root/Actions
 ##   InterventionPanel, DocumentPanel, DwellReticle (HUD.tscn)
 
+const SecondPress := preload("res://scripts/second_press.gd")
 const XRTheme := preload("res://scripts/xr_theme.gd")
 const HudIa := preload("res://scripts/hud_ia.gd")
 const Widgets := preload("res://scripts/hud_widgets.gd")
@@ -50,11 +51,6 @@ const MIC_VOICE_HINT := "While you hold to talk, your voice goes to the graph's 
 const MIC_MUTED_HINT := "Nothing in this headset can open the microphone. Press Unmute to be heard"
 const MIC_SENDING_HINT := "What you said is still on its way to the graph's server. Press Mute to drop the rest"
 const MIC_IDLE_HINT := "The microphone is closed, and nothing is sent. Hold to talk or Hear the beat opens it"
-
-## A second press on a button that acts for everyone counts after CONFIRM_MIN_GAP_MS and before
-## CONFIRM_SECONDS (hud_decisions.gd says why).
-const CONFIRM_MIN_GAP_MS: int = Decisions.CONFIRM_MIN_GAP_MS
-const CONFIRM_SECONDS: float = Decisions.CONFIRM_SECONDS
 
 signal join_requested(room_urn: String)
 signal mute_toggled(muted: bool)
@@ -132,11 +128,8 @@ var _clock_ms: Callable = Time.get_ticks_msec   # a test hands in its own
 var _credits: String = ""
 var _overlays: Array[Control] = []
 var _covered: bool = false
-# The button pressed once that waits for its second press.
-var _shared_armed: Button = null
-var _shared_armed_text: String = ""
-var _shared_armed_ms: int = 0
-var _shared_timer: Timer = null
+# Holds the button that acts for everyone and was pressed once.
+var _shared_press := SecondPress.new()
 
 
 func _ready() -> void:
@@ -144,12 +137,9 @@ func _ready() -> void:
 	($HudPanel.material_override as StandardMaterial3D).albedo_texture = $HudViewport.get_texture()
 	XRTheme.lay_over($HudPanel.material_override as StandardMaterial3D, OVERLAY_RENDER_PRIORITY)
 	hud_control.theme = XRTheme.create()
-	_shared_timer = Timer.new()
-	_shared_timer.one_shot = true
-	_shared_timer.timeout.connect(_disarm_shared)
-	add_child(_shared_timer)
+	add_child(_shared_press)
 	widgets.emit = func(action: String) -> void: control_pressed.emit(action)
-	widgets.second_press = _second_press
+	widgets.second_press = _shared_press.press_button
 	_build()
 	add_child(decisions)
 	decisions.setup(self, intervention_panel, $DecideHttp)
@@ -318,7 +308,7 @@ func shared_scope_text() -> String:
 func show_page(id: String) -> void:
 	if not _pages.has(id):
 		return
-	_disarm_shared()
+	_shared_press.forget()
 	find_pages.close_keyboards()
 	room_pages.close_keyboard()
 	_active_page = id
@@ -366,31 +356,6 @@ func _check_overflow(id: String) -> void:
 		push_warning("[HUD overflow] page '%s' needs %.0fpx but its host is %.0fpx" % [id, need, have])
 
 
-# --- the second press ------------------------------------------------------------------
-
-func _second_press(b: Button, again: String) -> bool:
-	if _shared_armed == b:
-		if Time.get_ticks_msec() - _shared_armed_ms < CONFIRM_MIN_GAP_MS:
-			_shared_armed_ms = Time.get_ticks_msec()
-			return false
-		_disarm_shared()
-		return true
-	_disarm_shared()
-	_shared_armed = b
-	_shared_armed_text = b.text
-	_shared_armed_ms = Time.get_ticks_msec()
-	b.text = again
-	_shared_timer.start(CONFIRM_SECONDS)
-	return false
-
-
-func _disarm_shared() -> void:
-	_shared_timer.stop()
-	if _shared_armed != null:
-		_shared_armed.text = _shared_armed_text
-	_shared_armed = null
-
-
 # --- what lies over the pages ----------------------------------------------------------
 
 # While a card or a screen is up the pages are hidden, so that no ray presses a control behind it.
@@ -401,7 +366,7 @@ func _refresh_overlay_shield() -> void:
 	_covered = covered
 	var up: bool = covered or intervention_panel.visible
 	if up:
-		_disarm_shared()
+		_shared_press.forget()
 	_root.visible = not up
 
 

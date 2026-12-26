@@ -1,4 +1,5 @@
 extends "res://tests/unit/xr_rig.gd"
+const HeldPress := preload("res://tests/unit/held_press.gd")
 
 # Guards against doing something to the shared graph, or to a decision, that the wearer did
 # not mean: the real GraphScene driven by scripted XR trackers.
@@ -819,12 +820,12 @@ func test_reset_layout_takes_a_second_press() -> void:
 		assert_string_contains(b.text, "Press again")
 		b.pressed.emit()
 		assert_eq(said, [], "%s: a bouncing trigger is not a second press" % spec[0])
-		scene.hud._shared_armed_ms -= 1000
+		HeldPress.of(scene.hud._shared_press).seen(1000)
 		b.pressed.emit()
 		assert_eq(said, [spec[1]], "%s: the second press does it" % spec[0])
 		assert_string_starts_with(b.text, spec[0])
 		b.pressed.emit()
-		scene.hud._disarm_shared()
+		scene.hud._shared_press.forget()
 		assert_string_starts_with(b.text, spec[0], "the first press lapses")
 		assert_eq(said, [spec[1]])
 	await _free(scene)

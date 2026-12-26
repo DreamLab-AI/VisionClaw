@@ -235,3 +235,9 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - Amended: memory_flash goes only to verified power users and administrators, not to the development token (`src/handlers/memory_flash_handler.rs:77`, `crates/visionclaw-actors/src/messages/client_messages.rs`)
 - Amended: enrichment and broker case frames go only to sessions the broker routes accept, development token included (`src/services/broker_events.rs:74`, `src/handlers/enrichment_proposals_handler.rs:1703`)
 - Amended: the coordinator never logs broadcast text, though the flash handler debug-logs the memory key and namespace (`src/actors/client_coordinator_actor.rs:1782-1789`, `src/handlers/memory_flash_handler.rs`)
+
+## Re-verified 2026-12-25 (`d238bd563`, one second press)
+
+`memory_search.gd`: a 401 and a 403 have new words, and their reason stands in the notice. The request, its answer and the route drawn from it are untouched.
+
+**Not checked clause by clause.** Checked by reading the diff.

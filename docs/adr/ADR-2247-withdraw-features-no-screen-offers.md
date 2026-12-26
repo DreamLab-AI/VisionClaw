@@ -180,3 +180,9 @@ Where an earlier section says, in any wording, that the decision holds or is una
 ## One route for shortest paths, 2026-12-26 at `977f325bd`
 
 One address more is withdrawn by the rule of decision 2: `/api/analytics/sssp/compute`, which answered no distances. It answers 410 and names the route that does. A write is still asked to sign in first. `every_withdrawn_address_says_it_is_gone` covers it.
+
+## Re-verified 2026-12-25 (`4e20c07e2`, one second press)
+
+`tests/speech_socket_auth.rs`: one test more, of a spoken reply to a socket signed in by a challenge. What this record withdraws stays withdrawn.
+
+**Not checked clause by clause.** Checked by reading the diff.

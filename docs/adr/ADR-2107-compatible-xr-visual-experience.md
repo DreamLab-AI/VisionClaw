@@ -362,6 +362,12 @@ The panel has six places instead of tabs named after sections, the menu at a nod
 
 `hud.gd`: one line that passes the state of the new Spoken replies switch to its page. No colour, size, material or light changes.
 
+## Re-verified 2026-12-25 (`b6c9fcde5`, the headset's pieces together)
+
+Several branches of the headset meet here, each verified on its own above. Where they touch the same files, both changes stand and nothing of this record is altered by their meeting.
+
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
+
 ## Re-verified 2026-12-25 (`9fa6e55b4`, one value per setting)
 
 `hud.gd` passes on whether the hierarchy's spheres act. Colours, comfort and budgets are untouched.
@@ -371,12 +377,6 @@ The panel has six places instead of tabs named after sections, the menu at a nod
 ## Re-verified 2026-12-25 (`e280a0d99`, merge with candidate-8)
 
 The two branches read above are joined. `hud.gd`: one side passes on whether Spheres act, the other the switch for spoken replies.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`b6c9fcde5`, the headset's pieces together)
-
-Several branches of the headset meet here, each verified on its own above. Where they touch the same files, both changes stand and nothing of this record is altered by their meeting.
 
 **Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
@@ -420,3 +420,9 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - Comfort controls apply at once and reversibly through scene-local duplicates (`spatial_environment.gd`, `hud_settings_pages.gd:53`)
 - XR_REDUCED_MOTION=0 opts into motion; XR_VISUAL_QUALITY=low seeds low cost (amended: stored choice next, then defaults; low cost defaults on on Android) (`spatial_environment.gd`)
 - Draw order: route 10, selection marks 15, panel and node menu 20, hands and rays 25 (2026-12-24 amendment) (`memory_route.rs:163`, `graph_scene.gd:728`)
+
+## Re-verified 2026-12-25 (`d238bd563`, one second press)
+
+The second press is one script for its four places and counts from when its question was drawn; a teleport reaches across the room and stays inside it; a refused write says what is missing. Nothing this record decides is altered.
+
+**Not checked clause by clause.** Checked by reading the diff.

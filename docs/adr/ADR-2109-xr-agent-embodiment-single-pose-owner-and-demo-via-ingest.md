@@ -510,8 +510,6 @@ Checked by reading the diff.
 
 **Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
-
-
 ## Re-verified 2026-12-25 (`d65fb03f0`, small truths in the headset)
 
 `graph_scene.gd`: a sensor that says "not worn" and never takes it back no longer keeps both grips off; both opened and closed again, seen and in focus, count as wearing it. Agents and people are placed as before.
@@ -536,17 +534,17 @@ The merge joins two changes checked before, each above. The scripts now differ f
 
 **Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
-## Re-verified 2026-12-25 (`16cbfaa71`, Eighth bundle: reviewed parts together)
-
-engine-breaks e59177741 and spoken-replies e20b6edd2
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
 ## Re-verified 2026-12-25 (`b6c9fcde5`, the headset's pieces together)
 
 Several branches of the headset meet here, each verified on its own above. Where they touch the same files, both changes stand and nothing of this record is altered by their meeting.
 
 **Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`16cbfaa71`, Eighth bundle: reviewed parts together)
+
+engine-breaks e59177741 and spoken-replies e20b6edd2
+
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`1f4fa7b12`, Ninth bundle: reviewed parts together)
 
@@ -597,3 +595,9 @@ Where an earlier section says, in any wording, that the decision holds or is una
 - D6: the Agents switch hides avatars and effects together while choreography carries on (`graph_scene.gd:3153-3178`, `crowd_view.gd:286-291`)
 - Invariant: deleted paths do not return (_agent_nudge_targets, _random_graph_point, radial drift, the headset director) (by search)
 - Consequence: with reduced motion an agent fades, relocates and fades in, and does not hover; reduced motion is the default (`graph_scene.gd:5395`, `agent_choreography.gd`)
+
+## Re-verified 2026-12-25 (`d238bd563`, one second press)
+
+The second press is one script for its four places and counts from when its question was drawn; a teleport reaches across the room and stays inside it; a refused write says what is missing. Nothing this record decides is altered.
+
+**Not checked clause by clause.** Checked by reading the diff.

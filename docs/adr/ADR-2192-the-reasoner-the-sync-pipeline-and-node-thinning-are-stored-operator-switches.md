@@ -473,7 +473,6 @@ The merge joins two sides that were each verified above. In the files this recor
 
 The cited code holds.
 
-
 ## Re-verified 2026-12-24 (`bcca246df`, third candidate)
 
 Merging #148, #150, #151 and #154 onto main changes the files this record cites only as those reviewed pull requests do.
@@ -600,6 +599,18 @@ All seven reviewed branches are in.
 
 **Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
+## Re-verified 2026-12-25 (`3f1100cc0`, the size of a room is a setting)
+
+`settings_routes.rs` checks the headset's room size before it merges a patch into the `visual` document. The operator switches are untouched. The largest room is 66 m instead of 96, and only a test in `settings_routes.rs` changes for it.
+
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`b6c9fcde5`, the headset's pieces together)
+
+Several branches of the headset meet here, each verified on its own above. Where they touch the same files, both changes stand and nothing of this record is altered by their meeting.
+
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
+
 ## Re-verified 2026-12-25 (`14608fccb`, An engine that stops is told, and a changed force starts it again)
 
 After five failed steps in a row, or a layout that ran away, the settlement answer has engineFailed and the desktop says Layout stopped. A changed force now clears the failed mark; before, it gave one step and the layout stood still for good.
@@ -715,18 +726,6 @@ of semantic_dag node by node. Both approved by an independent reader by checksum
 
 **Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
-## Re-verified 2026-12-25 (`3f1100cc0`, the size of a room is a setting)
-
-`settings_routes.rs` checks the headset's room size before it merges a patch into the `visual` document. The operator switches are untouched. The largest room is 66 m instead of 96, and only a test in `settings_routes.rs` changes for it.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`b6c9fcde5`, the headset's pieces together)
-
-Several branches of the headset meet here, each verified on its own above. Where they touch the same files, both changes stand and nothing of this record is altered by their meeting.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
 ## Re-verified 2026-12-25 (`1f4fa7b12`, Ninth bundle: reviewed parts together)
 
 names-in-every-spelling c1857c582, headset-eight 5b63fba11
@@ -832,3 +831,9 @@ The two notes above met in a merge. Both changes were read together: the hold co
 ## One writer for the constraints on the card, 2026-12-26 at `d244bb982`
 
 "`ForceComputeActor` is the one device writer" is now true without exception, since `ConstraintActor` is gone. The two sources, the stored switch, its three senders and the restart of the physics actors together are unchanged. The clauses hold.
+
+## Re-verified 2026-12-25 (`61caeab54`, one second press)
+
+`settings_routes.rs`: line breaks in one test. No code changed.
+
+**Not checked clause by clause.** Checked by reading the diff.

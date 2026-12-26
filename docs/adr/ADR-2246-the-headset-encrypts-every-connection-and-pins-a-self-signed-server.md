@@ -162,3 +162,9 @@ Where an earlier section says, in any wording, that the decision holds or is una
 - 8: the room view is a switch, off by default, offered only with an alpha blend mode; room dimmed, links stronger (`xr-client/scripts/passthrough.gd:12`, `graph_scene.gd:3940`)
 - 9: on thumbstick controllers the right stick turns 30 degrees and teleports and the left flies; trackpads fly as before (`xr-client/scripts/graph_scene.gd:102`, `stick_travel.gd`)
 - 9: no turn or teleport while pointing at the panel or menu, or holding something (`xr-client/scripts/graph_scene.gd:4095-4103`)
+
+## Re-verified 2026-12-25 (`d238bd563`, one second press)
+
+`connection_panel.gd`: its two presses go by the script all four places share. `stick_travel.gd`: a teleport reaches as far as the room, and how flat its ray may be follows. Connections, trust and the addresses accepted are untouched.
+
+**Not checked clause by clause.** Checked by reading the diff.

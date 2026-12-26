@@ -145,3 +145,7 @@ Reset Layout and Unpin All now arm on the first press and act on the second, as 
 ## Note — 2026-12-24: Unpin All is gone, Later is new (ADR-2270, proposed)
 
 Reset layout, Approve and Deny still take two presses. Unpin All is deleted with the list nothing filled. Later on an approval card takes one, because it only closes the card. Every button of the panel is now made in `hud_widgets.gd` or `hud_keyboard.gd` through `press_fire`; `ray_button_press_mode.rs` knows the button with a state as well.
+
+## Note — 2026-12-25: the second press counts from what was seen
+
+The gap of 0.6 seconds ran from the first press. After a press that made the picture stand still, a second one that nobody had meant could count before the words "Press again" were seen. It now runs from when they have been drawn for three frames. One script, `second_press.gd`, holds the rule for Approve and Deny, the buttons that act for everyone, the connection panel and the node menu, which each had a copy.

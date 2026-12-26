@@ -142,3 +142,9 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - It asks for internet and hand tracking, and for the microphone when it is needed (`voice_mic.gd:23`, `beat_pulse.gd:202`)
 - Quest defaults are Compatibility renderer, at most 90 Hz, foveation and low-cost visuals (`headset_config.gd:20`, `graph_scene.gd:4085-4090`)
 - The scene uses no compute, variable rate shading, debanding or depth of field (by search)
+
+## Re-verified 2026-12-25 (`d238bd563`, one second press)
+
+A pinch at the floor reaches as far as the room, and never outside its walls (ADR-2271). A pinch at a level or raised ray turns as before; in a room of 60 m a ray within about 1 to 3 degrees below level now goes to the floor instead. The gestures and what guards them are untouched.
+
+**Not checked clause by clause.** Checked by reading the diff.

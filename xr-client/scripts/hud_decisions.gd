@@ -5,6 +5,7 @@ extends Node
 ## remote signer (NIP-46, paired from the web control centre) to sign the kind-31403, the human
 ## approves it there, and only that signed event is attributed and applied.
 
+const SecondPress := preload("res://scripts/second_press.gd")
 const XRTheme := preload("res://scripts/xr_theme.gd")
 const BackendCaps := preload("res://scripts/backend_caps.gd")
 const Keyboard := preload("res://scripts/hud_keyboard.gd")
@@ -16,13 +17,6 @@ const SIGNER_POLL_SECONDS: float = 2.0
 # Hard cap on a single decide POST. A stalled request fires request_completed with
 # RESULT_TIMEOUT at this point, releasing the single-in-flight decision gate.
 const DECIDE_TIMEOUT_SEC: float = 10.0
-## Approve and Deny ask for a second press, because a button fires the moment the trigger is
-## pulled (ADR-2033) and a slipped ray cannot slide off to cancel. The second press counts from
-## CONFIRM_MIN_GAP_MS (sooner is one trigger bouncing) until CONFIRM_SECONDS after the first. A
-## press sooner than that starts the wait again, so no run of quick presses adds up. Longer than
-## a double-click may take (graph_scene.gd DOUBLE_CLICK_SEC).
-const CONFIRM_MIN_GAP_MS: int = 600
-const CONFIRM_SECONDS: float = 6.0
 ## The card can open under a ray that is busy with something else: a key, a button, a double-click.
 const CARD_SETTLE_MS: int = 800
 
@@ -53,10 +47,8 @@ var _pending_case_id: String = ""
 var _signer_request_id: String = ""
 # The human's own reasoning for the next decision.
 var _decision_reasoning: String = ""
-# The outcome whose button was pressed once and waits for its second press.
-var _confirm_outcome: String = ""
-var _confirm_armed_ms: int = 0
-var _confirm_timer: Timer = null
+# Holds the outcome whose button was pressed once.
+var _confirm := SecondPress.new()
 var _card_shown_ms: int = 0
 var _reasoning_label: Label = null
 var _reasoning_type_button: Button = null
@@ -84,10 +76,8 @@ func setup(hud: Node, panel: PanelContainer, http: HTTPRequest) -> void:
 	_deny.set_meta(HINT_META, "Deny this case (press twice)")
 	_later = _button("LaterButton", "Later", "Close the card and decide nothing. The case waits under Agents", put_off)
 	_approve.get_parent().add_child(_later)
-	_confirm_timer = Timer.new()
-	_confirm_timer.one_shot = true
-	_confirm_timer.timeout.connect(_disarm_confirmation)
-	add_child(_confirm_timer)
+	_confirm.forgotten.connect(_refresh_decision_buttons)
+	add_child(_confirm)
 	_decide_http.request_completed.connect(_on_decide_completed)
 	_decide_http.timeout = DECIDE_TIMEOUT_SEC
 	_pair_code_http = HTTPRequest.new()
@@ -116,7 +106,7 @@ func is_open() -> bool:
 func show_case(case_id: String, summary: String) -> void:
 	# A first press answers what was on the card then, nothing shown since.
 	if case_id != _current_case_id or _summary.text != summary:
-		_disarm_confirmation()
+		_confirm.forget()
 		_card_shown_ms = Time.get_ticks_msec()
 	if case_id != _current_case_id:
 		_close_reasoning_keyboard()
@@ -133,7 +123,7 @@ func show_case(case_id: String, summary: String) -> void:
 
 ## Closes the card. The case, if any, goes on waiting.
 func put_off() -> void:
-	_disarm_confirmation()
+	_confirm.forget()
 	_current_case_id = ""
 	_close_reasoning_keyboard()
 	_panel.visible = false
@@ -174,35 +164,20 @@ func _press_decision(outcome: String) -> void:
 		return
 	var why: String = str(blocked.call()) if blocked.is_valid() else ""
 	if why != "":
-		_disarm_confirmation()
+		_confirm.forget()
 		_hud.flash_notice(why, 4.0)
 		return
-	if _confirm_outcome == outcome:
-		if Time.get_ticks_msec() - _confirm_armed_ms < CONFIRM_MIN_GAP_MS:
-			_confirm_armed_ms = Time.get_ticks_msec()
-			return
-		_disarm_confirmation()
-		_submit_decision(outcome)
-		return
-	_disarm_confirmation()
 	if _current_case_id.is_empty():
-		return
-	_confirm_outcome = outcome
-	_confirm_armed_ms = Time.get_ticks_msec()
-	_refresh_decision_buttons()
-	_confirm_timer.start(CONFIRM_SECONDS)
-
-
-func _disarm_confirmation() -> void:
-	if _confirm_timer != null:
-		_confirm_timer.stop()
-	_confirm_outcome = ""
-	_refresh_decision_buttons()
+		_confirm.forget()
+	elif _confirm.press(outcome):
+		_submit_decision(outcome)
+	else:
+		_refresh_decision_buttons()
 
 
 func _refresh_decision_buttons() -> void:
-	_approve.text = "Press again to approve" if _confirm_outcome == "approve" else "Approve"
-	_deny.text = "Press again to deny" if _confirm_outcome == "reject" else "Deny"
+	_approve.text = "Press again to approve" if _confirm.what == "approve" else "Approve"
+	_deny.text = "Press again to deny" if _confirm.what == "reject" else "Deny"
 
 
 ## The human's own reasoning for the next decision, typed or dictated. Sent verbatim; the
@@ -258,7 +233,7 @@ func _build_reasoning() -> void:
 func open_reasoning_keyboard() -> void:
 	if _current_case_id.is_empty():
 		return
-	_disarm_confirmation()
+	_confirm.forget()
 	_set_typing(true)
 	_keyboard.open(_decision_reasoning)
 

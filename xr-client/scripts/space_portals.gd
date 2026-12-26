@@ -634,6 +634,17 @@ func hand_pivot(middle: Vector3) -> Vector3:
 	return Vector3(_user.x, middle.y, _user.z).lerp(middle, 1.0 / RoomSize.portal_scale(_open_room()))
 
 
+## Whether world point `p` stands between the walls of the entered room as it now stands, however
+## high; true where there are none.
+func within_walls(p: Vector3) -> bool:
+	var room: Vector3 = _open_room()
+	if room == Vector3.ZERO:
+		return true
+	var v: Node3D = arrangement.volume(_entered)
+	var at: Vector3 = (v.global_transform.affine_inverse() * p).abs()
+	return at.x <= room.x * 0.5 and at.z <= room.z * 0.5
+
+
 func _open_room() -> Vector3:
 	var v: Node3D = arrangement.volume(_entered) if arrangement != null and _entered != &"" and _guest == &"" else null
 	return Vector3.ZERO if v == null else room_of(v)

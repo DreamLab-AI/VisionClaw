@@ -452,6 +452,22 @@ func test_in_a_large_room_a_pinch_at_the_floor_goes_further() -> void:
 	assert_true(scene._travel_marker != null and scene._travel_marker.visible)
 	if scene._travel_marker != null:
 		assert_lt(scene._travel_marker.global_position.distance_to(floor_at), 1.0)
+	# On to the wall, 30 m off, where the ray is flatter than 3 degrees, and never past it.
+	var furthest: float = 0.0
+	for ahead: int in range(20, 50, 2):
+		_point(scene, RIGHT, "pinch", Vector3(-0.4, 0.0, ahead), 30)
+		if scene._travel_marker.visible:
+			furthest = maxf(furthest, scene._travel_marker.global_position.z)
+	assert_between(furthest, 25.0, 30.0)
+	assert_false(scene._travel_marker.visible, "beyond the wall")
+	assert_true(scene._hands.travel_target(RIGHT).is_finite(), "though the hand itself reaches that far")
+	var origin: Node3D = scene.get_node("XROrigin3D")
+	_point(scene, RIGHT, "open", Vector3(-0.4, 0.0, 48.0), 60)
+	assert_eq(origin.global_position, Vector3.ZERO, "and there nobody goes")
+	_point(scene, RIGHT, "pinch", floor_at, 60)
+	_point(scene, RIGHT, "open", floor_at, 60)
+	assert_gt(origin.global_position.z, 8.0)
+	assert_eq(origin.global_position.y, 0.0, "the height never changes")
 	await _free(scene)
 
 

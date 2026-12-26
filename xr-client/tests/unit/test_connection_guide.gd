@@ -5,6 +5,7 @@ extends "res://addons/gut/test.gd"
 # a key without a role.
 
 const HeadsetConfig := preload("res://scripts/headset_config.gd")
+const HeldPress := preload("res://tests/unit/held_press.gd")
 const NetTrust := preload("res://scripts/net_trust.gd")
 const TlsServer := preload("res://tests/fixtures/tls_server.gd")
 const Guide := preload("res://scripts/connection_guide.gd")
@@ -13,7 +14,6 @@ const ConnectionPanel := preload("res://scripts/connection_panel.gd")
 var _servers: Array = []
 var _scene: Node3D = null
 var _env := {}
-var _now_ms: int = 0
 
 
 func before_each() -> void:
@@ -116,22 +116,20 @@ func _press(text: String) -> void:
 		b.pressed.emit()
 
 
-# From here on the panel goes by a clock that stands still, so that a machine that does the same
-# between two presses makes no second press of a bounce.
-func _hold_clock() -> void:
-	_now_ms = maxi(_now_ms, Time.get_ticks_msec())
-	_panel()._clock_ms = func() -> int: return _now_ms
+# From here on the panel goes by a clock that stands still.
+func _held() -> RefCounted:
+	return HeldPress.of(_panel()._twice)
 
 
 func _press_twice(text: String, again: String) -> void:
-	_hold_clock()
-	_now_ms += ConnectionPanel.SETTLE_MS
+	_held().ms += ConnectionPanel.SETTLE_MS
 	_press(text)
-	for sooner: int in [0, ConnectionPanel.CONFIRM_MIN_GAP_MS - 1]:
-		_now_ms += sooner
+	_held().draw()
+	for sooner: int in [0, HeldPress.SecondPress.MIN_GAP_MS - 1]:
+		_held().ms += sooner
 		_press(again)
 		assert_not_null(_button(again), "a bounce is not a second press")
-	_now_ms += ConnectionPanel.CONFIRM_MIN_GAP_MS
+	_held().ms += HeldPress.SecondPress.MIN_GAP_MS
 	_press(again)
 	assert_null(_button(again), "and one after the gap is")
 
@@ -372,7 +370,7 @@ func test_an_unencrypted_server_elsewhere_takes_a_second_press() -> void:
 	_press("Connect")
 	assert_eq(chosen, [] as Array[String])
 	assert_string_contains(_panel()._body.text, "others on the network could listen, and somebody who alters the traffic could act as you.")
-	await _settle(0.65)
+	_held().seen()
 	_press("Connect anyway")
 	assert_eq(chosen, ["ws://192.0.2.7:3001"] as Array[String])
 	_panel()._set_typed("https://me:secret@192.0.2.7")
@@ -521,11 +519,11 @@ func _question(authority: String = "h:1") -> Dictionary:
 
 func test_a_press_meant_for_the_screen_before_does_not_confirm() -> void:
 	await _start("ws://127.0.0.1:9")
-	_hold_clock()
+	_held()
 	_panel().show_first_use(_question())
 	_press("Trust this server")
 	assert_not_null(_button("Trust this server"), "it has only just appeared")
-	_now_ms += ConnectionPanel.SETTLE_MS
+	_held().ms += ConnectionPanel.SETTLE_MS
 	_press("Trust this server")
 	assert_not_null(_button("Press again to trust it"))
 
@@ -811,8 +809,8 @@ func test_a_half_made_confirmation_runs_out() -> void:
 	_panel().show_first_use(_question())
 	await _settle(0.9)
 	_press("Trust this server")
-	assert_between(_panel()._timer.time_left, 1.0, 10.0)
-	_panel()._timer.timeout.emit()
+	assert_between(_panel()._twice.time_left, 1.0, 10.0)
+	_panel()._twice.timeout.emit()
 	_press("Trust this server")
 	assert_not_null(_button("Press again to trust it"), "which was a first press again")
 	_panel().show_address("", [] as Array[String])
@@ -861,8 +859,8 @@ func test_arming_one_button_does_not_arm_another() -> void:
 	_panel().show_address("", [] as Array[String])
 	_panel()._set_typed("http://192.0.2.7")
 	_press("Connect")
-	await _settle(0.65)
-	assert_false(_panel()._twice(_button("Close"), "Press again"), "a first press of its own")
+	_held().seen()
+	assert_false(_panel()._twice.press_button(_button("Close"), "Press again"), "a first press of its own")
 	assert_not_null(_button("Connect"), "and the other is no longer armed")
 
 

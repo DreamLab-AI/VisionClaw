@@ -18,6 +18,7 @@ extends Node
 ## There is no voice entry: the headset's only microphone path is the beat
 ## analyser, whose audio never leaves the device (Invariant 10).
 
+const Refusal := preload("res://scripts/refusal.gd")
 const ENDPOINT := "/api/memory-cloud/query"
 ## The server's ceiling (memory_query.rs HEADSET_K): the cloud samples thinly,
 ## so a top-10 rarely has two hits with a point to route through. The HUD
@@ -43,6 +44,7 @@ var _query: RefCounted = null      # Rust MemoryQuery
 var _http: HTTPRequest = null
 var _http_base: String = ""
 var _auth: Callable = Callable()
+var _signed: bool = false          # the query under way, with a key of this headset
 var _layer: Node = null            # memory_cloud_layer.gd
 var _hud: Node = null
 var _presets: Array = []
@@ -195,6 +197,7 @@ func _run(p: Dictionary) -> bool:
 	if not _post(url, headers, body):
 		_status("Query not sent: the request could not start")
 		return false
+	_signed = "\n".join(headers).contains("Authorization: Nostr ")
 	_pending = true
 	_pending_preset = p
 	queries_sent += 1
@@ -221,6 +224,8 @@ func on_query_completed(result: int, code: int, _headers: PackedStringArray, bod
 		return
 	if code < 200 or code >= 300:
 		_fail(_describe_failure(code, body))
+		if code in [401, 403]:  # the line under the button has no room for what to do
+			_notice(Refusal.why(code, body, _signed, Refusal.ADMIN), 8.0)
 		return
 	var text := body.get_string_from_utf8()
 	var d: Dictionary = _query.ingest_response(text)
@@ -279,7 +284,7 @@ func focus_hit(i: int) -> bool:
 func _describe_failure(code: int, body: PackedByteArray) -> String:
 	match code:
 		401, 403:
-			return "Memory search locked (HTTP %d): needs a power-user NIP-98 key, or VISIONCLAW_DEV_MODE=1 on a dev backend" % code
+			return "Memory was not searched (HTTP %d)" % code
 		429:
 			return "Memory search budget used up (HTTP 429): retry in a minute"
 		503:
@@ -301,9 +306,9 @@ func _status(text: String) -> void:
 		_hud.set_memory_search_status(text)
 
 
-func _notice(text: String) -> void:
+func _notice(text: String, seconds: float = 4.0) -> void:
 	if _hud != null and _hud.has_method("flash_notice"):
-		_hud.flash_notice(text, 4.0)
+		_hud.flash_notice(text, seconds)
 
 
 func _snapshot_id() -> String:

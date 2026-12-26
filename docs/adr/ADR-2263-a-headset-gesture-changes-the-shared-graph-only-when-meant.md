@@ -33,7 +33,7 @@ acceptance_boundary: headless GUT drives the real scene with scripted controller
 2. A press selects. The drag is sent after 0.3 s with the trigger in, or once the node has been carried 5 cm, or 2 degrees of the hand where that is more (beyond about 1.4 m): a trembling hand moves a far node further.
 3. The headset does not take up a node the room says another person holds. It says who holds it. The wearer's own session at a desk is not another person.
 4. A hold ends before anything but the hand moves or hides its node, and when the headset is taken off or the app pauses; node travel is refused while holding. Tracking may be lost for 0.15 s without ending it.
-5. A control that changes the graph for everyone and cannot be undone takes two presses, 0.6 s to 6 s apart. That is longer than a double-click, and every early press starts the 0.6 s again, so no run of quick presses passes. Leaving the page, or a card opening over it, forgets the first.
+5. A control that changes the graph for everyone and cannot be undone takes two presses, 0.6 s to 6 s apart. That is longer than a double-click, and every early press starts the 0.6 s again, so no run of quick presses passes. The 0.6 s count from when the words "Press again" have been drawn for three frames (since 2026-12-25), not from the first press: a picture that stands still leaves nobody time to read them. Leaving the page, or a card opening over it, forgets the first.
 6. Nothing in the graph covers what is to be read or pressed: the panel (and so the approval card), the node menu and the hand hint skip the depth test and draw over every node. They then write their own depth, and the wearer's hands and aim rays draw after them with the depth test on: a hand in front of the panel is seen in front of it.
 7. Approve and Deny count only from a wearer who can read the card: 0.8 s after it opens, is uncovered or comes back from the reasoning keys; with the panel facing them within 45 degrees of where they look; with no node menu open and no room change running. The card says why a press did not count. A panel takes no press from behind. Reasoning belongs to the case it was written for.
 8. Hovering, selecting, the node menu and dragging use one rule for the node under the ray (`reach` in `interaction.rs`): the one nearest the ray, within its own radius plus 2 cm, or 1.5 degrees where that is more.
@@ -167,6 +167,12 @@ The range of a ray is given to the picking instead of fixed at 30 m, and the gri
 
 The merge joins two changes checked before, each above. The scripts now differ from main only by the Spoken replies switch and its key.
 
+## Re-verified 2026-12-25 (`b6c9fcde5`, the headset's pieces together)
+
+Several branches of the headset meet here, each verified on its own above. Where they touch the same files, both changes stand and nothing of this record is altered by their meeting.
+
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
+
 ## Re-verified 2026-12-25 (`9fa6e55b4`, one value per setting)
 
 `graph_scene.gd`: the Spread, Spheres and distance buttons take step, range and default from the server's table; with LinLog on, Spread writes the scaling ratio. `hud.gd` passes on whether the hierarchy's spheres act. Which gesture writes is unchanged.
@@ -182,12 +188,6 @@ The merge joins two changes checked before, each above. The scripts now differ f
 ## Re-verified 2026-12-25 (`e280a0d99`, merge with candidate-8)
 
 The two branches read above are joined. `hud.gd`: one side passes on whether Spheres act, the other the switch for spoken replies. `graph_scene.gd`: one side reads step and range of the layout buttons from the server's table, the other passes on the switch for spoken replies.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`b6c9fcde5`, the headset's pieces together)
-
-Several branches of the headset meet here, each verified on its own above. Where they touch the same files, both changes stand and nothing of this record is altered by their meeting.
 
 **Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
@@ -227,3 +227,9 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - 7a. Approve and Deny count only 0.8 s after the card opens, is uncovered or returns from the keys; panel within 45 degrees; no node menu, room change or voice card (`hud_decisions.gd`, `hud.gd:400`)
 - 7c. A panel takes no press from behind; reasoning belongs to its case (`graph_scene.gd:4450`)
 - 8. Hover, select, node menu and drag use one rule, reach: own radius plus 2 cm, or 1.5 degrees (`xr-client/rust/src/interaction.rs:81`, `graph_scene.gd:5032`)
+
+## Re-verified 2026-12-25 (`d238bd563`, one second press)
+
+Decision 5 is refined as written there: the gap counts from when the question has been drawn. What takes two presses, and what forgets the first, is as before.
+
+**Not checked clause by clause.** Checked by reading the diff.

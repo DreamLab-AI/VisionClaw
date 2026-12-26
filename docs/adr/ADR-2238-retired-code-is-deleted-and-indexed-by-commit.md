@@ -286,6 +286,14 @@ history and must not be reused.
 | Ring of names round a node | `radial_menu.gd`, `radial_backdrop.gd` | fixed places round the node, and lists |
 | Gallery of the old pages | `xr-client/tests/visual/hud_gallery.gd` | `tests/visual/menu_capture.gd` |
 
+### Four copies of the second press, 2026-12-25
+
+`git show 893bd95ce:<path>` has them.
+
+| Feature | Where | Now |
+|---|---|---|
+| The rule of the second press, four times | `_press_decision` in `xr-client/scripts/hud_decisions.gd`, `_second_press` in `hud.gd` and `radial_menu.gd`, `_twice` in `connection_panel.gd` | `xr-client/scripts/second_press.gd` |
+
 ### Agent doors that led nowhere, 2026-12-25
 
 `git show 0554853f3:<path>` has them: the last commit on main that does.
