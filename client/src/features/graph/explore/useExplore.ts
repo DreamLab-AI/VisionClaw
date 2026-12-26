@@ -159,6 +159,14 @@ export function useActiveFilterCount(store: ExploreStore = exploreStore): number
   );
 }
 
+/** How many nodes pass while an explore-panel filter is on (the panel's own count); null without one. */
+export function useMatchCount(store: ExploreStore = exploreStore): number | null {
+  const active = useActiveFilterCount(store) > 0;
+  const version = useSyncExternalStore((cb) => store.subscribe(cb), () => store.litVersion, () => store.litVersion);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  return useMemo(() => (active ? store.litCount() : null), [active, version, store]);
+}
+
 // --- encoding --------------------------------------------------------------------
 
 function useGroupColourVersion(): number {

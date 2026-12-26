@@ -10,11 +10,12 @@
  *     control whose slot is empty is hidden or falls back, never dead.
  *  5. The seven section launchers, hotkeys 1–7.
  *
- * When the dock does not fit the viewport, the five dials fold into one "Dials"
+ * When the dock does not fit the viewport, or the window is low, the five dials fold into one "Dials"
  * menu (useDockCompact), so no control is ever positioned off-screen.
  */
 
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import * as Dialog from '@radix-ui/react-dialog';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { Maximize2, ChevronDown, Map as MapIcon, Search, RotateCcw, Gauge, Users } from 'lucide-react';
 import type { MacroDef, RegistryField } from '../registry/types';
@@ -26,9 +27,10 @@ import { SettingToggle } from '../primitives/SettingToggle';
 import { useSettingField } from '../hooks/useSettingField';
 import { useMacro } from './useMacro';
 import { useDockCompact } from './useDockCompact';
+import { observeResize } from '../primitives/observeResize';
 import { useControlCenterUI } from '../state/useControlCenterUI';
 import { useEnsureMacroPathsLoaded } from '../state/useEnsureGroupLoaded';
-import { requestFit, useActiveFilterCount, type FitTarget } from '../integrationSlots';
+import { requestFit, useActiveFilterCount, useMatchCount, type FitTarget } from '../integrationSlots';
 import { toast } from '../../design-system/components/Toast';
 import { serverReason, unifiedApiClient } from '../../../services/api/UnifiedApiClient';
 
@@ -50,7 +52,7 @@ const FIT_TARGET_LABELS: Record<FitTarget, string> = {
 };
 
 const dockButton =
-  'flex items-center justify-center h-8 min-w-8 px-1.5 gap-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
+  'flex items-center justify-center h-8 min-w-8 px-1.5 gap-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 disabled:pointer-events-none';
 
 const menuContent = 'cc-glass cc-glass--overlay rounded-md p-1 text-xs text-foreground shadow-lg';
 const menuItem =
@@ -95,33 +97,59 @@ const Dials: React.FC = () => (
   </>
 );
 
-/** Compact dock: the five dials behind one button. */
-const DialsMenu: React.FC = () => (
-  <DropdownMenu.Root>
-    <DropdownMenu.Trigger asChild>
-      <button type="button" data-testid="dock-dials-menu" aria-label="Dials: Spread, Motion, Glow, Labels, Atmosphere" className={dockButton}>
-        <Gauge size={15} aria-hidden="true" />
-        <span className="text-[11px]">Dials</span>
-        <ChevronDown size={12} aria-hidden="true" />
-      </button>
-    </DropdownMenu.Trigger>
-    <DropdownMenu.Portal>
-      <DropdownMenu.Content
-        side="top"
-        sideOffset={8}
-        className={`${menuContent} flex items-center gap-2 px-3 py-2`}
-        style={{ zIndex: 'var(--cc-z-popover, 45)' as unknown as number }}
-      >
-        <Dials />
-      </DropdownMenu.Content>
-    </DropdownMenu.Portal>
-  </DropdownMenu.Root>
-);
+/**
+ * Compact dock: the five dials behind one button. A dialog, not a menu: a menu keeps Tab and the
+ * arrow keys to itself, and the sliders in it could not be reached by keyboard.
+ */
+const DialsMenu: React.FC = () => {
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [at, setAt] = useState({ left: 0, bottom: 0 });
+  const [open, setOpen] = useState(false);
+  useLayoutEffect(() => {
+    if (!open || !trigger.current) return;
+    const place = () => {
+      const r = trigger.current?.getBoundingClientRect();
+      if (r) setAt({ left: r.left, bottom: window.innerHeight - r.top + 8 });
+    };
+    place();
+    // Again in the next frame: a dock that folds or unfolds moves the button only when it is redrawn.
+    let frame = 0;
+    const stop = observeResize(trigger.current, () => {
+      place();
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(place);
+    });
+    return () => { stop(); cancelAnimationFrame(frame); };
+  }, [open]);
+  return (
+    <Dialog.Root modal={false} open={open} onOpenChange={setOpen}>
+      <Dialog.Trigger asChild>
+        <button ref={trigger} type="button" data-testid="dock-dials-menu" aria-label="Dials: Spread, Motion, Glow, Labels, Atmosphere" className={dockButton}>
+          <Gauge size={15} aria-hidden="true" />
+          <span className="text-[11px]">Dials</span>
+          <ChevronDown size={12} aria-hidden="true" />
+        </button>
+      </Dialog.Trigger>
+      <Dialog.Portal>
+        <Dialog.Content
+          data-testid="dock-dials"
+          aria-describedby={undefined}
+          className={`${menuContent} fixed flex items-center gap-2 px-3 py-2`}
+          style={{ ...at, zIndex: 'var(--cc-z-popover, 45)' as unknown as number }}
+        >
+          <Dialog.Title className="sr-only">Dials</Dialog.Title>
+          <Dials />
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+};
 
-const PhysicsToggle: React.FC = () => {
+/** `flat`: its word beside the switch, for a low window with room to the side. */
+const PhysicsToggle: React.FC<{ flat: boolean }> = ({ flat }) => {
   const [enabled, setEnabled] = useSettingField<boolean>(PHYSICS_ENABLED_PATH);
   return (
-    <div className="flex flex-col items-center gap-1" title={`Physics simulation on or off. ${SCOPE_TEXT.shared}`}>
+    <div className={`flex items-center ${flat ? 'gap-2' : 'flex-col gap-1'}`} title={`Physics simulation on or off. ${SCOPE_TEXT.shared}`}>
       <SettingToggle
         field={PHYSICS_FIELD}
         testId="macro-physics"
@@ -191,23 +219,28 @@ const ResetLayoutButton: React.FC = () => {
 
 /**
  * Fit (ADR-2180), named after what it frames, since the default leaves the rest cut off: frames the stored fit scope (graphView.fitTarget). The chevron
- * picks the scope, saves it and fits to it. Fit used to be a canvas button that
+ * picks the scope, saves it and fits to it. While a filter is on, the button frames what passes it instead, and says so. Fit used to be a canvas button that
  * the Status chip covered (audit finding 1).
  */
-const FitButton: React.FC = () => {
+const FitButton: React.FC<{ short: boolean }> = ({ short }) => {
   const [stored, setTarget] = useSettingField<FitTarget>(FIT_TARGET_PATH);
   const target: FitTarget = stored ?? 'knowledge';
+  const found = useMatchCount();
+  const matches = found !== null;
+  const label = matches ? 'Fit matches' : FIT_TARGET_LABELS[target];
 
   const fit = (
     <button
       type="button"
       data-testid="dock-fit"
-      title={target === 'scene' ? 'Frame everything on the graph' : `Frame ${target === 'knowledge' ? 'the knowledge part' : 'both graphs'}; the rest may be outside the view. The menu beside it has Fit everything`}
-      onClick={() => requestFit()}
+      aria-label={label}
+      disabled={found === 0}
+      title={found === 0 ? 'No node passes the filters' : matches ? 'Frame the nodes that pass the filters. The menu beside it frames the rest too' : target === 'scene' ? 'Frame everything on the graph' : `Frame ${target === 'knowledge' ? 'the knowledge part' : 'both graphs'}; the rest may be outside the view. The menu beside it has Fit everything`}
+      onClick={() => (matches ? requestFit('matches') : requestFit())}
       className={dockButton}
     >
       <Maximize2 size={15} aria-hidden="true" />
-      <span className="whitespace-nowrap text-[11px]">{FIT_TARGET_LABELS[target]}</span>
+      {!short && <span className="whitespace-nowrap text-[11px]">{label}</span>}
     </button>
   );
 
@@ -290,7 +323,7 @@ const Divider: React.FC = () => <span aria-hidden="true" className="self-stretch
 export const MacroBar: React.FC = () => {
   useEnsureMacroPathsLoaded();
   const openGroup = useControlCenterUI((s) => s.openGroup);
-  const { ref, compact } = useDockCompact<HTMLDivElement>();
+  const { ref, compact, narrow } = useDockCompact<HTMLDivElement>();
 
   return (
     <div
@@ -305,13 +338,13 @@ export const MacroBar: React.FC = () => {
 
       <Divider />
 
-      <PhysicsToggle />
+      <PhysicsToggle flat={compact && !narrow} />
       <ResetLayoutButton />
 
       <Divider />
 
       <div role="group" aria-label="View" className="flex items-center gap-0.5">
-        <FitButton />
+        <FitButton short={narrow} />
         <LegendToggle />
         <ExploreButton compact={compact} />
       </div>

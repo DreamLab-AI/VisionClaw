@@ -5,8 +5,7 @@
  */
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Monitor, RectangleGoggles, Users } from 'lucide-react';
-import { GlassPanel } from '../control-center/primitives/GlassPanel';
-import { useControlCenterUI } from '../control-center/state/useControlCenterUI';
+import { CornerPanel, useCornerPanel } from '../control-center/primitives/CornerPanel';
 import { graphDataManager } from '../graph/managers/graphDataManager';
 import { nostrAuth } from '../../services/nostrAuthService';
 import { initials, inkOn, personColour, personName, shortKey, PALE } from './personLook';
@@ -110,13 +109,19 @@ const Person: React.FC<{ person: Participant; own: boolean; labels: ReadonlyMap<
   );
 };
 
-const JoinForm: React.FC = () => {
-  const status = useRoomStore((s) => s.status);
-  const join = useRoomStore((s) => s.join);
-  const leave = useRoomStore((s) => s.leave);
+/** What is typed in the form; RoomStrip holds it, since the panel goes when another takes its place. */
+function useJoinDraft() {
   const [name, setName] = useState(() => rememberedJoin().name);
   const [room, setRoom] = useState(() => rememberedJoin().room || DEFAULT_ROOM);
   const [otherRoom, setOtherRoom] = useState(room !== DEFAULT_ROOM);
+  return { name, setName, room, setRoom, otherRoom, setOtherRoom };
+}
+
+const JoinForm: React.FC<{ draft: ReturnType<typeof useJoinDraft> }> = ({ draft }) => {
+  const { name, setName, room, setRoom, otherRoom, setOtherRoom } = draft;
+  const status = useRoomStore((s) => s.status);
+  const join = useRoomStore((s) => s.join);
+  const leave = useRoomStore((s) => s.leave);
   const field = 'w-full rounded border border-border bg-background/60 px-2 py-1 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
 
   const submit = (e: React.FormEvent): void => {
@@ -174,16 +179,12 @@ export const RoomStrip: React.FC = () => {
   const notice = useRoomStore((s) => s.notice);
   const participants = useRoomStore((s) => s.participants);
   const leave = useRoomStore((s) => s.leave);
-  const [open, setOpen] = useState(false);
+  const { open, setOpen, toggle } = useCornerPanel('right', 'room');
+  const draft = useJoinDraft();
   const chip = useRef<HTMLButtonElement>(null);
   const panelId = useId();
-  // The legend shares this corner and steps aside while the panel is up.
-  const shown = open && key !== null;
-  const drawerOpen = useControlCenterUI((s) => s.drawerTab !== null);
-  useEffect(() => {
-    useControlCenterUI.getState().setRoomPanelOpen(shown);
-    return () => useControlCenterUI.getState().setRoomPanelOpen(false);
-  }, [shown]);
+  // Without a key there is no panel, so its place is free.
+  useEffect(() => { if (!key) setOpen(false); }, [key, setOpen]);
   const nodes = useMemo(
     () => new Set(participants.flatMap((p) => (p.selected === null ? p.held : [...p.held, p.selected]))),
     [participants],
@@ -197,7 +198,7 @@ export const RoomStrip: React.FC = () => {
   const people = count === 1 ? '1 other person here' : `${count} others here`;
   return (
     <div
-      className="cc-corner-raised relative flex flex-col-reverse items-end gap-2"
+      className="relative flex flex-col-reverse items-end gap-2"
       data-corner-item="room"
       onKeyDown={(e) => {
         if (e.key !== 'Escape' || !open) return;
@@ -213,7 +214,7 @@ export const RoomStrip: React.FC = () => {
         aria-controls={open ? panelId : undefined}
         aria-expanded={open}
         aria-label={joined ? `Shared room, ${people}` : 'Shared room, not joined'}
-        onClick={() => setOpen((v) => !v)}
+        onClick={toggle}
         className="cc-glass flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs text-foreground hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <Users size={13} aria-hidden="true" />
@@ -226,21 +227,11 @@ export const RoomStrip: React.FC = () => {
         )}
       </button>
       {open && (
-        <GlassPanel
+        <CornerPanel
+          side="right"
           id={panelId}
-          elevation="overlay"
-          role="region"
           aria-label="Shared room"
           data-testid="room-panel"
-          data-scene-occluder=""
-          // Pinned to the screen's edge, or beside the drawer, so the legend knows where it ends.
-          className="cc-corner-raised__panel w-64 overflow-y-auto p-3 text-foreground"
-          style={{
-            position: 'fixed',
-            right: drawerOpen ? 'calc(var(--cc-edge) + var(--cc-drawer-width) + 0.5rem)' : 'var(--cc-edge)',
-            bottom: 'var(--cc-dock-clearance)',
-            margin: 0,
-          }}
         >
           <div className="mb-2 flex items-center justify-between">
             <span className="cc-title">Shared room</span>
@@ -255,7 +246,7 @@ export const RoomStrip: React.FC = () => {
             )}
           </div>
           {notice && <p role="alert" className="mb-2 text-[11px] text-amber-400">{notice}</p>}
-          {!joined && <JoinForm />}
+          {!joined && <JoinForm draft={draft} />}
           {joined && count === 0 && <p className="text-[11px] text-muted-foreground">Nobody else is here.</p>}
           {joined && count > 0 && (
             <ul className="-mx-1.5 flex flex-col">
@@ -264,7 +255,7 @@ export const RoomStrip: React.FC = () => {
               ))}
             </ul>
           )}
-        </GlassPanel>
+        </CornerPanel>
       )}
     </div>
   );

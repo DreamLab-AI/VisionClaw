@@ -67,8 +67,25 @@ export function normaliseFitTarget(value: unknown): FitTarget {
   return value === 'graphs' || value === 'scene' || value === 'knowledge' ? value : DEFAULT_FIT_TARGET;
 }
 
+/** What one fit may frame: a stored scope, or for this once the nodes that pass the active filters. */
+export type FitRequestTarget = FitTarget | 'matches';
+
+/**
+ * Positions of `rows`, without those the layout has not placed yet (the origin); null if none is
+ * left. Every match counts, a stray too: whoever filters is looking for exactly these.
+ */
+export function matchPoints(positions: ArrayLike<number>, count: number, rows: readonly number[]): Float32Array | null {
+  const out: number[] = [];
+  for (const i of rows) {
+    if (i >= count) continue;
+    const x = positions[i * 3], y = positions[i * 3 + 1], z = positions[i * 3 + 2];
+    if (Number.isFinite(x + y + z) && (x !== 0 || y !== 0 || z !== 0)) out.push(x, y, z);
+  }
+  return out.length ? new Float32Array(out) : null;
+}
+
 /** Whether the memory cloud joins the frame under this scope (ADR-2180 D2/D3). */
-export function fitIncludesCloud(target: FitTarget): boolean {
+export function fitIncludesCloud(target: FitRequestTarget): boolean {
   return target === 'scene';
 }
 

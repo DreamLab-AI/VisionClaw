@@ -258,6 +258,38 @@ describe('ControlCenter shell', () => {
   });
 
 
+  it('while a filter is on, Fit frames what passes it; its menu still has the whole', () => {
+    render(<ControlCenter />);
+    const nodes = ['xylem', 'root'].map((label, i) => ({ id: String(i), label, position: { x: 0, y: 0, z: 0 }, metadata: { type: 'page' } }));
+    act(() => {
+      exploreStore.setTable({ nodes, indexMap: new Map(nodes.map((n, i) => [n.id, i])) } as never);
+      exploreStore.setClause('search', { kind: 'search', query: 'nothing has this' });
+    });
+    expect(screen.getByTestId('dock-fit')).toBeDisabled();
+    expect(screen.getByTestId('dock-fit').title).toBe('No node passes the filters');
+    act(() => exploreStore.setClause('search', { kind: 'search', query: 'xylem' }));
+    const onFit = vi.fn();
+    window.addEventListener('visionclaw:camera-fit', onFit);
+    expect(screen.getByTestId('dock-fit')).toHaveTextContent('Fit matches');
+    fireEvent.click(screen.getByTestId('dock-fit'));
+    act(() => exploreStore.clearAll());
+    expect(screen.getByTestId('dock-fit')).toHaveTextContent('Fit knowledge');
+    fireEvent.click(screen.getByTestId('dock-fit'));
+    window.removeEventListener('visionclaw:camera-fit', onFit);
+    expect(onFit.mock.calls.map(([e]) => (e as CustomEvent).detail)).toEqual([{ target: 'matches' }, {}]);
+  });
+
+  it('the legend steps aside for a corner panel at the right', () => {
+    render(<ControlCenter />);
+    const slot = screen.getByTestId('legend-slot');
+    expect(slot.style.right).not.toContain('corner-panel');
+    act(() => useControlCenterUI.getState().setCornerPanel('right', 'status'));
+    expect(slot.style.right).toContain('--cc-corner-panel-width');
+    expect(slot.className).not.toContain('cc-legend-third');
+    act(() => useControlCenterUI.getState().openDrawer('explore'));
+    expect(slot.className).toContain('cc-legend-third');
+  });
+
   it('Esc inside the drawer closes only the drawer tab, once, and leaves the settings panel open', () => {
     render(<ControlCenter />);
     act(() => {

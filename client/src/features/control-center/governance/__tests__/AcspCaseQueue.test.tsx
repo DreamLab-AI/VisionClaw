@@ -3,7 +3,7 @@
 
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
 import { finalizeEvent, getPublicKey, verifyEvent, type EventTemplate } from 'nostr-tools/pure';
 import { hexToBytes } from '@noble/hashes/utils';
 
@@ -42,6 +42,7 @@ vi.mock('../../../../store/websocketStore', () => ({
 }));
 
 import { unsavedWork } from '../../../../services/unsavedWork';
+import { useControlCenterUI } from '../../state/useControlCenterUI';
 import { AcspCaseQueue } from '../AcspCaseQueue';
 
 beforeEach(() => {
@@ -214,6 +215,21 @@ describe('AcspCaseQueue — non-vacuous decision surface (EXP-AC-002)', () => {
     expect(order.indexOf(controls)).toBeLessThan(order.indexOf(selfAssessment));
     expect(selfAssessment).toHaveTextContent('critical');
     expect(screen.getByTestId('acsp-case-confidence')).toHaveTextContent('0.82');
+  });
+
+  it('keeps a typed reason while another panel or view has its place', async () => {
+    getDataSpy.mockResolvedValue({ cases: [CRITICAL_CASE], total: 1 });
+    await expand();
+    const text = () => (screen.getByTestId('acsp-rationale') as HTMLTextAreaElement).value;
+    fireEvent.change(await screen.findByTestId('acsp-rationale'), { target: { value: 'half a rea' } });
+    act(() => useControlCenterUI.getState().setCornerPanel('left', 'headset-signer'));
+    expect(screen.queryByTestId('acsp-rationale')).toBeNull();
+    expect(unsavedWork()).toEqual(['the reason for a decision']);
+    act(() => useControlCenterUI.getState().setCornerPanel('left', 'governance'));
+    expect(text()).toBe('half a rea');
+    fireEvent.click(screen.getByTestId('acsp-view-superseded'));
+    fireEvent.click(screen.getByTestId('acsp-view-pending'));
+    expect(text()).toBe('half a rea');
   });
 
   it('disables a critical decision until 20 characters of rationale are typed', async () => {

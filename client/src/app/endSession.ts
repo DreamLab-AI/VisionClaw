@@ -70,7 +70,7 @@ function forgetAll(): void {
   trackSelection(null);
   releaseView();
   forgetPins();
-  useControlCenterUI.setState({ drawerTab: null, previousDrawerTab: null, roomPanelOpen: false });
+  useControlCenterUI.setState({ drawerTab: null, previousDrawerTab: null, cornerPanel: { left: null, right: null } });
 
   dropHeldActions();
   useAgentActivityStore.getState().clear();
