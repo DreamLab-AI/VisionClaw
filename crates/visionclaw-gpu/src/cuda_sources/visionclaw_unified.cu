@@ -1632,13 +1632,16 @@ __global__ void calculate_kinetic_energy_kernel(
     
     __syncthreads();
     
-    // Block-level reduction
-    for (int s = blockDim.x / 2; s > 0; s >>= 1) {
-        if (tid < s) {
-            shared_ke[tid] += shared_ke[tid + s];
-            shared_active[tid] += shared_active[tid + s];
+    // Block-level reduction. The upper half folds onto the lower one; at an odd width the middle
+    // slot has no partner and waits for the next round, so any block width keeps every slot.
+    for (int width = blockDim.x; width > 1;) {
+        const int half = (width + 1) / 2;
+        if (tid + half < width) {
+            shared_ke[tid] += shared_ke[tid + half];
+            shared_active[tid] += shared_active[tid + half];
         }
         __syncthreads();
+        width = half;
     }
     
     // Store block results
@@ -1702,13 +1705,16 @@ __global__ void check_system_stability_kernel(
 
     __syncthreads();
 
-    // Final reduction: sum for KE, max for constraint force.
-    for (int s = blockDim.x / 2; s > 0; s >>= 1) {
-        if (tid < s) {
-            shared_ke[tid] += shared_ke[tid + s];
-            shared_cf[tid] = fmaxf(shared_cf[tid], shared_cf[tid + s]);
+    // Final reduction: sum for KE, max for constraint force. blockDim.x is the number of partial
+    // sums, rarely a power of two; an odd middle slot waits for the next round.
+    for (int width = blockDim.x; width > 1;) {
+        const int half = (width + 1) / 2;
+        if (tid + half < width) {
+            shared_ke[tid] += shared_ke[tid + half];
+            shared_cf[tid] = fmaxf(shared_cf[tid], shared_cf[tid + half]);
         }
         __syncthreads();
+        width = half;
     }
 
     // Check stability conditions
@@ -1899,17 +1905,19 @@ __global__ void compute_aabb_reduction_kernel(
     s_max_x[tid] = local_max_x; s_max_y[tid] = local_max_y; s_max_z[tid] = local_max_z;
     __syncthreads();
 
-    // Tree reduction in shared memory
-    for (unsigned int stride = blockDim.x / 2; stride > 0; stride >>= 1) {
-        if (tid < (int)stride) {
-            s_min_x[tid] = fminf(s_min_x[tid], s_min_x[tid + stride]);
-            s_min_y[tid] = fminf(s_min_y[tid], s_min_y[tid + stride]);
-            s_min_z[tid] = fminf(s_min_z[tid], s_min_z[tid + stride]);
-            s_max_x[tid] = fmaxf(s_max_x[tid], s_max_x[tid + stride]);
-            s_max_y[tid] = fmaxf(s_max_y[tid], s_max_y[tid + stride]);
-            s_max_z[tid] = fmaxf(s_max_z[tid], s_max_z[tid + stride]);
+    // Tree reduction in shared memory, for any block width (an odd middle slot waits a round)
+    for (int width = blockDim.x; width > 1;) {
+        const int half = (width + 1) / 2;
+        if (tid + half < width) {
+            s_min_x[tid] = fminf(s_min_x[tid], s_min_x[tid + half]);
+            s_min_y[tid] = fminf(s_min_y[tid], s_min_y[tid + half]);
+            s_min_z[tid] = fminf(s_min_z[tid], s_min_z[tid + half]);
+            s_max_x[tid] = fmaxf(s_max_x[tid], s_max_x[tid + half]);
+            s_max_y[tid] = fmaxf(s_max_y[tid], s_max_y[tid + half]);
+            s_max_z[tid] = fmaxf(s_max_z[tid], s_max_z[tid + half]);
         }
         __syncthreads();
+        width = half;
     }
 
     // Thread 0 writes the block result
