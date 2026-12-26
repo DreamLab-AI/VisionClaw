@@ -222,54 +222,25 @@ function WelcomeStep({
     <div className="wizard-step">
       <div className="wizard-header">
         <h1>VisionClaw</h1>
-        <p className="wizard-subtitle">See your knowledge in three dimensions.<br />Own it with decentralized identity.</p>
+        <p className="wizard-subtitle">See your knowledge in three dimensions.</p>
       </div>
       <div className="wizard-actions">
         <button className="wizard-btn wizard-btn-primary" onClick={onRegister}>
-          Get Started
+          Create an identity
         </button>
         <button className="wizard-btn wizard-btn-secondary" onClick={onLogin}>
-          Sign In
+          Sign in
         </button>
       </div>
-      <div className="wizard-features">
-        <div className="wizard-feature-card">
-          <div className="wizard-feature-icon">~</div>
-          <div className="wizard-feature-title">3D Knowledge Graph</div>
-          <div className="wizard-feature-desc">
-            Navigate your ideas, notes, and connections in an interactive three-dimensional space.
-          </div>
-        </div>
-        <div className="wizard-feature-card">
-          <div className="wizard-feature-icon">&#x25A1;</div>
-          <div className="wizard-feature-title">Your Data, Your Pod</div>
-          <div className="wizard-feature-desc">
-            Store everything in a Solid pod you control. No vendor lock-in, full portability.
-          </div>
-        </div>
-        <div className="wizard-feature-card">
-          <div className="wizard-feature-icon">&#x2731;</div>
-          <div className="wizard-feature-title">Decentralized Identity</div>
-          <div className="wizard-feature-desc">
-            Cryptographic keys replace passwords. Sign in with a passkey — no extensions required.
-          </div>
-        </div>
-      </div>
-      <div className="wizard-info">
-        <p>
-          Passwordless authentication. Your cryptographic keys are generated
-          and stored on-device — never sent to a server.
-        </p>
-      </div>
+      <p className="wizard-info">No password: your key is made on this device and never sent to a server.</p>
       {isDevLoginAvailable && (
         <div className="wizard-dev-section">
-          <div className="wizard-dev-label">Development Mode</div>
           <button
             className="wizard-btn wizard-btn-dev"
             onClick={handleDevLogin}
             disabled={devLoading}
           >
-            {devLoading ? 'Logging in...' : 'Dev Login (Bypass Auth)'}
+            {devLoading ? 'Signing in…' : 'Development sign-in'}
           </button>
         </div>
       )}
@@ -474,7 +445,7 @@ function IdentityReadyStep({
         </div>
         <div className="wizard-identity-row">
           <span className="wizard-identity-label">WebID</span>
-          <span className="wizard-identity-value wizard-identity-mono wizard-identity-small">{webId}</span>
+          <span className="wizard-identity-value wizard-identity-mono">{webId}</span>
         </div>
       </div>
       <button className="wizard-btn wizard-btn-primary" onClick={onEnter}>
@@ -655,14 +626,13 @@ function SignInMethodStep({
     <div className="wizard-step">
       <button className="wizard-back" onClick={onBack}>Back</button>
       <h2>Sign in</h2>
-      <p className="wizard-hint">Choose how to authenticate</p>
       <div className="wizard-actions">
         <button className="wizard-btn wizard-btn-primary" onClick={onPasskey}>
-          Sign in with Passkey
+          Sign in with a passkey
         </button>
         {hasExtension && (
           <button className="wizard-btn wizard-btn-secondary" onClick={onExtension}>
-            Sign in with Signing Extension
+            Sign in with the signing extension
           </button>
         )}
       </div>
@@ -703,7 +673,7 @@ function SignInMethodStep({
             <div className="status-error" style={{ marginTop: 6, fontSize: 13 }}>{privKeyError}</div>
           )}
           <div className="wizard-security-notice">
-            <strong>Security Notice</strong>
+            <strong>Before you paste a key</strong>
             <ul>
               <li>Only paste keys on devices you fully trust</li>
               <li>Key held in browser memory only — never stored to disk</li>
@@ -712,11 +682,11 @@ function SignInMethodStep({
             </ul>
           </div>
           <button
-            className="wizard-btn wizard-btn-outline"
+            className="wizard-btn wizard-btn-primary"
             disabled={!isValidPrivKey}
             onClick={handlePrivKeyLogin}
           >
-            Sign In with Key
+            Sign in with this key
           </button>
         </div>
       )}

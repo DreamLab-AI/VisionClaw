@@ -317,3 +317,4 @@ files. Every commit and path above was resolved with `git cat-file -e`.
 | What it was | Where | Now |
 |---|---|---|
 | Label Layout Cadence (`visualisation.rendering.labelLayoutEvery`) | `registry/groups/labels.ts`; its reader left with the label budget (`bbd3b5e42`) | nothing; the label budget of ADR-2186 paces itself |
+| `NostrLoginScreen.css` | `client/src/components/` | nothing; its screen had already gone, the card is `OnboardingWizard` |
