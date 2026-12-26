@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 5c07a8e919bd83d59bd585964cd16816a2023de4
+verified_commit: d244bb9822ff6fb67e2c839d1d85eef132e50adb
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -1396,3 +1396,7 @@ Two changes met in a merge: the risk tier of the elevation cases, and the librar
 ## A helper for tests, 2026-12-26 at `5c07a8e91`
 
 `src/actors/pull_request_poll.rs`: only its test changed, which lets the store's own module make a case refuse a change. The clauses hold; the points under **Differs** stand.
+
+## One writer for the constraints on the card, 2026-12-26 at `d244bb982`
+
+`src/actors/gpu/`: `ConstraintActor` is gone, with its messages through the GPU manager and the physics supervisor. No dependency or direction changed. The clauses hold; the points under **Differs** stand.

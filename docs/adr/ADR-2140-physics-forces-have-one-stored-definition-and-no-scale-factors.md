@@ -9,7 +9,7 @@ evidence_class: source+test
 acceptance_boundary: local runs only, not deployed to any running server or headset. The GPU receipt (adr_2140_layout_mode_gpu_tests) drives merge_physics_patch, not the HTTP handler, because apply_physics_patch needs a live AppState; no test builds an AppState, so the quality-gate handler's decision is tested as a pure function (layout_mode_to_forward) and reset_layout's as reset_document_for, not through the HTTP handlers. The boot path is tested at the repository load (load_all_settings against a store holding only the physics row, and one with frozen leaves) which is what the settings actor calls at startup; OptimizedSettingsActor and AppState::new are not booted. The client round trip is pinned by unit tests, not a browser against a live backend; the removed sssp/params routes are shown absent by a routing test, not by a deployed 404.
 supersedes: []
 superseded_by: []
-verified_commit: 977f325bdc3817c3881bae6a5da020f89a5fe8ac
+verified_commit: d244bb9822ff6fb67e2c839d1d85eef132e50adb
 verified_paths: [src/handlers/layout_handler.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_restore.rs, crates/visionclaw-domain/src/types/layout.rs, src/utils/unified_gpu_compute/execution.rs, src/adapters/sqlite_settings_repository.rs, src/handlers/api_handler/analytics/sssp_handlers.rs, src/settings/api/settings_routes.rs, crates/visionclaw-domain/src/types/physics_config.rs, src/models/simulation_params.rs, crates/visionclaw-domain/src/models/simulation_params.rs, docs/reference/physics-parameters.md]
 owner: jjohare
 review_trigger: any new force, any new place that holds a physics value, any multiplier or clamp between the settings store and the GPU
@@ -840,3 +840,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 ## One route for shortest paths, 2026-12-26 at `977f325bd`
 
 `src/handlers/api_handler/analytics/sssp_handlers.rs` lost `compute_sssp`, which wrote no parameter. The toggle still writes the stored physics document and the status reads it; decisions 1 to 3 were read against both and hold.
+
+## One writer for the constraints on the card, 2026-12-26 at `d244bb982`
+
+`/api/settings/constraints` is not a physics parameter: no force reads it. Its values were sent to an actor that refused them, and the log said they had arrived; they are only stored now. The one path from the physics settings to the card is unchanged. The clauses hold.

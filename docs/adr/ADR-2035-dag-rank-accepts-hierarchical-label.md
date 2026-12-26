@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 1e686a662b5c89cc3ea84d48b04d7d30fd1b6417
+verified_commit: d244bb9822ff6fb67e2c839d1d85eef132e50adb
 verified_paths: [src/actors/gpu/force_compute_actor.rs, crates/visionclaw-domain/src/models/edge.rs, src/services/github_sync_service.rs, src/services/inferred_edge_materialiser.rs, src/services/semantic_type_registry.rs]
 owner: jjohare
 review_trigger: a producer that writes a 'hierarchical' subclass edge without rdfs:subClassOf in owl_property_iri (it would silently stop ranking), a store path that drops vc:owlProperty, or a new producer of explicit subclass_of labels
@@ -940,3 +940,7 @@ Where an earlier section says, in any wording, that the decision holds or is una
 ## What the engine keeps, 2026-12-26 at `1e686a662`
 
 `src/actors/gpu/force_compute_actor.rs` changed: the end of the first layout saves it, and one unused handler is gone. The ranking of the subclass links (`compute_dag_ranks`) was read and is untouched. The clauses that rest on it hold.
+
+## One writer for the constraints on the card, 2026-12-26 at `d244bb982`
+
+`force_compute_actor.rs` changed in one error text. The ranker and the edges it takes are untouched. The clauses hold.

@@ -471,20 +471,6 @@ impl Handler<PerformGPUClustering> for GPUManagerActor {
     }
 }
 
-/// Update constraints - routes to PhysicsSupervisor
-impl Handler<UpdateConstraints> for GPUManagerActor {
-    type Result = Result<(), String>;
-
-    fn handle(&mut self, msg: UpdateConstraints, ctx: &mut Self::Context) -> Self::Result {
-        let supervisors = self.get_supervisors(ctx)?;
-
-        match supervisors.physics.try_send(msg) {
-            Ok(_) => Ok(()),
-            Err(e) => Err(format!("Failed to delegate constraint update: {}", e)),
-        }
-    }
-}
-
 /// Get GPU status
 impl Handler<GetGPUStatus> for GPUManagerActor {
     type Result = MessageResult<GetGPUStatus>;

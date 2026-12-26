@@ -34,7 +34,7 @@ The graph store is the embedded Oxigraph triple store backed by SQLite ([ADR-200
 
 | Layer | Facts |
 |-------|-------|
-| Backend | 428 Rust files (~178K LOC); 33 Actix actors (18 service + 15 GPU; +10 WebSocket session); 44 hexser handlers (19 directive + 25 query), no CQRS bus (ADR-089); 7 ports, 10 adapters; 19 workspace members (the root package and 18 crates) |
+| Backend | 428 Rust files (~178K LOC); 27 Actix actors (14 service + 13 GPU; +12 WebSocket session); 44 hexser handlers (19 directive + 25 query), no CQRS bus (ADR-089); 7 ports, 10 adapters; 19 workspace members (the root package and 18 crates) |
 | GPU physics | 82 CUDA `__global__` kernels across 9 `.cu` files (5,854 LOC); 17,147 nodes laid out live |
 | Client | 465 TypeScript/TSX files (422 non-test, ~103K LOC); 16 feature modules |
 | Ontology | Whelk-rs OWL 2 EL + SHACL-lite + JSON-LD validation + PROV-O provenance (PRD-022); 7 read-only ontology tools |

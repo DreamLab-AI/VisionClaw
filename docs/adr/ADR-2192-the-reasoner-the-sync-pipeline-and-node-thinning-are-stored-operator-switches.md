@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: ab2ade01c714fc370ffdeeafe07b9d878555b4af
+verified_commit: d244bb9822ff6fb67e2c839d1d85eef132e50adb
 verified_paths: [crates/visionclaw-domain/src/types/physics_config.rs, src/actors/gpu/ontology_constraint_actor.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_supervisor.rs, src/actors/messages/physics_messages.rs, src/settings/models.rs, src/settings/api/settings_routes.rs, src/services/github_sync_service.rs, src/handlers/api_handler/ontology_physics/mod.rs, src/actors/client_filter.rs, src/actors/client_coordinator_actor.rs, src/handlers/api_handler/graph/mod.rs, client/src/features/control-center/registry/groups/quality.ts, client/src/features/control-center/registry/groups/motion.ts, client/src/features/ontology/components/OntologyForcesPanel.tsx]
 relates: [ADR-2140, ADR-2183, ADR-2189, ADR-2173, ADR-2071, ADR-098]
 owner: jjohare
@@ -828,3 +828,7 @@ Both points under **Differs** are settled (VC-CONSTRAINT-SET-SIDE-WAYS). *Stoppi
 `src/actors/client_coordinator_actor.rs` changed in one place: a log line at sign-in that claimed the stored node filter was applied is gone. Nothing about the switches or the thinning changed. The clauses hold.
 
 The two notes above met in a merge. Both changes were read together: the hold count is separate from the constraint sets and from the save at the end of the first layout. `verified_commit` names the merge.
+
+## One writer for the constraints on the card, 2026-12-26 at `d244bb982`
+
+"`ForceComputeActor` is the one device writer" is now true without exception, since `ConstraintActor` is gone. The two sources, the stored switch, its three senders and the restart of the physics actors together are unchanged. The clauses hold.

@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2140, ADR-2169]
-verified_commit: f1032502623923b655384f7221a1e837a63c88ce
+verified_commit: d244bb9822ff6fb67e2c839d1d85eef132e50adb
 verified_paths: [src/actors/gpu/force_compute_actor.rs, src/actors/physics_orchestrator_actor.rs, src/actors/messages/physics_messages.rs]
 owner: jjohare
 review_trigger: node positions being saved across restarts (the seed would then be an arrangement), or a graph on which 2,400 steps are visibly too few
@@ -358,3 +358,7 @@ The two notes above met in a merge. Both changes were read together: the hold co
 ## After the review, 2026-12-26 at `f10325026`
 
 `physics_orchestrator_actor.rs` gained the handler that forgets the holds of a closed connection (ADR-2169). The initial layout, its bound and what ends it did not change. The clauses hold.
+
+## One writer for the constraints on the card, 2026-12-26 at `d244bb982`
+
+`force_compute_actor.rs` changed in one error text. The first layout and its end are untouched. The clauses hold.

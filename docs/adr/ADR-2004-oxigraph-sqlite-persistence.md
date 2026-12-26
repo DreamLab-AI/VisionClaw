@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 868a4db1a93200ed8314755d4f718c29d10228d2
+verified_commit: d244bb9822ff6fb67e2c839d1d85eef132e50adb
 verified_paths: [Cargo.toml, src/app_state.rs]
 owner: jjohare
 review_trigger: a scale requirement that exceeds a single-node embedded store, or any proposal to reintroduce a networked graph database
@@ -562,3 +562,7 @@ Where an earlier section says, in any wording, that the decision holds or is una
 ## The estate's libraries, 2026-12-26 at `868a4db1a`
 
 `Cargo.toml` moves two of the estate's own libraries, `nostr-bbs-core` to 1.0.0-beta.27 and `solid-pod-rs` to 0.5.0-alpha.30. The stores and their versions are untouched. The clauses hold.
+
+## One writer for the constraints on the card, 2026-12-26 at `d244bb982`
+
+`src/app_state.rs` lost the unused place for the constraint actor. No store, file or opening changed. The clauses hold.

@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2166]
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: d244bb9822ff6fb67e2c839d1d85eef132e50adb
 verified_paths: [crates/visionclaw-domain/src/types/headset_config.rs, crates/visionclaw-domain/src/config/xr.rs, src/settings/api/settings_routes.rs, client/src/features/control-center/registry/groups/headset.ts, client/src/features/control-center/registry/headsetFields.json, xr-client/data/headset_fields.json, xr-client/scripts/room_size.gd, xr-client/scripts/space_portals.gd]
 owner: jjohare
 review_trigger: the first headset session in a room at the default size (frame rate, the dim, half of the graph below the floor); unease in fast flight
@@ -127,3 +127,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - 5. The veil lies beyond the far corner, and all of this goes by the room as it stands with the hands' scale (`room_size.gd`, `graph_scene.gd:4121-4125`)
 - 6. The scanned scene keeps its 6 m as a room of its own; the ring keeps its boxes; outside a room names, flight and teleports are as they were (`xr-client/scripts/splat_volume.gd:56`, `space_portals.gd`)
 - 7. xr.room_scale stays readable and unused (`crates/visionclaw-domain/src/config/xr.rs:26-29`, `src/config/path_accessible_impls.rs:393`)
+
+## One writer for the constraints on the card, 2026-12-26 at `d244bb982`
+
+`settings_routes.rs`: only the constraint settings changed. The size of the room is stored and checked as before. The clauses hold.

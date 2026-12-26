@@ -71,7 +71,7 @@ exactly that class of failure.
 
 ## The GPU actor tree
 
-The GPU subsystem is **16 Actix actors** organised as a supervision tree. The
+The GPU subsystem is **13 Actix actors** organised as a supervision tree. The
 physics loop is driven from the service layer: `GraphServiceSupervisor` owns the
 `PhysicsOrchestratorActor`, which ticks the `ForceComputeActor` once per frame.
 Underneath, `GPUManagerActor` coordinates four subsystem supervisors that own the
@@ -95,11 +95,9 @@ flowchart TB
 
     subgraph PHYS["Physics subsystem"]
         FCA["ForceComputeActor"]
-        CA["ConstraintActor"]
         OCA["OntologyConstraintActor"]
     end
     PS --> FCA
-    PS --> CA
     PS --> OCA
 
     subgraph ANA["Analytics subsystem"]
@@ -127,7 +125,7 @@ Each supervisor picks a recovery policy matched to how coupled its children are:
 
 - **PhysicsSupervisor — AllForOne.** Physics state is interdependent: a failed
   `ForceComputeActor` invalidates cached constraint and semantic buffers held by
-  its siblings. On any child failure the supervisor re-spawns all five physics
+  its siblings. On any child failure the supervisor re-spawns both physics
   actors together and re-wires the `OntologyConstraintActor` to the fresh
   `ForceComputeActor` address.
 - **ResourceSupervisor — critical.** GPU initialisation is a prerequisite for
@@ -136,11 +134,11 @@ Each supervisor picks a recovery policy matched to how coupled its children are:
   The analytics algorithms are independent of one another, so a single failure is
   contained and restarted without disturbing the physics path.
 
-The 16 actors are: the two service-layer drivers (`GraphServiceSupervisor`,
+The 13 actors are: the two service-layer drivers (`GraphServiceSupervisor`,
 `PhysicsOrchestratorActor`) are counted separately from the GPU module; within
 the GPU module the count is `GPUManagerActor`, four supervisors
 (`ResourceSupervisor`, `PhysicsSupervisor`, `AnalyticsSupervisor`,
-`GraphAnalyticsSupervisor`), `GPUResourceActor`, the five physics actors, the
+`GraphAnalyticsSupervisor`), `GPUResourceActor`, the two physics actors, the
 three analytics actors, and the two graph-analytics actors. See the
 [Actor Hierarchy](actor-hierarchy.md) for the full system-wide tree.
 

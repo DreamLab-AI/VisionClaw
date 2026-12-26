@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: d244bb9822ff6fb67e2c839d1d85eef132e50adb
 verified_paths: [src/layout/scc.rs, src/handlers/api_handler/analytics/cycles_handlers.rs, src/settings/api/settings_routes.rs, client/src/api/layoutApi.ts, client/src/features/graph/hooks/useCyclicNodeIds.ts, xr-client/rust/src/render_store.rs, xr-client/scripts/hud.gd, xr-client/scripts/hud_show_pages.gd]
 owner: jjohare
 review_trigger: "Activation (staged → live): the XR Shapes tab first run on a headset against a live graph. Review: before any cycle datum is added to the 52-byte position frame"
@@ -466,3 +466,7 @@ Where an earlier section says, in any wording, that the decision holds or is una
 - 3b. XR: a dedicated RenderStore cycle overlay, separate from the query-variable channel, with a query mark outranking it (`xr-client/rust/src/render_store.rs:526`, `graph_scene.gd:3332-3364`)
 - 4. The server layout-mode validation, layoutApi.ts and the registry accept the full engine vocabulary, including spectral and clustered (`src/settings/api/settings_routes.rs:1401`, `src/handlers/layout_handler.rs:64`)
 - 5 as amended. Planes and rings are under Layout > Shape, and cycles under Show > Colours (`xr-client/scripts/hud_layout_pages.gd:75-89`, `hud_show_pages.gd:136-143`)
+
+## One writer for the constraints on the card, 2026-12-26 at `d244bb982`
+
+`settings_routes.rs`: saving the constraint settings no longer sends them on. The list of layout modes and the cycles route are untouched. The clauses hold.

@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2241]
-verified_commit: 977f325bdc3817c3881bae6a5da020f89a5fe8ac
+verified_commit: d244bb9822ff6fb67e2c839d1d85eef132e50adb
 verified_paths: [src/actors/gpu/saved_layout.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_supervisor.rs, src/services/github_sync_service.rs, src/actors/graph_state_actor.rs, src/services/node_analytics.rs, src/actors/node_numbers.rs]
 owner: jjohare
 review_trigger: a layout file above about 20 MB, more than one layout per server, or a move of the positions into the graph store
@@ -622,3 +622,7 @@ The point under **Differs** is settled: the layout is saved in the step in which
 ## One route for shortest paths, 2026-12-26 at `977f325bd`
 
 `src/actors/graph_state_actor.rs` lost its shortest-path handler, which only read. What is saved, restored and re-numbered is untouched. The clauses hold.
+
+## One writer for the constraints on the card, 2026-12-26 at `d244bb982`
+
+`force_compute_actor.rs` changed in one error text, and the physics supervisor starts one actor less. What is saved, when, and who takes it up are untouched. The clauses hold.

@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 977f325bdc3817c3881bae6a5da020f89a5fe8ac
+verified_commit: d244bb9822ff6fb67e2c839d1d85eef132e50adb
 verified_paths: [src/actors/gpu/gpu_manager_actor.rs, src/actors/gpu/mod.rs, src/actors/gpu/context_bus.rs, docs/GPU-wire-abi.md]
 owner: jjohare
 review_trigger: a new GPU subsystem that does not fit the four-supervisor split, or a change to SharedGPUContext distribution
@@ -331,3 +331,7 @@ Where an earlier section says, in any wording, that the decision holds or is una
 ## One route for shortest paths, 2026-12-26 at `977f325bd`
 
 `src/actors/gpu/gpu_manager_actor.rs` lost one delegation, `ComputeShortestPaths`, which nothing sent to it. It still spawns the same four supervisors and hands on the shared context. Those clauses were read again and hold.
+
+## One writer for the constraints on the card, 2026-12-26 at `d244bb982`
+
+The physics supervisor now runs `ForceComputeActor` and `OntologyConstraintActor`; `ConstraintActor` is gone, because the only message that reached it was one it refused. The coordinator, its four supervisors, the restart of all physics actors together and the hand-over of the context are unchanged. The physics health counts the actors that exist; it said five and ran three.

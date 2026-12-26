@@ -4109,7 +4109,7 @@ impl Handler<GetConstraints> for ForceComputeActor {
     type Result = Result<visionclaw_domain::models::constraints::ConstraintSet, String>;
 
     fn handle(&mut self, _msg: GetConstraints, _ctx: &mut Self::Context) -> Self::Result {
-        Err("Constraints should be handled by ConstraintActor".to_string())
+        Err("The constraints on the card are not kept as a ConstraintSet".to_string())
     }
 }
 
