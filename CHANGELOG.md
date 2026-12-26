@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 2026-12-26: the estate's own libraries are current
+
+- `nostr-bbs-core` 1.0.0-beta.23 to beta.27, `solid-pod-rs` 0.5.0-alpha.26 to alpha.30.
+- A signed event whose key or signature is written in upper-case letters is refused, as the protocol says. It used to verify,
+  so a decision or proposal stored like that no longer does when it is read again.
+- A relay for headset signing is refused at more addresses that only look public: private ones written inside an IPv6
+  address (NAT64 and the translated form) and further reserved ranges.
+
 ### 2026-12-26: `vault apply` checks the whole page, and `vault verify` says when it cannot know
 
 - `vault apply` makes the whole of `vault verify`'s check before it writes, back through every signed change, and writes over
