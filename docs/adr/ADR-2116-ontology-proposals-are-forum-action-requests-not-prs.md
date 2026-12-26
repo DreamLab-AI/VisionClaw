@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: e3a1adb8e9fd9c8b81956021bd4c25b97a4480ac
+verified_commit: 38d8389ec93f140f6acb8901cbc919ae7bedd210
 verified_paths: [src/handlers/ontology_agent_handler.rs, tests/rec1_route_guard.rs, crates/vault/src/main.rs, crates/vault/src/propose.rs]
 owner: jjohare
 review_trigger: "the first caller reported still POSTing to /api/ontology-agent/propose; any change to the 410 body, or any new HTTP ontology write route"
@@ -260,3 +260,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 ## Vault follow-ups, 2026-12-26 at `e3a1adb8e`
 
 `crates/vault/src/{main,propose}.rs`: a proposal names hidden characters, one of a whole page says what is known of it, and two more blockers stop a diff that touches a review. The way is still the one of this record: `vault propose` posts a kind-31402, a person decides with a 31403, `vault apply` writes. No route of the server changed. The clauses hold.
+
+## The fifth read, 2026-12-26 at `38d8389ec`
+
+`crates/vault/src/propose.rs`: the lines a whole-page proposal lists as signed by nobody are worked out by a function of `vault-core`, which `vault apply` uses too. What is proposed, how it is decided and who writes are the same, and no route of the server changed. The clauses hold.

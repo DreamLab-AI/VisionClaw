@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: e3a1adb8e9fd9c8b81956021bd4c25b97a4480ac
+verified_commit: 38d8389ec93f140f6acb8901cbc919ae7bedd210
 verified_paths: [crates/vault/src/main.rs, crates/vault-core/Cargo.toml]
 owner: jjohare
 review_trigger: "any reintroduction of a corpus-format converter, a JSON-LD fence reader or migration mapping types; a second supported authored format"
@@ -178,3 +178,7 @@ Where an earlier section says, in any wording, that the decision holds or is una
 ## Vault follow-ups, 2026-12-26 at `e3a1adb8e`
 
 `crates/vault/src/main.rs` gained options for `vault propose` and a verdict for `vault verify`. No migration command or reader came back. The clauses hold.
+
+## The fifth read, 2026-12-26 at `38d8389ec`
+
+`crates/vault-core/Cargo.toml` names `similar`, already in the lock file for `vault`. The migration feature, the fence reader and their types stay gone. The clauses hold.
