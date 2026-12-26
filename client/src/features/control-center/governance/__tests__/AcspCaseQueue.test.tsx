@@ -217,6 +217,28 @@ describe('AcspCaseQueue — non-vacuous decision surface (EXP-AC-002)', () => {
     expect(screen.getByTestId('acsp-case-confidence')).toHaveTextContent('0.82');
   });
 
+  it('keeps each reason with its own case: refused it stays, accepted it goes, the other is untouched', async () => {
+    const other = { ...CRITICAL_CASE, id: 'case-other', created_at_ms: 2_000 };
+    getDataSpy.mockResolvedValue({ cases: [CRITICAL_CASE, other], total: 2 });
+    await expand();
+    await screen.findAllByTestId('acsp-rationale');
+    const fields = () => screen.getAllByTestId('acsp-rationale') as HTMLTextAreaElement[];
+    const [mine, theirs] = ['The first case: checked against its sources.', 'half a thought on the second'];
+    fireEvent.change(fields()[0], { target: { value: mine } });
+    expect(fields().map((f) => f.value)).toEqual([mine, '']);
+    fireEvent.change(fields()[1], { target: { value: theirs } });
+
+    postSpy.mockRejectedValueOnce(new Error('down'));
+    fireEvent.click(screen.getAllByTestId('acsp-approve')[0]);
+    await screen.findByTestId('acsp-decide-error');
+    expect(fields().map((f) => f.value)).toEqual([mine, theirs]);
+
+    postSpy.mockResolvedValue({ data: { success: true } });
+    fireEvent.click(screen.getAllByTestId('acsp-approve')[0]);
+    await waitFor(() => expect(fields().map((f) => f.value)).toEqual(['', theirs]));
+    expect(JSON.parse(postSpy.mock.calls.at(-1)![1].signed_decision.content).reasoning).toBe(mine);
+  });
+
   it('keeps a typed reason while another panel or view has its place', async () => {
     getDataSpy.mockResolvedValue({ cases: [CRITICAL_CASE], total: 1 });
     await expand();

@@ -223,6 +223,16 @@ describe('RoomStrip', () => {
     expect(chip.getAttribute('aria-label')).toBe('Shared room, 3 others here');
   });
 
+  it('keeps a typed name while another panel has its place', () => {
+    render(<RoomStrip />);
+    fireEvent.click(screen.getByTestId('room-chip'));
+    fireEvent.change(screen.getByLabelText(/Your name/), { target: { value: 'Ro' } });
+    act(() => useControlCenterUI.getState().setCornerPanel('right', 'kpi'));
+    expect(screen.queryByLabelText(/Your name/)).toBeNull();
+    fireEvent.click(screen.getByTestId('room-chip'));
+    expect((screen.getByLabelText(/Your name/) as HTMLInputElement).value).toBe('Ro');
+  });
+
   it('closes on Escape, says it is open, and keeps the legend out from under it', () => {
     render(<RoomStrip />);
     const chip = screen.getByTestId('room-chip');
