@@ -126,6 +126,52 @@ impl FeatureFlags {
     pub const ENABLE_SSSP_SPRING_ADJUST: u32 = 1 << 6;
 }
 
+/// Stored settings that reach the force kernels beside `SimParams`, whose 212 bytes are frozen:
+/// the kernel's `ForceSettings`, applied as stored (ADR-2272).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ForceSettings {
+    pub repulsion_same_domain: f32,
+    pub repulsion_cross_domain: f32,
+    pub repulsion_one_without_domain: f32,
+    pub repulsion_both_without_domain: f32,
+}
+
+impl ForceSettings {
+    /// Name and value of every field, in the order of the kernel's struct.
+    pub fn fields(&self) -> [(&'static str, f32); 4] {
+        [
+            ("repulsion_same_domain", self.repulsion_same_domain),
+            ("repulsion_cross_domain", self.repulsion_cross_domain),
+            (
+                "repulsion_one_without_domain",
+                self.repulsion_one_without_domain,
+            ),
+            (
+                "repulsion_both_without_domain",
+                self.repulsion_both_without_domain,
+            ),
+        ]
+    }
+}
+
+impl From<&PhysicsSettings> for ForceSettings {
+    fn from(p: &PhysicsSettings) -> Self {
+        Self {
+            repulsion_same_domain: p.repulsion_same_domain,
+            repulsion_cross_domain: p.repulsion_cross_domain,
+            repulsion_one_without_domain: p.repulsion_one_without_domain,
+            repulsion_both_without_domain: p.repulsion_both_without_domain,
+        }
+    }
+}
+
+impl Default for ForceSettings {
+    fn default() -> Self {
+        Self::from(&PhysicsSettings::default())
+    }
+}
+
 /// High-level physics simulation parameters. The actor system and HTTP API
 /// work with this representation; the GPU adapter converts it to the
 /// CUDA-aligned `SimParams` struct (defined in the monolith).
@@ -230,6 +276,10 @@ pub struct SimulationParams {
     /// Applied by the GPU as configured: no scale, no cap, each force with its own enable flag.
     #[serde(default)]
     pub semantic: crate::types::SemanticForces,
+
+    /// The stored numbers the force kernels read beside `SimParams`.
+    #[serde(default)]
+    pub force_settings: ForceSettings,
 
     /// ForceAtlas2 LinLog mode: attraction uses log(1+d) instead of Hooke's law.
     #[serde(default = "default_lin_log_mode")]
@@ -395,6 +445,12 @@ impl SimulationParams {
                 errors.push(format!("sssp_alpha must be in [{lo}, {hi}], got {a}"));
             }
             _ => {}
+        }
+
+        for (name, value) in self.force_settings.fields() {
+            if !fields::within(value, fields::NOT_NEGATIVE) {
+                errors.push(format!("{name} must be a number, 0 or more, got {value}"));
+            }
         }
 
         let float_fields: &[(&str, f32)] = &[
@@ -627,6 +683,7 @@ impl SimulationParams {
             enable_dual_disc_layout: physics.enable_dual_disc_layout,
             layout_mode: physics.layout_mode,
             semantic: physics.semantic.clone(),
+            force_settings: physics.into(),
             lin_log_mode: physics.lin_log_mode,
             scaling_ratio: physics.scaling_ratio,
             adaptive_speed: physics.adaptive_speed,

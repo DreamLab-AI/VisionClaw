@@ -197,6 +197,17 @@ re-implementing transport. An agentic actor owns four things:
 implementation and the template for queued candidates — sync governance, physics
 health, agent telemetry. It closes the informal-to-formal ontology loop:
 
+- **See** — its cases go to the forum and its drafts to the corpus, so both are made
+  only of what everybody may see (`src/actors/elevation_sight.rs`): references,
+  their number and the domain come from public pages, and a class that no public
+  page refers to, or that is called like a page not everybody may see, is not
+  proposed. The actor looks again directly before each request and each pull
+  request. What it publishes is the text that was signed, or nothing: an approved
+  case whose text not everybody may see any more ends, keeps its approval on
+  record, and its class is proposed as a new case that names the old one. While
+  the record of unpublished pages is not complete, approved cases wait and no new
+  ones are opened. The case history and the lifecycle view say so in one general
+  phrase; the exact reason is only for those who may see the pages in question.
 - **Select** — rank unauthored `owl_class` frontier stubs by degree; cap open
   cases at five; keep a session skip-list for rejected candidates.
 - **Draft** — generate a canonical Title Case page name and a frontmatter-only Class

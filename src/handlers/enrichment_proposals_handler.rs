@@ -2184,7 +2184,9 @@ pub(crate) async fn lifecycle_status_body_with(
                         .await
                         .map_err(|e| e.to_string())?;
                     if signed.is_some() {
-                        awaiting_application.push(serde_json::json!({ "case_id": p.case_id }));
+                        // Why it waits, if it does.
+                        awaiting_application
+                            .push(serde_json::json!({ "case_id": p.case_id, "reason": reason }));
                     } else {
                         approved_without_signed_decision
                             .push(serde_json::json!({ "case_id": p.case_id }));
@@ -2210,8 +2212,11 @@ pub(crate) async fn lifecycle_status_body_with(
             serde_json::json!({ "case_id": case_id, "decision_event_id": event_id, "forum_forward": outcome })
         })
         .collect();
+    let not_now = crate::actors::elevation_sight::NOT_NOW;
     Ok(serde_json::json!({
         "forum_confirmation": health.snapshot(),
+        // Why the elevation actor opens no cases now, if it cannot.
+        "nothing_proposed": repo.proposes_nothing().then_some(not_now),
         "transitions": TRANSITIONS
             .iter()
             .map(|(f, t, c)| serde_json::json!({ "from": f, "to": t, "cause": c }))
@@ -2232,11 +2237,50 @@ pub(crate) async fn lifecycle_status_body_with(
     }))
 }
 
+/// Add `exact_reason` to what a view says of a case whose text was not
+/// published, if the person asking may see what the text names.
+async fn add_exact_reason(
+    req: &actix_web::HttpRequest,
+    state: &AppState,
+    shown: &mut serde_json::Value,
+) {
+    use crate::adapters::sqlite_enrichment_repository::lifecycle::is_to_propose_anew;
+    use crate::ports::graph_repository::GraphRepository;
+    let Some(reader) = crate::middleware::auth::get_authenticated_user(req) else {
+        return;
+    };
+    let case_id = shown["case_id"].as_str().unwrap_or_default();
+    let Ok(Some(case)) = state.sqlite_enrichment_repository.get(case_id).await else {
+        return;
+    };
+    if !is_to_propose_anew(&case) {
+        return;
+    }
+    let Ok(graph) = state.graph_repository.get_graph().await else {
+        return;
+    };
+    let withheld = visionclaw_domain::utils::withheld_names::withheld_names();
+    let reason = tokio::task::spawn_blocking(move || {
+        crate::actors::elevation_sight::exact_reason(&graph, withheld, &reader.pubkey, &case)
+    });
+    if let Ok(Some(reason)) = reason.await {
+        shown["exact_reason"] = reason.into();
+    }
+}
+
 /// `GET /api/broker/cases/lifecycle` — [`lifecycle_status_body`]. Read-only;
 /// mounted in the power-user-gated broker scope.
-pub async fn lifecycle_status(state: web::Data<AppState>) -> HttpResponse {
+pub async fn lifecycle_status(
+    req: actix_web::HttpRequest,
+    state: web::Data<AppState>,
+) -> HttpResponse {
     match lifecycle_status_body(&state.sqlite_enrichment_repository).await {
-        Ok(body) => HttpResponse::Ok().json(body),
+        Ok(mut body) => {
+            for case in body["failed"].as_array_mut().into_iter().flatten() {
+                add_exact_reason(&req, &state, case).await;
+            }
+            HttpResponse::Ok().json(body)
+        }
         Err(e) => {
             warn!("[enrichment-decide] lifecycle status read failed: {e}");
             HttpResponse::InternalServerError()
@@ -2417,10 +2461,17 @@ pub async fn superseded_decisions(state: web::Data<AppState>) -> HttpResponse {
 /// `GET /api/broker/cases/{id}/history` — the case's decisions, newest first,
 /// each with its approver label (`human`/`custodial`) and no-human-signer
 /// mark. Read-only; mounted in the power-user-gated broker scope.
-pub async fn case_history(path: web::Path<String>, state: web::Data<AppState>) -> HttpResponse {
+pub async fn case_history(
+    req: actix_web::HttpRequest,
+    path: web::Path<String>,
+    state: web::Data<AppState>,
+) -> HttpResponse {
     let case_id = path.into_inner();
     match case_history_body(&state.sqlite_enrichment_repository, &case_id).await {
-        Ok(body) => HttpResponse::Ok().json(body),
+        Ok(mut body) => {
+            add_exact_reason(&req, &state, &mut body).await;
+            HttpResponse::Ok().json(body)
+        }
         Err(e) => {
             warn!("[enrichment-decide] history read failed case={case_id}: {e}");
             HttpResponse::InternalServerError()
@@ -3716,8 +3767,8 @@ mod signed_decision_tests {
         assert_eq!(status["awaiting_application"][0]["case_id"], "vc-elev-s2");
         assert_eq!(
             status["transitions"].as_array().unwrap().len(),
-            18,
-            "the transition table (with applying -> expired)"
+            20,
+            "the transition table"
         );
 
         // A failed application: listed with its reason, retried once.

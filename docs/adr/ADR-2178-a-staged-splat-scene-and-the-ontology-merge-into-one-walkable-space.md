@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: d40acfde3d141ee112a87db48bd6075e6cb61342
 verified_paths: [crates/visionclaw-splat/src/manifest.rs, xr-client/rust/src/splat_loader.rs, xr-client/scripts/space_portals.gd, xr-client/scripts/splat_volume.gd, xr-client/scripts/graph_scene.gd, xr-client/scripts/hud.gd, xr-client/scripts/hud_show_pages.gd, xr-client/scripts/xr_prefs.gd]
 owner: jjohare
 review_trigger: The first headset session in the merged space, a second staged asset, or any change to ADR-2170's placement or budget rules.
@@ -313,6 +313,16 @@ As in ADR-2166; the merged space is untouched.
 
 **Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
+## Re-verified 2026-12-25 (`9f5b4b73c`, spoken replies)
+
+`graph_scene.gd`: the new Spoken replies switch reaches the voice control. `hud.gd`: one line that passes the state of the new Spoken replies switch to its page. `xr_prefs.gd`: one key for that switch. The merged space is untouched.
+
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`2f195c030`, fixes to spoken replies)
+
+The merge joins two changes checked before, each above. The scripts now differ from main only by the Spoken replies switch and its key.
+
 ## Re-verified 2026-12-25 (`d65fb03f0`, small truths in the headset)
 
 `graph_scene.gd`: a sensor that says "not worn" and never takes it back no longer keeps both grips off; both opened and closed again, seen and in focus, count as wearing it. `hud.gd`: two small doors for the Agents page, a line of text under its list and whether that list is open. The staged scene is untouched.
@@ -325,15 +335,11 @@ The scanned scene keeps its 6 m as a room of its own, and the merged space its l
 
 `graph_scene.gd` signs a write for the text of its body and sends that text. What this record decides is untouched.
 
-## Re-verified 2026-12-25 (`9f5b4b73c`, spoken replies)
+## Re-verified 2026-12-25 (`b6c9fcde5`, the headset's pieces together)
 
-`graph_scene.gd`: the new Spoken replies switch reaches the voice control. `hud.gd`: one line that passes the state of the new Spoken replies switch to its page. `xr_prefs.gd`: one key for that switch. The merged space is untouched.
+Several branches of the headset meet here, each verified on its own above. Where they touch the same files, both changes stand and nothing of this record is altered by their meeting.
 
 **Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`2f195c030`, fixes to spoken replies)
-
-The merge joins two changes checked before, each above. The scripts now differ from main only by the Spoken replies switch and its key.
 
 ## Re-verified 2026-12-25 (`9fa6e55b4`, one value per setting)
 
@@ -350,12 +356,6 @@ The merge joins two changes checked before, each above. The scripts now differ f
 ## Re-verified 2026-12-25 (`e280a0d99`, merge with candidate-8)
 
 The two branches read above are joined. `hud.gd`: one side passes on whether Spheres act, the other the switch for spoken replies. `graph_scene.gd`: one side reads step and range of the layout buttons from the server's table, the other passes on the switch for spoken replies.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`b6c9fcde5`, the headset's pieces together)
-
-Several branches of the headset meet here, each verified on its own above. Where they touch the same files, both changes stand and nothing of this record is altered by their meeting.
 
 **Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
@@ -394,3 +394,19 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - 3a. Viewer scale = metresPerUnit x multiplier in {0.25, 0.5, 0.71, 1, 1.41, 2}, stored in xr.merged_splat_scale; a step re-scales about the user's floor point (`space_portals.gd:101`, `graph_scene.gd:2051-2062`)
 - 3b. Amendment 2026-12-25: both grips also turn, move and scale the space, unstored, kept through a step, dropped by Fit view (`graph_scene.gd:4696-4698`, `space_portals.gd`)
 - 4. Off by default: only with the splat scene on (XR_SPLATS=1 or the HUD toggle) and a staged asset loaded (`xr_prefs.gd:144-150`, `graph_scene.gd:1747`)
+
+## Re-verified 2026-12-25 (`d238bd563`, one second press)
+
+The second press is one script for its four places and counts from when its question was drawn; a teleport reaches across the room and stays inside it; a refused write says what is missing. Nothing this record decides is altered.
+
+**Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`6d39237a8`, tasks and results by headset)
+
+`graph_scene.gd`: two readers give the voice control the agents that this wearer was sent, and the one selected. `hud.gd`: the card of a spoken task is an overlay of the panel, and results from the forum join the list of cases. The merged space is untouched.
+
+**Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified, 2026-12-26 at `d40acfde3`
+
+A teleport now stays within the walls of an entered room (`within_walls` in `space_portals.gd`). In the merged space no room counts as entered, so nothing is limited there, as before. The clauses hold, with the difference listed earlier.

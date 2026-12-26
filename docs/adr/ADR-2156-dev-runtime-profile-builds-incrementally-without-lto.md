@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 868a4db1a93200ed8314755d4f718c29d10228d2
+verified_commit: d40acfde3d141ee112a87db48bd6075e6cb61342
 verified_paths: [Cargo.toml, scripts/rust-backend-wrapper.sh, build.rs]
 owner: jjohare
 review_trigger: a runtime-performance regression traced to the dev-runtime profile, or a move to pre-baked dev binaries (ADR-2008)
@@ -80,11 +80,9 @@ Re-verified after merging feat/splats (ADR-2170, Gaussian splat scenes). The gov
 
 Governed-path change (server consolidation, 2026-11-06, `923feef34..b5200feb4`): `Cargo.toml` drops the fastwebsockets/postcard/hyper/hyper-util/http-body-util/http dependencies of the deleted `FastWebSocketServer`. The `dev-runtime` profile is untouched. **Decision unaffected.**
 
-
 ## Scoped source review — 2026-11-14
 
 Reviewed the governed-path delta through `a6d05ed1a8d090e290944ebb8a9c122c7f59ef8c`. Only Cargo dependency version requirements changed: nostr-bbs-core beta.19 and Solid alpha.21. The dev-runtime/release profile tables, wrapper and build script are unchanged. The incremental/LTO decision holds; the historical live profile receipt remains dated and no new rebuild timing or deployment is claimed.
-
 
 ## Scoped source review — 2026-11-15
 
@@ -194,3 +192,19 @@ Where an earlier section says, in any wording, that the decision holds or is una
 ## The estate's libraries, 2026-12-26 at `868a4db1a`
 
 `Cargo.toml` moves two of the estate's own libraries, `nostr-bbs-core` to 1.0.0-beta.27 and `solid-pod-rs` to 0.5.0-alpha.30. No profile changed. The clauses hold.
+
+## Re-verified 2026-12-25 (`6d39237a8`, tasks and results by headset)
+
+`nostr-bbs-core` goes from 1.0.0-beta.23 to beta.27, for the forum's own check of a card. No profile changed.
+
+**Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`26c2dd004`, what became of a spoken task)
+
+`Cargo.toml` gains `unicode-security` (with `unicode-script`) and the `v7` feature of `uuid`. The build profiles are untouched.
+
+**Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified, 2026-12-26 at `d40acfde3`
+
+`Cargo.toml` adds the crate `unicode-security` and the `v7` feature of `uuid`. `[profile.release]` and `[profile.dev-runtime]` are the same, and neither the build wrapper nor `build.rs` changed. The clauses hold.

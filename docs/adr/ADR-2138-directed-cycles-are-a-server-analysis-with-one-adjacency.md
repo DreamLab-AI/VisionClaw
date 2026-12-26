@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: d244bb9822ff6fb67e2c839d1d85eef132e50adb
+verified_commit: d40acfde3d141ee112a87db48bd6075e6cb61342
 verified_paths: [src/layout/scc.rs, src/handlers/api_handler/analytics/cycles_handlers.rs, src/settings/api/settings_routes.rs, client/src/api/layoutApi.ts, client/src/features/graph/hooks/useCyclicNodeIds.ts, xr-client/rust/src/render_store.rs, xr-client/scripts/hud.gd, xr-client/scripts/hud_show_pages.gd]
 owner: jjohare
 review_trigger: "Activation (staged → live): the XR Shapes tab first run on a headset against a live graph. Review: before any cycle datum is added to the 52-byte position frame"
@@ -396,14 +396,6 @@ The controls of decision 5 have moved: Planes and Radial are under Layout › Sh
 
 **Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
-## Re-verified 2026-12-25 (`d65fb03f0`, small truths in the headset)
-
-`hud.gd`: two small doors for the Agents page, a line of text under its list and whether that list is open. Cycles are untouched.
-
-## Re-verified 2026-12-25 (`3f1100cc0`, the size of a room is a setting)
-
-`settings_routes.rs` checks the headset's room size before it merges a patch into the `visual` document. `hud.gd` passes the words of the new Room size row to its page. The analysis and its row are untouched. The largest room is 66 m instead of 96, and only a test in `settings_routes.rs` changes for it.
-
 ## Re-verified 2026-12-25 (`9f5b4b73c`, spoken replies)
 
 `hud.gd`: one line that passes the state of the new Spoken replies switch to its page. Cycles are untouched.
@@ -425,6 +417,14 @@ The controls of decision 5 have moved: Planes and Radial are under Layout › Sh
 The two branches read above are joined. `hud.gd`: one side passes on whether Spheres act, the other the switch for spoken replies.
 
 **Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`d65fb03f0`, small truths in the headset)
+
+`hud.gd`: two small doors for the Agents page, a line of text under its list and whether that list is open. Cycles are untouched.
+
+## Re-verified 2026-12-25 (`3f1100cc0`, the size of a room is a setting)
+
+`settings_routes.rs` checks the headset's room size before it merges a patch into the `visual` document. `hud.gd` passes the words of the new Room size row to its page. The analysis and its row are untouched. The largest room is 66 m instead of 96, and only a test in `settings_routes.rs` changes for it.
 
 ## Re-verified 2026-12-25 (`b6c9fcde5`, the headset's pieces together)
 
@@ -470,3 +470,25 @@ Where an earlier section says, in any wording, that the decision holds or is una
 ## One writer for the constraints on the card, 2026-12-26 at `d244bb982`
 
 `settings_routes.rs`: saving the constraint settings no longer sends them on. The list of layout modes and the cycles route are untouched. The clauses hold.
+
+## Re-verified 2026-12-25 (`61caeab54`, one second press)
+
+The second press is one script for its four places and counts from when its question was drawn; a teleport reaches across the room and stays inside it; a refused write says what is missing. Nothing this record decides is altered.
+
+**Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`0c1ec6d03`, repulsion by domain as stored numbers)
+
+`settings_routes.rs` accepts the Rust names of all table fields. The cycle analysis is untouched.
+
+**Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`6d39237a8`, tasks and results by headset)
+
+`hud.gd`: the card of a spoken task is an overlay of the panel, and results from the forum join the list of cases. Cycles are untouched.
+
+**Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified, 2026-12-26 at `d40acfde3`
+
+`settings_routes.rs` now accepts the Rust name of every number in the physics table; the check of the layout modes is the same. `hud.gd` uses one shared script for the second press and adds the card of a spoken task and the list of results. The cycle analysis, its route and the pages that show it did not change. The clauses hold.

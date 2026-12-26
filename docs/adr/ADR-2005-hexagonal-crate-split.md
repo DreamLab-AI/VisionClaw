@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: d244bb9822ff6fb67e2c839d1d85eef132e50adb
+verified_commit: d40acfde3d141ee112a87db48bd6075e6cb61342
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -173,7 +173,6 @@ crates/visionclaw-actors/src`; `git diff --stat` on the same;
 ## Landing re-verification — 2026-09-06 (2cf222406)
 
 Governed paths changed in the Wave 3 landing commit: crates/visionclaw-actors messages: the never-sent `RefreshMetadata` message and its re-exports deleted (ADR-2097), plus `SupervisorActor` now the sole home of that type (ADR-2045 complete); the crate split and dependency direction are unchanged — ADR-2095 in fact relied on it, placing the typed ngm constructor in visionclaw-domain because adapters cannot depend on the server. Decision unaffected; `verified_commit` moved to the landing commit. Gates at that commit: cargo check --workspace --all-targets exit 0, 827 crate + 1600 root + 309 xr-client tests, vitest 809, fmt and lint clean.
-
 
 ## EA-04 source qualification — 2026-09-07
 
@@ -418,11 +417,9 @@ Governed-path changes since `809a859aa`:
 
 No actor moved between crates. **Decision and `partial` status hold.** Re-run: `git diff 809a859aa..7bd25427e -- <verified_paths>`. Checked by reading that diff; `layer_direction` was not re-run for this stamp.
 
-
 ## Scoped source review — 2026-11-14
 
 Reviewed the governed-path delta through `a6d05ed1a8d090e290944ebb8a9c122c7f59ef8c`. The actor changes implement ADR-2192 inside the existing root tree: per-client filter counts and deterministic caps; separate ontology/user constraint caches with one device writer; stored constraint policy routed through the GPU manager and physics supervisor; and archive-before-persist migration of the retired strength setting. The message types change accordingly. No actor is extracted into the actor crate, the crate membership and layer-direction test are unchanged, and the extraction remains partial. Cargo dependency versions move, while CI removes its push trigger and retains pull-request/on-demand definitions. Source review does not repeat the earlier compilation or runtime receipts.
-
 
 ## Scoped source review — 2026-11-15
 
@@ -504,7 +501,6 @@ Governed change in `ed5a5dcea..1c2640eda` (branch `fix/golden-thread-2026-12-20`
 - `src/actors/case_application.rs`, `src/actors/elevation_actor.rs`, `src/actors/decision_elevation_actor.rs` (`d3c1d94e5`, `1c2640eda`): the re-check of unconfirmed requests, the expiry shared by boot and the cycle, and the drive gate's back-off stay in the root crate's actor layer, reading the store through the existing adapter. The class-elevation actor's boot-only reconciliation planner is deleted. No crate boundary, dependency or `Cargo.toml` changes (`crates/` untouched).
 
 **Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
 
 ## Re-verification — 2026-12-21 (`937e89d51`)
 
@@ -1278,24 +1274,6 @@ of semantic_dag node by node. Both approved by an independent reader by checksum
 
 **Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
-## Re-verified 2026-12-25 (`e61beea4c`, orders that outlive their panel)
-
-The task orchestrator tells a task that has ended from one that could not be stopped. No crate boundary moved.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`8441fb4d5`, a refused stop says what the task API says)
-
-The change is in the handler, the orchestrator actor and the Management API client of the root crate; no crate boundary or dependency moved.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`c34365721`, Ninth bundle: reviewed parts together)
-
-names c1857c582, headset-eight 5b63fba11, stores-wait 1daa805e0, orders cb26b7226
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
 ## Re-verified 2026-12-25 (`9fa6e55b4`, one value per setting)
 
 `physics_bounds.rs` re-exports the ranges from the domain crate, where they moved; `physics_restore.rs` repairs a refused row. The dependency runs downwards, as decided.
@@ -1313,6 +1291,24 @@ names c1857c582, headset-eight 5b63fba11, stores-wait 1daa805e0, orders cb26b722
 The two branches read above are joined. The governed files were changed on one side only.
 
 **Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`e61beea4c`, orders that outlive their panel)
+
+The task orchestrator tells a task that has ended from one that could not be stopped. No crate boundary moved.
+
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`8441fb4d5`, a refused stop says what the task API says)
+
+The change is in the handler, the orchestrator actor and the Management API client of the root crate; no crate boundary or dependency moved.
+
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`c34365721`, Ninth bundle: reviewed parts together)
+
+names c1857c582, headset-eight 5b63fba11, stores-wait 1daa805e0, orders cb26b7226
+
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`2d095f242`, Ninth bundle: formatting of the joined write test, records stamped)
 
@@ -1400,3 +1396,55 @@ Two changes met in a merge: the risk tier of the elevation cases, and the librar
 ## One writer for the constraints on the card, 2026-12-26 at `d244bb982`
 
 `src/actors/gpu/`: `ConstraintActor` is gone, with its messages through the GPU manager and the physics supervisor. No dependency or direction changed. The clauses hold; the points under **Differs** stand.
+
+## Re-verified 2026-12-25 (`103423c7e`, the sight of the elevation actor)
+
+The elevation actor's view of the graph is a module of its own beside it. No crate boundary moved.
+
+**Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`2b18d556c`, an approved case can wait)
+
+What everybody may see is looked at in the actor's own files in `src/actors/`, and the domain crate gained one read of the names it holds; no crate boundary moved.
+
+**Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`659a2720a`, an elevation applies exactly what was signed)
+
+The changes are inside `src/actors/` and the store module; no crate boundary moved.
+
+**Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`0c1ec6d03`, repulsion by domain as stored numbers)
+
+The new struct `ForceSettings` lives in the domain crate and the server re-exports it, like `SimulationParams`; `domain_charge.rs` is gone. No new dependency between crates.
+
+**Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`6d39237a8`, tasks and results by headset)
+
+`nostr-bbs-core` goes from 1.0.0-beta.23 to beta.27, for the forum's own check of a card. No crate is added or split.
+
+**Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`912707256`, spoken work needs a confirmation)
+
+`voice_interface_actor.rs` answers and no longer starts an agent (ADR-2262, decision 15). No crate is added or split, and the actor stays where it was.
+
+**Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`26c2dd004`, what became of a spoken task)
+
+`Cargo.toml` gains `unicode-security` (with `unicode-script`) and the `v7` feature of `uuid`. Both serve the root crate; the split is unchanged.
+
+**Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`e735fb4ac`, unused voice modules deleted)
+
+Three unused voice modules are deleted (ADR-2238). They were in the root crate. `ConversationContext` loses the field that only they filled, here and in `visionclaw-actors`.
+
+**Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified, 2026-12-26 at `d40acfde3`
+
+No manifest of a workspace crate changed, `Cargo.toml` of the root gains only `unicode-security` and a `uuid` feature, and the new `ForceSettings` lies in `visionclaw-domain`, which the server re-exports; so no dependency or allowed direction changed (read in the manifests, the layer test was not run). The clause that new code lands in the crate of its layer does not hold for this change: `src/actors/elevation_sight.rs:1`, `src/services/forum_task.rs:1`, `src/services/forum_result.rs:1` and `src/services/voice_task.rs:1` are new in the root crate. That adds to the points under **Differs**, which stand. The other clauses hold.

@@ -130,10 +130,19 @@ async fn an_iri_is_hidden_while_its_link_leads_to_a_private_page() {
     assert_eq!(stored, made);
     assert_eq!(seen, set(&["else-gullbroken", "else-nobody", "else-open"]));
 
-    // Another load makes the same IRIs.
+    // Another load makes the same IRIs. One keeps an IRI whose relation is gone, and what is known
+    // of the link it was made of.
     load(data, vault);
-    let (stored, _) = parents(data).await;
+    let without = company.replace("- '[[TCP/IP]]'\n", "");
+    assert_ne!(without, company);
+    write(vault, "knowledge/Company.md", without);
+    load(data, vault);
+    let settings = SqliteSettingsRepository::open(&data.join("settings.sqlite3")).await;
+    withheld_pages::install(&settings.unwrap()).await.unwrap();
+    let (stored, seen) = parents(data).await;
     assert_eq!(stored, made);
+    assert_eq!(seen, set(&["else-gullbroken", "else-nobody", "else-open"]));
+    write(vault, "knowledge/Company.md", company);
 
     // A sync judges them by the pages it finds.
     std::fs::remove_file(vault.join("working/IP.md")).unwrap();

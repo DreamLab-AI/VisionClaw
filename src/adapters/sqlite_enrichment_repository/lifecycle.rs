@@ -22,14 +22,15 @@
 //! |---|---|---|---|
 //! | (none) | `pending` | opened | [`SqliteEnrichmentRepository::open_case`] |
 //! | `pending` | `approved`, `rejected`, `reviewed` | decision | [`SqliteEnrichmentRepository::record_signed_decision`]; an unsigned administrative write only for a case that is not an elevation case |
-//! | `pending` | `expired` | expiry | [`SqliteEnrichmentRepository::expire_if_pending`] |
+//! | `pending` | `expired` | expiry | [`SqliteEnrichmentRepository::expire_if_pending`], [`SqliteEnrichmentRepository::close_to_propose_anew`] |
 //! | `pending` | `publish_failed` | publish refused | [`SqliteEnrichmentRepository::mark_publish_failed`] |
 //! | `approved` | `superseded` | supersession | [`SqliteEnrichmentRepository::record_supersession`] |
 //! | `approved` | `applying` | claim | [`SqliteEnrichmentRepository::claim_application`] |
 //! | `approved` | `expired` | legacy reconciliation | [`SqliteEnrichmentRepository::reconcile_legacy_cases`] (boot) |
 //! | `approved` | `elevating` | legacy reconciliation | [`SqliteEnrichmentRepository::reconcile_legacy_cases`] (boot; the recorded URL is kept) |
 //! | `applying` | `elevating` | pull request opened | [`SqliteEnrichmentRepository::mark_elevating`] (the URL is kept) |
-//! | `applying` | `failed` | application failed | [`SqliteEnrichmentRepository::mark_application_failed`] (the reason is kept) |
+//! | `applying` | `failed` | application failed | [`SqliteEnrichmentRepository::mark_application_failed`] (the reason is kept), [`SqliteEnrichmentRepository::close_to_propose_anew`] |
+//! | `approved`, `applying` | `approved` | waiting | [`SqliteEnrichmentRepository::hold_application`] (the approval stays, the reason is kept) |
 //! | `applying` | `superseded` | supersession | [`SqliteEnrichmentRepository::confirm_in_force`], [`SqliteEnrichmentRepository::mark_application_failed`] |
 //! | `applying` | `expired` | legacy reconciliation | [`SqliteEnrichmentRepository::reconcile_legacy_cases`] (boot; an earlier version's row with no signed approval) |
 //! | `elevating` | `elevated`, `abandoned` | pull request resolved | [`SqliteEnrichmentRepository::resolve_pull_request`] |
@@ -315,6 +316,9 @@ pub enum Cause {
     PullRequestResolved,
     /// A deliberate retry of a failed application.
     Retry,
+    /// The application waits for something that is not a failure and is tried
+    /// again by itself; the approval stays.
+    Waiting,
     /// Boot: a row an earlier version left with no way out moved to a state
     /// that has one.
     Legacy,
@@ -333,6 +337,7 @@ impl Cause {
             Self::ApplicationFailed => "application_failed",
             Self::PullRequestResolved => "pull_request_resolved",
             Self::Retry => "retry",
+            Self::Waiting => "waiting",
             Self::Legacy => "legacy_reconciliation",
         }
     }
@@ -340,7 +345,7 @@ impl Cause {
 
 /// THE transition table: every allowed `(from, to)` pair and its cause.
 /// Nothing else moves a case.
-pub const TRANSITIONS: [(CaseState, CaseState, Cause); 18] = [
+pub const TRANSITIONS: [(CaseState, CaseState, Cause); 20] = [
     (CaseState::Pending, CaseState::Approved, Cause::Decision),
     (CaseState::Pending, CaseState::Rejected, Cause::Decision),
     (CaseState::Pending, CaseState::Reviewed, Cause::Decision),
@@ -356,6 +361,8 @@ pub const TRANSITIONS: [(CaseState, CaseState, Cause); 18] = [
         Cause::Supersession,
     ),
     (CaseState::Approved, CaseState::Applying, Cause::Claim),
+    (CaseState::Approved, CaseState::Approved, Cause::Waiting),
+    (CaseState::Applying, CaseState::Approved, Cause::Waiting),
     (CaseState::Approved, CaseState::Expired, Cause::Legacy),
     (CaseState::Approved, CaseState::Elevating, Cause::Legacy),
     (
@@ -469,6 +476,17 @@ pub fn is_unbound_pending(p: &EnrichmentProposal) -> bool {
 /// unconfirmed and `checks` the relay checks since; the lifecycle view and
 /// the case history show all three.
 pub const REQUEST_UNCONFIRMED: &str = "request_unconfirmed";
+
+/// The body field of a case that is closed because its text is not published:
+/// the subject is proposed again by itself, as a new case. It is not a state:
+/// the case is `expired`, or `failed` and not to be retried.
+pub const TO_PROPOSE_ANEW: &str = "to_propose_anew";
+
+/// Whether `p` closed for its subject to be proposed anew.
+pub fn is_to_propose_anew(p: &EnrichmentProposal) -> bool {
+    let closed = [CaseState::Expired.as_str(), CaseState::Failed.as_str()];
+    p.proposal_json[TO_PROPOSE_ANEW] == true && closed.contains(&p.status.as_str())
+}
 
 fn unconfirmed_marker(reason: &str, since_ms: i64, checks: u32) -> serde_json::Value {
     serde_json::json!({ "reason": reason, "since_ms": since_ms, "checks": checks })
@@ -1358,13 +1376,27 @@ fn finish_failed_application_tx(
     Ok(Ok(true))
 }
 
+/// [`is_to_propose_anew`] in the transaction, for a case known to be closed.
+fn is_to_propose_anew_tx(tx: &rusqlite::Transaction<'_>, case_id: &str) -> rusqlite::Result<bool> {
+    use rusqlite::OptionalExtension;
+    let marked: Option<Option<bool>> = tx
+        .query_row(
+            "SELECT json_extract(proposal_json, '$.' || ?2) FROM enrichment_proposals
+             WHERE case_id = ?1 AND json_valid(proposal_json)",
+            [case_id, TO_PROPOSE_ANEW],
+            |r| r.get(0),
+        )
+        .optional()?;
+    Ok(marked.flatten() == Some(true))
+}
+
 /// The case can still be applied here: an approval in force from a signed,
 /// attributed decision whose signed event was kept (re-admission needs it).
 fn applicable_approval_tx(tx: &rusqlite::Transaction<'_>, case_id: &str) -> rusqlite::Result<bool> {
     let Some(f) = outcome_in_force_tx(tx, case_id)? else {
         return Ok(false);
     };
-    if !f.permits_application() {
+    if !f.permits_application() || is_to_propose_anew_tx(tx, case_id)? {
         return Ok(false);
     }
     tx.query_row(
@@ -1677,6 +1709,7 @@ impl SqliteEnrichmentRepository {
                 return Err(illegal("a supersession moves a case only when recorded"))
             }
             Cause::Claim => return Err(illegal("an application is claimed by claim_application")),
+            Cause::Waiting => return Err(illegal("an application is held by hold_application")),
             Cause::PullRequestOpened => {
                 return Err(illegal("a pull request is recorded by mark_elevating"))
             }
@@ -1731,6 +1764,51 @@ impl SqliteEnrichmentRepository {
     pub async fn expire_if_pending(&self, case_id: &str) -> Result<bool> {
         self.transition(case_id, CaseState::Pending, CaseState::Expired, None, None)
             .await
+    }
+
+    /// The text of a case is not published, and its subject is to be proposed
+    /// as a new case: `pending → expired` before anybody decided, or
+    /// `applying → failed` (`superseded` if its approval has left force, and
+    /// then nothing is proposed). A decision stays on record, and the case is
+    /// never retried ([`TO_PROPOSE_ANEW`]). True when it moved.
+    pub async fn close_to_propose_anew(&self, case_id: &str, reason: &str) -> Result<bool> {
+        let case_id = case_id.to_string();
+        let reason = reason.to_string();
+        self.immediate(move |tx| {
+            let from = current_status(tx, &case_id)?;
+            let moved = match from.as_deref().and_then(CaseState::parse) {
+                Some(CaseState::Applying) => {
+                    match finish_failed_application_tx(tx, &case_id, &reason)? {
+                        Ok(moved) => moved,
+                        Err(e) => return Ok(Err(e)),
+                    }
+                }
+                Some(from @ CaseState::Pending) => {
+                    conditional_update(tx, &case_id, from, CaseState::Expired)?;
+                    log_transition(
+                        tx,
+                        &case_id,
+                        Some(from.as_str()),
+                        CaseState::Expired.as_str(),
+                        Cause::Expiry.as_str(),
+                        Some(&reason),
+                        None,
+                    )?;
+                    true
+                }
+                _ => false,
+            };
+            if moved {
+                tx.execute(
+                    "UPDATE enrichment_proposals
+                     SET proposal_json = json_set(proposal_json, '$.' || ?2, json('true'))
+                     WHERE case_id = ?1 AND status IN ('expired', 'failed')",
+                    rusqlite::params![&case_id, TO_PROPOSE_ANEW],
+                )?;
+            }
+            Ok(Ok(moved))
+        })
+        .await
     }
 
     /// `pending → publish_failed` with the reason: the request was not
@@ -1918,6 +1996,71 @@ impl SqliteEnrichmentRepository {
             .await
     }
 
+    /// An application that cannot go on now and has not failed: an `applying`
+    /// case goes back to `approved`, an `approved` one stays, and the reason is
+    /// the last entry of its log. The approval is untouched and the approval
+    /// bell is not rung: the owning actor tries again in its own time. A case
+    /// that keeps waiting for the same reason adds nothing to its log: a claim
+    /// that led back to it is taken out again. An `applying` case whose approval
+    /// has left force ends as in [`Self::mark_application_failed`]. True when
+    /// something was recorded.
+    pub async fn hold_application(&self, case_id: &str, reason: &str) -> Result<bool> {
+        let case_id = case_id.to_string();
+        let reason = reason.to_string();
+        self.immediate(move |tx| {
+            use rusqlite::OptionalExtension;
+            let status = current_status(tx, &case_id)?;
+            let from = match status.as_deref().and_then(CaseState::parse) {
+                Some(from @ (CaseState::Approved | CaseState::Applying)) => from,
+                _ => return Ok(Ok(false)),
+            };
+            if !permits_application(tx, &case_id)? {
+                return match from {
+                    CaseState::Applying => finish_failed_application_tx(tx, &case_id, &reason),
+                    _ => Ok(Ok(false)),
+                };
+            }
+            let claim: Option<i64> = tx
+                .query_row(
+                    "SELECT id FROM enrichment_case_transitions
+                     WHERE case_id = ?1 AND to_status = 'applying'
+                       AND id = (SELECT MAX(id) FROM enrichment_case_transitions
+                                 WHERE case_id = ?1)",
+                    [&case_id],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            let waited: Option<(String, Option<String>)> = tx
+                .query_row(
+                    "SELECT cause, reason FROM enrichment_case_transitions
+                     WHERE case_id = ?1 AND id IS NOT ?2 ORDER BY id DESC LIMIT 1",
+                    rusqlite::params![&case_id, claim],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()?;
+            conditional_update(tx, &case_id, from, CaseState::Approved)?;
+            let same = (Cause::Waiting.as_str().to_string(), Some(reason.clone()));
+            if waited == Some(same) {
+                tx.execute(
+                    "DELETE FROM enrichment_case_transitions WHERE id = ?1",
+                    [claim],
+                )?;
+                return Ok(Ok(false));
+            }
+            log_transition(
+                tx,
+                &case_id,
+                Some(from.as_str()),
+                CaseState::Approved.as_str(),
+                Cause::Waiting.as_str(),
+                Some(&reason),
+                None,
+            )?;
+            Ok(Ok(true))
+        })
+        .await
+    }
+
     /// Immediately before the pull request is requested (I2): true iff the
     /// case is still `applying` and an approval is still in force. When a
     /// supersession has taken the approval out of force meanwhile, the
@@ -2077,6 +2220,7 @@ impl SqliteEnrichmentRepository {
     /// not an approval, or one reinstated after a refusal),
     /// `approval_not_readmittable` (the approval was recorded
     /// before signed events were kept, so it can never be admitted again)
+    /// `to_be_proposed_anew` ([`Self::close_to_propose_anew`])
     /// or `case_reproposed` (a later
     /// generation exists, so retrying would apply the same subject twice).
     /// The retry route and the lifecycle views read this; the store
@@ -2093,6 +2237,12 @@ impl SqliteEnrichmentRepository {
                     "case {case_id} is '{}', not a failed application",
                     case.status
                 ),
+            )));
+        }
+        if is_to_propose_anew(&case) {
+            return Ok(Some((
+                "to_be_proposed_anew",
+                format!("the text of case {case_id} is not published; a new case asks for a new decision"),
             )));
         }
         match self.outcome_in_force(case_id).await? {
@@ -3254,6 +3404,10 @@ mod tests {
                 if to == CaseState::Applying {
                     tried.push(repo.claim_application(&id).await.unwrap());
                 }
+                // Not after a decision or retry has moved it: that cause is checked below.
+                if to == CaseState::Approved && !tried.contains(&true) {
+                    tried.push(repo.hold_application(&id, "why").await.unwrap());
+                }
                 if to == CaseState::Elevating {
                     tried.push(repo.mark_elevating(&id, "https://x/pull/2").await.unwrap());
                 }
@@ -3444,6 +3598,24 @@ mod tests {
         }
     }
 
+    /// A wait keeps an approval in force, and brings none back.
+    #[tokio::test]
+    async fn an_application_whose_approval_left_force_ends_instead_of_waiting() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = repo_at(dir.path()).await;
+        let (id, approval) = ("vc-elev-w", format!("{:0>64}", 1));
+        let row = case(id, CaseState::Applying);
+        repo.create_or_update(&row).await.unwrap();
+        seed_approval(&repo, id, &approval, true).await;
+        let refusal = sup(id, &approval, &format!("s{:0>63}", 1), "reject", 2);
+        repo.record_supersession(&refusal).await.unwrap();
+        assert!(repo.hold_application(id, "why").await.unwrap());
+        assert_eq!(repo.get(id).await.unwrap().unwrap().status, "superseded");
+        assert!(!repo.hold_application(id, "why").await.unwrap());
+        let log = repo.transitions_for(id).await.unwrap();
+        assert!(log.iter().all(|t| t.cause != "waiting"), "{log:?}");
+    }
+
     /// The plain API refuses the transitions that only a recorded decision,
     /// supersession or claim may make, and the ones that lack their reason or
     /// URL.
@@ -3461,6 +3633,7 @@ mod tests {
             (CaseState::Pending, CaseState::PublishFailed),
             (CaseState::Applying, CaseState::Failed),
             (CaseState::Applying, CaseState::Elevating),
+            (CaseState::Applying, CaseState::Approved),
             (CaseState::Elevated, CaseState::Pending),
         ] {
             assert!(

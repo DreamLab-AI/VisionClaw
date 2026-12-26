@@ -21,6 +21,7 @@ pub use visionclaw_domain::utils::json;
 pub mod logging {
     pub use super::advanced_logging::is_debug_enabled;
 }
+pub mod log_filter;
 pub mod mcp_connection;
 pub mod mcp_tcp_client;
 pub mod memory_bounds;

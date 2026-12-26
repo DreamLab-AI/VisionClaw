@@ -1219,6 +1219,7 @@ impl Handler<UpdateSimulationParams> for PhysicsOrchestratorActor {
                 || cur.auto_balance != new.auto_balance
                 || cur.enable_bounds != new.enable_bounds
                 || (cur.rest_length - new.rest_length).abs() > eps
+                || cur.force_settings != new.force_settings
         };
 
         // The new forces get the full number of attempts, whatever the old ones had used up. A

@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: d40acfde3d141ee112a87db48bd6075e6cb61342
 verified_paths: [xr-client/rust/src/hand_gesture.rs, xr-client/scripts/hand_input.gd, xr-client/scripts/headset_config.gd, xr-client/addons/visionclaw_quest/quest_export.gd]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first session on a Quest 3; a change to the controller press thresholds; the first APK
@@ -142,3 +142,13 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - It asks for internet and hand tracking, and for the microphone when it is needed (`voice_mic.gd:23`, `beat_pulse.gd:202`)
 - Quest defaults are Compatibility renderer, at most 90 Hz, foveation and low-cost visuals (`headset_config.gd:20`, `graph_scene.gd:4085-4090`)
 - The scene uses no compute, variable rate shading, debanding or depth of field (by search)
+
+## Re-verified 2026-12-25 (`d238bd563`, one second press)
+
+A pinch at the floor reaches as far as the room, and never outside its walls (ADR-2271). A pinch at a level or raised ray turns as before; in a room of 60 m a ray within about 1 to 3 degrees below level now goes to the floor instead. The gestures and what guards them are untouched.
+
+**Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified, 2026-12-26 at `d40acfde3`
+
+In `hand_gesture.rs` the least downward angle for aiming a teleport shrinks as the reach grows, and `graph_scene.gd` keeps the landing within the walls of an entered room. The hold of 0.25 s, turning, and a resting hand that moves nobody are unchanged. The clauses hold; how it feels in a headset cannot be judged from source.

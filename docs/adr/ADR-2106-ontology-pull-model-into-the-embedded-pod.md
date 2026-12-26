@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 9ec74c381296b904e025b776f948628e1e893a1e
+verified_commit: d40acfde3d141ee112a87db48bd6075e6cb61342
 verified_paths: [src/services/ontology_generation.rs, .github/workflows/ontology-publish.yml, src/services/ontology_pull.rs, src/main.rs, scripts/ontology/pack-pod-resources.py, client/src/features/ontology/services/jss/contextLoader.ts, client/src/features/ontology/services/jss/schemaParser.ts, env.example, scripts/ontology/build-local-release.sh, docker-compose.unified.yml]
 owner: jjohare
 review_trigger: A pod that becomes reachable from CI (self-hosted runner or public endpoint); a change to the /public/ontology/ resource set; the release channel moving off GitHub (e.g. to the Loom or narrativegoldmine.com).
@@ -116,7 +116,6 @@ the public `SHA256SUMS` against the one it uploaded. Live: the server log line
 The pull direction and boot/interval wiring are source-supported. The earlier blanket failure guarantee was not: `src/services/ontology_pull.rs:345-373` mutates containers, ACL and content sequentially, and `exists(&acl_path).await.unwrap_or(false)` treats a failed ACL probe as absence. A later write error does not roll back earlier writes. The existing operator ACL is preserved only when its existence is successfully observed. The implementation axis is therefore partial for the full contract; the recorded live activation of pull delivery is retained as historical evidence, not re-observed here.
 
 Closeout: publish to an immutable generation and switch an authoritative pointer atomically, or implement a proven equivalent transaction/rollback boundary; abort on an indeterminate ACL check. Inject failure at every write and ACL probe, verify prior-generation readability and operator ACL preservation, restart, and demonstrate convergence without mixed resources. Bind the result to the tested storage backend and reader path. CP-02/04/08; owner remains the maintainer named above. See the [source audit](../../../VisionFlow/docs/estate-review/2026-09-07-visionclaw-audit.md), VC-A01/A02.
-
 
 ## Source closeout verification — 2026-09-07
 
@@ -230,13 +229,11 @@ Governed-path changes since `b5200feb4`:
 
 **Decision and `partial` status unaffected.** Re-run: `git diff b5200feb4..7bd25427e -- <verified_paths>`. Checked by reading that diff and the anchors at HEAD; the workflow was not run for this stamp.
 
-
 ## Scoped source review — 2026-11-15
 
 Reviewed the governed-path delta through `d1d3fa0d5a70ecf366ccbce6681944a4cce5988d`. `.github/workflows/ontology-publish.yml` (`d1d3fa0d5`) drops the `pull_request` trigger (`:12`) and deletes the `pr-preview` dry-run job, which only that trigger reached. `push` to main (`:4`), `repository_dispatch` corpus-sync (`:14`) and `workflow_dispatch` are unchanged, as are `build-ontology` (`:140`), `publish-release` (`:294`, still needing `build-ontology`), `deploy-jss` (`:365`) and `deploy-target-missing` (`:560`). The pull model holds: the release the server boot-pulls is still published only from a successful main build. Ontology changes are no longer built on pull requests; run the workflow by dispatch to pre-check one.
 
 Re-verified 2026-11-16 at 9450923f9: the only change to this record's governed paths since its previous stamp is the cloud-judge default (`*_JEV_ALLOW_CLOUD` 1 to 0, ADR-2148 owner ruling) in `docker-compose.unified.yml` and `env.example`. This record makes no claim about that setting, so its decision and evidence are unaffected.
-
 
 ## Amendment — 2026-11-16: the default source is local; the GitHub release is parked
 
@@ -338,8 +335,6 @@ One governed file changed, `src/services/ontology_generation.rs`: the store now 
 ## Re-verification — 2026-12-23 (`2a820b9ce`)
 
 Governed changes in `c108c4b97..2a820b9ce`, branch `revamp/server-truth`: `src/main.rs` no longer loads an ontology graph that it threw away, and no longer registers `SemanticService`. `spawn_boot_pull` still starts once the pod state is ready. **The decision holds.**
-
-
 
 ## Re-verification — 2026-12-23 (`22ae8dbfa`, presence)
 
@@ -509,3 +504,19 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 ## The owner's answers, 2026-12-26 at `9ec74c381`
 
 `env.example` changed in one variable: `FORCE_FULL_SYNC` is 0 and has a comment. The clause that rests on this file, that the four `ONTOLOGY_PULL_*` variables are documented there, was read again: they are. It holds.
+
+## Re-verified 2026-12-25 (`26c2dd004`, what became of a spoken task)
+
+`main.rs` puts one more filter on the log (`log_filter.rs`), which only takes lines away. The pull of the ontology is untouched.
+
+**Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`e735fb4ac`, unused voice modules deleted)
+
+Three unused voice modules are deleted (ADR-2238). `env.example` no longer names their Jev item in two comments; no variable changed.
+
+**Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified, 2026-12-26 at `d40acfde3`
+
+`src/main.rs` adds one filter to the log and `env.example` changes comments on Jev only; the pull, its variables and its place after the pod state did not change. In `src/services/mod.rs` two feature gates had changed places in a merge; `ontology_pull` needs `solid-pod-embed` again and `ontology_checkpoint` does not, and the server builds without that feature. The clauses hold, and the difference recorded on 2026-12-26 (the browser does not fetch the ontology) stands.

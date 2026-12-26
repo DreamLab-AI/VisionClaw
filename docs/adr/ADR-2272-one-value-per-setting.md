@@ -101,6 +101,19 @@ This amends ADR-2140 and extends its first decision to all settings.
 11. **Left as they are**: the route glow in the memory explorer sets eight strengths, each with an offset
    of its own, and has no single value to take them up; the pulse depth of the edge tubes is the shape of
    the animation; the 0.5 floor of a memory point keeps it visible.
+12. **The factors of the repulsion by domain, which stood in the force kernels, are stored settings too**, with the values the code had, under
+   Layout › Forces › Advanced. They reach the kernels in a device global of their own, since `SimParams` is
+   frozen at 212 bytes. None is a new multiplier: each stood in the code and is now seen.
+
+   | Setting | Was in the code | Filled with | Slider |
+   |---|---|---|---|
+   | `repulsionSameDomain` | x 0.1 for two nodes of one domain | 0.1 | 0 to 2 |
+   | `repulsionCrossDomain` | x 3 for two different domains | 3 | 0 to 30 |
+   | `repulsionOneWithoutDomain` | charges 1.2 x 0.6 | 0.72 | 0 to 10 |
+   | `repulsionBothWithoutDomain` | charges 1.2 x 1.2 | 1.44 | 0 to 15 |
+
+   The server takes any number from 0 up. Still in the code: the spring of isolated nodes (0.01,
+   `execution.rs`), and thresholds and world bounds in `data/dev_config.toml`.
 
 ## Consequences
 **An export from before** is converted when it is imported and gives the same picture. **An old browser
@@ -145,6 +158,10 @@ An export or an old tab may still carry the values of item 7; they are stored an
 
 A new physics number needs one row; tests fail when a panel's copy, the reference page or the client's
 defaults depart from it. Widened sliders reach values that were only possible through the API.
+
+**The factors in the kernels.** An older server ignores the new keys, runs its built-in numbers, and drops
+the keys with its next write of the physics; a newer one then fills them again. An older browser or headset
+sends the settings it knows, which are merged into the stored ones, and shows no control for the rest.
 
 ## Verification
 `cargo test -p visionclaw-domain physics_fields`, `cargo test --lib settings_routes`, the registry's

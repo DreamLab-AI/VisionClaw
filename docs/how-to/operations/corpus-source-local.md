@@ -123,3 +123,9 @@ cargo run --bin sync_corpus
 
 `load_ontology` reads the same source for a one-shot OntologyBlock load; it takes
 an optional vault-root argument that overrides `VAULT_ROOT`.
+
+Run it once after an upgrade to the version that records links (ADR-2040). A store
+filled before that does not know which links its class IRIs were made of. Until
+then a relation is judged by the names of private pages and of folders alone,
+which hides some relations to other pages and does not tell of every link that
+it leads to a private one.

@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2158]
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: d40acfde3d141ee112a87db48bd6075e6cb61342
 verified_paths: [xr-client/scripts/space_portals.gd, xr-client/scripts/spatial_volume.gd, xr-client/scripts/emulated_volume.gd, xr-client/scripts/volume_arrangement.gd, xr-client/scripts/graph_scene.gd, xr-client/scripts/hud.gd, xr-client/scripts/hud_show_pages.gd, xr-client/scripts/xr_prefs.gd, xr-client/materials/portal_membrane.gdshader]
 owner: jjohare
 review_trigger: the first headset session with Enter used (stereo membranes, 90 Hz with an entered 6 m room, comfort of the dim); or XE merging FrameBudgetPass.set_volume_weights
@@ -390,6 +390,16 @@ Enter and Leave stand in each box's row under Show › Boxes (`hud_show_pages.gd
 
 **Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
+## Re-verified 2026-12-25 (`9f5b4b73c`, spoken replies)
+
+`graph_scene.gd`: the new Spoken replies switch reaches the voice control. `hud.gd`: one line that passes the state of the new Spoken replies switch to its page. `xr_prefs.gd`: one key for that switch. Boxes, rooms and portals are untouched.
+
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`2f195c030`, fixes to spoken replies)
+
+The merge joins two changes checked before, each above. The scripts now differ from main only by the Spoken replies switch and its key.
+
 ## Re-verified 2026-12-25 (`d65fb03f0`, small truths in the headset)
 
 `graph_scene.gd`: a sensor that says "not worn" and never takes it back no longer keeps both grips off; both opened and closed again, seen and in focus, count as wearing it. That squeeze itself takes nothing. `hud.gd`: two small doors for the Agents page, a line of text under its list and whether that list is open. Entering, leaving and the portals are untouched.
@@ -402,15 +412,11 @@ Decision 1 as amended above: the room's size is a setting (ADR-2271), no longer 
 
 `graph_scene.gd` signs a write for the text of its body and sends that text. What this record decides is untouched.
 
-## Re-verified 2026-12-25 (`9f5b4b73c`, spoken replies)
+## Re-verified 2026-12-25 (`b6c9fcde5`, the headset's pieces together)
 
-`graph_scene.gd`: the new Spoken replies switch reaches the voice control. `hud.gd`: one line that passes the state of the new Spoken replies switch to its page. `xr_prefs.gd`: one key for that switch. Boxes, rooms and portals are untouched.
+Several branches of the headset meet here, each verified on its own above. Where they touch the same files, both changes stand and nothing of this record is altered by their meeting.
 
 **Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`2f195c030`, fixes to spoken replies)
-
-The merge joins two changes checked before, each above. The scripts now differ from main only by the Spoken replies switch and its key.
 
 ## Re-verified 2026-12-25 (`9fa6e55b4`, one value per setting)
 
@@ -427,12 +433,6 @@ The merge joins two changes checked before, each above. The scripts now differ f
 ## Re-verified 2026-12-25 (`e280a0d99`, merge with candidate-8)
 
 The two branches read above are joined. `hud.gd`: one side passes on whether Spheres act, the other the switch for spoken replies. `graph_scene.gd`: one side reads step and range of the layout buttons from the server's table, the other passes on the switch for spoken replies.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`b6c9fcde5`, the headset's pieces together)
-
-Several branches of the headset meet here, each verified on its own above. Where they touch the same files, both changes stand and nothing of this record is altered by their meeting.
 
 **Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
@@ -480,3 +480,19 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - 7. Refusals return false and change nothing: native arm active or pending; unknown, closed, hidden or offline target; already entered; transition in flight. Room loss ends the space through the dim. (`space_portals.gd`, `graph_scene.gd:1848-1857`)
 - 8. The ring stays the default, portal mode is opt-in, and Codescape drag is still refused locally in portal mode. (`backend_caps.gd`, `graph_scene.gd:362-383`)
 - 9. Budget hook: weights 1.0 for the entered volume and 0.15 for the others, all 1.0 on leave, guarded by has_method. (`space_portals.gd`, `graph_scene.gd:1862-1868`)
+
+## Re-verified 2026-12-25 (`d238bd563`, one second press)
+
+The second press is one script for its four places and counts from when its question was drawn; a teleport reaches across the room and stays inside it; a refused write says what is missing. Nothing this record decides is altered.
+
+**Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`6d39237a8`, tasks and results by headset)
+
+`graph_scene.gd`: two readers give the voice control the agents that this wearer was sent, and the one selected. `hud.gd`: the card of a spoken task is an overlay of the panel, and results from the forum join the list of cases. Boxes, rooms and portals are untouched.
+
+**Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified, 2026-12-26 at `d40acfde3`
+
+`space_portals.gd` gained `within_walls`, which only answers a question; `graph_scene.gd` and `hud.gd` changed elsewhere. Entering, leaving, the ring and its refusals are untouched. The clauses hold, with the differences listed earlier.

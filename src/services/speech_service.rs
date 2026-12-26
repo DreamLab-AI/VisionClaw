@@ -1,5 +1,4 @@
 use crate::config::AppFullSettings;
-use crate::time;
 use serde_json::json;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -19,25 +18,21 @@ use crate::services::integration_config::{
 use crate::services::speech_recogniser::{Patience, Recogniser};
 use crate::services::speech_upload;
 use crate::services::spoken_reply::{self, Silent, MAX_REPLY_TIME};
+use crate::services::voice_authority::{authorise, VoiceAction};
+use crate::services::voice_context_manager::VoiceContextManager;
 use crate::types::speech::{
     STTProvider, SpeechAudio, SpeechCaller, SpeechCommand, SpeechOptions, TTSProvider, Transcript,
     TranscriptionOptions,
 };
 use crate::utils::auth::AccessLevel;
-use crate::utils::mcp_connection::{
-    call_agent_list, call_agent_spawn, call_swarm_init, call_task_orchestrate,
-};
+use crate::utils::mcp_connection::call_agent_list;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine as _;
 use futures::{SinkExt, StreamExt};
 use log::{debug, error, info};
+use reqwest::Client;
 use tokio::net::TcpStream;
 use url::Url;
-// DEPRECATED: call_task_orchestrate_docker removed - use TaskOrchestratorActor
-use crate::services::voice_authority::{authorise, VoiceAction};
-use crate::services::voice_context_manager::VoiceContextManager;
-use chrono;
-use reqwest::Client;
 use uuid::Uuid;
 
 /// What a log line may say about a spoken command: its kind, and for a task how
@@ -609,9 +604,7 @@ impl SpeechService {
                 "Executing voice command: {}",
                 describe_intent(&command.parsed_intent)
             );
-            let context = Arc::new(VoiceContextManager::new());
-            let response =
-                Self::execute_voice_command_with_context(command, context, &caller).await;
+            let response = Self::execute_voice_command(command, &caller).await;
             let _ = transcripts.send(Self::notice(&caller, &format!("Response: {response}")));
         }
     }
@@ -808,12 +801,7 @@ impl SpeechService {
 
         if Self::is_voice_command(&text) {
             if let Ok(voice_cmd) = VoiceCommand::parse(&text, session_id) {
-                let response = Self::execute_voice_command_with_context(
-                    voice_cmd.clone(),
-                    Arc::clone(&self.context_manager),
-                    caller,
-                )
-                .await;
+                let response = Self::execute_voice_command(voice_cmd.clone(), caller).await;
 
                 let _ = self
                     .context_manager
@@ -880,11 +868,9 @@ impl SpeechService {
             .any(|keyword| lower.contains(keyword))
     }
 
-    async fn execute_voice_command_with_context(
-        voice_cmd: VoiceCommand,
-        context_manager: Arc<VoiceContextManager>,
-        caller: &SpeechCaller,
-    ) -> String {
+    /// Answer a question about the agents. What would give one work is refused by
+    /// [`authorise`], for no spoken words are a confirmation.
+    async fn execute_voice_command(voice_cmd: VoiceCommand, caller: &SpeechCaller) -> String {
         if let Some(action) = VoiceAction::for_intent(&voice_cmd.parsed_intent) {
             if let Err(refusal) = authorise(caller, action) {
                 return refusal.to_string();
@@ -899,56 +885,7 @@ impl SpeechService {
         };
         let mcp_port = mcp_port.to_string();
 
-        let session_id = context_manager
-            .get_or_create_session(
-                Some(voice_cmd.session_id.clone()),
-                Some(caller.pubkey.clone()),
-            )
-            .await;
-
         match voice_cmd.parsed_intent {
-            crate::actors::voice_commands::SwarmIntent::SpawnAgent { agent_type, .. } => {
-                info!("Executing spawn agent command");
-
-
-                match call_swarm_init(&mcp_host, &mcp_port, "mesh", 10, "balanced").await {
-                    Ok(swarm_result) => {
-                        let swarm_id = swarm_result.get("swarmId")
-                            .and_then(|s| s.as_str())
-                            .unwrap_or("default-swarm");
-
-
-                        match call_agent_spawn(&mcp_host, &mcp_port, &agent_type, swarm_id).await {
-                            Ok(_) => {
-
-                                let mut params = std::collections::HashMap::new();
-                                params.insert("agent_type".to_string(), agent_type.clone());
-                                params.insert("swarm_id".to_string(), swarm_id.to_string());
-
-                                let _ = context_manager.add_pending_operation(
-                                    &session_id,
-                                    "spawn_agent".to_string(),
-                                    params,
-                                    None,
-                                ).await;
-
-                                format!("Successfully spawned {} agent in swarm {}.", agent_type, swarm_id)
-                            }
-                            Err(e) => {
-                                // Neither the type, which can be a word taken from speech, nor the
-                                // error, which may quote it; mcp_connection logs the error's code.
-                                error!("Failed to spawn an agent by voice");
-                                format!("Failed to spawn {} agent. Error: {}", agent_type, e)
-                            }
-                        }
-                    }
-                    Err(e) => {
-                        error!("Failed to initialize swarm: {}", e);
-                        format!("Failed to initialize swarm for agent spawning. Error: {}", e)
-                    }
-                }
-            },
-
             crate::actors::voice_commands::SwarmIntent::QueryStatus { .. } => {
                 info!("Executing status query");
 
@@ -1011,48 +948,8 @@ impl SpeechService {
                 }
             },
 
-            crate::actors::voice_commands::SwarmIntent::ExecuteTask { description, priority } => {
-                info!("Executing spoken task of {} characters, priority {:?}", description.chars().count(), priority);
-
-                let priority_str = match priority {
-                    crate::actors::voice_commands::TaskPriority::Critical => "critical",
-                    crate::actors::voice_commands::TaskPriority::High => "high",
-                    crate::actors::voice_commands::TaskPriority::Medium => "medium",
-                    crate::actors::voice_commands::TaskPriority::Low => "low",
-                };
-
-                match call_task_orchestrate(&mcp_host, &mcp_port, &description, Some(priority_str), Some("balanced")).await {
-                    Ok(task_result) => {
-                        let task_id = task_result.get("taskId")
-                            .and_then(|id| id.as_str())
-                            .unwrap_or("unknown");
-
-
-                        let mut params = std::collections::HashMap::new();
-                        params.insert("task_id".to_string(), task_id.to_string());
-                        params.insert("description".to_string(), description.clone());
-                        params.insert("priority".to_string(), priority_str.to_string());
-
-                        let _ = context_manager.add_pending_operation(
-                            &session_id,
-                            "execute_task".to_string(),
-                            params,
-                            Some(time::now() + chrono::Duration::minutes(30)),
-                        ).await;
-
-                        format!("Task '{}' has been assigned to the swarm with ID: {}.", description, task_id)
-                    }
-                    Err(e) => {
-                        // The server's message may quote the task; the
-                        // connection has logged its error code.
-                        error!("Failed to orchestrate a spoken task of {} characters", description.chars().count());
-                        format!("Failed to execute task '{}'. Error: {}", description, e)
-                    }
-                }
-            },
-
             crate::actors::voice_commands::SwarmIntent::Help => {
-                "You can ask me to spawn agents, check status, list agents, or execute tasks. Just speak naturally!".to_string()
+                "You can ask me for the status, or to list the agents. A task for an agent needs a confirmation: ask for it in the headset or on the panel.".to_string()
             },
 
             _ => {
@@ -1065,13 +962,12 @@ impl SpeechService {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    use tokio::io::AsyncWriteExt;
 
     /// The environment is the whole process's, so this runs once more in one of its own, where
     /// the proxy is an address at which nobody listens.
     #[tokio::test]
     async fn no_proxy_of_the_environment_is_given_the_words() {
-        use crate::services::voice_intent_client::VoiceIntentClient;
         const INSIDE: &str = "VISIONCLAW_TEST_BEHIND_A_PROXY";
         if std::env::var_os(INSIDE).is_none() {
             let mut again = tokio::process::Command::new(std::env::current_exe().unwrap());
@@ -1101,12 +997,6 @@ mod tests {
         let client = speech_client();
         tokio::select! {
             r = spoken_reply::speak(&client, &voice, "Hello.", async |_| true) => panic!("{r:?}"),
-            asked = service.accept() => drop(asked.unwrap()),
-        }
-        let intents = VoiceIntentClient::new(url, nostr_sdk::Keys::generate(), None);
-        let did = format!("did:nostr:{}", "1".repeat(64));
-        tokio::select! {
-            r = intents.dispatch("find it", &did, &did, 1000) => panic!("{:?}", r.is_ok()),
             asked = service.accept() => drop(asked.unwrap()),
         }
     }
@@ -1159,37 +1049,18 @@ mod tests {
 
     static LOG: Capture = Capture(std::sync::Mutex::new(Vec::new()));
 
-    /// An MCP server that quotes the request in its reply: as an error for the
-    /// first task and for every agent spawn, as a result after that.
-    async fn echoing_mcp_server() -> u16 {
+    /// An agent runtime that counts who calls.
+    async fn counting_runtime() -> (u16, Arc<AtomicUsize>) {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
+        let calls = Arc::new(AtomicUsize::new(0));
+        let seen = Arc::clone(&calls);
         tokio::spawn(async move {
-            let mut tasks = 0;
-            while let Ok((stream, _)) = listener.accept().await {
-                let (read, mut write) = stream.into_split();
-                let mut lines = BufReader::new(read).lines();
-                while let Ok(Some(line)) = lines.next_line().await {
-                    let request: serde_json::Value = serde_json::from_str(&line).unwrap();
-                    let mut reply = json!({"jsonrpc": "2.0", "id": request["id"]});
-                    if request["method"] == "initialize" {
-                        reply["result"] = json!({"protocolVersion": "2024-11-05"});
-                    } else {
-                        let quoted = request["params"].clone();
-                        let spawn = quoted["name"] == "agent_spawn";
-                        tasks += usize::from(quoted["name"] == "task_orchestrate");
-                        if spawn || tasks == 1 {
-                            reply["error"] = json!({"code": -32001, "message": quoted.to_string()});
-                        } else {
-                            reply["result"] = json!({"taskId": "t-1", "echo": quoted});
-                        }
-                    }
-                    let reply = format!("{reply}\n");
-                    write.write_all(reply.as_bytes()).await.unwrap();
-                }
+            while listener.accept().await.is_ok() {
+                seen.fetch_add(1, Ordering::SeqCst);
             }
         });
-        port
+        (port, calls)
     }
 
     /// The body of the process [`a_spoken_task_is_never_logged`] starts, which
@@ -1203,31 +1074,21 @@ mod tests {
         log::set_max_level(log::LevelFilter::Trace);
         let [host, _, port] = crate::services::integration_config::MCP_VARIABLES;
         std::env::set_var(host, "127.0.0.1");
-        std::env::set_var(port, echoing_mcp_server().await.to_string());
+        let (runtime, calls) = counting_runtime().await;
+        std::env::set_var(port, runtime.to_string());
         let caller = SpeechCaller {
             pubkey: "ab".repeat(32),
             access: crate::utils::auth::AccessLevel::Admin,
         };
 
-        let mut replies = Vec::new();
-        for _ in 0..2 {
-            let command = VoiceCommand::parse(SENTENCE, "session".into()).unwrap();
-            debug!("{}", describe_intent(&command.parsed_intent));
-            let context = Arc::new(VoiceContextManager::new());
-            replies.push(
-                SpeechService::execute_voice_command_with_context(command, context, &caller).await,
-            );
-        }
-        assert!(replies[0].starts_with("Failed to execute"), "{replies:?}");
-        assert!(replies[1].contains("t-1"), "{replies:?}");
-
         // The type of agent asked for can be any word that was said.
-        let command = VoiceCommand::parse(SPAWN, "session".into()).unwrap();
-        debug!("{}", describe_intent(&command.parsed_intent));
-        let context = Arc::new(VoiceContextManager::new());
-        let reply =
-            SpeechService::execute_voice_command_with_context(command, context, &caller).await;
-        assert!(reply.starts_with("Failed to spawn"), "{reply}");
+        for words in [SENTENCE, SPAWN] {
+            let command = VoiceCommand::parse(words, "session".into()).unwrap();
+            debug!("{}", describe_intent(&command.parsed_intent));
+            let reply = SpeechService::execute_voice_command(command, &caller).await;
+            assert!(reply.contains("needs a confirmation"), "{reply}");
+        }
+        assert_eq!(calls.load(Ordering::SeqCst), 0, "the runtime was called");
 
         let lines = LOG.0.lock().unwrap().clone();
         let said: Vec<_> = lines
@@ -1242,7 +1103,7 @@ mod tests {
         assert!(said.is_empty(), "the log repeats what was said: {said:#?}");
         // The log was being captured, and still says what happened.
         let length = format!("task of {} characters", SENTENCE.chars().count());
-        for expected in [length.as_str(), "task_orchestrate", "-32001"] {
+        for expected in [length.as_str(), "SubmitTask", "SpawnAgent"] {
             assert!(
                 lines.iter().any(|l| l.contains(expected)),
                 "{expected} not in {lines:#?}"

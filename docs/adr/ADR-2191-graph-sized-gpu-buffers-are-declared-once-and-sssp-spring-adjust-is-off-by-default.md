@@ -9,7 +9,7 @@ supersedes: []
 superseded_by: []
 amends: [ADR-2140]
 relates: [ADR-2028, ADR-2029, ADR-2143, ADR-2169, ADR-2173]
-verified_commit: 977f325bdc3817c3881bae6a5da020f89a5fe8ac
+verified_commit: d40acfde3d141ee112a87db48bd6075e6cb61342
 verified_paths: [src/adapters/sqlite_settings_repository.rs, src/handlers/api_handler/analytics/pathfinding.rs, scripts/gpu-physics-gate.sh, crates/visionclaw-gpu/tests/force_kernel_baseline/harness.rs, src/utils/unified_gpu_compute/buffers.rs, src/utils/unified_gpu_compute/construction.rs, src/utils/unified_gpu_compute/memory.rs, src/utils/unified_gpu_compute/sssp.rs, src/utils/unified_gpu_compute/community.rs, src/utils/unified_gpu_compute/execution.rs, src/utils/unified_gpu_compute/lifecycle_gpu_tests.rs, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu, crates/visionclaw-domain/src/types/physics_config.rs, src/handlers/api_handler/analytics/sssp_handlers.rs]
 owner: jjohare
 review_trigger: a new device buffer on UnifiedGPUCompute; stage S3 of the physics rework (separate path-length and stiffness buffers), which decides whether SSSP spring adjustment comes back on; any change to relaxation_step_kernel or the SSSP host loop
@@ -429,6 +429,18 @@ of semantic_dag node by node. Both approved by an independent reader by checksum
 
 **Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
+## Re-verified 2026-12-25 (`9fa6e55b4`, one value per setting)
+
+`execution.rs`: `clusterStrength` is used as stored, without a second clamp and without its own 0.0001 threshold; 0 is off. The settings repository serves a refused physics row as what acts. `physics_config.rs`: comments only. Buffers and the SSSP default are untouched.
+
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`e280a0d99`, merge with candidate-8)
+
+The two branches read above are joined. `execution.rs`: one side applies the community pull as stored, so it also runs between 0 and 0.0001; the other only adds a measurement. `sqlite_settings_repository.rs`: the seed of the snapshot and the one-time switch-off of the levels meet; each is as it was on its side.
+
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
+
 ## Re-verified 2026-12-25 (`a343fa5ea`, links on record)
 
 The settings store has a table for these targets. No GPU buffer or default changed.
@@ -453,18 +465,6 @@ most. The tests hold the lock from a second connection; without the cure both fa
 names c1857c582, headset-eight 5b63fba11, stores-wait-to-open 1daa805e0
 
 **Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-25 (`9fa6e55b4`, one value per setting)
-
-`execution.rs`: `clusterStrength` is used as stored, without a second clamp and without its own 0.0001 threshold; 0 is off. The settings repository serves a refused physics row as what acts. `physics_config.rs`: comments only. Buffers and the SSSP default are untouched.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`e280a0d99`, merge with candidate-8)
-
-The two branches read above are joined. `execution.rs`: one side applies the community pull as stored, so it also runs between 0 and 0.0001; the other only adds a measurement. `sqlite_settings_repository.rs`: the seed of the snapshot and the one-time switch-off of the levels meet; each is as it was on its side.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`2d095f242`, Ninth bundle: formatting of the joined write test, records stamped)
 
@@ -527,3 +527,13 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 ## One route for shortest paths, 2026-12-26 at `977f325bd`
 
 `src/handlers/api_handler/analytics/sssp_handlers.rs` lost `compute_sssp`, which ran on the CPU and touched no device buffer. The fallback of `/sssp/status` (decision 6) is unchanged. The clauses hold.
+
+## Re-verified 2026-12-25 (`0c1ec6d03`, repulsion by domain as stored numbers)
+
+`class_charge` left the list of graph-sized buffers and `class_id` starts at -1 (never uploaded). The rest of the list and the resize are the same.
+
+**Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified, 2026-12-26 at `d40acfde3`
+
+`class_charge` left the one table in `buffers.rs`, and `class_id` now starts at -1, which means that no domain was uploaded and no factor applies; `construction.rs` and `memory.rs` follow, also when a buffer is larger than the graph. Resizing, the bounds checks, the shortest-path code and its default did not change. The clauses hold; the points under **Differs** stand. On an RTX 6000 Ada at `b3c7a4f9d` the 45 tests of the force kernels and the server's 40 card tests of this module passed, after three references of the classic repulsion were recorded anew.

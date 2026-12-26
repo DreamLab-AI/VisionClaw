@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2158, ADR-2166]
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: d40acfde3d141ee112a87db48bd6075e6cb61342
 verified_paths: [xr-client/scripts/graph_scene.gd, xr-client/scripts/spatial_environment.gd, xr-client/scripts/backend_connection.gd, xr-client/scripts/connection_volume_source.gd, xr-client/rust/src/render_store.rs, xr-client/rust/src/binary_protocol.rs, xr-client/materials/edge_flow_common.gdshaderinc, xr-client/materials/edge_flow.tres]
 owner: jjohare
 review_trigger: the first headset session grabbing in the Ontology volume and inside an entered room (reach, depth feel, two-hand comfort); or the server's drag-release unpin (stream GS) merging
@@ -378,43 +378,11 @@ A drag, a pin and an unpin name the page (ADR-2169, item 13), and a refused drag
 
 `graph_scene.gd`: both grips take the room one is in again (ADR-2166, item 5), and Fit view puts it back in the dark. A node in the hand still keeps the two-hand gesture from starting, and a grab in a turned and scaled room follows the hand (`test_grip_in_a_room.gd`).
 
-## Re-verified 2026-12-25 (`52a604146`, agents that leave and sources that stop)
-
-One comment in `xr-client/rust/src/binary_protocol.rs` names the desktop's payload reader by its present name. No code changed.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`76a417af1`, The seventh bundle: agent figures and agent status)
-
-The two merges leave what these records decide unchanged.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
 ## Re-verified 2026-12-25 (`21ba01c35`, both grips turn about the boxes)
 
 `graph_scene.gd`: both grips turn and scale about the middle of the boxes at any size, and end when the space changes, the view goes dark, the server changes or the headset is taken off or loses focus; one must open before they start again. A node in the hand still keeps the gesture from starting, and is let go in the same cases as before.
 
 **Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`968e831b4`, Seventh bundle: main with #166)
-
-Checked by reading the diff.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-
-
-## Re-verified 2026-12-25 (`d65fb03f0`, small truths in the headset)
-
-`graph_scene.gd`: a sensor that says "not worn" and never takes it back no longer keeps both grips off; both opened and closed again, seen and in focus, count as wearing it. Grabbing a node is untouched.
-
-## Re-verified 2026-12-25 (`3f1100cc0`, the size of a room is a setting)
-
-A node in hand stays as far off as it was caught; one caught beyond 6 m used to leap to 6 m. Rays reach as far as the room is wide. Which hand, which volumes and what is sent are untouched. A flight takes a held node along as before, only faster in a wide room.
-
-## Re-verified 2026-12-25 (`1a1d93ddc`, the headset signs its body)
-
-`graph_scene.gd` signs a write for the text of its body and sends that text. What this record decides is untouched.
 
 ## Re-verified 2026-12-25 (`9f5b4b73c`, spoken replies)
 
@@ -428,17 +396,47 @@ The merge joins two changes checked before, each above. The scripts now differ f
 
 **Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
-## Re-verified 2026-12-25 (`16cbfaa71`, Eighth bundle: reviewed parts together)
+## Re-verified 2026-12-25 (`52a604146`, agents that leave and sources that stop)
 
-engine-breaks e59177741 and spoken-replies e20b6edd2
+One comment in `xr-client/rust/src/binary_protocol.rs` names the desktop's payload reader by its present name. No code changed.
+
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`76a417af1`, The seventh bundle: agent figures and agent status)
+
+The two merges leave what these records decide unchanged.
 
 **Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
+
+## Re-verified 2026-12-25 (`968e831b4`, Seventh bundle: main with #166)
+
+Checked by reading the diff.
+
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
+
+## Re-verified 2026-12-25 (`d65fb03f0`, small truths in the headset)
+
+`graph_scene.gd`: a sensor that says "not worn" and never takes it back no longer keeps both grips off; both opened and closed again, seen and in focus, count as wearing it. Grabbing a node is untouched.
+
+## Re-verified 2026-12-25 (`3f1100cc0`, the size of a room is a setting)
+
+A node in hand stays as far off as it was caught; one caught beyond 6 m used to leap to 6 m. Rays reach as far as the room is wide. Which hand, which volumes and what is sent are untouched. A flight takes a held node along as before, only faster in a wide room.
+
+## Re-verified 2026-12-25 (`1a1d93ddc`, the headset signs its body)
+
+`graph_scene.gd` signs a write for the text of its body and sends that text. What this record decides is untouched.
 
 ## Re-verified 2026-12-25 (`b6c9fcde5`, the headset's pieces together)
 
 Several branches of the headset meet here, each verified on its own above. Where they touch the same files, both changes stand and nothing of this record is altered by their meeting.
 
 **Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`16cbfaa71`, Eighth bundle: reviewed parts together)
+
+engine-breaks e59177741 and spoken-replies e20b6edd2
+
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`1f4fa7b12`, Ninth bundle: reviewed parts together)
 
@@ -510,3 +508,19 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - 2026-12-24 note (ADR-2263): the drag is sent only after 0.3 s or 5 cm of movement, and not for a node another person holds (`graph_scene.gd:1059-1062`)
 - 2026-12-24 note: Fit, Reset Layout, a box ease or room transition, a hidden type and a fold end a hold, as does lost tracking after 0.15 s (`graph_scene.gd:2582`)
 - 2026-12-25 notes: a refused drag opens the hand; a node in hand keeps the depth it was caught at; nothing can be taken with the connection down (`graph_scene.gd:184-188`, `volume_picker.gd:79-89`)
+
+## Re-verified 2026-12-25 (`d238bd563`, one second press)
+
+The second press is one script for its four places and counts from when its question was drawn; a teleport reaches across the room and stays inside it; a refused write says what is missing. Nothing this record decides is altered.
+
+**Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`6d39237a8`, tasks and results by headset)
+
+`graph_scene.gd`: two readers give the voice control the agents that this wearer was sent, and the one selected. Taking a node is untouched.
+
+**Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified, 2026-12-26 at `d40acfde3`
+
+`graph_scene.gd` changed in teleporting, the words of refusals and the wiring for tasks, not in grabbing. The clauses hold, with the difference listed earlier.

@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 3014b05ef1a04210c630d5fc209b77467f73a6f1
+verified_commit: d40acfde3d141ee112a87db48bd6075e6cb61342
 verified_paths: [src/services/intent_match.rs, src/services/kpi_compute.rs, src/actors/elevation_actor.rs, src/adapters/sqlite_kpi_repository.rs, src/adapters/sqlite_enrichment_repository.rs, src/handlers/broker_inbox_handler.rs, client/src/features/control-center/governance/brokerCaseQueue.ts, client/src/features/control-center/governance/AcspCaseQueue.tsx]
 owner: jjohare
 review_trigger: The forum half of EXP-AC-002/004/006 landing, or the first live case queue with real decided cases
@@ -69,6 +69,9 @@ durable `pending` rows rehydrate into the working set, and anything past the TTL
 is closed with a kind-31404 `elevation_expired` receipt plus a terminal durable
 status that is not conditional on the receipt publishing. A row with no draft is
 never rehydrated — fabricating one would commit text no agent authored.
+*Amended 2026-12-26:* cases carry only what everybody may see. An open case from before
+that rule is closed at boot and its concept is proposed anew. A case past the TTL that the
+forum may not have gets no receipt unless its text can be shown to be for everybody.
 
 **The rationale gate runs on the server (FR2.2).** A client-side gate is a
 courtesy, not a rule. `apply_decision` — the one core both the service route
@@ -442,7 +445,6 @@ Governed change in `ed5a5dcea..1c2640eda` (branch `fix/golden-thread-2026-12-20`
 
 The decision holds; the expiry commitment is now met while the server runs, not only at boot. Not run: the probe itself (it needs the dev container and a live server).
 
-
 ## Re-verification — 2026-12-21 (`937e89d51`)
 
 Governed change in `1c2640eda..937e89d51` (branch `fix/golden-thread-2026-12-20`, an independent review; ADR-2233 note of the same date):
@@ -611,3 +613,25 @@ A page drafted for a concept names the server's own `did:nostr` key as the one a
 ## One poll, and two points of the vault review, 2026-12-26 at `3014b05ef`
 
 The poll for merged and closed pull requests moved from `elevation_actor.rs` to `pull_request_poll.rs`, shared with the decision elevations. The words of the receipts, the statuses in the store and the skipping of an overlapping run are the same. The clauses hold.
+
+## Re-verified 2026-12-25 (`103423c7e`, the sight of the elevation actor)
+
+What the elevation actor proposes comes from public pages only. What this record counts and joins is as before.
+
+**Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`2b18d556c`, an approved case can wait)
+
+An elevation case can wait with its approval; the conditions of this record are checked as before.
+
+**Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`659a2720a`, an elevation applies exactly what was signed)
+
+An elevation case whose text is not published ends as failed. Its recorded decision is unchanged, so the KPIs of this record count it as before, and no system actor decides anything.
+
+**Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified, 2026-12-26 at `d40acfde3`
+
+`src/actors/elevation_actor.rs` proposes only what everybody may see, and `src/adapters/sqlite_enrichment_repository.rs` remembers whether anything can be proposed. Case recovery (FR4.5) is amended to say what the code does: an open case from before this rule is closed at the start and its concept proposed anew (`close_older`), and a case past its time gets no receipt where the forum may not have it and it cannot be shown to be for everybody (`send_receipt`). The end of an approved case is logged without its id, which is made of the name of its class. The limit of 14 days, the order at the start and the rule that a case without a draft is not taken up hold. The other clauses hold, apart from the point on the review card recorded on 2026-12-26.

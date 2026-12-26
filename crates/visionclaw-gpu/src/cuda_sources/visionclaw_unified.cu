@@ -166,10 +166,9 @@ __device__ const float* g_edge_rest_snapshot = nullptr;
 // Optional inputs of both force kernels that are not among their frozen parameters, bound by the
 // host as one object (bind_force_extras). nullptr = the input is absent.
 struct ForceExtras {
-    // Class metadata for force_pass_with_stability_kernel, whose signature has no class
-    // parameters. force_pass_kernel takes the same buffers as parameters.
+    // Class ids for force_pass_with_stability_kernel, whose signature has no class parameters.
+    // force_pass_kernel takes the same buffer as a parameter.
     const int* class_id;
-    const float* class_charge;
     // Each node's total repulsion, already summed by repulsion_all_pairs_kernel this step. When
     // bound, both kernels add it instead of walking the grid, and read no grid buffer.
     const float* repulsion_x;
@@ -184,7 +183,20 @@ struct ForceExtras {
 // Above this many links a neighbour's follow share fades as 1/links: one small node in the hand
 // must not tow a hub, and with it the whole graph.
 #define HOLD_FOLLOW_FULL_LINKS 64.0f
-__device__ ForceExtras g_force_extras = {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, 0.0f};
+__device__ ForceExtras g_force_extras = {nullptr, nullptr, nullptr, nullptr, nullptr, 0.0f};
+
+// Stored settings that c_params, whose 212 bytes are frozen, has no room for (ADR-2272). The host
+// writes them before the first launch and on every change. The same fields in the same order as
+// `ForceSettings` in crates/visionclaw-domain/src/models/simulation_params.rs. They hold no value of their own: a host that
+// binds none must use no input that needs one (class ids).
+struct ForceSettings {
+    // What the classic repulsion of a pair is multiplied by, by the domains of its two nodes.
+    float repulsion_same_domain;
+    float repulsion_cross_domain;
+    float repulsion_one_without_domain;
+    float repulsion_both_without_domain;
+};
+__device__ ForceSettings g_force_settings = {};
 
 // The iteration at which the current anneal began. Read only by the temperature decay in
 // integrate_pass_kernel: c_params.iteration counts every step since the engine started, so a
@@ -477,7 +489,7 @@ __device__ __forceinline__ float edge_spring_scale(
 }
 
 // One pair's repulsion, added to `total_force`: the short-range separation push, then the
-// ForceAtlas2 law (LinLog mode with node degrees) or the classic law with class modulation.
+// ForceAtlas2 law (LinLog mode with node degrees) or the classic law by domain.
 // The caller has checked 1e-6 < dist_sq < cutoff^2. Every repulsion path uses this, so the law is
 // written once.
 __device__ __forceinline__ void add_pair_repulsion(
@@ -487,7 +499,6 @@ __device__ __forceinline__ void add_pair_repulsion(
     const int other,
     const float* __restrict__ node_degrees,
     const int* __restrict__ class_id,
-    const float* __restrict__ class_charge,
     float3& total_force)
 {
     const float dist = sqrtf(dist_sq);
@@ -517,24 +528,20 @@ __device__ __forceinline__ void add_pair_repulsion(
         const float deg_j = node_degrees[other] + 1.0f;
         repulsion = c_params.scaling_ratio * deg_i * deg_j / (dist + c_params.repulsion_softening_epsilon);
     } else {
-        // Classic repulsion with optional domain-aware and charge modulation
+        // Classic repulsion, by the domains of the two nodes when they are known
         repulsion = c_params.repel_k / (dist_sq + c_params.repulsion_softening_epsilon);
 
-        // Domain-aware repulsion: same-domain nodes repel less,
-        // different-domain nodes repel more, creating natural clusters.
-        if (class_id != nullptr && class_id[idx] != 0 && class_id[other] != 0) {
-            if (class_id[idx] == class_id[other]) {
-                // Same domain: reduce repulsion by 90% → tight domain clusters
-                repulsion *= 0.1f;
+        // 0 is a node without a domain, -1 one whose domain was never uploaded: no factor then.
+        if (class_id != nullptr && class_id[idx] >= 0 && class_id[other] >= 0) {
+            const int mine = class_id[idx];
+            const int theirs = class_id[other];
+            if (mine != 0 && theirs != 0) {
+                repulsion *= (mine == theirs) ? g_force_settings.repulsion_same_domain
+                                              : g_force_settings.repulsion_cross_domain;
             } else {
-                // Different domain: increase repulsion by 200% → strong separation
-                repulsion *= 3.0f;
+                repulsion *= (mine == theirs) ? g_force_settings.repulsion_both_without_domain
+                                              : g_force_settings.repulsion_one_without_domain;
             }
-        } else {
-            // Fallback to charge-based modulation for unclassified nodes
-            const float my_charge = (class_charge != nullptr) ? class_charge[idx] : 1.0f;
-            const float neighbor_charge = (class_charge != nullptr) ? class_charge[other] : 1.0f;
-            repulsion *= my_charge * neighbor_charge;
         }
     }
 
@@ -564,7 +571,6 @@ __global__ void repulsion_all_pairs_kernel(
     float* __restrict__ repulsion_z,
     const int num_nodes,
     const int* __restrict__ class_id,
-    const float* __restrict__ class_charge,
     const float* __restrict__ node_degrees,
     const int* __restrict__ compute_mask,
     const int mask_len)
@@ -583,7 +589,7 @@ __global__ void repulsion_all_pairs_kernel(
         const float3 diff = vec3_sub(my_pos, make_vec3(pos_in_x[other], pos_in_y[other], pos_in_z[other]));
         const float dist_sq = vec3_length_sq(diff);
         if (other != idx && dist_sq < cutoff_sq && dist_sq > 1e-6f) {
-            add_pair_repulsion(diff, dist_sq, idx, other, node_degrees, class_id, class_charge, total);
+            add_pair_repulsion(diff, dist_sq, idx, other, node_degrees, class_id, total);
         }
     }
     repulsion_x[idx] = total.x;
@@ -617,7 +623,6 @@ __device__ __forceinline__ void write_node_force(
     float* __restrict__ constraint_energy,
     float* __restrict__ node_constraint_force,
     const int* __restrict__ class_id,
-    const float* __restrict__ class_charge,
     const float* __restrict__ node_degrees,
     const float* __restrict__ spring_scale,
     const float* __restrict__ node_rank,
@@ -665,7 +670,7 @@ __device__ __forceinline__ void write_node_force(
 
                             if (dist_sq < c_params.repulsion_cutoff * c_params.repulsion_cutoff && dist_sq > 1e-6f) {
                                 add_pair_repulsion(diff, dist_sq, idx, neighbor_idx, node_degrees,
-                                                   class_id, class_charge, total_force);
+                                                   class_id, total_force);
                             }
                         }
                     }
@@ -980,7 +985,7 @@ __global__ void force_pass_kernel(
     float* __restrict__ node_constraint_force,   // [num_nodes] total constraint force per node
     // Ontology class metadata for class-based physics
     const int* __restrict__ class_id,            // [num_nodes] OWL class IDs
-    const float* __restrict__ class_charge,      // [num_nodes] class-specific charge modifiers
+    const float* __restrict__ class_charge,      // not read: kept for the frozen 30-parameter ABI
     const float* __restrict__ class_mass,        // [num_nodes] class-specific mass modifiers
     // FA2: node degree buffer for degree-scaled repulsion (nullptr = use classic repulsion)
     const float* __restrict__ node_degrees,      // [num_nodes] sum of incident edge weights
@@ -1014,7 +1019,7 @@ __global__ void force_pass_kernel(
         idx, pos_in_x, pos_in_y, pos_in_z, force_out_x, force_out_y, force_out_z, cell_start,
         cell_end, sorted_node_indices, cell_keys, grid_dims, edge_row_offsets, edge_col_indices,
         edge_weights, num_nodes, d_sssp_dist, constraints, constraint_violations,
-        constraint_energy, node_constraint_force, class_id, class_charge, node_degrees,
+        constraint_energy, node_constraint_force, class_id, node_degrees,
         spring_scale, node_rank, node_plane);
 }
 
@@ -1150,7 +1155,7 @@ __global__ void integrate_pass_kernel(
     const int num_nodes,
     // Ontology class metadata
     const int* __restrict__ class_id,       // [num_nodes] OWL class IDs
-    const float* __restrict__ class_charge, // [num_nodes] class-specific charge modifiers
+    const float* __restrict__ class_charge, // not read
     const float* __restrict__ class_mass,   // [num_nodes] class-specific mass modifiers
     // FA2 adaptive speed: previous-step forces (read this step, will be updated)
     float* __restrict__ prev_force_x,       // [num_nodes] force from prior step (in/out)
@@ -1842,7 +1847,7 @@ __global__ void force_pass_with_stability_kernel(
         idx, pos_in_x, pos_in_y, pos_in_z, force_out_x, force_out_y, force_out_z, cell_start,
         cell_end, sorted_node_indices, cell_keys, grid_dims, edge_row_offsets, edge_col_indices,
         edge_weights, num_nodes, d_sssp_dist, constraints, nullptr, nullptr,
-        node_constraint_force, extras.class_id, extras.class_charge, node_degrees, spring_scale,
+        node_constraint_force, extras.class_id, node_degrees, spring_scale,
         node_rank, node_plane);
 }
 

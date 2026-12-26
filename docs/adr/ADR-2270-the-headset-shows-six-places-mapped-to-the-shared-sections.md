@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: d40acfde3d141ee112a87db48bd6075e6cb61342
 verified_paths: [xr-client/scripts/hud_ia.gd, xr-client/scripts/hud.gd, xr-client/scripts/hud_widgets.gd, xr-client/scripts/hud_state_button.gd, xr-client/scripts/node_menu.gd, xr-client/scripts/radial_menu.gd, xr-client/scripts/back_history.gd, xr-client/scripts/voice_card.gd, xr-client/data/ia.json]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first person to use the panel in a headset; a section added to or taken from ia.json; a control that finds no place
@@ -34,7 +34,7 @@ acceptance_boundary: headless and software-GL evidence of layout, words, presses
 4. **One look for a state**: the name left, a sign and a word right. ☑ On, ☐ Off, the value of a choice, or a dash and why not. The microphone is "☐ Mic idle", "● Mic on", "▲ Sending" or "× Muted", in those words on the panel and the voice card. A message of something gone wrong says what to do.
 5. **The node menu has fixed places**: page above, Go there upper right, Relations lower right, Close below, Mark lower left, Pin left, Arrange upper left. What makes no sense for a node leaves its place empty. Names are never in the wheel; they are a list of whole lines. It keeps its size to the eye at any distance, and the node stays visible in the middle.
 6. **Pin is for everyone and counts when the server says so.** The menu shows "asking…" until then, and why not where the server refuses. There is no Unpin all: it would undo other people's pins. Arranging the graph round a node and the demonstration take a second press unless the room has said that nobody else is in it (a room that is not connected or has not answered may hold somebody); layout mode, rings and forces take one and say "for everyone".
-7. **What can be pressed can be said**, within ADR-2262: voice shows, hides, moves, opens and mutes. It does not unmute, and changes nothing that others see.
+7. **What can be pressed can be said**, within ADR-2262: voice shows, hides, moves, opens and mutes. It does not unmute, and changes nothing that others see. One exception (added 2026-12-26): a spoken task for an agent, once confirmed, puts a card on the forum's board (ADR-2262, decision 11).
 8. **Sizes are given in degrees** (`docs/XR-client.md`, *Sizes*). Summoned by a bare hand the panel stands at 0.46 m, not 0.55 m.
 
 ## Consequences
@@ -81,14 +81,6 @@ All others were rewritten for the new places.
 
 **Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
-## Re-verified 2026-12-25 (`d65fb03f0`, small truths in the headset)
-
-`hud.gd`: two small doors for the Agents page, a line of text under its list and whether that list is open. Places, pages and buttons are unchanged.
-
-## Re-verified 2026-12-25 (`d63370f06`, the size of a room is a setting)
-
-The shared section Look gains a row that the headset shows on Show › In view, as its own Room size. The six places are unchanged.
-
 ## Re-verified 2026-12-25 (`9f5b4b73c`, spoken replies)
 
 `hud.gd`: one line that passes the state of the new Spoken replies switch to its page. The switch stands on Settings, under Voice & beat; no place or page is added.
@@ -104,6 +96,14 @@ The shared section Look gains a row that the headset shows on Show › In view, 
 The two branches read above are joined. `hud.gd`: one side passes on whether Spheres act, the other the switch for spoken replies.
 
 **Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`d65fb03f0`, small truths in the headset)
+
+`hud.gd`: two small doors for the Agents page, a line of text under its list and whether that list is open. Places, pages and buttons are unchanged.
+
+## Re-verified 2026-12-25 (`d63370f06`, the size of a room is a setting)
+
+The shared section Look gains a row that the headset shows on Show › In view, as its own Room size. The six places are unchanged.
 
 ## Re-verified 2026-12-25 (`b6c9fcde5`, the headset's pieces together)
 
@@ -178,3 +178,25 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - 6c. Layout mode, rings and forces take one press and say "for everyone" (`hud_layout_pages.gd:49`)
 - 7. Voice shows, hides, moves, opens and mutes; it does not unmute and changes nothing that others see (`xr-client/rust/src/voice_command.rs:14-36`, `voice_control.gd`)
 - 8. Sizes are given in degrees, and a panel summoned by a bare hand stands at 0.46 m (`docs/XR-client.md:1374-1387`, `graph_scene.gd:4181-4185`)
+
+## Re-verified 2026-12-25 (`d238bd563`, one second press)
+
+The second press is one script for its four places and counts from when its question was drawn; a teleport reaches across the room and stays inside it; a refused write says what is missing. Nothing this record decides is altered.
+
+**Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`0c1ec6d03`, repulsion by domain as stored numbers)
+
+Four rows were added under Forces > Advanced in `ia.json`; the six places and their mapping are the same.
+
+**Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`6d39237a8`, tasks and results by headset)
+
+`hud.gd`: the card of a spoken task is an overlay of the panel, and results from the forum join the list of cases. No place or page is added.
+
+**Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified, 2026-12-26 at `d40acfde3`
+
+`hud.gd`, `radial_menu.gd` and `ia.json` changed without a new place or page, and the node menu's positions are the same. Clause 7 now names its one exception, a confirmed task, which puts a card on the forum's board (ADR-2262, decision 11). The other clauses hold, with the differences listed earlier.

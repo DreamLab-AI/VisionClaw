@@ -171,7 +171,6 @@ unsafe impl DeviceCopy for ConstraintIndexView {}
 #[derive(Clone, Copy, Debug, Default)]
 struct ForceExtras {
     class_id: u64,
-    class_charge: u64,
     /// Repulsion already summed by `repulsion_all_pairs_kernel`; 0 = walk the grid.
     repulsion: [u64; 3],
     /// The hold follow (ADR-2169 item 11); absent here.
@@ -180,6 +179,28 @@ struct ForceExtras {
 }
 // SAFETY: raw device addresses as `u64` then one `f32`, laid out as the device struct.
 unsafe impl DeviceCopy for ForceExtras {}
+
+/// `ForceSettings` from `visionclaw_unified.cu`: the stored numbers `SimParams` has no field for.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct ForceSettings {
+    pub repulsion_same_domain: f32,
+    pub repulsion_cross_domain: f32,
+    pub repulsion_one_without_domain: f32,
+    pub repulsion_both_without_domain: f32,
+}
+// SAFETY: `repr(C)`, only `f32`, no padding.
+unsafe impl DeviceCopy for ForceSettings {}
+
+impl ForceSettings {
+    /// What the kernels had in their code before these were settings.
+    pub const CARRIED_OVER: Self = Self {
+        repulsion_same_domain: 0.1,
+        repulsion_cross_domain: 3.0,
+        repulsion_one_without_domain: 0.72,
+        repulsion_both_without_domain: 1.44,
+    };
+}
 
 /// `SemanticConfig` from `semantic_forces.cu`, in the server's field order.
 ///
@@ -352,7 +373,6 @@ pub enum ForceKernel {
 pub struct ForceInputs {
     pub node_degrees: Option<Vec<f32>>,
     pub class_id: Option<Vec<i32>>,
-    pub class_charge: Option<Vec<f32>>,
     pub spring_scale: Option<Vec<f32>>,
     pub sssp: Option<Vec<f32>>,
     pub node_rank: Option<Vec<f32>>,
@@ -360,6 +380,8 @@ pub struct ForceInputs {
     /// Per-CSR-slot rest lengths for the hold overlay (`g_edge_rest_snapshot`).
     pub edge_rest: Option<Vec<f32>>,
     pub constraints: Vec<ConstraintData>,
+    /// The stored numbers in `g_force_settings`; `None` is what was carried over.
+    pub settings: Option<ForceSettings>,
 }
 
 /// Forces per node, as three parallel arrays.
@@ -402,6 +424,14 @@ impl Gpu {
         sym.copy_from(params).expect("upload c_params");
     }
 
+    fn set_force_settings(&self, settings: &ForceSettings) {
+        let mut sym = self
+            .unified
+            .get_global::<ForceSettings>(c"g_force_settings")
+            .expect("g_force_settings symbol");
+        sym.copy_from(settings).expect("upload g_force_settings");
+    }
+
     fn set_u64(&self, name: &CStr, value: u64) {
         let mut sym = self.unified.get_global::<u64>(name).expect("device global");
         sym.copy_from(&value).expect("upload device global");
@@ -431,6 +461,7 @@ impl Gpu {
         let stream = &self.stream;
         let params = *params;
         self.set_params(&params);
+        self.set_force_settings(&inputs.settings.unwrap_or(ForceSettings::CARRIED_OVER));
 
         let px = up(&fx.pos.iter().map(|p| p[0]).collect::<Vec<_>>());
         let py = up(&fx.pos.iter().map(|p| p[1]).collect::<Vec<_>>());
@@ -481,7 +512,6 @@ impl Gpu {
 
         let degrees = inputs.node_degrees.as_deref().map(up);
         let class_id = inputs.class_id.as_deref().map(up);
-        let class_charge = inputs.class_charge.as_deref().map(up);
         let spring_scale = inputs.spring_scale.as_deref().map(up);
         let sssp = inputs.sssp.as_deref().map(up);
         let rank = inputs.node_rank.as_deref().map(up);
@@ -547,7 +577,7 @@ impl Gpu {
                 launch!(k<<<grid(n), BLOCK, 0, stream>>>(
                     px.as_device_ptr(), py.as_device_ptr(), pz.as_device_ptr(),
                     rep[0].as_device_ptr(), rep[1].as_device_ptr(), rep[2].as_device_ptr(),
-                    n as i32, opt_ptr(&class_id), opt_ptr(&class_charge), opt_ptr(&degrees),
+                    n as i32, opt_ptr(&class_id), opt_ptr(&degrees),
                     null_i, 0i32
                 ))
                 .expect("repulsion_all_pairs_kernel");
@@ -557,7 +587,6 @@ impl Gpu {
         }
         if which == ForceKernel::Stability {
             bound.class_id = opt_ptr(&class_id).as_raw();
-            bound.class_charge = opt_ptr(&class_charge).as_raw();
         }
         extras.copy_from(&bound).expect("bind force extras");
 
@@ -580,7 +609,7 @@ impl Gpu {
                         n as i32, opt_ptr(&sssp), cons.as_device_ptr(),
                         inputs.constraints.len() as i32,
                         null_f, null_f, node_cf.as_device_ptr(),
-                        opt_ptr(&class_id), opt_ptr(&class_charge), null_f,
+                        opt_ptr(&class_id), null_f, null_f,
                         opt_ptr(&degrees), opt_ptr(&spring_scale),
                         null_i, 0i32, opt_ptr(&rank), opt_ptr(&plane)
                     ))

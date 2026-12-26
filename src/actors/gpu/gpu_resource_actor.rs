@@ -184,13 +184,11 @@ impl GPUResourceActor {
                     compute.numbering = graph_data.numbering;
                 }
 
-                // Upload domain-based class_id and class_charge for domain clustering.
-                // Same-domain nodes get lower charge (less mutual repulsion) so edges
-                // pull them together, creating natural domain clusters.
+                // Upload each node's domain: how strongly two nodes repel each other depends on
+                // whether they share it (the stored repulsion...Domain numbers).
                 if let Some(ref mut uc) = self.unified_compute {
                     let num = csr_result.num_nodes as usize;
                     let mut class_ids = Vec::with_capacity(num);
-                    let mut class_charges = Vec::with_capacity(num);
                     let class_masses = vec![1.0f32; num];
 
                     for node in &graph_data.nodes {
@@ -200,12 +198,10 @@ impl GPUResourceActor {
                             .map(|s| s.as_str())
                             .unwrap_or("");
                         let id = vault_core::domains::domain_class_id(domain);
-                        let charge = super::domain_charge::domain_class_charge(id);
                         class_ids.push(id);
-                        class_charges.push(charge);
                     }
 
-                    match uc.upload_class_metadata(&class_ids, &class_charges, &class_masses) {
+                    match uc.upload_class_metadata(&class_ids, &class_masses) {
                         Ok(_) => {
                             let classified = class_ids.iter().filter(|&&id| id > 0).count();
                             info!(

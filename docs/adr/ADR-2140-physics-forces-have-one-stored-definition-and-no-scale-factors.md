@@ -9,7 +9,7 @@ evidence_class: source+test
 acceptance_boundary: local runs only, not deployed to any running server or headset. The GPU receipt (adr_2140_layout_mode_gpu_tests) drives merge_physics_patch, not the HTTP handler, because apply_physics_patch needs a live AppState; no test builds an AppState, so the quality-gate handler's decision is tested as a pure function (layout_mode_to_forward) and reset_layout's as reset_document_for, not through the HTTP handlers. The boot path is tested at the repository load (load_all_settings against a store holding only the physics row, and one with frozen leaves) which is what the settings actor calls at startup; OptimizedSettingsActor and AppState::new are not booted. The client round trip is pinned by unit tests, not a browser against a live backend; the removed sssp/params routes are shown absent by a routing test, not by a deployed 404.
 supersedes: []
 superseded_by: []
-verified_commit: d244bb9822ff6fb67e2c839d1d85eef132e50adb
+verified_commit: d40acfde3d141ee112a87db48bd6075e6cb61342
 verified_paths: [src/handlers/layout_handler.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_restore.rs, crates/visionclaw-domain/src/types/layout.rs, src/utils/unified_gpu_compute/execution.rs, src/adapters/sqlite_settings_repository.rs, src/handlers/api_handler/analytics/sssp_handlers.rs, src/settings/api/settings_routes.rs, crates/visionclaw-domain/src/types/physics_config.rs, src/models/simulation_params.rs, crates/visionclaw-domain/src/models/simulation_params.rs, docs/reference/physics-parameters.md]
 owner: jjohare
 review_trigger: any new force, any new place that holds a physics value, any multiplier or clamp between the settings store and the GPU
@@ -704,6 +704,41 @@ of semantic_dag node by node. Both approved by an independent reader by checksum
 
 **Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
+## Amendment (2026-12-25)
+[ADR-2272](ADR-2272-one-value-per-setting.md) extends decision 2 to every setting, visual ones included, and gives the ranges of the physics numbers one table that both panels read.
+
+The repulsion charge by domain (1.2 / 0.6) and the kernel's factors for pairs of domains (0.1 and 3) are no longer code constants: they are the four stored numbers `repulsionSameDomain`, `repulsionCrossDomain`, `repulsionOneWithoutDomain` and `repulsionBothWithoutDomain`, and `domain_charge.rs` is gone. Class mass stays derived.
+
+## Re-verified 2026-12-25 (`9fa6e55b4`, one value per setting)
+
+ADR-2272 extends this record. The ranges moved to `physics_fields.rs`; a row the simulation refuses is replaced by what acted; `clusterStrength` lost its clamp; `numbers_for_a_stored_zero` states what a stored 0 stands for, taken from `resolve_mode_defaults`, which is unchanged.
+
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`cf2fbcf26`, one value per setting, second part)
+
+`physics_restore.rs`, `settings_routes.rs`: a row that does not say what runs is archived before anything replaces it. One stored definition per force, and no scale factors.
+
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`e280a0d99`, merge with candidate-8)
+
+The two branches read above are joined. `execution.rs`: one side applies the community pull as stored, so it also runs between 0 and 0.0001; the other only adds a measurement. `sqlite_settings_repository.rs`: the seed of the snapshot and the one-time switch-off of the levels meet; each is as it was on its side.
+
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`3f1100cc0`, the size of a room is a setting)
+
+`settings_routes.rs` checks the headset's room size before it merges a patch into the `visual` document. The room's size is stored in metres with its own range and is no force. The forces' definition is untouched. The largest room is 66 m instead of 96, and only a test in `settings_routes.rs` changes for it.
+
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`b6c9fcde5`, the headset's pieces together)
+
+Several branches of the headset meet here, each verified on its own above. Where they touch the same files, both changes stand and nothing of this record is altered by their meeting.
+
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
+
 ## Re-verified 2026-12-25 (`a343fa5ea`, links on record)
 
 The settings store has a table for these targets. No physics setting moved.
@@ -721,18 +756,6 @@ The merge joins main's changes to the layout with a table in the settings store.
 names-in-every-spelling c1857c582
 
 **Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-25 (`3f1100cc0`, the size of a room is a setting)
-
-`settings_routes.rs` checks the headset's room size before it merges a patch into the `visual` document. The room's size is stored in metres with its own range and is no force. The forces' definition is untouched. The largest room is 66 m instead of 96, and only a test in `settings_routes.rs` changes for it.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`b6c9fcde5`, the headset's pieces together)
-
-Several branches of the headset meet here, each verified on its own above. Where they touch the same files, both changes stand and nothing of this record is altered by their meeting.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`1f4fa7b12`, Ninth bundle: reviewed parts together)
 
@@ -752,27 +775,6 @@ most. The tests hold the lock from a second connection; without the cure both fa
 names c1857c582, headset-eight 5b63fba11, stores-wait-to-open 1daa805e0
 
 **Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Amendment (2026-12-25)
-[ADR-2272](ADR-2272-one-value-per-setting.md) extends decision 2 to every setting, visual ones included, and gives the ranges of the physics numbers one table that both panels read.
-
-## Re-verified 2026-12-25 (`9fa6e55b4`, one value per setting)
-
-ADR-2272 extends this record. The ranges moved to `physics_fields.rs`; a row the simulation refuses is replaced by what acted; `clusterStrength` lost its clamp; `numbers_for_a_stored_zero` states what a stored 0 stands for, taken from `resolve_mode_defaults`, which is unchanged.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`cf2fbcf26`, one value per setting, second part)
-
-`physics_restore.rs`, `settings_routes.rs`: a row that does not say what runs is archived before anything replaces it. One stored definition per force, and no scale factors.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`e280a0d99`, merge with candidate-8)
-
-The two branches read above are joined. `execution.rs`: one side applies the community pull as stored, so it also runs between 0 and 0.0001; the other only adds a measurement. `sqlite_settings_repository.rs`: the seed of the snapshot and the one-time switch-off of the levels meet; each is as it was on its side.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`2d095f242`, Ninth bundle: formatting of the joined write test, records stamped)
 
@@ -844,3 +846,19 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 ## One writer for the constraints on the card, 2026-12-26 at `d244bb982`
 
 `/api/settings/constraints` is not a physics parameter: no force reads it. Its values were sent to an actor that refused them, and the log said they had arrived; they are only stored now. The one path from the physics settings to the card is unchanged. The clauses hold.
+
+## Re-verified 2026-12-25 (`61caeab54`, one second press)
+
+`settings_routes.rs`: line breaks in one test. No code changed.
+
+**Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`0c1ec6d03`, repulsion by domain as stored numbers)
+
+The repulsion by domain, which this record left as code constants, is now stored as well. The spring of isolated nodes (0.01) is still in the code; see the amendment of the same day. One conversion still serves both paths, and the new numbers go through it.
+
+**Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified, 2026-12-26 at `d40acfde3`
+
+The factors for repulsion by domain (0.1, 3, and the charges 1.2 and 0.6) left the kernel and the deleted `domain_charge.rs`; they are four stored numbers that take the one write path, are applied as stored and are compared by the change checks of both actors. That settles the first half of the second point under **Differs**. Decision 2 still does not hold in full: the spring of isolated nodes is 0.01 in code (`src/utils/unified_gpu_compute/execution.rs:1005`), and thresholds and world bounds come from `data/dev_config.toml` (`src/models/simulation_params.rs:834-844`). The points on cross-domain links and on the table of typed links stand, as their code did not change; the other clauses hold. On an RTX 6000 Ada at `b3c7a4f9d` the 45 tests of the force kernels and the server's 40 card tests of this module passed, after three references of the classic repulsion were recorded anew.

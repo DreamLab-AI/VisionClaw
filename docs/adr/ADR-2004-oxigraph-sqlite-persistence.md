@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: d244bb9822ff6fb67e2c839d1d85eef132e50adb
+verified_commit: d40acfde3d141ee112a87db48bd6075e6cb61342
 verified_paths: [Cargo.toml, src/app_state.rs]
 owner: jjohare
 review_trigger: a scale requirement that exceeds a single-node embedded store, or any proposal to reintroduce a networked graph database
@@ -298,11 +298,9 @@ Governed-path change since `809a859aa`: `src/app_state.rs` (`57ba04beb`, `f284c2
 
 At start-up it is loaded from the Oxigraph store (`load_shared_inference`, `:573`, non-fatal on failure). Neither field is a store: both hold derived state rebuilt from Oxigraph. No database, persistence backend or `Cargo.toml` dependency changed. **Decision unaffected.** Re-run: `git diff 809a859aa..7bd25427e -- Cargo.toml src/app_state.rs`. Checked by reading that diff; no test was re-run for this stamp.
 
-
 ## Scoped source review — 2026-11-14
 
 Reviewed the governed-path delta through `a6d05ed1a8d090e290944ebb8a9c122c7f59ef8c`. The dependency-only Cargo changes move nostr-bbs-core to beta.19 and Solid to alpha.21. AppState removes the retired ontology pipeline and adds the ADR-2192 ontology-strength migration: it archives the old quality-gate row before persisting the migrated physics document. Oxigraph is still opened once and shared (`src/app_state.rs:409-414`); settings, enrichment, liveness and KPI remain separate SQLite files (`:417`, `:430`, `:445`, `:475`). The existing graph-share store is separate too (`:484`). This confirms storage composition; it does not establish a cross-store transaction or repeat restore acceptance.
-
 
 ## Scoped source review — 2026-11-15
 
@@ -566,3 +564,31 @@ Where an earlier section says, in any wording, that the decision holds or is una
 ## One writer for the constraints on the card, 2026-12-26 at `d244bb982`
 
 `src/app_state.rs` lost the unused place for the constraint actor. No store, file or opening changed. The clauses hold.
+
+## Re-verified 2026-12-25 (`6d39237a8`, tasks and results by headset)
+
+`nostr-bbs-core` goes from 1.0.0-beta.23 to beta.27, for the forum's own check of a card. `app_state.rs` holds what sends a spoken task and what reads results from the forum. The store is untouched.
+
+**Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`912707256`, spoken work needs a confirmation)
+
+`app_state.rs`: the actor that answers spoken requests about the interface no longer gets the task orchestrator, and two log lines about the voice loop are gone (ADR-2262, decision 15). The store is untouched.
+
+**Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`26c2dd004`, what became of a spoken task)
+
+`Cargo.toml` gains `unicode-security` (with `unicode-script`) and the `v7` feature of `uuid`. Storage is untouched.
+
+**Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`e735fb4ac`, unused voice modules deleted)
+
+Three unused voice modules are deleted (ADR-2238). `app_state.rs` loses their fields. The canary store keeps the rows and fires of their two canaries; `LivenessHarness` no longer lists them.
+
+**Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified, 2026-12-26 at `d40acfde3`
+
+`Cargo.toml` adds the crate `unicode-security` and the `v7` feature of `uuid`; the Oxigraph version and its patch are the same. `src/app_state.rs` loses the fields of the deleted voice modules and gains the two parts that send spoken tasks and read agents' results, neither of which opens a store or a file. Oxigraph is still opened once and shared, and each SQLite file is opened where it was. The clauses hold.

@@ -117,8 +117,11 @@ fn normalize_physics_keys(
             "springStiffness" => "springK",
             "springDamping" => "damping",
             "deltaTime" => "dt",
-            // Already camelCase — pass through
-            other => other,
+            // Any other number of the table under its Rust name; the rest is camelCase already.
+            other => visionclaw_domain::types::physics_fields::PHYSICS_FIELDS
+                .iter()
+                .find(|f| f.name == other)
+                .map_or(other, |f| f.path),
         };
         // Don't overwrite if the canonical key was already provided explicitly
         if !normalized.contains_key(canonical) {

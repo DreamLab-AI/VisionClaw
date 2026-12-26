@@ -236,6 +236,9 @@ async fn main() -> std::io::Result<()> {
              visionclaw_server::handlers::socket_flow_handler=warn",
             )
         }))
+        .with(visionclaw_server::utils::log_filter::without_messages(
+            &std::env::var("RUST_LOG").unwrap_or_default(),
+        ))
         .with(fmt::layer().with_target(true).with_thread_ids(true))
         .init();
 

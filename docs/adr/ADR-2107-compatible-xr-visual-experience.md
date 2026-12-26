@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: d40acfde3d141ee112a87db48bd6075e6cb61342
 verified_paths: [xr-client/scenes/GraphScene.tscn, xr-client/scenes/HUD.tscn, xr-client/scripts/spatial_environment.gd, xr-client/scripts/xr_theme.gd, xr-client/scripts/hud.gd, xr-client/scripts/radial_menu.gd, xr-client/scripts/dwell_reticle.gd, xr-client/scripts/agent_avatar.gd, xr-client/materials/spatial_floor.gdshader, xr-client/materials/edge_flow.gdshader, xr-client/tests/spatial_visual_fixture.gd, xr-client/tests/unit/test_xr_visual_accessibility.gd]
 owner: jjohare
 review_trigger: Headset acceptance, a renderer change, or a change to graph instance channels and world-radius compensation.
@@ -350,6 +350,10 @@ The panel has six places instead of tabs named after sections, the menu at a nod
 
 **Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
+## Re-verified 2026-12-25 (`9f5b4b73c`, spoken replies)
+
+`hud.gd`: one line that passes the state of the new Spoken replies switch to its page. No colour, size, material or light changes.
+
 ## Re-verified 2026-12-25 (`d65fb03f0`, small truths in the headset)
 
 `hud.gd`: two small doors for the Agents page, a line of text under its list and whether that list is open. The line has the amber of other warnings. No size, material or light changes.
@@ -358,9 +362,11 @@ The panel has six places instead of tabs named after sections, the menu at a nod
 
 `hud.gd` passes the words of the new Room size row to its page. No visual mapping changes.
 
-## Re-verified 2026-12-25 (`9f5b4b73c`, spoken replies)
+## Re-verified 2026-12-25 (`b6c9fcde5`, the headset's pieces together)
 
-`hud.gd`: one line that passes the state of the new Spoken replies switch to its page. No colour, size, material or light changes.
+Several branches of the headset meet here, each verified on its own above. Where they touch the same files, both changes stand and nothing of this record is altered by their meeting.
+
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`9fa6e55b4`, one value per setting)
 
@@ -371,12 +377,6 @@ The panel has six places instead of tabs named after sections, the menu at a nod
 ## Re-verified 2026-12-25 (`e280a0d99`, merge with candidate-8)
 
 The two branches read above are joined. `hud.gd`: one side passes on whether Spheres act, the other the switch for spoken replies.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`b6c9fcde5`, the headset's pieces together)
-
-Several branches of the headset meet here, each verified on its own above. Where they touch the same files, both changes stand and nothing of this record is altered by their meeting.
 
 **Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
@@ -420,3 +420,19 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - Comfort controls apply at once and reversibly through scene-local duplicates (`spatial_environment.gd`, `hud_settings_pages.gd:53`)
 - XR_REDUCED_MOTION=0 opts into motion; XR_VISUAL_QUALITY=low seeds low cost (amended: stored choice next, then defaults; low cost defaults on on Android) (`spatial_environment.gd`)
 - Draw order: route 10, selection marks 15, panel and node menu 20, hands and rays 25 (2026-12-24 amendment) (`memory_route.rs:163`, `graph_scene.gd:728`)
+
+## Re-verified 2026-12-25 (`d238bd563`, one second press)
+
+The second press is one script for its four places and counts from when its question was drawn; a teleport reaches across the room and stays inside it; a refused write says what is missing. Nothing this record decides is altered.
+
+**Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`6d39237a8`, tasks and results by headset)
+
+`hud.gd`: the card of a spoken task is an overlay of the panel, and results from the forum join the list of cases. Both use the panel's colours and sizes.
+
+**Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified, 2026-12-26 at `d40acfde3`
+
+`hud.gd` and `radial_menu.gd` take their second press from the shared `second_press.gd`, and a card for a spoken task can cover the panel, in the existing theme's colours. No scene, material or environment file changed. The clauses hold, with the difference listed earlier.

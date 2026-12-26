@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: [ADR-2108]
 superseded_by: []
-verified_commit: 9ec74c381296b904e025b776f948628e1e893a1e
+verified_commit: d40acfde3d141ee112a87db48bd6075e6cb61342
 verified_paths: [src/utils/auth.rs, src/settings/auth_extractor.rs, src/handlers/socket_flow_handler/filter_auth.rs, src/main.rs, docker-compose.unified.yml, env.example, env.development.template]
 owner: jjohare
 review_trigger: any change to verify_access, the dev-auth feature gates, enforce_release_env_hygiene, the WS authenticate handler, or the dev compose environment block
@@ -263,8 +263,6 @@ The merged tree of the revamp branches. `src/settings/auth_extractor.rs` and `sr
 
 **Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; no test was run for this stamp.
 
-
-
 ## Re-verification — 2026-12-23 (`22ae8dbfa`, presence)
 
 Governed change on branch `revamp/presence`: `src/main.rs` gives the presence rooms' admission the role store the server already opened (ADR-2236): one argument, after every check this record describes. The bypass is unchanged, and it opens no presence room: admission looks only at the key and its stored role.
@@ -460,3 +458,19 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 ## The owner's answers, 2026-12-26 at `9ec74c381`
 
 `env.example` changed in one variable: `FORCE_FULL_SYNC` is 0 and has a comment. The clause that rests on this file, that it documents the two opt-in lines for the headset on the local network, was read again: those lines are unchanged. It holds.
+
+## Re-verified 2026-12-25 (`26c2dd004`, what became of a spoken task)
+
+`main.rs` puts one more filter on the log (`log_filter.rs`), which only takes lines away. The bypass is untouched.
+
+**Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`e735fb4ac`, unused voice modules deleted)
+
+Three unused voice modules are deleted (ADR-2238). `env.example` no longer names their Jev item in two comments; no variable changed.
+
+**Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified, 2026-12-26 at `d40acfde3`
+
+`src/main.rs` adds one filter to the log, and `env.example` drops the voice item from comments on Jev. The bypass, its compile-time gate and the refusal at the start did not change; the speech socket keeps its own grant behind the same gate. The two differences recorded on 2026-12-26 stand. The other clauses hold.

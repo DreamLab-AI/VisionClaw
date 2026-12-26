@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: d244bb9822ff6fb67e2c839d1d85eef132e50adb
+verified_commit: d40acfde3d141ee112a87db48bd6075e6cb61342
 verified_paths: [src/actors/gpu/force_compute_actor.rs, crates/visionclaw-domain/src/models/edge.rs, src/services/github_sync_service.rs, src/services/inferred_edge_materialiser.rs, src/services/semantic_type_registry.rs]
 owner: jjohare
 review_trigger: a producer that writes a 'hierarchical' subclass edge without rdfs:subClassOf in owl_property_iri (it would silently stop ranking), a store path that drops vc:owlProperty, or a new producer of explicit subclass_of labels
@@ -283,7 +283,6 @@ provenance. Whether the next sync overwrites them in place under the new label
 was not verified here; the post-`up dev` check is a census of
 `GET /api/graph/data` showing `domain_member` spokes and no provenance-free
 `hierarchical` edges, plus a `Uploaded DAG ranks` log line back at 9796 edges.
-
 
 ## Follow-up — 2026-10-02: one domain root per domain, reconciled every sync (`8a501fbbc`)
 
@@ -678,7 +677,6 @@ The merge joins two sides that were each verified above. In the files this recor
 
 The cited code holds.
 
-
 ## Re-verified 2026-12-24 (`bcca246df`, third candidate)
 
 Merging #148, #150, #151 and #154 onto main changes the files this record cites only as those reviewed pull requests do.
@@ -944,3 +942,13 @@ Where an earlier section says, in any wording, that the decision holds or is una
 ## One writer for the constraints on the card, 2026-12-26 at `d244bb982`
 
 `force_compute_actor.rs` changed in one error text. The ranker and the edges it takes are untouched. The clauses hold.
+
+## Re-verified 2026-12-25 (`0c1ec6d03`, repulsion by domain as stored numbers)
+
+`force_compute_actor.rs` uploads domains without charges and compares the new numbers. The rank detection is untouched.
+
+**Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified, 2026-12-26 at `d40acfde3`
+
+`src/actors/gpu/force_compute_actor.rs` uploads each node's domain without a charge and compares the four new factors when settings change. `compute_dag_ranks` and the test for a subclass link did not change. The clauses hold.

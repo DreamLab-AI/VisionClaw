@@ -7,6 +7,7 @@ pub(crate) mod case_application;
 pub(crate) mod pull_request_poll;
 // ADR-110 — flagship ACSP agentic actor (knowledge elevation via forum cases)
 pub mod elevation_actor;
+pub mod elevation_sight;
 pub mod elevation_voice;
 // ADR-050 — decision elevation (inverse corpus path): the write-half actor that
 // mirrors ElevationActor for dl:DecisionRecord instances.

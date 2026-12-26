@@ -86,6 +86,7 @@ var _visual_get: HTTPRequest = null
 var _visual_wanted: bool = true
 var _visual_inflight: bool = false
 var _visual_retry_in: float = 0.0
+var _visual_read: bool = false   # from the server in use
 # Seconds until a failed read is retried (0 = not waiting). A failed boot read must not
 # leave the HUD on seeds forever, and must not hammer a down server every frame.
 var _physics_retry_in: float = 0.0
@@ -423,14 +424,18 @@ func _maybe_fetch_visual() -> void:
 		_visual_inflight = true
 
 
-# A server that cannot be read leaves the room as it is.
+# A server that fails after it was read leaves the room as it is. One that was never read gives the
+# setting's default: what holds until then is another server's.
 func _on_visual_get_completed(result: int, code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
 	_visual_inflight = false
 	var doc := JSON.new()
 	if result != HTTPRequest.RESULT_SUCCESS or code != 200 or doc.parse(body.get_string_from_utf8()) != OK:
 		_visual_wanted = true
 		_visual_retry_in = PHYSICS_RETRY_SEC
+		if not _visual_read:
+			_scene.set_server_room_width(0.0)
 		return
+	_visual_read = true
 	_scene.set_server_room_width(RoomSize.in_visual(doc.data))
 
 
@@ -755,6 +760,7 @@ func on_backend_switched() -> void:
 	_visual_inflight = false
 	_visual_wanted = true
 	_visual_retry_in = 0.0
+	_visual_read = false
 
 
 ## Select the colour mode the active backend defaults to (Codescape: its own

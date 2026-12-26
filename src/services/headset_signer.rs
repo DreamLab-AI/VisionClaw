@@ -1399,6 +1399,16 @@ pub enum SignerDecisionState {
     /// The signer did not answer in time. Nothing was recorded; the case
     /// stays open.
     TimedOut,
+    /// On a result in the forum: signed by the human, and the forum's relay has accepted
+    /// it. `outcome` is `approved` or `rejected`.
+    Recorded {
+        decision_event_id: String,
+        outcome: String,
+    },
+    /// The same, signed but not accepted. The same decision again sends the same event.
+    Kept { code: String, error: String },
+    /// Somebody decided in the forum first, and that stands.
+    DecidedInForum { outcome: String },
 }
 
 struct Pending {

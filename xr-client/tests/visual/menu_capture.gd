@@ -99,6 +99,8 @@ func capture() -> void:
 	scene.hud.show_case("case-7", "Share “Violet Gate” with the whole server?")
 	await _shot("decision")
 	scene.hud.forget_case("case-7")
+	await _tasks()
+	await _results()
 	voice._say("“go to violet gate”", "Going to Violet Gate.", voice.VoiceCard.BLUE, 0.0)
 	await _shot("voice-with-the-panel")
 	scene.hud.position = Vector3(6.0, 1.0, 6.0)
@@ -144,6 +146,61 @@ func capture() -> void:
 	scene.queue_free()
 	await process_frame
 	quit(0)
+
+
+# The card of a task for an agent, in each of its states. The longest text is the last.
+func _tasks() -> void:
+	var tasks: RefCounted = voice.tasks
+	tasks._proposal = "p"
+	tasks._agent = "Atlas"
+	tasks._text = "read the vile cape page and write down what is missing"
+	tasks._board = "Work"
+	tasks._column = "Atlas"
+	tasks._key = "7e7e9c42a91bfef19fa929e5fda1b72e0ebc1a4c1141673e2794234d86addf4e"
+	tasks._warning = "Another agent here has a name that looks the same. This agent's name mixes letters of different scripts."
+	tasks._unknown = "“vile cape” is not in your graph."
+	for state: Array in [["shown", tasks.Step.SHOWN], ["signing", tasks.Step.SIGNING], ["kept", tasks.Step.KEPT], ["dropping", tasks.Step.DROPPING]]:
+		tasks.at = state[1]
+		tasks._why = "The card is on the board, but the agent was not asked. The forum refused that: blocked: zone access denied."
+		tasks._show()
+		await _shot("task-" + state[0])
+	tasks.at = tasks.Step.SHOWN
+	tasks._warning = ""
+	tasks._text = "compare every page about gates with its sources ".repeat(9).left(400)
+	tasks._show()
+	var at: String = scene._vc_conn.ws_base
+	for base: Array in [["wss://home.local:3001", ""], ["ws://192.0.2.7:3001", "-unencrypted"]]:
+		scene._vc_conn.ws_base = base[0]
+		tasks._show()
+		await _shot("task-longest" + base[1])
+	tasks._text = "tidy\u202e the \u200bnotes"
+	tasks._show()
+	await _shot("task-not-to-be-seen")
+	scene._vc_conn.ws_base = at
+	tasks._forget()
+
+
+# An agent's result, as the forum's board has it.
+func _results() -> void:
+	var d: Node = scene.hud.decisions
+	var r: Dictionary = {"request": "r", "from": "Atlas", "title": "Compare the page on Violet Gate with its sources",
+			"text": "Compare the page on Violet Gate with its sources and write down what is missing.", "column": "Review",
+			"result": "https://pods.example/atlas/results/violet-gate.md#sha256=" + "0f".repeat(32),
+			"run": "https://pods.example/atlas/runs/2026-12-25-17", "shown": "s"}
+	for state: String in ["unencrypted", "shown", "longest", "too-long", "signed"]:
+		d.results._base = "http://192.0.2.7:3001" if state == "unencrypted" else "https://home.local:3001"
+		match state:
+			"longest":
+				r["text"] = "compare every page about gates with its sources ".repeat(9).left(400)
+			"too-long":
+				r["text"] = "compare every page about gates with its sources ".repeat(40)
+			"signed":
+				r["text"] = "Compare the page on Violet Gate with its sources."
+				r["signed"] = {"action": "approve", "reasoning": "It reads well."}
+		d.results.on_list(true, 200, JSON.stringify({"set_up": true, "results": [r]}))
+		scene.hud.open_case("result:r")
+		await _shot("result-" + state)
+	d.results.on_list(true, 200, JSON.stringify({"set_up": true, "results": []}))
 
 
 # A day's work, as the scene would report it.

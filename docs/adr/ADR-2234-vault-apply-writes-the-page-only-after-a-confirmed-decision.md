@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 5c07a8e919bd83d59bd585964cd16816a2023de4
+verified_commit: d40acfde3d141ee112a87db48bd6075e6cb61342
 verified_paths: [crates/vault-core/src/apply.rs, crates/vault-core/src/proposal.rs, crates/vault-core/src/page.rs, crates/vault-core/src/patch.rs, crates/vault/src/verify.rs, crates/vault/tests/apply_cli.rs, crates/vault/src/propose.rs, src/services/vault_verify.rs, crates/vault/src/nostr.rs, crates/vault/src/main.rs, src/services/vault_apply.rs, src/services/vault_files.rs, crates/vault-core/src/header_edit.rs, crates/vault/src/history.rs, src/adapters/sqlite_enrichment_repository/approval_rule.rs, src/actors/case_application.rs, src/services/acsp/forum_confirmation.rs, src/adapters/sqlite_enrichment_repository/lifecycle.rs]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; a change to the forum's receipt endpoint (authority or stage ladder); a forum route that lists admins; grouped (multi-page) proposals becoming appliable; a demand that vault cases be applied by the server
@@ -405,3 +405,25 @@ Two points the reviewer left open after the fifth read. A page whose earlier sig
 ## A helper for tests, 2026-12-26 at `5c07a8e91`
 
 `lifecycle.rs` gained a helper compiled for tests only. What `vault apply` records, and when, is unchanged. The points of the record hold.
+
+## Re-verified 2026-12-25 (`2b18d556c`, an approved case can wait)
+
+The state table gained the wait of an approved application; `vault apply` still writes only after a confirmed decision.
+
+**Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`659a2720a`, an elevation applies exactly what was signed)
+
+`vault apply` uses neither the wait nor the closing. The claim, the outcome in force and the refusal of a retry are the same for its cases.
+
+**Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`6d39237a8`, tasks and results by headset)
+
+`forum_confirmation.rs`: only its stand-in for tests answers one more address. Applying a page is untouched.
+
+**Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified, 2026-12-26 at `d40acfde3`
+
+`src/adapters/sqlite_enrichment_repository/lifecycle.rs` gains a wait that keeps an approval, and a way to close a case so that its subject is proposed anew; `src/actors/case_application.rs` gains the call for the wait. Only the elevation actor calls either, so `vault apply` keeps its states, its claim and its confirmation directly before the write. `src/services/acsp/forum_confirmation.rs` changed in its stand-in for tests only. The difference in the wording of the reference, recorded on 2026-12-26, stands. The other clauses hold.

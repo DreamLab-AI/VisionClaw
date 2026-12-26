@@ -67,7 +67,8 @@ fn spellings() -> Vec<(&'static str, &'static str, Spelling, bool)> {
     let encoded: Spelling = |name| urlencoding::encode(name).into_owned();
     let blanks: Spelling = |name| name.replace(' ', "%20");
     let folder: Spelling = |name| format!("Elsewhere/{name}");
-    let both: Spelling = |name| format!("Else where/{name}").replace(' ', "%20");
+    let both: Spelling = |name| format!("Elsewhere/Sub folder/{name}").replace(' ', "%20");
+    let nowhere: Spelling = |name| format!("Nowhere/{name}");
     let windows: Spelling = |name| format!(r"Elsewhere\{name}").replace(' ', "%20");
     let same: Spelling = |name| name.to_string();
     let decomposed: Spelling = |name| name.replace('\u{dc}', "U\u{308}");
@@ -95,8 +96,10 @@ fn spellings() -> Vec<(&'static str, &'static str, Spelling, bool)> {
         ("folder", "Zyx Secret Plan", folder, false),
         ("folder and umlaut", COMPOSED, folder, false),
         ("folder, all encoded", "Zyx Secret Plan", both, false),
-        ("folder before one word", "Zyxplan", folder, true),
+        ("folder before one word", "Zyxplan", folder, false),
         ("folder and backslash", "Zyx Secret Plan", windows, false),
+        ("no folder", "Zyx Secret Plan", nowhere, true),
+        ("no folder before one word", "Zyxplan", nowhere, true),
     ]
 }
 
@@ -120,6 +123,10 @@ async fn no_spelling_of_a_link_names_a_private_note() {
             let file = format!("working/{file}.md");
             let note = format!("---\npublic: false\n{title}---\n\nPrivate.\n");
             write(vault.path(), &file, &note);
+            // The only page in the folder that links name.
+            let other = "---\npublic: false\n---\n\nPrivate.\n";
+            let path = "working/Elsewhere/Sub folder/Journal.md";
+            write(vault.path(), path, other);
 
             let onto = OxigraphOntologyRepository::open(&dir.path().join("oxigraph")).await;
             let onto = Arc::new(onto.unwrap());

@@ -1,10 +1,14 @@
 ---
 title: Protocol Registry — Wire Frames, Endpoints & Version Policy
 doc_id: VC-PROTOCOL
-version: 0.1.43
+version: 0.1.47
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.47 (2026-12-26): `tasks` in `utterance_status` is `false` on a socket signed in by the answer to a challenge, which may send no `task_*` (ADR-2262). No format changed."
+  - "0.1.46 (2026-12-25): `warning` in a `task` that is `proposed`, additive; `task_cancel` of a task that never came is answered `never_confirmed` or `task_not_known`, no longer `too_late` (ADR-2262, proposed)."
+  - "0.1.45 (2026-12-25): `voice_command` on `/ws/speech` sends nothing and is answered with `voice_intent_error`, which gains `code` (ADR-2262, decision 15, proposed)."
+  - "0.1.44 (2026-12-25): `task_propose`, `task_confirm`, `task_cancel`, `task_again`, `task_last` and `task` on `/ws/speech`, and `tasks` in `utterance_status` (ADR-2262, proposed), all additive. Kanban cards (30302) and agent intents (38000) are sent to the forum's relay, signed by the person. `GET /api/broker/results` and `POST /api/broker/results/{request}/signer-decisions`; three more states of `GET /api/broker/signer-decisions/{id}`: `recorded`, `kept`, `decided_in_forum`."
   - "0.1.43 (2026-12-25): `speak`, `speak_stop` and `spoken` on `/ws/speech`, and `speaks` in `utterance_status` (ADR-2262, proposed), all additive."
   - "0.1.42 (2026-12-25): `challenge` on `/ws/speech` (ADR-2075, amended), additive; an event with a `challenge` tag is refused wherever that challenge was not set. A socket signed in with one takes held speech only."
   - "0.1.41 (2026-12-24): optional node metadata key `approval_state` and optional `approvals` in the `POST /api/admin/sync` answer (ADR-2267, proposed), both additive. Nodes no longer come from `metadata.json`."
@@ -281,7 +285,7 @@ Handler: `src/handlers/speech_socket_handler.rs`; recogniser: `src/services/spee
 
 | `type` | Direction | Fields | Notes |
 |--------|-----------|--------|-------|
-| `utterance_status` | client → server | none | answered with the same type: `configured`, `speaks` (a speech service is set), `maxSeconds` (12) |
+| `utterance_status` | client → server | none | answered with the same type: `configured`, `speaks` (a speech service is set), `tasks` (`VISIONCLAW_TASK_BOARD` is set and usable, and this socket may send them: `false` on one signed in by the answer to a challenge), `maxSeconds` (12) |
 | `utterance_start` | client → server | `id`, `format` (`pcm_s16le`), `sampleRate` (24000) | mono. The binary frames that follow are its audio |
 | `utterance_end` | client → server | `id` | only now does audio go to the recogniser |
 | `utterance_cancel` | client → server | `id` | the audio is dropped |
@@ -290,10 +294,18 @@ Handler: `src/handlers/speech_socket_handler.rs`; recogniser: `src/services/spee
 | `speak` | client → server | `id`, `text` (600 characters at most) | has a sentence spoken to this socket. It takes the place of the one before |
 | `speak_stop` | client → server | none needed | ends the one being spoken |
 | `spoken` | server → client | `id`, `state`: `audio`, `end`, `failed`; `audio` with `audio` (base64 of 24 kHz mono `pcm_s16le`, a fifth of a second); `code` with `failed`. Sound is followed by pings with content; at most 256 KB of it is sent before the pong that answers them, as every WebSocket client does by itself | only to the socket that asked, unlike the binary frames of `tts`, which go to every socket of the user |
+| `task_propose` | client → server | `id`, `agent` (wire id), `text` (400 characters at most) | proposes a task. Starts nothing, and takes the place of the proposal before |
+| `task_confirm` | client → server | `proposal`, `signed` | sends the task as proposed, once, within 60 s, from the same socket and user. `signed` is an event of kind 27262 with empty content by the key that is signed in, and exactly these tags in this order: `u` (the address of this socket), `proposal`, `node` (the wire id that was asked for, 0 after `task_again`), `agent` (key), `agent-name`, `text`, `board`, `column`, each as the client showed it. Anything else is `not_confirmed` and ends the proposal |
+| `task_cancel` | client → server | `proposal`, nothing else | withdraws it. After a confirmation: sends nothing more, and takes a card that is already on the board off again. `too_late` is said only of a task that the server has. One that it never had is `never_confirmed`, and is refused if its confirmation still comes; one it may have had before a restart or a later task is `task_not_known` |
+| `task_again` | client → server | `id`, `proposal` (the kept task) | proposes what was signed and not accepted once more, under a new `proposal` and with `again` naming the kept one. Sends nothing, except for a task that is being taken off the board |
+| `task_last` | client → server | none | how this user's last confirmed task stands |
+| `task` | server → client | `state`: `proposed`, `not_sent`, `awaiting_signer`, `sent`, `kept`, `taking_back`, `none`; `id` in the answer to a proposal, else `proposal`; `agent`, `key` (the agent's), `warning` (what is odd about the agent's name, or empty), `text`, `to` (`board`, `column`), `again` and `seconds` with `proposed`; `event` with `sent`; `code` and `message` with `not_sent` and `kept` | only to this socket |
 | `speech_notice` | server → client | `data`, as in `transcription` | something the server has to say, never the user's words |
 
+A `voice_command` to an agent is answered with `voice_intent_error`, whose `code` is `needs_confirmation`, `role` or `read_only_demo`; nothing is sent (ADR-2262, decision 15). `voice_response` and `voice_clarification` are no longer sent.
+
 `code`: `not_configured`, `unreachable`, `slow`, `busy`, `unusable`, `nothing_heard`, `still_working`,
-`too_many`, `too_long`, `bad_format`. Of `spoken`: `not_configured`, `bad_text`, `unreachable`, `unusable`. The words are only returned: no command, agent or graph is reached by them.
+`too_many`, `too_long`, `bad_format`. Of `spoken`: `not_configured`, `bad_text`, `unreachable`, `unusable`. The words are only returned: no command, agent or graph is reached by them. An agent is reached only by `task_confirm`.
 After its first `utterance_start`, `utterance_end` or `utterance_cancel`, readable or not, a socket's binary frames outside an utterance are dropped. The socket's frame allowance (200 frames or 4 MiB in 10 s) covers this audio too, so a client sends it in pieces of 100 ms or more.
 
 ### `/wss` JSON text frames — node hold and pin (ADR-2169)

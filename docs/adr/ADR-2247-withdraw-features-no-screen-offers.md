@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 977f325bdc3817c3881bae6a5da020f89a5fe8ac
+verified_commit: d40acfde3d141ee112a87db48bd6075e6cb61342
 verified_paths: [src/handlers/retired_handler.rs, src/handlers/speech_socket_handler.rs, src/handlers/api_handler/analytics/mod.rs, tests/speech_socket_auth.rs]
 relates: [ADR-2189, ADR-2238]
 owner: jjohare
@@ -130,10 +130,6 @@ Its parts together; no decision changed.
 
 **Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
-## Re-verified 2026-12-25 (`c80f147ae`, voice on a local network)
-
-`speech_socket_handler.rs` takes one more frame before the sign-in, `challenge`. Nothing withdrawn comes back. A socket signed in with one takes held speech only.
-
 ## Re-verified 2026-12-25 (`9f5b4b73c`, spoken replies)
 
 `speech_socket_handler.rs`: a sentence can be spoken to the socket that asked for it (ADR-2262, decision 10). This is the headset's; nothing that was withdrawn from the browser comes back.
@@ -151,6 +147,10 @@ Its parts together; no decision changed.
 `speech_socket_auth.rs` gains a test of the older speech; what was withdrawn stays withdrawn.
 
 **Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`c80f147ae`, voice on a local network)
+
+`speech_socket_handler.rs` takes one more frame before the sign-in, `challenge`. Nothing withdrawn comes back. A socket signed in with one takes held speech only.
 
 ## Re-verified 2026-12-25 (`b6c9fcde5`, the headset's pieces together)
 
@@ -180,3 +180,37 @@ Where an earlier section says, in any wording, that the decision holds or is una
 ## One route for shortest paths, 2026-12-26 at `977f325bd`
 
 One address more is withdrawn by the rule of decision 2: `/api/analytics/sssp/compute`, which answered no distances. It answers 410 and names the route that does. A write is still asked to sign in first. `every_withdrawn_address_says_it_is_gone` covers it.
+
+## Re-verified 2026-12-25 (`4e20c07e2`, one second press)
+
+`tests/speech_socket_auth.rs`: one test more, of a spoken reply to a socket signed in by a challenge. What this record withdraws stays withdrawn.
+
+**Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`6d39237a8`, tasks and results by headset)
+
+The frames for a spoken task are the headset's (ADR-2262). Nothing that was withdrawn comes back.
+
+**Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`912707256`, spoken work needs a confirmation)
+
+Decision 5 stands: `/ws/speech` stays, and a command that names no agent, or names one badly, is refused with that reason. One that names an agent well is now refused too, for want of a confirmation (ADR-2262, decision 15).
+
+**Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`26c2dd004`, what became of a spoken task)
+
+`/ws/speech` answers `task_propose` with what is odd about an agent's name, and `task_cancel` more exactly (ADR-2262). Browser voice stays withdrawn.
+
+**Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`e735fb4ac`, unused voice modules deleted)
+
+Three unused voice modules are deleted (ADR-2238). `/ws/speech` answers as before. `set_ptt` ignores an `actorDid`, which only they read.
+
+**Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified, 2026-12-26 at `d40acfde3`
+
+`src/handlers/speech_socket_handler.rs` takes frames for spoken tasks, and the older voice ways are gone. A typed command that names no agent, or names one badly, is still refused with that reason; one that names an agent well is now refused too, because it needs a confirmation. No route was removed, and no caller of the deleted voice modules is left in the source. The clauses hold.

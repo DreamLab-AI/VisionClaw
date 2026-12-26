@@ -1,5 +1,9 @@
 # P1 — COM-15 / V1 / D6 / M5 (consumer side): the PTT voice-to-selected-actor governed loop
 
+> **Deleted (25 December 2026).** The code and its canary are gone: a spoken command alone reaches no agent
+> ([ADR-2262](../adr/ADR-2262-hold-to-talk-moves-the-wearer-and-nothing-else.md), decision 15; [ADR-2238](../adr/ADR-2238-retired-code-is-deleted-and-indexed-by-commit.md) says where to find it).
+> What follows is the evidence of its time.
+
 - **Item:** COM-15 (consumer side), V1, D6, M5 — PRD-023 WP-5
 - **Canary:** `CANARY-VC-COM15-PTT` (standing, P1)
 - **Base SHA:** `c65cd8058a8cc977f2f4c395374d2f029d13ede0` (branch `gap-close/2026-07`)

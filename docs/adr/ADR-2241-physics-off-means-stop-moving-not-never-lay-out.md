@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2140, ADR-2169]
-verified_commit: d244bb9822ff6fb67e2c839d1d85eef132e50adb
+verified_commit: d40acfde3d141ee112a87db48bd6075e6cb61342
 verified_paths: [src/actors/gpu/force_compute_actor.rs, src/actors/physics_orchestrator_actor.rs, src/actors/messages/physics_messages.rs]
 owner: jjohare
 review_trigger: node positions being saved across restarts (the seed would then be an arrangement), or a graph on which 2,400 steps are visibly too few
@@ -362,3 +362,13 @@ The two notes above met in a merge. Both changes were read together: the hold co
 ## One writer for the constraints on the card, 2026-12-26 at `d244bb982`
 
 `force_compute_actor.rs` changed in one error text. The first layout and its end are untouched. The clauses hold.
+
+## Re-verified 2026-12-25 (`0c1ec6d03`, repulsion by domain as stored numbers)
+
+Both actors compare the new numbers when settings change; what physics off means is untouched.
+
+**Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified, 2026-12-26 at `d40acfde3`
+
+`force_compute_actor.rs` and `physics_orchestrator_actor.rs` compare the four new repulsion factors when settings change, and the first uploads domains without charges. The initial layout, its bound and what ends it did not change. The measured energies cannot be judged from the source. The other clauses hold.

@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 5c07a8e919bd83d59bd585964cd16816a2023de4
+verified_commit: d40acfde3d141ee112a87db48bd6075e6cb61342
 verified_paths: [src/services/acsp/forum_confirmation.rs, src/services/signed_decision.rs, src/services/headset_signer.rs, src/handlers/headset_signer_handler.rs, src/handlers/enrichment_proposals_handler.rs, src/adapters/sqlite_enrichment_repository.rs, migrations/sqlite/0008_decision_approver_label.sql, migrations/sqlite/0009_decision_supersessions.sql, migrations/sqlite/0010_case_lifecycle.sql, src/adapters/sqlite_enrichment_repository/lifecycle.rs, src/actors/case_application.rs, src/services/acsp/client.rs, src/actors/elevation_actor.rs, src/actors/decision_elevation_actor.rs, src/services/github_pr_service.rs, src/adapters/sqlite_enrichment_repository/lifecycle_properties.rs, src/adapters/sqlite_enrichment_repository/writer_scan.rs, src/config/security_profile.rs, xr-client/scripts/hud.gd, xr-client/scripts/hud_decisions.gd, client/src/features/control-center/governance/decisionHistory.ts, client/src/features/control-center/governance/AcspCaseQueue.tsx]
 owner: jjohare
 review_trigger: a change to VISIONCLAW_DECISION_APPROVERS labels or to the agent-only sign-off default; leaving development (see the checklist); a `nostr` or `nostr-sdk` version change (NIP-44 properties below); a headset that can hold a signer itself; a request to offer nostrconnect:// pairing
@@ -25,6 +25,8 @@ acceptance_boundary: Source and unit tests on branch fix/golden-thread-2026-12-2
 > **Current state, 2026-12-21.** The decisions are built and tested in source. The header stays `partial`/`inactive`, because nothing has been run against a live relay, forum or signer, or on a headset.
 
 > **Accepted 2026-12-20 by the owner's rulings, quoted below. Built on branch `fix/golden-thread-2026-12-20` (`4c772288d`, `aafb185d2`); not running anywhere.** Activation needs the roster set in the operator's environment, a signer paired from the control centre, and a rebuild and restart.
+
+> **Extended 2026-12-25 (ADR-2262, decisions 12 to 14).** D5 also has the person's signer sign what a task confirmed in the headset is made of: a kanban card (30302) and an agent intent (38000), and the decision (31403) on an agent's result on the forum's board. It is the same pairing, the same comparison of what comes back with what was asked for, and no second mechanism. The owner: "confirmation in the headset explicitly should have the same authority as that user approving in the forum". Of the forum's record of it: "that's the governance record of most merit i think"; so for these events VisionClaw keeps no record of its own.
 
 ## Context
 - Since the golden-thread changes (ADR-2006 notes of 2026-12-20) a decision is attributed only from a verified kind-31403 signed by a key on `VISIONCLAW_DECISION_APPROVERS`, not the proposal's signer, bound to the stored case.
@@ -300,7 +302,6 @@ An independent review read the redesign at `723b5d747` and would not merge it un
 **Open, pending the owner (M3): how case ids are chosen and protected.** The id scheme is not changed here: it interacts with the forum contract and with the owner's open decision on per-agent case-id namespaces (`FORUM-H-0151`; register VC-H-0877). A conflict is now classified and shown distinctly on the lifecycle view.
 
 **What remains.** Reversing an applied change, a supersession that brings an approval back into force, and timing around the pull-request call (register VC-H-0826) stay for a person (pending review). Two VisionClaw processes on one data directory are still not supported. Not run: a live relay, forum, signer, GitHub, server start, or the actors' message ordering.
-
 
 ## Re-verification — 2026-12-21 (`adc4ba296`)
 
@@ -705,7 +706,6 @@ The merged tree of the revamp branches. `src/handlers/enrichment_proposals_handl
 
 **Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (792 passed, 3 ignored) and the GUT suite under software GL (827 of 827 passed). No headset was used.
 
-
 ## Re-verified 2026-12-23 (`753963027`, access follows the stored role)
 
 ## Re-verified 2026-12-23 (`6581f3852`, withdrawn features)
@@ -864,6 +864,12 @@ The merge joins two sides that were each verified above: `hud.gd` has only the h
 
 **Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
+## Re-verified 2026-12-25 (`9f5b4b73c`, spoken replies)
+
+`hud.gd`: one line that passes the state of the new Spoken replies switch to its page. No approval or signing step changes.
+
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
+
 ## Re-verified 2026-12-25 (`4aa169008`, Every kind of page reads its domain by one rule)
 
 Class pages read the older key source-domain too. A domain is a plain name; anything else counts as not written.
@@ -875,8 +881,6 @@ Class pages read the older key source-domain too. A domain is a plain name; anyt
 All seven reviewed branches are in.
 
 **Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-
 
 ## Re-verified 2026-12-25 (`d65fb03f0`, small truths in the headset)
 
@@ -890,9 +894,9 @@ All seven reviewed branches are in.
 
 `hud_decisions.gd` signs the decision and the cancel request for their bodies, with the same device key. The intent itself and the server's steps are untouched.
 
-## Re-verified 2026-12-25 (`9f5b4b73c`, spoken replies)
+## Re-verified 2026-12-25 (`b6c9fcde5`, the headset's pieces together)
 
-`hud.gd`: one line that passes the state of the new Spoken replies switch to its page. No approval or signing step changes.
+Several branches of the headset meet here, each verified on its own above. Where they touch the same files, both changes stand and nothing of this record is altered by their meeting.
 
 **Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
@@ -901,12 +905,6 @@ All seven reviewed branches are in.
 engine-breaks e59177741 and spoken-replies e20b6edd2
 
 **Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-25 (`b6c9fcde5`, the headset's pieces together)
-
-Several branches of the headset meet here, each verified on its own above. Where they touch the same files, both changes stand and nothing of this record is altered by their meeting.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`1f4fa7b12`, Ninth bundle: reviewed parts together)
 
@@ -1037,3 +1035,48 @@ The first form of the shared poll read the list of approvers and the time once f
 ## A helper for tests, 2026-12-26 at `5c07a8e91`
 
 `lifecycle.rs` gained a helper compiled for tests only, which makes the store refuse to change one case. The state machine, its transitions and the single writer of the case tables are untouched. The clauses hold.
+
+## Re-verified 2026-12-25 (`d238bd563`, one second press)
+
+`hud_decisions.gd`: Approve and Deny still take two presses, and the second now counts from when its question has been drawn. What is signed and sent is untouched.
+
+**Not checked clause by clause.** Checked by reading the diff.
+
+## Note — 2026-12-25: an elevation applies exactly what was signed
+
+The elevation actor publishes the draft an approval was signed for, byte for byte, or nothing. The commit carries the digest of that draft.
+
+- If the draft may not be published as it stands, the case ends as `failed` and is not retried. The approval stays on record. The class is proposed again as a new case, which names the old one (`replaces`) and needs a decision of its own (`close_to_propose_anew`).
+- An open case whose text is from an earlier version is closed (`expired`) at boot, before the relay intake starts, and makes room for a new case in the same way.
+- While the server cannot judge a draft, the approved case waits: it stays `approved`, or goes back there from `applying`, under the cause `waiting` (`hold_application`), and is tried again once a cycle. As long as it goes on waiting its log does not grow. A supersession stops it as before, and a claim needs the outcome in force as before (I1, I2).
+- The case history and the lifecycle view give one general phrase as the reason (`NOT_NOW` in `src/actors/elevation_sight.rs`), and the view says in `nothing_proposed` when no cases are opened at all. `exact_reason` is added for a person who may see everything the draft names.
+
+A case that closed only because its request may not be sent again does not keep its class from being proposed again, as a new case.
+
+## Re-verified 2026-12-25 (`103423c7e`, the sight of the elevation actor)
+
+A request that not everybody may see is only looked up at the relay and not sent again. How a decision is signed and admitted did not change.
+
+**Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`2b18d556c`, an approved case can wait)
+
+The new transitions and the text made anew are described in the note of this day; how a decision is signed and admitted did not change.
+
+**Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`659a2720a`, an elevation applies exactly what was signed)
+
+The state table in `lifecycle.rs` has the same twenty moves; closing a case to propose it anew uses two of them. The note on applying exactly what was signed describes the code. Admission, approver labels and headset signing are unchanged.
+
+**Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`6d39237a8`, tasks and results by headset)
+
+The human's own signer (D5) now also signs the card and the intent of a spoken task and the decision on an agent's result, each compared with what was shown after it is signed (ADR-2262, decisions 12 and 14; the dated note above). The routes for cases, their states and their checks are as before. `client.rs` can hand the relay an event once, read stored ones, and ask the forum.
+
+**Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified, 2026-12-26 at `d40acfde3`
+
+The person's signer now also signs the card and intent of a spoken task and the decision on an agent's result, each compared with what was asked for (`forum_task.rs`, `forum_result.rs`), and every decision in `hud_decisions.gd` takes the shared second press and signs the hash of its body. In `elevation_actor.rs` an approved case waits or closes if not everybody may see its text; it is still claimed from the store and confirmed with the forum directly before the pull request. The clauses hold.

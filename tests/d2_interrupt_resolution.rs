@@ -15,7 +15,7 @@
 //! drives the REAL orchestrator against a REAL local HTTP server that mirrors the
 //! REAL Management-API contract — and, critically, the fake echoes
 //! `claudeFlowAgentId` ONLY when the create actually carried it (the join is never
-//! fabricated). Same hand-rolled-socket idiom as `tests/voice_intent_roundtrip.rs`:
+//! fabricated). The server is a hand-rolled socket:
 //! no mock framework, real request line, real headers, real body.
 
 use std::io::{BufRead, BufReader, Read, Write};

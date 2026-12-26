@@ -462,21 +462,29 @@ impl HiddenLinks {
     /// caller sees can have given it. Without a complete record every slug is that no visible page
     /// has.
     ///
-    /// A store can hold IRIs of links as they were written: `note-heading` for `[[Note#Heading]]`,
-    /// `folder-note` for a path. Any words can be a heading or a folder, so the slug is searched
-    /// for the names of hidden pages. A name counts unless it is part of a longer one of a visible
-    /// page: `public-page-heading` is of `Public Page`, also if there is a hidden `Public`. Behind
-    /// other words it needs two of its own, as one is too common. Where the link is on record that
-    /// the IRI was made of, it goes with the link ([`WithheldNames::with_written`]).
+    /// Where the link is on record that the IRI was made of ([`WithheldNames::with_written`]), the
+    /// IRI goes with the link, and only the slug of a hidden page itself hides it beside that.
+    ///
+    /// Without one the slug is all there is: `note-heading` can be of `[[Note#Heading]]`, and
+    /// `folder-note` of a path. So it is searched for the names of hidden pages, at its beginning
+    /// and behind a folder. Other words before a name are of another name: `Open Secret Plan` is
+    /// not `Secret Plan`. A folder counts whoever may see what is in it; else a private one would
+    /// name its notes. No name counts that is part of a longer one of a visible page:
+    /// `public-page-heading` is of `Public Page`, also if there is a hidden `Public`.
     pub fn hides_slug(&self, slug: &str) -> bool {
         let names = &self.0;
-        if !names.withheld.is_complete() {
-            return !names.visible.has_slug(slug);
+        if names.visible.has_slug(slug) {
+            return false;
         }
-        let written = names.withheld.written_as(slug);
-        let goes = |target: &String| names.cut(&format!("[[{target}]]")).is_some();
-        if written.iter().any(goes) && !names.visible.has_slug(slug) {
+        if !names.withheld.is_complete() {
             return true;
+        }
+        let is_hidden =
+            |part: &str| names.hidden.has_slug(part) || names.withheld.names.has_slug(part);
+        let written = names.withheld.written_as(slug);
+        if !written.is_empty() {
+            let goes = |target: &String| names.cut(&format!("[[{target}]]")).is_some();
+            return is_hidden(slug) || written.iter().any(goes);
         }
         let mut words: Vec<(usize, usize)> = Vec::new();
         let mut start = 0;
@@ -487,10 +495,7 @@ impl HiddenLinks {
         let count = words.len();
         let part = |first: usize, last: usize| &slug[words[first].0..words[last].1];
         let length = |first: usize, last: usize| words[last].1 - words[first].0;
-        let hidden = |first, last| {
-            let part = part(first, last);
-            names.hidden.has_slug(part) || names.withheld.names.has_slug(part)
-        };
+        let hidden = |first, last| is_hidden(part(first, last));
         let visible = |first, last| {
             // No part that is longer than every name has to be looked at.
             let starts = (0..=first).rev();
@@ -501,12 +506,28 @@ impl HiddenLinks {
                     .any(|part| names.visible.has_slug(part))
             })
         };
-        (0..count).any(|first| {
-            let shortest = if first == 0 { 0 } else { first + 1 };
+        let hides_from = |first: usize| {
             let mut ends =
-                (shortest..count).take_while(|last| length(first, *last) <= names.longest_hidden);
+                (first..count).take_while(|last| length(first, *last) <= names.longest_hidden);
             ends.any(|last| hidden(first, last) && !visible(first, last))
-        })
+        };
+        let folders = (1..count).take_while(|first| length(0, first - 1) <= names.longest_folder);
+        let mut behind = folders.filter(|first| names.is_folder(part(0, first - 1)));
+        hides_from(0) || behind.any(hides_from)
+    }
+
+    /// The names of the hidden pages as `spell` writes them, without those a visible page has too.
+    /// For whole names; a part of a page is not looked for, unlike in [`Self::hides_slug`].
+    pub fn hidden_names(&self, spell: impl Fn(&str) -> String) -> HashSet<String> {
+        let spelt = |names: &Names| -> HashSet<String> {
+            let all = names.full.iter().chain(&names.short).chain(&names.lossy);
+            all.map(|name| spell(name)).collect()
+        };
+        let visible = spelt(&self.0.visible);
+        let mut hidden = spelt(&self.0.hidden);
+        hidden.extend(spelt(&self.0.withheld.names));
+        hidden.retain(|name| !name.is_empty() && !visible.contains(name));
+        hidden
     }
 
     /// Take the links to hidden pages out of every text of `node`, as in a view.
@@ -680,6 +701,10 @@ pub(super) struct Names {
     /// outside ASCII, which lose these letters ([`slug_of`] does not count them), and
     /// [`slugs_as_linked`].
     lossy: HashSet<String>,
+    /// The folders of the pages, as a class IRI made of a path has them: `b-c` for `a/b/c/Page`.
+    folders: HashSet<String>,
+    /// The paths of folders that `folders` has, as most pages share theirs.
+    folders_read: HashSet<String>,
 }
 
 impl Names {
@@ -701,6 +726,34 @@ impl Names {
         if !holds_link(name) {
             self.lossy.extend(slugs_as_linked(bare(name)));
         }
+    }
+
+    /// Every run of the folders above the page at `path`: a link may name only some of them.
+    fn insert_folders(&mut self, path: &str) {
+        let path = path.replace("___", "/");
+        let folder = bare(&path)
+            .rsplit_once('/')
+            .map_or("", |(folder, _)| folder);
+        if folder.is_empty() || folder.contains("://") || self.folders_read.contains(folder) {
+            return;
+        }
+        self.folders_read.insert(folder.to_string());
+        let parts: Vec<&str> = folder.split('/').filter(|part| !part.is_empty()).collect();
+        let parts = &parts[parts.len().saturating_sub(MAX_FOLDERS)..];
+        for first in 0..parts.len() {
+            for last in first..parts.len() {
+                let run = parts[first..=last].join("/");
+                self.folders.extend(slugs_as_linked(&run));
+                self.folders
+                    .insert(vault_core::slug::slugify(&page_key(&run)));
+            }
+        }
+        // Letters outside ASCII alone leave no slug, and nothing stands before the name then.
+        self.folders.remove("");
+    }
+
+    fn longest_folder(&self) -> usize {
+        self.folders.iter().map(String::len).max().unwrap_or(0)
     }
 
     /// The length of the longest one that [`Self::has_slug`] knows, in bytes.
@@ -739,6 +792,7 @@ impl Names {
 
     pub(super) fn add_path(&mut self, path: &str) {
         self.add(path);
+        self.insert_folders(path);
         for end in path_ends(&page_key(path)).skip(1) {
             self.add_short(end);
         }
@@ -783,6 +837,8 @@ struct PageNames {
     longest_visible: usize,
     /// [`Names::longest`] of `hidden` and `withheld`.
     longest_hidden: usize,
+    /// [`Names::longest_folder`] of all three.
+    longest_folder: usize,
 }
 
 impl PageNames {
@@ -812,10 +868,21 @@ impl PageNames {
         Self {
             longest_visible: visible.longest(),
             longest_hidden: hidden.longest().max(withheld.names.longest()),
+            longest_folder: [&visible, &hidden, &withheld.names]
+                .map(Names::longest_folder)
+                .into_iter()
+                .max()
+                .unwrap_or(0),
             visible,
             hidden,
             withheld,
         }
+    }
+
+    /// Whether a page of the graph or a withheld one is in a folder with this slug.
+    fn is_folder(&self, slug: &str) -> bool {
+        let mut names = [&self.visible, &self.hidden, &self.withheld.names].into_iter();
+        names.any(|names| names.folders.contains(slug))
     }
 
     /// Whether `key` is a removed page's name; `None` if it is nobody's. A name that a visible
@@ -2175,10 +2242,11 @@ mod withheld_tests {
         for slug in [
             "secret-plan",
             "secret-plan-heading",
-            "folder-secret-plan",
-            "folder-secret-plan-heading",
+            "mine-gull",
+            "mine-secret-plan",
+            "mine-secret-plan-heading",
             "secret-20plan",
-            "folder-secret-20plan",
+            "mine-secret-20plan",
             "gull",
             "gull-heading",
             "caf-noir",
@@ -2200,8 +2268,9 @@ mod withheld_tests {
             "gull-watching-heading",
             "caf-c3-a9-20rouge",
             "cafe-rouge",
-            // One word behind others is too common.
+            // No folder.
             "folder-gull",
+            "folder-secret-plan",
             "secret",
             "plan",
             "secret-planning",
@@ -2241,8 +2310,10 @@ mod withheld_tests {
         }
     }
 
-    /// [`HiddenLinks::hides_slug`] looking at every part of the slug, however long.
-    fn hides_slug_by_every_part(links: &HiddenLinks, slug: &str) -> bool {
+    /// The search of [`HiddenLinks::hides_slug`] without a limit to the length. With `any_words`
+    /// it is the rule from before folders were known: any words can stand before a name, which
+    /// needs two of its own then.
+    fn hides_slug_by_every_part(links: &HiddenLinks, slug: &str, any_words: bool) -> bool {
         let names = &links.0;
         let words: Vec<&str> = slug.split('-').collect();
         let count = words.len();
@@ -2255,10 +2326,247 @@ mod withheld_tests {
             let mut around = (0..=first).flat_map(|a| (last..count).map(move |b| (a, b)));
             around.any(|(a, b)| names.visible.has_slug(&part(a, b)))
         };
-        (0..count).any(|first| {
-            let shortest = if first == 0 { 0 } else { first + 1 };
+        let starts =
+            |first: &usize| *first == 0 || any_words || names.is_folder(&words[..*first].join("-"));
+        (0..count).filter(starts).any(|first| {
+            let shortest = first + usize::from(any_words && first > 0);
             (shortest..count).any(|last| hidden(first, last) && !visible(first, last))
         })
+    }
+
+    /// Where a page is: seen by the caller, in the graph and not seen, or not in the graph.
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum Is {
+        Seen,
+        Unseen,
+        Withheld,
+    }
+
+    /// The links of a caller where these are the pages, by path, and these links are on record.
+    fn links_in(pages: &[(Is, &str)], written: &[&str]) -> HiddenLinks {
+        let nodes = pages
+            .iter()
+            .zip(1..)
+            .filter(|(page, _)| page.0 != Is::Withheld);
+        let nodes = nodes.map(|((is, path), id)| {
+            let mut node = Node::new_with_id(path.to_string(), Some(id));
+            if *is == Is::Seen {
+                node.metadata.insert("public".into(), "true".into());
+            }
+            node
+        });
+        let graph = GraphData {
+            nodes: nodes.collect(),
+            ..GraphData::new()
+        };
+        let withheld = pages.iter().filter(|page| page.0 == Is::Withheld);
+        let withheld: Vec<WithheldPage> = withheld
+            .map(|(_, path)| WithheldPage {
+                path: format!("{path}.md"),
+                ..WithheldPage::default()
+            })
+            .collect();
+        let written = written.iter().map(|target| target.to_string());
+        let names = WithheldNames::complete(&withheld).with_written(written);
+        HiddenLinks::for_caller_without(&graph, None, true, Arc::new(names)).unwrap()
+    }
+
+    /// A folder counts whoever sees its pages, and in the spellings of a link; other words do not.
+    #[test]
+    fn a_name_counts_behind_a_folder_and_not_behind_other_words() {
+        let other = "Old Box/\u{dc}ber Uns/Deep/Diary";
+        for (plan, folder) in [
+            (Is::Withheld, Is::Withheld),
+            (Is::Withheld, Is::Unseen),
+            (Is::Withheld, Is::Seen),
+            (Is::Unseen, Is::Withheld),
+            (Is::Unseen, Is::Unseen),
+            (Is::Unseen, Is::Seen),
+        ] {
+            let links = links_in(&[(plan, "Secret Plan"), (folder, other)], &[]);
+            let hides = |target: &str| links.hides_slug(&vault_core::slug::slugify(target));
+            for folder in [
+                "Old Box",
+                "\u{dc}ber Uns",
+                "U\u{308}ber Uns",
+                "Deep",
+                "Old Box/\u{dc}ber Uns",
+                "\u{dc}ber Uns/Deep",
+                "Old Box/\u{dc}ber Uns/Deep",
+            ] {
+                for target in [
+                    format!("{folder}/Secret Plan"),
+                    format!("{folder}/Secret Plan#Part"),
+                    format!("../{folder}/Secret%20Plan").replace(' ', "%20"),
+                    format!("{folder}/Secret Plan").replace('/', "\\"),
+                ] {
+                    assert!(hides(&target), "{target}");
+                }
+                let encoded: Vec<_> = folder.split('/').map(urlencoding::encode).collect();
+                let target = format!("{}/Secret%20Plan", encoded.join("/"));
+                assert!(hides(&target), "{target}");
+            }
+            for target in [
+                "Open Secret Plan",
+                "Old Secret Plan",
+                "Box Secret Plan",
+                "Old Box/Deep/Secret Plan",
+                "The Old Box Secret Plan",
+                "Deep Old Box Secret Plan",
+                "Deep/Plan",
+            ] {
+                assert!(!hides(target), "{target}");
+            }
+        }
+    }
+
+    /// The folders of a `___` in a file name are folders too.
+    #[test]
+    fn a_folder_in_a_file_name_is_a_folder() {
+        let pages = [
+            (Is::Withheld, "Old Box___Diary"),
+            (Is::Withheld, "Secret Plan"),
+        ];
+        assert!(links_in(&pages, &[]).hides_slug("old-box-secret-plan"));
+    }
+
+    /// What is on record decides, whatever the slug could be made of as well.
+    #[test]
+    fn the_link_on_record_decides_alone() {
+        let pages = [
+            (Is::Withheld, "Secret Plan"),
+            (Is::Withheld, "Old Box/Diary"),
+        ];
+        for (target, goes) in [
+            ("Old Box/Secret Plan", true),
+            ("Nowhere/Secret Plan", true),
+            ("Old Box Secret Plan", false),
+            ("Open Secret Plan", false),
+            ("Secret Plan B", false),
+            // Its slug is that of the page.
+            ("Secret/Plan", true),
+        ] {
+            let slug = vault_core::slug::slugify(target);
+            assert_eq!(
+                links_in(&pages, &[target]).hides_slug(&slug),
+                goes,
+                "{target}"
+            );
+        }
+        // One link of several with the slug is enough.
+        let both = ["Open Secret Plan", "Open/Secret Plan"];
+        assert!(links_in(&pages, &both).hides_slug("open-secret-plan"));
+        // The slug of the page itself hides, whatever other name has the same one.
+        let accent = [(Is::Withheld, "\u{dc}ber Plan")];
+        assert!(links_in(&accent, &["Ber Plan"]).hides_slug("ber-plan"));
+    }
+
+    /// Random pages and links, against the rule from before, by which a name counted behind any
+    /// words and needed two of its own: only a name of one word behind a folder is hidden now that
+    /// was not, and what is shown now does not lead to a hidden page unless nothing tells it,
+    /// neither the record nor a folder.
+    #[test]
+    fn what_the_folders_and_the_record_show_is_another_name() {
+        use rand::{rngs::StdRng, seq::SliceRandom, Rng, SeedableRng};
+        const WORDS: [&str; 7] = ["Red", "Plan", "Gull", "Old", "Box", "\u{dc}ber", "R&D"];
+        const FOLDERS: [&str; 5] = ["Old Box", "Red", "\u{dc}ber Plan", "Notes", "Old Box/Red"];
+        const NOWHERE: [&str; 3] = ["Else", "Far Off", "Gull Box"];
+        let mut rng = StdRng::seed_from_u64(2040);
+        let title = |rng: &mut StdRng| {
+            let count = rng.gen_range(1..=3);
+            let words: Vec<_> = (0..count).map(|_| *WORDS.choose(rng).unwrap()).collect();
+            words.join(" ")
+        };
+        let (mut cases, mut kept, mut shown) = (0, 0, 0);
+        let (mut untold, mut more) = (0, 0);
+        while cases < 40_000 {
+            let mut titles: Vec<String> = Vec::new();
+            let mut pages: Vec<(Is, String)> = Vec::new();
+            for _ in 0..rng.gen_range(2..=6) {
+                let is = *[Is::Seen, Is::Unseen, Is::Withheld]
+                    .choose(&mut rng)
+                    .unwrap();
+                let title = title(&mut rng);
+                if titles.contains(&title) {
+                    continue;
+                }
+                let folder = FOLDERS.choose(&mut rng).filter(|_| rng.gen_bool(0.7));
+                pages.push((is, folder.map_or(title.clone(), |f| format!("{f}/{title}"))));
+                titles.push(title);
+            }
+            if pages.iter().all(|(is, _)| *is == Is::Seen) {
+                continue;
+            }
+            let is_folder = |folder: &str| {
+                pages.iter().any(|(_, path)| {
+                    let above = path.rsplit_once('/').map_or("", |(above, _)| above);
+                    format!("/{above}/").contains(&format!("/{folder}/"))
+                })
+            };
+            let name = match rng.gen_bool(0.6) {
+                true => titles.choose(&mut rng).unwrap().clone(),
+                false => title(&mut rng),
+            };
+            let folders: &[&str] = if rng.gen_bool(0.7) {
+                &FOLDERS
+            } else {
+                &NOWHERE
+            };
+            let folder = *folders.choose(&mut rng).unwrap();
+            // What the link names, and the folder before it.
+            let (folder, name) = match rng.gen_range(0..4) {
+                0 => (None, name),
+                1 => (None, format!("{folder} {name}").replace('/', " ")),
+                _ => (Some(folder), name),
+            };
+            let mut target = folder.map_or(name.clone(), |f| format!("{f}/{name}"));
+            match rng.gen_range(0..5) {
+                0 => target = target.replace(' ', "%20"),
+                1 => {
+                    let parts: Vec<_> = target.split('/').map(urlencoding::encode).collect();
+                    target = parts.join("/");
+                }
+                2 => target = target.nfd().collect(),
+                3 => target = target.replace('/', "\\"),
+                _ => {}
+            }
+            let on_record = rng.gen_bool(0.5);
+            let mut slug = vault_core::slug::slugify(&target);
+            if !on_record && rng.gen_bool(0.3) {
+                slug.push_str("-some-part");
+            }
+            let pages: Vec<(Is, &str)> = pages.iter().map(|(is, p)| (*is, p.as_str())).collect();
+            let written: &[&str] = if on_record { &[&target] } else { &[] };
+            let links = links_in(&pages, written);
+            let goes = on_record && links.cut(&format!("[[{target}]]")).is_empty();
+            let before = hides_slug_by_every_part(&links, &slug, true)
+                || (goes && !links.0.visible.has_slug(&slug));
+            let now = links.hides_slug(&slug);
+            cases += 1;
+            let of = format!("{target:?} {slug} on record: {on_record}, {pages:?}");
+            if now && !before {
+                let one_word = pages.iter().any(|(is, path)| {
+                    let title = path.rsplit('/').next().unwrap();
+                    *is != Is::Seen && !title.contains([' ', '&'])
+                });
+                assert!(one_word && !on_record, "hidden only now: {of}");
+                more += 1;
+            }
+            kept += usize::from(now);
+            if before && !now {
+                shown += 1;
+                let leads = pages.iter().any(|(is, path)| {
+                    *is != Is::Seen && path.rsplit('/').next() == Some(name.as_str())
+                });
+                if leads {
+                    let told = on_record || folder.map_or(true, is_folder);
+                    assert!(!told, "leads to a hidden page: {of}");
+                    untold += 1;
+                }
+            }
+        }
+        println!("{cases} cases, {kept} hidden, {more} only now, {shown} shown now, {untold} of them untold");
+        assert!(kept > 5_000 && shown > 1_000 && untold < shown / 2);
     }
 
     fn links_with(visible: &[&str], hidden: &[&str], withheld: &[&str]) -> HiddenLinks {
@@ -2318,7 +2626,7 @@ mod withheld_tests {
         for (visible, unseen, withheld) in names {
             let links = links_with(visible, unseen, withheld);
             for slug in &slugs {
-                let expected = hides_slug_by_every_part(&links, slug);
+                let expected = hides_slug_by_every_part(&links, slug, false);
                 assert_eq!(links.hides_slug(slug), expected, "{slug:?} {visible:?}");
                 hidden += usize::from(expected);
             }
@@ -2410,7 +2718,11 @@ mod withheld_tests {
         let words = vec!["word"; 1500].join("-");
         assert!(!links.hides_slug(&words));
         assert!(!links.hides_slug(&vec!["open-secret-plan"; 150].join("-")));
-        assert!(links.hides_slug(&format!("{words}-secret-plan-{words}")));
+        assert!(links.hides_slug(&format!("secret-plan-{words}")));
+        // Every beginning of it is a folder.
+        let deep = format!("{}Diary", "word/".repeat(1500));
+        let deep = links_in(&[(Is::Unseen, &deep), (Is::Unseen, "Secret Plan")], &[]);
+        assert!(!deep.hides_slug(&words));
         let took = start.elapsed();
         assert!(took < std::time::Duration::from_secs(1), "{took:?}");
     }

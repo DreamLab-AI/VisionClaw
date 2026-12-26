@@ -1,10 +1,10 @@
-//! VoiceInterfaceActor — spoken interface configuration (ADR-110 extension).
+//! VoiceInterfaceActor — answers spoken requests to change the interface (ADR-110 extension).
 //!
-//! Routes spoken view/graph configuration requests from the local Whisper STT
-//! stream to the **same settings assistant** that the Control Center command
-//! box drives (`POST /api/bots/settings-command` → agentbox LLM → settings
-//! REST API), and confirms over local PocketTts TTS. One assistant, two mouths:
-//! typed in the UX control centre, or spoken inside the immersive session.
+//! A change of settings by request is work for an agent, the settings assistant that the
+//! Control Center's command box drives (`POST /api/bots/settings-command`). It used to get
+//! the words of a recording at once. Work for an agent needs a confirmation (ADR-2262,
+//! decision 11), and a recording has no card to confirm on, so the speaker is told that, and
+//! where to ask instead.
 //!
 //! Intent detection is deliberately conservative — a configuration verb AND an
 //! interface noun must both be present — so ordinary conversation about the
@@ -15,9 +15,6 @@ use std::sync::Arc;
 use actix::prelude::*;
 use log::{info, warn};
 
-use crate::actors::task_orchestrator_actor::TaskOrchestratorActor;
-use crate::actors::{CreateTask, CreateTaskError};
-use crate::handlers::bots_handler::settings_assistant_task;
 use crate::services::speech_service::SpeechService;
 use crate::services::voice_authority::{authorise, VoiceAction};
 use crate::types::speech::{SpeechOptions, Transcript};
@@ -101,20 +98,13 @@ pub fn parse_interface_intent(text: &str) -> Option<String> {
 }
 
 pub struct VoiceInterfaceActor {
-    orchestrator: Addr<TaskOrchestratorActor>,
     speech: Arc<SpeechService>,
 }
 
 impl VoiceInterfaceActor {
     /// Starts only when the local speech stack is up — voice in, voice out.
-    pub fn new(
-        orchestrator: Addr<TaskOrchestratorActor>,
-        speech: Option<Arc<SpeechService>>,
-    ) -> Option<Self> {
-        Some(Self {
-            orchestrator,
-            speech: speech?,
-        })
+    pub fn new(speech: Option<Arc<SpeechService>>) -> Option<Self> {
+        Some(Self { speech: speech? })
     }
 
     /// Speak to the user who asked.
@@ -135,7 +125,7 @@ impl Actor for VoiceInterfaceActor {
     type Context = Context<Self>;
 
     fn started(&mut self, ctx: &mut Self::Context) {
-        info!("[VoiceInterface] voice → settings assistant bridge active");
+        info!("[VoiceInterface] spoken requests to change the interface are answered");
         let addr = ctx.address();
         let speech = self.speech.clone();
         tokio::spawn(async move {
@@ -159,55 +149,14 @@ impl Actor for VoiceInterfaceActor {
 impl Handler<VoiceLine> for VoiceInterfaceActor {
     type Result = ();
 
-    fn handle(&mut self, VoiceLine(line): VoiceLine, ctx: &mut Self::Context) {
-        let Some(command) = parse_interface_intent(&line.text) else {
+    fn handle(&mut self, VoiceLine(line): VoiceLine, _: &mut Self::Context) {
+        if parse_interface_intent(&line.text).is_none() {
             return;
-        };
+        }
         let listener = line.speaker.pubkey.clone();
         if let Err(refusal) = authorise(&line.speaker, VoiceAction::ChangeSettings) {
             self.speak(refusal.to_string(), listener);
-            return;
         }
-        info!("[VoiceInterface] spoken configuration request from {listener}");
-        let settings_base = std::env::var("VISIONCLAW_INTERNAL_URL")
-            .unwrap_or_else(|_| "http://visionclaw_container:4000".to_string());
-        let provider = std::env::var("PRIMARY_PROVIDER").unwrap_or_else(|_| "gemini".to_string());
-        let task = settings_assistant_task(&command, "", &settings_base);
-        let orchestrator = self.orchestrator.clone();
-
-        self.speak("Adjusting the interface.".to_string(), listener.clone());
-        ctx.spawn(
-            actix::fut::wrap_future::<_, Self>(async move {
-                orchestrator
-                    .send(CreateTask {
-                        agent: "researcher".to_string(),
-                        task,
-                        provider,
-                        // Voice settings-assistant dispatch is role-only; no
-                        // claude-flow agent id exists at creation time.
-                        claude_flow_agent_id: None,
-                    })
-                    .await
-            })
-            .map(move |result, act, _ctx| match result {
-                Ok(Ok(resp)) => {
-                    info!("[VoiceInterface] settings assistant task {}", resp.task_id);
-                }
-                Ok(Err(e)) => {
-                    warn!("[VoiceInterface] settings assistant dispatch failed: {e}");
-                    let words = match e {
-                        CreateTaskError::NotStarted(_) => {
-                            "Sorry — the settings assistant is unavailable."
-                        }
-                        CreateTaskError::Unknown(_) => {
-                            "Sorry — I cannot tell whether the settings assistant has started."
-                        }
-                    };
-                    act.speak(words.into(), listener);
-                }
-                Err(e) => warn!("[VoiceInterface] orchestrator mailbox error: {e}"),
-            }),
-        );
     }
 }
 

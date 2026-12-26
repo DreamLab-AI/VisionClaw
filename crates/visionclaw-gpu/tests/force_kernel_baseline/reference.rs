@@ -40,7 +40,9 @@
 //! no terms must come back exactly zero.
 
 use crate::fixtures::Fixture;
-use crate::harness::{flags, kind, ForceInputs, Relationship, SemanticConfig, SimParams};
+use crate::harness::{
+    flags, kind, ForceInputs, ForceSettings, Relationship, SemanticConfig, SimParams,
+};
 
 /// `f32` machine epsilon.
 pub const EPS_F32: f64 = f32::EPSILON as f64;
@@ -94,12 +96,25 @@ fn norm(a: [f64; 3]) -> f64 {
 // Unified force pass (force_pass_kernel / force_pass_with_stability_kernel)
 // ---------------------------------------------------------------------------
 
+/// What a pair's classic repulsion is multiplied by. 0 is a node without a domain, -1 one whose
+/// domain was never uploaded.
+pub fn domain_factor(s: &ForceSettings, a: i32, b: i32) -> f32 {
+    match (a, b) {
+        (a, b) if a < 0 || b < 0 => 1.0,
+        (0, 0) => s.repulsion_both_without_domain,
+        (0, _) | (_, 0) => s.repulsion_one_without_domain,
+        (a, b) if a == b => s.repulsion_same_domain,
+        _ => s.repulsion_cross_domain,
+    }
+}
+
 /// Reference for one force pass.
 ///
 /// Both force kernels run the same body (`write_node_force`), so there is one reference for both.
 pub fn force_pass(fx: &Fixture, p: &SimParams, inp: &ForceInputs) -> Vec<RefForce> {
     let n = fx.n();
     let csr = fx.csr();
+    let settings = inp.settings.unwrap_or(ForceSettings::CARRIED_OVER);
     let mut out = vec![RefForce::default(); n];
     for (i, acc) in out.iter_mut().enumerate() {
         let me = p64(fx.pos[i]);
@@ -141,15 +156,8 @@ pub fn force_pass(fx: &Fixture, p: &SimParams, inp: &ForceInputs) -> Vec<RefForc
                         / (d + p.repulsion_softening_epsilon as f64);
                 } else {
                     rep = p.repel_k as f64 / (dsq + p.repulsion_softening_epsilon as f64);
-                    match &inp.class_id {
-                        Some(cid) if cid[i] != 0 && cid[j] != 0 => {
-                            rep *= if cid[i] == cid[j] { 0.1 } else { 3.0 };
-                        }
-                        _ => {
-                            let ch =
-                                |k: usize| inp.class_charge.as_ref().map_or(1.0, |c| c[k] as f64);
-                            rep *= ch(i) * ch(j);
-                        }
+                    if let Some(cid) = &inp.class_id {
+                        rep *= domain_factor(&settings, cid[i], cid[j]) as f64;
                     }
                 }
                 clear("repulsion vs max_force", rep, max_f);

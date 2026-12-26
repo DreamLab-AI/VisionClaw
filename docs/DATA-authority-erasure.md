@@ -1,10 +1,11 @@
 ---
 title: Data Authority & Erasure
 doc_id: VC-DATA
-version: 0.2.16
+version: 0.2.17
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.2.17 (2026-12-25): the words of a recording reach no agent, voice loop or Jev (ADR-2262, decision 15, proposed). No invariant changed."
   - "0.2.16 (2026-12-26): the controls to delete a pod or a file in it are gone, and saved views stay where they are (ADR-2274)."
   - "0.2.15 (2026-12-26): the questions that wait for the owner are listed, with their register ids. No rule changed."
   - "0.2.14 (2026-12-25): what a headset has spoken goes to the speech service and is not kept (ADR-2262, proposed). No invariant changed."
@@ -101,16 +102,13 @@ SQLite databases (the five below, `shares.sqlite3` included since 2026-11-06) in
 - **Kept.** VisionClaw writes no audio and no transcript to disk. Turns of a voice
   session are held in memory until the session expires (`voice_context_manager.rs`).
 - **Logged.** The kind of a spoken command and its length, never its words
-  (`describe_intent`, `src/services/speech_service.rs`;
-  `src/utils/mcp_connection.rs`).
+  (`describe_intent`, `src/services/speech_service.rs`).
 - **Sent out.** Audio goes to the configured recogniser: the Whisper service by
-  default, or OpenAI when that provider is selected. A spoken task goes in full
-  to the agent runtime over MCP, which keeps its own records. Two optional
-  services also receive the words when configured: the governed voice loop posts
-  the full transcript, with a signed kind-31402 action, to the voice-intent
-  producer (`src/services/voice_intent_client.rs`), and Jev is asked about the
-  transcript, up to 400 characters of it (`src/services/jev_voice.rs`). An
-  erasure request has to be passed on to each of them.
+  default, or OpenAI when that provider is selected. The words of a recording go
+  no further: no agent, voice loop or Jev is sent them (ADR-2262, decision 15).
+  Before 25 December 2026 a spoken task went to the agent runtime over MCP, and,
+  where configured, to the voice-intent producer and to Jev. An erasure request
+  for that time has to be passed on to each of them.
 - **Held speech from a headset** (ADR-2262, proposed) is held in memory until the
   wearer lets go, then sent to the recogniser at `VISIONCLAW_ASR_URL` and dropped.
   Its words go back to that headset and nowhere else: not to the voice loop, Jev or

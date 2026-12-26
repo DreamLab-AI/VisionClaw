@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: d40acfde3d141ee112a87db48bd6075e6cb61342
 verified_paths: [xr-client/rust/src/secure.rs, xr-client/rust/src/transport.rs, xr-client/scripts/net_trust.gd, xr-client/scripts/connection_guide.gd, xr-client/scripts/connection_panel.gd, xr-client/scripts/passthrough.gd, xr-client/scripts/stick_travel.gd]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first session on a Quest 3; the OpenXR Vendors plugin is added; a new kind of connection in the headset client
@@ -162,3 +162,19 @@ Where an earlier section says, in any wording, that the decision holds or is una
 - 8: the room view is a switch, off by default, offered only with an alpha blend mode; room dimmed, links stronger (`xr-client/scripts/passthrough.gd:12`, `graph_scene.gd:3940`)
 - 9: on thumbstick controllers the right stick turns 30 degrees and teleports and the left flies; trackpads fly as before (`xr-client/scripts/graph_scene.gd:102`, `stick_travel.gd`)
 - 9: no turn or teleport while pointing at the panel or menu, or holding something (`xr-client/scripts/graph_scene.gd:4095-4103`)
+
+## Re-verified 2026-12-25 (`d238bd563`, one second press)
+
+`connection_panel.gd`: its two presses go by the script all four places share. `stick_travel.gd`: a teleport reaches as far as the room, and how flat its ray may be follows. Connections, trust and the addresses accepted are untouched.
+
+**Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`6d39237a8`, tasks and results by headset)
+
+`transport.rs` gives the address of a socket to whoever signs for it. Encryption and pinning are untouched; without them a result is not decided on, and over a network no task is taken (ADR-2262).
+
+**Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified, 2026-12-26 at `d40acfde3`
+
+`connection_panel.gd` takes the shared second press and keeps its 0.8 s, and `transport.rs` gives the address to sign; encryption and pinning are untouched. Between the merge and `b3c7a4f9d` rule 5 failed on a server with a task board: over an unencrypted home network the headset asked about its last task, the server refused, and Voice went off. Tasks are no longer offered or asked for there. The clauses hold.

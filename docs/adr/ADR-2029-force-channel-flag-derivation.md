@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: d40acfde3d141ee112a87db48bd6075e6cb61342
 verified_paths: [src/models/force_channels.rs, src/utils/unified_gpu_compute/execution.rs, src/models/simulation_params.rs]
 owner: jjohare
 review_trigger: array-backed force-term refactor (deferred step 2), or any new host→GPU conversion path
@@ -183,7 +183,6 @@ src/utils/unified_gpu_compute/execution.rs src/models/simulation_params.rs`;
 is_read_only|ENABLE_CONSTRAINTS|ENABLE_SSSP|to_sim_params|execute_physics_step`;
 `awk` dumps of `execution.rs:930-1000`; `cargo test --lib --no-default-features
 force_channels` → **19 passed, 0 failed** (1248 filtered out).
-
 
 ## Source closeout verification — 2026-09-07
 
@@ -483,3 +482,13 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - ENABLE_CONSTRAINTS is set iff num_constraints > 0; SSSP is the setting or the runtime toggle; repel/spring/centre need a strictly positive scalar (`src/models/force_channels.rs:488-508`, `execution.rs:3108`)
 - Constraints is a read-only channel and apply() is a no-op for it (`src/models/force_channels.rs:185`)
 - No second flag-deriving authority; the registry does not own constraint enablement (`src/models/simulation_params.rs:788-799`, `execution.rs:1229`)
+
+## Re-verified 2026-12-25 (`0c1ec6d03`, repulsion by domain as stored numbers)
+
+The feature flags are derived as before; none of the four new numbers sets or clears one.
+
+**Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified, 2026-12-26 at `d40acfde3`
+
+`execution.rs` takes the four new factors from the settings of the step and writes them to the card before the forces run; `simulation_params.rs` only carries them. The feature flags are built as before, none of the new numbers sets one, and `force_channels.rs` did not change. The clauses hold; the point under **Differs** stands. On an RTX 6000 Ada at `b3c7a4f9d` the 45 tests of the force kernels and the server's 40 card tests of this module passed, after three references of the classic repulsion were recorded anew.

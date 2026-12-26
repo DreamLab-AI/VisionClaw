@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 3adb41e664c8da390ed60e6a84a78b5d6d83fb7b
+verified_commit: d40acfde3d141ee112a87db48bd6075e6cb61342
 verified_paths: [src/utils/agent_key.rs, src/handlers/image_gen_handler.rs, src/handlers/liveness_harness_handler.rs, src/handlers/enrichment_proposals_handler.rs]
 owner: jjohare
 review_trigger: any new route that authenticates with VISIONCLAW_AGENT_KEY, or a change to the dev-auth build profile
@@ -180,7 +180,6 @@ Governed change in `723b5d747..7f7a147de` (branch `fix/golden-thread-2026-12-20`
 
 **Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
-
 ## Re-verification — 2026-12-21 (`937e89d51`)
 
 Governed change in `7f7a147de..937e89d51` to `src/handlers/enrichment_proposals_handler.rs` (branch `fix/golden-thread-2026-12-20`; ADR-2233 notes after two independent reviews): the case history gains `request_unconfirmed` and the lifecycle view `pending_unconfirmed` and `unreadable_cases`, plus their tests; earlier commits in the range changed the decision admission, the lifecycle views and the retry route, each recorded in ADR-2233's notes. The agent-key check this record governs (`src/utils/agent_key.rs`, the fail-closed, constant-time comparison, and the enrichment decision route with no bypass in any profile) is untouched. The decision holds.
@@ -269,3 +268,19 @@ Where an earlier section says, in any wording, that the decision holds or is una
 ## Decisions and backups, 2026-12-26 at `3adb41e66`
 
 `src/handlers/enrichment_proposals_handler.rs` changed in `is_human_outcome` (the rationale rule) and its tests only. The clause that rests on this file, that the decide route needs the key in every build, was read again: `check_agent_key` and its call are untouched. It holds.
+
+## Re-verified 2026-12-25 (`2b18d556c`, an approved case can wait)
+
+The lifecycle view gives the reason an approved case waits; the comparison of the agent key did not change.
+
+**Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`659a2720a`, an elevation applies exactly what was signed)
+
+Two reads, the lifecycle view and the case history, got an additional field. The code that compares the agent key and the routes behind it are unchanged.
+
+**Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified, 2026-12-26 at `d40acfde3`
+
+`src/handlers/enrichment_proposals_handler.rs`: the lifecycle view and the case history say why a case waits, and give the exact reason only to a signed-in reader who may see what the text names. Both stay in the scope for power users. The decide route still calls `check_agent_key` in every build (line 231), and that function did not change. The clauses hold.

@@ -1,4 +1,5 @@
 extends "res://addons/gut/test.gd"
+const HeldPress := preload("res://tests/unit/held_press.gd")
 
 # M2 in-headset intervention affordance tests (PRD-023 WP-9 / COM-18). Exercises
 # the case panel, the ambient ACSP indicator, the approve/deny decision intent,
@@ -83,7 +84,7 @@ func _show(hud: Node3D, case_id: String, summary: String) -> void:
 
 # Make the armed press old enough to be answered by a deliberate second one.
 func _settle(hud: Node3D) -> void:
-	hud.decisions._confirm_armed_ms -= hud.CONFIRM_MIN_GAP_MS
+	HeldPress.of(hud.decisions._confirm).seen()
 
 
 func test_one_press_on_approve_decides_nothing_and_the_second_decides():
@@ -181,7 +182,7 @@ func test_an_unanswered_confirmation_lapses():
 	watch_signals(hud)
 	_buttons(hud)[0].pressed.emit()
 	_settle(hud)
-	hud.decisions._confirm_timer.timeout.emit()
+	hud.decisions._confirm.timeout.emit()
 	assert_eq(_buttons(hud)[0].text, "Approve", "the button is plain again")
 	_buttons(hud)[0].pressed.emit()
 	assert_signal_not_emitted(hud, "decision_submitted", "a late press starts again")

@@ -31,8 +31,8 @@
 //! | VC-06-S1-01/02, VC-34-S1-01/02 command bar, settings patch, palette | [`ui`] |
 //! | VC-25-S1-01 edge meaning from evidence | [`edge`] |
 //!
-//! The server drives the command-surface, graph and voice items through one
-//! shared [`JevHub`] ([`hub`]); the NLQ and voice question sets stay in the
+//! The server drives the command-surface and graph items through one
+//! shared [`JevHub`] ([`hub`]); the NLQ question set stays in the
 //! server beside the types they produce.
 //!
 //! These are proposed research candidates: wiring and fallback tests show

@@ -84,7 +84,7 @@ duplicates kept.
 | Golden | Kernel | Protects |
 |---|---|---|
 | `repulsion_classic` | `force_pass_kernel` | `repel_k / (d² + ε)` inside the cutoff, the `dist_sq > 1e-6` floor, the grid stencil (the cell size is at least the cutoff) |
-| `repulsion_class_modulated` | `force_pass_kernel` | same-domain ×0.1, cross-domain ×3, charge product for class-0 nodes |
+| `repulsion_class_modulated` | `force_pass_kernel` | the four stored factors by domain (ADR-2272), at their defaults |
 | `repulsion_fa2` | `force_pass_kernel` | FA2 `scaling_ratio (deg_i+1)(deg_j+1) / (d + ε)` in LinLog mode |
 | `repulsion_capped` | `force_pass_kernel` | the per-pair `max_force` cap |
 | `repulsion_separation_radius` | `force_pass_kernel` | the linear hard-separation push inside `separation_radius` |

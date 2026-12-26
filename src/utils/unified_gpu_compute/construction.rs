@@ -1,8 +1,9 @@
 //! Construction and initialization of the `UnifiedGPUCompute` struct.
 
 use super::buffers::{Extent, GraphSizedBuffers};
-use super::types::{curandState, Aabb, ForceExtras};
+use super::types::{curandState, Aabb, ForceExtras, ForceSettingsImage};
 use crate::models::constraints::ConstraintData;
+use crate::models::simulation_params::ForceSettings;
 pub use crate::models::simulation_params::SimParams;
 use anyhow::{anyhow, Result};
 use cust::context::Context;
@@ -60,7 +61,6 @@ pub struct UnifiedGPUCompute {
 
     // Ontology class metadata for class-based physics
     pub class_id: DeviceBuffer<i32>, // Maps owl_class_iri to integer class ID
-    pub class_charge: DeviceBuffer<f32>, // Class-specific charge modifiers
     pub class_mass: DeviceBuffer<f32>, // Class-specific mass modifiers
     // Per-population spring strength multiplier (Knowledge/Ontology/Agent).
     // Default 1.0 == identity (current LinLog coefficient). Read in both spring paths.
@@ -94,6 +94,10 @@ pub struct UnifiedGPUCompute {
     pub(crate) edge_rest_bound: std::sync::atomic::AtomicU64,
     /// The optional force inputs last written to the kernels' `g_force_extras`.
     pub(crate) force_extras_bound: ForceExtras,
+    /// The stored numbers of the next step that `SimParams` has no field for.
+    pub(crate) force_settings: ForceSettings,
+    /// What the device's `g_force_settings` holds; `None` before the first launch.
+    pub(crate) force_settings_bound: Option<ForceSettingsImage>,
     /// Multiplier on `spring_k` and `max_force` while the spring term runs (a hold only).
     pub(crate) hold_spring_gain: f32,
     /// [`super::HOLD_FOLLOW_SHARE`] unless a calibration run changes it.
@@ -400,7 +404,6 @@ impl UnifiedGPUCompute {
             mass,
             node_graph_id,
             class_id,
-            class_charge,
             class_mass,
             spring_scale,
             pinned_mask,
@@ -496,7 +499,6 @@ impl UnifiedGPUCompute {
             node_rank,
             node_plane,
             class_id,
-            class_charge,
             class_mass,
             spring_scale,
             edge_row_offsets,
@@ -506,6 +508,8 @@ impl UnifiedGPUCompute {
             hold_overlay: Default::default(),
             edge_rest_bound: std::sync::atomic::AtomicU64::new(0),
             force_extras_bound: ForceExtras::default(),
+            force_settings: ForceSettings::default(),
+            force_settings_bound: None,
             hold_spring_gain: super::HOLD_SPRING_GAIN,
             hold_follow_share: super::HOLD_FOLLOW_SHARE,
             force_x,

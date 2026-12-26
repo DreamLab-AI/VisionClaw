@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: d244bb9822ff6fb67e2c839d1d85eef132e50adb
+verified_commit: d40acfde3d141ee112a87db48bd6075e6cb61342
 relates: [ADR-2169]
 verified_paths: [src/utils/unified_gpu_compute/constraint_index.rs, src/utils/unified_gpu_compute/memory.rs, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu, src/utils/unified_gpu_compute/execution.rs, src/actors/gpu/force_compute_actor.rs]
 owner: jjohare
@@ -514,3 +514,13 @@ A correction of the note above. That the user's constraints stay when the constr
 ## One writer for the constraints on the card, 2026-12-26 at `d244bb982`
 
 The point still open is settled: `ConstraintActor`, the last one beside `ForceComputeActor` that wrote constraints to the engine, is gone. In the server only `sync_constraints` does now, so the clause "not every writer goes through the actor" no longer holds. The rest of the decision is unchanged.
+
+## Re-verified 2026-12-25 (`0c1ec6d03`, repulsion by domain as stored numbers)
+
+The pair repulsion takes its factors from the new global; the constraint index and its loop are untouched, and the arities are the same.
+
+**Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified, 2026-12-26 at `d40acfde3`
+
+`visionclaw_unified.cu`, `execution.rs` and `memory.rs` gain the global `g_force_settings` and drop the unread charge buffer. The constraint index, its loop and its upload on change are the same. `force_pass_kernel` still takes 30 parameters and `force_pass_with_stability_kernel` 29, counted in the kernel source and in the server's launches. The clauses hold; the measured speed was not judged, and the wording point under **Differs** (a change of policy uploads at the next step) stands. On an RTX 6000 Ada at `b3c7a4f9d` the 45 tests of the force kernels and the server's 40 card tests of this module passed, after three references of the classic repulsion were recorded anew.

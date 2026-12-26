@@ -57,6 +57,7 @@ use crate::adapters::sqlite_enrichment_repository::EnrichmentProposal as StoredP
 use crate::handlers::enrichment_proposals_handler::{
     admit_decision, apply_decision, AdmittedDecision, BrokerDecisionRequest, DecisionAuthority,
 };
+use crate::services::forum_result::ResultDecision;
 use crate::services::headset_signer::{
     self, HeadsetSigner, Nip46Transport, SignerDecisionState, SignerError, SignerPairing,
 };
@@ -679,6 +680,47 @@ pub async fn decision_state(
     }
 }
 
+/// `GET /api/broker/results`: agents' results in the forum that wait for the human behind
+/// this headset (ADR-2262, decision 14).
+pub async fn results(user: AuthenticatedUser, state: web::Data<AppState>) -> HttpResponse {
+    let Some(forum) = state.forum_results.clone() else {
+        return HttpResponse::Ok().json(serde_json::json!({ "set_up": false, "results": [] }));
+    };
+    HttpResponse::Ok().json(match forum.waiting(&user.pubkey).await {
+        Ok(results) => serde_json::json!({ "set_up": true, "results": results }),
+        Err((code, error)) => serde_json::json!({
+            "set_up": true, "results": [], "code": code, "error": error,
+        }),
+    })
+}
+
+/// `POST /api/broker/results/{request}/signer-decisions`: decide on one. As with a case the
+/// answer is 202, and [`decision_state`] tells how it goes.
+pub async fn decide_result(
+    user: AuthenticatedUser,
+    path: web::Path<String>,
+    body: web::Json<ResultDecision>,
+    state: web::Data<AppState>,
+) -> HttpResponse {
+    let (Some(hs), Some(forum)) = (signer_of(&state), state.forum_results.clone()) else {
+        return service_unavailable();
+    };
+    let request = path.into_inner();
+    let request_id = hs.requests.start(&user.pubkey, &request);
+    let answer = serde_json::json!({
+        "request_id": request_id,
+        "case_id": request,
+        "state": "awaiting_signer",
+    });
+    actix_web::rt::spawn(async move {
+        let decided = forum
+            .decide(&user.pubkey, &request, body.into_inner())
+            .await;
+        hs.requests.finish(&request_id, decided);
+    });
+    HttpResponse::Accepted().json(answer)
+}
+
 /// Register the routes inside the broker scope.
 pub fn register(scope: actix_web::Scope) -> actix_web::Scope {
     scope
@@ -704,6 +746,11 @@ pub fn register(scope: actix_web::Scope) -> actix_web::Scope {
         .route(
             "/signer-decisions/{request_id}",
             web::get().to(decision_state),
+        )
+        .route("/results", web::get().to(results))
+        .route(
+            "/results/{request}/signer-decisions",
+            web::post().to(decide_result),
         )
 }
 

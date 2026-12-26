@@ -1,7 +1,8 @@
 //! What a wearer may say, and which node a spoken name means (ADR-2262).
 //!
 //! A fixed grammar over the whole utterance: it is one of these sentences or it is
-//! nothing. Every command only moves the wearer or changes what they alone see. The
+//! nothing. Every command only moves the wearer or changes what they alone see, but for
+//! one: a task for an agent, which is taken word for word and only ever proposed. The
 //! names are looked up among the labels this headset was sent, which the server has
 //! already cut down to what its user may see; nothing is asked of the server.
 
@@ -35,6 +36,14 @@ pub enum Command {
     /// The volume at this place in the list the grammar was given.
     Volume(usize),
     Help,
+    /// Propose a task to the agent of this name, or to the selected one. The text is what
+    /// the recogniser wrote after "to".
+    Task {
+        agent: Option<String>,
+        text: String,
+    },
+    /// Send the task that is shown.
+    SendIt,
 }
 
 /// The most names offered to choose from.
@@ -66,7 +75,7 @@ pub const PLACES: [(&str, &str); 12] = [
 ];
 
 /// What the help lists: what to say, and what it does.
-pub const PHRASES: [(&str, &str); 12] = [
+pub const PHRASES: [(&str, &str); 14] = [
     (
         "Go to …  or  Find …",
         "find a node by its name and go to it",
@@ -83,6 +92,11 @@ pub const PHRASES: [(&str, &str); 12] = [
     ("Next box", "look at the next box"),
     ("Switch to …", "look at a box by its name"),
     ("Agents, room, legend …", "open that place on the panel"),
+    (
+        "Ask … to …",
+        "give an agent a task, which you then confirm (if this server has tasks set up)",
+    ),
+    ("Send it", "send the task that is shown"),
     ("Mute", "mic on becomes muted"),
     ("Help", "show this list"),
 ];
@@ -151,6 +165,9 @@ pub fn words(text: &str) -> Vec<String> {
 /// The command `text` is, or `None`. `volumes` are the names of the volumes in view;
 /// `choosing` is whether names are on offer, for only then is a number a command.
 pub fn parse(text: &str, volumes: &[String], choosing: bool) -> Option<Command> {
+    if let Some(task) = task(text) {
+        return Some(task);
+    }
     let said = words(text);
     let mut said: &[String] = &said;
     while let Some((_, rest)) = said.split_first().filter(|(w, _)| filler(w)) {
@@ -174,6 +191,7 @@ pub fn parse(text: &str, volumes: &[String], choosing: bool) -> Option<Command> 
     }
     match said[..] {
         ["help"] | ["what", "can", "i", "say"] => return Some(Command::Help),
+        ["send", "it"] | ["yes", "send", "it"] => return Some(Command::SendIt),
         ["open", "document" | "page"] | ["open", "the" | "its", "document" | "page"] => {
             return Some(Command::OpenDocument)
         }
@@ -224,6 +242,111 @@ pub fn parse(text: &str, volumes: &[String], choosing: bool) -> Option<Command> 
         _ => return None,
     };
     (!name.is_empty() && name.len() <= MAX_NAME_WORDS).then(|| Command::Find(name.join(" ")))
+}
+
+/// "Ask Mira to …", "tell this agent to …". The first "to" ends the name.
+fn task(text: &str) -> Option<Command> {
+    let plain = |w: &str| -> String {
+        let letters = w.chars().filter(|c| c.is_alphanumeric());
+        letters.flat_map(char::to_lowercase).collect()
+    };
+    let mut rest = text.trim_start();
+    let mut next = || {
+        let (word, after) = rest.split_once(char::is_whitespace)?;
+        rest = after.trim_start();
+        Some(word)
+    };
+    let verb = std::iter::from_fn(&mut next).find(|w| !filler(&plain(w)))?;
+    if !matches!(plain(verb).as_str(), "ask" | "tell") {
+        return None;
+    }
+    let mut name = Vec::new();
+    loop {
+        match next()? {
+            word if plain(word) == "to" && !name.is_empty() => break,
+            word => name.push(word),
+        }
+    }
+    let task = rest.trim_end();
+    if name.len() > MAX_NAME_WORDS || !task.contains(char::is_alphanumeric) {
+        return None;
+    }
+    let this = matches!(
+        name.iter().map(|w| plain(w)).collect::<Vec<_>>()[..],
+        [ref a, ref b] if a == "this" && b == "agent"
+    );
+    Some(Command::Task {
+        agent: (!this).then(|| words(&name.join(" ")).join(" ")),
+        text: task.to_string(),
+    })
+}
+
+/// A task names a page or an agent this way: "the violet gate page", "page called violet
+/// gate", or "page Violet Gate" with the capitals of a name. For the card to say which of
+/// them the wearer's graph does not have; the task itself stays as it was said.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Named {
+    pub agent: bool,
+    pub name: String,
+}
+
+pub fn named_in(task: &str) -> Vec<Named> {
+    const BEFORE_A_NAME: [&str; 12] = [
+        "the", "a", "an", "this", "that", "my", "our", "your", "of", "on", "to", "in",
+    ];
+    const AFTER_A_NAME: [&str; 12] = [
+        "and", "or", "to", "with", "in", "on", "for", "from", "then", "is", "has", "by",
+    ];
+    // The words, and whether a sentence or a clause ends after each.
+    let said: Vec<(&str, String, bool)> = task
+        .split_whitespace()
+        .map(|w| {
+            let bare = w.trim_matches(|c: char| !c.is_alphanumeric());
+            (
+                bare,
+                bare.to_lowercase(),
+                w.ends_with(['.', ',', ';', ':', '!', '?']),
+            )
+        })
+        .collect();
+    let mut out: Vec<Named> = Vec::new();
+    for (i, (_, word, ends)) in said.iter().enumerate() {
+        let agent = match word.as_str() {
+            "page" => false,
+            "agent" => true,
+            _ => continue,
+        };
+        let mut name: Vec<&str> = Vec::new();
+        if !ends {
+            let called = said
+                .get(i + 1)
+                .is_some_and(|(_, w, _)| matches!(w.as_str(), "called" | "named" | "titled"));
+            for (bare, lower, ends) in &said[(i + 1 + usize::from(called)).min(said.len())..] {
+                let of_a_name = called || bare.starts_with(char::is_uppercase);
+                if !of_a_name || AFTER_A_NAME.contains(&lower.as_str()) {
+                    break;
+                }
+                name.push(bare);
+                if *ends {
+                    break;
+                }
+            }
+        }
+        if name.is_empty() {
+            let start = said[..i]
+                .iter()
+                .rposition(|(_, w, ends)| *ends || BEFORE_A_NAME.contains(&w.as_str()));
+            // Without a word like "the" before it, where the name begins is not known.
+            if let Some(start) = start.filter(|&at| !said[at].2) {
+                name = said[start + 1..i].iter().map(|(bare, ..)| *bare).collect();
+            }
+        }
+        if !name.is_empty() && name.len() <= MAX_NAME_WORDS {
+            let name = name.join(" ");
+            out.push(Named { agent, name });
+        }
+    }
+    out
 }
 
 fn keyed(names: &[(&str, &'static str)], said: &str) -> Option<&'static str> {
@@ -405,6 +528,37 @@ mod glue {
                 Command::NextVolume => dict! {"kind": "next_volume"},
                 Command::Volume(n) => dict! {"kind": "volume", "index": index(n)},
                 Command::Help => dict! {"kind": "help"},
+                Command::SendIt => dict! {"kind": "send_it"},
+                Command::Task { agent, text } => {
+                    dict! {"kind": "task", "agent": agent.unwrap_or_default(), "text": text}
+                }
+            }
+        }
+
+        /// The pages and agents a task names: `{agent, name}` each.
+        #[func]
+        fn named_in(task: GString) -> Array<Dictionary> {
+            super::named_in(&task.to_string())
+                .into_iter()
+                .map(|n| dict! {"agent": n.agent, "name": n.name})
+                .collect()
+        }
+
+        /// Which of `labels` a spoken name means: `{at, total, sure}`, `at` being places in
+        /// `labels`, the best first.
+        #[func]
+        fn find_in(name: GString, labels: PackedStringArray) -> Dictionary {
+            let labels: Vec<String> = labels.as_slice().iter().map(GString::to_string).collect();
+            let each = labels.iter().enumerate();
+            let found = find(
+                &name.to_string(),
+                each.map(|(i, label)| (i as u32, label.as_str(), 0.0)),
+            );
+            let at: Vec<i32> = found.ids.iter().map(|&i| i as i32).collect();
+            dict! {
+                "at": PackedInt32Array::from(at.as_slice()),
+                "total": found.total as i64,
+                "sure": found.sure,
             }
         }
 
@@ -538,9 +692,96 @@ mod tests {
         assert_eq!(said(&ran_on), None);
     }
 
+    #[test]
+    fn a_task_is_taken_word_for_word() {
+        for (text, agent, words) in [
+            (
+                "Ask Mira to tidy the garden notes, then go to Rome.",
+                Some("mira"),
+                "tidy the garden notes, then go to Rome.",
+            ),
+            (
+                "um, please tell the Second Reader to  Stop.",
+                Some("the second reader"),
+                "Stop.",
+            ),
+            ("ask this agent to wait", None, "wait"),
+            ("Tell Tom O'Hara to send it", Some("tom ohara"), "send it"),
+        ] {
+            let want = Command::Task {
+                agent: agent.map(String::from),
+                text: words.into(),
+            };
+            assert_eq!(said(text), Some(want), "{text}");
+        }
+        for text in [
+            "ask",
+            "ask Mira",
+            "ask Mira to",
+            "ask Mira to ...",
+            "ask to stop",
+            "Mira, tidy the notes",
+            "I asked Mira to stop",
+            "don't ask Mira to stop",
+        ] {
+            assert_eq!(said(text), None, "{text}");
+        }
+    }
+
+    #[test]
+    fn a_task_that_names_a_page_or_an_agent_is_noticed() {
+        let named = |text: &str| -> Vec<(bool, String)> {
+            let all = named_in(text).into_iter();
+            all.map(|n| (n.agent, n.name)).collect()
+        };
+        for (text, agent, name) in [
+            ("summarise the vile cape page.", false, "vile cape"),
+            (
+                "summarise the page called vile cape and stop",
+                false,
+                "vile cape",
+            ),
+            ("read page Vile Cape, then stop", false, "Vile Cape"),
+            ("hand it to the garden reader agent", true, "garden reader"),
+            ("ask the agent Zebedee for help", true, "Zebedee"),
+        ] {
+            assert_eq!(named(text), [(agent, name.to_string())], "{text}");
+        }
+        for text in [
+            "tidy the notes",
+            "tidy this page",
+            "say what the page needs",
+            "tidy the page. Then stop",
+            "page",
+            "page called",
+        ] {
+            assert_eq!(named(text), [], "{text}");
+        }
+    }
+
+    #[test]
+    fn only_send_it_sends() {
+        for text in ["Send it.", "send it please", "Yes, send it."] {
+            assert_eq!(said(text), Some(Command::SendIt), "{text}");
+        }
+        for text in [
+            "yes",
+            "send",
+            "okay",
+            "do it",
+            "don't send it",
+            "do not send it",
+            "send it to Tom",
+            "never send it",
+            "should I send it",
+        ] {
+            assert_eq!(said(text), None, "{text}");
+        }
+    }
+
     /// What the hard limits forbid has no sentence here.
     #[test]
-    fn nothing_that_writes_decides_or_commands_an_agent_can_be_said() {
+    fn nothing_that_writes_or_decides_can_be_said() {
         for text in [
             "approve",
             "approve it",
@@ -553,7 +794,6 @@ mod tests {
             "spawn a researcher agent",
             "stop the swarm",
             "run the weekly report",
-            "tell the agent to stop",
             "unmute",
             "unpin all",
             "join the room",

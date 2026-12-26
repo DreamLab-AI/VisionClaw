@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2166]
-verified_commit: d244bb9822ff6fb67e2c839d1d85eef132e50adb
+verified_commit: d40acfde3d141ee112a87db48bd6075e6cb61342
 verified_paths: [crates/visionclaw-domain/src/types/headset_config.rs, crates/visionclaw-domain/src/config/xr.rs, src/settings/api/settings_routes.rs, client/src/features/control-center/registry/groups/headset.ts, client/src/features/control-center/registry/headsetFields.json, xr-client/data/headset_fields.json, xr-client/scripts/room_size.gd, xr-client/scripts/space_portals.gd]
 owner: jjohare
 review_trigger: the first headset session in a room at the default size (frame rate, the dim, half of the graph below the floor); unease in fast flight
@@ -41,7 +41,7 @@ acceptance_boundary: headless tests and software-GL pictures of layout, sizes, d
    - A room wider than 6 m opens in the dark even with motion allowed, as the merged space does.
    - **Names** go by the angle they take: in a room ten times as wide as the 6 m one they are read ten times as far off (whole to 10 m, gone at 15) and written larger with the distance, so that a name at 10 m is as large to the eye as one at 1 m was. No name nearer than 1 m is larger than before, and as many are shown as before.
    - **Flight:** a full push crosses every room in 4 s, so 15 m/s in 60 m; a light push stays as slow as ever, for going about among the nodes. It never passes 16.5 m/s, because no pose faster than 18 m/s is sent to the others. The graph passes the eye as it did in the 6 m room, but the floor and people pass faster. So the edge of the view darkens by as much as the flight is faster than 1.5 m/s, and clears when it ends. Only a hand that is tracked flies: the stick of a lost one keeps its last value. A push into the corner of the stick is no faster than one straight ahead.
-   - **A teleport** goes ten times as far too, up to where a hand can still aim at the floor, about 25 m from standing height. It is made in the dark, as before.
+   - **A teleport** goes ten times as far too: across the room, from wall to wall. A ray flatter than 3 degrees below level is no aim, which ended it some 24 m off; that angle now shrinks as the reach grows, for the stick and a bare hand. In a 6 m room and outside it is as it was. A bare hand's pinch at a level or raised ray turns, as before. From inside the room nobody lands outside its walls; who has flown out, or made the room small by hand, goes about freely. The height never changes. It is made in the dark, as before.
    - **The veil** that dims a real room lies beyond the far corner.
    - All of this goes by the room as it stands, hands' scale included. A room pulled large by hand has it too.
 6. **What stays.** Nodes, links and levels of detail are measured in metres of the world and already come out the same. People are life-size. Outside a room names, flight and teleports are as they were. The scanned scene keeps its 6 m as a room of its own, because at life size it is walked in the merged space (ADR-2178). The ring outside keeps its boxes: larger ones would run into each other.
@@ -53,8 +53,8 @@ acceptance_boundary: headless tests and software-GL pictures of layout, sizes, d
 - The portals of a large room stand about 50 m away. They are entered by pointing, from the panel, or by flying into one.
 - A change of the shared size also takes away what a wearer's grips did to a room, unless that wearer has a size of their own.
 - **Known limit:** two wearers whose rooms differ in size do not point at the same place: a pointing ray is sent as it lies in the room frame, and the graph behind it lies elsewhere for the other. A selection and a held node do land, because they are sent as nodes.
-- **Known limit:** the stick's teleport ends at about 24 m, because it takes no ray flatter than 3 degrees below level.
-- **Known limit:** after a change of server the size of the old one holds until the new one's settings are read, also when that fails.
+- **Known limit:** at 50 m a tenth of a degree of the hand moves the landing by some 4 m. The ring shows where it will be.
+- After a change of server the size of the old one holds until the new one answers. If its settings cannot be read, the default holds, until a later try succeeds. A read that fails after one that worked changes nothing.
 - A headset older than this ignores the setting and keeps its 6 m room. A server older than this stores the value unchecked, and the headset checks it.
 
 ## Verification
@@ -131,3 +131,13 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 ## One writer for the constraints on the card, 2026-12-26 at `d244bb982`
 
 `settings_routes.rs`: only the constraint settings changed. The size of the room is stored and checked as before. The clauses hold.
+
+## Re-verified 2026-12-25 (`61caeab54`, one second press)
+
+Decision 5's teleport reaches from wall to wall, and two known limits are gone, as written above. The setting, its range, its default and who sets it are untouched.
+
+**Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified, 2026-12-26 at `d40acfde3`
+
+A teleport by stick or hand now lands within the walls of an entered room (`_landing` in `graph_scene.gd`), and the least angle for aiming shrinks with the reach in both `stick_travel.gd` and `hand_gesture.rs`. In `settings_routes.rs` only the names of physics fields are handled differently; the check of the room's size is untouched. The clauses hold, with the difference listed earlier; how well one can aim cannot be judged from source.

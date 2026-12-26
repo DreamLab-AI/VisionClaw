@@ -79,7 +79,6 @@ pub struct ConversationContext {
     pub session_id: String,
     pub history: Vec<(String, String)>,
     pub current_agents: Vec<String>,
-    pub pending_clarification: Option<String>,
     pub turn_count: usize,
 }
 

@@ -471,6 +471,11 @@ impl ParsedUri {
     }
 }
 
+/// Whether `s` is `did:nostr:` and a public key of 64 hex digits (ADR-125 I1).
+pub fn is_canonical_did(s: &str) -> bool {
+    matches!(parse(s), Ok(ParsedUri::DidNostr { .. }))
+}
+
 /// Parse a converged identifier (`did:nostr:*` or `urn:visionclaw:*`). Returns
 /// [`UriError`] for any other namespace (including the legacy `urn:ngm:*`).
 pub fn parse(input: &str) -> Result<ParsedUri, UriError> {
@@ -817,6 +822,14 @@ mod tests {
 
     const PK_A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     const PK_B: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+
+    #[test]
+    fn only_a_did_nostr_with_a_whole_key_is_canonical() {
+        assert!(is_canonical_did(&format!("did:nostr:{PK_A}")));
+        for other in ["", "researcher-7", "did:nostr:xyz", PK_A] {
+            assert!(!is_canonical_did(other), "{other}");
+        }
+    }
 
     #[test]
     fn pubkey_validation() {

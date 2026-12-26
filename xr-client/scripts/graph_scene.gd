@@ -16,6 +16,7 @@ const XrPrefs := preload("res://scripts/xr_prefs.gd")
 const BuildStamp := preload("res://scripts/build_stamp.gd")
 const SpacePortalsScript := preload("res://scripts/space_portals.gd")
 const RoomSize := preload("res://scripts/room_size.gd")
+const Refusal := preload("res://scripts/refusal.gd")
 const SplatVolumeScript := preload("res://scripts/splat_volume.gd")
 const VolumePicker := preload("res://scripts/volume_picker.gd")
 const FramePicker := preload("res://scripts/frame_picker.gd")
@@ -1014,6 +1015,7 @@ var _nostr_auth: RefCounted = null
 # HTTP writes (the dev bearer 401s in release builds where the token literal is
 # stripped from the binary).
 var _nostr_secret_present: bool = false
+var _write_takes: String = Refusal.ADMIN   # the role the write under way takes
 
 # Agent embodiments (M3), keyed by agent id, distinct from human peer _avatars.
 var _agents: Dictionary = {}
@@ -3471,6 +3473,7 @@ func _post_layout_mode(mode: String) -> bool:
 	if err != OK:
 		push_warning("GraphScene: layout mode POST failed to start (%d)" % err)
 		return false
+	_write_takes = Refusal.EDITOR
 	_physics_pending = true
 	return true
 
@@ -3493,6 +3496,7 @@ func _post_radial(body: Dictionary) -> bool:
 	if err != OK:
 		push_warning("GraphScene: radial POST failed to start (%d)" % err)
 		return false
+	_write_takes = Refusal.EDITOR
 	_physics_pending = true
 	return true
 
@@ -3532,7 +3536,7 @@ func _request_physics_reset() -> void:
 
 # Fired when any physics request resolves (success, timeout, or failure) — reopens
 # the gate so the next press can dispatch.
-func _on_physics_completed(result: int, response_code: int, _headers: PackedStringArray, _body: PackedByteArray) -> void:
+func _on_physics_completed(result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
 	_physics_pending = false
 	var ok := result == HTTPRequest.RESULT_SUCCESS and response_code >= 200 and response_code < 300
 	if ok:
@@ -3542,7 +3546,7 @@ func _on_physics_completed(result: int, response_code: int, _headers: PackedStri
 			set(field, _physics_staged[field])
 		_last_write_error = ""
 	else:
-		_last_write_error = _describe_write_failure(result, response_code)
+		_last_write_error = _describe_write_failure(result, response_code, body)
 		push_warning("GraphScene: physics request failed (result=%d code=%d) — staged change discarded: %s" % [result, response_code, _last_write_error])
 		if hud != null and hud.has_method("flash_notice"):
 			hud.flash_notice(_last_write_error)
@@ -3581,25 +3585,21 @@ func _post_physics_reset() -> bool:
 	if err != OK:
 		push_warning("GraphScene: reset-layout POST failed to start (%d)" % err)
 		return false
+	_write_takes = Refusal.ADMIN
 	_physics_pending = true
 	return true
 
 
-# Operator-readable reason (with the remedy) for a failed server write. 401/403
-# means the credential did not carry: the headset is not a loopback peer, so the
-# dev bearer is always refused. A NIP-98 identity (XR_NOSTR_SECRET) whose key holds
-# the Owner or Admin role unlocks the server-routed HUD buttons (View 3D/Flat,
-# Hierarchy, Shells, Spread, Planes, Radial, Layout Mode, Reset) on every profile;
-# physics writes need WriteSettings, which an editor lacks. VISIONCLAW_DEV_MODE=1
-# (ADR-2039) exists on a dev-build backend only: the prod profile that
-# client hardware runs refuses it (owner decision 2026-10-02, Q1 and Q3).
-func _describe_write_failure(result: int, response_code: int) -> String:
+# Why a write to the server failed, in words for the wearer. Layout modes and shells take an
+# Editor; physics settings (Spread, Hierarchy, View 3D/Flat, Planes) and Reset layout take WriteSettings, which
+# an Editor lacks. VISIONCLAW_DEV_MODE=1 (ADR-2039) exists on a dev-build backend only: the prod
+# profile that client hardware runs refuses it (owner decision 2026-10-02, Q1 and Q3).
+func _describe_write_failure(result: int, response_code: int, body := PackedByteArray()) -> String:
 	if result != HTTPRequest.RESULT_SUCCESS:
 		return "Backend unreachable (result %d) — layout write dropped" % result
 	match response_code:
 		401, 403:
-			var cred: String = "NIP-98 identity" if _nostr_secret_present else "dev bearer"
-			return "Layout write denied (HTTP %d via %s): set XR_NOSTR_SECRET to an Owner/Admin key, or VISIONCLAW_DEV_MODE=1 on a dev backend only" % [response_code, cred]
+			return "Nothing changed. " + Refusal.why(response_code, body, _nostr_secret_present, _write_takes)
 		_:
 			return "Layout write failed (HTTP %d) — change discarded" % response_code
 
@@ -3619,6 +3619,7 @@ func _put_physics_body(body: Dictionary) -> bool:
 	if err != OK:
 		push_warning("GraphScene: physics PUT failed to start (%d)" % err)
 		return false
+	_write_takes = Refusal.ADMIN
 	_physics_pending = true
 	return true
 
@@ -3990,14 +3991,14 @@ func _update_hand_travel(delta: float) -> void:
 				_hands.travel_begin(hand)
 			continue
 		if not free or not _press[hand].down or _trigger_claim[hand] != "none":
-			var to: Vector3 = _hands.travel_end(hand, free and not _press[hand].down and _hand_tracked(controller))
+			var to: Vector3 = _landing(_hands.travel_end(hand, free and not _press[hand].down and _hand_tracked(controller)))
 			if to.is_finite():
 				_travel_to(to)
 			continue
 		var turns: int = _hands.travel_hold(hand, _find_xr_camera().transform, delta)
 		if turns != 0:
 			_snap_turn(turns)
-		var target: Vector3 = _hands.travel_target(hand)
+		var target: Vector3 = _landing(_hands.travel_target(hand))
 		if target.is_finite():
 			at = target
 	_show_travel_marker(at)
@@ -4017,6 +4018,15 @@ func _meant_for_a_panel(controller: XRController3D) -> bool:
 # Whether a press along this ray could select an agent (the arbiter's wider reach).
 func _agent_in_ray(controller: XRController3D) -> bool:
 	return not _agent_on_ray(controller.global_position, -controller.global_transform.basis.z, AGENT_SELECT_RADIUS).is_empty()
+
+
+# `at`, or nowhere (not finite) when it lies beyond the walls of the room the wearer stands in: one
+# flies out of a room, and does not find oneself outside after aiming a little too high.
+func _landing(at: Vector3) -> Vector3:
+	if at.is_finite() and _portals != null and _portals.within_walls(_find_xr_camera().global_position) \
+			and not _portals.within_walls(at):
+		return Vector3.INF
+	return at
 
 
 # Puts the user's feet at a floor point, in the dark. Refused during a room transition.
@@ -4101,6 +4111,7 @@ func _update_stick() -> void:
 		return
 	var done: Dictionary = _stick.step(right_controller.get_vector2("primary"),
 			right_controller.global_transform, $XROrigin3D.global_position.y, RoomSize.hop_reach(_room_width_now()))
+	_stick.target = _landing(_stick.target)
 	if done.has("turn"):
 		_snap_turn(done["turn"])
 	elif done.has("go"):
@@ -5451,6 +5462,20 @@ func _work_agent_name(wire_id: int) -> String:
 	if role_name.length() > 0:
 		return role_name
 	return "agent %d" % wire_id
+
+
+## The agents this wearer was sent and that are here: {id: wire id, label}.
+func work_agents() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for wire_id: int in _embodied:
+		out.append({"id": wire_id, "label": _work_agent_name(wire_id)})
+	return out
+
+
+## The wire id of the agent the wearer selected, or -1.
+func selected_work_agent() -> int:
+	var found: Variant = _embodied.find_key(_selected_agent_id)
+	return found if found != null else -1
 
 
 func _scene_id_for(wire_id: int) -> String:

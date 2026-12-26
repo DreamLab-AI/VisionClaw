@@ -192,3 +192,35 @@ async fn p2_seed_registers_the_mr_copresence_canaries_armed() {
     assert_eq!(interv.wave.as_deref(), Some("P2"));
     assert!(interv.armed && !interv.fired);
 }
+
+/// A store of a deployment that had the deleted voice features.
+#[tokio::test]
+async fn a_canary_of_a_deleted_feature_is_not_listed_and_keeps_its_fires() {
+    let repo = Arc::new(temp_repo().await);
+    let harness = LivenessHarness::new(repo.clone());
+    for id in ["CANARY-VC-COM15-PTT", "CANARY-VC-V3-REPAIR"] {
+        repo.register(&reg(id, "standing", "shaA")).await.unwrap();
+        repo.observe(id, "live traffic", "shaA", 2_000_000)
+            .await
+            .unwrap();
+    }
+    harness.seed_p0_canaries().await.unwrap();
+    harness.seed_p1_canaries().await.unwrap();
+    harness.seed_p2_canaries().await.unwrap();
+    let ids: Vec<String> = harness
+        .status()
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|c| c.canary_id)
+        .collect();
+    assert!(ids.iter().any(|id| id == CANARY_M4_RAY));
+    assert!(!ids
+        .iter()
+        .any(|id| id.contains("COM15") || id.contains("V3-REPAIR")));
+    let stored = repo.all_status("shaA", 2_000_050, WINDOW_MS).await.unwrap();
+    let old = stored
+        .iter()
+        .filter(|c| c.canary_id.contains("COM15") || c.canary_id.contains("V3-REPAIR"));
+    assert_eq!(old.map(|c| c.observation_count).collect::<Vec<_>>(), [1, 1]);
+}

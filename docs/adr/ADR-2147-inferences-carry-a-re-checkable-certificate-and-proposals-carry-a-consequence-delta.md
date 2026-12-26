@@ -80,7 +80,6 @@ Governed-path changes since `b5200feb4`:
 
 **Decision and `complete`/`staged` status unaffected.** Re-run: `git diff b5200feb4..7bd25427e -- <verified_paths>`. Checked by reading that diff; the vault tests were not re-run for this stamp.
 
-
 ## Scoped source review — 2026-11-14
 
 Reviewed the governed-path delta through `a6d05ed1a8d090e290944ebb8a9c122c7f59ef8c`. The only governed delta is nostr-bbs-core beta.16 to beta.19 in the vault manifest. Certificate generation, consequence comparison, SHACL implementation and their tests are byte-identical to the previous stamp. The certificate and proposal decision is unchanged. This is source verification only; the independent checker, full corpus and published-generation activation receipt were not rerun.
@@ -255,3 +254,9 @@ The library versions met the checks of `vault apply` in a merge. The two librari
 ## Merged with the fifth read, 2026-12-26 at `a9a594029`
 
 The library versions met the repairs after the fifth read. `git diff` against that branch shows only the versions, the lock file and notes. What was read for each holds for both: the listing of the lines nobody signed uses `similar`, neither library. The clauses hold.
+
+## Re-verified 2026-12-25 (`6d39237a8`, tasks and results by headset)
+
+`nostr-bbs-core` goes from 1.0.0-beta.23 to beta.27, for the forum's own check of a card. Certificates are untouched.
+
+**Not checked clause by clause.** Checked by reading the diff.

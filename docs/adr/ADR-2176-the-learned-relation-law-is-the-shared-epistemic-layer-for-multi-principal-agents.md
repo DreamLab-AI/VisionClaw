@@ -7,7 +7,7 @@ implementation_status: none
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 9ec74c381296b904e025b776f948628e1e893a1e
+verified_commit: d40acfde3d141ee112a87db48bd6075e6cb61342
 relates: [ADR-2174, ADR-2139, ADR-2157, ADR-2160, ADR-2170, ADR-2022, ADR-2115]
 verified_paths: [crates/relational-field/src/lib.rs, crates/relational-field/src/bin/h1.rs, crates/relational-field/results/h1/summary.json, crates/relational-field/Cargo.toml, crates/relational-field/PREREGISTRATION.md, crates/relational-field/PREREGISTRATION-D2.md, src/services/semantic_type_registry.rs, crates/visionclaw-domain/src/utils/visibility_filter.rs, src/handlers/api_handler/graph/mod.rs, docs/DATA-authority-erasure.md]
 owner: jjohare
@@ -92,7 +92,6 @@ Governed-path change: `src/handlers/api_handler/graph/mod.rs`, where `GET /api/g
 ## Re-verification — 2026-11-10 (`01196ca74`, ADR-2192 review round)
 
 `graph/mod.rs`: `GET /api/graph/data` takes the caller's own `node_filter` snapshot in place of the stored row, and still runs the visibility gate first. **Decision unaffected.**
-
 
 ## Scoped source review — 2026-11-14
 
@@ -319,6 +318,12 @@ Five reviewed branches together: private names in titles, ontology classes durin
 
 **Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
+## Re-verified 2026-12-25 (`9f5b4b73c`, spoken replies)
+
+`DATA-authority-erasure.md` says where a spoken reply goes (ADR-2262). The relation law is untouched.
+
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
+
 ## Re-verified 2026-12-25 (`8325de27e`, Try for an engine ever more rarely)
 
 Without a card the attempts have a growing pause, the log stays quiet and the desktop says that the layout stands still. What these records decide is unchanged.
@@ -334,24 +339,6 @@ One rule for the values of a page changed. What this record decides does not tou
 ## Re-verified 2026-12-25 (`9326305c2`, Restamp the decision records for the seventh bundle)
 
 All seven reviewed branches are in.
-
-## Re-verified 2026-12-25 (`14608fccb`, An engine that stops is told, and a changed force starts it again)
-
-After five failed steps in a row, or a layout that ran away, the settlement answer has engineFailed and the desktop says Layout stopped. A changed force now clears the failed mark; before, it gave one step and the layout stood still for good.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-25 (`9f5b4b73c`, spoken replies)
-
-`DATA-authority-erasure.md` says where a spoken reply goes (ADR-2262). The relation law is untouched.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`16cbfaa71`, Eighth bundle: reviewed parts together)
-
-engine-breaks e59177741 and spoken-replies e20b6edd2
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`4761828d6`, names in every spelling)
 
@@ -376,6 +363,18 @@ An IRI is judged by the links it was made of. Nothing here reads or writes relat
 The merge joins two changes to how the text of a page is judged. Relation laws are not touched.
 
 **Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`14608fccb`, An engine that stops is told, and a changed force starts it again)
+
+After five failed steps in a row, or a layout that ran away, the settlement answer has engineFailed and the desktop says Layout stopped. A changed force now clears the failed mark; before, it gave one step and the layout stood still for good.
+
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
+
+## Re-verified 2026-12-25 (`16cbfaa71`, Eighth bundle: reviewed parts together)
+
+engine-breaks e59177741 and spoken-replies e20b6edd2
+
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`4484092e0`, Ninth bundle: reviewed parts together)
 
@@ -430,3 +429,25 @@ Since that check `docs/DATA-authority-erasure.md` alone changed among the cited 
 ## The owner's answers, 2026-12-26 at `9ec74c381`
 
 `docs/DATA-authority-erasure.md` changed: version 0.2.16, and the table of questions now has the owner's answers (ADR-2274). No data class, owner or visibility rule changed. No clause of this record rests on that table. The decision, still proposed, is unaffected by this change.
+
+## Re-verified 2026-12-25 (`deabaf165`, the link on record decides)
+
+`visibility_filter.rs` judges the slug of a class IRI by the link on record, and without one by names behind folders. Who sees which node is as before.
+
+**Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`2b18d556c`, an approved case can wait)
+
+The filter gained a list of hidden names in a given spelling; relation laws are not touched.
+
+**Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`912707256`, spoken work needs a confirmation)
+
+`DATA-authority-erasure.md` says that the words of a recording reach no agent (ADR-2262, decision 15). The relation law is untouched.
+
+**Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified, 2026-12-26 at `d40acfde3`
+
+`crates/visionclaw-domain/src/utils/visibility_filter.rs` judges the slug of a class by the link on record, or else by names at its beginning and behind known folders, and can list hidden names. `docs/DATA-authority-erasure.md` says that the words of a recording go to no agent. I5 does not rest on either file and holds. The other conditions, M2 on filtering every read among them, could not be shown from the source on 2026-12-26, and this change does not show them.
