@@ -375,9 +375,9 @@ describe('NostrAuthService', () => {
     });
 
     it('writes the key nowhere', async () => {
-      const key = new Uint8Array(32).fill(0xab);
-      await nostrAuth.loginWithKey('d'.repeat(64), key);
-      expect(JSON.stringify([mockSessionStorage, mockLocalStorage])).not.toContain('abab');
+      await nostrAuth.loginWithKey('d'.repeat(64), new Uint8Array(32).fill(0xab));
+      expect(JSON.parse(mockLocalStorage.nostr_user)).toEqual({ pubkey: 'd'.repeat(64), npub: expect.any(String), isPowerUser: false, signer: 'key' });
+      expect(Object.keys(mockLocalStorage)).toEqual(['nostr_user']);
       expect(mockSessionStorage).toEqual({});
     });
   });
@@ -410,6 +410,7 @@ describe('NostrAuthService', () => {
     it('keys that older versions left in the tab are wiped, not used', async () => {
       mockSessionStorage.nostr_passkey_key = 'ab'.repeat(32);
       mockSessionStorage.nostr_passkey_pubkey = OWN;
+      mockSessionStorage.nostr_privkey = mockSessionStorage.nostr_prf = 'ab'.repeat(32);
       await nostrAuth.initialize();
       expect(nostrAuth.getCurrentUser()).toBeNull();
       expect(mockSessionStorage).toEqual({});

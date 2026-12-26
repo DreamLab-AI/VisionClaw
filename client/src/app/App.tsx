@@ -44,7 +44,7 @@ function App() {
   const initialized = useSettingsStore(state => state.initialized);
 
   // Auth state
-  const { authenticated, isLoading: isAuthLoading, user } = useNostrAuth();
+  const { authenticated, isLoading: isAuthLoading, user, error: signInEnded } = useNostrAuth();
 
   useBotsWebSocketIntegration();
 
@@ -140,7 +140,7 @@ function App() {
 
   // Show login screen if not authenticated (unless testing bypass in dev mode)
   if (!authenticated && !skipAuth) {
-    return <SignInCard />;
+    return <SignInCard notice={signInEnded} />;
   }
 
   const renderContent = () => {

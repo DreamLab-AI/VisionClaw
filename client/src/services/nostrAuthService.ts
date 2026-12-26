@@ -332,9 +332,7 @@ class NostrAuthService {
       // Bind refused or unavailable: degrade to a per-request signature.
     }
 
-    // The extension may since have been switched to another account. Role changes and the like must
-    // not be made, and recorded, as somebody other than the person the page shows.
-    return this.signWithNip07(url, method, body, realSignerOnly ? this.currentUser?.pubkey : undefined);
+    return this.signWithNip07(url, method, body);
   }
 
   /**
@@ -538,8 +536,12 @@ class NostrAuthService {
     return btoa(JSON.stringify(signedEvent));
   }
 
-  /** Sign with the user's real NIP-07 signer (one extension round trip), as `expected` when given. */
-  private async signWithNip07(url: string, method: string, body?: string, expected?: string): Promise<string> {
+  /**
+   * Sign with the user's real NIP-07 signer (one extension round trip). The extension may since have been
+   * switched to another account: nothing is sent as somebody other than the person the page shows, whose
+   * sign-in ends here. It stays stored, since another tab may hold their key.
+   */
+  private async signWithNip07(url: string, method: string, body?: string): Promise<string> {
     // The sign tally measures signer prompts, so session-key signatures are not counted.
     recordSignature(method, url);
     const tags = await this.nip98Tags(url, method, body);
@@ -550,8 +552,11 @@ class NostrAuthService {
       content: '',
     };
 
+    const { stay } = this;
+    const expected = this.currentUser?.pubkey;
     const signedEvent = await window.nostr!.signEvent(unsignedEvent);
     if (expected && signedEvent.pubkey.toLowerCase() !== expected.toLowerCase()) {
+      if (stay === this.stay) await this.leave(false, 'Your signing extension now uses another account. Sign in again.');
       throw new Error("The signer's key is not the signed-in user's key.");
     }
     const eventJson = JSON.stringify(signedEvent);
@@ -707,6 +712,7 @@ class NostrAuthService {
       // ADR-2205: one real signature now, none per request afterwards.
       this.bindSuspendedUntil = 0; // a new sign-in is a new session
       await this.ensureSessionKey();
+      if (stay !== this.stay) return this.getCurrentAuthState();
       const newState = this.getCurrentAuthState();
       this.notifyListeners(newState);
       return newState;
@@ -729,7 +735,7 @@ class NostrAuthService {
     return this.leave();
   }
 
-  private async leave(alsoStored = true): Promise<void> {
+  private async leave(alsoStored = true, why?: string): Promise<void> {
     // ADR-2205: revoke the binding server-side. An exported key (XSS) is otherwise live until
     // expiry. Failure is fine: the binding then simply runs to its TTL. Signed while the key is
     // held, sent once it is gone: a slow server must not keep the graph on screen.
@@ -737,7 +743,7 @@ class NostrAuthService {
     const revoke = await this.prepareRevoke();
     if (stay === this.stay) { // else they are gone already, and somebody else may be in
       this.clearSession(alsoStored);
-      this.notifyListeners({ authenticated: false });
+      this.notifyListeners({ authenticated: false, ...(why && { error: why }) });
     }
     await revoke?.();
   }

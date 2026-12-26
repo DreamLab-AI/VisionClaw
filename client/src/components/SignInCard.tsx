@@ -31,8 +31,11 @@ export function readSecretKey(text: string): { key: Uint8Array } | { problem: st
 
 type Way = 'extension' | 'key' | 'dev';
 
-/** Sign in with a Nostr signing extension or one's own key. App shows it until the auth service reports a user. */
-export const SignInCard: React.FC = () => {
+/**
+ * Sign in with a Nostr signing extension or one's own key. App shows it until the auth service reports a user.
+ * `notice` says why a sign-in has ended.
+ */
+export const SignInCard: React.FC<{ notice?: string }> = ({ notice }) => {
   const { isDevLoginAvailable, devLogin, hasNip07, login } = useNostrAuth();
   // An extension that never answers holds up its own button only.
   const [busy, setBusy] = useState<readonly Way[]>([]);
@@ -83,6 +86,7 @@ export const SignInCard: React.FC = () => {
             found. Install one and reload this page.
           </p>
         )}
+        {notice && !error && busy.length === 0 && <p className="sign-in-error" role="status">{notice}</p>}
         {error && <p id="sign-in-error" className="sign-in-error" role="alert">{error.text}</p>}
         <details open={keyOpen} onToggle={(e) => setKeyOpen(e.currentTarget.open)}>
           <summary>Use a private key</summary>

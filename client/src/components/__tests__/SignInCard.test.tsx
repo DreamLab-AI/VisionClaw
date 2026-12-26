@@ -108,3 +108,12 @@ it('offers the development sign-in where the build has it', async () => {
   press('Development sign-in');
   await waitFor(() => expect(auth.devLogin).toHaveBeenCalledOnce());
 });
+
+it('says why a sign-in has ended, until somebody tries again', async () => {
+  render(<SignInCard notice="Your signing extension now uses another account. Sign in again." />);
+  expect(screen.getByRole('status').textContent).toMatch(/another account/);
+  type('abc');
+  press('Sign in with this key');
+  expect(screen.queryByRole('status')).toBeNull();
+  expect(screen.getByRole('alert')).toBeTruthy();
+});

@@ -196,6 +196,27 @@ describe('bound session key (ADR-2205)', () => {
     ).rejects.toThrow(/not the signed-in user/);
   });
 
+  it('sends nothing for the person shown once the extension uses another account, and ends their sign-in', async () => {
+    localStorage.setItem('nostr_user', JSON.stringify({ pubkey: 'ef'.repeat(32), isPowerUser: false })); // stored by an older version
+    await nostrAuth.initialize();
+    const told: unknown[] = [];
+    nostrAuth.onAuthStateChanged((s) => told.push(s.error));
+    await expect(nostrAuth.signRequest(`${ORIGIN}/api/graph`, 'GET')).rejects.toThrow(/changed/);
+    expect(binds).toHaveLength(0);
+    expect(signEvent).toHaveBeenCalledOnce();
+    expect(nostrAuth.getCurrentUser()).toBeNull();
+    expect(told.at(-1)).toMatch(/another account/);
+    expect(localStorage.getItem('nostr_user')).toContain('efef'); // another tab may hold their key
+  });
+
+  it('an extension that names one account and signs with another signs nobody in', async () => {
+    (window as any).nostr.getPublicKey = vi.fn(async () => 'ef'.repeat(32));
+    const told: unknown[] = [];
+    nostrAuth.onAuthStateChanged((s) => told.push(s.error));
+    expect((await nostrAuth.login()).authenticated).toBe(false);
+    expect(told.at(-1)).toMatch(/another account/);
+  });
+
   it('shares one bind between concurrent first requests', async () => {
     await nostrAuth.login();
     await nostrAuth.logout();
@@ -293,7 +314,8 @@ describe('bound session key (ADR-2205)', () => {
   it('keeps no key of the person somebody signs in over', async () => {
     await nostrAuth.login();
     expect(nostrAuth.hasSessionKey()).toBe(true);
-    (window as any).nostr.getPublicKey = vi.fn(async () => 'cd'.repeat(32));
+    const other = generateSecretKey();
+    (window as any).nostr = { getPublicKey: async () => getPublicKey(other), signEvent: async (e: any) => finalizeEvent(e, other) };
     const give = slowBind();
     const login = nostrAuth.login();
     await vi.waitFor(() => expect(binds).toHaveLength(2));
