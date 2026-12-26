@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: b4ebfd738e37c49b5f880fe8049061cb1fd389e7
 verified_paths: [crates/vault-core/src/consistency.rs, crates/vault-core/src/lib.rs, crates/vault/src/model.rs, crates/vault/src/build/turtle.rs, crates/vault/src/whelk.rs, crates/vault/src/validate.rs, crates/vault/src/build/mod.rs, crates/vault/src/propose.rs, crates/vault/tests/probe_consistency.rs, src/actors/elevation_actor.rs]
 owner: jjohare
 review_trigger: the `disjoint-with` key entering ontology/vocabulary.yaml; any proposal to re-enable domain-root disjointness; a WHELK_INCONSISTENT blocker firing on a real proposal
@@ -269,3 +269,5 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - 3d. Probes live in test fixtures, never in knowledge/ (`probe_consistency.rs`, `elevation_actor.rs:3160`)
 - 4. vault build fails if any class is unsatisfiable and names root causes (`crates/vault/src/build/mod.rs:361-368`, `whelk.rs:711-726`)
 - Consequence: no_domain_disjointness_is_emitted replaced by a test that domain roots never receive owl:disjointWith (`crates/vault/src/build/turtle.rs:1530`)
+
+Change of 2026-12-26 (`b4ebfd738`): the credential loop of `validate.rs` now asks the page for its credentials, header included. 1d, the refusal of members without a shared parent, is the clause that rests on this file, and its lines did not change.

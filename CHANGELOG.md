@@ -15,6 +15,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A process in the roster is never taken for a human, filed under nobody included. No page of the corpus changes.
 - A backup names every database it does not copy. The store of paired headsets is one of them, on purpose: it holds keys.
 
+### 2026-12-26: credentials in a page's header
+
+- `vault validate` and `vault build` look for credentials in the header of a page too, and there also for a word under a
+  key that names a password or an API key. An escape, block text or a list does not hide it. Only the body was searched, while the header is published with it. No page of the corpus has a match.
+
 ### 2026-12-26: decision records checked, questions listed
 
 - 99 decision records said "The decision holds" in some 2,200 places, most of them written by scripts, that record no check of
@@ -426,7 +431,6 @@ here is deployed — `activation_status: inactive`.
   badge. The fabricated `operator {outcome} via control centre` rationale is
   deleted, and `AgentContext.confidence` is `Option<f32>` so the hardcoded `0.5`
   no longer reaches a reviewer as the agent's own judgement.
-
 
 ### 2026-09-05 sprint, diagrams-as-code overhaul and Wave 3 remediation
 

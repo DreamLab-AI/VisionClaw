@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: b4ebfd738e37c49b5f880fe8049061cb1fd389e7
 verified_paths: [crates/vault-core/src/definition.rs, crates/vault-core/src/lib.rs, crates/vault-core/src/vocabulary.rs, crates/vault/src/whelk.rs, crates/vault/src/build/turtle.rs, crates/vault/src/build/mod.rs, crates/vault/src/validate.rs, crates/vault/src/model.rs, crates/vault/src/projection.rs, crates/vault/tests/defined_classes.rs]
 owner: jjohare
 review_trigger: the first `defines-as` key accepted into ontology/vocabulary.yaml; a corpus build whose wall time with Restrictions::Relevant exceeds the CI budget; any proposal to emit a non-EL class expression
@@ -219,3 +219,5 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - Amended: over 2,000 kept transitive existentials, reasoning is refused (WHELK_RELEVANT_CAP) and vault build exits 2 (`crates/vault/src/whelk.rs:432`, `crates/vault/src/main.rs:1244-1246`)
 - Amended: one bad term drops the whole definition, and a definition naming a private page is withheld whole (`crates/vault/src/build/turtle.rs`, `crates/vault/src/projection.rs:360-363`)
 - D5: a subsumption entailed by a definition lands in ontology-inferred.ttl and is not written back into a page (`crates/vault/src/build/mod.rs:383-386`, `build/mod.rs:1150-1212`)
+
+Change of 2026-12-26 (`b4ebfd738`): the credential loop of `validate.rs` now asks the page for its credentials, header included. D2, the refusal of constructs outside EL, is the clause that rests on this file, and its lines did not change.
