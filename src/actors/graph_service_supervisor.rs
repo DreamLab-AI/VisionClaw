@@ -1020,33 +1020,6 @@ impl Handler<GroupLoadedGraph> for GraphServiceSupervisor {
     }
 }
 
-/// Handler for ComputeShortestPaths - delegates to GraphStateActor
-impl Handler<msgs::ComputeShortestPaths> for GraphServiceSupervisor {
-    type Result =
-        ResponseFuture<Result<crate::ports::gpu_semantic_analyzer::PathfindingResult, String>>;
-
-    fn handle(
-        &mut self,
-        msg: msgs::ComputeShortestPaths,
-        _ctx: &mut Self::Context,
-    ) -> Self::Result {
-        if let Some(ref graph_state_addr) = self.graph_state {
-            let addr = graph_state_addr.clone();
-            Box::pin(async move {
-                addr.send(msg).await.unwrap_or_else(|e| {
-                    error!(
-                        "Failed to forward ComputeShortestPaths to GraphStateActor: {}",
-                        e
-                    );
-                    Err(format!("Message forwarding failed: {}", e))
-                })
-            })
-        } else {
-            Box::pin(async { Err("GraphStateActor not initialized".to_string()) })
-        }
-    }
-}
-
 impl Handler<msgs::UpdateGraphData> for GraphServiceSupervisor {
     type Result = ResponseActFuture<Self, Result<(), String>>;
 

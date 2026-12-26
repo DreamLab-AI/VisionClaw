@@ -941,7 +941,8 @@ The endpoints below are the full, grep-verified `/api/analytics/*` surface. Seve
 | POST | `/api/analytics/community/detect` | Yes | Run Louvain community detection |
 | POST | `/api/analytics/anomaly/detect` | Yes | Run GPU LOF/Z-score structural anomaly detection |
 | POST | `/api/analytics/anomaly/toggle` | Yes | Toggle agent-health anomaly heuristic |
-| POST | `/api/analytics/sssp/compute` \| `/toggle` | Yes | SSSP compute / toggle (the toggle writes the stored physics document; read it back with `GET /api/analytics/sssp/status`) |
+| POST | `/api/analytics/sssp/toggle` | Yes | SSSP toggle (writes the stored physics document; read it back with `GET /api/analytics/sssp/status`) |
+| any | `/api/analytics/sssp/compute` | Yes for a write | Withdrawn: answers 410. Use `/api/analytics/pathfinding/sssp`, which answers with the distances. |
 | POST | `/api/analytics/feature-flags` | Yes | Update feature flags |
 | POST | `/api/analytics/pagerank/compute` | Yes | Run PageRank |
 | POST | `/api/analytics/pagerank/clear` | Yes | Clear PageRank cache |
