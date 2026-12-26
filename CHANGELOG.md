@@ -11,8 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Saving `/api/settings/constraints` sent the values to an actor that always refused them, and the log said they had been
   passed on. The values are kept and read back as before; nothing uses them, and nothing claims to.
-- That actor (`ConstraintActor`) is gone. Constraints come from the ontology and from `/api/constraints` and
-  `/api/analytics/constraints`, through one writer, as before.
+- That actor (`ConstraintActor`) is gone. No other message reached it. `ForceComputeActor` is now the only one that writes
+  constraints to the card; the other routes for constraints are unchanged.
 - The physics part of the GPU counts the actors that exist. It said five, and ran three.
 
 ### 2026-12-26: elevations ask for a reason
