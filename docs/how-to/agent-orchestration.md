@@ -433,65 +433,24 @@ GET /api/bots/agents
 
 ## Agent Surface in the Control Center
 
-The docked, tabbed settings panel this section used to describe
-(`IntegratedControlPanel`) was replaced by the
-[Control Center](../explanation/control-center.md), a glass overlay with a
-bottom-center dock and a top-right status cluster. The live agent surface today
-is the **StatusCluster**: hover or focus its top-right pill to expand
-`BotsStatusPanel` — the Agent Spawner, Active Agents Monitor, and Telemetry
-Stream described below, restyled to the glass design language but functionally
-unchanged.
+On the desktop, agents are handled in three places of the
+[Control Center](../explanation/control-center.md):
 
-### Agent Spawner
+- **Agent Ops**, from the Agents chip at the bottom left: who is at work, what they do, stopping
+  one agent, and starting a new one.
+- The **status chip** at the bottom right: how many agents there are and, while there are
+  none, *Initialize multi-agent* for a whole swarm (`MultiAgentInitializationPrompt`).
+- **Agents & Governance** in the settings (`6`): how agents look, and what was decided.
 
-Six pre-configured agent type buttons: Researcher, Coder, Analyzer, Tester, Optimizer, Coordinator. Each spawns with default settings (priority, strategy, provider), via the `MultiAgentInitializationPrompt` dialog.
+| Look | Settings path |
+|----------|---------|
+| Show agents in the graph (Layers › Populations) | `visualisation.graphs.knowledge.nodes.nodeTypeVisibility.agent` |
+| Base colour | `visualisation.graphs.visionclaw.nodes.baseColor` |
+| Colour by kind of agent | `visualisation.rendering.agentColors.{coordinator,coder,architect,analyst,tester,researcher,reviewer,optimizer,documenter,queen,default}` |
+| Trails, action beams, nameplates | `visualisation.graphTypeVisuals.agent.*` |
 
-### Active Agents Monitor
-
-Real-time view with status indicators: green (active), orange pulse (busy), red (error), gray (idle). Displays agent ID, type, health percentage, task count, uptime.
-
-### Agent look-and-feel settings — now a Control Center group
-
-The old `settings.agents.*` key space was a **phantom**: keys like
-`settings.agents.visualization.node_size` and `settings.agents.monitoring.poll_interval`
-existed in **neither** the client typed settings tree **nor** the Rust
-`AppFullSettings`, so every read resolved `undefined` and `AgentNodesLayer` fell
-back to hardcoded defaults. The components that once *claimed* to expose them —
-`AgentControlPanel` and `SkillsTab` — were removed as dead code in commit
-`7ae0393df` (2026-07-04).
-
-The agent **look-and-feel** subset is now genuinely settings-manageable at its
-real home. The server resolves the graph keys `"visionclaw" | "agent" | "bots"`
-to `visualisation.graphs.visionclaw` (`app_settings.rs`), so agent nodes/edges/
-labels persist under `visualisation.graphs.visionclaw.{nodes,edges,labels}.*` —
-real fields on both Rust `GraphSettings` and the client typed mirror. These are
-edited through the **Agents** group (hotkey `9`) in the
-[Control Center](../explanation/control-center.md); `AgentNodesLayer` reads the
-same typed paths (the phantom reads are gone).
-
-| Look-and-feel control | Real settings path | Notes |
-|----------|---------|-------|
-| Show agents in graph | `visualisation.graphs.knowledge.nodes.nodeTypeVisibility.agent` | GraphManager's gate (Filtering & Quality group); the sole visibility authority. The graph key is `knowledge`; the server rejects the retired `logseq` segment ([ADR-2115](../adr/ADR-2115-github-sync-is-optional-and-off.md)). |
-| Agent node colour | `visualisation.graphs.visionclaw.nodes.baseColor` | Agents group → Agent Nodes |
-| Agent node size | `visualisation.graphs.visionclaw.nodes.nodeSize` | Agents group → Agent Nodes |
-| Agent node opacity / metalness / roughness | `visualisation.graphs.visionclaw.nodes.{opacity,metalness,roughness}` | Agents group → Agent Nodes |
-| Agent edge colour / opacity / width | `visualisation.graphs.visionclaw.edges.{color,opacity,baseWidth}` | Agents group → Agent Edges |
-| Agent labels (show / size / colour) | `visualisation.graphs.visionclaw.labels.{enableLabels,desktopFontSize,textColor}` | Agents group → Agent Labels |
-| Per-agent-type colour palette | `visualisation.rendering.agentColors.{coordinator,coder,architect,analyst,tester,researcher,reviewer,optimizer,documenter,queen,default}` | Agents group → Agent Type Colours; typed both sides (`AgentColorsDTO` ← `DevConfig.agent_colors`), read by `getVisionClawColors` |
-| Behaviour (glow, breathing, membrane, health bar) | `visualisation.graphTypeVisuals.agent.*` | Agents group → Behaviour (client-typed, localStorage) |
-| Swarm hue tint | `visualisation.graphTypeVisuals.agent.swarmTint` | Client-only; read by `BotsVisualization → BotsNode` |
-| Activity animation | `visualisation.animations.enableNodeAnimations` | Shared global node-animation switch |
-
-**Telemetry poll interval** has no typed settings field: `AgentPollingService`
-owns the primary `/graph/data?graph_type=agent` poll, and `AgentNodesLayer`'s
-legacy `/api/bots/*` fallback uses a fixed `AGENT_TELEMETRY_POLL_SECONDS = 5`
-constant. **Orchestration config** (spawn concurrency, provider, lifecycle
-timeouts, log level) is a server-side concern and was never a wired client
-settings surface; it is not part of the Agents visual group.
-
-### Telemetry Stream
-
-Dual display: **TELEMETRY mode** (DSEG font, timestamped status with color-coded severity) and **GOAP mode** (Goal-Oriented Action Planning with A* pathfinding visualisation, double-click to open full interface).
+How many agents a swarm may have is chosen in that dialog. Their provider and time limits are the
+server's concern.
 
 ### Graph Integration
 

@@ -4,7 +4,7 @@
  * Left to right:
  *  1. Layout dials (Spread, Motion). They write the shared physics document, so
  *     each carries the "changes the layout for everyone" marker.
- *  2. View dials (Glow, Labels, Atmosphere). This browser only.
+ *  2. View dials (Glow, Labels, Atmosphere). Saved on the server for every viewer.
  *  3. Physics switch and Reset layout (asks for confirmation, reports the result).
  *  4. Fit, Legend, Explore. Legend and Explore come from integrationSlots; a
  *     control whose slot is empty is hidden or falls back, never dead.

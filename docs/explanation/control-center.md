@@ -14,12 +14,13 @@ Solid Pod and Ontology panels, but gave every field equal visual weight regardle
 of how often it was touched, and its `buttonKey` tab-shortcut badges were dead —
 nothing bound the keys they displayed.
 
-`client/src/features/control-center/` (~40 files, none over 500 lines) replaces it
+`client/src/features/control-center/` replaces it
 with a re-imagined shell: the canvas is the hero, controls are a glass DOM overlay
-that appears on demand, and the 205 fields are organised by **user intent** instead
+that appears on demand, and the fields are organised by **user intent** instead
 of by implementation area. This page explains the design thesis, the component map,
-and the registry that keeps it honest against the backend. The governing decision is
-[ADR-129](../archive/adr/ADR-129-control-center-reimagination.md).
+and the registry that keeps it honest against the backend. The seven sections, the dials and
+the drawer follow [ADR-2189](../adr/ADR-2189-desktop-and-xr-menus-share-one-seven-section-information-architecture.md); the shell itself
+goes back to [ADR-129](../archive/adr/ADR-129-control-center-reimagination.md).
 
 VisionClaw now has **three** control surfaces, and this page covers all three: the
 React desktop Control Center below (the bulk of the page); the **desktop graph-
@@ -47,10 +48,10 @@ Three commitments shape every part of the rebuild:
   automatable — a native range input gives `aria-valuemin/max/now` and a `.value`
   for free.
 - **Three-layer progressive disclosure.** L1 (five macro dials, always visible in
-  the dock) covers the common case with one twist of a dial. L2 (nine semantic
-  groups in a slide-out panel) covers deliberate tuning. L3 (205 individual field
-  rows inside a group, or any one of them via `Ctrl+K`) covers the rare precise
-  edit. Nobody has to wade through 205 rows to change bloom intensity.
+  the dock) covers the common case with one twist of a dial. L2 (seven
+  sections in a slide-out panel) covers deliberate tuning. L3 (the single field
+  rows inside a section, or any one of them via `Ctrl+K`) covers the rare precise
+  edit. Nobody has to wade through every row to change the glow.
 
 None of this touches the write path or the physics engine. Edits still flow
 `control → store.set(path) → zustand (immer) → autoSaveManager.queueChange` (500ms
@@ -97,23 +98,19 @@ build:
 
 | Export | What it is |
 |---|---|
-| `GROUP_DATA` / `REGISTRY` | The nine `RegistryGroup` objects, in rail order (hotkeys `1`–`9`) |
+| `GROUP_DATA` | The source groups in `registry/groups/`, where a field is declared |
+| `REGISTRY` | The seven sections people see, in rail order (hotkeys `1`–`7`). `registry/placement.ts` says which section and subsection each field stands in |
 | `ALL_FIELDS` / `ALL_PATHS` | Every field, and every frozen backend path, flattened |
 | `testIdFor(field, groupId)` | Deterministic `data-testid`: `setting-{dot.path}` for path fields, `setting-{groupId}.{key}` for transient/action fields |
 | `serverBucketFor(path)` | Mirrors `endpoints.ts`'s prefix routing, so the manifest can assert a field lands on its correct `PUT` bucket |
-| `buildManifest()` | Flattens the registry into the committed `registry/settings-manifest.json` |
+| `buildManifest()` | Flattens the registry into the committed `registry/settings-manifest.json`, which also holds the number of fields |
 
-`registry/__tests__/registry.test.ts` is the zero-drift gate: it checks the field
-count (205 — the 168 frozen legacy fields plus the 37-field Agents group), the
-exact per-group counts, the hotkey order, and — against
-`registry/__tests__/legacy-paths.fixture.json` (captured from the old
-`unifiedSettingsConfig.ts` before it was deleted) — that no *migrated* path was
-added or dropped in either direction. The Agents group (hotkey `9`) post-dates
-that frozen baseline, so its new `visualisation.graphs.visionclaw.*` /
-`visualisation.graphTypeVisuals.agent.*` paths are asserted against an explicit
-declared set instead (test `(c2)`), keeping the legacy fixture pristine.
-`pnpm gen:manifest` (`client/scripts/emit-settings-manifest.ts`) regenerates the
-committed manifest from the registry; CI fails if it has drifted.
+`registry/__tests__/registry.test.ts` is the zero-drift gate: every field is placed in exactly
+one section, and against `registry/__tests__/legacy-paths.fixture.json` (captured from the old
+`unifiedSettingsConfig.ts` before it was deleted) no path is added or dropped without being named
+in the test: the dead, replaced and merged ones each stand in a list of their own.
+`npm run gen:manifest` (`client/scripts/emit-settings-manifest.ts`) regenerates the
+committed manifest from the registry, and `ia.json` for the headset; CI fails if it has drifted.
 
 ### Endpoint bucket routing
 
@@ -123,70 +120,39 @@ committed manifest from the registry; CI fails if it has drifted.
 | Path prefix | Bucket |
 |---|---|
 | `visualisation.graphs.*.physics.*` | `physics` |
-| `visualisation.rendering.*` | `rendering` |
+| `visualisation.rendering.*`, the fields the server's `RenderingSettings` has (lights, shadows, background and the like) | `rendering` |
 | `qualityGates.*` | `qualityGates` |
 | `nodeFilter.*` | `nodeFilter` |
 | `constraints.*` | `constraints` |
-| any other `visualisation.*` | `visual` |
+| `visualisation.rendering.maxEdgesCeiling`, `.softwareFallback` | `null`: budgets of this device, kept in this browser |
+| any other `visualisation.*`, `rendering.agentColors.*` too | `visual` |
 | everything else (or no `path` — a `localKey`/`action` field) | `null` — client/localStorage-only |
 
 The manifest's `server`/`clientOnly` fields let the browser-automation coverage
 pass assert a live network trace hits the field's correct bucket — catching a
 path-prefix regression at the moment it happens, not weeks later.
 
-## The nine semantic groups
+## The seven sections
 
-The old nine implementation-area tabs (graph, physics, effects, analytics,
-quality, system, xr, ai, developer) collapse into eight intent-oriented groups;
-a ninth **Agents** group was added afterwards to make agent/swarm look-and-feel
-settings-manageable. Every migrated field still lives at its original path; only
-the grouping changed. Totals are enforced by the registry test above.
+Each section answers one question. A field keeps its path wherever it stands; the generated
+`registry/settings-manifest.json` lists every field with its section.
 
-| # | Group | Fields | Old tab(s) | Covers |
-|---|---|---|---|---|
-| 1 | Motion & Forces | 48 | physics | Core forces, simulation, repulsion/spacing, bounds, layout forces, constraints, semantic/layout (`qualityGates.*`), smooth movement (tweening) |
-| 2 | Look & Materials | 29 | graph, effects | Node/edge styling, graph-type visuals, lighting/rendering, selection colour, bloom/glow, gem material |
-| 3 | Labels & Text | 10 | graph | Label visibility, font, colour, outline, distance threshold |
-| 4 | Filtering & Quality | 32 | graph, quality, analytics | Node-type visibility, node filtering, GPU quality gates, cluster visualisation, run grouping, cluster hulls |
-| 5 | Effects & Atmosphere | 22 | effects | Scene particles, energy wisps, fog, embedding cloud, node/selection animation |
-| 6 | Immersion (XR) | 5 | xr | XR quality, render scale, hand tracking, haptics (local-only) |
-| 7 | Intelligence (AI) | 6 | ai | Perplexity model/tokens/temperature, Kokoro TTS voice/speed/URL |
-| 8 | System & Developer | 16 | effects, system, developer | Renderer toggle + info, authentication (Nostr), backend URL, debug logging switches |
-| 9 | Agents | 37 | *(new)* | Agent/swarm node material, edge appearance, labels (`…graphs.visionclaw.*`), the per-agent-type colour palette (`…rendering.agentColors.*`), four health→glow colour bands, and behaviour visuals — swarm tint, bioluminescence, nucleus glow, breathing, membrane, health bar, action-beam radius/opacity (`…graphTypeVisuals.agent.*`) |
+| Key | Section | What it answers | Subsections |
+|---|---|---|---|
+| `1` | Layers | What is in the scene | Populations, Memory cloud, Cluster hulls |
+| `2` | Explore | Which part you are looking at | Camera, Filters, Grouping, Memory, Ontology |
+| `3` | Encode | What colour, size and labels mean | Colour & size, Labels, Emphasis, Analytic overlays |
+| `4` | Layout | Where things sit. One shared document: a change moves the graph for every viewer and the headset | Mode, Forces, Shape, Hierarchy, Semantic forces, Simulation |
+| `5` | Look | How it renders | Nodes, Close-up nodes (gems), Edges, Lighting, Emphasis glow, Ambience, Animation, Motion smoothing, Headset |
+| `6` | Agents & Governance | Who is acting and what was decided | Agent operations, Agent appearance, Agent colours, Governance |
+| `7` | System | How the app is running | Performance, Connection, Account & sync, Services, Developer |
 
-### Agents (hotkey 9)
+Two bespoke panels open from a launcher in their section: the **Ontology browser** in Explore ›
+Ontology (`panel-ontology`), and the **Solid Pod** in System › Account & sync (`panel-solid`).
 
-The server resolves the graph keys `"visionclaw" | "agent" | "bots"` to
-`visualisation.graphs.visionclaw` (`app_settings.rs`), so agent nodes/edges/labels
-persist under `visualisation.graphs.visionclaw.{nodes,edges,labels}.*` — real
-fields on both the Rust `GraphSettings` and the client typed mirror. The
-**Agent Nodes / Agent Edges / Agent Labels** subgroups expose that appearance.
-**Agent Type Colours** exposes the per-type palette `rendering.agentColors.*` —
-typed both sides (client `AgentColorsSettings` ↔ server `AgentColorsDTO`, sourced
-from `DevConfig.agent_colors`) and read by `BotsShared.getVisionClawColors`; it
-routes to the real `rendering` `PUT` bucket. **Health** exposes four configurable
-health→glow stops (`graphTypeVisuals.agent.healthColors.{excellent,good,warning,
-critical}`) that drive `agentVisualConstants.healthGlowColor` — the bioluminescent
-membrane hue that `AgentNodesLayer` and `BotsNode` share; its defaults reproduce
-the historical six-tier ramp exactly, so untouched they change nothing. **Behaviour**
-exposes the client-typed `graphTypeVisuals.agent.*` knobs consumed by `GemNodes` /
-`AgentNodesLayer` (bioluminescence, nucleus glow, breathing, membrane, health bar)
-plus `swarmTint` — a client-only hue-offset toggle read by
-`BotsVisualization → BotsNode` — and the action-beam styling (`beamRadius`,
-`beamOpacity`) that `GraphManager` feeds to `TransientBeamsLayer` for the embodied
-`0x23 AGENT_ACTION` beams. `AgentNodesLayer` now reads its node size, colour,
-edge colour/opacity and breathing from these same typed paths, replacing the
-former phantom `settings.agents.visualization.*` keys that existed in neither the
-client nor the Rust settings tree. Agent visibility remains owned by GraphManager's
-`nodeTypeVisibility.agent` gate. These controls port the surviving capability of the
-removed `BotsControlPanel`/`ConfigurationMapper` orphans (its camera, lighting and
-preset knobs were dropped — the modern system owns camera/lighting elsewhere and
-has a macros system for presets).
-
-Two bespoke panels sit in the same rail below the nine groups, wrapping their
-existing internals unchanged: **Solid Pod** (`panel-solid` → `SolidTabContent`)
-and **Ontology** (`panel-ontology` → `OntologyTabContent` inside an
-`ErrorBoundary`).
+Of the agents' look, the panel offers the base colour (`visualisation.graphs.visionclaw.nodes.baseColor`),
+a colour per kind of agent (`visualisation.rendering.agentColors.*`, in the `visual` bucket), and
+trails, action beams and nameplates (`visualisation.graphTypeVisuals.agent.*`).
 
 ## Component map
 
@@ -197,11 +163,11 @@ file list; the load-bearing seams are:
 |---|---|
 | `ControlCenter.tsx` | Root overlay. Mounts the dock and the slide-out panel; wires hotkeys and reveal. Owns only the camera-control handoff (a SpacePilot connect/disconnect toggles the orbit controls) — the status/SpacePilot UI moved out to `StatusSurface`. |
 | `primitives/GlassDock.tsx`, `GlassPanel.tsx`, `MacroDial.tsx` | The three genuinely new primitives — a translucent dock shell, a translucent panel shell, and a radial dial control. Every other control composes existing design-system Radix primitives. |
-| `macros/MacroBar.tsx`, `useMacro.ts`, `registry/macros.ts` | The L1 dock row: five macro dials plus a physics toggle, a reset-layout action, and nine group-launcher icon buttons (it maps `REGISTRY`). |
-| `panels/SettingsPanel.tsx` | The L2 slide-out: a left icon rail (nine groups + Solid/Ontology) and a body that renders a `GroupSection` or a bespoke panel, with a label/key/description/path/subgroup search filter. |
+| `macros/MacroBar.tsx`, `useMacro.ts`, `registry/macros.ts` | The L1 dock row: five dials, the physics switch, Reset layout, Fit, Legend, Explore, and the seven section launchers (it maps `REGISTRY`). When it does not fit, the dials fold into one menu. |
+| `panels/SettingsPanel.tsx` | The L2 slide-out: a left rail of the seven sections and a body that renders a `GroupSection` or a bespoke panel, with a search over every section by label, key, description, path or subsection. |
 | `status/StatusSurface.tsx` + `StatusFlyout.tsx` | Dock-anchored status badge (bottom-right of the badge cluster). A cheap collapsed chip (health dot + agent count + SpacePilot dot) expands into a glass flyout rebuilt in modern primitives, reading its data sources directly. Hooks: `useConnectionTelemetry.ts` (WS lifecycle + honest layout-motion), `useSpacePilot.ts` (SpaceDriver + WebHID/secure-context). |
 | `echo/*` | Echo Pulse — a single-draw-call R3F ring that pulses from the affected node on a slider/dial *commit* (not per-tick), mounted once in `GraphCanvas.tsx`'s scene root. Feature-flagged and reduced-motion-gated. |
-| `state/useControlCenterUI.ts` | Ephemeral UI state (open panel, active group, dock collapsed, echo-pulse flag, resizable panel width) — deliberately separate from the settings store so none of it can leak into the frozen path contract (168 migrated + 37 Agents = 205 fields). |
+| `state/useControlCenterUI.ts` | Ephemeral UI state (open panel, active group, dock collapsed, echo-pulse flag, resizable panel width) — deliberately separate from the settings store so none of it can leak into the frozen path contract. |
 
 ### Macro dials (L1)
 
@@ -209,34 +175,31 @@ Five dials write to *existing* frozen paths through a transfer function over
 `t ∈ [0..1]` and read them back for their at-rest position — no macro introduces
 a new path:
 
-| Macro | Drives (primary path) | Effect at `t=1` |
-|---|---|---|
-| Density | `…physics.repelK` (40→400), `restLength`, `centerGravityK` | Looser, more spread-out layout |
-| Luminosity | `visualisation.glow.intensity` (0→1.5), ambient light, gem emissive | Brighter, more luminous scene |
-| Motion | `…physics.globalSpeed` (0.05→2.0), inverse damping, temperature | Faster, livelier simulation |
-| Focus | `…labels.labelDistanceThreshold` (1200→300), font size | Fewer, nearer, larger labels |
-| Atmosphere | `…sceneEffects.particleOpacity` (0→0.8), wisp/fog opacity | Denser particles, wisps, fog |
-
-Focus deliberately does not touch `nodeFilter.*` — writing the node filter on
-every drag tick re-ran the client-side filtering pass over the whole corpus and
-caused nodes (and their labels) to pop in and out as `minConnections` quantised.
+| Dial | Drives | At `t=1` | Whom it changes |
+|---|---|---|---|
+| Spread | what the layout mode reads: repulsion and spacing, or repulsion ratio and centre gravity (`registry/spread.ts`) | Looser, more spread-out layout | The layout, for everyone |
+| Motion | `…physics.globalSpeed` (0.05→2.0), inverse damping, temperature | Faster, livelier simulation | The layout, for everyone |
+| Glow | `visualisation.glow.intensity` (0→1.5), the gems' own glow and pulse, ambient light | Brighter scene; what glows is Look › Emphasis glow | The picture, saved on the server for every viewer |
+| Labels | `visualisation.graphView.labels.budget` (0→120) | More of the most important nodes carry a label | The picture, saved on the server for every viewer |
+| Atmosphere | `…sceneEffects.particleOpacity` and wisps (0→0.8), fog (0→0.12) | Denser particles, wisps, fog | The picture, saved on the server for every viewer |
 
 ## Interaction model
 
-At rest, only the **GlassDock** (bottom-center: five macro dials, physics
-toggle, reset action, nine group-launcher icons, and an "Ask" button opening the
+At rest, only the **GlassDock** (bottom-center: five dials, physics switch, reset,
+Fit, Legend, Explore, seven section launchers, and an "Ask" button opening the
 ported `CommandInput`) and its flanking badges (**Agents**, **KPIs**, and the
 **StatusSurface** system-status chip) are visible.
 
 | Key | Action |
 |---|---|
-| `1`–`9` | Open the slide-out panel to that semantic group (realises the old panel's dead `buttonKey` badges) |
+| `1`–`7` | Open the slide-out panel at that section |
+| `/` | Open Explore and put the cursor in its search |
 | `Ctrl/Cmd+.` | Toggle the dock between expanded and a single collapse pill |
-| `Esc` | Close the slide-out panel — but a capture-phase listener checks for an open Radix popper/listbox first and yields to it, so dismissing a `Select` dropdown doesn't also collapse the panel |
-| `Ctrl/Cmd+K` | **Not bound in the Control Center** — owned by the existing `CommandPalette`; `registry/paletteCommands.ts` registers one "reveal setting" command per field (205 of them) into that same registry, fuzzy-searchable by label or dot-path |
-| `?` | Broadcasts `controlcenter:help` (no subscriber is currently wired — see Known gaps) |
+| `Esc` | Close the corner panel that has the focus, else the slide-out panel, else the drawer. An open dropdown or dialog closes first (a capture-phase listener checks for it) |
+| `Ctrl/Cmd+K` | **Not bound in the Control Center**: owned by the existing `CommandPalette`; `registry/paletteCommands.ts` registers one "reveal setting" command per field, searchable by label or dot-path |
+| `?` | Open the shortcut sheet (`help/ShortcutSheet.tsx`) |
 
-Digit and `?` hotkeys are suppressed while a text input, `<select>`, or
+Digit, `/` and `?` hotkeys are suppressed while a text input, `<select>`, or
 content-editable element is focused, so typing in the Ask box or a text field
 never triggers them.
 
@@ -283,7 +246,7 @@ fetching everything at boot:
   scrolling/focusing.
 - **`CommandInput` (the Ask box) gains focus for the first time** →
   `ensureLoaded(ALL_PATHS)`, so the settings-assistant LLM context has live
-  values across all 205 fields, one-time and intent-driven rather than at boot.
+  values across all fields, one-time and intent-driven rather than at boot.
 
 Every `ensureLoaded` call is wrapped fail-open: a hydration miss leaves a row on
 its default value rather than throwing.
@@ -323,7 +286,7 @@ widgets — four sections:
   agent and of no other, and *Start a new agent* starts another agent with the text: no agent
   already at work receives an instruction from the panel. The multi-agent lifecycle affordances
   ported out of the deleted `BotsStatusPanel` live here: **Initialize** (the only
-  entry point to `MultiAgentInitializationPrompt`) and **Disconnect**.
+  entry point to `MultiAgentInitializationPrompt`), offered while the server reports no agents.
   Either order takes the Editor role. After a timeout or a failed server the panel says that it is
   not known whether the order was carried out, and an order is not sent twice by itself. The box
   for commands says the same of a request to the settings assistant. Orders outlive the panel: one
@@ -363,28 +326,6 @@ polls while collapsed. Everything is read directly from stores/services, so
 - **DEV-only globals**: `window.__settingsStore` (the Zustand settings store) and
   `window.__controlCenterUI` (the shell's UI store), set only under
   `import.meta.env.DEV`, for CDP-driven test automation.
-
-## Known gaps
-
-- **`GET /api/settings/rendering` serialisation gap.** The client-side
-  `RenderingSettings` type carries `maxEdgesCeiling` and `softwareFallback`
-  (`client/src/api/settings/types.ts`), but no Rust handler serialises either
-  field back on a read — writes are accepted and persist through the normal
-  `localStorage` overlay, but a fresh session cannot recover them from the
-  server. Confirmed by the absence of any `max_edges_ceiling`/`maxEdgesCeiling`
-  reference anywhere in the Rust backend.
-- **`AgentControlPanel` / `SkillsTab` were removed** (historical). Neither was
-  imported anywhere except each other and their own barrel re-export, with no
-  mount point in the registry — they were deleted in dead-code pass 2 along with
-  60+ other verified-orphan modules. The ~20-option `settings.agents.*` surface
-  they once exposed was a *phantom*: those keys existed in neither the client
-  typed tree nor Rust `AppFullSettings`, so `AgentNodesLayer` always fell back to
-  hardcoded defaults. That gap is now closed — agent look-and-feel lives at the
-  real `visualisation.graphs.visionclaw.*` / `graphTypeVisuals.agent.*` paths and
-  is edited through the **Agents** group (hotkey 9) above; the phantom reads were
-  removed from `AgentNodesLayer`.
-- **`?` help hotkey has no subscriber.** `useControlCenterHotkeys` broadcasts
-  `controlcenter:help` on `?`, but no component currently listens for it.
 
 ## The desktop graph-interaction trio
 
@@ -455,8 +396,8 @@ single-VBox that stacked 34 controls past the 640 px fold. The tab order
 | **Help** | The "Vive Wand — Controls" controller cheat-sheet |
 
 Every control carries a minimum 56 px wand hit-target height (`BTN_H`). The Agents
-group of the *desktop* Control Center (hotkey 9, above) and this XR Swarm tab are
-siblings: the desktop group owns agent look-and-feel *settings*
+section of the *desktop* Control Center (`6`, above) and this XR Swarm tab are
+siblings: the desktop section owns agent look-and-feel *settings*
 (`visualisation.graphs.visionclaw.*` / `graphTypeVisuals.agent.*`, including the
 action-beam radius/opacity fed to `TransientBeamsLayer` for the `0x23 AGENT_ACTION`
 beams), while the XR Swarm tab is a live *roster and teleport* surface. Full XR
@@ -469,7 +410,7 @@ detail — embodiment, work beams, the RenderStore offload — is in
   the embodied agent-swarm work the Swarm tab surfaces.
 - [Client Architecture](client-architecture.md) — the renderer, WASM bridge, and
   binary position pipeline this UI sits on top of; unchanged by this rebuild.
-- [Physics & GPU Engine](physics-gpu-engine.md) — what the Motion & Forces group's
+- [Physics & GPU Engine](physics-gpu-engine.md) — what the Layout section's
   48 fields actually drive on the GPU.
 - [Agent Control Surface](agent-control-surface.md) — the ACSP governance-panel
   protocol, a separate concern from the client-side agent status/spawner surface
@@ -480,7 +421,7 @@ detail — embodiment, work beams, the RenderStore offload — is in
   and [ADR-140: XR agent-swarm visualisation](../archive/adr/ADR-140-xr-agent-swarm-visualisation.md)
   — the desktop trio and the XR HUD control centre (including the Swarm tab).
 - [ADR-141: Constrained-layout engine programme](../archive/adr/ADR-141-constrained-layout-engine-programme.md)
-  — the layout modes the HUD Graph tab and the Motion & Forces group both drive.
+  — the layout modes the HUD Graph tab and the Layout section both drive.
 - [ADR-046: Enterprise UI Architecture](../archive/adr/ADR-046-enterprise-ui-architecture.md)
   — a historical, superseded-by-removal (ADR-103) enterprise sidebar proposal;
   unrelated to this rebuild but referenced here because it describes the same

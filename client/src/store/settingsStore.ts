@@ -38,7 +38,7 @@ export const useSettingsStore = create<SettingsState>()(
         authenticated: state.authenticated,
         user: state.user,
         isPowerUser: state.isPowerUser,
-        // Persist ALL settings so visual settings (edges, glow, hologram, graphTypeVisuals, etc.)
+        // Persist ALL settings so visual settings (edges, glow, graphTypeVisuals, etc.)
         // survive page reloads. The server only handles a subset of categories, so localStorage
         // is the primary persistence layer for client-side visual settings.
         partialSettings: state.partialSettings,

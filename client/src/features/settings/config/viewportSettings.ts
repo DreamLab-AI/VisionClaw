@@ -10,7 +10,6 @@ export const VIEWPORT_SETTINGS_PATTERNS = [
   'visualisation.labels',
   'visualisation.bloom',
   'visualisation.glow', 
-  'visualisation.hologram',
   'visualisation.camera',
   
   
@@ -22,7 +21,6 @@ export const VIEWPORT_SETTINGS_PATTERNS = [
   'visualisation.graphs.*.labels',
   'visualisation.graphs.*.bloom',
   'visualisation.graphs.*.glow', 
-  'visualisation.graphs.*.hologram',
   'visualisation.graphs.*.camera',
   
   

@@ -220,9 +220,6 @@ export function getSectionPaths(section: string): string[] {
     'headset': [
       'visualisation.headset'
     ],
-    'hologram': [
-      'visualisation.hologram'
-    ],
     'animations': [
       'visualisation.animations'
     ],
@@ -311,9 +308,6 @@ export function getAllAvailableSettingsPaths(): string[] {
     'visualisation.glow.intensity',
     'visualisation.glow.radius',
     'visualisation.glow.threshold',
-    'visualisation.hologram.ringCount',
-    'visualisation.hologram.ringColor',
-    'visualisation.hologram.globalRotationSpeed',
 
     // Graph-type visual settings
     'visualisation.graphTypeVisuals.knowledgeGraph',

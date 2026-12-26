@@ -204,7 +204,7 @@ Acknowledge:  ack {resourceUrl}
 ## Troubleshooting
 
 ### "Login Required" in the Solid Pod panel
-You must be authenticated with Nostr. Install a NIP-07 browser extension (nos2x, Alby, or Nostr Connect) and log in via the [Control Center](../../explanation/control-center.md)'s System & Developer group → Nostr Login.
+You must be authenticated with Nostr. Install a NIP-07 browser extension (nos2x, Alby, or Nostr Connect) and sign in on the card the page shows, or in the [Control Center](../../explanation/control-center.md) under System › Account & sync.
 
 ### JSS shows "unhealthy"
 JSS requires authentication for all requests including health checks. This is expected — the container shows "unhealthy" in Docker but the server is running. Check `/solid/health` with auth headers.

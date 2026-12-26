@@ -7,7 +7,6 @@ import { fillNewKeys } from './convertVisual';
 import { NODE_FILTER_DEFAULTS } from '../../features/graph/explore/nodeFilter';
 import {
   DEFAULT_GLOW_SETTINGS,
-  DEFAULT_HOLOGRAM_SETTINGS,
   DEFAULT_GRAPH_TYPE_VISUALS,
   DEFAULT_GEM_MATERIAL,
   DEFAULT_SCENE_EFFECTS,
@@ -74,7 +73,6 @@ export function transformApiToClientSettings(
         (apiResponse.rendering || {}) as unknown as Record<string, unknown>,
       ),
       glow: deepMergeVisual(DEFAULT_GLOW_SETTINGS, v.glow || {}),
-      hologram: deepMergeVisual(DEFAULT_HOLOGRAM_SETTINGS, v.hologram || {}),
       graphTypeVisuals: deepMergeVisual(DEFAULT_GRAPH_TYPE_VISUALS, v.graphTypeVisuals || {}),
       gemMaterial: deepMergeVisual(DEFAULT_GEM_MATERIAL, v.gemMaterial || {}),
       sceneEffects: deepMergeVisual(DEFAULT_SCENE_EFFECTS, v.sceneEffects || {}),
