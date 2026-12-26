@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 8b8ea80538f82ba1e12c20be9e515226d4b98ac6
+verified_commit: aff2c40ff47874cb1b32fa73851a9c370cf8175b
 verified_paths: [src/actors/gpu/force_compute_actor.rs, crates/visionclaw-domain/src/models/edge.rs, src/services/github_sync_service.rs, src/services/inferred_edge_materialiser.rs, src/services/semantic_type_registry.rs]
 owner: jjohare
 review_trigger: a producer that writes a 'hierarchical' subclass edge without rdfs:subClassOf in owl_property_iri (it would silently stop ranking), a store path that drops vc:owlProperty, or a new producer of explicit subclass_of labels
@@ -901,5 +901,11 @@ Not run on a card yet.
 
 semantic_dag agrees with its reference on the processor. semantic_production has none: its change equals that
 of semantic_dag node by node. Both approved by an independent reader by checksum.
+
+**The decision holds.**
+
+## Re-verified 2026-12-26 (`aff2c40ff`, fix(gpu): the pull of the levels is measured with the masses of the server)
+
+Default 1.0. The most linked nodes are up to five times as heavy as the test had them, so 0.5 was too slow.
 
 **The decision holds.**

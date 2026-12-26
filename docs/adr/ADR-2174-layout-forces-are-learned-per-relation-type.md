@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 462254797ed049569ec4731d458396bf8f457c67
+verified_commit: aff2c40ff47874cb1b32fa73851a9c370cf8175b
 relates: [ADR-2028, ADR-2029, ADR-2035, ADR-2143]
 verified_paths: [crates/relational-field/PREREGISTRATION.md, crates/relational-field/results/h1/summary.json, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu, crates/visionclaw-gpu/src/cuda_sources/semantic_forces.cu, crates/visionclaw-domain/src/types/physics_config.rs, src/utils/unified_gpu_compute/execution.rs]
 owner: jjohare
@@ -239,5 +239,11 @@ The pull of a hierarchy level was added to the other forces, and the links drew 
 of order. sf_scatter_add_forces, the last step before the integration, now sets the vertical force of a node with
 a level to that pull. Default pull 1.0 instead of 0.03. Goldens semantic_dag and semantic_production recorded anew
 on the HP's RTX 6000 Ada.
+
+**The decision holds.**
+
+## Re-verified 2026-12-26 (`aff2c40ff`, fix(gpu): the pull of the levels is measured with the masses of the server)
+
+Default 1.0. The most linked nodes are up to five times as heavy as the test had them, so 0.5 was too slow.
 
 **The decision holds.**
