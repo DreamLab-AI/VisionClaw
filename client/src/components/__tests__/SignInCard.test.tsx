@@ -7,7 +7,7 @@ import { getPublicKey } from 'nostr-tools/pure';
 
 const auth = vi.hoisted(() => ({ hasNip07: false, isDevLoginAvailable: false, login: vi.fn(), devLogin: vi.fn(), withKey: vi.fn() }));
 vi.mock('../../hooks/useNostrAuth', () => ({ useNostrAuth: () => auth }));
-vi.mock('../../services/nostrAuthService', () => ({ nostrAuth: { loginWithPasskey: auth.withKey } }));
+vi.mock('../../services/nostrAuthService', () => ({ nostrAuth: { loginWithKey: auth.withKey } }));
 import { SignInCard, readSecretKey } from '../SignInCard';
 
 // Made up for this test.
@@ -107,4 +107,13 @@ it('offers the development sign-in where the build has it', async () => {
   render(<SignInCard />);
   press('Development sign-in');
   await waitFor(() => expect(auth.devLogin).toHaveBeenCalledOnce());
+});
+
+it('says why a sign-in has ended, until somebody tries again', async () => {
+  render(<SignInCard notice="Your signing extension now uses another account. Sign in again." />);
+  expect(screen.getByRole('status').textContent).toMatch(/another account/);
+  type('abc');
+  press('Sign in with this key');
+  expect(screen.queryByRole('status')).toBeNull();
+  expect(screen.getByRole('alert')).toBeTruthy();
 });

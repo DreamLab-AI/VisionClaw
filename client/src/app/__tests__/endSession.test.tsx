@@ -22,7 +22,7 @@ vi.mock('../../services/powerUserStatus', () => ({ fetchPowerUserStatus: async (
 vi.mock('../../services/SolidPodService', () => ({ default: { connectWebSocket: vi.fn(), disconnect: vi.fn() } }));
 vi.mock('../../features/bots/hooks/useBotsWebSocketIntegration', () => ({ useBotsWebSocketIntegration: () => ({}) }));
 vi.mock('../../features/bots/contexts/BotsDataContext', () => ({ BotsDataProvider: ({ children }: { children: React.ReactNode }) => children }));
-vi.mock('../../components/SignInCard', () => ({ SignInCard: () => <p>sign in</p> }));
+vi.mock('../../components/SignInCard', () => ({ SignInCard: ({ notice }: { notice?: string }) => <p>sign in{notice && <i role="note">{notice}</i>}</p> }));
 /** Every text the page has shown, also between two renders. */
 const seen = vi.hoisted(() => ({ names: [] as string[] }));
 vi.mock('../MainLayout', () => ({ default: () => <Shown /> }));
@@ -75,7 +75,7 @@ class StubSocket extends EventTarget {
 }
 
 const ANNE = 'aa'.repeat(32), BEN = 'bb'.repeat(32);
-const signIn = (pubkey: string) => act(async () => { await nostrAuth.loginWithPasskey(pubkey, new Uint8Array(32).fill(7)); });
+const signIn = (pubkey: string) => act(async () => { await nostrAuth.loginWithKey(pubkey, new Uint8Array(32).fill(7)); });
 const tick = (ms = 50) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 const graphOf = (...names: string[]) => ({
   nodes: names.map((name, i) => ({ id: String(i + 1), metadataId: name, label: name, position: { x: 1, y: 1, z: 1 } })), edges: [],
@@ -163,6 +163,16 @@ describe('the person changes', () => {
     expect(rest.fetch).toHaveBeenCalledTimes(length);
     expect(open()).toHaveLength(0);
     expect(traces()).toEqual(NOTHING);
+  });
+
+  it('tells the card why the sign-in ended when the extension uses another account', async () => {
+    await act(async () => { await nostrAuth.logout(); });
+    expect(screen.queryByRole('note')).toBeNull();
+    window.nostr = { getPublicKey: async () => ANNE, signEvent: async (e: object) => ({ ...e, pubkey: BEN }) } as never;
+    await act(async () => { await nostrAuth.login(); });
+    await act(async () => { await nostrAuth.signRequest('/solid/x', 'GET').catch(() => undefined); });
+    delete window.nostr;
+    expect(screen.getByRole('note').textContent).toMatch(/another account/);
   });
 
   it('connects and loads anew for the next person, and never shows them the former graph', async () => {

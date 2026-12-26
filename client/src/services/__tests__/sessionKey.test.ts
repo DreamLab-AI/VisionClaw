@@ -27,6 +27,7 @@ vi.mock('../../utils/loggerConfig', () => ({
 import { nostrAuth } from '../nostrAuthService';
 import { refusalOf } from '../session';
 import { UnifiedApiClient } from '../api/UnifiedApiClient';
+import { fetchWithAuth } from '../solidPod/ldpClient';
 import { computeAuthHeaders, initializeAuthInterceptor } from '../api/authInterceptor';
 
 const ORIGIN = 'http://localhost:3001';
@@ -196,6 +197,72 @@ describe('bound session key (ADR-2205)', () => {
     ).rejects.toThrow(/not the signed-in user/);
   });
 
+  it('sends nothing for the person shown once the extension uses another account, and ends their sign-in', async () => {
+    localStorage.setItem('nostr_user', JSON.stringify({ pubkey: 'ef'.repeat(32), isPowerUser: false })); // stored by an older version
+    await nostrAuth.initialize();
+    const told: unknown[] = [];
+    nostrAuth.onAuthStateChanged((s) => told.push(s.ended));
+    await expect(nostrAuth.signRequest(`${ORIGIN}/api/graph`, 'GET')).rejects.toThrow(/changed/);
+    expect(binds).toHaveLength(0);
+    expect(signEvent).toHaveBeenCalledOnce();
+    expect(nostrAuth.getCurrentUser()).toBeNull();
+    expect(told.at(-1)).toMatch(/another account/);
+    expect(localStorage.getItem('nostr_user')).toContain('efef'); // another tab may hold their key
+  });
+
+  it('sends none of several writes begun together, signed as the other account or unsigned', async () => {
+    localStorage.setItem('nostr_user', JSON.stringify({ pubkey: 'ef'.repeat(32), isPowerUser: false }));
+    await nostrAuth.initialize();
+    const write = (n: number) => fetchWithAuth(`/solid/pods/me/${n}`, { method: 'PUT', body: `text ${n}` });
+    const done = await Promise.allSettled([1, 2, 3, 4, 5, 6, 7, 8].map(write));
+    expect(done.map((d) => d.status)).toEqual(Array(8).fill('rejected'));
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('sends no write whose person signs out while it is being signed', async () => {
+    await nostrAuth.login();
+    const before = apiCalls;
+    const write = fetchWithAuth('/solid/pods/me/1', { method: 'PUT', body: 'text' });
+    void nostrAuth.logout();
+    await expect(write).rejects.toThrow(/changed/);
+    expect(apiCalls).toBe(before);
+  });
+
+  it('gives no signature to a request whose person left while its text was being hashed', async () => {
+    await nostrAuth.login();
+    const waiting = nostrAuth.signRequest(`${ORIGIN}/solid/x`, 'PUT', 'text');
+    void nostrAuth.logout();
+    await expect(waiting).rejects.toThrow(/changed/);
+  });
+
+  it('takes an extension that writes its public key in capitals for the same person', async () => {
+    await nostrAuth.login();
+    signEvent.mockImplementation(async (e: any) => { const s = finalizeEvent(e, realSecret); return { ...s, pubkey: s.pubkey.toUpperCase() }; });
+    await expect(nostrAuth.signRequest(`${ORIGIN}/solid/x`, 'GET')).resolves.toBeTruthy();
+    expect(nostrAuth.getCurrentUser()?.pubkey).toBe(realPub);
+  });
+
+  it('leaves somebody in who entered their own key while the extension was asked', async () => {
+    await nostrAuth.login();
+    let sign: () => void = () => undefined;
+    const other = generateSecretKey();
+    signEvent.mockImplementation((e: any) => new Promise((ok) => { sign = () => ok(finalizeEvent(e, other)); }));
+    const waiting = nostrAuth.signRequest(`${ORIGIN}/solid/x`, 'GET');
+    await vi.waitFor(() => expect(signEvent).toHaveBeenCalledTimes(2));
+    await nostrAuth.loginWithKey(realPub, realSecret.slice());
+    sign();
+    await expect(waiting).rejects.toThrow(/not the signed-in/);
+    expect(nostrAuth.isAuthenticated()).toBe(true);
+  });
+
+  it('an extension that names one account and signs with another signs nobody in', async () => {
+    (window as any).nostr.getPublicKey = vi.fn(async () => 'ef'.repeat(32));
+    const told: unknown[] = [];
+    nostrAuth.onAuthStateChanged((s) => told.push(s.ended));
+    expect((await nostrAuth.login()).authenticated).toBe(false);
+    expect(told.at(-1)).toMatch(/another account/);
+  });
+
   it('shares one bind between concurrent first requests', async () => {
     await nostrAuth.login();
     await nostrAuth.logout();
@@ -293,7 +360,8 @@ describe('bound session key (ADR-2205)', () => {
   it('keeps no key of the person somebody signs in over', async () => {
     await nostrAuth.login();
     expect(nostrAuth.hasSessionKey()).toBe(true);
-    (window as any).nostr.getPublicKey = vi.fn(async () => 'cd'.repeat(32));
+    const other = generateSecretKey();
+    (window as any).nostr = { getPublicKey: async () => getPublicKey(other), signEvent: async (e: any) => finalizeEvent(e, other) };
     const give = slowBind();
     const login = nostrAuth.login();
     await vi.waitFor(() => expect(binds).toHaveLength(2));
@@ -361,14 +429,14 @@ describe('bound session key (ADR-2205)', () => {
     it('ends a passkey sign-in too, also in a development build', async () => {
       vi.stubEnv('DEV', true);
       vi.stubEnv('VITE_DEV_MODE_AUTH', 'true');
-      await nostrAuth.loginWithPasskey(realPub, realSecret.slice()); // wiped at sign-out
+      await nostrAuth.loginWithKey(realPub, realSecret.slice()); // wiped at sign-out
       expect(nostrAuth.isAuthenticated()).toBe(true);
       elsewhere(null);
       await vi.waitFor(() => expect(nostrAuth.getCurrentUser()).toBeNull());
     });
 
     it.each(['extension', 'passkey'])('is noticed before the next signature, though the event has not come yet (%s)', async (how) => {
-      if (how === 'passkey') await nostrAuth.loginWithPasskey(realPub, realSecret.slice()); else await nostrAuth.login();
+      if (how === 'passkey') await nostrAuth.loginWithKey(realPub, realSecret.slice()); else await nostrAuth.login();
       localStorage.setItem('nostr_user', JSON.stringify({ pubkey: 'ef'.repeat(32) }));
       signEvent.mockClear();
       await expect(nostrAuth.signRequest(`${ORIGIN}/api/settings/physics`, 'PUT', '{}')).rejects.toThrow(/changed/);
@@ -398,7 +466,7 @@ describe('bound session key (ADR-2205)', () => {
       await nostrAuth.login();
       localStorage.removeItem('nostr_user');
       expect(nostrAuth.followOtherTabs()).toBe(true);
-      await nostrAuth.loginWithPasskey('ef'.repeat(32), realSecret.slice());
+      await nostrAuth.loginWithKey('ef'.repeat(32), realSecret.slice());
       await new Promise((r) => setTimeout(r, 20));
       expect(nostrAuth.getCurrentUser()?.pubkey).toBe('ef'.repeat(32));
     });

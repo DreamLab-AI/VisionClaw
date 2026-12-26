@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 2026-12-26: whose sign-in it is
+
+- Whoever signed in with their own key signs in again after a reload, also with a signing extension in the browser. The page
+  used to go on showing the key's person while the extension signed the requests, perhaps as somebody else.
+- When the signing extension has been switched to another account, nothing it signs is sent in the name of the person shown:
+  their sign-in ends and the card says why. Only role changes and the like were refused before.
+- Keys that older versions left in the tab's storage are wiped at the start. They used to be read back.
+
 ### 2026-12-26: the graph in levels
 
 - With "Levels" on (Layout, called "DAG Layering" before the ninth bundle) every class lies at the height of its
