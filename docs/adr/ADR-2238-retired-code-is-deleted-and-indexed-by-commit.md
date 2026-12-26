@@ -311,3 +311,9 @@ files. Every commit and path above was resolved with `git cat-file -e`.
 | Transmission, clearcoat, clearcoat roughness and iridescence of gems | `client/src/features/control-center/registry/groups/look.ts`, applied in `GemNodes.tsx` | nothing; no node has a physical material |
 | Bioluminescent Intensity, Nucleus Glow, Breathing Speed and Breathing Amplitude of agents | `registry/groups/agents.ts`, computed in `GemNodes.tsx` | nothing; agents glow by their status |
 | Pulse Strength | `registry/groups/atmosphere.ts`, computed in `GemNodes.tsx` | Gem Pulse |
+
+### Desktop settings, 2026-12-26 (at `633141b24`)
+
+| What it was | Where | Now |
+|---|---|---|
+| Label Layout Cadence (`visualisation.rendering.labelLayoutEvery`) | `registry/groups/labels.ts`; its reader left with the label budget (`bbd3b5e42`) | nothing; the label budget of ADR-2186 paces itself |

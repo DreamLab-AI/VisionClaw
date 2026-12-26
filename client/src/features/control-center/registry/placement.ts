@@ -187,8 +187,6 @@ export const PATH_PLACEMENT: Record<string, Placement> = {
   // Lighting & Rendering held two performance budgets.
   'visualisation.rendering.maxEdgesCeiling': ['system', 'Performance'],
   'visualisation.rendering.softwareFallback': ['system', 'Performance'],
-  // Label layout cadence is a performance budget (ADR-2186 §5).
-  'visualisation.rendering.labelLayoutEvery': ['system', 'Performance'],
   // ADR-2182: the glow scope sits with the glow controls.
   'visualisation.graphView.nodes.bloomScope': ['look', 'Emphasis glow'],
   // ADR-2183: grey-out strength is emphasis, not encoding.

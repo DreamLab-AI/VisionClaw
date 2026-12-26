@@ -38,7 +38,7 @@ export interface RegistryField {
   path?: string;
   /** transient client-local key (analytics grouping); mutually exclusive with path */
   localKey?: string;
-  /** seed value for a transient localKey field (initialises the panel's local map) */
+  /** seed value for a transient localKey field; for a stored one, what acts while nothing is stored (the row shows it) */
   default?: string | number | boolean;
   min?: number;
   max?: number;

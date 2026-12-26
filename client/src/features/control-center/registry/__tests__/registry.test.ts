@@ -22,7 +22,7 @@ const { resolve } = getBuiltin('path') as typeof import('path');
 const EXPECTED_GROUP_COUNTS: Record<string, number> = {
   motion: 84, // + the two stored ontology-constraint keys (ADR-2192); - Iterations and the maturity spacing, which nothing reads (ADR-2272)
   look: 21, // + knowledge node size, Gem Glow and Gem Pulse; - five gem controls nothing drawn reads (ADR-2272, ADR-2273)
-  labels: 6, // Label Draw Distance retired (ADR-2186: no distance cull)
+  labels: 5, // - Label Layout Cadence (nothing read it); Label Draw Distance retired (ADR-2186: no distance cull)
   quality: 36, // + Hull Outline (ADR-2272); // RuVector Integration removed (dead, settings audit 2026-11-06); + Max Nodes, Nodes Shown and the three Ontology Pipeline switches (ADR-2192)
   atmosphere: 31, // - Pulse Strength (ADR-2273)
   ai: 2,
@@ -41,7 +41,7 @@ const EXPECTED_SECTION_COUNTS: Record<string, number> = {
   layout: 80, // + Reasoner Constraints and their strength (ADR-2192)
   look: 49, // + Room Size of the headset (ADR-2271); - Pulse Strength (ADR-2273)
   agents: 26,
-  system: 27, // + the three Ontology Pipeline switches in Services (ADR-2192)
+  system: 26, // - Label Layout Cadence; + the three Ontology Pipeline switches in Services (ADR-2192)
 };
 
 /**
@@ -338,7 +338,7 @@ describe('control-center settings registry', () => {
 
   it('(b3) ADR-2189 deleted every dead path: none is still a control', () => {
     // 37 from ADR-2189 + 4 from the 2026-11-06 settings audit (node opacity, RuVector, Auth x2)
-    expect(DEAD_PATHS).toHaveLength(41);
+    expect(DEAD_PATHS).toHaveLength(42);
     // sizeScheme, edges.colorByType, edges.widthByWeight, and labels.desktopFontSize
     // (replaced by graphView.labels.fontPx when the render lane landed ADR-2186)
     // + the five legacy visualisation.bloom.* paths (replaced by visualisation.glow.*, settings audit 2026-11-06)
@@ -347,7 +347,7 @@ describe('control-center settings registry', () => {
     // generic knowledge edges.color (→ agent mode's edge colour), Show Clusters,
     // Show Communities (→ colour scheme = Cluster / Community)
     expect(MERGED_PATHS).toHaveLength(3);
-    expect(new Set(ADR_2189_REMOVED_PATHS).size).toBe(54);
+    expect(new Set(ADR_2189_REMOVED_PATHS).size).toBe(55);
     for (const [from, to] of Object.entries(RENAMED_PATHS)) {
       expect(ADR_2189_REMOVED_PATHS).toContain(from);
       expect(ALL_PATHS, to).toContain(to);

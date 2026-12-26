@@ -50,20 +50,20 @@ describe('rendering paths the server RenderingSettings struct does not have', ()
   it('agent colours keep their nesting and go to the visual bucket, not flattened into rendering', async () => {
     await updateSettingsByPaths([
       { path: 'visualisation.rendering.agentColors.coder', value: '#13579b' },
-      { path: 'visualisation.rendering.labelLayoutEvery', value: 4 },
+      { path: 'visualisation.rendering.maxEdgesCeiling', value: 4096 },
       { path: 'visualisation.rendering.ambientLightIntensity', value: 0.7 },
     ]);
     const rendering = putBody('/settings/rendering');
     expect(rendering).toMatchObject({ ambientLightIntensity: 0.7 });
     expect(rendering).not.toHaveProperty('coder');
-    expect(rendering).not.toHaveProperty('labelLayoutEvery');
-    // agent colours are shared; the label-layout cadence is a per-device budget and stays in
+    expect(rendering).not.toHaveProperty('maxEdgesCeiling');
+    // agent colours are shared; the edge memory budget is a per-device budget and stays in
     // this browser (one weak laptop must not change it for every viewer)
     expect(putBody('/settings/visual')).toEqual({ rendering: { agentColors: { coder: '#13579b' } } });
   });
 
   it('the per-device performance budgets have no server bucket', () => {
-    for (const k of ['maxEdgesCeiling', 'softwareFallback', 'labelLayoutEvery']) {
+    for (const k of ['maxEdgesCeiling', 'softwareFallback']) {
       expect(serverBucketForPath(`visualisation.rendering.${k}`), k).toBeNull();
       expect(serverBucketFor(`visualisation.rendering.${k}`), k).toBeNull();
     }

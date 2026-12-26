@@ -381,7 +381,7 @@ Desktop built on `feat/gv-menus` (rebased onto the integration branch; final wir
 - Neither `bloom.*` nor `nodes.opacity` appears in either `ia.json`.
 - Removed paths now total 53 (41 dead, 9 replaced, 3 merged; `ADR_2189_REMOVED_PATHS`, `:116`), against 44 before.
 
-**Scope (`7800b213f`).** `maxEdgesCeiling`, `softwareFallback` and `labelLayoutEvery` tune one machine's GPU and CPU, so they have no server bucket. They are scoped "This browser only" and stay in System › Performance. The agent colours stay shared.
+**Scope (`7800b213f`).** `maxEdgesCeiling`, `softwareFallback` and `labelLayoutEvery` tune one machine's GPU and CPU, so they have no server bucket. They are scoped "This browser only" and stay in System › Performance. (`labelLayoutEvery` was removed on 26 December 2026: since ADR-2186 nothing read it.) The agent colours stay shared.
 
 **Unchanged.** `visualisation.graphView.explore.hideFiltered` sits in Explore › Filters (`placement.ts:191`), as recorded above. The seven sections, their hotkeys and the generated-from-registry rule (the Decision) hold.
 

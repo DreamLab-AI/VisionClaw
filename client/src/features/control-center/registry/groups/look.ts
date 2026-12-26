@@ -4,6 +4,7 @@
  * material — migrated from the legacy Graph + Effects tabs. Paths verbatim.
  */
 import type { GroupData, RegistryField } from '../types';
+import { DEFAULT_EDGE_CEILING } from '../../../graph/utils/edgeCeiling';
 
 const fields: RegistryField[] = [
   // Nodes
@@ -22,7 +23,7 @@ const fields: RegistryField[] = [
   // Lighting & Rendering
   { key: 'ambientLight', subgroup: 'Lighting & Rendering', label: 'Ambient Light', type: 'slider', min: 0, max: 2, step: 0.1, path: 'visualisation.rendering.ambientLightIntensity', description: 'Overall scene brightness', macro: 'luminosity' },
   { key: 'directionalLight', subgroup: 'Lighting & Rendering', label: 'Direct Light', type: 'slider', min: 0, max: 2, step: 0.1, path: 'visualisation.rendering.directionalLightIntensity', description: 'Directional light intensity' },
-  { key: 'maxEdgesCeiling', subgroup: 'Lighting & Rendering', label: 'Edge memory budget', type: 'slider', min: 1024, max: 262144, step: 1024, path: 'visualisation.rendering.maxEdgesCeiling', description: 'Hard cap on dynamically-grown edge instance capacity (Phase 6)' },
+  { key: 'maxEdgesCeiling', subgroup: 'Lighting & Rendering', label: 'Edge memory budget', type: 'slider', min: 1024, max: 262144, step: 1024, path: 'visualisation.rendering.maxEdgesCeiling', default: DEFAULT_EDGE_CEILING, description: 'How many links can be drawn as tubes close up. A larger number takes more graphics memory; links beyond it are left out' },
   { key: 'softwareFallback', subgroup: 'Lighting & Rendering', label: 'Software WebGL Fallback', type: 'select', options: ['auto', 'force-on', 'force-off'], path: 'visualisation.rendering.softwareFallback', description: 'Behaviour on software-rendered WebGL contexts (SwiftShader/llvmpipe)' },
   // Selection
   { key: 'selectionHighlightColor', subgroup: 'Selection', label: 'Selection Color', type: 'color', path: 'visualisation.interaction.selectionHighlightColor', description: 'Edge color when node is selected' },

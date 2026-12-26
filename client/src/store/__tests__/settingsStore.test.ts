@@ -382,13 +382,12 @@ describe('settingsStore', () => {
 
   describe('ensureLoaded (lazy hydration merge)', () => {
     it('deep-merges server subtrees over client state without dropping client-only keys', async () => {
-      // Client has touched visualisation.rendering.labelLayoutEvery and holds two
-      // other client-known keys the server never round-trips.
+      // Client has touched visualisation.rendering.maxEdgesCeiling and holds another
+      // client-known key the server never round-trips.
       useSettingsStore.setState({
         partialSettings: {
           visualisation: {
             rendering: {
-              labelLayoutEvery: 5,
               maxEdgesCeiling: 1000,
               softwareFallback: true,
               ambientLightIntensity: 0.1, // stale client value the server will overwrite
@@ -396,12 +395,12 @@ describe('settingsStore', () => {
           },
         } as Record<string, unknown>,
         settings: {} as Record<string, unknown>,
-        loadedPaths: new Set(['visualisation.rendering.labelLayoutEvery']),
+        loadedPaths: new Set(['visualisation.rendering.maxEdgesCeiling']),
         initialized: true,
       });
 
       // getSettingsByPaths returns the FULL canonical tree; the server response
-      // omits the three client-known rendering keys.
+      // omits the two client-known rendering keys.
       mockGetSettingsByPaths.mockResolvedValueOnce({
         visualisation: {
           rendering: {
@@ -417,7 +416,6 @@ describe('settingsStore', () => {
         .visualisation as Record<string, unknown>).rendering as Record<string, unknown>;
 
       // Client-only keys survive the GET (this is the defect-4 regression).
-      expect(rendering.labelLayoutEvery).toBe(5);
       expect(rendering.maxEdgesCeiling).toBe(1000);
       expect(rendering.softwareFallback).toBe(true);
       // Server values win per-key where present.

@@ -9,6 +9,7 @@ import {
 import { DEFAULT_GLOW_SETTINGS } from '../../../api/settings/defaults';
 import { useSettingsStore } from '../../../store/settingsStore';
 import type { GemMaterialSettings, GlowSettings } from '../../settings/config/settings';
+import { DEFAULT_EDGE_CEILING } from '../utils/edgeCeiling';
 
 /**
  * Phase 6 (ADR-04 D1, D3, D4): edge capacity is dynamic and configured —
@@ -39,7 +40,6 @@ import type { GemMaterialSettings, GlowSettings } from '../../settings/config/se
  * (overlapping nodes) case by scaling to zero.
  */
 const EDGE_INITIAL = 1024;
-const DEFAULT_EDGE_CEILING = 65536;
 const EMPTY_POINTS: number[] = [];
 
 /**
