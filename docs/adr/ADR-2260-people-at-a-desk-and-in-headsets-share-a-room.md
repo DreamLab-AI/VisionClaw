@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 3e62796aed7933475b7d49cad9033074cdcfce0d
+verified_commit: 6f05b4b00516d88e689b9a11d6c040634e4794ae
 verified_paths: [crates/visionclaw-xr-presence/src/participants.rs, src/actors/presence_actor.rs, src/actors/room_roster.rs, src/handlers/presence_handler.rs, src/handlers/socket_flow_handler/desk_seat.rs, src/services/node_sight.rs, client/src/features/room-presence, xr-client/scripts/room_marks.gd]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the presence sign-in changes; the first session with a real headset and a desk
@@ -134,5 +134,11 @@ in a narrow window panel and legend left the screen.
 ## Re-verified 2026-12-26 (`3e62796ae`, test(client): each reason stays with its own case)
 
 From the last review of #171: words written for one case could have been signed for another without a test noticing.
+
+**The decision holds.**
+
+## Re-verified 2026-12-26 (`6f05b4b00`, fix(client): Escape closes the corner panel one is in)
+
+And Layout Mode names its choices in words.
 
 **The decision holds.**
