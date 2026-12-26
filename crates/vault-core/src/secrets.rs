@@ -183,6 +183,52 @@ pub fn scan(text: &str) -> Vec<Finding> {
     out
 }
 
+/// Every credential in the YAML of a page's header.
+///
+/// [`scan`] and one form more: in YAML a literal is assigned with a colon, so
+/// `password: …` and `api_key: …` count when the value is the whole rest of the
+/// line. A title such as `Password: a history` is prose and does not.
+///
+/// ```
+/// use vault_core::secrets::{scan_header, CredentialKind};
+///
+/// let found = scan_header("type: Note\napi_key: AAAAAAAAAAAAAAAA\n");
+/// assert_eq!((found[0].line, found[0].kind), (2, CredentialKind::ApiKeyLiteral));
+/// assert!(scan_header("api_key: $OPENAI_API_KEY\n").is_empty());
+/// ```
+#[must_use]
+pub fn scan_header(yaml: &str) -> Vec<Finding> {
+    static P: OnceLock<Vec<(CredentialKind, Regex)>> = OnceLock::new();
+    let assigned = P.get_or_init(|| {
+        [
+            (CredentialKind::PasswordLiteral, "passw(?:or)?d", 8),
+            (CredentialKind::ApiKeyLiteral, "api[-_]?key", 12),
+        ]
+        .into_iter()
+        .map(|(kind, key, floor)| {
+            let re = format!(
+                r#"(?i)^[ \t]*(?:- +)*["']?{key}["']?[ \t]*:[ \t]+["']?[A-Za-z0-9._~+/=-]{{{floor},}}["']?[ \t]*(?:#.*)?$"#
+            );
+            (kind, Regex::new(&re).expect("static credential regex"))
+        })
+        .collect()
+    });
+    let mut out = scan(yaml);
+    for (index, line) in yaml.lines().enumerate() {
+        for (kind, regex) in assigned {
+            if regex.is_match(line) {
+                out.push(Finding {
+                    line: index + 1,
+                    kind: *kind,
+                });
+            }
+        }
+    }
+    out.sort_unstable_by_key(|f| (f.line, f.kind));
+    out.dedup();
+    out
+}
+
 /// `true` when `text` carries at least one credential.
 ///
 /// Cheaper to read at a call site that only gates on presence, and it short

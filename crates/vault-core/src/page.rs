@@ -383,6 +383,37 @@ impl Page {
             .collect()
     }
 
+    /// Every credential anywhere in the page, header and body, by file line.
+    ///
+    /// The header is read twice: as written, which finds comments and gives the
+    /// line, and as it is rendered for publication, which finds what an escape
+    /// in the YAML hides and what was set after the page was read. A credential
+    /// that only the second reading finds is reported on line 1.
+    #[must_use]
+    pub fn credentials(&self) -> Vec<crate::secrets::Finding> {
+        use crate::secrets::{scan, scan_header, Finding};
+        let written = frontmatter::split(&self.source).yaml.unwrap_or_default();
+        let mut out: Vec<Finding> = scan_header(written)
+            .into_iter()
+            // The opening `---` is line 1.
+            .map(|f| Finding {
+                line: f.line + 1,
+                ..f
+            })
+            .collect();
+        for f in scan_header(&self.frontmatter.render().unwrap_or_default()) {
+            if !out.iter().any(|known| known.kind == f.kind) {
+                out.push(Finding { line: 1, ..f });
+            }
+        }
+        out.extend(scan(&self.body).into_iter().map(|f| Finding {
+            line: self.body_line + f.line - 1,
+            ..f
+        }));
+        out.sort_unstable_by_key(|f| (f.line, f.kind));
+        out
+    }
+
     /// Re-render the page as it should appear on disk.
     ///
     /// # Errors
@@ -871,6 +902,66 @@ mod page_path_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Synthetic; never live.
+    const KEY: &str = "sk-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+
+    #[test]
+    fn credentials_are_found_in_every_part_of_a_page_by_file_line() {
+        let found = |text: &str| -> Vec<(usize, String)> {
+            let all = page(text).credentials();
+            all.iter().map(|f| (f.line, f.kind.to_string())).collect()
+        };
+        let key = |line| (line, "openai_key".to_owned());
+        for (text, expected) in [
+            (
+                format!("---\ntype: Note\nnote: {KEY}\n---\nText.\n"),
+                vec![key(3)],
+            ),
+            (
+                format!("---\ntype: Note\nlist:\n  - a: [x, {KEY}]\n---\n"),
+                vec![key(4)],
+            ),
+            (
+                format!("---\ntype: Note # {KEY}\n---\nText.\n"),
+                vec![key(2)],
+            ),
+            (format!("---\n{KEY}: x\n---\nText.\n"), vec![key(2)]),
+            (
+                format!("---\nnote: |\n  a\n  {KEY}\n---\n{KEY}\n"),
+                vec![key(4), key(6)],
+            ),
+            (format!("{KEY}\n"), vec![key(1)]),
+            // Escaped, it is only seen in what would be published.
+            (
+                format!("---\ntype: Note\nnote: \"\\x73{}\"\n---\n", &KEY[1..]),
+                vec![key(1)],
+            ),
+            (
+                "---\ntype: Note\npassword: \"AAAAAAAAAA\"\n---\n".to_owned(),
+                vec![(3, "password_literal".to_owned())],
+            ),
+        ] {
+            assert_eq!(found(&text), expected, "{text}");
+        }
+        for clean in [
+            "---\ntitle: 'Password: authentication'\napi_key: $OPENAI_API_KEY\n---\nText.\n",
+            "---\ntitle: API key: \n---\n",
+            "---\npassword: short\nabout: api-key-management-in-practice\n---\n",
+        ] {
+            if let Ok(p) = Page::parse("/v/A.md", "A.md", "A", clean) {
+                assert!(p.credentials().is_empty(), "{clean}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_credential_set_after_reading_is_found_too() {
+        let mut p = page("---\ntype: Note\n---\nText.\n");
+        assert!(p.credentials().is_empty());
+        p.frontmatter.set("note", KEY.into());
+        assert_eq!(p.credentials().len(), 1);
+    }
 
     fn page(text: &str) -> Page {
         Page::parse(

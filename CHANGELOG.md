@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 2026-12-26: credentials in a page's header
+
+- `vault validate` and `vault build` look for credentials in the header of a page too, and there also for `password: …` and
+  `api_key: …`. Only the body was searched, while the header is published with it. No page of the corpus has a match.
+
 ### 2026-12-26: decision records checked, questions listed
 
 - 99 decision records said "The decision holds" in some 2,200 places, most of them written by scripts, that record no check of
