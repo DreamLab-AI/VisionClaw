@@ -341,6 +341,52 @@ impl AcspClient {
         Ok(output.id().to_hex())
     }
 
+    /// Hand the relay an event that a person has signed, once. Without an answer the
+    /// relay is asked whether it holds the event, and it is not sent again.
+    pub(crate) async fn deliver(&self, ev: &nostr_bbs_core::event::NostrEvent) -> SendAttempt {
+        let event = match serde_json::to_string(ev)
+            .map_err(|e| e.to_string())
+            .and_then(|json| Event::from_json(json).map_err(|e| e.to_string()))
+        {
+            Ok(event) => event,
+            Err(e) => return SendAttempt::Refused(format!("invalid: {e}")),
+        };
+        match send_attempt(&self.client, &event).await {
+            SendAttempt::Transport(_) if relay_holds(&self.client, &event).await == Some(true) => {
+                SendAttempt::Stored
+            }
+            answer => answer,
+        }
+    }
+
+    /// The stored events that match. A read that fails is not an empty one.
+    pub(crate) async fn read(&self, filter: Filter) -> Result<Vec<Event>, String> {
+        fetch_filter(&self.client, filter, RELAY_LOOKUP_TIMEOUT).await
+    }
+
+    /// The forum's answer to a GET, `signed` (NIP-98) with the panel key if it asks for that.
+    pub(crate) async fn get_json(
+        &self,
+        url: &str,
+        signed: bool,
+    ) -> Result<serde_json::Value, String> {
+        let mut request = self.http.get(url);
+        if signed {
+            let secret = self.keys.secret_key().to_secret_bytes();
+            let auth = nostr_bbs_core::nip98::sign_request_header(&secret, url, "GET", None)
+                .map_err(|e| e.to_string())?;
+            request = request.header(reqwest::header::AUTHORIZATION, auth);
+        }
+        let answer = request.send().await.map_err(|e| e.to_string())?;
+        if !answer.status().is_success() {
+            return Err(format!("{url} answered {}", answer.status()));
+        }
+        let body = super::forum_confirmation::bounded_body(answer)
+            .await
+            .map_err(|e| format!("{e:?}"))?;
+        serde_json::from_slice(&body).map_err(|e| e.to_string())
+    }
+
     /// The signed kind-31402 this client published with id `request_id`, read
     /// back from its request journal, or `None` when it never published one.
     pub fn journaled_request(&self, request_id: &str) -> Option<nostr_bbs_core::event::NostrEvent> {

@@ -727,7 +727,7 @@ pub fn websocket_auth_header(protocols: &str) -> Result<Option<String>, Nip98Val
 /// empty path for `/`). An address without a host names no server, so it matches
 /// nothing. A proxy that publishes a route under another path says so to
 /// [`crate::utils::public_origin`], which builds `expected`.
-fn urls_match(expected: &str, actual: &str) -> bool {
+pub(crate) fn urls_match(expected: &str, actual: &str) -> bool {
     fn split(url: &str) -> Option<(String, &str)> {
         let after_scheme = url.find("://")? + 3;
         let path = url[after_scheme..]

@@ -390,6 +390,16 @@ Enter and Leave stand in each box's row under Show › Boxes (`hud_show_pages.gd
 
 **Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
+## Re-verified 2026-12-25 (`9f5b4b73c`, spoken replies)
+
+`graph_scene.gd`: the new Spoken replies switch reaches the voice control. `hud.gd`: one line that passes the state of the new Spoken replies switch to its page. `xr_prefs.gd`: one key for that switch. Boxes, rooms and portals are untouched.
+
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`2f195c030`, fixes to spoken replies)
+
+The merge joins two changes checked before, each above. The scripts now differ from main only by the Spoken replies switch and its key.
+
 ## Re-verified 2026-12-25 (`d65fb03f0`, small truths in the headset)
 
 `graph_scene.gd`: a sensor that says "not worn" and never takes it back no longer keeps both grips off; both opened and closed again, seen and in focus, count as wearing it. That squeeze itself takes nothing. `hud.gd`: two small doors for the Agents page, a line of text under its list and whether that list is open. Entering, leaving and the portals are untouched.
@@ -401,16 +411,6 @@ Decision 1 as amended above: the room's size is a setting (ADR-2271), no longer 
 ## Re-verified 2026-12-25 (`1a1d93ddc`, the headset signs its body)
 
 `graph_scene.gd` signs a write for the text of its body and sends that text. What this record decides is untouched.
-
-## Re-verified 2026-12-25 (`9f5b4b73c`, spoken replies)
-
-`graph_scene.gd`: the new Spoken replies switch reaches the voice control. `hud.gd`: one line that passes the state of the new Spoken replies switch to its page. `xr_prefs.gd`: one key for that switch. Boxes, rooms and portals are untouched.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`2f195c030`, fixes to spoken replies)
-
-The merge joins two changes checked before, each above. The scripts now differ from main only by the Spoken replies switch and its key.
 
 ## Re-verified 2026-12-25 (`b6c9fcde5`, the headset's pieces together)
 
@@ -484,5 +484,11 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 ## Re-verified 2026-12-25 (`d238bd563`, one second press)
 
 The second press is one script for its four places and counts from when its question was drawn; a teleport reaches across the room and stays inside it; a refused write says what is missing. Nothing this record decides is altered.
+
+**Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`6d39237a8`, tasks and results by headset)
+
+`graph_scene.gd`: two readers give the voice control the agents that this wearer was sent, and the one selected. `hud.gd`: the card of a spoken task is an overlay of the panel, and results from the forum join the list of cases. Boxes, rooms and portals are untouched.
 
 **Not checked clause by clause.** Checked by reading the diff.

@@ -16,6 +16,7 @@ const HudIa := preload("res://scripts/hud_ia.gd")
 const Widgets := preload("res://scripts/hud_widgets.gd")
 const StateButton := preload("res://scripts/hud_state_button.gd")
 const Decisions := preload("res://scripts/hud_decisions.gd")
+const TaskCard := preload("res://scripts/hud_task.gd")
 const Document := preload("res://scripts/hud_document.gd")
 const ShowPages := preload("res://scripts/hud_show_pages.gd")
 const FindPages := preload("res://scripts/hud_find_pages.gd")
@@ -72,6 +73,7 @@ signal reconnect_pressed()
 var widgets := Widgets.new()
 var decisions := Decisions.new()
 var document := Document.new()
+var task := TaskCard.new()
 var show_pages := ShowPages.new()
 var find_pages := FindPages.new()
 var agents_pages := AgentsPages.new()
@@ -145,6 +147,8 @@ func _ready() -> void:
 	decisions.setup(self, intervention_panel, $DecideHttp)
 	add_child(document)
 	document.setup(self, document_panel, $DocHttp)
+	task.setup(self)
+	add_overlay(task)
 	# Batch the canvas (boxes as atlas nine-patches under the text), then render
 	# the panel only when a control redraws.
 	HudBatchingScript.attach($HudViewport)
@@ -551,6 +555,7 @@ func _on_connection_status(connected: bool) -> void:
 	_connected = connected
 	_refresh_connection()
 	room_pages.set_connected(connected)
+	decisions.results.set_connected(connected)
 	_refresh_room_line()
 
 

@@ -109,3 +109,9 @@ Where an earlier section says, in any wording, that the decision holds or is una
 ## After the review, 2026-12-26 at `c72761509`
 
 `tests/presence_sign_in.rs`: the test of the proxy files now reads every route that leads to the server, and found one that did not pass the dialled host, `/ws/mcp-relay` in the development file. It does now (ADR-2274). The tests of this record's clauses are unchanged and pass. They hold.
+
+## Re-verified 2026-12-25 (`6d39237a8`, tasks and results by headset)
+
+`signer.rs` signs one more kind of event, the confirmation of a spoken task (27262). It is no sign-in, and a sign-in is none; the sign-in is made by the same code as before, from the same parts.
+
+**Not checked clause by clause.** Checked by reading the diff.

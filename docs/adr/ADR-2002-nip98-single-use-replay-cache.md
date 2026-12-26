@@ -148,7 +148,6 @@ Governed paths changed in the Wave 3 landing commit: docs/SECURITY-profiles.md: 
 
 Governed paths changed in the doc-sync commit: docs/SECURITY-profiles.md — frontmatter `version`/`verified_commit` bump and changelog entry for the Remediation — 2026-09-05 section, plus narrative corrections; no code or citation this record depends on changed. `verified_commit` moved to the doc-sync commit.
 
-
 ## Source closeout verification — 2026-09-07
 
 `admit_signed_in` now applies the per-pubkey quota after cryptographic verification and before the global claim under one mutex. Existing single-use TTL/capacity invariants remain; the signed WebSocket carrier enters the same validator. Fairness/expiry, replay and URL-binding tests pass. This remains process-local, not cross-replica replay protection.
@@ -352,8 +351,6 @@ The pod, socket and command changes of `fix/socket-followups-2026-12-22` are mer
 The merged tree of the revamp branches. `docs/SECURITY-profiles.md`: its line citations into `src/` point at the current lines. The replay rules are unchanged.
 
 **Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; no test was run for this stamp.
-
-
 
 ## Re-verification — 2026-12-23 (`d40cb1afe`, presence)
 
@@ -562,3 +559,15 @@ Since that check `docs/SECURITY-profiles.md` alone changed among the cited files
 ## The owner's answers, 2026-12-26 at `9ec74c381`
 
 `docs/SECURITY-profiles.md` changed: version 0.1.19, the table of questions now has the owner's answers, and signatures on decisions are required unless the setting says no (ADR-2274). Invariant 4, on which this record rests, was read again and is unchanged. The decision holds.
+
+## Re-verified 2026-12-25 (`6d39237a8`, tasks and results by headset)
+
+`urls_match` is used in one more place, the confirmation of a spoken task (ADR-2262, decision 11), and is unchanged. `SECURITY-profiles.md` gains two paragraphs. Sign-in and its replay cache are untouched.
+
+**Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`912707256`, spoken work needs a confirmation)
+
+`SECURITY-profiles.md` says that the older voice ways give no agent work (ADR-2262, decision 15). Sign-in and its replay cache are untouched.
+
+**Not checked clause by clause.** Checked by reading the diff.

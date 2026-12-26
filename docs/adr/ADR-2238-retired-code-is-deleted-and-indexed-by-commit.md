@@ -304,6 +304,29 @@ history and must not be reused.
 | The Management API's status (`GET /v1/status`), a message that nobody sent. Its reader could not parse agentbox's real reply, whose uptime is a fraction and which has no pid | `GetSystemStatus`, `SystemStatusInfo` in `src/actors/task_orchestrator_actor.rs`; `get_system_status`, `SystemStatus` in `src/services/management_api_client.rs` | nothing |
 | Two agent panels that were exported and mounted nowhere, and the feed only the second one read | `SystemHealthPanel.tsx`, `AgentTelemetryStream.tsx` in `client/src/features/bots/components/`; `client/src/features/bots/hooks/useAgentActionFeed.ts` | `SwarmObservabilityPanel` and `ActivityLogPanel` |
 
+### Spoken work for agents without a confirmation, 2026-12-25 (ADR-2262, decision 15)
+
+`git show 0cd165997:<path>` has all of these.
+
+| Feature | Where | Now |
+|---|---|---|
+| Starting an agent, or handing the swarm a task, from a recording | `src/services/speech_service.rs`, the arms `SpawnAgent` and `ExecuteTask`; `call_swarm_init` and `call_task_orchestrate` in `src/utils/mcp_connection.rs` | `task_propose` and `task_confirm`, or the panel |
+| A spoken command to the selected agent, with a question back when it was unclear | `process_governed_voice` and `process_voice_intent` in `src/handlers/speech_socket_handler.rs` | the same |
+| A spoken change of settings through the settings assistant | `src/actors/voice_interface_actor.rs` | the command box of the Control Center |
+
+Three modules had no other caller. The owner: "yes, delete the three unused voice modules". The last commit that had
+them is `9d36bc354`, so `git show 9d36bc354:src/services/<file>` has each.
+
+| Module | What it did | Went with it |
+|---|---|---|
+| `voice_intent_client.rs` | signed a spoken command as an action request (kind 31402) and posted it to the agent runtime's `/v1/voice-intent` | `VOICE_INTENT_URL`, `MANAGEMENT_URL` and their `AGENTBOX_` names; `tests/voice_intent_roundtrip.rs`; the agent bound to push to talk in `audio_router.rs`; canary `CANARY-VC-COM15-PTT` |
+| `voice_clarification.rs` | held an unclear command and asked back | `VISIONCLAW_VOICE_CONFIDENCE_THRESHOLD`; the pending question in `voice_context_manager.rs`; canary `CANARY-VC-V3-REPAIR` |
+| `jev_voice.rs` | had Jev judge whether a command was clear | `VISIONCLAW_JEV_VOICE_INTENT` (VC-35-S1-01) |
+
+To get one back: `git checkout 9d36bc354 -- src/services/<file>`, its line in `src/services/mod.rs` and its field in
+`AppState`. It then needs the confirmation of ADR-2262, decision 11, before it may give an agent work. An environment
+that still has these variables is accepted, and they are not read. `is_canonical_did` is in `src/uri/mod.rs` now.
+
 ## Verification
 
 At `verified_commit`: `cargo test --workspace` passed 4,686 tests with none failing; the

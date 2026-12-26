@@ -5464,6 +5464,20 @@ func _work_agent_name(wire_id: int) -> String:
 	return "agent %d" % wire_id
 
 
+## The agents this wearer was sent and that are here: {id: wire id, label}.
+func work_agents() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for wire_id: int in _embodied:
+		out.append({"id": wire_id, "label": _work_agent_name(wire_id)})
+	return out
+
+
+## The wire id of the agent the wearer selected, or -1.
+func selected_work_agent() -> int:
+	var found: Variant = _embodied.find_key(_selected_agent_id)
+	return found if found != null else -1
+
+
 func _scene_id_for(wire_id: int) -> String:
 	return "agent_%d" % wire_id
 

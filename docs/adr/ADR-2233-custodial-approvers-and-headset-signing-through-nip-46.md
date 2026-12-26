@@ -26,6 +26,8 @@ acceptance_boundary: Source and unit tests on branch fix/golden-thread-2026-12-2
 
 > **Accepted 2026-12-20 by the owner's rulings, quoted below. Built on branch `fix/golden-thread-2026-12-20` (`4c772288d`, `aafb185d2`); not running anywhere.** Activation needs the roster set in the operator's environment, a signer paired from the control centre, and a rebuild and restart.
 
+> **Extended 2026-12-25 (ADR-2262, decisions 12 to 14).** D5 also has the person's signer sign what a task confirmed in the headset is made of: a kanban card (30302) and an agent intent (38000), and the decision (31403) on an agent's result on the forum's board. It is the same pairing, the same comparison of what comes back with what was asked for, and no second mechanism. The owner: "confirmation in the headset explicitly should have the same authority as that user approving in the forum". Of the forum's record of it: "that's the governance record of most merit i think"; so for these events VisionClaw keeps no record of its own.
+
 ## Context
 - Since the golden-thread changes (ADR-2006 notes of 2026-12-20) a decision is attributed only from a verified kind-31403 signed by a key on `VISIONCLAW_DECISION_APPROVERS`, not the proposal's signer, bound to the stored case.
 - The roster held bare keys, so a key an agent holds for the owner would read exactly like the owner's own signature.
@@ -862,6 +864,12 @@ The merge joins two sides that were each verified above: `hud.gd` has only the h
 
 **Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
+## Re-verified 2026-12-25 (`9f5b4b73c`, spoken replies)
+
+`hud.gd`: one line that passes the state of the new Spoken replies switch to its page. No approval or signing step changes.
+
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
+
 ## Re-verified 2026-12-25 (`4aa169008`, Every kind of page reads its domain by one rule)
 
 Class pages read the older key source-domain too. A domain is a plain name; anything else counts as not written.
@@ -885,12 +893,6 @@ All seven reviewed branches are in.
 ## Re-verified 2026-12-25 (`1a1d93ddc`, the headset signs its body)
 
 `hud_decisions.gd` signs the decision and the cancel request for their bodies, with the same device key. The intent itself and the server's steps are untouched.
-
-## Re-verified 2026-12-25 (`9f5b4b73c`, spoken replies)
-
-`hud.gd`: one line that passes the state of the new Spoken replies switch to its page. No approval or signing step changes.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`b6c9fcde5`, the headset's pieces together)
 
@@ -1066,5 +1068,11 @@ The new transitions and the text made anew are described in the note of this day
 ## Re-verified 2026-12-25 (`659a2720a`, an elevation applies exactly what was signed)
 
 The state table in `lifecycle.rs` has the same twenty moves; closing a case to propose it anew uses two of them. The note on applying exactly what was signed describes the code. Admission, approver labels and headset signing are unchanged.
+
+**Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`6d39237a8`, tasks and results by headset)
+
+The human's own signer (D5) now also signs the card and the intent of a spoken task and the decision on an agent's result, each compared with what was shown after it is signed (ADR-2262, decisions 12 and 14; the dated note above). The routes for cases, their states and their checks are as before. `client.rs` can hand the relay an event once, read stored ones, and ask the forum.
 
 **Not checked clause by clause.** Checked by reading the diff.

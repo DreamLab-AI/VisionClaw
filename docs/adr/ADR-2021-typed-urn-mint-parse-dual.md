@@ -414,3 +414,9 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - parse_dual() accepts a persisted urn:ngm:* opaquely as LegacyNgm (`src/uri/mod.rs:586-603`)
 - urn:ngm:graph:* names are recognised but never rewritten (by search)
 - 2026-11-07 fix: the corpus sync activity id is minted by the constructor (`crates/visionclaw-adapters/src/corpus_history.rs:116-121`)
+
+## Re-verified 2026-12-25 (`e735fb4ac`, unused voice modules deleted)
+
+`is_canonical_did` moved to `src/uri/mod.rs` unchanged, from a deleted voice module. It asks `parse`, so what counts as a `did:nostr` is still decided in one place.
+
+**Not checked clause by clause.** Checked by reading the diff.

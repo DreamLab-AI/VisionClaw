@@ -318,6 +318,12 @@ Five reviewed branches together: private names in titles, ontology classes durin
 
 **Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
+## Re-verified 2026-12-25 (`9f5b4b73c`, spoken replies)
+
+`DATA-authority-erasure.md` says where a spoken reply goes (ADR-2262). The relation law is untouched.
+
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
+
 ## Re-verified 2026-12-25 (`8325de27e`, Try for an engine ever more rarely)
 
 Without a card the attempts have a growing pause, the log stays quiet and the desktop says that the layout stands still. What these records decide is unchanged.
@@ -363,12 +369,6 @@ The merge joins two changes to how the text of a page is judged. Relation laws a
 After five failed steps in a row, or a layout that ran away, the settlement answer has engineFailed and the desktop says Layout stopped. A changed force now clears the failed mark; before, it gave one step and the layout stood still for good.
 
 **Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-25 (`9f5b4b73c`, spoken replies)
-
-`DATA-authority-erasure.md` says where a spoken reply goes (ADR-2262). The relation law is untouched.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`16cbfaa71`, Eighth bundle: reviewed parts together)
 
@@ -439,5 +439,11 @@ Since that check `docs/DATA-authority-erasure.md` alone changed among the cited 
 ## Re-verified 2026-12-25 (`2b18d556c`, an approved case can wait)
 
 The filter gained a list of hidden names in a given spelling; relation laws are not touched.
+
+**Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`912707256`, spoken work needs a confirmation)
+
+`DATA-authority-erasure.md` says that the words of a recording reach no agent (ADR-2262, decision 15). The relation law is untouched.
 
 **Not checked clause by clause.** Checked by reading the diff.

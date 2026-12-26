@@ -672,10 +672,6 @@ The registry gains the approval state (ADR-2267). Nothing about Codescape change
 
 **Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff to main.
 
-## Re-verified 2026-12-25 (`cdfb4abcd`, voice on a local network)
-
-`PROTOCOL-registry.md` gains the `challenge` frame of `/ws/speech`. Nothing of Codescape changes. `PROTOCOL-registry.md` says that a socket signed in with one takes held speech only.
-
 ## Re-verified 2026-12-25 (`9f5b4b73c`, spoken replies)
 
 The registry gains three frames on `/ws/speech` for spoken replies (ADR-2262). Nothing about Codescape changed.
@@ -687,6 +683,10 @@ The registry gains three frames on `/ws/speech` for spoken replies (ADR-2262). N
 The registry says that sound on `/ws/speech` is followed by pings (ADR-2262). Nothing about Codescape changed.
 
 **Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`cdfb4abcd`, voice on a local network)
+
+`PROTOCOL-registry.md` gains the `challenge` frame of `/ws/speech`. Nothing of Codescape changes. `PROTOCOL-registry.md` says that a socket signed in with one takes held speech only.
 
 ## Re-verified 2026-12-25 (`b741917a7`, No height tells of a hidden page, and the order of the graph decides no level)
 
@@ -774,3 +774,27 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - A6.1: one capability table, granting Codescape none of the listed surfaces; unknown mode treated as VisionClaw (`xr-client/scripts/backend_caps.gd`)
 - A6.2: gates sit inside the request helpers (`xr-client/scripts/graph_scene.gd:2852`, `backend_connection.gd`)
 - A6.3: affected buttons are greyed with the reason (`xr-client/scripts/hud_widgets.gd`, `hud.gd:727`)
+
+## Re-verified 2026-12-25 (`6d39237a8`, tasks and results by headset)
+
+The registry gains the frames of a spoken task on `/ws/speech` and two routes under `/api/broker/results` (ADR-2262). Nothing about Codescape changed.
+
+**Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`912707256`, spoken work needs a confirmation)
+
+The registry says that a `voice_command` is answered and not sent (ADR-2262, decision 15). Nothing about Codescape changed; its own voice is not covered by that rule.
+
+**Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`26c2dd004`, what became of a spoken task)
+
+The registry gains `warning` in a proposed `task` and two codes for `task_cancel` (ADR-2262). Nothing about Codescape changed.
+
+**Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`e735fb4ac`, unused voice modules deleted)
+
+The registry has both changes of today: older voice ways send nothing, and a proposed `task` says what is odd about a name. Nothing about Codescape changed; its own `jev.rs` stays.
+
+**Not checked clause by clause.** Checked by reading the diff.

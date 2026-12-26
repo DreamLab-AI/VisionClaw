@@ -1824,6 +1824,16 @@ pub(crate) mod test_forum {
                         (_, _, _) if !authed || forum.lock().unwrap().unauthorised => {
                             (401, r#"{"error":"Invalid NIP-98 token"}"#.to_string())
                         }
+                        ("GET", "/api/governance/agents", _) => {
+                            let agents: Vec<serde_json::Value> = forum
+                                .lock()
+                                .unwrap()
+                                .agents
+                                .iter()
+                                .map(|pk| serde_json::json!({ "pubkey": pk, "active": 1.0 }))
+                                .collect();
+                            (200, serde_json::json!({ "agents": agents }).to_string())
+                        }
                         ("GET", "/api/governance/roles", _) => {
                             let roles: Vec<serde_json::Value> = forum
                                 .lock()

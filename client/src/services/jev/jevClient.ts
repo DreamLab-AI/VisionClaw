@@ -21,8 +21,7 @@ export type JevItemSlug =
   | 'command-intent'
   | 'palette-search'
   | 'edge-meaning'
-  | 'nlq-plan'
-  | 'voice-intent';
+  | 'nlq-plan';
 
 export interface JevStatus {
   enabled: Partial<Record<JevItemSlug, boolean>>;

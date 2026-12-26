@@ -395,10 +395,8 @@ pub async fn spawn_agent_hybrid(
 /// introducing a new path to the agents. The agent receives the live settings +
 /// descriptions context and applies changes back through the existing
 /// /api/settings/* REST API.
-/// Build the settings-assistant LLM task prompt. Shared by the Control
-/// Center command box (HTTP, with the client's live settings catalogue) and
-/// the voice path (`VoiceInterfaceActor`, no catalogue — the agent is told to
-/// fetch current values itself).
+/// Build the settings-assistant LLM task prompt for the Control Center command box. Without
+/// the client's live settings catalogue the agent is told to fetch the current values itself.
 pub fn settings_assistant_task(command: &str, context: &str, settings_base: &str) -> String {
     let catalogue = if context.trim().is_empty() {
         format!(

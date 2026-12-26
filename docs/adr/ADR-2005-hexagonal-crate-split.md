@@ -1420,3 +1420,27 @@ The changes are inside `src/actors/` and the store module; no crate boundary mov
 The new struct `ForceSettings` lives in the domain crate and the server re-exports it, like `SimulationParams`; `domain_charge.rs` is gone. No new dependency between crates.
 
 **Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`6d39237a8`, tasks and results by headset)
+
+`nostr-bbs-core` goes from 1.0.0-beta.23 to beta.27, for the forum's own check of a card. No crate is added or split.
+
+**Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`912707256`, spoken work needs a confirmation)
+
+`voice_interface_actor.rs` answers and no longer starts an agent (ADR-2262, decision 15). No crate is added or split, and the actor stays where it was.
+
+**Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`26c2dd004`, what became of a spoken task)
+
+`Cargo.toml` gains `unicode-security` (with `unicode-script`) and the `v7` feature of `uuid`. Both serve the root crate; the split is unchanged.
+
+**Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`e735fb4ac`, unused voice modules deleted)
+
+Three unused voice modules are deleted (ADR-2238). They were in the root crate. `ConversationContext` loses the field that only they filled, here and in `visionclaw-actors`.
+
+**Not checked clause by clause.** Checked by reading the diff.

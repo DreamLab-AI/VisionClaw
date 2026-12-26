@@ -482,3 +482,9 @@ The second press is one script for its four places and counts from when its ques
 `settings_routes.rs` accepts the Rust names of all table fields. The cycle analysis is untouched.
 
 **Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`6d39237a8`, tasks and results by headset)
+
+`hud.gd`: the card of a spoken task is an overlay of the panel, and results from the forum join the list of cases. Cycles are untouched.
+
+**Not checked clause by clause.** Checked by reading the diff.

@@ -95,7 +95,6 @@ No image or listener ran. `implementation_status` is left `none`/`inactive`:
 the boot check exists, but the shipped-image assertion this record is about is
 not evidenced.
 
-
 ## Executable implementation progress — 2026-09-07
 
 Decision remains proposed; this audit does not ratify image-promotion policy.
@@ -201,11 +200,9 @@ Governed-path changes since `b5200feb4`:
 
 **Decision unaffected; status stays `partial`/`staged`.** Re-run: `git diff b5200feb4..7bd25427e -- <verified_paths>`. Checked by reading that diff; the gate was not re-run locally for this stamp.
 
-
 ## Scoped source review — 2026-11-14
 
 Reviewed the governed-path delta through `a6d05ed1a8d090e290944ebb8a9c122c7f59ef8c`. The only governed delta removes the CI push-to-main trigger; pull-request and workflow_dispatch definitions remain. The dev-auth-release-gate job is unchanged at `.github/workflows/ci.yml:162`, as are production Dockerfiles and release hygiene code. Repository Actions are currently disabled, so the presence of the job is not evidence that it runs. The binary/image acceptance boundary and proposed/partial/staged status remain.
-
 
 ## Scoped source review — 2026-11-15
 
@@ -304,8 +301,6 @@ The pod, socket and command changes of `fix/socket-followups-2026-12-22` are mer
 ## Re-verification — 2026-12-23 (`2a820b9ce`)
 
 Governed changes in `c108c4b97..2a820b9ce`, branch `revamp/server-truth`: `src/main.rs` no longer loads an ontology graph that it threw away, and no longer registers `SemanticService`. The `dev-auth` feature and the hygiene stub are untouched. **The decision holds.**
-
-
 
 ## Re-verification — 2026-12-23 (`22ae8dbfa`, presence)
 
@@ -461,3 +456,9 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - Production and release images are compiled without the dev-auth feature; the build line carries only production features (`Cargo.toml:260`, `scripts/prod-entrypoint.sh:9`)
 - In a build without dev-auth or debug assertions the real hygiene abort is compiled in and runs first (`src/main.rs:103-146`, `src/utils/auth.rs:309`)
 - The dev image is exempt and keeps dev-auth (`scripts/rust-backend-wrapper.sh:42`, `Cargo.toml:309`)
+
+## Re-verified 2026-12-25 (`26c2dd004`, what became of a spoken task)
+
+`main.rs` puts one more filter on the log (`log_filter.rs`), which only takes lines away. No feature is added or read.
+
+**Not checked clause by clause.** Checked by reading the diff.

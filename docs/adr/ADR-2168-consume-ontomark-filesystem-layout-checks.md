@@ -81,7 +81,6 @@ Governed-path change (server consolidation, 2026-11-06, `923feef34..b5200feb4`):
 
 Governed-path change since `809a859aa`: `crates/vault/src/main.rs` (`a5a265dd4`) lets a grouped `vault propose --dry-run` run without a signing key (`:455-461`, `:520-535`). The shared-layout code is untouched: the `LayoutError` refusal still exits 2 (`crates/vault/src/main.rs:323-329`), and `Layout::default().validate(&root)` (`:364-365`) is unchanged. **Decision unaffected.** Re-run: `git diff 809a859aa..7bd25427e -- <verified_paths>`. Checked by reading that diff; `shared_layout` was not re-run for this stamp.
 
-
 ## Scoped source review — 2026-11-14
 
 Reviewed the governed-path delta through `a6d05ed1a8d090e290944ebb8a9c122c7f59ef8c`. Cargo manifests move nostr-bbs-core to beta.19 and Solid to alpha.21, with corresponding HTTP, compression and cryptography lock updates. Parsed Ontomark lock entries remain identical: ontomark-compile 0.6.3, ontomark-parse 0.1.3 and ontomark-ngg1 0.1.0, including their sources, checksums and dependency lists. The shared-layout feature declarations, CLI, local-source implementation and tests are unchanged. This source review preserves staged activation; the historical registry/CLI acceptance suite was not rerun.
@@ -93,7 +92,6 @@ The lockfile adopts ontomark-parse 0.1.4 with serde for portable review metadata
 Evidence: `cargo test -p vault-core -p vault --tests` against published
 ontomark-parse 0.1.4: 520 passed, 5 existing diagnostics ignored. The source
 review contract is recorded in VisionFlow ADR-2024 and Ontomark ADR-OM-013.
-
 
 ## Scoped source review — 2026-11-15
 
@@ -326,3 +324,15 @@ The library versions met the checks of `vault apply` in a merge. The two librari
 ## Merged with the fifth read, 2026-12-26 at `a9a594029`
 
 The library versions met the repairs after the fifth read. `Cargo.lock` differs from that branch by the two libraries, `ipnet` and `percent-encoding`, which they now ask for (the earlier note names only the first). The `ontomark-compile` entry is the same. The clauses hold.
+
+## Re-verified 2026-12-25 (`6d39237a8`, tasks and results by headset)
+
+`nostr-bbs-core` goes from 1.0.0-beta.23 to beta.27, for the forum's own check of a card. The ontomark checks are untouched; the vault's tests pass.
+
+**Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`26c2dd004`, what became of a spoken task)
+
+`Cargo.toml` gains `unicode-security` (with `unicode-script`) and the `v7` feature of `uuid`. The Ontomark dependency and its features are untouched.
+
+**Not checked clause by clause.** Checked by reading the diff.

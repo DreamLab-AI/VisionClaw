@@ -190,3 +190,9 @@ The second press is one script for its four places and counts from when its ques
 Four rows were added under Forces > Advanced in `ia.json`; the six places and their mapping are the same.
 
 **Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`6d39237a8`, tasks and results by headset)
+
+`hud.gd`: the card of a spoken task is an overlay of the panel, and results from the forum join the list of cases. No place or page is added.
+
+**Not checked clause by clause.** Checked by reading the diff.

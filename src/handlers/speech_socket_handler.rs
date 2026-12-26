@@ -1,4 +1,4 @@
-use crate::actors::messages::GetSettings;
+use crate::actors::messages::{GetBotsGraphData, GetSettings};
 use crate::app_state::AppState;
 use crate::handlers::socket_flow_handler::ws_auth;
 use crate::handlers::socket_flow_handler::ws_upgrade::Standing;
@@ -8,6 +8,10 @@ use crate::services::speech_recogniser::{
 };
 use crate::services::spoken_reply::Silent;
 use crate::services::voice_authority::{authorise, VoiceAction};
+use crate::services::voice_task::{
+    name_warning, proposal_id, task_text, Gate, NotSent, Proposal, Task, TaskStanding,
+    PROPOSAL_LIFE,
+};
 use crate::types::speech::{SpeechAudio, SpeechCaller, SpeechOptions, Transcript};
 use crate::utils::auth::{effective_access_level, AccessLevel};
 use actix::prelude::*;
@@ -16,6 +20,7 @@ use actix_web_actors::ws;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine as _;
 use log::{debug, error, info, warn};
+use nostr_bbs_core::event::NostrEvent;
 use rand::rngs::OsRng;
 use rand::RngCore;
 use serde::{Deserialize, Serialize};
@@ -92,11 +97,7 @@ struct VoiceCommandRequest {
     text: String,
     session_id: Option<String>,
     respond_via_voice: Option<bool>,
-    /// COM-15 / D6: the selected agent's `did:nostr` this command is addressed
-    /// to. When present (and canonical), the command takes the governed voice
-    /// path (signed 31402 → `/v1/voice-intent` → PocketTts ack) instead of the
-    /// global settings assistant. Threaded from the client graph selection
-    /// through the PTT-start binding.
+    /// The `did:nostr` of the agent this command is for.
     actor_did: Option<String>,
     /// V3 (PRD-023 WP-10): the STT confidence for this utterance, normalised to
     /// `[0, 1]`. When present and below the configured threshold, the governed
@@ -106,24 +107,12 @@ struct VoiceCommandRequest {
     confidence: Option<f32>,
 }
 
-/// COM-15 / D6: the PTT-start binding message. Threads the selected agent's
-/// `did:nostr` (from graph selection) onto this socket's `AudioRouter` session
-/// so a following spoken command has a verifiable target.
+/// Push to talk pressed or let go. A client may still name an agent (`actorDid`): nothing is
+/// sent to it (ADR-2262, decision 15).
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct SetPttRequest {
     active: bool,
-    actor_did: Option<String>,
-}
-
-/// V3 (PRD-023 WP-10): the outcome of the governed voice path's confidence gate.
-enum GovernedVoiceResult {
-    /// The gate passed (or the repair resolved) — the command dispatched; carries
-    /// the spoken acknowledgement text.
-    Dispatched(String),
-    /// The gate held the utterance — the system spoke a clarification and did NOT
-    /// dispatch; carries the clarification prompt and the ambiguous slot name.
-    Clarified { prompt: String, slot: String },
 }
 
 /// Begins, ends or cancels held speech (ADR-2262). The binary frames between a start
@@ -144,6 +133,45 @@ struct SpeakRequest {
     id: u64,
     #[serde(default)]
     text: String,
+}
+
+/// Asks for a task to be proposed. It starts nothing.
+#[derive(Deserialize)]
+struct TaskProposal {
+    /// The client's own number for it, given back in the answer.
+    id: u64,
+    /// The agent's wire id.
+    agent: u32,
+    text: String,
+}
+
+/// Names a proposal, or a task made of one.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TaskNamed {
+    #[serde(rename = "type")]
+    _kind: String,
+    proposal: String,
+}
+
+/// Confirms a proposal: the event that the asker's key signed over what their card showed.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TaskConfirmation {
+    #[serde(rename = "type")]
+    _kind: String,
+    proposal: String,
+    signed: NostrEvent,
+}
+
+/// Asks for a kept task to be proposed once more.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TaskAgain {
+    #[serde(rename = "type")]
+    _kind: String,
+    id: u64,
+    proposal: String,
 }
 
 /// Held speech of which the end has not come. Dropping it frees its user to begin again.
@@ -278,6 +306,10 @@ pub struct SpeechSocket {
     recognising: Option<(u64, SpawnHandle)>,
     /// The reply being spoken; another takes its place.
     speaking: Option<SpawnHandle>,
+    /// The task that waits for its confirmation.
+    gate: Gate,
+    /// The proposal being made; another takes its place.
+    proposing: Option<SpawnHandle>,
     untaken: Untaken,
     /// HTTP-equivalent URL of the upgrade request: the NIP-98 `u` tag the
     /// client must have signed, as on the graph socket.
@@ -317,6 +349,8 @@ impl SpeechSocket {
             utterance: None,
             recognising: None,
             speaking: None,
+            gate: Gate::default(),
+            proposing: None,
             untaken: Untaken::default(),
             connection_url,
             challenge: None,
@@ -425,6 +459,7 @@ impl SpeechSocket {
                 } else {
                     warn!("[SpeechSocket] {} may not use speech", caller.pubkey);
                     act.drop_utterance(ctx);
+                    act.drop_proposal(ctx);
                     ctx.text(json!({"type": "error", "message": NOT_PERMITTED}).to_string());
                 }
             }),
@@ -568,8 +603,14 @@ impl SpeechSocket {
     }
 
     /// Have a sentence spoken to this socket and no other of its user.
-    fn speak(&mut self, asked: SpeakRequest, ctx: &mut ws::WebsocketContext<Self>) {
+    fn speak(
+        &mut self,
+        user: SocketUser,
+        asked: SpeakRequest,
+        ctx: &mut ws::WebsocketContext<Self>,
+    ) {
         self.stop_speaking(ctx);
+        let nostr = self.app_state.nostr_service.clone();
         let id = asked.id;
         let speech = self.app_state.speech_service.clone();
         let socket = ctx.address();
@@ -580,6 +621,11 @@ impl SpeechSocket {
                 };
                 speech
                     .reply(&asked.text, async |pcm| {
+                        // Somebody who may no longer speak is not spoken to either.
+                        let caller = user.clone().caller(nostr.clone()).await;
+                        if !caller.access.has_permission(&SPEECH_LEVEL) {
+                            return false;
+                        }
                         let mut waiting = Some(pcm);
                         // Read no faster than the client does. `MAX_REPLY_TIME` ends it.
                         while let Some(pcm) = waiting.take() {
@@ -616,6 +662,246 @@ impl SpeechSocket {
         if let Some(task) = self.speaking.take() {
             ctx.cancel_future(task);
         }
+    }
+
+    fn drop_proposal(&mut self, ctx: &mut ws::WebsocketContext<Self>) {
+        self.gate.clear();
+        if let Some(task) = self.proposing.take() {
+            ctx.cancel_future(task);
+        }
+    }
+
+    fn may_give_tasks(caller: &SpeechCaller) -> Result<(), NotSent> {
+        authorise(caller, VoiceAction::ProposeTask)
+            .map_err(|why| NotSent::new("not_permitted", why.to_string()))
+    }
+
+    /// Show what would be sent, and to whom. The agent is the one on this server's roster
+    /// under the number the client was sent, with the key the roster has for it.
+    fn propose_task(
+        &mut self,
+        caller: SpeechCaller,
+        asked: TaskProposal,
+        ctx: &mut ws::WebsocketContext<Self>,
+    ) {
+        self.drop_proposal(ctx);
+        if let Err(why) = Self::may_give_tasks(&caller) {
+            return Self::answer_proposal(ctx, asked.id, json!(TaskStanding::NotSent(why)));
+        }
+        let state = self.app_state.clone();
+        let number = asked.id;
+        let proposal = async move {
+            let text = task_text(&asked.text)?;
+            let (agent_name, agent, warning) = Self::agent_on_roster(&state, asked.agent).await?;
+            let task = Task {
+                id: proposal_id(),
+                asker: caller.pubkey,
+                agent,
+                agent_name,
+                text,
+                warning,
+            };
+            let to = state.task_receiver.destination(&task).await?;
+            Ok::<_, NotSent>(Proposal {
+                task,
+                to,
+                node: asked.agent,
+                again: None,
+            })
+        };
+        let made = ctx.spawn(actix::fut::wrap_future::<_, Self>(proposal).map(
+            move |made, act, ctx| {
+                act.proposing = None;
+                match made {
+                    Ok(made) => act.show_proposal(number, made, ctx),
+                    Err(why) => {
+                        Self::answer_proposal(ctx, number, json!(TaskStanding::NotSent(why)))
+                    }
+                }
+            },
+        ));
+        self.proposing = Some(made);
+    }
+
+    fn answer_proposal(
+        ctx: &mut ws::WebsocketContext<Self>,
+        number: u64,
+        mut answer: serde_json::Value,
+    ) {
+        answer["type"] = json!("task");
+        answer["id"] = json!(number);
+        ctx.text(answer.to_string());
+    }
+
+    fn show_proposal(&mut self, number: u64, made: Proposal, ctx: &mut ws::WebsocketContext<Self>) {
+        let answer = json!({
+            "state": "proposed",
+            "proposal": made.task.id,
+            "agent": made.task.agent_name,
+            "key": made.task.agent,
+            "warning": made.task.warning,
+            "text": made.task.text,
+            "to": made.to,
+            "again": made.again,
+            "seconds": PROPOSAL_LIFE.as_secs()
+        });
+        self.gate.propose(made, Instant::now());
+        Self::answer_proposal(ctx, number, answer);
+    }
+
+    /// Propose a kept task once more, on a new card. One that is being taken back needs
+    /// none: what is handed over again takes its card off the board.
+    fn propose_again(
+        &mut self,
+        caller: SpeechCaller,
+        asked: TaskAgain,
+        ctx: &mut ws::WebsocketContext<Self>,
+    ) {
+        self.drop_proposal(ctx);
+        if let Err(why) = Self::may_give_tasks(&caller) {
+            return Self::answer_proposal(ctx, asked.id, json!(TaskStanding::NotSent(why)));
+        }
+        let receiver = self.app_state.task_receiver.clone();
+        if let Some((mut task, to)) = receiver.kept(&caller.pubkey, &asked.proposal) {
+            task.id = proposal_id();
+            let again = Some(asked.proposal);
+            // The agent was chosen for the first card; this one has no number.
+            let made = Proposal {
+                task,
+                to,
+                node: 0,
+                again,
+            };
+            return self.show_proposal(asked.id, made, ctx);
+        }
+        let socket = ctx.address();
+        actix_web::rt::spawn(async move {
+            let id = asked.proposal;
+            let standing = receiver.again(&caller.pubkey, &id, false).await;
+            socket.do_send(TaskTold { id, standing });
+        });
+    }
+
+    /// The name and key of the agent the roster has under `wire_id`, and what to say of the
+    /// name.
+    async fn agent_on_roster(
+        state: &AppState,
+        wire_id: u32,
+    ) -> Result<(String, String, String), NotSent> {
+        let roster = match state.graph_service_addr.send(GetBotsGraphData).await {
+            Ok(Ok(roster)) => roster,
+            _ => {
+                return Err(NotSent::new(
+                    "roster_unavailable",
+                    "The server cannot look up its agents now.",
+                ))
+            }
+        };
+        let key_of = |node: &crate::models::node::Node| {
+            let did = node.metadata.get("did_nostr")?;
+            did.strip_prefix("did:nostr:").map(str::to_ascii_lowercase)
+        };
+        let agent = roster
+            .nodes
+            .iter()
+            .find(|node| node.id == wire_id)
+            .ok_or_else(|| NotSent::new("agent_gone", "That agent is no longer here."))?;
+        if agent.label.trim().is_empty() {
+            return Err(NotSent::new(
+                "agent_without_name",
+                "That agent has no name to show you, so it takes no tasks here.",
+            ));
+        }
+        let key = key_of(agent).ok_or_else(|| {
+            NotSent::new(
+                "agent_without_identity",
+                format!(
+                    "{} has no identity in the forum, so it takes no tasks.",
+                    agent.label
+                ),
+            )
+        })?;
+        let others: Vec<_> = roster
+            .nodes
+            .iter()
+            .filter(|node| node.id != wire_id)
+            .map(|node| (node.label.as_str(), key_of(node)))
+            .collect();
+        let others = others.iter().map(|(name, key)| (*name, key.as_deref()));
+        let warning = name_warning(&agent.label, &key, others);
+        Ok((agent.label.clone(), key, warning))
+    }
+
+    fn tell_task(ctx: &mut ws::WebsocketContext<Self>, proposal: &str, standing: &TaskStanding) {
+        let mut answer = json!(standing);
+        answer["type"] = json!("task");
+        answer["proposal"] = json!(proposal);
+        ctx.text(answer.to_string());
+    }
+
+    /// Withdraw a proposal, or send nothing more of a task made of one.
+    fn give_up_task(
+        &mut self,
+        caller: SpeechCaller,
+        id: String,
+        ctx: &mut ws::WebsocketContext<Self>,
+    ) {
+        if self.gate.withdraw(&id) {
+            let dropped = NotSent::new("task_given_up", "Dropped. Nothing was sent.");
+            return Self::tell_task(ctx, &id, &TaskStanding::NotSent(dropped));
+        }
+        let receiver = self.app_state.task_receiver.clone();
+        let socket = ctx.address();
+        // Goes on without this socket, as the sending does: it may ask the signer to
+        // take a card off the board.
+        actix_web::rt::spawn(async move {
+            let standing = receiver.give_up(&caller.pubkey, &id).await;
+            socket.do_send(TaskTold { id, standing });
+        });
+    }
+
+    /// Send the proposal that a signed confirmation is for.
+    fn confirm_task(
+        &mut self,
+        caller: SpeechCaller,
+        TaskConfirmation {
+            proposal: id,
+            signed,
+            ..
+        }: TaskConfirmation,
+        ctx: &mut ws::WebsocketContext<Self>,
+    ) {
+        if let Err(why) = Self::may_give_tasks(&caller) {
+            return Self::tell_task(ctx, &id, &TaskStanding::NotSent(why));
+        }
+        let unix = chrono::Utc::now().timestamp().unsigned_abs();
+        let confirmed = self.gate.confirm(
+            &id,
+            &caller.pubkey,
+            &signed,
+            &self.connection_url,
+            (Instant::now(), unix),
+        );
+        let confirmed = match confirmed {
+            Ok(confirmed) => confirmed,
+            Err(why) => return Self::tell_task(ctx, &id, &TaskStanding::NotSent(why)),
+        };
+        if confirmed.again.is_none() {
+            Self::tell_task(ctx, &id, &TaskStanding::AwaitingSigner);
+        }
+        let receiver = self.app_state.task_receiver.clone();
+        let socket = ctx.address();
+        // Not a future of this socket: its loss does not undo a confirmation.
+        actix_web::rt::spawn(async move {
+            let (id, standing) = match confirmed.again {
+                None => (id, receiver.send(confirmed.task, confirmed.to).await),
+                Some(kept) => {
+                    let standing = receiver.again(&caller.pubkey, &kept, true).await;
+                    (kept, standing)
+                }
+            };
+            socket.do_send(TaskTold { id, standing });
+        });
     }
 
     /// Handle one command frame from a signed-in speaker.
@@ -741,9 +1027,6 @@ impl SpeechSocket {
                 }
             }
             Some("set_ptt") => {
-                // COM-15 / D6: the PTT-start binding message threads
-                // the selected agent's did:nostr onto this socket's
-                // AudioRouter session (keyed by the socket id).
                 if let Ok(ptt_req) = serde_json::from_value::<SetPttRequest>(msg) {
                     let app_state = self.app_state.clone();
                     let user_id = self.id.clone();
@@ -751,7 +1034,7 @@ impl SpeechSocket {
                         let _ = app_state.audio_router.register_user(&user_id).await;
                         app_state
                             .audio_router
-                            .set_ptt_with_target(&user_id, ptt_req.active, ptt_req.actor_did)
+                            .set_ptt(&user_id, ptt_req.active)
                             .await;
                     };
                     ctx.spawn(fut.into_actor(self));
@@ -764,95 +1047,25 @@ impl SpeechSocket {
             }
             Some("voice_command") => {
                 if let Ok(voice_req) = serde_json::from_value::<VoiceCommandRequest>(msg) {
-                    // COM-15: a command addressed to a selected
-                    // agent's did:nostr takes the GOVERNED voice
-                    // path (signed 31402 → /v1/voice-intent → PocketTts
-                    // ack). An unbound command, or one with a malformed
-                    // DID, is refused with the reason (ADR-2247).
+                    // Whoever sends this has no card to confirm on, so no command goes to an
+                    // agent (ADR-2262, decision 11). One that names no agent, or names it
+                    // badly, is refused with that reason (ADR-2247).
                     let bound_did = voice_req
                         .actor_did
                         .clone()
-                        .filter(|d| crate::services::voice_intent_client::is_canonical_did(d));
+                        .filter(|d| crate::uri::is_canonical_did(d));
                     if let Some(actor_did) = bound_did {
-                        let app_state = self.app_state.clone();
-                        let addr = ctx.address();
-                        let text = voice_req.text.clone();
-                        // V3: STT confidence + per-session key for
-                        // the clarification/repair gate.
-                        let confidence = voice_req.confidence;
-                        // The client chooses `session_id`, so the
-                        // key also names the user.
-                        let session_key = format!(
-                            "{}:{}",
-                            caller.pubkey,
-                            voice_req.session_id.as_deref().unwrap_or(&self.id)
-                        );
-                        let fut = async move {
-                            match SpeechSocket::process_governed_voice(
-                                app_state.clone(),
-                                session_key,
-                                text.clone(),
-                                actor_did.clone(),
-                                confidence,
-                                caller,
-                            )
-                            .await
-                            {
-                                Ok(GovernedVoiceResult::Dispatched(ack)) => {
-                                    let msg = json!({
-                                        "type": "voice_response",
-                                        "data": {
-                                            "text": ack,
-                                            "isFinal": true,
-                                            "governed": true,
-                                            "actorDid": actor_did,
-                                            "timestamp": std::time::SystemTime::now()
-                                                .duration_since(std::time::UNIX_EPOCH)
-                                                .unwrap_or_default()
-                                                .as_millis()
-                                        }
-                                    })
-                                    .to_string();
-                                    let _ = addr.try_send(ErrorMessage(msg));
-                                }
-                                Ok(GovernedVoiceResult::Clarified { prompt, slot }) => {
-                                    // V3: a clarification turn — the
-                                    // command is NOT dispatched; the
-                                    // operator is asked to repair.
-                                    let msg = json!({
-                                        "type": "voice_clarification",
-                                        "data": {
-                                            "text": prompt,
-                                            "slot": slot,
-                                            "isFinal": false,
-                                            "governed": true,
-                                            "actorDid": actor_did,
-                                            "timestamp": std::time::SystemTime::now()
-                                                .duration_since(std::time::UNIX_EPOCH)
-                                                .unwrap_or_default()
-                                                .as_millis()
-                                        }
-                                    })
-                                    .to_string();
-                                    let _ = addr.try_send(ErrorMessage(msg));
-                                }
-                                Err(e) => {
-                                    // Honest failure: a bound command
-                                    // is NEVER re-routed to the
-                                    // settings assistant. The client
-                                    // is told the governed loop is
-                                    // unreachable/unconfigured.
-                                    let msg = json!({
-                                        "type": "voice_intent_error",
-                                        "message": format!("governed voice dispatch failed: {}", e),
-                                        "actorDid": actor_did
-                                    })
-                                    .to_string();
-                                    let _ = addr.try_send(ErrorMessage(msg));
-                                }
-                            }
-                        };
-                        ctx.spawn(fut.into_actor(self));
+                        if let Err(refusal) = authorise(&caller, VoiceAction::AddressAgent) {
+                            ctx.text(
+                                json!({
+                                    "type": "voice_intent_error",
+                                    "code": refusal.code(),
+                                    "message": refusal.to_string(),
+                                    "actorDid": actor_did
+                                })
+                                .to_string(),
+                            );
+                        }
                     } else {
                         // Nothing acts on a typed command that names no agent.
                         let message = if voice_req.actor_did.is_some() {
@@ -874,6 +1087,7 @@ impl SpeechSocket {
             // Whether holding to talk can work here, for a client to say beforehand.
             Some("utterance_status") => {
                 let speech = self.app_state.speech_service.clone();
+                let tasks = self.app_state.task_receiver.is_set_up();
                 ctx.spawn(
                     actix::fut::wrap_future::<_, Self>(async move {
                         let speaks = match speech.as_ref() {
@@ -884,6 +1098,7 @@ impl SpeechSocket {
                             "type": "utterance_status",
                             "configured": speech.is_some_and(|s| s.recogniser().is_configured()),
                             "speaks": speaks,
+                            "tasks": tasks,
                             "maxSeconds": MAX_UTTERANCE.as_secs()
                         })
                     })
@@ -891,11 +1106,46 @@ impl SpeechSocket {
                 );
             }
             Some("speak") => match serde_json::from_value::<SpeakRequest>(msg) {
-                Ok(asked) => self.speak(asked, ctx),
+                Ok(asked) => {
+                    if let Some(user) = self.user.clone() {
+                        self.speak(user, asked, ctx);
+                    }
+                }
                 Err(_) => ctx
                     .text(json!({"type": "error", "message": "Invalid speak format"}).to_string()),
             },
             Some("speak_stop") => self.stop_speaking(ctx),
+            Some("task_propose") => match serde_json::from_value::<TaskProposal>(msg) {
+                Ok(asked) => self.propose_task(caller, asked, ctx),
+                Err(_) => {
+                    ctx.text(json!({"type": "error", "message": "Invalid task format"}).to_string())
+                }
+            },
+            // How the last confirmed task stands, for a client that was away.
+            Some("task_last") => {
+                let last = self.app_state.task_receiver.last(&caller.pubkey);
+                let mut answer = last.map_or_else(|| json!({"state": "none"}), |last| json!(last));
+                answer["type"] = json!("task");
+                ctx.text(answer.to_string());
+            }
+            Some("task_confirm") => match serde_json::from_value::<TaskConfirmation>(msg) {
+                Ok(asked) => self.confirm_task(caller, asked, ctx),
+                Err(_) => {
+                    ctx.text(json!({"type": "error", "message": "Invalid task format"}).to_string())
+                }
+            },
+            Some("task_again") => match serde_json::from_value::<TaskAgain>(msg) {
+                Ok(asked) => self.propose_again(caller, asked, ctx),
+                Err(_) => {
+                    ctx.text(json!({"type": "error", "message": "Invalid task format"}).to_string())
+                }
+            },
+            Some("task_cancel") => match serde_json::from_value::<TaskNamed>(msg) {
+                Ok(named) => self.give_up_task(caller, named.proposal, ctx),
+                Err(_) => {
+                    ctx.text(json!({"type": "error", "message": "Invalid task format"}).to_string())
+                }
+            },
             Some(kind @ ("utterance_start" | "utterance_end" | "utterance_cancel")) => {
                 let kind = kind.to_string();
                 match serde_json::from_value::<UtteranceRequest>(msg) {
@@ -1094,171 +1344,6 @@ impl SpeechSocket {
             Err("Speech service is not available".to_string())
         }
     }
-
-    /// COM-15 / V1 / D6 (PRD-023 WP-5): the governed voice path. A spoken
-    /// command addressed to a selected agent's `did:nostr` is signed into a
-    /// kind-31402 and POSTed to agentbox `/v1/voice-intent`; on accepted
-    /// dispatch a PocketTts TTS acknowledgement plays and the standing
-    /// `CANARY-VC-COM15-PTT` records a live fire. Returns the spoken ack text for
-    /// the WS `voice_response`. `Err` lets the caller fall back to the settings
-    /// assistant (never the settings assistant when the governed loop succeeds —
-    /// the falsification statement's second clause).
-    async fn process_voice_intent(
-        app_state: Arc<AppState>,
-        transcript: String,
-        actor_did: String,
-        caller: &SpeechCaller,
-    ) -> Result<String, String> {
-        let client = app_state
-            .voice_intent_client
-            .as_ref()
-            .ok_or_else(|| "governed voice loop unconfigured".to_string())?;
-
-        let accepted = client
-            .dispatch(
-                &transcript,
-                &actor_did,
-                &format!("did:nostr:{}", caller.pubkey),
-                200,
-            )
-            .await
-            .map_err(|e| e.to_string())?;
-
-        let ack = crate::services::voice_intent_client::ack_sentence(&accepted, &actor_did);
-
-        // COM-15 AC3: speak the acknowledgement over the PocketTts TTS path.
-        if let Some(speech_service) = &app_state.speech_service {
-            if let Err(e) = speech_service
-                .text_to_speech(ack.clone(), SpeechOptions::default(), &caller.pubkey)
-                .await
-            {
-                error!("[SpeechSocket] governed-voice ack TTS failed: {}", e);
-            }
-        }
-
-        // The full loop carried one utterance end to end → record a live fire on
-        // the standing canary (observed traffic, never a synthetic probe).
-        let evidence = format!(
-            "voice→31402→/v1/voice-intent accepted (event {:?}, verb '{}') → PocketTts ack",
-            accepted.event_id, accepted.intent.verb
-        );
-        if let Err(e) = app_state
-            .liveness_harness
-            .observe(
-                crate::services::liveness_harness::CANARY_COM15_PTT,
-                &evidence,
-            )
-            .await
-        {
-            error!(
-                "[SpeechSocket] failed to record CANARY-VC-COM15-PTT fire: {}",
-                e
-            );
-        }
-
-        Ok(ack)
-    }
-
-    /// V3 (PRD-023 WP-10): the confidence gate in front of the governed voice
-    /// dispatch. A low-confidence or under-specified spoken command is NOT
-    /// dispatched; instead the system speaks a targeted clarification (naming
-    /// what it heard and the ambiguous slot), holds a pending clarification for
-    /// this session, and merges the operator's next utterance before it will
-    /// dispatch. On the adequate/resolved path it delegates to
-    /// [`Self::process_voice_intent`] with the (possibly merged) transcript.
-    ///
-    /// `session_key` scopes the pending-clarification state: the user, and the
-    /// client's `session_id` or this socket's id when absent.
-    async fn process_governed_voice(
-        app_state: Arc<AppState>,
-        session_key: String,
-        transcript: String,
-        actor_did: String,
-        confidence: Option<f32>,
-        caller: SpeechCaller,
-    ) -> Result<GovernedVoiceResult, String> {
-        authorise(&caller, VoiceAction::AddressAgent).map_err(|refusal| refusal.to_string())?;
-
-        use crate::services::voice_clarification::{GateOutcome, PendingClarification};
-
-        let gate = app_state.clarification_gate;
-
-        // A repair turn if a clarification is pending for this session; else a
-        // fresh evaluation. `take_*` reads-and-clears, so a resolved repair does
-        // not leave stale pending state.
-        let pending = app_state
-            .voice_context_manager
-            .take_pending_clarification(&session_key)
-            .await
-            .and_then(|tok| PendingClarification::from_token(&tok));
-
-        // VC-35-S1-01 (Jev option, off by default): on a repair turn Jev may
-        // judge that the reply abandons the pending request, in which case it is
-        // evaluated fresh instead of merged; after the gate it may only HOLD a
-        // dispatch it judges unclear. Every fallback leaves the gate's own
-        // outcome untouched, and Jev can never release a held utterance.
-        let jev = visionclaw_jev::hub::global();
-        let outcome = match &pending {
-            Some(p) => {
-                if crate::services::jev_voice::reply_abandons_pending(jev, p, &transcript).await {
-                    gate.evaluate(&transcript, confidence)
-                } else {
-                    gate.merge(p, &transcript, confidence)
-                }
-            }
-            None => gate.evaluate(&transcript, confidence),
-        };
-        let outcome = crate::services::jev_voice::tighten(jev, outcome).await;
-
-        match outcome {
-            GateOutcome::Clarify { prompt, pending } => {
-                let slot = pending.slot.slot_name().to_string();
-                // Hold the clarification for the next utterance — this is the
-                // assignment of the previously-dead pending_clarification field.
-                app_state
-                    .voice_context_manager
-                    .set_pending_clarification(&session_key, Some(pending.to_token()))
-                    .await;
-
-                // Speak the clarification over the PocketTts TTS path (the operator
-                // hears what was misunderstood, and does not get a dispatch).
-                if let Some(speech_service) = &app_state.speech_service {
-                    if let Err(e) = speech_service
-                        .text_to_speech(prompt.clone(), SpeechOptions::default(), &caller.pubkey)
-                        .await
-                    {
-                        error!("[SpeechSocket] clarification TTS failed: {}", e);
-                    }
-                }
-
-                // A clarification turn is observed on live traffic → record a
-                // fire on the one-shot V3 canary (never a synthetic probe).
-                let evidence =
-                    format!("low-confidence/ambiguous utterance held for repair (slot {slot})");
-                if let Err(e) = app_state
-                    .liveness_harness
-                    .observe(
-                        crate::services::liveness_harness::CANARY_V3_REPAIR,
-                        &evidence,
-                    )
-                    .await
-                {
-                    error!(
-                        "[SpeechSocket] failed to record CANARY-VC-V3-REPAIR fire: {}",
-                        e
-                    );
-                }
-
-                Ok(GovernedVoiceResult::Clarified { prompt, slot })
-            }
-            GateOutcome::Dispatch { transcript } => {
-                let ack =
-                    SpeechSocket::process_voice_intent(app_state, transcript, actor_did, &caller)
-                        .await?;
-                Ok(GovernedVoiceResult::Dispatched(ack))
-            }
-        }
-    }
 }
 
 impl Actor for SpeechSocket {
@@ -1372,6 +1457,22 @@ impl Handler<SpokenPiece> for SpeechSocket {
             ctx.ping(&ping);
         }
         None
+    }
+}
+
+/// How a confirmed task went, for the socket that confirmed it.
+#[derive(Message)]
+#[rtype(result = "()")]
+struct TaskTold {
+    id: String,
+    standing: TaskStanding,
+}
+
+impl Handler<TaskTold> for SpeechSocket {
+    type Result = ();
+
+    fn handle(&mut self, told: TaskTold, ctx: &mut Self::Context) {
+        Self::tell_task(ctx, &told.id, &told.standing);
     }
 }
 

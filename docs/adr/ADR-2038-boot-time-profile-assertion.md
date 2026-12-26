@@ -246,7 +246,6 @@ because it calls `process::exit`; only the pure evaluator it wraps is tested. No
 deployment has run the assertion, and the shipped `docker-compose.unified.yml`
 still declares no `VISIONCLAW_SECURITY_PROFILE` (ADR-2027).
 
-
 ## Source closeout verification — 2026-09-07
 
 Missing intent, unnamed effective flags and release/dev-auth findings now refuse listener binding. Debug remains report-only. The default release artefact passes two pre-start exit-2 probes; its hash is in the execution evidence. Partial status remains because the original Decision requires implicit multi-user-locked selection whereas implemented migration requires explicit intent; this divergence requires owner ratification, and no deployment image/reconnect acceptance is claimed.
@@ -421,8 +420,6 @@ The pod, socket and command changes of `fix/socket-followups-2026-12-22` are mer
 
 Governed changes in `c108c4b97..2a820b9ce`, branch `revamp/server-truth`: `src/main.rs` no longer loads an ontology graph that it threw away, and no longer registers `SemanticService`. The profile assertion still runs before the listener binds. **The decision holds.**
 
-
-
 ## Re-verification — 2026-12-23 (`22ae8dbfa`, presence)
 
 Governed change on branch `revamp/presence`: `src/main.rs` gives the presence rooms' admission the role store the server already opened (ADR-2236): one argument, after every check this record describes. The profile assertion still runs before the listener binds.
@@ -578,3 +575,9 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - Abort non-zero on RBAC_PUBLIC_READS=1 with PUBKEY_VISIBILITY_FILTER=0, which no profile permits (`security_profile.rs:659`)
 - The assertion runs before the server binds a listener (`src/main.rs:857-867`)
 - Closeout extension 2026-09-04: RBAC report mode is part of the assertion, and forbidden variables set to zero are refused (`security_profile.rs`)
+
+## Re-verified 2026-12-25 (`26c2dd004`, what became of a spoken task)
+
+`main.rs` puts one more filter on the log (`log_filter.rs`), which only takes lines away. The assertion at the start is untouched.
+
+**Not checked clause by clause.** Checked by reading the diff.

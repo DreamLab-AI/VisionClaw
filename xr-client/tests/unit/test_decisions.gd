@@ -240,3 +240,188 @@ func _run_out(t: Timer) -> void:
 	assert_between(t.time_left, 1.0, 6.0)
 	t.start(0.01)
 	await get_tree().create_timer(0.1).timeout
+
+
+# -- Agents' results in the forum (ADR-2262, decision 14) --
+
+const RESULT: Dictionary = {"request": "r1", "from": "Mira", "title": "Tidy up", "text": "the garden notes",
+		"column": "Review", "result": "https://pod.example/p.md#sha256=0f", "run": "https://pod.example/run/1", "shown": "S1"}
+
+
+func _list(scene: Node3D, rows: Array, more: Dictionary = {}) -> void:
+	var body: Dictionary = {"set_up": true, "results": rows}
+	body.merge(more)
+	if scene.hud.decisions.results._base == "":
+		scene.hud.decisions.results._base = "https://h"
+	scene.hud.decisions.results.on_list(true, 200, JSON.stringify(body))
+
+
+func _with(changes: Dictionary) -> Dictionary:
+	var r: Dictionary = RESULT.duplicate()
+	r.merge(changes, true)
+	return r
+
+
+# The answer of the server to the decision under way.
+func _answer(scene: Node3D, state: Dictionary) -> void:
+	scene.hud.decisions._on_decide_completed(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(),
+			JSON.stringify(state).to_utf8_buffer())
+
+
+func test_a_result_waits_in_the_list_and_opens_only_when_asked() -> void:
+	var scene: Node3D = await _make_scene()
+	var d: Node = scene.hud.decisions
+	_list(scene, [RESULT])
+	assert_false(d.is_open(), "it does not open by itself")
+	assert_eq(d.cases, {"result:r1": "Mira: Tidy up"})
+	scene.hud.open_case("result:r1")
+	assert_eq(d._title.text, "A result from Mira waits for you")
+	for part: String in ["Tidy up", "the garden notes", "Goes to: Review", str(RESULT["result"]), str(RESULT["run"])]:
+		assert_string_contains(d._summary.text, part)
+	assert_eq(d.cases, {"result:r1": "Mira: Tidy up"}, "the list keeps its short line")
+	# A list that could not be read changes nothing; one without it ends it.
+	d.results.on_list(false, 0, "")
+	_list(scene, [], {"code": "forum_unreachable"})
+	assert_true(d.is_open() and d.cases.size() == 1)
+	_list(scene, [])
+	assert_true(not d.is_open() and d.cases.is_empty())
+	await _free(scene)
+
+
+func test_results_are_asked_for_only_while_the_server_is_connected() -> void:
+	var scene: Node3D = await _make_scene()
+	var r: Node = scene.hud.decisions.results
+	scene.hud._on_connection_status(false)
+	r.configure("http://127.0.0.1:9", RefCounted.new())
+	assert_true(r._timer.is_stopped(), "it may be a server nobody trusts yet")
+	scene.hud._on_connection_status(true)
+	assert_false(r._timer.is_stopped())
+	scene.hud._on_connection_status(false)
+	assert_true(r._timer.is_stopped())
+	r.ask()
+	assert_eq(r._http.get_http_client_status(), HTTPClient.STATUS_DISCONNECTED, "nor after a decision")
+	await _free(scene)
+
+
+func test_a_result_is_read_but_not_decided_without_encryption() -> void:
+	var scene: Node3D = await _make_scene()
+	var d: Node = scene.hud.decisions
+	await _case(scene)
+	for base: String in ["http://192.0.2.7:3001", "https://h"]:
+		d.results._base = base
+		_list(scene, [RESULT])
+		scene.hud.open_case("result:r1")
+		assert_string_contains(d._summary.text, "the garden notes")
+		assert_eq(d._notice.text.contains("others on the network may read this result"), base.begins_with("http:"), base)
+		for button: Button in [d._approve, d._deny]:
+			_read(scene)
+			button.pressed.emit()
+			assert_eq(button.visible, base.begins_with("https:"), base)
+			assert_eq(d._confirm_outcome != "", base.begins_with("https:"), base)
+		d.put_off()
+	await _free(scene)
+
+
+func test_an_approval_names_what_was_on_the_card() -> void:
+	var scene: Node3D = await _make_scene()
+	var d: Node = scene.hud.decisions
+	d._http_base = "http://h"
+	d.results._base = "https://h"
+	_list(scene, [RESULT])
+	scene.hud.open_case("result:r1")
+	d.set_decision_reasoning("reads well")
+	# Another list arrives while the card is read.
+	_list(scene, [_with({"column": "Publish", "shown": "S2"})])
+	assert_eq(d.decision_request("result:r1", "approve"), ["https://h/api/broker/results/r1/signer-decisions",
+			{"action": "approve", "reasoning": "reads well", "shown": "S1"}])
+	scene.hud.open_case("result:r1")
+	assert_eq(d.decision_request("result:r1", "approve")[1]["shown"], "S2")
+	assert_string_contains(d._summary.text, "Goes to: Publish")
+	assert_eq(d.decision_request("case-1", "reject"), ["http://h/api/broker/cases/case-1/signer-decisions",
+			{"action": "reject", "reasoning": "reads well"}], "other cases go where they went")
+	await _free(scene)
+
+
+func test_what_cannot_be_read_in_full_is_not_approved_here() -> void:
+	var scene: Node3D = await _make_scene()
+	await _case(scene)
+	var d: Node = scene.hud.decisions
+	d.results._base = "https://h"
+	_list(scene, [_with({"text": "all of the notes ".repeat(80)})])
+	scene.hud.open_case("result:r1")
+	assert_string_contains(d._summary.text, "Too long to read here")
+	_read(scene)
+	d._approve.pressed.emit()
+	assert_eq(d._confirm_outcome, "")
+	assert_string_contains(scene.hud._notice_text, "too long to read here")
+	d._deny.pressed.emit()
+	assert_eq(d._confirm_outcome, "reject", "it can still be denied")
+	await _free(scene)
+
+
+func test_approved_is_said_only_when_the_forum_has_it() -> void:
+	var scene: Node3D = await _make_scene()
+	var d: Node = scene.hud.decisions
+	_list(scene, [RESULT])
+	for told: Array in [
+			[{"state": "kept", "error": "The forum did not answer."}, true, "Signed, but not in the forum yet"],
+			[{"state": "refused", "error": "Your signer declined."}, true, "Refused: Your signer declined."],
+			[{"state": "decided_in_forum", "outcome": "rejected"}, false, "already rejected this in the forum"],
+			[{"state": "recorded", "outcome": "approved"}, false, "Approved. The forum has your decision."]]:
+		_list(scene, [RESULT])
+		scene.hud.open_case("result:r1")
+		d.set_decision_reasoning("reads well")
+		d._pending_case_id = "result:r1"
+		d._last_outcome = "approve"
+		_answer(scene, told[0])
+		var said: String = d.signer_state_notice(200, JSON.stringify(told[0]))
+		assert_string_contains(said, told[2])
+		assert_eq(d.cases.has("result:r1"), told[1], str(told[0]))
+		assert_eq(said.contains("Approved"), told[0]["state"] == "recorded")
+		if told[0]["state"] == "kept":
+			assert_eq(d._decision_reasoning, "reads well", "so that the same is sent again")
+	await _free(scene)
+
+
+func test_a_decision_signed_before_is_offered_again_as_it_was() -> void:
+	# The headset was off meanwhile.
+	var scene: Node3D = await _make_scene()
+	var d: Node = scene.hud.decisions
+	d.results._base = "https://h"
+	_list(scene, [_with({"signed": {"action": "reject", "reasoning": "too short"}})])
+	scene.hud.open_case("result:r1")
+	scene.hud._process(0.0)
+	assert_string_contains(d._notice.text, "Press Deny to send the same again")
+	assert_eq(d.decision_request("result:r1", "reject")[1]["reasoning"], "too short")
+	await _free(scene)
+
+
+func test_all_of_a_result_that_can_be_approved_is_on_the_panel() -> void:
+	var scene: Node3D = await _make_scene()
+	await _case(scene)
+	var d: Node = scene.hud.decisions
+	d.results._base = "https://h"
+	var panel: Control = d._panel
+	var small: Rect2 = panel.get_global_rect()
+	var readable: int = 0
+	for words: int in [1, 20, 40, 60, 80, 100, 140, 200]:
+		_list(scene, [_with({"text": "compare notes ".repeat(words), "result": "https://pod.example/p.md#sha256=" + "0f".repeat(32)})])
+		scene.hud.open_case("result:r1")
+		d.set_decision_reasoning("it is right because ".repeat(20))
+		for i: int in 3:
+			await get_tree().process_frame
+		var all: Rect2 = panel.get_parent_control().get_global_rect()
+		assert_true(all.encloses(panel.get_global_rect()), "%d words: %s in %s" % [words, panel.get_global_rect(), all])
+		assert_eq(d._summary.get_visible_line_count(), d._summary.get_line_count(), "%d words" % words)
+		readable += int(d.results.can_be_read("result:r1"))
+	assert_between(readable, 1, 7, "some fit and some do not")
+	# The longest task that can be spoken, 400 characters, comes back readable.
+	var spoken: String = "compare every page about gates with its sources ".repeat(9).left(400)
+	_list(scene, [_with({"title": spoken.left(80) + "…", "text": spoken,
+			"result": "https://pods.example/atlas/results/violet-gate.md#sha256=" + "0f".repeat(32)})])
+	assert_true(d.results.can_be_read("result:r1"), d.results.body("result:r1"))
+	scene.hud.show_case("case-1", "approve me")
+	for i: int in 3:
+		await get_tree().process_frame
+	assert_eq(panel.get_global_rect(), small, "another case has its own place again")
+	await _free(scene)

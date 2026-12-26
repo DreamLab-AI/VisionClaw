@@ -89,6 +89,10 @@ solid_pod_rs=warn
 
 Production defaults to `RUST_LOG=info`.
 
+The debug and trace lines of `nostr_relay_pool` and `tungstenite` hold whole messages: spoken tasks,
+decisions, what the relay sends. A level for everything (`RUST_LOG=trace`) leaves them out. To see them,
+name the crate: `RUST_LOG=info,nostr_relay_pool=debug`.
+
 ---
 
 ## Authentication and security
@@ -193,8 +197,8 @@ environment block. Relay topology follows ADR-073.
 | `ELEVATION_ACTOR_ENABLED` | boolean | `false` | Enable the elevation actor (requires `FORUM_RELAY_URL` and a panel key). |
 
 The panel key is read through one loader (`src/services/acsp/key_file.rs`) by the
-elevation actor, the decision-elevation actor, the decision-projection client in
-`AppState` and the governed voice-intent client. Precedence, first set and
+elevation actor, the decision-elevation actor and the decision-projection client in
+`AppState`. Precedence, first set and
 non-empty wins: `ACSP_PANEL_NOSTR_KEY_FILE`, `VISIONCLAW_NOSTR_KEY_FILE`,
 `ACSP_PANEL_NOSTR_PRIVKEY`, `VISIONCLAW_NOSTR_PRIVKEY`. A key-file variable that
 is set but unusable (missing, too permissive, not a valid key) disables those
@@ -240,6 +244,7 @@ See [URN ↔ Solid mapping](urn-solid-mapping.md) and the
 | `VISIONCLAW_ASR_URL` | string | unset | WebSocket address (`ws://` or `wss://`) of the recogniser for speech held on a headset (ADR-2262), for example `ws://nemotron-asr:8000/api/asr-streaming`, the protocol Codescape's `CODESCAPE_ASR_URL` also takes. Unset: the headset says that no speech recogniser is set up. There is no default and no cloud fallback. Compose does not pass it to the server yet. |
 | `VISIONCLAW_TTS_URL` | string | unset | Base address of the speech service, `http://host:port`, that takes `POST /v1/audio/speech` and answers 24 kHz signed 16-bit PCM as `audio/pcm` (or `audio/raw`, `application/octet-stream`). Another type is not played, `audio/L16` neither (its samples are big endian). A redirect is not followed. `HTTP_PROXY` and its like are ignored for everything that speech uses: this, Whisper, OpenAI and the voice loop. A cloud service must therefore be reachable directly. Wins over the setting `pocketTts.apiUrl`. With neither, the headset's spoken replies are silent (ADR-2262); the older `tts` command then still tries `http://pocket-tts:8000`. Compose does not pass it yet. |
 | `VISIONCLAW_TTS_VOICE` | string | unset | Name of the voice, for example `jarvis-high`. Wins over the setting `pocketTts.defaultVoice`; with neither, `alba`. Compose does not pass it yet. |
+| `VISIONCLAW_TASK_BOARD` | string | unset | The forum board that tasks spoken in a headset go to, `30301:<author's key>:<d>` (ADR-2262). It also needs `FORUM_RELAY_URL`, `FORUM_API_URL` and the panel key, which must be able to read the board, and a signer paired with the headset. Agents' results on that board wait in the headset for the forum's admins. Unset: the headset says that tasks for agents are not set up. Compose does not pass it yet. |
 | `MCP_HOST` | string | unset | MCP server host. Unset (and `CLAUDE_FLOW_HOST` unset) turns every MCP integration off: agent monitor, agent-list poll, multi-MCP discovery, analytics agent data, voice commands, class index. Read only by `services::integration_config::mcp_target`. |
 | `MCP_TRANSPORT` | string | `tcp` | MCP transport: `tcp` or `stdio`. |
 | `MCP_RECONNECT_ATTEMPTS` | integer | `3` | MCP reconnect attempts. |
@@ -406,7 +411,7 @@ Named volumes persist data and build caches:
 
 ## Jev option
 
-An opt-in, typed-decision step (TypeSafe System One: Choice, Score and Noul over `POST /v1/systemone`) beside twelve decision points. **The library defaults off; the supplied Compose deployment opts all twelve items in.** With an item off, no request is built and nothing leaves the process; with an item on but no usable endpoint, or on any error, the path behaves exactly as it did before the option existed. Jev ranks, scores, annotates or proposes; every existing validation, approval, reasoner and write path stays authoritative. These are proposed research candidates: the wiring is tested, uplift is not yet measured.
+An opt-in, typed-decision step (TypeSafe System One: Choice, Score and Noul over `POST /v1/systemone`) beside eleven decision points. **The library defaults off; the supplied Compose deployment opts all eleven items in.** With an item off, no request is built and nothing leaves the process; with an item on but no usable endpoint, or on any error, the path behaves exactly as it did before the option existed. Jev ranks, scores, annotates or proposes; every existing validation, approval, reasoner and write path stays authoritative. These are proposed research candidates: the wiring is tested, uplift is not yet measured.
 
 The adapter is the self-contained crate `crates/visionclaw-jev` (reqwest, no cross-repo dependency); the server builds on it and holds the only copy of any key. Browsers never hold a key: the client calls the authenticated `GET /api/jev/status`, `POST /api/jev/command` and `POST /api/jev/palette`, and the server builds fixed, versioned question sets.
 
@@ -464,7 +469,6 @@ is independent of the review suggestion threshold.
 | `PALETTE_SEARCH` | VC-34-S1-02 | the query and titles/descriptions of currently enabled palette commands | lexical palette filter only; Jev suggestions append after lexical results |
 | `EDGE_MEANING` | VC-25-S1-01 | source and target labels and classes, and the evidence span, only for edges the keyword classifier left unclassified | edge left unclassified |
 | `NLQ_PLAN` | VC-25-S1-02 | the question and entity candidates extracted by code | the generative natural-language to SPARQL route |
-| `VOICE_INTENT` | VC-35-S1-01 | the final transcript; the pending request on a repair turn; never the agent DID | the `ClarificationGate` outcome |
 
 **Endpoint resolution** (first match wins):
 
@@ -480,7 +484,7 @@ Memory, proposal, ingest and patch content is private, so `MEMORY_RERANK`, `PROP
 | Variable | Default | Meaning |
 |---|---|---|
 | `VISIONCLAW_JEV_MIN_CONFIDENCE` | `0.5` | Acceptance threshold for suggestions a user reviews (command bar, palette). |
-| `VISIONCLAW_JEV_AUTO_MIN_CONFIDENCE` | unset | Threshold for decisions that change an outcome without a review (`EDGE_MEANING`, `NLQ_PLAN`, `VOICE_INTENT`). **Unset means accept nothing automatically**, so turning those three on does nothing until a threshold is fitted on labelled data. |
+| `VISIONCLAW_JEV_AUTO_MIN_CONFIDENCE` | unset | Threshold for decisions that change an outcome without a review (`EDGE_MEANING`, `NLQ_PLAN`). **Unset means accept nothing automatically**, so turning those two on does nothing until a threshold is fitted on labelled data. |
 | `VISIONCLAW_JEV_TIMEOUT_MS` | `3000` in the library; Compose sets `4000` | Hard deadline, clamped to 100-4000; zero retries. |
 
 The five server and pipeline items only rank, annotate or draft for a human, so none acts without review; they use their own annotate-level thresholds, overridable: `VISIONCLAW_JEV_RERANK_MIN_CONFIDENCE`, `VISIONCLAW_JEV_TRIAGE_MIN_CONFIDENCE`, `VISIONCLAW_JEV_TRIAGE_UNSUPPORTED_AT`, `VISIONCLAW_JEV_PATCH_MIN_CONFIDENCE`, `VISIONCLAW_JEV_PATCH_CONTRADICTION_AT`, `VISIONCLAW_JEV_INGEST_MIN_CONFIDENCE`, `VISIONCLAW_JEV_HEALTH_MIN_CONFIDENCE`. Fit them on labelled data before relying on them.

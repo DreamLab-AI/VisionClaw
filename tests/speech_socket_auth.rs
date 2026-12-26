@@ -12,6 +12,7 @@
 //!   spoken;
 //! * every socket route (`ROUTES`) refuses an upgrade by the same rules;
 //! * held speech is answered to the socket that sent it and acts on nothing;
+//! * a task for an agent is sent only when its own proposal is confirmed, once;
 //! * a signature counts only for this server's own address, and a login only
 //!   for a fresh event made for it.
 
@@ -33,6 +34,9 @@ use tokio_tungstenite::tungstenite::{
     Error as WsError, Message as M,
 };
 
+use visionclaw_server::actors::agent_roster_feed::RosterSource;
+use visionclaw_server::actors::messages::{GetBotsGraphData, UpdateBotsGraph};
+use visionclaw_server::actors::GraphServiceSupervisor;
 use visionclaw_server::api_routes;
 use visionclaw_server::app_state::AppState;
 use visionclaw_server::config::AppFullSettings;
@@ -46,6 +50,9 @@ use visionclaw_server::services::nostr_service::NostrService;
 use visionclaw_server::services::role_store::{set_global_role_store, RoleStore};
 use visionclaw_server::services::room_admission::{ConfiguredRoomAdmission, PresenceRoomSettings};
 use visionclaw_server::services::speech_service::SpeechService;
+use visionclaw_server::services::voice_task::{
+    Confirmed, Destination, NotSent, Task, TaskReceiver, TaskStanding,
+};
 use visionclaw_server::utils::client_message_extractor::ClientMessage;
 
 mod small_graph;
@@ -98,6 +105,8 @@ struct Seen {
     intents: Mutex<Vec<Value>>,
     /// `tools/call` parameters the agent runtime got.
     tool_calls: Mutex<Vec<Value>>,
+    /// Runs that the agent runtime was asked to start.
+    runs: Mutex<Vec<String>>,
     /// What the agent runtime says its one agent is called, if not agent-one.
     agent: Mutex<Option<String>>,
     /// Text the MCP relay passed on.
@@ -128,6 +137,9 @@ struct World {
     editor: Keys,
     other_editor: Keys,
     admin: Keys,
+    /// Where spoken tasks go.
+    tasks: Arc<Passed>,
+    graph: actix::Addr<GraphServiceSupervisor>,
     _data: tempfile::TempDir,
 }
 
@@ -252,6 +264,24 @@ impl World {
         let stub_url = format!("http://127.0.0.1:{}", stub.addrs()[0].port());
         actix_web::rt::spawn(stub.run());
 
+        // Where the agent runtime starts a run.
+        let s = seen.clone();
+        let tasks = HttpServer::new(move || {
+            let s = s.clone();
+            App::new().default_service(web::to(move |r: HttpRequest, b: web::Bytes| {
+                if r.method() == "POST" {
+                    let run = format!("{} {}", r.path(), String::from_utf8_lossy(&b));
+                    s.runs.lock().unwrap().push(run);
+                }
+                async { HttpResponse::NotFound().finish() }
+            }))
+        })
+        .workers(1)
+        .bind("127.0.0.1:0")
+        .unwrap();
+        let tasks_port = tasks.addrs()[0].port();
+        actix_web::rt::spawn(tasks.run());
+
         // The agent runtime: newline-delimited JSON-RPC.
         let mcp = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let mcp_port = mcp.local_addr().unwrap().port();
@@ -303,11 +333,21 @@ impl World {
             ("RBAC_PUBLIC_READS", public_reads.into()),
             ("MCP_HOST", "127.0.0.1".into()),
             ("MCP_TCP_PORT", mcp_port.to_string()),
+            // Left over in an older deployment: the server starts all the same and calls nobody.
             ("VOICE_INTENT_URL", format!("{stub_url}/v1/voice-intent")),
+            (
+                "AGENTBOX_VOICE_INTENT_URL",
+                format!("{stub_url}/v1/voice-intent"),
+            ),
+            ("VISIONCLAW_VOICE_CONFIDENCE_THRESHOLD", "0.55".into()),
+            ("VISIONCLAW_JEV_VOICE_INTENT", "1".into()),
             (
                 "ACSP_PANEL_NOSTR_PRIVKEY",
                 Keys::generate().secret_key().to_secret_hex(),
             ),
+            ("MANAGEMENT_API_HOST", "127.0.0.1".into()),
+            ("MANAGEMENT_API_PORT", tasks_port.to_string()),
+            ("MANAGEMENT_API_KEY", uuid::Uuid::new_v4().to_string()),
             ("ELEVATION_ACTOR_ENABLED", "0".into()),
             (
                 "ORCHESTRATOR_WS_URL",
@@ -349,6 +389,9 @@ impl World {
         .await
         .expect("application state");
         small_graph::load(&state).await;
+        let tasks = Arc::new(Passed::default());
+        state.task_receiver = tasks.clone();
+        let graph = state.graph_service_addr.clone();
 
         let roles = ROLES
             .get_or_init(|| async {
@@ -419,6 +462,8 @@ impl World {
             editor,
             other_editor,
             admin,
+            tasks,
+            graph,
             _data: data,
         }
     }
@@ -991,17 +1036,16 @@ async fn a_failed_authenticate_frame_does_not_sign_in() {
 }
 
 #[actix_web::test]
-async fn an_editor_can_spawn_submit_and_list() {
+async fn a_recording_reads_and_gives_no_agent_work() {
     let _one = SERIAL.lock().await;
     let w = World::start().await;
-    w.say(&w.editor, "spawn a researcher agent").await.unwrap();
-    w.say(&w.editor, "run the weekly report").await.unwrap();
+    for words in ["spawn a researcher agent", "run the weekly report"] {
+        let reply = w.say(&w.admin, words).await.unwrap();
+        assert!(reply.contains("needs a confirmation"), "{words}: {reply}");
+    }
     let listed = w.say(&w.editor, "list agents").await.unwrap();
     assert!(listed.contains("agent-one"), "{listed}");
-    assert_eq!(
-        w.seen.tools(),
-        ["swarm_init", "agent_spawn", "task_orchestrate"]
-    );
+    assert_eq!(w.seen.tools(), Vec::<String>::new());
 }
 
 #[actix_web::test]
@@ -1032,22 +1076,35 @@ async fn the_role_is_read_when_the_words_are_spoken() {
     assert!(w.seen.intents.lock().unwrap().is_empty());
 }
 
+/// The settings assistant is an agent, and a recording that sounds like a change of the
+/// interface used to set it to work.
 #[actix_web::test]
-async fn a_spoken_settings_change_needs_the_settings_role() {
+async fn a_spoken_settings_change_starts_no_agent() {
     let _one = SERIAL.lock().await;
     let w = World::start().await;
-    let accepted = |w: &World| {
-        let said = w.seen.tts_inputs.lock().unwrap();
-        said.iter().any(|t| t.contains("Adjusting the interface"))
-    };
-    let mut ws = w.speech_as(&w.editor).await;
-    ws.send(audio("dim the hologram")).await.unwrap();
-    wait_text(&mut ws, "dim the hologram").await;
+    for (keys, answer) in [
+        (&w.editor, "not permitted for your account"),
+        (&w.admin, "needs a confirmation"),
+    ] {
+        let mut ws = w.speech_as(keys).await;
+        ws.send(audio("dim the hologram")).await.unwrap();
+        eventually(answer, || {
+            let said = w.seen.tts_inputs.lock().unwrap();
+            said.iter().any(|t| t.contains(answer))
+        })
+        .await;
+    }
     tokio::time::sleep(QUIET).await;
-    assert!(!accepted(&w));
-    let mut ws = w.speech_as(&w.admin).await;
-    ws.send(audio("dim the hologram")).await.unwrap();
-    eventually("an admin's request is taken up", || accepted(&w)).await;
+    let runs = w.seen.runs.lock().unwrap().clone();
+    assert!(runs.is_empty(), "an agent was started: {runs:?}");
+    // Asked for on the panel, the same does start one.
+    let asked = json!({"command": "dim the hologram"}).to_string();
+    let _ = pod(&w, &w.admin, "POST", "/api/bots/settings-command", &asked).await;
+    eventually("a run from the panel", || {
+        let runs = w.seen.runs.lock().unwrap();
+        runs.iter().any(|run| run.contains("dim the hologram"))
+    })
+    .await;
 }
 
 /// The server's own replies are on the stream the user's words are on. One
@@ -1061,27 +1118,31 @@ async fn the_servers_reply_is_not_a_spoken_request() {
     assert!(reply.contains("hide the nodes"), "{reply}");
     tokio::time::sleep(QUIET).await;
     let said = w.seen.tts_inputs.lock().unwrap().clone();
-    assert!(!said.iter().any(|t| t.contains("Adjusting")), "{said:?}");
+    assert!(said.is_empty(), "{said:?}");
 }
 
 #[actix_web::test]
-async fn addressing_an_agent_names_the_speaker() {
+async fn a_command_to_an_agent_is_answered_and_not_sent() {
     let _one = SERIAL.lock().await;
     let w = World::start().await;
-    let command = M::Text(
-        json!({"type": "voice_command", "text": "summarise the ontology for me",
-               "actorDid": AGENT_DID})
-        .to_string(),
-    );
-    let mut ws = w.speech_as(&w.editor).await;
-    ws.send(command).await.unwrap();
-    wait_text(&mut ws, "voice_response").await;
-    let sent = w.seen.intents.lock().unwrap().clone();
-    assert_eq!(sent.len(), 1);
-    assert_eq!(
-        sent[0]["requested_by"],
-        format!("did:nostr:{}", w.editor.public_key().to_hex())
-    );
+    let mut ws = w.speech_as(&w.admin).await;
+    for more in [json!({}), json!({"confidence": 1.0, "sessionId": "s"})] {
+        let mut frame = json!({"type": "voice_command", "actorDid": AGENT_DID,
+                               "text": "summarise the ontology for me"});
+        frame
+            .as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        ws.send(M::Text(frame.to_string())).await.unwrap();
+        let reply = wait_text(&mut ws, "voice_").await;
+        let reply: Value = serde_json::from_str(&reply).unwrap();
+        assert_eq!(reply["type"], "voice_intent_error", "{reply}");
+        assert_eq!(reply["code"], "needs_confirmation", "{reply}");
+        assert_eq!(reply["actorDid"], AGENT_DID, "{reply}");
+    }
+    tokio::time::sleep(QUIET).await;
+    assert!(w.seen.intents.lock().unwrap().is_empty());
+    assert_eq!(w.seen.tools(), Vec::<String>::new());
 }
 
 /// Nothing acts on a typed command that names no agent, or names one badly, so
@@ -3755,6 +3816,21 @@ async fn another_reply_or_a_stop_ends_the_one_before() {
 }
 
 #[actix_web::test]
+async fn a_reply_ends_when_its_listener_loses_the_role() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let mut ws = w.speech_as(&w.editor).await;
+    ws.send(speak(1, "in two parts")).await.unwrap();
+    eventually("the sentence is asked for", || {
+        !w.seen.tts_inputs.lock().unwrap().is_empty()
+    })
+    .await;
+    let hex = w.editor.public_key().to_hex();
+    w.roles.set(&hex, UserRole::Viewer, None).await.unwrap();
+    assert_eq!(spoken(&mut ws, 1).await.0, "");
+}
+
+#[actix_web::test]
 async fn a_reader_has_nothing_spoken() {
     let _one = SERIAL.lock().await;
     let w = World::start().await;
@@ -3769,4 +3845,414 @@ async fn a_reader_has_nothing_spoken() {
         assert!(!m.to_string().contains("spoken"), "{m}");
     }
     assert!(w.seen.tts_inputs.lock().unwrap().is_empty());
+}
+
+// ---- 10. Tasks for agents (ADR-2262, decision 11) ---------------------------
+
+/// Stands in for the forum: takes every task, unless told not to.
+#[derive(Default)]
+struct Passed {
+    sent: Mutex<Vec<Task>>,
+    refuses: std::sync::atomic::AtomicBool,
+    /// Has the forum refuse the first try of every task.
+    keeps: std::sync::atomic::AtomicBool,
+    /// What was handed over again: the task's id, and whether that was confirmed.
+    again: Mutex<Vec<(String, bool)>>,
+}
+
+#[async_trait::async_trait(?Send)]
+impl TaskReceiver for Passed {
+    async fn destination(&self, _: &Task) -> Result<Destination, NotSent> {
+        if self.refuses.load(Ordering::SeqCst) {
+            return Err(NotSent::new("nobody_there", "Nobody takes tasks here."));
+        }
+        Ok(Destination {
+            board: "Work".into(),
+            column: "Mira".into(),
+            binding: vec![],
+        })
+    }
+
+    async fn send(&self, task: Task, _: Destination) -> TaskStanding {
+        let event = task.id.clone();
+        self.sent.lock().unwrap().push(task);
+        if self.keeps.load(Ordering::SeqCst) {
+            return TaskStanding::Kept(NotSent::new("forum_unknown", "No answer."));
+        }
+        TaskStanding::Sent { event }
+    }
+
+    fn last(&self, _: &str) -> Option<Confirmed> {
+        None
+    }
+
+    fn kept(&self, _: &str, id: &str) -> Option<(Task, Destination)> {
+        let sent = self.sent.lock().unwrap();
+        let task = sent.iter().find(|t| t.id == id)?.clone();
+        let to = Destination {
+            board: "Work".into(),
+            column: "Mira".into(),
+            binding: vec![],
+        };
+        Some((task, to))
+    }
+
+    async fn again(&self, _: &str, id: &str, confirmed: bool) -> TaskStanding {
+        self.again.lock().unwrap().push((id.into(), confirmed));
+        TaskStanding::Sent { event: id.into() }
+    }
+
+    async fn give_up(&self, _: &str, _: &str) -> TaskStanding {
+        TaskStanding::NotSent(NotSent::new("never_confirmed", "Nothing was sent."))
+    }
+}
+
+const TASK: &str = "summarise the violet notes";
+
+impl World {
+    /// Puts Mira, who has an identity, and Nemo, who has none, on the roster. Their wire ids.
+    async fn two_agents(&self) -> [u64; 2] {
+        let agent = |name: &str, did: Option<&str>| {
+            serde_json::from_value(json!({
+                "id": name, "name": name, "type": "coder", "status": "active", "did_nostr": did
+            }))
+            .unwrap()
+        };
+        self.graph.do_send(UpdateBotsGraph {
+            source: RosterSource::Rest,
+            agents: vec![agent("Mira", Some(AGENT_DID)), agent("Nemo", None)],
+            targets: Vec::new(),
+        });
+        let roster = self.graph.send(GetBotsGraphData).await.unwrap().unwrap();
+        ["Mira", "Nemo"].map(|name| {
+            let node = roster.nodes.iter().find(|n| n.label == name);
+            u64::from(node.expect("on the roster").id)
+        })
+    }
+
+    fn passed(&self) -> Vec<Task> {
+        self.tasks.sent.lock().unwrap().clone()
+    }
+}
+
+/// The next answer about a task, or an outright refusal.
+async fn about_task(ws: &mut Ws) -> Value {
+    let end = tokio::time::Instant::now() + PATIENT;
+    while let Some(m) = next_frame(ws, end).await {
+        let v: Value = serde_json::from_str(&m.to_string()).unwrap_or_default();
+        if v["type"] == "task" || v["type"] == "error" {
+            return v;
+        }
+    }
+    panic!("no answer about the task");
+}
+
+async fn propose(ws: &mut Ws, agent: u64, text: &str) -> Value {
+    let frame = json!({"type": "task_propose", "id": 7, "agent": agent, "text": text});
+    ws.send(M::Text(frame.to_string())).await.unwrap();
+    about_task(ws).await
+}
+
+async fn proposed(ws: &mut Ws, agent: u64, text: &str) -> Value {
+    let v = propose(ws, agent, text).await;
+    assert_eq!(v["state"], "proposed", "{v}");
+    v
+}
+
+/// What a headset with `keys` sends for the card `shown`, on which it asked for `node`.
+fn confirm(w: &World, keys: &Keys, node: u64, shown: &Value) -> M {
+    let of = |v: &Value| v.as_str().unwrap().to_string();
+    let tags = [
+        ["u".into(), format!("{}/ws/speech", w.own_origin())],
+        ["proposal".into(), of(&shown["proposal"])],
+        ["node".into(), node.to_string()],
+        ["agent".into(), of(&shown["key"])],
+        ["agent-name".into(), of(&shown["agent"])],
+        ["text".into(), of(&shown["text"])],
+        ["board".into(), of(&shown["to"]["board"])],
+        ["column".into(), of(&shown["to"]["column"])],
+    ];
+    let signed = EventBuilder::new(Kind::Custom(27262), "")
+        .tags(tags.map(|t: [String; 2]| Tag::parse(t).unwrap()))
+        .sign_with_keys(keys)
+        .unwrap();
+    let signed: Value = serde_json::from_str(&signed.as_json()).unwrap();
+    let frame = json!({"type": "task_confirm", "proposal": shown["proposal"], "signed": signed});
+    M::Text(frame.to_string())
+}
+
+/// `shown` with something else in it, as somebody between might show it.
+fn altered(shown: &Value, key: &str, value: Value) -> Value {
+    let mut other = shown.clone();
+    other[key] = value;
+    other
+}
+
+fn about(kind: &str, proposal: &str) -> M {
+    M::Text(json!({"type": kind, "proposal": proposal}).to_string())
+}
+
+#[actix_web::test]
+async fn a_task_is_sent_once_and_only_when_it_is_confirmed() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let [mira, _] = w.two_agents().await;
+    let mut ws = w.speech_as(&w.editor).await;
+    let shown = propose(&mut ws, mira, &format!("  {TASK} ")).await;
+    assert_eq!((&shown["id"], &shown["seconds"]), (&json!(7), &json!(60)));
+    assert_eq!(
+        (&shown["agent"], &shown["text"]),
+        (&json!("Mira"), &json!(TASK))
+    );
+    assert_eq!(shown["to"], json!({"board": "Work", "column": "Mira"}));
+    tokio::time::sleep(QUIET).await;
+    assert!(w.passed().is_empty(), "sent without a confirmation");
+
+    // The same confirmation twice, and once more later.
+    let id = shown["proposal"].as_str().unwrap();
+    let pressed = confirm(&w, &w.editor, mira, &shown);
+    for _ in 0..2 {
+        ws.send(pressed.clone()).await.unwrap();
+    }
+    let mut states = Vec::new();
+    for _ in 0..3 {
+        let v = about_task(&mut ws).await;
+        assert_eq!(v["proposal"], id);
+        states.push(v["state"].as_str().unwrap().to_string());
+    }
+    states.sort();
+    assert_eq!(states, ["awaiting_signer", "not_sent", "sent"]);
+    ws.send(pressed).await.unwrap();
+    assert_eq!(about_task(&mut ws).await["code"], "proposal_unknown");
+
+    let passed = w.passed();
+    assert_eq!(passed.len(), 1);
+    assert_eq!((passed[0].id.as_str(), passed[0].text.as_str()), (id, TASK));
+    assert_eq!(passed[0].asker, w.editor.public_key().to_hex());
+    assert_eq!(
+        Some(passed[0].agent.as_str()),
+        AGENT_DID.strip_prefix("did:nostr:")
+    );
+    let logged = LOGGED.lock().unwrap().join("\n");
+    assert!(!logged.contains("violet"), "the task was logged");
+    // Neither of the older ways to an agent was taken.
+    assert!(w.seen.intents.lock().unwrap().is_empty());
+    assert!(w.seen.tools().is_empty());
+}
+
+#[actix_web::test]
+async fn an_agent_whose_name_passes_for_anothers_is_marked() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let [mira, _] = w.two_agents().await;
+    let mut ws = w.speech_as(&w.editor).await;
+    let shown = proposed(&mut ws, mira, TASK).await;
+    assert_eq!(shown["warning"], "");
+    let agent = |id: &str, name: &str, did: &str| {
+        serde_json::from_value(json!({
+            "id": id, "name": name, "type": "coder", "status": "active", "did_nostr": did
+        }))
+        .unwrap()
+    };
+    let other = format!("did:nostr:{}", w.other_editor.public_key().to_hex());
+    // The second letter is Cyrillic.
+    let name = "M\u{456}ra";
+    w.graph.do_send(UpdateBotsGraph {
+        source: RosterSource::Rest,
+        agents: vec![agent("Mira", "Mira", AGENT_DID), agent("two", name, &other)],
+        targets: Vec::new(),
+    });
+    let roster = w.graph.send(GetBotsGraphData).await.unwrap().unwrap();
+    // Nemo stays on the roster for a while.
+    let both = roster.nodes.iter().filter(|n| n.label != "Nemo");
+    assert_eq!(both.clone().count(), 2);
+    for node in both {
+        let shown = proposed(&mut ws, u64::from(node.id), TASK).await;
+        let warning = shown["warning"].as_str().unwrap();
+        assert!(warning.contains("looks the same"), "{shown}");
+        assert_eq!(warning.contains("different scripts"), node.label == name);
+    }
+}
+
+#[actix_web::test]
+async fn only_the_open_proposal_of_this_socket_can_be_confirmed() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let [mira, _] = w.two_agents().await;
+    let mut ws = w.speech_as(&w.editor).await;
+    let mut same_user = w.speech_as(&w.editor).await;
+    let mut other_user = w.speech_as(&w.other_editor).await;
+    let mine = |node: u64, shown: &Value| confirm(&w, &w.editor, node, shown);
+    let shown = proposed(&mut ws, mira, TASK).await;
+    ws.send(mine(mira, &altered(&shown, "proposal", json!("made up"))))
+        .await
+        .unwrap();
+    assert_eq!(about_task(&mut ws).await["code"], "proposal_unknown");
+    for (other, keys) in [
+        (&mut same_user, &w.editor),
+        (&mut other_user, &w.other_editor),
+    ] {
+        other.send(confirm(&w, keys, mira, &shown)).await.unwrap();
+        assert_eq!(about_task(other).await["code"], "proposal_unknown");
+    }
+    let second = proposed(&mut ws, mira, "something else").await;
+    ws.send(mine(mira, &shown)).await.unwrap();
+    assert_eq!(about_task(&mut ws).await["code"], "proposal_unknown");
+    ws.send(about("task_cancel", second["proposal"].as_str().unwrap()))
+        .await
+        .unwrap();
+    assert_eq!(about_task(&mut ws).await["code"], "task_given_up");
+    ws.send(mine(mira, &second)).await.unwrap();
+    assert_eq!(about_task(&mut ws).await["code"], "proposal_unknown");
+    // A socket that another user signs in on is not theirs to confirm on.
+    let third = proposed(&mut ws, mira, TASK).await;
+    w.sign_in(&mut ws, &w.other_editor).await;
+    ws.send(confirm(&w, &w.other_editor, mira, &third))
+        .await
+        .unwrap();
+    assert_eq!(about_task(&mut ws).await["code"], "proposal_of_another");
+    // And with the connection the proposal goes.
+    let mut lost = w.speech_as(&w.editor).await;
+    let fourth = proposed(&mut lost, mira, TASK).await;
+    drop(lost);
+    let mut back = w.speech_as(&w.editor).await;
+    back.send(mine(mira, &fourth)).await.unwrap();
+    assert_eq!(about_task(&mut back).await["code"], "proposal_unknown");
+    assert!(w.passed().is_empty());
+}
+
+/// Whoever passes the traffic on holds the socket, and has the key of neither end.
+#[actix_web::test]
+async fn whoever_holds_the_socket_sends_no_task_and_changes_none() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let [mira, _] = w.two_agents().await;
+    let mut ws = w.speech_as(&w.editor).await;
+    let work = |board: &str, column: &str| json!({"board": board, "column": column});
+    for n in 0..7 {
+        let shown = proposed(&mut ws, mira, TASK).await;
+        let mine =
+            |key: &str, value: Value| confirm(&w, &w.editor, mira, &altered(&shown, key, value));
+        let (frame, code) = match n {
+            // The bare message, as it was before.
+            0 => (
+                about("task_confirm", shown["proposal"].as_str().unwrap()),
+                Value::Null,
+            ),
+            // Their own key.
+            1 => (
+                confirm(&w, &w.other_editor, mira, &shown),
+                json!("not_confirmed"),
+            ),
+            // The wearer's, on a card that was made to show something else.
+            2 => (
+                confirm(&w, &w.editor, mira + 1, &shown),
+                json!("not_confirmed"),
+            ),
+            3 => (mine("text", json!("tidy up")), json!("not_confirmed")),
+            4 => (mine("agent", json!("Nemo")), json!("not_confirmed")),
+            5 => (mine("to", work("Home", "Mira")), json!("not_confirmed")),
+            _ => (mine("to", work("Work", "Nemo")), json!("not_confirmed")),
+        };
+        ws.send(frame).await.unwrap();
+        let v = about_task(&mut ws).await;
+        assert_eq!(v["code"], code, "{n}: {v}");
+        assert_ne!(v["state"], "awaiting_signer", "{n}");
+    }
+    assert!(w.passed().is_empty());
+}
+
+#[actix_web::test]
+async fn after_a_restart_an_old_confirmation_finds_no_proposal() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let [mira, _] = w.two_agents().await;
+    let mut ws = w.speech_as(&w.editor).await;
+    let shown = proposed(&mut ws, mira, TASK).await;
+    drop(ws);
+    let after = World::start().await;
+    after.two_agents().await;
+    let wearer = w.editor.public_key().to_hex();
+    after
+        .roles
+        .set(&wearer, UserRole::Editor, None)
+        .await
+        .unwrap();
+    let mut ws = after.speech_as(&w.editor).await;
+    // Even signed for the address that the server has now.
+    for at in [&w, &after] {
+        ws.send(confirm(at, &w.editor, mira, &shown)).await.unwrap();
+        assert_eq!(about_task(&mut ws).await["code"], "proposal_unknown");
+    }
+    assert!(w.passed().is_empty() && after.passed().is_empty());
+}
+
+#[actix_web::test]
+async fn a_kept_task_is_sent_again_only_from_a_new_card() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let [mira, _] = w.two_agents().await;
+    w.tasks.keeps.store(true, Ordering::SeqCst);
+    let mut ws = w.speech_as(&w.editor).await;
+    let shown = proposed(&mut ws, mira, TASK).await;
+    let first = confirm(&w, &w.editor, mira, &shown);
+    ws.send(first.clone()).await.unwrap();
+    assert_eq!(about_task(&mut ws).await["state"], "awaiting_signer");
+    assert_eq!(about_task(&mut ws).await["state"], "kept");
+    let id = shown["proposal"].as_str().unwrap();
+    let again = json!({"type": "task_again", "id": 8, "proposal": id});
+    ws.send(M::Text(again.to_string())).await.unwrap();
+    let card = about_task(&mut ws).await;
+    assert_eq!(
+        (&card["state"], &card["id"], &card["again"], &card["text"]),
+        (&json!("proposed"), &json!(8), &json!(id), &json!(TASK))
+    );
+    assert_ne!(card["proposal"], shown["proposal"]);
+    // The first confirmation is not one of this card.
+    ws.send(first).await.unwrap();
+    assert_eq!(about_task(&mut ws).await["code"], "proposal_unknown");
+    tokio::time::sleep(QUIET).await;
+    assert!(w.tasks.again.lock().unwrap().is_empty());
+    ws.send(confirm(&w, &w.editor, 0, &card)).await.unwrap();
+    let sent = about_task(&mut ws).await;
+    assert_eq!(
+        (&sent["state"], &sent["proposal"]),
+        (&json!("sent"), &json!(id))
+    );
+    assert_eq!(*w.tasks.again.lock().unwrap(), [(id.to_string(), true)]);
+    assert_eq!(w.passed().len(), 1);
+}
+
+#[actix_web::test]
+async fn what_cannot_be_sent_is_said_before_it_is_confirmed() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let [mira, nemo] = w.two_agents().await;
+    let mut ws = w.speech_as(&w.editor).await;
+    for (agent, text, why) in [
+        (nemo, TASK, "agent_without_identity"),
+        (u64::from(u32::MAX), TASK, "agent_gone"),
+        (mira, "  ", "task_unreadable"),
+        (mira, "tidy\u{202e}up", "task_unreadable"),
+        (mira, "a".repeat(401).as_str(), "task_too_long"),
+    ] {
+        let v = propose(&mut ws, agent, text).await;
+        assert_eq!((&v["state"], &v["code"]), (&json!("not_sent"), &json!(why)));
+        assert!(!v["message"].as_str().unwrap().is_empty());
+    }
+    w.tasks.refuses.store(true, Ordering::SeqCst);
+    assert_eq!(propose(&mut ws, mira, TASK).await["code"], "nobody_there");
+    w.tasks.refuses.store(false, Ordering::SeqCst);
+
+    // The role is asked again at the confirmation, and its loss ends the proposal.
+    let shown = proposed(&mut ws, mira, TASK).await;
+    let editor = w.editor.public_key().to_hex();
+    w.roles.set(&editor, UserRole::Viewer, None).await.unwrap();
+    ws.send(confirm(&w, &w.editor, mira, &shown)).await.unwrap();
+    assert_eq!(about_task(&mut ws).await["type"], "error");
+    assert_eq!(propose(&mut ws, mira, TASK).await["type"], "error");
+    w.roles.set(&editor, UserRole::Editor, None).await.unwrap();
+    ws.send(confirm(&w, &w.editor, mira, &shown)).await.unwrap();
+    assert_eq!(about_task(&mut ws).await["code"], "proposal_unknown");
+    assert!(w.passed().is_empty());
 }

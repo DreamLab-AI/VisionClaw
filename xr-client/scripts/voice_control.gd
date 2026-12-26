@@ -6,7 +6,8 @@ extends Node
 ## Voice on, which lasts until the app is closed. What was said goes to `/ws/speech` of the
 ## server the graph comes from; its words come back here and mean something only if
 ## VoiceGrammar (Rust) knows the sentence. Every command moves the wearer or changes what
-## they alone see. Nothing said or heard is logged or stored.
+## they alone see, but for a task for an agent, which is only proposed (voice_tasks.gd). Nothing
+## said or heard is logged or stored.
 ##
 ## The control is a click of the right thumbstick or trackpad, or the button on the
 ## Settings › Voice & beat, which a bare hand holds by pinching. The scene calls `interrupt` when it
@@ -21,6 +22,7 @@ extends Node
 const VoiceMic := preload("res://scripts/voice_mic.gd")
 const VoiceCard := preload("res://scripts/voice_card.gd")
 const VoiceReply := preload("res://scripts/voice_reply.gd")
+const VoiceTasks := preload("res://scripts/voice_tasks.gd")
 const XrPrefs := preload("res://scripts/xr_prefs.gd")
 
 enum State { OFF, ASKING, CONNECTING, READY, LISTENING, RECOGNISING }
@@ -79,6 +81,7 @@ var mic: RefCounted = VoiceMic.new()
 var link: RefCounted = null
 var card: Node3D = null
 var reply: Node = null
+var tasks := VoiceTasks.new()
 
 var _scene: Node3D = null
 var _hud: Node3D = null
@@ -113,6 +116,7 @@ func setup(scene: Node3D, hud: Node3D) -> void:
 	mic.answered.connect(_on_permission)
 	reply = VoiceReply.new()
 	add_child(reply)
+	tasks.setup(self, scene, hud)
 	_replies = XrPrefs.get_flag(XrPrefs.KEY_SPOKEN_REPLIES, true)
 	var xr: XRInterface = XRServer.find_interface("OpenXR")
 	if xr != null and xr.has_signal("user_presence_changed"):
@@ -212,6 +216,7 @@ func set_muted(on: bool) -> void:
 	_muted = on
 	if on:
 		_hush()
+		tasks.drop("The microphone is muted. Nothing was sent.")
 	if on and state in [State.LISTENING, State.RECOGNISING]:
 		_drop()
 		_say(MUTED_TITLE, "Nothing was used. " + MUTED_HELP, VoiceCard.AMBER)
@@ -224,6 +229,7 @@ func set_muted(on: bool) -> void:
 
 func turn_off(why: String) -> void:
 	_hush()
+	tasks.drop("Voice is off. Nothing was sent.")
 	_drop()
 	_tally.reset()
 	_speaks = false
@@ -247,6 +253,7 @@ func server_changed() -> void:
 		card_away()
 	card_away()  # it may name a node of the graph that was
 	interrupt("The connection to the server was lost.")
+	tasks.forget_server()
 	link.close()
 	_begin_connecting()
 
@@ -289,6 +296,7 @@ func _dial() -> void:
 func _connection_lost() -> void:
 	_hush()
 	_tally.reset()
+	tasks.lost()
 	link.close()
 	_dialled = false
 	state = State.CONNECTING
@@ -357,6 +365,7 @@ func step(delta: float, held: bool) -> void:
 		_choices.clear()
 		card_away()
 	_step_reply(delta)
+	tasks.step(delta)
 	if card != null:
 		card.step(delta)
 		_place_card()
@@ -370,6 +379,7 @@ func _case_open() -> bool:
 
 func _make_way() -> void:
 	_hush()
+	tasks.drop("")
 	_drop()
 	_tally.reset()
 	_forget_choices()
@@ -399,6 +409,7 @@ func _press() -> void:
 	_early.clear()
 	_hearing = false
 	_hush()  # before the microphone opens, or it would hear the reply
+	tasks.pressed()
 	_yield_beat(true)
 	var works: bool = mic.start()
 	state = State.LISTENING
@@ -490,6 +501,7 @@ func _show_sending() -> void:
 ## Stop at once and use nothing: attention, headset or connection was lost.
 func interrupt(why: String) -> void:
 	_hush()
+	tasks.drop("%s Nothing was sent." % why)
 	if state == State.LISTENING or state == State.RECOGNISING:
 		_drop()
 		_say("Stopped", "%s Nothing was used." % why, VoiceCard.AMBER)
@@ -546,6 +558,8 @@ func _on_event(e: Dictionary) -> void:
 				state = State.READY
 				_retry = RETRY_MIN_SEC
 				_show_state("Ready. Hold the button, or click and hold the right stick, and speak.")
+			if state != State.OFF:
+				tasks.ready(bool(e.get("tasks", false)))
 		"utterance":
 			# An answer to a press that was dropped, or came before this one.
 			if int(e["id"]) != _utterance:
@@ -562,6 +576,8 @@ func _on_event(e: Dictionary) -> void:
 			elif state == State.RECOGNISING and str(e["state"]) == "heard":
 				state = State.READY
 				_heard(str(e["text"]))
+		"task":
+			tasks.on_answer(e)
 		"spoken":
 			var frames: PackedVector2Array = e["frames"]
 			if frames.is_empty():
@@ -597,7 +613,7 @@ func _heard(text: String) -> void:
 	var vids: Array[StringName] = _visible_volumes()
 	for vid: StringName in vids:
 		names.append(str(_scene.VOLUME_BINDINGS[vid]["name"]))
-	_carry_out(VoiceGrammar.parse(text, names, not _choices.is_empty()), text, vids)
+	_carry_out(VoiceGrammar.parse(text, names, not _choices.is_empty() or tasks.is_open()), text, vids)
 
 
 func _carry_out(command: Dictionary, text: String, vids: Array[StringName]) -> void:
@@ -608,13 +624,30 @@ func _carry_out(command: Dictionary, text: String, vids: Array[StringName]) -> v
 		_say(said, NEEDS_ENCRYPTION, VoiceCard.AMBER, READ_SEC)
 		_speak(NEEDS_ENCRYPTION)
 		return
+	if tasks.is_open() and kind not in ["task", "send_it", "dismiss", "mute"]:
+		# The recogniser may have missed a word: the card stays.
+		_say(said, "Say “send it”, or “cancel”. The task is still on the panel.", VoiceCard.AMBER)
+		return
 	match kind:
+		"task":
+			does = tasks.ask(str(command["agent"]), str(command["text"]))
+			if does[1] and tasks.at == VoiceTasks.Step.ASKED:
+				_say(said, does[0], VoiceCard.BLUE, 0.0)
+				return
+		"send_it":
+			does = tasks.send_by_voice()
+			if does[1]:
+				card_away()
+				return
 		"find":
 			does = _find(str(command["name"]))
 		"choose":
 			does = _choose(int(command["index"]))
 		"dismiss":
 			_forget_choices()
+			if tasks.is_open():
+				tasks.cancel()
+				return
 			does = ["Put away.", true]
 		"open_document":
 			does = _open_document()
@@ -651,7 +684,7 @@ func _carry_out(command: Dictionary, text: String, vids: Array[StringName]) -> v
 				_say("You can say", help_text(), VoiceCard.BLUE, HELP_SEC)
 			return
 	# Names on offer stay to be read for as long as they are.
-	var seconds: float = 0.0 if kind == "find" and not _choices.is_empty() else READ_SEC
+	var seconds: float = 0.0 if not _choices.is_empty() else READ_SEC
 	_say(said, does[0], VoiceCard.BLUE if does[1] else VoiceCard.AMBER, seconds)
 	_speak(does[0])
 
@@ -699,18 +732,26 @@ func _find(name_said: String) -> Array:
 		return ["No node of that name in the volumes shown.", false]
 	if found["sure"]:
 		return go(ids[0])
+	var rows: Array[Dictionary] = []
+	for id: int in ids:
+		rows.append({"id": id, "label": str(client.label_of(id))})
+	return offer(rows, int(found["total"]), "nodes")
+
+
+## Put names up to choose from: `rows` are {id, label}, and {task} if they are agents that a task
+## is for.
+func offer(rows: Array[Dictionary], total: int, what: String) -> Array:
+	_forget_choices()
 	var items: Array = []
-	for i: int in ids.size():
-		var label: String = str(client.label_of(ids[i]))
-		_choices.append({"id": ids[i], "label": label})
-		items.append({"label": "%d   %s" % [i + 1, label], "action": "voice_choice:%d" % i})
-	var total: int = int(found["total"])
-	var many: String = "%d nodes match" % total if total > 1 else "Did you mean this?"
-	if total > ids.size():
-		many += "; these are the best %d" % ids.size()
+	for row: Dictionary in rows:
+		_choices.append(row)
+		items.append({"label": "%d   %s" % [items.size() + 1, row["label"]], "action": "voice_choice:%d" % items.size()})
+	var many: String = "%d %s match" % [total, what] if total > 1 else "Did you mean this?"
+	if total > rows.size():
+		many += "; these are the best %d" % rows.size()
 	if not _open_menu(items, many):
 		_choices.clear()
-		return ["Several nodes match. Say more of the name.", false]
+		return ["Several %s match. Say more of the name." % what, false]
 	return ["%s. Point at one, or hold and say its number." % many.trim_suffix("?"), true]
 
 
@@ -752,6 +793,8 @@ func _choose(index: int) -> Array:
 		return ["There is no such number in the list.", false]
 	var chosen: Dictionary = _choices[index]
 	_forget_choices()
+	if chosen.has("task"):
+		return tasks.propose(chosen["id"], chosen["label"], chosen["task"])
 	# The graph may have been sent anew since, with other numbers for its nodes.
 	var client: RefCounted = _scene._vc_conn.client
 	if str(client.label_of(chosen["id"])) != chosen["label"] or not client.can_find(chosen["id"], searched_classes()):

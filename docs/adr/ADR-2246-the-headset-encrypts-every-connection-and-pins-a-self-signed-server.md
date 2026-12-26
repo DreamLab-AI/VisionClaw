@@ -168,3 +168,9 @@ Where an earlier section says, in any wording, that the decision holds or is una
 `connection_panel.gd`: its two presses go by the script all four places share. `stick_travel.gd`: a teleport reaches as far as the room, and how flat its ray may be follows. Connections, trust and the addresses accepted are untouched.
 
 **Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`6d39237a8`, tasks and results by headset)
+
+`transport.rs` gives the address of a socket to whoever signs for it. Encryption and pinning are untouched; without them a result is not decided on and "send it" does not count (ADR-2262).
+
+**Not checked clause by clause.** Checked by reading the diff.

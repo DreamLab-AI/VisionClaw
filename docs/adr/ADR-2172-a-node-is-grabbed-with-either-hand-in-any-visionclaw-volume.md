@@ -378,6 +378,24 @@ A drag, a pin and an unpin name the page (ADR-2169, item 13), and a refused drag
 
 `graph_scene.gd`: both grips take the room one is in again (ADR-2166, item 5), and Fit view puts it back in the dark. A node in the hand still keeps the two-hand gesture from starting, and a grab in a turned and scaled room follows the hand (`test_grip_in_a_room.gd`).
 
+## Re-verified 2026-12-25 (`21ba01c35`, both grips turn about the boxes)
+
+`graph_scene.gd`: both grips turn and scale about the middle of the boxes at any size, and end when the space changes, the view goes dark, the server changes or the headset is taken off or loses focus; one must open before they start again. A node in the hand still keeps the gesture from starting, and is let go in the same cases as before.
+
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`9f5b4b73c`, spoken replies)
+
+`graph_scene.gd`: the new Spoken replies switch reaches the voice control. Taking a node is untouched.
+
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`2f195c030`, fixes to spoken replies)
+
+The merge joins two changes checked before, each above. The scripts now differ from main only by the Spoken replies switch and its key.
+
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
+
 ## Re-verified 2026-12-25 (`52a604146`, agents that leave and sources that stop)
 
 One comment in `xr-client/rust/src/binary_protocol.rs` names the desktop's payload reader by its present name. No code changed.
@@ -389,12 +407,6 @@ One comment in `xr-client/rust/src/binary_protocol.rs` names the desktop's paylo
 The two merges leave what these records decide unchanged.
 
 **Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-25 (`21ba01c35`, both grips turn about the boxes)
-
-`graph_scene.gd`: both grips turn and scale about the middle of the boxes at any size, and end when the space changes, the view goes dark, the server changes or the headset is taken off or loses focus; one must open before they start again. A node in the hand still keeps the gesture from starting, and is let go in the same cases as before.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`968e831b4`, Seventh bundle: main with #166)
 
@@ -413,18 +425,6 @@ A node in hand stays as far off as it was caught; one caught beyond 6 m used to 
 ## Re-verified 2026-12-25 (`1a1d93ddc`, the headset signs its body)
 
 `graph_scene.gd` signs a write for the text of its body and sends that text. What this record decides is untouched.
-
-## Re-verified 2026-12-25 (`9f5b4b73c`, spoken replies)
-
-`graph_scene.gd`: the new Spoken replies switch reaches the voice control. Taking a node is untouched.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`2f195c030`, fixes to spoken replies)
-
-The merge joins two changes checked before, each above. The scripts now differ from main only by the Spoken replies switch and its key.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`b6c9fcde5`, the headset's pieces together)
 
@@ -512,5 +512,11 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 ## Re-verified 2026-12-25 (`d238bd563`, one second press)
 
 The second press is one script for its four places and counts from when its question was drawn; a teleport reaches across the room and stays inside it; a refused write says what is missing. Nothing this record decides is altered.
+
+**Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`6d39237a8`, tasks and results by headset)
+
+`graph_scene.gd`: two readers give the voice control the agents that this wearer was sent, and the one selected. Taking a node is untouched.
 
 **Not checked clause by clause.** Checked by reading the diff.

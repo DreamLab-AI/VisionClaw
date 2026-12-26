@@ -11,6 +11,8 @@ pub mod corpus_history;
 pub mod corpus_source;
 // ADR-2022 P1 — conformance to the estate temporal contract (ontomark vectors).
 pub mod file_service;
+pub mod forum_result;
+pub mod forum_task;
 pub mod github;
 pub mod github_sync_service;
 pub mod graph_serialization;
@@ -31,13 +33,26 @@ pub mod vault_verify;
 // path runs horned-owl extraction over classes' `markdown_content` after
 // `OntologyParser`/`save_ontology` persist them — this module previously
 // existed but was never declared here, so it was dead code.
+pub mod community_labels;
+pub mod inferred_edge_materialiser;
+pub mod node_analytics;
 pub mod node_sight;
 pub mod one_shot;
+#[cfg(feature = "solid-pod-embed")]
+pub mod ontology_checkpoint;
+pub mod ontology_class_index;
+#[cfg(feature = "solid-pod-embed")]
+pub mod ontology_generation;
+pub mod ontology_pull;
+pub mod ontology_query_service;
+pub mod ontology_view_reasoner;
+pub mod ontology_visibility;
 pub mod owl_extractor_service;
 pub mod owl_validator;
 pub mod page_claims;
 pub mod page_parser;
 pub mod parsers;
+pub mod pathfinding;
 pub mod perplexity_service;
 pub mod ragflow_service;
 pub mod respelt_keys;
@@ -48,26 +63,6 @@ pub mod root_access_rule;
 pub mod schema_service;
 pub mod semantic_analyzer;
 pub mod semantic_pathfinding_service;
-// COM-15 / V1 / D6 / M5 (PRD-023 WP-5): the governed voice loop's consumer —
-// signs a kind-31402 targeted at the selected agent's did:nostr and POSTs it to
-// the agentbox `/v1/voice-intent` producer (ADR-037 D7).
-pub mod voice_intent_client;
-// V3 (PRD-023 WP-10): the conversational-grounding confidence gate that holds a
-// low-confidence / under-specified spoken command for a clarification turn
-// instead of dispatching it.
-pub mod community_labels;
-pub mod inferred_edge_materialiser;
-pub mod node_analytics;
-pub mod ontology_checkpoint;
-pub mod ontology_class_index;
-#[cfg(feature = "solid-pod-embed")]
-pub mod ontology_generation;
-#[cfg(feature = "solid-pod-embed")]
-pub mod ontology_pull;
-pub mod ontology_query_service;
-pub mod ontology_view_reasoner;
-pub mod ontology_visibility;
-pub mod pathfinding;
 pub mod semantic_type_registry;
 pub mod speech_recogniser;
 pub mod speech_service;
@@ -75,8 +70,8 @@ mod speech_upload;
 pub mod spoken_reply;
 pub mod standing;
 pub mod voice_authority;
-pub mod voice_clarification;
 pub mod voice_context_manager;
+pub mod voice_task;
 // W-E transaction spine (ADR-049 / DDD-020): idempotency store, write-ahead
 // intent log, deterministic receipt builder. Pure/in-memory, store-agnostic.
 pub mod ontology_conflict_gate;
@@ -101,7 +96,6 @@ pub mod liveness_harness;
 // FR5.2 (EXP-AC-005): declared-intent ↔ recorded-act matching for the trace.
 pub mod intent_match;
 pub mod jev_nlq;
-pub mod jev_voice;
 // REC-4: four-KPI compute engine (Augmentation Ratio, Trust Variance) with
 // SQLite snapshots + lineage; ADR-043 resurrected per ADR-130 Decision 5.
 pub mod kpi_compute;

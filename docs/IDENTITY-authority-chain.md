@@ -1,10 +1,11 @@
 ---
 title: Identity & Authority Chain
 doc_id: VC-IDENTITY
-version: 0.1.12
+version: 0.1.13
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.13 (2026-12-25): PROPOSED sentence: the forum's record of a decision is the one that counts (ADR-2262, decision 13). Invariants untouched."
   - "0.1.12 (2026-12-26): the questions that wait for the owner are listed, with their register ids. No rule changed."
   - "0.1.11 (2026-12-24): the presence handshake is a NIP-98 event naming server, room and challenge (ADR-2264, proposed)."
   - "0.1.10 (2026-12-24): a desk enters a presence room with the key its graph socket proved, through the same admission (ADR-2260, proposed)."
@@ -326,6 +327,13 @@ Of what follows, only the port and the member cap exist in code (section above).
 - **ADR-2013.** ADR-2013 defers enterprise identity federation and NIP-26 delegation; it does not address relay federation. This proposal stays inside it because the principal remains the user's own key, 39002 is an authorisation input, and the bridge proves only itself. If a room ever accepts a delegated key or the bridge signs as a user, ADR-2013's review trigger fires.
 - **Unbound rooms** (`sha256-12`, including the XR default room) are still allowed (ADR-2157 decision 7, operator-confirmed 2026-10-30; since narrowed by ADR-2236 to keys with a role): presence only, never voice, an authenticated DID, and the member cap. `presence.bound_only` defaults to false and becomes true when P2 activates.
 - **Invariant 3 applies**: no error path in admission may widen access.
+
+### The record that counts (ADR-2262, proposed)
+
+Where a person's decision or task is signed for the forum, the forum's record of it is the one that counts, and
+VisionClaw's own row only refers to it. The owner, 2026-12-25: "that's the governance record of most merit i
+think". It holds today for tasks confirmed, and agents' results decided, in a headset. Whether it should hold for every decision is his to decide:
+unsigned decisions and the git-bridge write-back never reach the forum.
 
 ### Peer node key (ADR-2161, proposed)
 

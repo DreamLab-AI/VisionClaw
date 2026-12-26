@@ -144,7 +144,6 @@ src/main.rs src/services/role_store.rs`; `awk` dumps of `main.rs:115-170` and
 'fn public_reads_enabled' src/middleware/rbac_gate.rs`; `cargo test --lib
 --no-default-features security_profile` → **37 passed, 0 failed**.
 
-
 ## Source closeout verification — 2026-09-07
 
 The pre-bind assertion now rejects every finding for non-debug builds, including release/dev-auth. main.rs additionally logs selected storage membership and supports opt-in writer checkpointing; neither bypasses the assertion. Actual default release artefact negative probes returned exit 2 for forbidden variables set to zero. The exact artefact receipt predates later storage implementation; no rebuilt deployment image is claimed.
@@ -338,8 +337,6 @@ The merged tree of the revamp branches. `src/services/role_store.rs`: only the p
 
 **Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; no test was run for this stamp.
 
-
-
 ## Re-verification — 2026-12-23 (`22ae8dbfa`, presence)
 
 Governed change on branch `revamp/presence`: `src/main.rs` gives the presence rooms' admission the role store the server already opened (ADR-2236): one argument, after every check this record describes. The boot refusals and the RBAC gate are untouched, and the new flag, `PRESENCE_ADMIT_ANY_KEY`, is off unless set, as this record asks.
@@ -499,3 +496,9 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - Any of the three suspect variables, or NODE_ENV=development with DOCKER_ENV, exits 2 (`src/main.rs:114-145`, `src/config/security_profile.rs:60-65`)
 - The check applies only to non-debug builds without dev-auth; other builds have a no-op stub (`src/main.rs:103`)
 - 2026-09-05 and 2026-09-07 extensions: the whole profile is asserted before the listener binds, presence not truthiness, rejecting DEV_AUTH_LOOPBACK and report mode; every finding is fatal in every … **But:** `APP_ENV` is not among what is checked. (`src/main.rs:857-868`, `security_profile.rs`)
+
+## Re-verified 2026-12-25 (`26c2dd004`, what became of a spoken task)
+
+`main.rs` puts one more filter on the log (`log_filter.rs`), which only takes lines away. It comes after the check of the release environment, whose message goes to stderr as before.
+
+**Not checked clause by clause.** Checked by reading the diff.

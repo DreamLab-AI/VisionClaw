@@ -417,3 +417,9 @@ The state table gained the wait of an approved application; `vault apply` still 
 `vault apply` uses neither the wait nor the closing. The claim, the outcome in force and the refusal of a retry are the same for its cases.
 
 **Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`6d39237a8`, tasks and results by headset)
+
+`forum_confirmation.rs`: only its stand-in for tests answers one more address. Applying a page is untouched.
+
+**Not checked clause by clause.** Checked by reading the diff.

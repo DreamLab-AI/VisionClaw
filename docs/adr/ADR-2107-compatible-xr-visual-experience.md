@@ -350,6 +350,10 @@ The panel has six places instead of tabs named after sections, the menu at a nod
 
 **Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
+## Re-verified 2026-12-25 (`9f5b4b73c`, spoken replies)
+
+`hud.gd`: one line that passes the state of the new Spoken replies switch to its page. No colour, size, material or light changes.
+
 ## Re-verified 2026-12-25 (`d65fb03f0`, small truths in the headset)
 
 `hud.gd`: two small doors for the Agents page, a line of text under its list and whether that list is open. The line has the amber of other warnings. No size, material or light changes.
@@ -357,10 +361,6 @@ The panel has six places instead of tabs named after sections, the menu at a nod
 ## Re-verified 2026-12-25 (`d63370f06`, the size of a room is a setting)
 
 `hud.gd` passes the words of the new Room size row to its page. No visual mapping changes.
-
-## Re-verified 2026-12-25 (`9f5b4b73c`, spoken replies)
-
-`hud.gd`: one line that passes the state of the new Spoken replies switch to its page. No colour, size, material or light changes.
 
 ## Re-verified 2026-12-25 (`b6c9fcde5`, the headset's pieces together)
 
@@ -424,5 +424,11 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 ## Re-verified 2026-12-25 (`d238bd563`, one second press)
 
 The second press is one script for its four places and counts from when its question was drawn; a teleport reaches across the room and stays inside it; a refused write says what is missing. Nothing this record decides is altered.
+
+**Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`6d39237a8`, tasks and results by headset)
+
+`hud.gd`: the card of a spoken task is an overlay of the panel, and results from the forum join the list of cases. Both use the panel's colours and sizes.
 
 **Not checked clause by clause.** Checked by reading the diff.
