@@ -445,8 +445,7 @@ On the desktop, agents are handled in three places of the
 | Look | Settings path |
 |----------|---------|
 | Show agents in the graph (Layers › Populations) | `visualisation.graphs.knowledge.nodes.nodeTypeVisibility.agent` |
-| Base colour | `visualisation.graphs.visionclaw.nodes.baseColor` |
-| Colour by kind of agent | `visualisation.rendering.agentColors.{coordinator,coder,architect,analyst,tester,researcher,reviewer,optimizer,documenter,queen,default}` |
+| Colour by kind of agent | `visualisation.rendering.agentColors.{coordinator,coder,architect,analyst,tester,researcher,reviewer,optimizer,documenter,queen,default}`; `default` is for every kind without one of its own |
 | Trails, action beams, nameplates | `visualisation.graphTypeVisuals.agent.*` |
 
 How many agents a swarm may have is chosen in that dialog. Their provider and time limits are the

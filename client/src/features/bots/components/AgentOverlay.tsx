@@ -12,7 +12,7 @@ import { useAgentTargetStore } from '../../../store/agentTargetStore';
 import { useSettingsStore } from '../../../store/settingsStore';
 import { useBotsDataOptional } from '../contexts/BotsDataContext';
 import { agentMarkerColour, agentWireId } from '../virtualAgents';
-import { getVisionClawColors } from './BotsShared';
+import { AGENT_EDGE_COLOUR, agentTypeColour } from '../agentColours';
 import { useNamedAgents } from '../namedAgents';
 import { AgentNameplate } from './AgentNameplate';
 import { AgentTrail, TRAIL_DEFAULT_LENGTH } from './AgentTrail';
@@ -28,7 +28,8 @@ export const AgentOverlay: React.FC = () => {
   const idKey = useAgentTargetStore(s => [...s.seenAt.keys()].sort((a, b) => a - b).join(','));
   const ids = useMemo(() => (idKey ? idKey.split(',').map(Number) : []), [idKey]);
 
-  const colours = useMemo(() => getVisionClawColors(settings as unknown as Record<string, unknown> | undefined), [settings]);
+  const agentColors = settings?.visualisation?.rendering?.agentColors;
+  const typeColour = useMemo(() => agentTypeColour(agentColors), [agentColors]);
   const agentVisuals = settings?.visualisation?.graphTypeVisuals?.agent;
   const showTrails = agentVisuals?.showTrails ?? true;
   const trailLength = agentVisuals?.trailLength ?? TRAIL_DEFAULT_LENGTH;
@@ -40,11 +41,11 @@ export const AgentOverlay: React.FC = () => {
 
   return (
     <group>
-      <AgentCollabEdges edges={edgeMap} agents={agentMap} color={colours.edge} />
+      <AgentCollabEdges edges={edgeMap} agents={agentMap} color={AGENT_EDGE_COLOUR} />
       <ChainPaymentLabels edges={edgeMap} />
       {ids.map((id) => {
         const record = byWire.get(agentWireId(id));
-        const colour = agentMarkerColour(id, record?.type, colours.getAgentColor);
+        const colour = agentMarkerColour(id, record?.type, typeColour);
         return (
           <React.Fragment key={id}>
             <AgentNameplate wireId={id} record={record} color={colour} named={named.has(id)} />

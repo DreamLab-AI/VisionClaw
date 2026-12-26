@@ -150,9 +150,8 @@ Each section answers one question. A field keeps its path wherever it stands; th
 Two bespoke panels open from a launcher in their section: the **Ontology browser** in Explore ›
 Ontology (`panel-ontology`), and the **Solid Pod** in System › Account & sync (`panel-solid`).
 
-Of the agents' look, the panel offers the base colour (`visualisation.graphs.visionclaw.nodes.baseColor`),
-a colour per kind of agent (`visualisation.rendering.agentColors.*`, in the `visual` bucket), and
-trails, action beams and nameplates (`visualisation.graphTypeVisuals.agent.*`).
+Of the agents' look, the panel offers a colour per kind of agent (`visualisation.rendering.agentColors.*`,
+in the `visual` bucket; a row shows the colour the kind has while none is set), and trails, action beams and nameplates (`visualisation.graphTypeVisuals.agent.*`).
 
 ## Component map
 

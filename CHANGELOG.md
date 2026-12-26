@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 2026-12-26: colours in the settings
+
+- The colour of a kind of agent shows the colour that kind has, not white, while nobody has set one. "Default / Other" says
+  "not set", and once set it now colours every kind without a colour of its own; before, it did nothing.
+- Four colours went from the panels because they changed nothing: the edge colour of each of the three graph modes (edges have
+  the colour of their relationship type) and the agents' "Node Color". ADR-2238 lists them.
+
 ### 2026-12-26: fewer hitches in large graphs
 
 - The desktop colours all nodes again only when their analysis values change, no longer twice a second, and measures the

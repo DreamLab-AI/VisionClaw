@@ -109,7 +109,7 @@ export function createGlassEdgeMaterial(baseColor?: string | THREE.Color): Glass
       const augmented = material as unknown as TSLNodeProperties;
       augmented.emissiveNode = emissiveNode;
       augmented.opacityNode = opacityNode;
-      // No colorNode: let material.color (driven by graphTypeVisuals.<mode>.edgeColor via GlassEdges colorOverride, ADR-2189)
+      // No colorNode: let material.color (the selected node's edges take theirs from GlassEdges colorOverride)
       // flow through the standard PBR colour path instead of forcing white.
       augmented.needsUpdate = true;
       logger.info('TSL nodes enabled (r183+) — opacityNode bound to live materialOpacity');

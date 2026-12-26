@@ -200,7 +200,7 @@ export interface AgentCollabEdgesProps {
   edges: Map<string, BotsEdge>;
   /** Agents keyed by id — supplies token rates for activity colouring. */
   agents: Map<string, BotsAgent>;
-  /** Base (idle) edge colour, e.g. colours.edge. */
+  /** Base (idle) edge colour, AGENT_EDGE_COLOUR. */
   color: string;
 }
 

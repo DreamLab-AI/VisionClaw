@@ -61,7 +61,6 @@ export function transformApiToClientSettings(
   // Paths under visual.graphs the client writes (toVisualKey keeps the graph segment for
   // anything outside nodes/edges/labels). The stale `logseq` subtree is not read.
   const extraGraphs: Record<string, unknown> = {};
-  if (vGraphs.visionclaw && typeof vGraphs.visionclaw === 'object') extraGraphs.visionclaw = vGraphs.visionclaw;
   const knowledgeTweening = vGraphs.knowledge?.tweening;
   return {
     visualisation: {

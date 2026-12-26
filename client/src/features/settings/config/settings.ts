@@ -188,11 +188,8 @@ export interface RenderingSettings {
    */
   softwareFallback?: 'auto' | 'force-on' | 'force-off';
   /**
-   * Per-agent-type palette (camelCase wire), sourced on the server from
-   * DevConfig.rendering.agent_colors (src/config/dev_config.rs). The Rust DTO
-   * that typed it lived in the unmounted settings_handler module, deleted
-   * 2026-11-21; no served settings route sends this field. Consumed by BotsShared
-   * getVisionClawColors(); absent unless the server provides it.
+   * A colour per kind of agent, in the visual document; a kind without one has its
+   * own (bots/agentColours.ts). Absent until somebody sets one.
    */
   agentColors?: AgentColorsSettings;
 }
@@ -331,7 +328,6 @@ export interface GraphsSettings {
 
 // Graph-type-specific visual settings
 export interface KnowledgeGraphVisualSettings {
-  edgeColor?: string;  // default '#4FC3F7'
   metalness?: number;
   roughness?: number;
   /** Emission of a gem at rest. */
@@ -353,7 +349,6 @@ export interface KnowledgeGraphVisualSettings {
 }
 
 export interface OntologyVisualSettings {
-  edgeColor?: string;  // default '#AA96DA'
   glowStrength?: number;
   hierarchyScaleFactor?: number;
   minScale?: number;
@@ -362,7 +357,6 @@ export interface OntologyVisualSettings {
 
 export interface AgentVisualSettings {
   /** The one edge colour for agent mode (ADR-2189; was the generic knowledge edges.color). */
-  edgeColor?: string;
   workloadInfluence?: number;
   tokenRateInfluence?: number;
   tokenRateCap?: number;

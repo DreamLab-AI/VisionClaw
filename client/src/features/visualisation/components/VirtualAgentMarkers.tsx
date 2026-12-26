@@ -6,7 +6,7 @@ import { useSettingsStore } from '@/store/settingsStore';
 import { agentMarkers } from '@/features/bots/agentMarkerPass';
 import { AGENT_MARKER_RADIUS, agentMarkerRadius, agentWireId, worldPerPxAtUnit } from '@/features/bots/virtualAgents';
 import { agentDrawColour } from '@/features/bots/agentState';
-import { getVisionClawColors } from '@/features/bots/components/BotsShared';
+import { agentTypeColour } from '@/features/bots/agentColours';
 import { useBotsDataOptional } from '@/features/bots/contexts/BotsDataContext';
 import { agentMarkerSelection, indexAgentsByWire } from '@/features/bots/agentSelection';
 import type { BotsAgent } from '@/features/bots/types/BotsTypes';
@@ -54,8 +54,8 @@ export const VirtualAgentMarkers: React.FC<Props> = ({ radius = AGENT_MARKER_RAD
   /** instance index → agent wire id, rewritten every frame (what a click resolves through). */
   const slotIds = useRef<number[]>([]);
 
-  const settings = useSettingsStore(s => s.settings);
-  const typeColour = useMemo(() => getVisionClawColors(settings as unknown as Record<string, unknown> | undefined).getAgentColor, [settings]);
+  const agentColors = useSettingsStore(s => s.settings?.visualisation?.rendering?.agentColors);
+  const typeColour = useMemo(() => agentTypeColour(agentColors), [agentColors]);
   const botsAgents = useBotsDataOptional()?.botsData?.agents;
   const byWire = useRef<Map<number, BotsAgent>>(new Map());
   byWire.current = useMemo(() => indexAgentsByWire(botsAgents), [botsAgents]);

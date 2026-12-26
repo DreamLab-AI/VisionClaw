@@ -160,7 +160,6 @@ export function setNestedValue(obj: Record<string, unknown>, path: string, value
 /** Visual-bucket subtrees outside the named sections (schemaMappings.serverBucketForPath). */
 const VISUAL_ONLY_SECTION_PATHS = [
   'visualisation.embeddingCloud',
-  'visualisation.graphs.visionclaw.nodes',
   'visualisation.rendering.agentColors',
 ];
 

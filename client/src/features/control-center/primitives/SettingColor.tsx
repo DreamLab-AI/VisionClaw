@@ -9,7 +9,8 @@ import { emitEchoPulse } from '../echo/echoPulseBus';
 export interface SettingColorProps {
   field: RegistryField;
   testId: string;
-  value: string;
+  /** undefined: none is set, and no single colour stands for it */
+  value: string | undefined;
   onChange: (value: string) => void;
   disabled?: boolean;
 }
@@ -32,14 +33,14 @@ export const SettingColor: React.FC<SettingColorProps> = ({ field, testId, value
         type="color"
         id={testId}
         data-testid={testId}
-        value={value}
+        value={value ?? '#808080'}
         onChange={handleChange}
         onBlur={handleCommit}
         disabled={disabled}
         aria-label={field.label}
         className="h-5 w-9 rounded border border-border cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
       />
-      <span className="cc-value-readout">{value}</span>
+      <span className="cc-value-readout">{value ?? 'not set'}</span>
     </div>
   );
 };

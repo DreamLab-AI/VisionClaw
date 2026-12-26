@@ -15,10 +15,6 @@ const fields: RegistryField[] = [
   // Edges
   { key: 'edgeWidth', subgroup: 'Edges', label: 'Edge Thickness (close-up tubes)', type: 'slider', min: 0.02, max: 0.5, step: 0.01, path: 'visualisation.graphs.knowledge.edges.baseWidth', description: 'Cylinder radius of edges (1:1 — the slider value is the tube radius)' },
   { key: 'edgeOpacity', subgroup: 'Edges', label: 'Edge Opacity (close-up tubes)', type: 'slider', min: 0, max: 0.3, step: 0.005, path: 'visualisation.graphs.knowledge.edges.opacity', description: 'Opacity of the glass tubes drawn for selected, hovered and close-up edges. The overview lines have an opacity of their own' },
-  // Graph-Type Visuals
-  { key: 'kgEdgeColor', subgroup: 'Edges', label: 'Edge colour: knowledge graph mode', type: 'color', path: 'visualisation.graphTypeVisuals.knowledgeGraph.edgeColor', description: 'The one edge colour for knowledge-graph mode. Shows when edges are not coloured by relationship type' },
-  { key: 'ontologyEdgeColor', subgroup: 'Edges', label: 'Edge colour: ontology mode', type: 'color', path: 'visualisation.graphTypeVisuals.ontology.edgeColor', description: 'The one edge colour for ontology mode. Shows when edges are not coloured by relationship type' },
-  { key: 'agentEdgeColor', subgroup: 'Edges', label: 'Edge colour: agent mode', type: 'color', path: 'visualisation.graphTypeVisuals.agent.edgeColor', description: 'The one edge colour for agent mode (was the generic Edge colour). Leave unset to colour edges by relationship type' },
   { key: 'edgeIor', subgroup: 'Edges', label: 'Edge Reflection (close-up tubes)', type: 'slider', min: 1.0, max: 3.0, step: 0.01, path: 'visualisation.gemMaterial.ior', description: 'How strongly the glass tubes mirror the light around them (their index of refraction). Nodes do not use it' },
   // Lighting & Rendering
   { key: 'ambientLight', subgroup: 'Lighting & Rendering', label: 'Ambient Light', type: 'slider', min: 0, max: 2, step: 0.1, path: 'visualisation.rendering.ambientLightIntensity', description: 'Overall scene brightness', macro: 'luminosity' },

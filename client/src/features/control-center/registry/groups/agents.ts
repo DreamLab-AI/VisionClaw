@@ -2,10 +2,9 @@
  * Source group — Agents (id `agents`). ADR-2189 places its fields under
  * Agents & Governance › Agent operations / Agent appearance / Agent colours.
  *
- * Agent node colour reads `visualisation.graphs.visionclaw.nodes.baseColor`
- * (BotsShared.getVisionClawColors). The per-type palette lives at
- * `visualisation.rendering.agentColors.*`, typed both sides (client
- * AgentColorsSettings ↔ server AgentColorsDTO). `graphTypeVisuals.agent.*` are
+ * The colour per kind of agent lives at `visualisation.rendering.agentColors.*`
+ * (AgentColorsSettings) and is drawn by bots/agentColours.ts, which also names the
+ * colour a kind has while none is set. `graphTypeVisuals.agent.*` are
  * client-typed behaviour knobs consumed by AgentOverlay / TransientBeamsLayer.
  * ADR-2189 deleted the visionclaw node-material, edge and label fields, the
  * health-colour stops, swarm tint, membrane opacity and health bar: nothing
@@ -15,33 +14,29 @@
  * separately from the legacy zero-drift fixture (see test (c)/(c2)).
  */
 import type { GroupData, RegistryField } from '../types';
+import { generateAgentTypeColor } from '../../../bots/agentColours';
 
-const N = 'visualisation.graphs.visionclaw.nodes.';
 const A = 'visualisation.graphTypeVisuals.agent.';
 // Knowledge-graph attention-heat knobs (client-typed graphTypeVisuals.knowledgeGraph.*).
 // Grouped with the agent-action beam controls because they share the same 0x23
 // source — agents touching KG nodes — just projected as node heat rather than a beam.
 const K = 'visualisation.graphTypeVisuals.knowledgeGraph.';
-// Per-agent-type palette — routes to the `rendering` server bucket and round-trips
-// via AgentColorsDTO (types.rs) ← DevConfig.agent_colors; consumed by
-// BotsShared.getVisionClawColors. Typed both sides (client AgentColorsSettings).
+// A colour per kind of agent, kept in the `visual` document; drawn by bots/agentColours.ts.
 const C = 'visualisation.rendering.agentColors.';
 
 const fields: RegistryField[] = [
-  // Agent Nodes — visionclaw node material (Rust GraphSettings.nodes)
-  { key: 'agentBaseColor', subgroup: 'Agent Nodes', label: 'Node Color', type: 'color', path: `${N}baseColor`, description: 'Base colour for agent capsule nodes' },
-  // Agent Type Colours — per-type palette (rendering.agentColors, typed both sides via AgentColorsDTO)
-  { key: 'agentColorCoordinator', subgroup: 'Agent Type Colours', label: 'Coordinator', type: 'color', path: `${C}coordinator`, description: 'Colour for coordinator agents' },
-  { key: 'agentColorCoder', subgroup: 'Agent Type Colours', label: 'Coder', type: 'color', path: `${C}coder`, description: 'Colour for coder agents' },
-  { key: 'agentColorArchitect', subgroup: 'Agent Type Colours', label: 'Architect', type: 'color', path: `${C}architect`, description: 'Colour for architect agents' },
-  { key: 'agentColorAnalyst', subgroup: 'Agent Type Colours', label: 'Analyst', type: 'color', path: `${C}analyst`, description: 'Colour for analyst agents' },
-  { key: 'agentColorTester', subgroup: 'Agent Type Colours', label: 'Tester', type: 'color', path: `${C}tester`, description: 'Colour for tester agents' },
-  { key: 'agentColorResearcher', subgroup: 'Agent Type Colours', label: 'Researcher', type: 'color', path: `${C}researcher`, description: 'Colour for researcher agents' },
-  { key: 'agentColorReviewer', subgroup: 'Agent Type Colours', label: 'Reviewer', type: 'color', path: `${C}reviewer`, description: 'Colour for reviewer agents' },
-  { key: 'agentColorOptimizer', subgroup: 'Agent Type Colours', label: 'Optimizer', type: 'color', path: `${C}optimizer`, description: 'Colour for optimizer agents' },
-  { key: 'agentColorDocumenter', subgroup: 'Agent Type Colours', label: 'Documenter', type: 'color', path: `${C}documenter`, description: 'Colour for documenter agents' },
-  { key: 'agentColorQueen', subgroup: 'Agent Type Colours', label: 'Queen', type: 'color', path: `${C}queen`, description: 'Colour for the queen/orchestrator agent' },
-  { key: 'agentColorDefault', subgroup: 'Agent Type Colours', label: 'Default / Other', type: 'color', path: `${C}default`, description: 'Fallback colour for agent types without a specific palette entry' },
+  // Agent Type Colours
+  { key: 'agentColorCoordinator', subgroup: 'Agent Type Colours', label: 'Coordinator', type: 'color', path: `${C}coordinator`, default: generateAgentTypeColor('coordinator'), description: 'Colour for coordinator agents' },
+  { key: 'agentColorCoder', subgroup: 'Agent Type Colours', label: 'Coder', type: 'color', path: `${C}coder`, default: generateAgentTypeColor('coder'), description: 'Colour for coder agents' },
+  { key: 'agentColorArchitect', subgroup: 'Agent Type Colours', label: 'Architect', type: 'color', path: `${C}architect`, default: generateAgentTypeColor('architect'), description: 'Colour for architect agents' },
+  { key: 'agentColorAnalyst', subgroup: 'Agent Type Colours', label: 'Analyst', type: 'color', path: `${C}analyst`, default: generateAgentTypeColor('analyst'), description: 'Colour for analyst agents' },
+  { key: 'agentColorTester', subgroup: 'Agent Type Colours', label: 'Tester', type: 'color', path: `${C}tester`, default: generateAgentTypeColor('tester'), description: 'Colour for tester agents' },
+  { key: 'agentColorResearcher', subgroup: 'Agent Type Colours', label: 'Researcher', type: 'color', path: `${C}researcher`, default: generateAgentTypeColor('researcher'), description: 'Colour for researcher agents' },
+  { key: 'agentColorReviewer', subgroup: 'Agent Type Colours', label: 'Reviewer', type: 'color', path: `${C}reviewer`, default: generateAgentTypeColor('reviewer'), description: 'Colour for reviewer agents' },
+  { key: 'agentColorOptimizer', subgroup: 'Agent Type Colours', label: 'Optimizer', type: 'color', path: `${C}optimizer`, default: generateAgentTypeColor('optimizer'), description: 'Colour for optimizer agents' },
+  { key: 'agentColorDocumenter', subgroup: 'Agent Type Colours', label: 'Documenter', type: 'color', path: `${C}documenter`, default: generateAgentTypeColor('documenter'), description: 'Colour for documenter agents' },
+  { key: 'agentColorQueen', subgroup: 'Agent Type Colours', label: 'Queen', type: 'color', path: `${C}queen`, default: generateAgentTypeColor('queen'), description: 'Colour for the queen/orchestrator agent' },
+  { key: 'agentColorDefault', subgroup: 'Agent Type Colours', label: 'Default / Other', type: 'color', path: `${C}default`, description: 'For every kind of agent without a colour of its own set above. While this is not set either, each kind has the colour its row shows' },
   { key: 'agentShowTrails', subgroup: 'Behaviour', label: 'Motion Trails', type: 'toggle', path: `${A}showTrails`, description: 'Draw a fading motion-trail ribbon behind each moving agent so the swarm reads as in motion' },
   { key: 'agentTrailLength', subgroup: 'Behaviour', label: 'Trail Length', type: 'slider', min: 8, max: 48, step: 1, path: `${A}trailLength`, description: 'Number of sampled positions retained in each agent trail (longer = more history)' },
   { key: 'agentBeamRadius', subgroup: 'Behaviour', label: 'Action Beam Radius', type: 'slider', min: 0.05, max: 1.5, step: 0.05, path: `${A}beamRadius`, description: 'Cylinder radius of embodied agent-action beams (0x23)' },
@@ -65,7 +60,6 @@ export const agents: GroupData = {
   label: 'Agents',
   description: 'Agent/swarm node, edge, label appearance and per-type behaviour visuals.',
   loadPaths: [
-    'visualisation.graphs.visionclaw.nodes',
     'visualisation.graphTypeVisuals',
     'visualisation.rendering',
   ],

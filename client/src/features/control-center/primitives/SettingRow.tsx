@@ -153,7 +153,7 @@ export const SettingRow: React.FC<SettingRowProps> = ({ field: declared, groupId
           <SettingColor
             field={field}
             testId={testId}
-            value={typeof value === 'string' ? value : '#ffffff'}
+            value={typeof value === 'string' && value ? value : undefined}
             onChange={(v) => setValue(v)}
             disabled={disabled}
           />
