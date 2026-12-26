@@ -9,7 +9,7 @@ supersedes: []
 superseded_by: []
 amends: [ADR-2140]
 relates: [ADR-2141, ADR-2172]
-verified_commit: f1032502623923b655384f7221a1e837a63c88ce
+verified_commit: d244bb9822ff6fb67e2c839d1d85eef132e50adb
 verified_paths: [src/utils/unified_gpu_compute/hold_overlay.rs, src/utils/unified_gpu_compute/execution.rs, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu, src/actors/gpu/hold_registry.rs, src/actors/gpu/force_compute_actor.rs, src/actors/physics_orchestrator_actor.rs, src/handlers/socket_flow_handler/position_updates.rs, src/handlers/socket_flow_handler/types.rs, src/handlers/layout_handler.rs, scripts/drag-physics-acceptance.mjs]
 owner: jjohare
 review_trigger: the first headset session after the server carrying this change is deployed (does the graph answer the hand, does it rest about two seconds after release), or any change to the FA2 integrator or the stored `globalSpeed`.
@@ -688,3 +688,7 @@ The two notes above met in a merge. Both changes were read together: the hold co
 ## After the review, 2026-12-26 at `f10325026`
 
 Decision 3 again. With holds counted by holder and node, a release that was never sent would have kept its node held in the orchestrator until a restart: a drag that ends just before its socket closes is already off the connection's list, and the future that sends its release is dropped with the actor. The review found it. A closed connection now sends `ReleaseHolder` to the orchestrator too, as the GPU actor always had it, and every hold of that holder goes; a test drives it through the supervisor. Clause 1 (a hold belongs to its client and ends with it) now holds in both actors. The others rest on code that did not change.
+
+## One writer for the constraints on the card, 2026-12-26 at `d244bb982`
+
+`force_compute_actor.rs` changed in one error text. Holds, pins and releases are untouched. The clauses hold.

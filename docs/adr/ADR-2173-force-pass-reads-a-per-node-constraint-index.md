@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 977f325bdc3817c3881bae6a5da020f89a5fe8ac
+verified_commit: d244bb9822ff6fb67e2c839d1d85eef132e50adb
 relates: [ADR-2169]
 verified_paths: [src/utils/unified_gpu_compute/constraint_index.rs, src/utils/unified_gpu_compute/memory.rs, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu, src/utils/unified_gpu_compute/execution.rs, src/actors/gpu/force_compute_actor.rs]
 owner: jjohare
@@ -510,3 +510,7 @@ The first point under **Differs** is settled: when the constraint actor stops, i
 ## One route for shortest paths, 2026-12-26 at `977f325bd`
 
 A correction of the note above. That the user's constraints stay when the constraint actor stops is true of the actor's own message, but nothing stops that actor alone while the server runs: a failure makes the supervisor replace all three physics actors, and the new compute actor starts without the user's constraints. So a person sees no gain yet. Keeping them over such a restart is open (VC-CONSTRAINTS-OVER-RESTART).
+
+## One writer for the constraints on the card, 2026-12-26 at `d244bb982`
+
+The point still open is settled: `ConstraintActor`, the last one beside `ForceComputeActor` that wrote constraints to the engine, is gone. In the server only `sync_constraints` does now, so the clause "not every writer goes through the actor" no longer holds. The rest of the decision is unchanged.
