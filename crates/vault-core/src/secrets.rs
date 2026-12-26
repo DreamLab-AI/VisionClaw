@@ -229,6 +229,75 @@ pub fn scan_header(yaml: &str) -> Vec<Finding> {
     out
 }
 
+/// The kinds of credential in the values of a header, read as YAML reads them.
+///
+/// No escape, block text, list or tag hides anything here. Every string is searched, keys
+/// included, and a single word under a key that names a password or an API key counts as
+/// one: `password`, `db-password`, `openai_api_key`. A reference (`$NAME`) or a link does not.
+///
+/// ```
+/// use vault_core::secrets::{scan_values, CredentialKind};
+///
+/// let header = serde_yaml::from_str("db-password: |\n  AAAAAAAAAA\n").unwrap();
+/// assert_eq!(scan_values(&header), [CredentialKind::PasswordLiteral]);
+/// ```
+#[must_use]
+pub fn scan_values(header: &serde_yaml::Mapping) -> Vec<CredentialKind> {
+    let mut out = Vec::new();
+    for (key, value) in header {
+        walk(key, None, &mut out);
+        walk(value, key.as_str().and_then(named_secret), &mut out);
+    }
+    out.sort_unstable();
+    out.dedup();
+    out
+}
+
+/// The kind of secret a key names, with the length its value must have.
+fn named_secret(key: &str) -> Option<(CredentialKind, usize)> {
+    static P: OnceLock<[Regex; 2]> = OnceLock::new();
+    let [password, api_key] = P.get_or_init(|| {
+        [r"passw(?:or)?d", r"api[-_ ]?key"].map(|name| {
+            Regex::new(&format!(r"(?i)(?:^|[-_. ]){name}\s*$")).expect("static credential regex")
+        })
+    });
+    if password.is_match(key) {
+        Some((CredentialKind::PasswordLiteral, 8))
+    } else if api_key.is_match(key) {
+        Some((CredentialKind::ApiKeyLiteral, 12))
+    } else {
+        None
+    }
+}
+
+fn walk(
+    value: &serde_yaml::Value,
+    named: Option<(CredentialKind, usize)>,
+    out: &mut Vec<CredentialKind>,
+) {
+    use serde_yaml::Value;
+    let mut word = |text: &str| {
+        let text = text.trim();
+        if let Some((kind, floor)) = named {
+            let one_word = !text.contains(|c: char| c.is_whitespace() || "$[]<>{}".contains(c));
+            if one_word && text.chars().count() >= floor {
+                out.push(kind);
+            }
+        }
+    };
+    match value {
+        Value::String(text) => {
+            word(text);
+            out.extend(scan(text).into_iter().map(|f| f.kind));
+        }
+        Value::Number(number) => word(&number.to_string()),
+        Value::Sequence(items) => items.iter().for_each(|item| walk(item, named, out)),
+        Value::Mapping(inner) => out.extend(scan_values(inner)),
+        Value::Tagged(tagged) => walk(&tagged.value, named, out),
+        Value::Null | Value::Bool(_) => {}
+    }
+}
+
 /// `true` when `text` carries at least one credential.
 ///
 /// Cheaper to read at a call site that only gates on presence, and it short

@@ -321,4 +321,4 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - D12a: `inverse:` never becomes an owl:inverseOf axiom (`crates/vault-core/src/vocabulary.rs`)
 - Consequence: crates/vault-migrate and the server's `logseq` serde alias are deleted; the client still maps old saved settings (`client/src/api/settings/schemaMappings.ts:197`, `client/src/store/settingsStore.ts:53`)
 
-Change of 2026-12-26 (`b4ebfd738`): the credential loop of `validate.rs` now asks the page for its credentials, header included. Read against the clauses above that rest on this file (D1a, D5a and D9a among those that hold, D5b, D7b, D7c and D9b among those that differ): none of their lines changed.
+Change of 2026-12-26 (`b4ebfd738`): the credential loop of `validate.rs` now asks the page for its credentials, header included. Read against the clauses above that rest on this file (D1a and D9a among those that hold, D5a, D5b, D7b, D7c and D9b among those that differ): none of their lines changed.

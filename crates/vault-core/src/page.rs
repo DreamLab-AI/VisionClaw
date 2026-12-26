@@ -386,12 +386,12 @@ impl Page {
     /// Every credential anywhere in the page, header and body, by file line.
     ///
     /// The header is read twice: as written, which finds comments and gives the
-    /// line, and as it is rendered for publication, which finds what an escape
-    /// in the YAML hides and what was set after the page was read. A credential
-    /// that only the second reading finds is reported on line 1.
+    /// line, and value by value, which finds what the YAML hides (an escape, block
+    /// text) and what was set after the page was read. A credential of a kind that
+    /// only the second reading finds is reported on line 1.
     #[must_use]
     pub fn credentials(&self) -> Vec<crate::secrets::Finding> {
-        use crate::secrets::{scan, scan_header, Finding};
+        use crate::secrets::{scan, scan_header, scan_values, Finding};
         let written = frontmatter::split(&self.source).yaml.unwrap_or_default();
         let mut out: Vec<Finding> = scan_header(written)
             .into_iter()
@@ -401,9 +401,9 @@ impl Page {
                 ..f
             })
             .collect();
-        for f in scan_header(&self.frontmatter.render().unwrap_or_default()) {
-            if !out.iter().any(|known| known.kind == f.kind) {
-                out.push(Finding { line: 1, ..f });
+        for kind in scan_values(&self.frontmatter.map) {
+            if !out.iter().any(|known| known.kind == kind) {
+                out.push(Finding { line: 1, kind });
             }
         }
         out.extend(scan(&self.body).into_iter().map(|f| Finding {
@@ -937,6 +937,9 @@ mod tests {
                 format!("---\ntype: Note\nnote: \"\\x73{}\"\n---\n", &KEY[1..]),
                 vec![key(1)],
             ),
+            // An escaped tab: written, the `t` touches the key and hides its start.
+            (format!("---\ntitle: \"Key:\\t{KEY}\"\n---\n"), vec![key(1)]),
+            (format!("---\n\"a\\t{KEY}\": x\n---\n"), vec![key(1)]),
             (
                 "---\ntype: Note\npassword: \"AAAAAAAAAA\"\n---\n".to_owned(),
                 vec![(3, "password_literal".to_owned())],
@@ -944,7 +947,24 @@ mod tests {
         ] {
             assert_eq!(found(&text), expected, "{text}");
         }
+        // Under a key that names a secret, however YAML writes the value.
+        for (header, kind) in [
+            ("password: |\n  AAAAAAAAAA\n", "password_literal"),
+            ("password:\n  - AAAAAAAAAA\n", "password_literal"),
+            ("password: !secret AAAAAAAAAA\n", "password_literal"),
+            ("password: AAAA@AAAA!\n", "password_literal"),
+            ("a: {db-password: AAAA#AAAA}\n", "password_literal"),
+            ("password: 1234567890\n", "password_literal"),
+            ("openai_api_key: AAAAAAAAAAAA\n", "api_key_literal"),
+        ] {
+            let all = page(&format!("---\n{header}---\nText.\n")).credentials();
+            let kinds: Vec<_> = all.iter().map(|f| f.kind.as_str()).collect();
+            assert_eq!(kinds, [kind], "{header}");
+        }
         for clean in [
+            "---\npassword: \"${DB_PASSWORD}\"\napi_key: \"[[Authentication]]\"\n---\n",
+            "---\npassword: |\n  see the vault of the team\n---\n",
+            "---\npassword-policy: at-least-twelve\n---\n",
             "---\ntitle: 'Password: authentication'\napi_key: $OPENAI_API_KEY\n---\nText.\n",
             "---\ntitle: API key: \n---\n",
             "---\npassword: short\nabout: api-key-management-in-practice\n---\n",
