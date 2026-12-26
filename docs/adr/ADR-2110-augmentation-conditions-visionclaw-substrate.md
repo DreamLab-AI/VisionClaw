@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: d40acfde3d141ee112a87db48bd6075e6cb61342
+verified_commit: 530709ae76e8990342f58e0067a5c5d7692399cc
 verified_paths: [src/services/intent_match.rs, src/services/kpi_compute.rs, src/actors/elevation_actor.rs, src/adapters/sqlite_kpi_repository.rs, src/adapters/sqlite_enrichment_repository.rs, src/handlers/broker_inbox_handler.rs, client/src/features/control-center/governance/brokerCaseQueue.ts, client/src/features/control-center/governance/AcspCaseQueue.tsx]
 owner: jjohare
 review_trigger: The forum half of EXP-AC-002/004/006 landing, or the first live case queue with real decided cases
@@ -635,3 +635,9 @@ An elevation case whose text is not published ends as failed. Its recorded decis
 ## Re-verified, 2026-12-26 at `d40acfde3`
 
 `src/actors/elevation_actor.rs` proposes only what everybody may see, and `src/adapters/sqlite_enrichment_repository.rs` remembers whether anything can be proposed. Case recovery (FR4.5) is amended to say what the code does: an open case from before this rule is closed at the start and its concept proposed anew (`close_older`), and a case past its time gets no receipt where the forum may not have it and it cannot be shown to be for everybody (`send_receipt`). The end of an approved case is logged without its id, which is made of the name of its class. The limit of 14 days, the order at the start and the rule that a case without a draft is not taken up hold. The other clauses hold, apart from the point on the review card recorded on 2026-12-26.
+
+## Re-verified, 2026-12-26 at `530709ae7`
+
+`elevation_actor.rs` changes the reason stored for a request that is not sent again, and no longer logs the reasoning of a decision. The reasoning is still stored and shown with the case, and the rule on its length (FR2.2) did not change. Neither did FR4.5 and FR5.4.
+
+**Not checked clause by clause.** Checked by reading the diff against the decision.
