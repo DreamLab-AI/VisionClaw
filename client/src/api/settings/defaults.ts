@@ -37,27 +37,12 @@ export const DEFAULT_GLOW_SETTINGS = {
   intensity: 0.5,
   radius: 0.3,
   threshold: 0.3,
-  diffuseStrength: 0.3,
-  atmosphericDensity: 0.2,
-  volumetricIntensity: 0.3,
   baseColor: '#ffffff',
-  emissionColor: '#00ffff',
   opacity: 1.0,
   pulseSpeed: 1.0,
   flowSpeed: 0.5,
-  nodeGlowStrength: 0.6,
   // emission of a tube at rest; drawn as stored
   edgeEmission: 0.0045,
-  environmentGlowStrength: 0.2
-};
-
-export const DEFAULT_HOLOGRAM_SETTINGS = {
-  ringCount: 3,
-  ringColor: '#00ffff',
-  ringOpacity: 0.5,
-  sphereSizes: [100, 150] as [number, number],
-  globalRotationSpeed: 0.5,
-  ringRotationSpeed: 0.5,
 };
 
 /** The server's `RenderingSettings` defaults, for the frames before its document arrives. */
@@ -219,23 +204,16 @@ export const DEFAULT_GRAPH_VIEW = {
 };
 
 export const DEFAULT_ANIMATION_SETTINGS = {
-  enableMotionBlur: false,
   enableNodeAnimations: true,
-  motionBlurStrength: 0.5,
   selectionWaveEnabled: true,
   pulseEnabled: true,
   pulseSpeed: 1.0,
-  pulseStrength: 0.5,
   // radians per second
   waveRate: 3.0,
 };
 
 export const DEFAULT_INTERACTION_SETTINGS = {
   selectionHighlightColor: '#ffff00',
-  selectionEdgeFlow: false,
-  selectionEdgeFlowSpeed: 1.0,
-  selectionEdgeWidth: 0.5,
-  selectionEdgeOpacity: 0.8,
 };
 
 export const DEFAULT_NODES_SETTINGS = {
@@ -250,8 +228,6 @@ export const DEFAULT_NODES_SETTINGS = {
   nodeSize: 0.4,
   largestSetSize: 1.0,
   quality: 'high' as const,
-  enableInstancing: true,
-  enableMetadataVisualisation: true,
   nodeTypeVisibility: {
     knowledge: true,
     ontology: true,
@@ -260,27 +236,18 @@ export const DEFAULT_NODES_SETTINGS = {
 };
 
 export const DEFAULT_EDGES_SETTINGS = {
-  arrowSize: 0.02,
   baseWidth: 0.1,
   enableArrows: false,
   opacity: 0.15,
-  widthRange: [0.3, 1.5] as [number, number],
   quality: 'high' as const,
-  enableFlowEffect: false,
   flowSpeed: 1.0,
-  flowIntensity: 0.5,
   glowStrength: 0.3,
-  distanceIntensity: 0.5,
-  useGradient: false,
-  gradientColors: ['#4a9eff', '#ff4a9e'] as [string, string]
 };
 
 export const DEFAULT_LABELS_SETTINGS = {
   enableLabels: true,
   textColor: '#F2F5F8',
-  textResolution: 32,
   textPadding: 0.3,
-  billboardMode: 'camera' as const,
   showMetadata: true,
   maxWidthEm: 12.5
 };
@@ -292,15 +259,9 @@ export const DEFAULT_GRAPH_TYPE_VISUALS = {
     // emission of a gem at rest, and how much its pulse adds
     gemGlow: 0.375,
     gemPulse: 0.1,
-    innerGlowIntensity: 0.3,
-    facetDetail: 2,
     authorityScaleFactor: 0.5,
     connectionInfluence: 0.4,
     nodeSize: 1.0,
-    showDomainBadge: true,
-    showQualityStars: true,
-    showRecencyIndicator: true,
-    showConnectionDensity: false,
     // File-attention heat: knowledge/ontology nodes glow as agents touch them
     // (0x23), decaying with this half-life (seconds). Consumed by GemNodes.
     attentionHeatEnabled: true,
@@ -308,27 +269,14 @@ export const DEFAULT_GRAPH_TYPE_VISUALS = {
   },
   ontology: {
     glowStrength: 1.8,
-    orbitalRingCount: 8,
-    orbitalRingSpeed: 0.5,
     hierarchyScaleFactor: 0.15,
     minScale: 0.4,
     instanceCountInfluence: 0.1,
-    depthColorGradient: true,
-    showHierarchyBreadcrumb: true,
-    showInstanceCount: true,
-    showConstraintStatus: false,
-    nebulaGlowIntensity: 0.7,
   },
   agent: {
-    nucleusGlowIntensity: 0.6,
-    breathingSpeed: 1.5,
-    breathingAmplitude: 0.4,
     workloadInfluence: 0.3,
     tokenRateInfluence: 100,
     tokenRateCap: 0.5,
-    showTokenRate: true,
-    showTaskCount: false,
-    bioluminescentIntensity: 0.6,
     // Action-beam (0x23) styling consumed by TransientBeamsLayer via GraphManager.
     beamRadius: 0.35,
     beamOpacity: 0.85,

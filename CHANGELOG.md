@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 2026-12-26: settings nobody read
+
+- The desktop no longer carries defaults for visual settings that nothing drew, nor types for services it does not talk to.
+  Nothing looks different, no setting in a panel went, and stored values stay as they are. ADR-2238 lists them.
+- The Control Center guide describes the seven sections, the dials and the shortcuts there are.
+
 ### 2026-12-26: whose sign-in it is
 
 - Whoever signed in with their own key signs in again after a reload, also with a signing extension in the browser. The page

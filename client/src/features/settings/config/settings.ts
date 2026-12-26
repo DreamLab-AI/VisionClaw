@@ -17,9 +17,6 @@ export interface NodeSettings {
   /** World size of the smallest ontology or agent node when they are the largest set. */
   largestSetSize?: number;
   quality: 'low' | 'medium' | 'high';
-  enableInstancing: boolean;
-  enableMetadataVisualisation: boolean;
-  enableImportance?: boolean;
   nodeTypeVisibility?: {
     knowledge: boolean;
     ontology: boolean;
@@ -29,19 +26,12 @@ export interface NodeSettings {
 
 // Edge settings
 export interface EdgeSettings {
-  arrowSize: number;
   baseWidth: number;
   enableArrows: boolean;
   opacity: number;
-  widthRange: [number, number];
   quality: 'low' | 'medium' | 'high';
-  enableFlowEffect: boolean;
   flowSpeed: number;
-  flowIntensity: number;
   glowStrength: number;
-  distanceIntensity: number;
-  useGradient: boolean;
-  gradientColors: [string, string];
 }
 
 // Physics settings - using camelCase for client.
@@ -223,13 +213,10 @@ export interface AgentColorsSettings {
 
 // Animation settings
 export interface AnimationSettings {
-  enableMotionBlur: boolean;
   enableNodeAnimations: boolean;
-  motionBlurStrength: number;
   selectionWaveEnabled: boolean;
   pulseEnabled: boolean;
   pulseSpeed: number;
-  pulseStrength: number;
   /** Selected node's wave, radians per second. */
   waveRate: number;
 }
@@ -238,9 +225,7 @@ export interface AnimationSettings {
 export interface LabelSettings {
   enableLabels: boolean;
   textColor: string;
-  textResolution: number;
   textPadding: number;
-  billboardMode: 'camera' | 'vertical';
   showMetadata?: boolean;
   /** Wrap width of a label, in ems. */
   maxWidthEm?: number;
@@ -250,41 +235,16 @@ export interface LabelSettings {
 // Glow settings - Unified visual effects with diffuse atmospheric rendering
 // This is the server-preferred interface, but client supports both
 export interface GlowSettings {
-  
   enabled: boolean;
   intensity: number;
   radius: number;
   threshold: number;
-  
-  
-  diffuseStrength: number;
-  atmosphericDensity: number;
-  volumetricIntensity: number;
-  
-  
   baseColor: string;
-  emissionColor: string;
   opacity: number;
-  
-  
   pulseSpeed: number;
   flowSpeed: number;
-  
-  
-  nodeGlowStrength: number;
   /** Emission of an edge tube at rest. */
   edgeEmission: number;
-  environmentGlowStrength: number;
-}
-
-// Hologram settings - Core ring effects (geometry objects removed)
-export interface HologramSettings {
-  ringCount: number;
-  ringColor: string;
-  ringOpacity: number;
-  sphereSizes: [number, number];
-  globalRotationSpeed: number;
-  ringRotationSpeed: number;
 }
 
 // Debug settings
@@ -319,54 +279,16 @@ export interface SpacePilotConfig {
 // XR settings
 export interface XRSettings {
   enabled: boolean;
-  enableAdaptiveQuality?: boolean;
-  clientSideEnableXR?: boolean;
   mode?: 'inline' | 'immersive-vr' | 'immersive-ar';
-  roomScale?: number;
-  spaceType?: 'local-floor' | 'bounded-floor' | 'unbounded';
   quality?: 'low' | 'medium' | 'high';
   enableHandTracking: boolean;
   handMeshEnabled?: boolean;
-  handMeshColor?: string;
-  handMeshOpacity?: number;
-  handPointSize?: number;
   handRayEnabled?: boolean;
-  handRayColor?: string;
-  handRayWidth?: number;
-  gestureSmoothing?: number;
   enableHaptics: boolean;
-  hapticIntensity?: number;
-  dragThreshold?: number;
-  pinchThreshold?: number;
-  rotationThreshold?: number;
-  interactionRadius?: number;
-  movementSpeed?: number;
-  deadZone?: number;
-  movementAxes?: {
-    horizontal: number;
-    vertical: number;
-  };
   enableLightEstimation?: boolean;
   enablePlaneDetection?: boolean;
-  enableSceneUnderstanding?: boolean;
-  planeColor?: string;
-  planeOpacity?: number;
-  planeDetectionDistance?: number;
-  showPlaneOverlay?: boolean;
-  snapToFloor?: boolean;
   enablePassthroughPortal?: boolean;
-  passthroughOpacity?: number;
-  passthroughBrightness?: number;
-  passthroughContrast?: number;
-  portalSize?: number;
-  portalEdgeColor?: string;
-  portalEdgeWidth?: number;
-  controllerModel?: string;
   renderScale?: number;
-  interactionDistance?: number;
-  locomotionMethod?: 'teleport' | 'continuous';
-  teleportRayColor?: string;
-  controllerRayColor?: string;
 }
 
 // Webcam parallax, withdrawn (ADR-2247). The type stays so that a stored document still reads.
@@ -380,10 +302,6 @@ export interface HeadTrackedParallaxSettings {
 export interface InteractionSettings {
   headTrackedParallax: HeadTrackedParallaxSettings;
   selectionHighlightColor?: string;
-  selectionEdgeFlow?: boolean;
-  selectionEdgeFlowSpeed?: number;
-  selectionEdgeWidth?: number;
-  selectionEdgeOpacity?: number;
 }
 
 // Visualisation settings
@@ -420,16 +338,10 @@ export interface KnowledgeGraphVisualSettings {
   gemGlow?: number;
   /** What the pulse adds to a gem's emission at its height. */
   gemPulse?: number;
-  innerGlowIntensity?: number;
-  facetDetail?: number;
   authorityScaleFactor?: number;
   connectionInfluence?: number;
   /** World-unit size of the smallest knowledge node. */
   nodeSize?: number;
-  showDomainBadge?: boolean;
-  showQualityStars?: boolean;
-  showRecencyIndicator?: boolean;
-  showConnectionDensity?: boolean;
   /** Client-only: knowledge (and ontology) nodes heat up as agents touch them via
    *  0x23 AGENT_ACTION; the heat decays and shows as brightness of the
    *  node's own colour (GemNodes). No Rust field — persisted via
@@ -443,30 +355,17 @@ export interface KnowledgeGraphVisualSettings {
 export interface OntologyVisualSettings {
   edgeColor?: string;  // default '#AA96DA'
   glowStrength?: number;
-  orbitalRingCount?: number;
-  orbitalRingSpeed?: number;
   hierarchyScaleFactor?: number;
   minScale?: number;
   instanceCountInfluence?: number;
-  depthColorGradient?: boolean;
-  showHierarchyBreadcrumb?: boolean;
-  showInstanceCount?: boolean;
-  showConstraintStatus?: boolean;
-  nebulaGlowIntensity?: number;
 }
 
 export interface AgentVisualSettings {
   /** The one edge colour for agent mode (ADR-2189; was the generic knowledge edges.color). */
   edgeColor?: string;
-  nucleusGlowIntensity?: number;
-  breathingSpeed?: number;
-  breathingAmplitude?: number;
   workloadInfluence?: number;
   tokenRateInfluence?: number;
   tokenRateCap?: number;
-  showTokenRate?: boolean;
-  showTaskCount?: boolean;
-  bioluminescentIntensity?: number;
   /** Client-only: action-beam (0x23 AGENT_ACTION) cylinder radius in world units,
    *  read by GraphManager → TransientBeamsLayer. Default 0.35. */
   beamRadius?: number;
@@ -516,9 +415,6 @@ export interface SceneEffectsSettings {
   wispOpacity?: number;        // 0-1, default 0.3
   wispDriftSpeed?: number;     // 0-3, default 1.0
   wispColor?: string;          // CSS hex/rgb, default '#668FCC' (HSL 0.6, 0.7, 0.6)
-  // Ambient glow
-  ambientGlowEnabled?: boolean; // default true
-  ambientGlowOpacity?: number;  // 0-0.1, default 0.02
 }
 
 export interface GemMaterialSettings {
@@ -632,7 +528,6 @@ export interface VisualisationSettings {
   rendering: RenderingSettings;
   animations: AnimationSettings;
   glow: GlowSettings;
-  hologram: HologramSettings;
   spacePilot?: SpacePilotConfig;
   camera?: CameraSettings;
   interaction?: InteractionSettings;
@@ -674,16 +569,6 @@ export interface SystemSettings {
   customBackendUrl?: string; 
 }
 
-// RAGFlow settings
-export interface RAGFlowSettings {
-  apiKey?: string;
-  agentId?: string;
-  apiBaseUrl?: string;
-  timeout?: number;
-  maxRetries?: number;
-  chatId?: string;
-}
-
 // Perplexity settings
 export interface PerplexitySettings {
   apiKey?: string;
@@ -694,14 +579,6 @@ export interface PerplexitySettings {
   topP?: number;
   presencePenalty?: number;
   frequencyPenalty?: number;
-  timeout?: number;
-  rateLimit?: number;
-}
-
-// OpenAI settings
-export interface OpenAISettings {
-  apiKey?: string;
-  baseUrl?: string;
   timeout?: number;
   rateLimit?: number;
 }
@@ -728,19 +605,6 @@ export interface AuthSettings {
     publicKey: string;
     isPowerUser?: boolean;
   };
-}
-
-// Whisper speech recognition settings
-export interface WhisperSettings {
-  apiUrl?: string;
-  defaultModel?: string;
-  defaultLanguage?: string;
-  timeout?: number;
-  temperature?: number;
-  returnTimestamps?: boolean;
-  vadFilter?: boolean;
-  wordTimestamps?: boolean;
-  initialPrompt?: string;
 }
 
 // Dashboard GPU status settings
@@ -829,13 +693,6 @@ export interface XRGPUSettings {
   };
 }
 
-// Vircadia integration settings
-export interface VircadiaSettings {
-  enabled: boolean;
-  serverUrl: string;
-  autoConnect: boolean;
-}
-
 // Node filter settings for graph visualization
 export interface NodeFilterSettings {
   enabled: boolean;
@@ -881,17 +738,13 @@ export interface Settings {
   system: SystemSettings;
   xr: XRSettings & { gpu?: XRGPUSettings };
   auth: AuthSettings;
-  ragflow?: RAGFlowSettings;
   perplexity?: PerplexitySettings;
-  openai?: OpenAISettings;
   pocketTts?: PocketTtsSettings;
-  whisper?: WhisperSettings;
   dashboard?: DashboardSettings;
   analytics?: AnalyticsSettings;
   performance?: PerformanceSettings;
   developer?: DeveloperSettings;
   qualityGates?: QualityGatesSettings;
-  vircadia?: VircadiaSettings;
   // Node filter settings for graph visualization
   nodeFilter?: NodeFilterSettings;
   // W-G phase-1 client-only decision-record overlays (default-off)
