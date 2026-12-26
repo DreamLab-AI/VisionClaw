@@ -11,7 +11,7 @@ vi.mock('../../features/bots/hooks/useBotsWebSocketIntegration', () => ({
 vi.mock('../../services/SolidPodService', () => ({
   default: { connectWebSocket: vi.fn(), disconnect: vi.fn() },
 }));
-vi.mock('../../components/OnboardingWizard', () => ({ OnboardingWizard: () => <p>sign in</p> }));
+vi.mock('../../components/SignInCard', () => ({ SignInCard: () => <p>sign in</p> }));
 vi.mock('../MainLayout', () => ({ default: () => <p>graph</p> }));
 vi.mock('../AppInitializer', () => ({ default: () => null }));
 

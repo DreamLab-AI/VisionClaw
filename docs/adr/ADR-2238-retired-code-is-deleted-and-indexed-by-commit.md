@@ -317,4 +317,5 @@ files. Every commit and path above was resolved with `git cat-file -e`.
 | What it was | Where | Now |
 |---|---|---|
 | Label Layout Cadence (`visualisation.rendering.labelLayoutEvery`) | `registry/groups/labels.ts`; its reader left with the label budget (`bbd3b5e42`) | nothing; the label budget of ADR-2186 paces itself |
-| `NostrLoginScreen.css` | `client/src/components/` | nothing; its screen had already gone, the card is `OnboardingWizard` |
+| `NostrLoginScreen.css` | `client/src/components/` | nothing; its screen had already gone, the card is `SignInCard` |
+| Passkeys: registration with a user name, sign-in, the Nostr key derived from the passkey (WebAuthn PRF), the key backup file | `client/src/services/passkeyService.ts`, `client/src/components/OnboardingWizard.tsx`; the server side (`src/idp/`) had left with `5b8fc5797` | nothing answers `/idp`. The signing extension, or one's own key (`SignInCard`). To bring it back, a server for `/idp/passkey/*` comes first |

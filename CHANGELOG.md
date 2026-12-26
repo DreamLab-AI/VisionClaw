@@ -13,8 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   its controls and move the other chips. One is open per side, and the legend steps aside for every one at the right.
 - When the KPIs cannot be loaded, their panel says so. It was empty.
 - "Edge memory budget" shows the 65,536 that act while nothing is stored. It showed 0.
-- The sign-in card has the colours of the app and scrolls in a low window, where its top and bottom were cut off. The
-  three advertising tiles are gone.
+- The sign-in card offers what works: the signing extension or one's own key. "Sign in with Passkey" could only end in an
+  error, because its server was removed in May, and "Get Started" led to the same place. The card has the colours of the
+  app, scrolls in a low window and carries no advertising.
 - "Label Layout Cadence" is gone: nothing had read it since labels follow a budget (ADR-2186).
 
 ### 2026-12-25: group names look like group names

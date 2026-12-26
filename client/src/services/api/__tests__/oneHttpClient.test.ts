@@ -9,7 +9,6 @@ import { describe, expect, it } from 'vitest';
 const OWN_REASON: Record<string, string> = {
   'services/api/UnifiedApiClient.ts': 'the client itself',
   'services/nostrAuthService.ts': 'binds the session the client signs with',
-  'services/passkeyService.ts': 'signs in, on /idp',
   'services/solidPod/ldpClient.ts': "a person's pod, not this API",
   'features/ontology/services/jss/contextLoader.ts': 'JSON-LD contexts from a pod',
   'features/visualisation/memoryCloud/api.ts': 'cancellable reads with its own error kinds',
