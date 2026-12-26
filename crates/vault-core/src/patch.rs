@@ -266,6 +266,19 @@ pub fn parse(diff: &str) -> Result<Vec<FilePatch>, PatchError> {
 }
 
 impl FilePatch {
+    /// Whether the diff shows every line of `before`, the page it is made
+    /// against: whoever read it saw the whole page.
+    #[must_use]
+    pub fn shows_all_of(&self, before: &str) -> bool {
+        let shown = self
+            .hunks
+            .iter()
+            .flat_map(|h| &h.lines)
+            .filter(|l| !matches!(l, Line::Added(_)))
+            .count();
+        shown == before.split_inclusive('\n').count()
+    }
+
     /// Whether `text` still holds any of this change, read line by line: a
     /// line it adds is there, or, when it adds none, a line it removes is not.
     /// Lines with no letter or digit, and lines the diff also shows as
