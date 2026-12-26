@@ -1088,7 +1088,8 @@ impl SqliteEnrichmentRepository {
     /// ONCE, as its latest decision: HITL Precision measures cases escalated to
     /// a human, not decision events. A decision nobody signed is a
     /// recommendation and closes nothing, so it counts only for a case that has
-    /// no other. Rows whose parent proposal has vanished are
+    /// no other: a case closed before `cutoff_ms` is not in the window because of
+    /// a later recommendation. Rows whose parent proposal has vanished are
     /// still returned, with the default requested action.
     pub async fn decided_cases_since(&self, cutoff_ms: i64) -> Result<Vec<DecidedCaseRow>> {
         let raw: Vec<RawDecidedCase> = self
@@ -1998,7 +1999,7 @@ mod tests {
     #[tokio::test]
     async fn a_later_recommendation_does_not_replace_the_closing_decision() {
         let repo = temp_repo().await;
-        for case in ["case-closed", "case-gate", "case-advice"] {
+        for case in ["case-admin", "case-advice", "case-closed", "case-gate"] {
             repo.create_or_update(&proposal(case)).await.unwrap();
         }
         let row = |case: &str, outcome: &str, at: i64, by: Option<&str>, attributed: bool| {
@@ -2011,7 +2012,11 @@ mod tests {
             d.approver_label = attributed.then(|| "human".to_string());
             d
         };
+        let mut administrative = row("case-admin", "reject", 1_000, None, false);
+        administrative.approver_label = Some("unsigned-administrative".into());
         for d in [
+            administrative,
+            row("case-admin", "approve", 2_000, None, false),
             row("case-closed", "reject", 1_000, Some("aa"), true),
             row("case-closed", "approve", 2_000, None, false),
             row(
@@ -2042,6 +2047,7 @@ mod tests {
         assert_eq!(
             said,
             [
+                ("case-admin", "reject"),
                 ("case-advice", "amend"),
                 ("case-closed", "reject"),
                 ("case-gate", "reject")

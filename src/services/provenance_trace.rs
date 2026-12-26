@@ -128,7 +128,9 @@ pub struct TraceRecord {
     /// Decisions only; absent when nobody is known (ADR-2233).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub approver_label: Option<String>,
-    /// `true` when no human signed the decision or its request. Decisions only.
+    /// `true` when a key an agent holds approved a proposal that no human signed either, as in the
+    /// case history (ADR-2233). Absent where nobody signed the decision: `attributed=false` in
+    /// `detail` says that, and `false` here would read as if somebody had.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub no_human_signer: Option<bool>,
 }
@@ -231,7 +233,7 @@ pub fn build_trace(
             intent: None,
             intent_match: None,
             approver_label: d.approver_label.clone(),
-            no_human_signer: Some(d.no_human_signer),
+            no_human_signer: (d.attributed || d.no_human_signer).then_some(d.no_human_signer),
         });
     }
     for m in pod_marks {
@@ -415,15 +417,30 @@ mod tests {
             no_human_signer: true,
             ..decision(Some("did:nostr:aaaa"), 2_000, "urn:a")
         };
+        let human = ProvenanceDecisionRow {
+            approver_label: Some("human".into()),
+            ..decision(Some("did:nostr:bbbb"), 1_500, "urn:c")
+        };
         let nobody = decision(None, 1_000, "urn:b");
-        let trace = build_trace(&[], &[custodial, nobody], &[], false, None);
+        let unsigned = ProvenanceDecisionRow {
+            approver_label: Some("unsigned-administrative".into()),
+            ..decision(None, 500, "urn:d")
+        };
+        let rows = [custodial, human, nobody, unsigned];
+        let trace = build_trace(&[], &rows, &[], false, None);
         let said: Vec<_> = trace
             .records
             .iter()
             .map(|r| (r.approver_label.as_deref(), r.no_human_signer))
             .collect();
         assert!(said.contains(&(Some("custodial"), Some(true))), "{said:?}");
-        assert!(said.contains(&(None, Some(false))), "{said:?}");
+        assert!(said.contains(&(Some("human"), Some(false))), "{said:?}");
+        // Nobody signed these two, so neither says that somebody did.
+        assert!(said.contains(&(None, None)), "{said:?}");
+        assert!(
+            said.contains(&(Some("unsigned-administrative"), None)),
+            "{said:?}"
+        );
         let json = serde_json::to_value(&trace).unwrap().to_string();
         assert!(json.contains("custodial"), "{json}");
     }
