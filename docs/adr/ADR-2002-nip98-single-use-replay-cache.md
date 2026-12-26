@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 55aa42742272359380f276c80410023c0a1f4956
+verified_commit: 9ec74c381296b904e025b776f948628e1e893a1e
 verified_paths: [src/utils/nip98.rs, docs/SECURITY-profiles.md]
 owner: jjohare
 review_trigger: horizontal scaling of the backend (replicas/load balancer), or any change to TOKEN_MAX_AGE_SECONDS
@@ -558,3 +558,7 @@ Where an earlier section says, in any wording, that the decision holds or is una
 - SECURITY-profiles invariant 4 records the scheme (`docs/SECURITY-profiles.md:294-300`, `auth.rs:412-416`)
 
 Since that check `docs/SECURITY-profiles.md` alone changed among the cited files (`55aa42742`): a version line and a table of questions for the owner. No clause above rests on either.
+
+## The owner's answers, 2026-12-26 at `9ec74c381`
+
+`docs/SECURITY-profiles.md` changed: version 0.1.19, the table of questions now has the owner's answers, and signatures on decisions are required unless the setting says no (ADR-2274). Invariant 4, on which this record rests, was read again and is unchanged. The decision holds.
