@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: f14d41e594419578feb7563ecc32cf228dac3e1b
+verified_commit: 5c07a8e919bd83d59bd585964cd16816a2023de4
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -1384,3 +1384,15 @@ The two elevation actors in `src/actors` take one constant from `src/services/ac
 ## Who is answerable for a draft, 2026-12-26 at `f14d41e59`
 
 Two changes met in a merge: the risk tier of the elevation cases, and the library versions. `src/actors/elevation_actor.rs` now also hands the server's public key to the function that drafts a page, and takes the name of the drafting program from `src/services/decision_elevation.rs`; both are in the server crate already. No crate dependency changed. The clauses hold; the points under **Differs** stand.
+
+## One poll, and two points of the vault review, 2026-12-26 at `3014b05ef`
+
+`src/actors/pull_request_poll.rs` is new: the poll of the pull requests, which both elevation actors carried as a copy. It uses the adapter, the forum client and the GitHub service the actors used. No crate dependency or allowed direction changed. The clauses hold; the points under **Differs** stand.
+
+## The poll after its review, 2026-12-26 at `502303799`
+
+`src/actors/pull_request_poll.rs`: the forum and the list of approvers are read for each case, inside the same calls. No dependency or direction changed. The clauses hold; the points under **Differs** stand.
+
+## A helper for tests, 2026-12-26 at `5c07a8e91`
+
+`src/actors/pull_request_poll.rs`: only its test changed, which lets the store's own module make a case refuse a change. The clauses hold; the points under **Differs** stand.

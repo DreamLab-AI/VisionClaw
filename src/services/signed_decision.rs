@@ -1250,8 +1250,9 @@ mod tests {
             &roster,
         );
         assert!(ok.is_ok());
-        // An untiered request (VisionClaw's own) takes the default tier: no
-        // rationale is demanded of it.
+        // An untiered request (one raised by voice, or opened before
+        // elevations declared a tier) takes the default tier: no rationale is
+        // demanded of it.
         let plain = request(&agent, CASE);
         let dec = sign(
             &human,

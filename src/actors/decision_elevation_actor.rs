@@ -39,6 +39,7 @@ use log::{error, info, warn};
 use serde_json::json;
 
 use crate::actors::case_application::{self, Claimed};
+use crate::actors::pull_request_poll::PullRequestPoll;
 use crate::adapters::decision_elevation_store::{DecisionCase, DecisionElevationStore, CATEGORY};
 use crate::adapters::sqlite_enrichment_repository::lifecycle::{
     self as case_lifecycle, case_id_for_generation,
@@ -57,7 +58,7 @@ use crate::services::acsp::{
 use crate::services::decision_elevation::{
     decision_slug, draft_decision_page, DecisionElevationSink, ElevatedDecision,
 };
-use crate::services::github_pr_service::{GitHubPRService, PrOwner, PrState};
+use crate::services::github_pr_service::{GitHubPRService, PrOwner};
 use crate::services::signed_decision::{draft_digest, DRAFT_DIGEST_FIELD};
 use crate::types::ontology_tools::AgentContext;
 
@@ -74,6 +75,14 @@ const CYCLE_INTERVAL: Duration = Duration::from_secs(600);
 /// GOV-2 merge-poll cadence: how often opened elevation PRs are checked for a
 /// terminal git state (merged → `decision_elevated`, closed → abandoned).
 const PR_POLL_INTERVAL: Duration = Duration::from_secs(120);
+/// How this panel's pull requests are followed, and what a receipt says of them.
+const PR_POLL: PullRequestPoll = PullRequestPoll {
+    name: "DecisionElevation",
+    panel_id: PANEL_ID,
+    case_prefix: CASE_PREFIX,
+    merged: "decision_elevated",
+    abandoned: "decision_abandoned",
+};
 /// How long a case may sit awaiting a human decision before boot reconciliation
 /// times it out with a receipt.
 const OPEN_CASE_TTL: Duration = Duration::from_secs(14 * 24 * 60 * 60);
@@ -1007,79 +1016,13 @@ impl Handler<PollPrs> for DecisionElevationActor {
         ctx.spawn(
             actix::fut::wrap_future::<_, Self>(async move {
                 let repo = store.repository_arc();
-                let cases = case_application::cases_in(&repo, CASE_PREFIX, CaseState::Elevating).await;
-                if cases.is_empty() {
-                    return 0;
-                }
-                if !GitHubPRService::has_github_token() {
-                    warn!(
-                        "[DecisionElevation] GOV-2 merge poll DEGRADED: {} PR(s) tracked but no GitHub token",
-                        cases.len()
-                    );
-                    return cases.len();
-                }
-                let pr = GitHubPRService::new();
-                let mut still_open = 0;
-                for case in cases {
-                    let case_id = case.case_id;
-                    let Ok(Some(url)) = repo.pull_request_of(&case_id).await else {
-                        warn!("[DecisionElevation] case {case_id} is elevating with no pull request recorded");
-                        continue;
-                    };
-                    match pr.pr_state(&url).await {
-                        Ok(state) => {
-                            let Some(status) = terminal_for_pr_state(state) else {
-                                still_open += 1;
-                                // Still open: when the forum's verified outcome
-                                // is no longer an approval, it is marked for a
-                                // person (pending-review), never left silent.
-                                if let Some(warning) = case_application::recheck_open_pull_request(
-                                    &repo,
-                                    &case_id,
-                                    &acsp.forum(),
-                                    &acsp.decision_authority(),
-                                )
-                                .await
-                                {
-                                    warn!("[DecisionElevation] {warning}");
-                                }
-                                continue;
-                            };
-                            if let Err(e) = acsp
-                                .publish(&build_case_status_update(PANEL_ID, &case_id, status, &url))
-                                .await
-                            {
-                                warn!("[DecisionElevation] GOV-2 31404 publish failed for {case_id}: {e}");
-                            }
-                            if let Err(e) = repo.resolve_pull_request(&case_id, state == PrState::Merged).await {
-                                warn!("[DecisionElevation] GOV-2 terminal status persist failed for {case_id}: {e}; retrying next poll");
-                                still_open += 1;
-                                continue;
-                            }
-                            info!("[DecisionElevation] case {case_id} terminal: {status} ({url})");
-                        }
-                        Err(e) => {
-                            warn!("[DecisionElevation] GOV-2 PR state poll failed for {case_id}: {e}");
-                            still_open += 1;
-                        }
-                    }
-                }
-                still_open
+                PR_POLL.run(&repo, &acsp).await
             })
             .map(|open, act, _ctx| {
                 act.polling = false;
                 act.awaiting_merge = open;
             }),
         );
-    }
-}
-
-/// GOV-2: map a terminal PR git state to `(31404 status)`. `Open` ⇒ keep polling.
-fn terminal_for_pr_state(state: PrState) -> Option<&'static str> {
-    match state {
-        PrState::Merged => Some("decision_elevated"),
-        PrState::ClosedUnmerged => Some("decision_abandoned"),
-        PrState::Open => None,
     }
 }
 
@@ -1209,19 +1152,6 @@ mod tests {
         let parsed: forum::ActionRequest = serde_json::from_str(&ev.content).unwrap();
         assert_eq!(parsed.fields["decision_urn"], dec.decision_urn);
         assert_eq!(parsed.fields["operation"]["file_path"], "p.md");
-    }
-
-    #[test]
-    fn terminal_pr_state_maps_merge_and_abandon() {
-        assert_eq!(
-            terminal_for_pr_state(PrState::Merged),
-            Some("decision_elevated")
-        );
-        assert_eq!(
-            terminal_for_pr_state(PrState::ClosedUnmerged),
-            Some("decision_abandoned")
-        );
-        assert_eq!(terminal_for_pr_state(PrState::Open), None);
     }
 
     const NOW: i64 = 1_800_000_000;

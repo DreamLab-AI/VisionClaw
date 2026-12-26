@@ -36,6 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The history is read with git commands that the settings of the reader or the repository do not change (`log.follow`, `log.showSignature`),
   and output that is not understood is `HISTORY NOT READ`, never passed over.
 - `vault apply` works out the lines nobody signed again, and refuses a proposal whose list is not the same (`NOT_TOLD`).
+  Nor does it take a page signed by somebody the corpus no longer lists if its next signer was told that it is `VERIFIED`.
 - New exit codes. `vault verify`: 17 to 20. `vault apply`: 5, the page is written and only the receipt is outstanding.
 
 ### 2026-12-26: small repairs

@@ -32,6 +32,7 @@ use crate::actors::case_application::{self, Claimed, PointOfUse};
 use crate::actors::elevation_voice::{
     harvest_mentions, parse_elevation_intent, ConceptIndex, VoiceDemandLedger,
 };
+use crate::actors::pull_request_poll::PullRequestPoll;
 use crate::adapters::sqlite_enrichment_repository::lifecycle::{
     self as case_lifecycle, generation_of,
 };
@@ -51,7 +52,7 @@ use crate::services::acsp::{
     build_action_request, build_case_status_update, build_panel_definition, build_panel_state,
     AcspClient, ActionPriority, ActionRequest, CaseCategory, CaseDecision, CaseSpec, SubjectKind,
 };
-use crate::services::github_pr_service::{GitHubPRService, PrOwner, PrState};
+use crate::services::github_pr_service::{GitHubPRService, PrOwner};
 use crate::services::kpi_compute::SYSTEM_WHELK_GATE;
 use crate::services::signed_decision::{draft_digest, DRAFT_DIGEST_FIELD};
 use crate::services::speech_service::SpeechService;
@@ -70,6 +71,14 @@ const CYCLE_INTERVAL: Duration = Duration::from_secs(600);
 /// GOV-2 merge-poll cadence: how often opened elevation PRs are checked for a
 /// terminal git state (merged → `concept_elevated`, closed → abandoned).
 const PR_POLL_INTERVAL: Duration = Duration::from_secs(120);
+/// How this panel's pull requests are followed, and what a receipt says of them.
+const PR_POLL: PullRequestPoll = PullRequestPoll {
+    name: "Elevation",
+    panel_id: PANEL_ID,
+    case_prefix: CASE_PREFIX,
+    merged: "concept_elevated",
+    abandoned: "elevation_abandoned",
+};
 /// FR4.5 (EXP-AC-004): how long an opened case may sit awaiting a human before
 /// boot reconciliation times it out with a receipt. 14 days, the same TTL
 /// `decision_elevation_actor.rs` uses — one panel should not age a case out on a
@@ -1057,16 +1066,6 @@ async fn run_consistency_gate(
         .join("; "))
 }
 
-/// GOV-2: map a terminal PR git state to `(31404 status, store status)`.
-/// `Open` yields `None` (keep polling).
-fn terminal_for_pr_state(state: PrState) -> Option<(&'static str, &'static str)> {
-    match state {
-        PrState::Merged => Some(("concept_elevated", "elevated")),
-        PrState::ClosedUnmerged => Some(("elevation_abandoned", "abandoned")),
-        PrState::Open => None,
-    }
-}
-
 // ---------------------------------------------------------------------------
 // FR4.5 — boot reconciliation (EXP-AC-004)
 // ---------------------------------------------------------------------------
@@ -1870,71 +1869,12 @@ impl Handler<PollPrs> for ElevationActor {
         self.polling = true;
         let repo = self.enrichment_repo.clone();
         ctx.spawn(
-            actix::fut::wrap_future::<_, Self>(async move {
-                let cases = case_application::cases_in(&repo, CASE_PREFIX, CaseState::Elevating).await;
-                if cases.is_empty() {
-                    return 0;
-                }
-                if !GitHubPRService::has_github_token() {
-                    warn!(
-                        "[Elevation] GOV-2 merge poll DEGRADED: {} PR(s) tracked but no GitHub token; concept_elevated cannot fire until PRIVATE_REPO_GITHUB_PAT is configured",
-                        cases.len()
-                    );
-                    return cases.len();
-                }
-                let pr = GitHubPRService::new();
-                let mut still_open = 0;
-                for case in cases {
-                    let case_id = case.case_id;
-                    let Ok(Some(url)) = repo.pull_request_of(&case_id).await else {
-                        warn!("[Elevation] case {case_id} is elevating with no pull request recorded");
-                        continue;
-                    };
-                    match pr.pr_state(&url).await {
-                        Ok(state) => {
-                            let Some((event_status, _)) = terminal_for_pr_state(state) else {
-                                still_open += 1;
-                                // Still open: when the forum's verified outcome
-                                // is no longer an approval, it is marked for a
-                                // person (pending-review), never left silent.
-                                if let Some(warning) = case_application::recheck_open_pull_request(
-                                    &repo,
-                                    &case_id,
-                                    &acsp.forum(),
-                                    &acsp.decision_authority(),
-                                )
-                                .await
-                                {
-                                    warn!("[Elevation] {warning}");
-                                }
-                                continue;
-                            };
-                            if let Err(e) = acsp
-                                .publish(&build_case_status_update(PANEL_ID, &case_id, event_status, &url))
-                                .await
-                            {
-                                warn!("[Elevation] GOV-2 31404 publish failed for {case_id}: {e}");
-                            }
-                            let merged = state == PrState::Merged;
-                            if let Err(e) = repo.resolve_pull_request(&case_id, merged).await {
-                                warn!("[Elevation] GOV-2 terminal status persist failed for {case_id}: {e}; retrying next poll");
-                                still_open += 1;
-                                continue;
-                            }
-                            info!("[Elevation] case {case_id} terminal: {event_status} ({url})");
-                        }
-                        Err(e) => {
-                            warn!("[Elevation] GOV-2 PR state poll failed for {case_id}: {e}");
-                            still_open += 1;
-                        }
-                    }
-                }
-                still_open
-            })
-            .map(|open, act, _ctx| {
-                act.polling = false;
-                act.awaiting_merge = open;
-            }),
+            actix::fut::wrap_future::<_, Self>(async move { PR_POLL.run(&repo, &acsp).await }).map(
+                |open, act, _ctx| {
+                    act.polling = false;
+                    act.awaiting_merge = open;
+                },
+            ),
         );
     }
 }
@@ -3556,24 +3496,5 @@ mod tests {
         let draft = &draft_with(&["urn:test:A"], &[]);
         let res = run_consistency_gate(Some(base), draft).await;
         assert!(res.is_ok(), "X was unsatisfiable before the draft: {res:?}");
-    }
-
-    // ── GOV-2 terminal PR-state mapping ─────────────────────────────────────
-
-    #[test]
-    fn terminal_for_pr_state_maps_merge_and_abandon() {
-        assert_eq!(
-            terminal_for_pr_state(PrState::Merged),
-            Some(("concept_elevated", "elevated"))
-        );
-        assert_eq!(
-            terminal_for_pr_state(PrState::ClosedUnmerged),
-            Some(("elevation_abandoned", "abandoned"))
-        );
-        assert_eq!(
-            terminal_for_pr_state(PrState::Open),
-            None,
-            "open ⇒ keep polling"
-        );
     }
 }

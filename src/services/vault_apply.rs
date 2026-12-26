@@ -742,15 +742,20 @@ impl VaultApplier<'_> {
             .map(|r| format!(" ({})", r.shown(true, false)))
             .unwrap_or_default();
         let told = proposal.page_check.as_ref();
-        // A page nobody reviewed may be written over, but not as a verified one.
+        // A page nobody reviewed, or signed by somebody unknown here, may be
+        // written over, but not as a verified one.
         let flattered = whole && told.is_some_and(|c| c.verdict == VERIFIED);
         match &verdict {
-            Verdict::Verified { .. }
-            | Verdict::SignerUnknown {
+            Verdict::Verified { .. } => None,
+            Verdict::SignerUnknown {
                 content_proven: true,
                 ..
-            } => None,
-            Verdict::NotReviewed if !flattered => None,
+            }
+            | Verdict::NotReviewed
+                if !flattered =>
+            {
+                None
+            }
             // Reviewed before decisions were signed: no decision says what the
             // page was, and none is claimed to.
             Verdict::Invalid(r) if r.kind == UNGOVERNED_REVIEW && !flattered => None,

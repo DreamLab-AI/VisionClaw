@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: f14d41e594419578feb7563ecc32cf228dac3e1b
+verified_commit: 3014b05ef1a04210c630d5fc209b77467f73a6f1
 verified_paths: [src/services/intent_match.rs, src/services/kpi_compute.rs, src/actors/elevation_actor.rs, src/adapters/sqlite_kpi_repository.rs, src/adapters/sqlite_enrichment_repository.rs, src/handlers/broker_inbox_handler.rs, client/src/features/control-center/governance/brokerCaseQueue.ts, client/src/features/control-center/governance/AcspCaseQueue.tsx]
 owner: jjohare
 review_trigger: The forum half of EXP-AC-002/004/006 landing, or the first live case queue with real decided cases
@@ -607,3 +607,7 @@ Follow-on 5 is closed for the cases VisionClaw opens itself (VC-ELEVATION-RISK-T
 ## Who is answerable for a draft, 2026-12-26 at `f14d41e59`
 
 A page drafted for a concept names the server's own `did:nostr` key as the one answerable (`generated.by`) and the program in `generated.via`. It named the program in `by`, which the corpus's check refuses (`INVALID_STAMP`), so an approved draft could not have been merged as it was. The draft that is signed for and the draft that is applied stay the same bytes. Cases opened before this keep the draft they were opened with. The clauses hold.
+
+## One poll, and two points of the vault review, 2026-12-26 at `3014b05ef`
+
+The poll for merged and closed pull requests moved from `elevation_actor.rs` to `pull_request_poll.rs`, shared with the decision elevations. The words of the receipts, the statuses in the store and the skipping of an overlapping run are the same. The clauses hold.

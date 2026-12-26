@@ -2951,6 +2951,21 @@ impl SqliteEnrichmentRepository {
 
 #[cfg(test)]
 impl SqliteEnrichmentRepository {
+    /// Tests only: from now on the store refuses to change `case_id`.
+    pub async fn refuse_changes_to(&self, case_id: &str) -> Result<()> {
+        assert!(!case_id.contains('\''));
+        let refuse = format!(
+            "CREATE TRIGGER refused BEFORE UPDATE ON enrichment_proposals \
+             WHEN OLD.case_id = '{case_id}' \
+             BEGIN SELECT RAISE(ABORT, 'the disk is full'); END;"
+        );
+        self.immediate(move |tx| {
+            tx.execute_batch(&refuse)?;
+            Ok(Ok(()))
+        })
+        .await
+    }
+
     /// Tests only: move every logged transition of `case_id` `by_ms` into the
     /// past, so a test can stand a day of history in for a day of waiting.
     pub async fn backdate_transitions(&self, case_id: &str, by_ms: i64) -> Result<()> {

@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: f14d41e594419578feb7563ecc32cf228dac3e1b
+verified_commit: 3014b05ef1a04210c630d5fc209b77467f73a6f1
 verified_paths: [crates/vault-core/src/consistency.rs, crates/vault-core/src/lib.rs, crates/vault/src/model.rs, crates/vault/src/build/turtle.rs, crates/vault/src/whelk.rs, crates/vault/src/validate.rs, crates/vault/src/build/mod.rs, crates/vault/src/propose.rs, crates/vault/tests/probe_consistency.rs, src/actors/elevation_actor.rs]
 owner: jjohare
 review_trigger: the `disjoint-with` key entering ontology/vocabulary.yaml; any proposal to re-enable domain-root disjointness; a WHELK_INCONSISTENT blocker firing on a real proposal
@@ -287,3 +287,7 @@ Change of 2026-12-26 (`b4ebfd738`): the credential loop of `validate.rs` now ask
 ## Who is answerable for a draft, 2026-12-26 at `f14d41e59`
 
 `elevation_actor.rs`: a drafted page names the server's key and the program apart. The draft still goes through `run_consistency_gate` with the same axioms, and the probe is unchanged (clauses 3 and 5). The clauses hold.
+
+## One poll, and two points of the vault review, 2026-12-26 at `3014b05ef`
+
+`elevation_actor.rs` lost its copy of the pull-request poll. The consistency gate and its probe are untouched. The clauses hold.
