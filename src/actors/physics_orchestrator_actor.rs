@@ -22,9 +22,9 @@ use crate::actors::gpu::force_compute_actor::{engine_retry_pause, ForceComputeAc
 use crate::actors::messages::{InitializeGPU, NodeInteractionType, UpdateGPUGraphData};
 // GraphStateActor will be implemented separately - using direct graph data access
 use crate::actors::messages::{
-    ForceResumePhysics, NodeInteractionMessage, PhysicsPauseMessage, RequestPositionSnapshot,
-    SimulationStep, StartSimulation, StopSimulation, StoreGPUComputeAddress, UpdateNodePosition,
-    UpdateSimulationParams,
+    ForceResumePhysics, NodeInteractionMessage, PhysicsPauseMessage, ReleaseHolder,
+    RequestPositionSnapshot, SimulationStep, StartSimulation, StopSimulation,
+    StoreGPUComputeAddress, UpdateNodePosition, UpdateSimulationParams,
 };
 use crate::models::simulation_params::{SettleMode, SimulationParams};
 use crate::utils::socket_flow_messages::BinaryNodeData;
@@ -1032,6 +1032,15 @@ impl Handler<PhysicsPauseMessage> for PhysicsOrchestratorActor {
     }
 }
 
+/// A connection is gone: none of its holds count any more, whatever became of their releases.
+impl Handler<ReleaseHolder> for PhysicsOrchestratorActor {
+    type Result = ();
+
+    fn handle(&mut self, msg: ReleaseHolder, _ctx: &mut Self::Context) {
+        self.held_nodes.retain(|(_, holder)| *holder != msg.holder);
+    }
+}
+
 fn track_hold(holds: &mut HashSet<(u32, u64)>, msg: &NodeInteractionMessage) {
     let grab = (msg.node_id, msg.holder);
     match msg.interaction_type {
@@ -1832,6 +1841,21 @@ impl Handler<ProbeTrackedKind> for PhysicsOrchestratorActor {
                 None => (0, 0, 0),
             }
         })
+    }
+}
+
+/// Test probe: how many holds the orchestrator counts.
+#[cfg(test)]
+#[derive(Message)]
+#[rtype(usize)]
+pub(crate) struct ProbeHolds;
+
+#[cfg(test)]
+impl Handler<ProbeHolds> for PhysicsOrchestratorActor {
+    type Result = usize;
+
+    fn handle(&mut self, _: ProbeHolds, _: &mut Self::Context) -> usize {
+        self.held_nodes.len()
     }
 }
 
