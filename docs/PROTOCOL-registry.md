@@ -1,10 +1,11 @@
 ---
 title: Protocol Registry — Wire Frames, Endpoints & Version Policy
 doc_id: VC-PROTOCOL
-version: 0.1.46
+version: 0.1.47
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.47 (2026-12-26): `tasks` in `utterance_status` is `false` on a socket signed in by the answer to a challenge, which may send no `task_*` (ADR-2262). No format changed."
   - "0.1.46 (2026-12-25): `warning` in a `task` that is `proposed`, additive; `task_cancel` of a task that never came is answered `never_confirmed` or `task_not_known`, no longer `too_late` (ADR-2262, proposed)."
   - "0.1.45 (2026-12-25): `voice_command` on `/ws/speech` sends nothing and is answered with `voice_intent_error`, which gains `code` (ADR-2262, decision 15, proposed)."
   - "0.1.44 (2026-12-25): `task_propose`, `task_confirm`, `task_cancel`, `task_again`, `task_last` and `task` on `/ws/speech`, and `tasks` in `utterance_status` (ADR-2262, proposed), all additive. Kanban cards (30302) and agent intents (38000) are sent to the forum's relay, signed by the person. `GET /api/broker/results` and `POST /api/broker/results/{request}/signer-decisions`; three more states of `GET /api/broker/signer-decisions/{id}`: `recorded`, `kept`, `decided_in_forum`."
@@ -284,7 +285,7 @@ Handler: `src/handlers/speech_socket_handler.rs`; recogniser: `src/services/spee
 
 | `type` | Direction | Fields | Notes |
 |--------|-----------|--------|-------|
-| `utterance_status` | client → server | none | answered with the same type: `configured`, `speaks` (a speech service is set), `tasks` (`VISIONCLAW_TASK_BOARD` is set and usable), `maxSeconds` (12) |
+| `utterance_status` | client → server | none | answered with the same type: `configured`, `speaks` (a speech service is set), `tasks` (`VISIONCLAW_TASK_BOARD` is set and usable, and this socket may send them: `false` on one signed in by the answer to a challenge), `maxSeconds` (12) |
 | `utterance_start` | client → server | `id`, `format` (`pcm_s16le`), `sampleRate` (24000) | mono. The binary frames that follow are its audio |
 | `utterance_end` | client → server | `id` | only now does audio go to the recogniser |
 | `utterance_cancel` | client → server | `id` | the audio is dropped |

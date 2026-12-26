@@ -99,11 +99,7 @@ struct VoiceCommandRequest {
     respond_via_voice: Option<bool>,
     /// The `did:nostr` of the agent this command is for.
     actor_did: Option<String>,
-    /// V3 (PRD-023 WP-10): the STT confidence for this utterance, normalised to
-    /// `[0, 1]`. When present and below the configured threshold, the governed
-    /// path holds the command for a clarification turn instead of dispatching.
-    /// Absent (`None`) means the STT layer reported no confidence — the command
-    /// is not blocked on missing telemetry (the intent gate still applies).
+    /// Older clients send how sure the recogniser was. Nothing reads it.
     confidence: Option<f32>,
 }
 
@@ -1087,7 +1083,9 @@ impl SpeechSocket {
             // Whether holding to talk can work here, for a client to say beforehand.
             Some("utterance_status") => {
                 let speech = self.app_state.speech_service.clone();
-                let tasks = self.app_state.task_receiver.is_set_up();
+                // Not offered to a socket that may not send them (`BY_ANSWER`).
+                let tasks = self.app_state.task_receiver.is_set_up()
+                    && self.user.as_ref().is_some_and(|user| !user.by_answer);
                 ctx.spawn(
                     actix::fut::wrap_future::<_, Self>(async move {
                         let speaks = match speech.as_ref() {

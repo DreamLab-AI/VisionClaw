@@ -171,6 +171,6 @@ Where an earlier section says, in any wording, that the decision holds or is una
 
 ## Re-verified 2026-12-25 (`6d39237a8`, tasks and results by headset)
 
-`transport.rs` gives the address of a socket to whoever signs for it. Encryption and pinning are untouched; without them a result is not decided on and "send it" does not count (ADR-2262).
+`transport.rs` gives the address of a socket to whoever signs for it. Encryption and pinning are untouched; without them a result is not decided on, and over a network no task is taken (ADR-2262).
 
 **Not checked clause by clause.** Checked by reading the diff.

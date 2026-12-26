@@ -3,9 +3,9 @@ extends RefCounted
 ## Tasks for agents by voice (ADR-2262, decision 11). "Ask Mira to …" makes a proposal on the
 ## server, which starts nothing. The card on the panel shows it as the server holds it, and only
 ## Send, or holding to talk again and saying "send it", confirms it: this headset signs what the
-## card shows, and the server sends its task only if that is the same. Without encryption the
-## words could be somebody else's, so there only the press counts. Whatever takes the wearer's
-## attention before that drops it.
+## card shows, and the server sends its task only if that is the same. Over a network without
+## encryption there are no tasks (voice_control.gd), and to a server on this device only the press
+## counts. Whatever takes the wearer's attention before that drops it.
 ##
 ## A confirmed task is another matter: it waits for the wearer's own signer, often a phone, so the
 ## headset may well be off by then. Only Cancel stops it.
@@ -391,7 +391,7 @@ func _show() -> void:
 func _how_to_send() -> String:
 	if _encrypted():
 		return "Nothing is sent until you press Send, or hold to talk and say “send it”."
-	return "Nothing is sent until you press Send. This connection is not encrypted: others on the network may read this task and what becomes of it, so saying “send it” does not count."
+	return "Nothing is sent until you press Send. This connection is not encrypted, so saying “send it” does not count."
 
 
 func step(delta: float) -> void:

@@ -187,7 +187,7 @@ __device__ ForceExtras g_force_extras = {nullptr, nullptr, nullptr, nullptr, nul
 
 // Stored settings that c_params, whose 212 bytes are frozen, has no room for (ADR-2272). The host
 // writes them before the first launch and on every change. The same fields in the same order as
-// `ForceSettings` in src/models/simulation_params.rs. They hold no value of their own: a host that
+// `ForceSettings` in crates/visionclaw-domain/src/models/simulation_params.rs. They hold no value of their own: a host that
 // binds none must use no input that needs one (class ids).
 struct ForceSettings {
     // What the classic repulsion of a pair is multiplied by, by the domains of its two nodes.

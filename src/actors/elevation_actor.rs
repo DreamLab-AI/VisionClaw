@@ -2118,11 +2118,12 @@ impl<F: ForumReader> Applying<'_, F> {
     }
 
     /// The text is not published. The approval stays on record, and the cycle
-    /// proposes the class as a new case.
+    /// proposes the class as a new case. The id of a case is made of the name of
+    /// its class, which may be the one not everybody may see: the log leaves it out.
     async fn refuse(&self, case_id: &str) -> ApplyOutcome {
         match self.repo.close_to_propose_anew(case_id, NOT_NOW).await {
-            Ok(_) => info!("[Elevation] case {case_id} is not published: {NOT_NOW}"),
-            Err(e) => warn!("[Elevation] end of case {case_id} not recorded: {e}"),
+            Ok(_) => info!("[Elevation] an approved case is not published: {NOT_NOW}"),
+            Err(e) => warn!("[Elevation] the end of an approved case is not recorded: {e}"),
         }
         ApplyOutcome::Failed { gate: false }
     }

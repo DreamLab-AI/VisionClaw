@@ -1886,8 +1886,22 @@ async fn an_answer_to_a_challenge_is_good_for_held_speech_only() {
         ),
         (
             json!({"type": "voice_command", "text": "summarise", "actorDid": AGENT_DID}),
-            "voice_response",
+            "needs_confirmation",
         ),
+        (
+            json!({"type": "task_propose", "id": 7, "agent": u32::MAX, "text": TASK}),
+            "agent_gone",
+        ),
+        (
+            json!({"type": "task_confirm", "proposal": "p", "signed": {}}),
+            "\"type\":",
+        ),
+        (
+            json!({"type": "task_again", "id": 8, "proposal": "p"}),
+            "\"type\":",
+        ),
+        (json!({"type": "task_cancel", "proposal": "p"}), "\"type\":"),
+        (json!({"type": "task_last"}), ""),
         (
             json!({"type": "voice_command", "text": "stop"}),
             "names no agent",
@@ -1918,7 +1932,8 @@ async fn an_answer_to_a_challenge_is_good_for_held_speech_only() {
     ws.send(M::Text(json!({"type": "utterance_status"}).to_string()))
         .await
         .unwrap();
-    wait_text(&mut ws, "\"configured\":true").await;
+    // A headset that is offered tasks asks for the last one, and gives voice up when refused.
+    wait_text(&mut ws, "\"tasks\":false").await;
     hold(&mut ws, 1, 1, 5).await;
     ws.send(utterance("end", 1)).await.unwrap();
     assert_eq!(settled(&mut ws, 1).await["text"], PHRASES[1]);
@@ -1932,6 +1947,10 @@ async fn an_answer_to_a_challenge_is_good_for_held_speech_only() {
     let signed = w.signed_protocol(&w.admin, "/ws/speech");
     let mut full = w.open("/ws/speech", signed).await.unwrap();
     wait_text(&mut full, "authenticate_success").await;
+    full.send(M::Text(json!({"type": "utterance_status"}).to_string()))
+        .await
+        .unwrap();
+    wait_text(&mut full, "\"tasks\":true").await;
     for (kind, taken) in &kinds {
         full.send(M::Text(kind.to_string())).await.unwrap();
         if !taken.is_empty() {
@@ -1950,7 +1969,9 @@ async fn an_answer_to_a_challenge_is_good_for_held_speech_only() {
         assert!(tokio::time::Instant::now() < end, "nothing was spoken");
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    assert_eq!(w.seen.intents.lock().unwrap().len(), 1);
+    // Not even there does a typed command reach its agent, or a task go without a card.
+    assert!(w.seen.intents.lock().unwrap().is_empty());
+    assert!(w.passed().is_empty());
     let rest = overheard(&mut full, QUIET).await;
     assert!(!rest.iter().any(|t| t.contains(refused)), "{rest:?}");
     assert_eq!(overheard(&mut ws, QUIET).await, Vec::<String>::new());

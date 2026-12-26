@@ -69,6 +69,9 @@ durable `pending` rows rehydrate into the working set, and anything past the TTL
 is closed with a kind-31404 `elevation_expired` receipt plus a terminal durable
 status that is not conditional on the receipt publishing. A row with no draft is
 never rehydrated — fabricating one would commit text no agent authored.
+*Amended 2026-12-26:* cases carry only what everybody may see. An open case from before
+that rule is closed at boot and its concept is proposed anew. A case past the TTL that the
+forum may not have gets no receipt unless its text can be shown to be for everybody.
 
 **The rationale gate runs on the server (FR2.2).** A client-side gate is a
 courtesy, not a rule. `apply_decision` — the one core both the service route

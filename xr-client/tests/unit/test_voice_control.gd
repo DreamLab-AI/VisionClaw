@@ -2143,12 +2143,27 @@ func test_send_it_sends_and_yes_does_not() -> void:
 	assert_eq(_link.about, ["confirm p1"] as Array[String])
 
 
-func test_without_encryption_only_the_press_counts_and_the_card_says_why() -> void:
+func test_without_encryption_no_task_is_asked_for_and_voice_stays_on() -> void:
+	_scene._vc_conn.ws_base = "ws://192.168.0.2:3001"
 	_task_server()
-	_scene._vc_conn.ws_base = "ws://192.0.2.7:3001"
+	# The server answers anything about a task here with a refusal, and that turns voice off.
+	_link.events = [{"kind": "ready", "configured": true, "speaks": true, "tasks": true}] as Array[Dictionary]
+	_voice.step(DT, false)
+	assert_eq(_link.about, [] as Array[String], "nothing about tasks is asked, though the server offers them")
+	assert_eq(_voice.state, _voice.State.READY)
+	_hear("Ask Mira to tidy the violet notes.")
+	assert_string_contains(_card(), _voice.NEEDS_ENCRYPTION)
+	assert_eq(_link.asked, [] as Array[Dictionary])
+	assert_false(_scene.hud.task.visible)
+	assert_true(_voice.is_on())
+
+
+func test_unencrypted_on_this_device_only_the_press_counts_and_the_card_says_why() -> void:
+	_task_server()
+	_scene._vc_conn.ws_base = "ws://127.0.0.1:3001"
 	_task_shown()
 	_scene.summon_hud()
-	assert_string_contains(_scene.hud.task.text(), "others on the network may read this task")
+	assert_string_contains(_scene.hud.task.text(), "This connection is not encrypted")
 	assert_false(_scene.hud.task.text().contains("or hold to talk"))
 	# Whoever is in between can answer anything with these words.
 	_hear("Send it.")

@@ -10,6 +10,7 @@ pub mod chain_payments;
 pub mod corpus_history;
 pub mod corpus_source;
 // ADR-2022 P1 — conformance to the estate temporal contract (ontomark vectors).
+pub mod community_labels;
 pub mod file_service;
 pub mod forum_result;
 pub mod forum_task;
@@ -17,36 +18,33 @@ pub mod github;
 pub mod github_sync_service;
 pub mod graph_serialization;
 pub mod headset_signer;
+pub mod inferred_edge_materialiser;
 pub mod integration_config;
 pub mod management_api_client;
 pub mod markdown_mirror;
 pub mod multi_mcp_agent_discovery;
 pub mod natural_language_query_service;
+pub mod node_analytics;
+pub mod node_sight;
 pub mod nostr_service;
+pub mod one_shot;
+pub mod ontology_checkpoint;
+pub mod ontology_class_index;
+#[cfg(feature = "solid-pod-embed")]
+pub mod ontology_generation;
+#[cfg(feature = "solid-pod-embed")]
+pub mod ontology_pull;
+pub mod ontology_query_service;
+pub mod ontology_view_reasoner;
+pub mod ontology_visibility;
 pub mod session_keys;
 pub mod share_contents;
 pub mod signed_decision;
 pub mod vault_apply;
 pub(crate) mod vault_files;
 pub mod vault_verify;
-// ADR-2064: wired into `src/bin/load_ontology.rs` so the real corpus ingest
-// path runs horned-owl extraction over classes' `markdown_content` after
-// `OntologyParser`/`save_ontology` persist them — this module previously
-// existed but was never declared here, so it was dead code.
-pub mod community_labels;
-pub mod inferred_edge_materialiser;
-pub mod node_analytics;
-pub mod node_sight;
-pub mod one_shot;
-#[cfg(feature = "solid-pod-embed")]
-pub mod ontology_checkpoint;
-pub mod ontology_class_index;
-#[cfg(feature = "solid-pod-embed")]
-pub mod ontology_generation;
-pub mod ontology_pull;
-pub mod ontology_query_service;
-pub mod ontology_view_reasoner;
-pub mod ontology_visibility;
+// ADR-2064: `src/bin/load_ontology.rs` runs it over classes' `markdown_content`
+// after `OntologyParser`/`save_ontology` persist them.
 pub mod owl_extractor_service;
 pub mod owl_validator;
 pub mod page_claims;

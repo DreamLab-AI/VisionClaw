@@ -102,8 +102,7 @@ SQLite databases (the five below, `shares.sqlite3` included since 2026-11-06) in
 - **Kept.** VisionClaw writes no audio and no transcript to disk. Turns of a voice
   session are held in memory until the session expires (`voice_context_manager.rs`).
 - **Logged.** The kind of a spoken command and its length, never its words
-  (`describe_intent`, `src/services/speech_service.rs`;
-  `src/utils/mcp_connection.rs`).
+  (`describe_intent`, `src/services/speech_service.rs`).
 - **Sent out.** Audio goes to the configured recogniser: the Whisper service by
   default, or OpenAI when that provider is selected. The words of a recording go
   no further: no agent, voice loop or Jev is sent them (ADR-2262, decision 15).

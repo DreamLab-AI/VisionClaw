@@ -3644,6 +3644,7 @@ mod codescape_abi_tests {
             "g_constraint_index",
             "g_edge_rest_snapshot",
             "g_force_extras",
+            "g_force_settings",
             "g_anneal_start",
         ] {
             assert!(

@@ -7,6 +7,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 2026-12-26: spoken tasks for agents, and only with a signed confirmation
+
+- A spoken task for an agent is shown on a card in the headset first. It goes only when the wearer sends it, and their key signs
+  what the card showed. The server compares the signature with its own proposal and takes it once.
+- No recording, `voice_command` or other spoken words give an agent work without that confirmation. They used to, at once.
+- Agents' results wait under Agents in the headset and are approved there by two presses, never by voice.
+- Without encryption no task is taken, from either end; hold-to-talk for moving stays as it was.
+- The three older voice modules (`voice_intent_client`, `voice_clarification`, `jev_voice`) are deleted. ADR-2238 says how to get
+  each back. Their variables, `VISIONCLAW_JEV_VOICE_INTENT` among them, are ignored.
+- Whole relay and WebSocket messages stay out of the log at debug and trace, unless `RUST_LOG` names the library.
+
+### 2026-12-26: repulsion by domain is four stored settings
+
+- `repulsionSameDomain` (0.1), `repulsionCrossDomain` (3), `repulsionOneWithoutDomain` (0.72) and `repulsionBothWithoutDomain` (1.44),
+  under Layout > Forces > Advanced, replace numbers that were fixed in the code. The defaults are those numbers, so a stored layout
+  keeps its shape (ADR-2272).
+
+### 2026-12-26: elevations name only what everybody may see
+
+- A concept is proposed for the public corpus only if a public page refers to it. Its references, their number and its domain come
+  from public pages alone. A waiting case is judged again before it is sent and before it is applied.
+- What was signed is applied exactly, or not at all. A draft that can no longer be published ends its case, and a new case names
+  the old one.
+
+### 2026-12-26: the headset's second press, teleport and refusals
+
+- A second press counts only once its question has been on the picture for a while. A frozen picture no longer lets one through.
+- A teleport reaches across the room and stays in it.
+- A refused write says whether a key, a signature or a role is missing.
+
+### 2026-12-26: the name of a page nobody may see
+
+- Whether an address is shown is decided by the link on record for it. Without a record, a hidden name counts at the beginning
+  of a slug and behind a folder's path, not behind any words.
+
 ### 2026-12-26: constraint settings no longer claim to reach the layout
 
 - Saving `/api/settings/constraints` sent the values to an actor that always refused them, and the log said they had been

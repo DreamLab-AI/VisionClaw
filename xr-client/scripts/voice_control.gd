@@ -559,7 +559,8 @@ func _on_event(e: Dictionary) -> void:
 				_retry = RETRY_MIN_SEC
 				_show_state("Ready. Hold the button, or click and hold the right stick, and speak.")
 			if state != State.OFF:
-				tasks.ready(bool(e.get("tasks", false)))
+				# Where words may be somebody else's there are no tasks, whatever an older server offers.
+				tasks.ready(bool(e.get("tasks", false)) and not _exposed())
 		"utterance":
 			# An answer to a press that was dropped, or came before this one.
 			if int(e["id"]) != _utterance:

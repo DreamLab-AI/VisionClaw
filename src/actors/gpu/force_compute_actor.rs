@@ -5215,6 +5215,8 @@ fn changed_gpu_fields(cur: &SimulationParams, new: &SimulationParams) -> Vec<&'s
         .filter(|f| ab[f.offset..f.offset + 4] != bb[f.offset..f.offset + 4])
         .map(|f| f.name)
         .collect();
+    let (a, b) = (cur.force_settings.fields(), new.force_settings.fields());
+    out.extend(a.iter().zip(&b).filter(|(a, b)| a != b).map(|(a, _)| a.0));
     if cur.semantic != new.semantic {
         out.push("semantic");
     }
@@ -5240,6 +5242,9 @@ mod changed_fields_tests {
             "{names:?}"
         );
         assert_eq!(names.len(), 2, "{names:?}");
+        let mut new = cur.clone();
+        new.force_settings.repulsion_cross_domain += 1.0;
+        assert_eq!(changed_gpu_fields(&cur, &new), ["repulsion_cross_domain"]);
     }
 }
 

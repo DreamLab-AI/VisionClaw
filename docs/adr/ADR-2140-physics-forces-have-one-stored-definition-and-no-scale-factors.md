@@ -855,6 +855,6 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 
 ## Re-verified 2026-12-25 (`0c1ec6d03`, repulsion by domain as stored numbers)
 
-The one place this record left as code constants, the repulsion by domain, is now stored as well; see the amendment of the same day. One conversion still serves both paths, and the new numbers go through it.
+The repulsion by domain, which this record left as code constants, is now stored as well. The spring of isolated nodes (0.01) is still in the code; see the amendment of the same day. One conversion still serves both paths, and the new numbers go through it.
 
 **Not checked clause by clause.** Checked by reading the diff.
