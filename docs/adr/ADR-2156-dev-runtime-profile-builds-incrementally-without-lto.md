@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: 868a4db1a93200ed8314755d4f718c29d10228d2
 verified_paths: [Cargo.toml, scripts/rust-backend-wrapper.sh, build.rs]
 owner: jjohare
 review_trigger: a runtime-performance regression traced to the dev-runtime profile, or a move to pre-baked dev binaries (ADR-2008)
@@ -190,3 +190,7 @@ Where an earlier section says, in any wording, that the decision holds or is una
 - The wrapper never runs a full cargo clean (`rust-backend-wrapper.sh:124`, `test-dev-inputs.sh:215`)
 - The root build.rs declares .git/HEAD as a rerun input only when the file exists (`build.rs:43-47`)
 - Consequence: the cargo-target-cache volume holds the incremental artefacts (`docker-compose.unified.yml:222`)
+
+## The estate's libraries, 2026-12-26 at `868a4db1a`
+
+`Cargo.toml` moves two of the estate's own libraries, `nostr-bbs-core` to 1.0.0-beta.27 and `solid-pod-rs` to 0.5.0-alpha.30. No profile changed. The clauses hold.

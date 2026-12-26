@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: 868a4db1a93200ed8314755d4f718c29d10228d2
 verified_paths: [crates/vault/Cargo.toml, crates/vault-core/Cargo.toml, crates/vault/src/certificate.rs, crates/vault/src/propose.rs, crates/vault/src/main.rs, crates/vault-core/src/proposal.rs, crates/vault/tests/certificate_oo_cert.rs, crates/visionclaw-ontology/shapes/ontology-class.shacl.ttl, crates/visionclaw-ontology/src/services/jsonld_validator/shacl.rs]
 owner: jjohare
 review_trigger: "Activation (staged → live): the `vault certify` step of ontology-publish.yml exiting 0 on a published generation. Review: the emitter putting a restriction or an equivalence on the subclass side of rdfs:subClassOf (Whelk parity would no longer be structural), a new release of the oo-cert checker changing the oo-cert/1 grammar, or `vault certify` exiting 1 on a published generation"
@@ -235,3 +235,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - 4b. The evaluator does not treat a @language value as xsd:string, and enforces sh:Literal and sh:BlankNode (`crates/visionclaw-ontology/src/services/jsonld_validator/shacl.rs:302-311`)
 - 5. Open Ontologies' lifecycle, store, SHACL and tableaux engines and MCP server are not adopted; ADR-2116 stands with `vault propose` as the write path (`Cargo.toml`, `src/handlers/ontology_agent_handler.rs:9`)
 - The publish job runs `vault certify`, re-checks with oo-cert and uploads the reports and the certificate **But:** the workflow is started by hand only, not on each push. (`.github/workflows/ontology-publish.yml:181-227`)
+
+## The estate's libraries, 2026-12-26 at `868a4db1a`
+
+`crates/vault/Cargo.toml` moves `nostr-bbs-core` to 1.0.0-beta.27. The certificate engine and its version are untouched, and `vault propose` signs and carries `consequences` as before: its tests pass. The clauses hold.

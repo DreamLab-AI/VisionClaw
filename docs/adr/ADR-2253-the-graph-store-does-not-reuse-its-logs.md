@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: 868a4db1a93200ed8314755d4f718c29d10228d2
 verified_paths: [Cargo.toml, crates/oxigraph/src/storage/rocksdb_wrapper.rs, crates/visionclaw-adapters/tests/store_reopens.rs]
 owner: jjohare
 review_trigger: Any change of the Oxigraph version
@@ -124,3 +124,7 @@ Where an earlier section says, in any wording, that the decision holds or is una
 - 3. The flush after a sync stays (`src/services/github_sync_service.rs:457-462`, `tests/corpus_local_sync.rs:317`)
 - 3b. Nothing bulk loads into a store in use; a restore loads into a new one (`crates/visionclaw-backup/src/oxigraph_dump.rs:111`, `run.rs:448`)
 - 4. A refusing store is recovered by hand per the guide; the server never moves or deletes a log by itself (`docs/how-to/store-backup-restore.md:166-215`, `crates/visionclaw-adapters/src/oxigraph_ontology_repository.rs:633-636`)
+
+## The estate's libraries, 2026-12-26 at `868a4db1a`
+
+`Cargo.toml` moves two of the estate's own libraries, `nostr-bbs-core` to 1.0.0-beta.27 and `solid-pod-rs` to 0.5.0-alpha.30. Nothing else in the file changed. The clauses hold.
