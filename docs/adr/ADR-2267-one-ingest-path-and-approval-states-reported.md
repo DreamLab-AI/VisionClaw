@@ -126,6 +126,8 @@ Back to results keeps keyboard focus. New data for the node being read moves nei
 
 4 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
 **Differs**
 
 - `GET /api/graph/auto-balance-notifications` is still there and always answers an empty list. (VC-EMPTY-ANSWER-ROUTES)

@@ -544,6 +544,8 @@ Five reviewed branches together: private names in titles, ontology classes durin
 
 27 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
 **Holds**
 
 - The canonical graph/ontology store is embedded Oxigraph (RocksDB-backed, SPARQL 1.1) (`Cargo.toml:97`, `Cargo.toml:347-348`)

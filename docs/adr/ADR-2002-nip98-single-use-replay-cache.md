@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: c808f2c0ac6d42f800ffdcb70b2e54934acbd722
+verified_commit: 55aa42742272359380f276c80410023c0a1f4956
 verified_paths: [src/utils/nip98.rs, docs/SECURITY-profiles.md]
 owner: jjohare
 review_trigger: horizontal scaling of the backend (replicas/load balancer), or any change to TOKEN_MAX_AGE_SECONDS
@@ -531,6 +531,8 @@ Nothing answers /idp since 5b8fc5797, so passkey sign-in and registration always
 
 26 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
 **Holds**
 
 - Layer 1: symmetric 60 s freshness window (`src/utils/nip98.rs:188`)
@@ -555,4 +557,4 @@ Nothing answers /idp since 5b8fc5797, so passkey sign-in and registration always
 - Every signed POST and PUT of the headset names its body's SHA-256; reads name none (2026-12-25) (`xr-client/rust/src/signer.rs:169-172`, `graph_scene.gd:3470`)
 - SECURITY-profiles invariant 4 records the scheme (`docs/SECURITY-profiles.md:294-300`, `auth.rs:412-416`)
 
-Since that check `docs/SECURITY-profiles.md` alone changed among the cited files (`c808f2c0a`): a version line and a table of questions for the owner. No clause above rests on either.
+Since that check `docs/SECURITY-profiles.md` alone changed among the cited files (`55aa42742`): a version line and a table of questions for the owner. No clause above rests on either.

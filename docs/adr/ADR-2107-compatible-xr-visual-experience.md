@@ -392,6 +392,8 @@ The one write that touches both rules, as cargo fmt wants it.
 
 26 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
 **Differs**
 
 - Low-cost quality hides the halos of an empty template, not those of the volumes that are drawn. (VC-HALOS-LOW-COST)

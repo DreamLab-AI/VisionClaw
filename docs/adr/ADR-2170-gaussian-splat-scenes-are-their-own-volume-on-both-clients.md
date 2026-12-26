@@ -215,6 +215,8 @@ Several branches of the headset meet here, each verified on its own above. Where
 
 4 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
 **Differs**
 
 - On the desktop the scene is placed once; a graph that grows afterwards, or lies far out in places, can reach into it. (VC-SPLATS-DRIFT)

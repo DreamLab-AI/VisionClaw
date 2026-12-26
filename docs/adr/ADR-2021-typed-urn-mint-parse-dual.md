@@ -394,6 +394,8 @@ engine-breaks 030047862, spoken-replies e20b6edd2, refill-an-empty-store e957b46
 
 34 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
 **Differs**
 
 - Two writers of stored ids use `format!` (`ontology_derived_handler.rs:307`, `oxigraph_ontology_repository.rs:3128`), and the ids do not have the form `uri::parse` accepts. (VC-IDS-BY-HAND)

@@ -109,6 +109,8 @@ The only change to `Cargo.toml` since is the comment on `secp256k1`, which now n
 
 3 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
 **Not shown**
 
 - 2b. a_flushed_store_opens_again shows the fault: fails every time with unpatched 0.4.11, passes with unpatched 0.5.14

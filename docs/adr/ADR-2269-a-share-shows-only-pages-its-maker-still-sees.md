@@ -146,6 +146,8 @@ The merge joins main's rule for values with this branch's rules for names. What 
 
 14 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
 **Differs**
 
 - The file of an expired share stays until the next start of the server, not until it expires. Opening it is refused at once. (VC-SHARE-EXPIRY-SWEEP)

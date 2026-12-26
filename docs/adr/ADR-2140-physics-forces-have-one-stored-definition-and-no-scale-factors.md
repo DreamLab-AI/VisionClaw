@@ -807,6 +807,8 @@ Missing columns are looked for and added under the write lock, in one transactio
 
 70 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
 **Differs**
 
 - Some values that reach the card are not in the stored settings: thresholds, world bounds and caps come from `data/dev_config.toml`. (VC-FORCES-OUTSIDE-SETTINGS)

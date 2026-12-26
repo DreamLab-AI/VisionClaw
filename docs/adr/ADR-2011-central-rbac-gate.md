@@ -199,6 +199,8 @@ One exception is added to the write rule: `POST /api/graph-export` needs a signe
 
 2 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
 **Holds**
 
 - A single middleware computes the required level per (method, whole-segment path) for the entire /api scope (`src/api_routes.rs:32-39`, `src/main.rs:1053`)

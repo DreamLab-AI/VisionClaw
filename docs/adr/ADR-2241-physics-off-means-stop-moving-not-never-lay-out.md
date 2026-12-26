@@ -326,6 +326,8 @@ Missing columns are looked for and added under the write lock, in one transactio
 
 32 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
 **Not shown**
 
 - 3. Measured energies and timings on the 9,909-node graph; the bound is the normal end on a large graph

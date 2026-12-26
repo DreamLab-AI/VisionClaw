@@ -293,6 +293,8 @@ Pauses and counts only; no decision changed.
 
 20 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
 **Holds**
 
 - beatClock and memoryRoute go to every other session with the sender's pubkey and to no other session (`src/handlers/socket_flow_handler/message_routing.rs:59-63`, `session_relay.rs`)

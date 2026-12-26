@@ -983,6 +983,8 @@ The schema script made an index on agent_did before the migration added that col
 
 54 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
 **Differs**
 
 - A paired headset cannot decide with its own key unless that key is an admin or power user: the scope refuses it before the pairing is looked up (`broker_inbox_handler.rs:375`). It errs on the closed side. (VC-HEADSET-DECIDE-SCOPE)

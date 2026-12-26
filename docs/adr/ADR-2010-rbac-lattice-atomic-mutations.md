@@ -361,6 +361,8 @@ Decisions are plain functions now and drags are tested against the engine; no de
 
 13 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
 **Holds**
 
 - Persisted per-pubkey roles form Owner(4) > Admin(3) > Editor(2) > Viewer(1) (`src/models/rbac.rs:36-57`, `src/services/role_store.rs:387-420`)

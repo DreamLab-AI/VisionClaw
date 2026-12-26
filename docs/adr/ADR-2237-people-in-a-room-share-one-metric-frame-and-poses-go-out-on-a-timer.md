@@ -96,6 +96,8 @@ The room frame has one encoder and decoder, `room_frame.rs`, used by the actor a
 
 7 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
 **Holds**
 
 - Poses are in metres, Godot axes, in the frame of PeersRoot, which no script moves, turns or scales (`xr-client/scenes/GraphScene.tscn:140-142`, `scripts/graph_scene.gd`)

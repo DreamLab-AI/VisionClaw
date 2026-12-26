@@ -1338,6 +1338,8 @@ Missing columns are looked for and added under the write lock, in one transactio
 
 106 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
 **Differs**
 
 - New layer code still lands in the root crate, for example `src/layout/scc.rs` and `src/utils/communities.rs`.

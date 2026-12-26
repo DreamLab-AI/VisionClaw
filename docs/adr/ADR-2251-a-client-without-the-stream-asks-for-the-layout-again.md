@@ -118,6 +118,8 @@ left the button without effect, and the tests did not notice an inverted mask.
 
 11 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
 **Differs**
 
 - Four is the number of steps, not of requests: one that failed offline or was interrupted is repeated. (VC-RECORDS-WORDING)

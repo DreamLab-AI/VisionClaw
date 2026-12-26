@@ -107,6 +107,8 @@ In a room wider than 6 m a pinch at the floor teleports further (ADR-2271). The 
 
 8 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
 **Differs**
 
 - Whether a grip takes the panel also depends on whether it is a hand (`graph_scene.gd:4352`), a fifth exception. (VC-RECORDS-WORDING)

@@ -578,6 +578,8 @@ A kind of agent without a set colour shows its own colour, not white. "Default /
 
 21 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
 **Differs**
 
 - Headset, Help, the Codescape link, KPIs and the case queue are in other places than the section table says. (VC-MENUS-PARTLY-BUILT)

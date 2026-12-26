@@ -89,6 +89,8 @@ Several branches of the headset meet here, each verified on its own above. Where
 
 4 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
 **Holds**
 
 - 1. A headset signs in with a NIP-98 event (kind 27235, GET, u) with one challenge tag and one room tag (`src/services/nostr_identity_verifier.rs:28-70`, `src/utils/nip98.rs:464`)

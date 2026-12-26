@@ -293,6 +293,8 @@ Since the last stamp, `build.rs` removes the old linked library before the stub 
 
 1 earlier section above said that the decision holds without recording a check of each clause; it says so now, and what it tells of diffs and test runs stands.
 
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
 **Differs**
 
 - Without `nvcc` the build stops at the native objects (`build.rs:342`), and a clean checkout has no compiled kernels to fall back on. (VC-BUILD-WITHOUT-NVCC)

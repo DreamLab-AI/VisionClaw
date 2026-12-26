@@ -281,6 +281,8 @@ Louvain and Leiden run on the host (ADR-2061, amendment of 2026-12-24); their ke
 
 6 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
 **Differs**
 
 - "Declared once in Rust" is not so: a test harness and Codescape carry copies. All three agree today, field by field. (VC-RECORDS-WORDING)

@@ -467,6 +467,8 @@ Default 1.0. The most linked nodes are up to five times as heavy as the test had
 
 25 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
 **Differs**
 
 - "Any constraints toggle is inert" is no longer true: "Reasoner Constraints" empties the set on the card. That comes from ADR-2192, which is proposed and does not name this record. (VC-RECORDS-PROPOSED-BUT-BUILT)

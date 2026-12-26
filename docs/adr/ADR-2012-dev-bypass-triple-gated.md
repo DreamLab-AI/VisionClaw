@@ -204,6 +204,8 @@ Governed change in `51982453a..91313d934` (branch `fix/golden-thread-2026-12-20`
 
 2 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
 **Differs**
 
 - "The development token always signs in as `dev-user`" is true for REST only. In a development build both sockets take the name the client gives (`filter_auth.rs:173`, `speech_socket_handler.rs:971`). (VC-DEV-SOCKET-IDENTITY)

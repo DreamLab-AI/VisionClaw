@@ -647,6 +647,8 @@ Missing columns are looked for and added under the write lock, in one transactio
 
 65 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
 **Differs**
 
 - When two connections hold one node, the layout's driver and the card can each take another for the holder, so the pause may come while it is still held. (VC-HOLD-TWO-PEOPLE)

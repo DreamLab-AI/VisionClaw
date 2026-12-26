@@ -371,6 +371,8 @@ The one write that touches both rules, as cargo fmt wants it.
 
 41 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
 **Differs**
 
 - Reset layout leaves the merged space in full view, without the dark (`space_portals.gd:550`). (VC-MENUS-PARTLY-BUILT)

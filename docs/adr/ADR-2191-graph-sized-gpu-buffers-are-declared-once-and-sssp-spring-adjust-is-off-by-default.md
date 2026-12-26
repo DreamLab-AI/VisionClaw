@@ -499,6 +499,8 @@ Where a pull of 1.0 cannot overshoot, which commit set which default, and a gate
 
 52 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
 **Differs**
 
 - About twenty GPU tests open the card themselves and so do not check that it is the right one. (VC-GPU-TEST-DEVICE)

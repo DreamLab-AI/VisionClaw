@@ -189,6 +189,8 @@ The notification socket this record describes as only tracking subscriptions now
 
 **Every clause in force holds in the source.** 10 clauses hold, 0 differ, 0 cannot be shown from the source, 2 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
 **Holds**
 
 - handle_ragflow_chat is gone; chat goes through EnhancedRagFlowHandler::chat_enhanced (`src/handlers/ragflow_handler.rs:210`, `src/handlers/api_handler/mod.rs:114`)

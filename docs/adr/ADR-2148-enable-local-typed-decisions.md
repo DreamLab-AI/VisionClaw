@@ -138,6 +138,8 @@ Compose now gives a signed-in key with no stored role the Viewer role by default
 
 1 earlier section above said that the decision holds without recording a check of each clause; it says so now, and what it tells of diffs and test runs stands.
 
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
 **Not shown**
 
 - Current-state note 2026-12-21: do not point typed decisions at agentbox:8094

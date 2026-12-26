@@ -584,6 +584,8 @@ The one write that touches both rules, as cargo fmt wants it.
 
 43 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
 **Holds**
 
 - D1: agents and their effects live in the room, outside GraphRoot, as siblings of it; server positions are converted into the room frame (`GraphScene.tscn:117`, `graph_scene.gd:5460-5461`)

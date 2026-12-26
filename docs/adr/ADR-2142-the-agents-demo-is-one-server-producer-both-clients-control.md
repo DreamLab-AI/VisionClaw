@@ -205,6 +205,8 @@ A kind of agent without a set colour shows its own colour, not white. "Default /
 
 11 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
 **Not shown**
 
 - A real agent's roster entry and its tool-use actions join live into one agent on both clients

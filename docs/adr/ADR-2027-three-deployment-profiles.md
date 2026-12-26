@@ -709,6 +709,8 @@ Five reviewed branches together: private names in titles, ontology classes durin
 
 37 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
 **Holds**
 
 - There are exactly three ratified profiles: demo-open, single-tenant, multi-user-locked, each a defined flag set. (`src/config/security_profile.rs:97`)

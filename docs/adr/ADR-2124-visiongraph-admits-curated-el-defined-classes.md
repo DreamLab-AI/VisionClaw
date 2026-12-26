@@ -195,6 +195,8 @@ The socket sign-in branch and its later tests are merged; comments, some test na
 
 4 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
 **Differs**
 
 - What follows from a definition does not reach the inferred links: the build uses a plain walk over the subclass links, and the server does not read `defines-as`. (VC-DEFINED-CLASSES-NOT-INFERRED)

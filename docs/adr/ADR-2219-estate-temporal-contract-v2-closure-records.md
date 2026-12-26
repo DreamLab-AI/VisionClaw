@@ -157,6 +157,8 @@ Results carry the numbering they were worked out for; values move with their pag
 
 1 earlier section above said that the decision holds without recording a check of each clause; it says so now, and what it tells of diffs and test runs stands.
 
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
 **Not shown**
 
 - The IRIs match agentbox uris.js byte for byte.

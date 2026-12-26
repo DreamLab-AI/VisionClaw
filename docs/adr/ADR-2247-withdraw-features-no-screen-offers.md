@@ -164,9 +164,11 @@ Several branches of the headset meet here, each verified on its own above. Where
 
 16 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
 **Holds**
 
-- 1. The withdrawn features' code is deleted and ADR-2238's table indexes each to the commit that still has it **But:** about 40 paths were looked up; `gpu_semantic_analyzer` is still there. (`crates/visionclaw-domain/src/ports/gpu_semantic_analyzer.rs`, `src/handlers/workspace_handler.rs`)
+- 1. The withdrawn features' code is deleted and ADR-2238's table indexes each to the commit that still has it **But:** about 40 paths were looked up; `gpu_semantic_analyzer.rs` stays for a type that live code uses. (`crates/visionclaw-domain/src/ports/gpu_semantic_analyzer.rs`, `src/handlers/workspace_handler.rs`)
 - 2. Withdrawn addresses answer 410 with feature_withdrawn and a sentence (`src/handlers/retired_handler.rs:9-48`, `src/api_routes.rs:137`)
 - 3. Stress fields, the GPU flag bit and stored settings keep their place, unused (`src/handlers/api_handler/analytics/performance_handlers.rs:66-75`, `crates/visionclaw-domain/src/models/simulation_params.rs:125`)
 - 4. Stored settings and files are left in their format (`client/src/features/settings/config/settings.ts:291-296`, `workspaces.json`)

@@ -244,6 +244,8 @@ Class pages read the older key source-domain too. A domain is a plain name; anyt
 
 10 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
 **Differs**
 
 - No hosted check runs the test that proves the gate of the elevation path. (VC-CHECKS-PROMISED-NOT-RUN)

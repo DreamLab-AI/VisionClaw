@@ -448,6 +448,8 @@ The one write that touches both rules, as cargo fmt wants it.
 
 40 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
 **Differs**
 
 - A room higher than 3 m does not have its bottom at the floor: its middle is never above 1.5 m, so the 60 m room reaches 13.5 m below it. (VC-RECORDS-PROPOSED-BUT-BUILT)

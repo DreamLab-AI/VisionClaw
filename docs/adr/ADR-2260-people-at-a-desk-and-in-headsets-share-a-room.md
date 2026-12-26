@@ -155,6 +155,8 @@ The key form stays open when an extension is found late, the texts say what is t
 
 15 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
 **Holds**
 
 - 1. A desk joins over its /wss with a proved key and no new signature; an asserted development key cannot join (`src/handlers/socket_flow_handler/http_handler.rs:125-127`, `desk_seat.rs`)

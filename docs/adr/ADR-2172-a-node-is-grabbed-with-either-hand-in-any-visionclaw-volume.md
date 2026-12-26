@@ -476,6 +476,8 @@ The one write that touches both rules, as cargo fmt wants it.
 
 45 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
 **Differs**
 
 - Taking the headset off does not end a hold on a node; it ends the two-hand grip only (`graph_scene.gd:3889`). (VC-HEADSET-OFF-KEEPS-HOLD)

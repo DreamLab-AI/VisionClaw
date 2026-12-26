@@ -567,6 +567,8 @@ The schema script made an index on agent_did before the migration added that col
 
 16 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
 **Differs**
 
 - Risk and confidence also stand above the controls, in the list of the proposal's fields (`AcspCaseQueue.tsx:691`, `:716`). (VC-REVIEW-CARD-SCORES)

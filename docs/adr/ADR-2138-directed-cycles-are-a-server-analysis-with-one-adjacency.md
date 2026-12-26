@@ -450,6 +450,8 @@ The one write that touches both rules, as cargo fmt wants it.
 
 42 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
 **Holds**
 
 - 1a. src/layout/scc.rs is the only directed-cycle implementation: iterative Tarjan, condensation longest-path ranks, directed_adjacency, cycle_report (`src/layout/scc.rs:41`, `src/services/ontology_conflict_gate.rs:304`)

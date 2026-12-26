@@ -135,6 +135,8 @@ The socket sign-in branch and its later tests are merged; comments, some test na
 
 2 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
 **Differs**
 
 - The status route of the ontology does not name the version loaded; answers to queries do. (VC-ONTOLOGY-VERSION-NOT-COMPARED)

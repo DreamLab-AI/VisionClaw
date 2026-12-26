@@ -482,6 +482,8 @@ Five reviewed branches together: private names in titles, ontology classes durin
 
 30 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
 **Differs**
 
 - Two flags do not follow "absence grants nothing more". Without `APP_ENV=production` the server also accepts pages from its own host name (`src/main.rs:943-968`), as the flag table in SECURITY-profiles says. The other is the setting for signed proposals, which waits for the owner (VC-PROPOSAL-SIGNATURE-DEFAULT). (VC-PROFILE-PINS-UNCHECKED)

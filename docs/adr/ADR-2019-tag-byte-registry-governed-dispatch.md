@@ -445,6 +445,8 @@ One comment in `xr-client/rust/src/binary_protocol.rs` names the desktop's paylo
 
 17 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
 **Differs**
 
 - In the settings codec byte 0 is a compression flag and the tag is byte 1; an unknown byte 0 is not refused. (VC-WIRE-TAGS-UNREGISTERED)

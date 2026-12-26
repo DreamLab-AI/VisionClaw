@@ -559,6 +559,8 @@ Five reviewed branches together: private names in titles, ontology classes durin
 
 27 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
 **Differs**
 
 - An undeclared profile is refused, not turned into multi-user-locked. That is stricter than decided and still waits for the owner's ratification. (VC-RECORDS-PROPOSED-BUT-BUILT)

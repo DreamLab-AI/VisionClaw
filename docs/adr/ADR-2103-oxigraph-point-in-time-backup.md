@@ -277,7 +277,7 @@ Governed changes in `bd1b49b28..94ec690d8`:
 
 **The recovery timings need retaking.** The drill now writes its own records, and the published figures were measured with the server's writer, on tmpfs and a busy machine.
 
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
+**Not checked clause by clause** (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`acb40e6c1`, no log reuse)
 
@@ -314,6 +314,8 @@ Only the operators' guide has changed since the last verification.
 **The code differs from this record in the points below.** 6 clauses hold, 1 differ, 4 cannot be shown from the source, 1 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
 7 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
+
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
 
 **Differs**
 

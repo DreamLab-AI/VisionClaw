@@ -537,6 +537,8 @@ engine-breaks 030047862, spoken-replies e20b6edd2, refill-an-empty-store e957b46
 
 33 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
 **Differs**
 
 - `:assert` can be edited through the ontology write routes. They are refused by default, and `VISIONCLAW_ALLOW_UNSIGNED_DECISION_WRITES=1` opens them. (VC-RECORDS-WORDING)

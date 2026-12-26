@@ -83,6 +83,8 @@ Re-run: `git diff 5c94c3cbd..81e711267 -- xr-client/visionclaw_xr_gdext.gdextens
 
 1 earlier section above said that the decision holds without recording a check of each clause; it says so now, and what it tells of diffs and test runs stands.
 
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
 **Differs**
 
 - 4.6.1 is no longer a rollback; since 2026-11-10 4.8-beta2 is the only engine. XR-client says both. (VC-RECORDS-WORDING)

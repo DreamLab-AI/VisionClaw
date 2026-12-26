@@ -199,6 +199,8 @@ In `graph_service_supervisor.rs` one comment changed.
 
 19 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
 **Differs**
 
 - A community run chosen through `/api/analytics/community/detect` is not remembered, so the next load replaces its groups (`clustering_actor.rs:684`, `:775`). (VC-COMMUNITY-RUN-FORGOTTEN)

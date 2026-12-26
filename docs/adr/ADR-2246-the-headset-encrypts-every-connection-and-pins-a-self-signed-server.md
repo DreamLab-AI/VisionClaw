@@ -134,6 +134,8 @@ Several branches of the headset meet here, each verified on its own above. Where
 
 11 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
 **Not shown**
 
 - 8: passthrough works on a Quest once the OpenXR Vendors plugin is added, and SteamVR with a Vive offers none

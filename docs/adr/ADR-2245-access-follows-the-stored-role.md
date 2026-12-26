@@ -92,6 +92,8 @@ The .env reader, two argument checks and the help of the vault commands changed;
 
 4 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
 **Holds**
 
 - 1. Pinning and unpinning need the Editor role, with no list (`src/handlers/socket_flow_handler/ws_auth.rs:323-366`, `position_updates.rs`)

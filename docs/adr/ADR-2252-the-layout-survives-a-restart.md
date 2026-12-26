@@ -588,6 +588,8 @@ Missing columns are looked for and added under the write lock, in one transactio
 
 57 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
 **Differs**
 
 - The end of the first layout does not save it; the next save is up to 30 s later (`force_compute_actor.rs:609`). (VC-LAYOUT-SAVE-AT-FREEZE)

@@ -7,7 +7,7 @@ implementation_status: none
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: c808f2c0ac6d42f800ffdcb70b2e54934acbd722
+verified_commit: 55aa42742272359380f276c80410023c0a1f4956
 relates: [ADR-2174, ADR-2139, ADR-2157, ADR-2160, ADR-2170, ADR-2022, ADR-2115]
 verified_paths: [crates/relational-field/src/lib.rs, crates/relational-field/src/bin/h1.rs, crates/relational-field/results/h1/summary.json, crates/relational-field/Cargo.toml, crates/relational-field/PREREGISTRATION.md, crates/relational-field/PREREGISTRATION-D2.md, src/services/semantic_type_registry.rs, crates/visionclaw-domain/src/utils/visibility_filter.rs, src/handlers/api_handler/graph/mod.rs, docs/DATA-authority-erasure.md]
 owner: jjohare
@@ -407,6 +407,8 @@ The server may name itself without the port. A pod it does not delete is reporte
 
 38 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
 **Not shown**
 
 - Overall: adopt the learned relation law as core estate infrastructure
@@ -423,4 +425,4 @@ The server may name itself without the port. A pod it does not delete is reporte
 
 - I5. ADR-2174 corrected to describe the live typed registry (`docs/adr/ADR-2174-layout-forces-are-learned-per-relation-type.md:23`)
 
-Since that check `docs/DATA-authority-erasure.md` alone changed among the cited files (`c808f2c0a`): a version line and a table of questions for the owner. No clause above rests on either.
+Since that check `docs/DATA-authority-erasure.md` alone changed among the cited files (`55aa42742`): a version line and a table of questions for the owner. No clause above rests on either.

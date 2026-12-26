@@ -294,6 +294,8 @@ The offline stamp check moved from `vault verify` to `vault_core::apply::check_l
 
 9 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
 **Differs**
 
 - The reference is written as `vault:<page>#sha256:<digest>` with the attested digest, not `#sha256=<bytes written>`. (VC-RECORDS-WORDING)

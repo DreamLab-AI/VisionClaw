@@ -133,7 +133,7 @@ Governed changes in `c108c4b97..2a820b9ce`, branch `revamp/server-truth`:
 - `crates/visionclaw-ontology/src/lib.rs`: the uncalled `inference`, `reasoning`, `ontology` and `utils` modules go (ADR-2065). `types::ontology_tools`, which carries the three-valued answers, is unchanged.
 - `tests/ontology_agent_integration_test.rs`: the graph supervisor's constructor takes one more argument.
 
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
+**Not checked clause by clause** (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`61d9caeb2`, links in every text a reader gets)
 
@@ -180,6 +180,8 @@ The proposal types and the tests that built them are gone (ADR-2267). The answer
 **The code differs from this record in the points below.** 4 clauses hold, 2 differ, 1 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
 7 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
+
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
 
 **Differs**
 

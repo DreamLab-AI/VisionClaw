@@ -170,10 +170,12 @@ The socket sign-in branch and its later tests are merged; comments, some test na
 
 4 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
 **Differs**
 
 - A generator filed under nobody is human if the roster says so (`roster.rs:251`), although a generator is never to be. (VC-ROSTER-GENERATOR-KIND)
-- `vault apply` takes its approvers from the list of approvers, not from `Roster::is_human`. (VC-ROSTER-GENERATOR-KIND)
+- `vault apply` also asks a separate list of approvers, beside `Roster::is_human`. (VC-ROSTER-GENERATOR-KIND)
 
 The decision is not changed by this note. The ids are rows of the open-work register.
 

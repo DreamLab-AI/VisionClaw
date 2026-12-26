@@ -452,6 +452,8 @@ From the reviews of #182 and #183: a new cycle report of the same size is painte
 
 12 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
 **Differs**
 
 - The default fit frames the ontology body when knowledge pages are few. That is ADR-2243, still proposed. (VC-RECORDS-PROPOSED-BUT-BUILT)

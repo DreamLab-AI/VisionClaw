@@ -436,6 +436,8 @@ The ontology repository sorts the listed classes and properties after reading th
 
 18 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
 **Differs**
 
 - Decision events do not write `prov:Agent` (`provenance_writer.rs:504-615`), so the triad is incomplete there. (VC-PROV-AGENT-MISSING)

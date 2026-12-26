@@ -283,6 +283,8 @@ Governed change on branch `feat/adr-followups-b-2026-12-21`, from `57e2960d6`: `
 
 1 earlier section above said that the decision holds without recording a check of each clause; it says so now, and what it tells of diffs and test runs stands.
 
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
 **Differs**
 
 - The vault build does not carry provisional predicates or `same-as` values. (VC-VAULT-RULES-NOT-ENFORCED)

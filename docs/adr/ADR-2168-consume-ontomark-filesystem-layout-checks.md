@@ -289,6 +289,8 @@ Its parts together; no decision changed.
 
 16 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
 **Holds**
 
 - vault/shared-layout and server shared-corpus-layout are default features (`crates/vault/Cargo.toml:20-22`, `Cargo.toml:260-262`)

@@ -77,6 +77,8 @@ The review of ADR-2264 changed which reason a refused sign-in is given in `prese
 
 4 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
 **Holds**
 
 - A non-private room admits only a key with a stored role (any role), unless PRESENCE_ADMIT_ANY_KEY is on (`src/services/room_admission.rs:230`, `src/handlers/presence_handler.rs`)

@@ -538,6 +538,8 @@ Tests only: a GPU test fails when a card is required and says so when it skips.
 
 10 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
 **Differs**
 
 - No test asserts the bar for LOF, the exact set above the 95th percentile. The remaining test looks at the first place only. (VC-CHECKS-PROMISED-NOT-RUN)

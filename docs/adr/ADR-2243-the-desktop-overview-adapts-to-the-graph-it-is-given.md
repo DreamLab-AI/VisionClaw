@@ -105,6 +105,8 @@ left the button without effect, and the tests did not notice an inverted mask.
 
 7 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
 **Holds**
 
 - 1: overview alpha scaled so lit edges cover about a third of their area, body by body, with a floor; strengthens with zoom (`client/src/features/graph/overview/edgeDensity.ts`, `OverviewLayer.tsx:151-160`)

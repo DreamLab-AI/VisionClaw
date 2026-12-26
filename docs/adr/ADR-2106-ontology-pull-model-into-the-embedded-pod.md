@@ -477,6 +477,8 @@ Five reviewed branches together: private names in titles, ontology classes durin
 
 26 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
 **Differs**
 
 - The browser neither fetches nor pins the ontology from the pod: the code is there and nothing calls it since 2026-12-23. (VC-UNMOUNTED-ONTOLOGY-PARTS)

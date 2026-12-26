@@ -443,6 +443,8 @@ Five reviewed branches together: private names in titles, ontology classes durin
 
 27 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
 **Differs**
 
 - No build step inspects the binary. The hosted check reads Dockerfiles and scripts only (ADR-2086); the tests of a release build are run by hand. (VC-CHECKS-PROMISED-NOT-RUN)

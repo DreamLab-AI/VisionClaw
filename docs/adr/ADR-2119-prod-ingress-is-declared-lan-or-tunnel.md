@@ -145,6 +145,8 @@ Compose now gives a signed-in key with no stored role the Viewer role by default
 
 2 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
 **Holds**
 
 - 1. .env.prod declares VISIONCLAW_INGRESS=lan or tunnel; any other value refuses to start; undeclared keeps the tunnel contract **But:** a line written `export NAME=` is not seen. (`scripts/launch.sh:177-190`, `prod_ingress.rs`)
