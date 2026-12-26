@@ -109,13 +109,19 @@ const Person: React.FC<{ person: Participant; own: boolean; labels: ReadonlyMap<
   );
 };
 
-const JoinForm: React.FC = () => {
-  const status = useRoomStore((s) => s.status);
-  const join = useRoomStore((s) => s.join);
-  const leave = useRoomStore((s) => s.leave);
+/** What is typed in the form; RoomStrip holds it, since the panel goes when another takes its place. */
+function useJoinDraft() {
   const [name, setName] = useState(() => rememberedJoin().name);
   const [room, setRoom] = useState(() => rememberedJoin().room || DEFAULT_ROOM);
   const [otherRoom, setOtherRoom] = useState(room !== DEFAULT_ROOM);
+  return { name, setName, room, setRoom, otherRoom, setOtherRoom };
+}
+
+const JoinForm: React.FC<{ draft: ReturnType<typeof useJoinDraft> }> = ({ draft }) => {
+  const { name, setName, room, setRoom, otherRoom, setOtherRoom } = draft;
+  const status = useRoomStore((s) => s.status);
+  const join = useRoomStore((s) => s.join);
+  const leave = useRoomStore((s) => s.leave);
   const field = 'w-full rounded border border-border bg-background/60 px-2 py-1 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
 
   const submit = (e: React.FormEvent): void => {
@@ -174,6 +180,7 @@ export const RoomStrip: React.FC = () => {
   const participants = useRoomStore((s) => s.participants);
   const leave = useRoomStore((s) => s.leave);
   const { open, setOpen, toggle } = useCornerPanel('right', 'room');
+  const draft = useJoinDraft();
   const chip = useRef<HTMLButtonElement>(null);
   const panelId = useId();
   // Without a key there is no panel, so its place is free.
@@ -239,7 +246,7 @@ export const RoomStrip: React.FC = () => {
             )}
           </div>
           {notice && <p role="alert" className="mb-2 text-[11px] text-amber-400">{notice}</p>}
-          {!joined && <JoinForm />}
+          {!joined && <JoinForm draft={draft} />}
           {joined && count === 0 && <p className="text-[11px] text-muted-foreground">Nobody else is here.</p>}
           {joined && count > 0 && (
             <ul className="-mx-1.5 flex flex-col">

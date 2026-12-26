@@ -291,6 +291,10 @@
   width: var(--cc-corner-panel-width);
   max-height: min(70vh, calc(100vh - var(--cc-dock-clearance) - 2 * var(--cc-edge)));
 }
+/* Edges, drawer, corner panel and legend need 1040 px: below it the legend waits. */
+@media (max-width: 1040px) {
+  .cc-legend-third { visibility: hidden; }
+}
 .cc-corner--left { left: var(--cc-edge); }
 .cc-corner--right { right: var(--cc-edge); }
 

@@ -193,7 +193,8 @@ const LegendSlot: React.FC = () => {
   return (
   <div
     data-testid="legend-slot"
-    className="fixed"
+    // Beside both there is room for it in a wide window only (control-center.css).
+    className={`fixed ${drawerOpen && cornerOpen ? 'cc-legend-third' : ''}`}
     style={{
       right: `calc(${beside})`,
       bottom: 'var(--cc-dock-clearance, 9rem)',

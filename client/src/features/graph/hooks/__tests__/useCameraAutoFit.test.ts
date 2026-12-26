@@ -172,10 +172,11 @@ describe('a fit to the matches of a filter', () => {
     expect(from([300, 300, 300])).toBeLessThan(400);
   });
 
-  it('frames them also while a path greys the rest, on the path or not', () => {
+  it('frames them also while a path is shown or a node is selected', () => {
     const m = mount(200, scene());
     only('domain', 'far');
     showPathNodes(['1', '2']);
+    exploreStore.setGraphSelection(['1', '2']);
     fit(m);
     expect(from(FAR)).toBeLessThan(100);
   });

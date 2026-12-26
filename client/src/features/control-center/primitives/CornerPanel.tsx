@@ -1,6 +1,6 @@
 /**
  * CornerPanel: what a chip in a bottom corner opens (ADR-2189 §4). Every one is pinned to its edge of
- * the screen, above the dock, and at the right beside the drawer. It never moves the chips and never
+ * the screen, above the dock, beside the settings panel or the drawer where one is open. It never moves the chips and never
  * lies on the dock's controls, and the legend and the camera keep clear of it. One is open per side.
  */
 import React, { useCallback, useEffect } from 'react';
@@ -39,8 +39,12 @@ export interface CornerPanelProps extends GlassPanelProps {
 
 export const CornerPanel: React.FC<CornerPanelProps> = ({ side, className, style, ...rest }) => {
   const drawerOpen = useControlCenterUI((s) => s.drawerTab !== null);
-  const edge = side === 'right' && drawerOpen
-    ? 'calc(var(--cc-edge) + var(--cc-drawer-width) + 0.5rem)' : 'var(--cc-edge)';
+  const settingsWidth = useControlCenterUI((s) => (s.openPanel ? s.panelWidth : null));
+  const neighbour = side === 'right' ? (drawerOpen ? 'var(--cc-drawer-width)' : null)
+    : settingsWidth === null ? null : `${settingsWidth}px`;
+  // Beside its neighbour as far as the window reaches, and never out of it.
+  const edge = neighbour
+    ? `min(var(--cc-edge) + ${neighbour} + 0.5rem, 100vw - var(--cc-corner-panel-width) - var(--cc-edge))` : 'var(--cc-edge)';
   return (
     <GlassPanel
       elevation="overlay"

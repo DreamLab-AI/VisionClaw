@@ -279,6 +279,17 @@ describe('ControlCenter shell', () => {
     expect(onFit.mock.calls.map(([e]) => (e as CustomEvent).detail)).toEqual([{ target: 'matches' }, {}]);
   });
 
+  it('the legend steps aside for a corner panel at the right', () => {
+    render(<ControlCenter />);
+    const slot = screen.getByTestId('legend-slot');
+    expect(slot.style.right).not.toContain('corner-panel');
+    act(() => useControlCenterUI.getState().setCornerPanel('right', 'status'));
+    expect(slot.style.right).toContain('--cc-corner-panel-width');
+    expect(slot.className).not.toContain('cc-legend-third');
+    act(() => useControlCenterUI.getState().openDrawer('explore'));
+    expect(slot.className).toContain('cc-legend-third');
+  });
+
   it('Esc inside the drawer closes only the drawer tab, once, and leaves the settings panel open', () => {
     render(<ControlCenter />);
     act(() => {

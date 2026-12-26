@@ -5,6 +5,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const h = vi.hoisted(() => ({ get: vi.fn() }));
 vi.mock('../../../../services/api/UnifiedApiClient', () => ({ unifiedApiClient: { getData: h.get } }));
 
+vi.mock('../../kpi/kpiSummary', async (original) => ({ ...await original<object>(), normaliseKpiSummary: vi.fn(() => []) }));
+import { normaliseKpiSummary } from '../../kpi/kpiSummary';
 import { CornerPanel, useCornerPanel } from '../CornerPanel';
 import { useControlCenterUI, type CornerSide } from '../../state/useControlCenterUI';
 import { KpiPanel } from '../../kpi/KpiPanel';
@@ -50,7 +52,15 @@ describe('the panels of the corner chips', () => {
     expect(useControlCenterUI.getState().cornerPanel.right).toBeNull();
   });
 
-  it('is pinned to its edge, and beside the drawer at the right only', () => {
+  it('closing one leaves the other of its side open', () => {
+    const Closer = () => { const { setOpen } = useCornerPanel('left', 'a'); return <button onClick={() => setOpen(false)}>close a</button>; };
+    render(<><Chip side="left" id="b" /><Closer /></>);
+    press('b');
+    press('close a');
+    expect(open()).toEqual(['b']);
+  });
+
+  it('is pinned to its edge, and beside what is open there', () => {
     render(<><Chip side="left" id="a" /><Chip side="right" id="c" /></>);
     press('a');
     press('c');
@@ -61,7 +71,10 @@ describe('the panels of the corner chips', () => {
     expect(right.style.right).not.toContain('drawer');
     act(() => useControlCenterUI.setState({ drawerTab: 'explore' }));
     expect(right.style.right).toContain('--cc-drawer-width');
-    expect(left.style.left).not.toContain('drawer');
+    expect(left.style.left).toBe('var(--cc-edge)');
+    act(() => useControlCenterUI.setState({ openPanel: true, panelWidth: 412 }));
+    expect(left.style.left).toContain('412px');
+    act(() => useControlCenterUI.setState({ openPanel: false }));
   });
 });
 
@@ -71,5 +84,20 @@ describe('the KPIs without an answer', () => {
     render(<KpiPanel />);
     fireEvent.click(screen.getByTestId('kpi-indicator'));
     await waitFor(() => expect(screen.getByRole('status').textContent).toContain('could not be loaded'));
+  });
+
+  it('says that older figures are out of date', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      h.get.mockResolvedValueOnce({ kpis: [] }).mockRejectedValue(new Error('down'));
+      vi.mocked(normaliseKpiSummary).mockReturnValue([{ kpi: 'mesh_velocity', label: 'Mesh', computed: false, awaitingText: 'awaiting', source: 's' } as never]);
+      render(<KpiPanel />);
+      fireEvent.click(screen.getByTestId('kpi-indicator'));
+      await screen.findByTestId('kpi-tile');
+      expect(screen.queryByRole('status')).toBeNull();
+      await act(async () => { await vi.advanceTimersByTimeAsync(61_000); });
+      expect(screen.getByRole('status').textContent).toContain('Not up to date');
+      expect(screen.getByTestId('kpi-tile')).toBeTruthy();
+    } finally { vi.useRealTimers(); }
   });
 });

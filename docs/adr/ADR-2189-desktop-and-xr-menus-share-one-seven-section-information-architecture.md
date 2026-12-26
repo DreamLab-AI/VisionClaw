@@ -153,8 +153,9 @@ Rules for the seven sections:
   - Bottom-right: Status, then KPI. Fit moves into the dock.
   - Bottom-centre: the dock only. The layout-mode label moves into the Layout dial tooltip and the Status flyout.
   - Top-right: Explore, Memory explorer, and NodeDetailPanel as tabs of one right-hand drawer.
-  - What a chip opens is pinned to its edge of the screen, above the dock, and one is open per side (`CornerPanel`,
-    2026-12-26). KPI, Status, Governance and Headset signer opened from the chip itself: they lay on the dock's controls and
+  - What a chip opens is pinned to its edge of the screen, above the dock, beside the settings panel or
+    the drawer where one is open, and one is open per side (`CornerPanel`, 2026-12-26). What was typed in a panel
+    that gives way is kept. KPI, Status, Governance and Headset signer opened from the chip itself: they lay on the dock's controls and
     pushed the other chips aside. Agents, which opens when its node is selected, does not take the place of an open panel.
 - Warnings (voice and similar) go to a mounted toast region at the top-centre, never over controls.
 
