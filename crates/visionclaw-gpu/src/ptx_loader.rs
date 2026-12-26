@@ -1,9 +1,10 @@
-// ptx.rs - unified PTX loading and runtime compilation utilities
-// This module centralizes PTX acquisition for CUDA kernel modules.
-// Strategy:
-// 1) Prefer build-time PTX pointed to by environment variables (set by build.rs).
-// 2) If unavailable, corrupted, or in Docker (DOCKER_ENV set), compile on-the-fly via nvcc -ptx.
-// 3) Support multiple PTX modules for different kernel sets.
+// Finds the PTX of each CUDA kernel module and checks it before it is loaded.
+//
+// The build compiles the kernels (`build.rs`). This module reads what the build left, or a copy
+// shipped in the image, and refuses a file that does not fit this server. It never compiles: the
+// production images carry no CUDA sources, and where the sources are present (the development
+// container, a checkout) the build has already compiled them and checked the result. If no usable
+// file is found, the error says where it looked.
 
 use log::{info, warn};
 use std::fs;
@@ -11,69 +12,10 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::OnceLock;
 
-pub const DEFAULT_CUDA_ARCH: &str = "75";
-pub const CUDA_ARCH_ENV: &str = "CUDA_ARCH";
 pub const DOCKER_ENV_VAR: &str = "DOCKER_ENV";
-
-/// Cached runtime GPU compute capability (e.g. "89" for sm_89).
-static RUNTIME_CUDA_ARCH: OnceLock<String> = OnceLock::new();
 
 /// Cached max PTX ISA version the installed driver supports.
 static RUNTIME_MAX_PTX_ISA: OnceLock<(u32, u32)> = OnceLock::new();
-
-/// Detects the GPU compute capability at runtime by querying `nvidia-smi`.
-/// The result is cached for the lifetime of the process.
-/// Falls back to `DEFAULT_CUDA_ARCH` ("75") if detection fails.
-pub fn detect_runtime_cuda_arch() -> &'static str {
-    RUNTIME_CUDA_ARCH.get_or_init(|| {
-        // Environment variable override takes highest priority
-        if let Ok(env_arch) = std::env::var(CUDA_ARCH_ENV) {
-            info!("Using CUDA arch from {} env var: sm_{}", CUDA_ARCH_ENV, env_arch);
-            return env_arch;
-        }
-
-        match Command::new("nvidia-smi")
-            .args(["--query-gpu=compute_cap", "--format=csv,noheader"])
-            .output()
-        {
-            Ok(output) if output.status.success() => {
-                let stdout = String::from_utf8_lossy(&output.stdout);
-                // nvidia-smi returns e.g. "8.9\n" — strip and convert "8.9" -> "89"
-                let trimmed = stdout.trim();
-                // Take only the first GPU if multiple are present
-                let first_line = trimmed.lines().next().unwrap_or(trimmed);
-                let arch = first_line.replace('.', "");
-                if arch.chars().all(|c| c.is_ascii_digit()) && !arch.is_empty() {
-                    info!("Detected runtime GPU compute capability: sm_{}", arch);
-                    arch
-                } else {
-                    warn!(
-                        "nvidia-smi returned unparseable compute capability '{}', falling back to sm_{}",
-                        first_line, DEFAULT_CUDA_ARCH
-                    );
-                    DEFAULT_CUDA_ARCH.to_string()
-                }
-            }
-            Ok(output) => {
-                let stderr = String::from_utf8_lossy(&output.stderr);
-                warn!(
-                    "nvidia-smi failed (exit {:?}): {}. Falling back to sm_{}",
-                    output.status.code(),
-                    stderr.trim(),
-                    DEFAULT_CUDA_ARCH
-                );
-                DEFAULT_CUDA_ARCH.to_string()
-            }
-            Err(e) => {
-                warn!(
-                    "Failed to run nvidia-smi: {}. Falling back to sm_{}",
-                    e, DEFAULT_CUDA_ARCH
-                );
-                DEFAULT_CUDA_ARCH.to_string()
-            }
-        }
-    })
-}
 
 /// Detects the maximum PTX ISA version the installed CUDA driver supports.
 /// Parses `nvidia-smi` output to determine the CUDA driver version and maps it
@@ -281,12 +223,6 @@ pub fn get_compiled_ptx_path(module: PTXModule) -> Option<PathBuf> {
         .or_else(|| std::env::var(module.env_var()).ok().map(PathBuf::from))
 }
 
-/// Returns the effective CUDA architecture for compilation.
-/// Priority: CUDA_ARCH env var > runtime GPU detection > DEFAULT_CUDA_ARCH.
-pub fn effective_cuda_arch() -> String {
-    detect_runtime_cuda_arch().to_string()
-}
-
 /// Downgrades the PTX ISA version header when it exceeds what the installed driver
 /// can handle.  This avoids `CUDA_ERROR_INVALID_PTX` (222) on systems where the
 /// toolkit is newer than the driver.
@@ -308,10 +244,8 @@ pub fn effective_cuda_arch() -> String {
 ///
 /// This is also the ONLY reachable rewrite for PTX that never passed through
 /// `ptx_policy` at build time: pre-shipped `.ptx` files checked into
-/// `crates/visionclaw-gpu/src/ptx/` (and the legacy `src/utils/ptx/` fallback,
-/// see `load_precompiled_ptx`), and PTX produced by the runtime `nvcc` compile
-/// fallback (`compile_ptx_fallback_sync_module`) — neither goes through
-/// `build.rs`.
+/// `crates/visionclaw-gpu/src/ptx/` and the copies an image ships in `src/utils/ptx/` (see
+/// `load_precompiled_ptx`).
 pub fn downgrade_ptx_isa_if_needed(ptx: String) -> String {
     let (max_major, max_minor) = detect_max_ptx_isa();
     let target = crate::ptx_policy::PtxVersion {
@@ -467,7 +401,7 @@ fn load_ptx_module_sync_raw(module: PTXModule) -> Result<String, String> {
     if std::env::var(DOCKER_ENV_VAR).is_ok() {
         info!("Docker environment detected, checking for pre-compiled PTX first");
 
-        return load_precompiled_ptx(module).or_else(|why| compile_instead(module, &why));
+        return load_precompiled_ptx(module);
     }
 
     if let Some(path) = get_compiled_ptx_path(module) {
@@ -494,13 +428,7 @@ fn load_ptx_module_sync_raw(module: PTXModule) -> Result<String, String> {
         }
     }
 
-    load_precompiled_ptx(module).or_else(|why| compile_instead(module, &why))
-}
-
-/// Compiles the module from source, keeping `why` in the error if that fails too.
-fn compile_instead(module: PTXModule, why: &str) -> Result<String, String> {
-    warn!("{why}. Falling back to runtime compile.");
-    compile_ptx_fallback_sync_module(module).map_err(|e| format!("{why}; runtime compile: {e}"))
+    load_precompiled_ptx(module)
 }
 
 fn load_precompiled_ptx(module: PTXModule) -> Result<String, String> {
@@ -508,8 +436,8 @@ fn load_precompiled_ptx(module: PTXModule) -> Result<String, String> {
     let ptx_file = module.source_file().replace(".cu", ".ptx");
 
     // Check the build-time baked path first (always fresh), then a runtime env
-    // override, then a build-output scan, then pre-compiled source tree copies
-    // (which may be stale in Docker image layers).
+    // override, then pre-compiled source tree copies (which may be stale in
+    // Docker image layers).
     let mut ptx_paths = Vec::new();
 
     // 1. Build-time baked path from build.rs (`option_env!`, resolved at COMPILE
@@ -526,36 +454,7 @@ fn load_precompiled_ptx(module: PTXModule) -> Result<String, String> {
         ptx_paths.push(PathBuf::from(env_path));
     }
 
-    // 2. Build output directory (recompiled by build.rs from current .cu source)
-    //    OUT_DIR is only available at build time, so scan target/*/build/*/out/.
-    //    Incremental builds leave stale build-hash dirs alongside the current one
-    //    (e.g. a pre-kernel-addition PTX next to today's). read_dir order is
-    //    arbitrary and validate_ptx only checks well-formedness, not symbol
-    //    presence — so an unsorted scan can return a stale PTX missing a newly
-    //    added kernel, surfacing at launch as "named symbol not found". Sort the
-    //    build outputs newest-first so the freshest compile always wins.
-    let mut build_outputs: Vec<(std::time::SystemTime, PathBuf)> = Vec::new();
-    for profile in &["release", "debug"] {
-        let build_dir = PathBuf::from(manifest_dir)
-            .join("target")
-            .join(profile)
-            .join("build");
-        if let Ok(entries) = std::fs::read_dir(&build_dir) {
-            for entry in entries.flatten() {
-                let candidate = entry.path().join("out").join(&ptx_file);
-                if candidate.exists() {
-                    let mtime = std::fs::metadata(&candidate)
-                        .and_then(|m| m.modified())
-                        .unwrap_or(std::time::SystemTime::UNIX_EPOCH);
-                    build_outputs.push((mtime, candidate));
-                }
-            }
-        }
-    }
-    build_outputs.sort_by_key(|b| std::cmp::Reverse(b.0));
-    ptx_paths.extend(build_outputs.into_iter().map(|(_, p)| p));
-
-    // 3. Pre-compiled source tree copies (may be stale in Docker overlay).
+    // 2. Pre-compiled source tree copies (may be stale in Docker overlay).
     // ADR-090 Phase 3: PTX files now live in crates/visionclaw-gpu/src/ptx/.
     // Legacy paths kept as fallback for Docker images that haven't rebuilt yet.
     ptx_paths.extend([
@@ -591,108 +490,25 @@ fn first_usable_ptx(module: PTXModule, candidates: &[PathBuf]) -> Result<String,
             }
         }
     }
-    if refused.is_empty() {
-        Err(format!("Pre-compiled PTX not found for {module:?}"))
+    let found = if refused.is_empty() {
+        let places: Vec<_> = candidates.iter().map(|p| p.display().to_string()).collect();
+        format!(
+            "No PTX file for {module:?}; looked for {}",
+            places.join(", ")
+        )
     } else {
-        Err(format!(
+        format!(
             "No usable PTX for {module:?}; refused {}",
             refused.join(", ")
-        ))
-    }
+        )
+    };
+    Err(format!(
+        "{found}. Rebuild the server or its image: the build compiles the GPU kernels, the server does not."
+    ))
 }
 
 pub fn load_ptx_sync() -> Result<String, String> {
     load_ptx_module_sync(PTXModule::VisionflowUnified)
-}
-
-pub fn compile_ptx_fallback_sync_module(module: PTXModule) -> Result<String, String> {
-    info!(
-        "compile_ptx_fallback_sync_module: Starting runtime PTX compilation for {:?}",
-        module
-    );
-    let arch = effective_cuda_arch();
-    info!("Using CUDA architecture: sm_{}", arch);
-
-    let manifest_dir = env!("CARGO_MANIFEST_DIR");
-    let cu_path = Path::new(manifest_dir)
-        .join("src")
-        .join("utils")
-        .join(module.source_file());
-
-    if !cu_path.exists() {
-        return Err(format!(
-            "CUDA source not found at {}. Ensure the path is correct.",
-            cu_path.display()
-        ));
-    }
-
-    // Use unique temp filename to avoid race conditions
-    let unique = std::time::SystemTime::now()
-        .duration_since(std::time::SystemTime::UNIX_EPOCH)
-        .expect("system clock is before UNIX epoch")
-        .as_nanos();
-    let ptx_file = format!(
-        "ptx_{}_{}.ptx",
-        module.source_file().replace(".cu", ""),
-        unique
-    );
-    let out_path = std::env::temp_dir().join(&ptx_file);
-
-    let nvcc = "nvcc";
-    let arch_flag = format!("-arch=sm_{}", arch);
-
-    let mut cmd = Command::new(nvcc);
-    cmd.args([
-        "-ptx",
-        "-std=c++17",
-        "--allow-unsupported-compiler",
-        "--expt-relaxed-constexpr",
-        "--use_fast_math",
-        "-O3",
-    ]);
-    cmd.arg(&arch_flag);
-    for candidate in ["/usr/bin/g++-13", "/usr/bin/g++-14", "/opt/cuda/bin/gcc"] {
-        if Path::new(candidate).exists() {
-            cmd.args(["--compiler-bindir", candidate]);
-            break;
-        }
-    }
-    cmd.arg(&cu_path).arg("-o").arg(&out_path);
-
-    let output = cmd
-        .output()
-        .map_err(|e| format!("Failed to spawn nvcc: {}", e))?;
-
-    if !output.status.success() {
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(format!(
-            "nvcc failed for {:?} (code {:?}). Command: nvcc -ptx -std=c++17 -arch=sm_{} {} -o {}\nstdout:\n{}\nstderr:\n{}",
-            module,
-            output.status.code(),
-            arch,
-            cu_path.display(),
-            out_path.display(),
-            stdout,
-            stderr
-        ));
-    }
-
-    let ptx_content = fs::read_to_string(&out_path).map_err(|e| {
-        format!(
-            "Failed to read generated PTX at {}: {}",
-            out_path.display(),
-            e
-        )
-    })?;
-
-    validate_ptx(&ptx_content)?;
-    info!(
-        "Successfully compiled PTX for {:?}, size: {} bytes",
-        module,
-        ptx_content.len()
-    );
-    Ok(ptx_content)
 }
 
 #[cfg(test)]
@@ -879,32 +695,6 @@ mod tests {
         // not corrupted when .version is absent.
         let result = downgrade_ptx_isa_if_needed(ptx.clone());
         assert!(!result.contains(".version"));
-    }
-
-    // ── DEFAULT_CUDA_ARCH constant ─────────────────────────────────────────
-
-    #[test]
-    fn default_cuda_arch_is_numeric() {
-        assert!(
-            DEFAULT_CUDA_ARCH.chars().all(|c| c.is_ascii_digit()),
-            "DEFAULT_CUDA_ARCH contains non-digit characters: {}",
-            DEFAULT_CUDA_ARCH
-        );
-        assert!(!DEFAULT_CUDA_ARCH.is_empty());
-    }
-
-    // ── effective_cuda_arch ───────────────────────────────────────────────
-
-    #[test]
-    fn effective_cuda_arch_is_non_empty_string() {
-        let arch = effective_cuda_arch();
-        assert!(!arch.is_empty());
-        // Must be numeric (sm_XX where XX is digits).
-        assert!(
-            arch.chars().all(|c| c.is_ascii_digit()),
-            "arch not numeric: {}",
-            arch
-        );
     }
 
     // ── get_compiled_ptx_path (env-var lookup, no FS access) ──────────────

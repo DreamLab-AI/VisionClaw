@@ -339,126 +339,78 @@ fn main() {
             cuda_include.as_deref(),
         ));
 
-        let result = Command::new("nvcc")
-            .args(&obj_args)
-            .output()
-            .unwrap_or_else(|_| panic!("Failed to compile {}", obj_name));
-
-        if !result.status.success() {
-            let stderr = String::from_utf8_lossy(&result.stderr);
-            println!(
-                "cargo:warning=visionclaw-gpu: Native object compilation failed for {}: {}",
-                obj_name,
-                stderr.lines().last().unwrap_or("unknown error")
+        // The server calls the functions in these files directly, so there is nothing to run
+        // instead of them: a file that does not compile stops the build.
+        let spawned = Command::new("nvcc").args(&obj_args).output();
+        let (outcome, said) = match &spawned {
+            Ok(out) => (
+                NvccOutcome::classify(None, out.status.success(), out.status.code()),
+                [&out.stdout[..], &out.stderr[..]].concat(),
+            ),
+            Err(e) => (
+                NvccOutcome::classify(Some(e.to_string()), false, None),
+                Vec::new(),
+            ),
+        };
+        if outcome != NvccOutcome::Succeeded {
+            panic!(
+                "cannot build the GPU code in {src_path}: {}\n{}\n\
+                 The server cannot run without this file, so the build stops here. If nvcc rejects \
+                 the C++ compiler, set NVCC_CCBIN to one this CUDA release supports; if it cannot \
+                 find a header, set CUDA_PATH to the toolkit.",
+                outcome.diagnosis(),
+                String::from_utf8_lossy(&said).trim_end(),
             );
-            println!("cargo:warning=visionclaw-gpu: Falling back to PTX-only JIT mode");
-            obj_files.clear();
-            break;
         }
         obj_files.push(obj_output);
     }
 
     // `ar r` keeps members it is not given, so an incremental build would carry objects
-    // this script no longer compiles, or link old kernels beside the stubs below.
+    // this script no longer compiles.
     let _ = std::fs::remove_file(PathBuf::from(&out_dir).join("libthrust_wrapper.a"));
 
-    if !obj_files.is_empty() {
-        let dlink_output = PathBuf::from(&out_dir).join("cuda_dlink.o");
-        let dlink_gencode = format!(
-            "-gencode=arch=compute_{0},code=[sm_{0},compute_{0}]",
-            cuda_arch
-        );
-        let mut dlink_args = vec!["-dlink".to_string(), dlink_gencode];
-        for obj in &obj_files {
-            dlink_args.push(obj.to_str().unwrap().to_string());
-        }
-        dlink_args.extend(["-o".to_string(), dlink_output.to_str().unwrap().to_string()]);
-
-        let dlink_status = Command::new("nvcc")
-            .args(&dlink_args)
-            .status()
-            .expect("Device link failed");
-        if !dlink_status.success() {
-            panic!("Device linking step failed");
-        }
-
-        let lib_output = PathBuf::from(&out_dir).join("libthrust_wrapper.a");
-        let mut ar_args = vec!["rcs".to_string(), lib_output.to_str().unwrap().to_string()];
-        for obj in &obj_files {
-            ar_args.push(obj.to_str().unwrap().to_string());
-        }
-        ar_args.push(dlink_output.to_str().unwrap().to_string());
-
-        let ar_status = Command::new("ar")
-            .args(&ar_args)
-            .status()
-            .expect("ar failed");
-        if !ar_status.success() {
-            panic!("Failed to create libthrust_wrapper.a");
-        }
-
-        println!("cargo:rustc-link-search=native={}", out_dir);
-        println!("cargo:rustc-link-lib=static=thrust_wrapper");
-        println!("cargo:rustc-link-search=native={}/lib64", cuda_path);
-        println!("cargo:rustc-link-search=native={}/lib64/stubs", cuda_path);
-        println!("cargo:rustc-link-lib=cudart");
-        println!("cargo:rustc-link-lib=cuda");
-        println!("cargo:rustc-link-lib=cudadevrt");
-        println!("cargo:rustc-link-lib=stdc++");
-
-        println!("cargo:warning=visionclaw-gpu: Native CUDA linking complete");
-    } else {
-        // PTX-only mode: stub out FFI symbols so the linker is satisfied.
-        // The stub lives in the webxr monolith at src/utils/cuda_ffi_stubs.c —
-        // reference it from here via an absolute-ish relative path. If this path
-        // is wrong the linker will emit an error pointing here.
-        let stub_candidates = [
-            // Relative to this crate (when building from workspace)
-            "../../src/utils/cuda_ffi_stubs.c",
-            // Absolute Docker image path
-            "/app/src/utils/cuda_ffi_stubs.c",
-        ];
-        let stub_src = stub_candidates
-            .iter()
-            .find(|p| Path::new(p).exists())
-            .map(Path::new)
-            .expect("cuda_ffi_stubs.c not found — cannot provide FFI symbols in PTX-only mode");
-
-        let stub_obj = PathBuf::from(&out_dir).join("cuda_ffi_stubs.o");
-        let stub_lib = PathBuf::from(&out_dir).join("libthrust_wrapper.a");
-        let cc = cuda_host_compiler
-            .as_ref()
-            .map(|(cc, _)| cc.as_str())
-            .unwrap_or("gcc");
-
-        let cc_status = Command::new(cc)
-            .args(["-c", "-fPIC", "-o"])
-            .arg(&stub_obj)
-            .arg(stub_src)
-            .status()
-            .expect("Failed to compile cuda_ffi_stubs.c");
-        if !cc_status.success() {
-            panic!("cuda_ffi_stubs.c compilation failed");
-        }
-
-        let ar_status = Command::new("ar")
-            .args(["rcs"])
-            .arg(&stub_lib)
-            .arg(&stub_obj)
-            .status()
-            .expect("ar failed for stub library");
-        if !ar_status.success() {
-            panic!("Failed to create libthrust_wrapper.a from stubs");
-        }
-
-        println!("cargo:rustc-link-search=native={}", out_dir);
-        println!("cargo:rustc-link-lib=static=thrust_wrapper");
-        println!("cargo:rustc-link-search=native={}/lib64", cuda_path);
-        println!("cargo:rustc-link-search=native={}/lib64/stubs", cuda_path);
-        println!("cargo:rustc-link-lib=cudart");
-        println!("cargo:rustc-link-lib=cuda");
-        println!("cargo:rustc-link-lib=stdc++");
-
-        println!("cargo:warning=visionclaw-gpu: PTX-only mode with FFI stubs");
+    let dlink_output = PathBuf::from(&out_dir).join("cuda_dlink.o");
+    let dlink_gencode = format!(
+        "-gencode=arch=compute_{0},code=[sm_{0},compute_{0}]",
+        cuda_arch
+    );
+    let mut dlink_args = vec!["-dlink".to_string(), dlink_gencode];
+    for obj in &obj_files {
+        dlink_args.push(obj.to_str().unwrap().to_string());
     }
+    dlink_args.extend(["-o".to_string(), dlink_output.to_str().unwrap().to_string()]);
+
+    let dlink_status = Command::new("nvcc")
+        .args(&dlink_args)
+        .status()
+        .expect("Device link failed");
+    if !dlink_status.success() {
+        panic!("Device linking step failed");
+    }
+
+    let lib_output = PathBuf::from(&out_dir).join("libthrust_wrapper.a");
+    let mut ar_args = vec!["rcs".to_string(), lib_output.to_str().unwrap().to_string()];
+    for obj in &obj_files {
+        ar_args.push(obj.to_str().unwrap().to_string());
+    }
+    ar_args.push(dlink_output.to_str().unwrap().to_string());
+
+    let ar_status = Command::new("ar")
+        .args(&ar_args)
+        .status()
+        .expect("ar failed");
+    if !ar_status.success() {
+        panic!("Failed to create libthrust_wrapper.a");
+    }
+
+    println!("cargo:rustc-link-search=native={}", out_dir);
+    println!("cargo:rustc-link-lib=static=thrust_wrapper");
+    println!("cargo:rustc-link-search=native={}/lib64", cuda_path);
+    println!("cargo:rustc-link-search=native={}/lib64/stubs", cuda_path);
+    println!("cargo:rustc-link-lib=cudart");
+    println!("cargo:rustc-link-lib=cuda");
+    println!("cargo:rustc-link-lib=cudadevrt");
+    println!("cargo:rustc-link-lib=stdc++");
+
+    println!("cargo:warning=visionclaw-gpu: Native CUDA linking complete");
 }

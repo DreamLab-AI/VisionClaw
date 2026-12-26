@@ -3,11 +3,11 @@
 //! This crate owns:
 //! - CUDA kernel source files (`cuda_sources/`)
 //! - Pre-compiled PTX data (`ptx/`)
-//! - PTX loader / runtime compilation utilities (`ptx_loader`)
+//! - PTX loader (`ptx_loader`)
 //!
 //! ## What lives here (Phase 3)
 //! - CUDA `.cu` sources and pre-compiled `.ptx` binaries
-//! - `ptx_loader`: runtime PTX acquisition, CUDA arch detection
+//! - `ptx_loader`: finds and checks the PTX the build made
 //!
 //! ## What is deferred to Phase 4
 //! The GPU *actor* tree (`src/actors/gpu/` in webxr) could not be extracted in
