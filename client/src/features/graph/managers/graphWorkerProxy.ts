@@ -453,18 +453,6 @@ class GraphWorkerProxy {
       'main-thread settings store (worker has no settings)',
     );
   }
-  public pinNode(_nodeId: number): Promise<void> {
-    return GraphWorkerProxy._deprecated(
-      'pinNode',
-      'server-side pin RPC (worker no longer owns physics)',
-    );
-  }
-  public unpinNode(_nodeId: number): Promise<void> {
-    return GraphWorkerProxy._deprecated(
-      'unpinNode',
-      'server-side unpin RPC (worker no longer owns physics)',
-    );
-  }
   public updateUserDrivenNodePosition(
     _nodeId: number,
     _position: Vec3,

@@ -16,7 +16,6 @@
 //!   - `PerformGPUClustering`     — refs `handlers::api_handler::analytics::*`
 //!   - `ComputePageRank`          — refs `actors::gpu::pagerank_actor::PageRankParams`
 //!   - `GetPageRankResult`        — refs `actors::gpu::pagerank_actor::PageRankResult`
-//!   - `ComputeShortestPaths`     — rtype refs `ports::gpu_semantic_analyzer::PathfindingResult`
 
 use actix::prelude::*;
 use serde::{Deserialize, Serialize};

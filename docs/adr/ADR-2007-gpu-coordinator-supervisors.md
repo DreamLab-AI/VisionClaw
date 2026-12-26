@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 1e686a662b5c89cc3ea84d48b04d7d30fd1b6417
+verified_commit: 977f325bdc3817c3881bae6a5da020f89a5fe8ac
 verified_paths: [src/actors/gpu/gpu_manager_actor.rs, src/actors/gpu/mod.rs, src/actors/gpu/context_bus.rs, docs/GPU-wire-abi.md]
 owner: jjohare
 review_trigger: a new GPU subsystem that does not fit the four-supervisor split, or a change to SharedGPUContext distribution
@@ -327,3 +327,7 @@ Where an earlier section says, in any wording, that the decision holds or is una
 ## What the engine keeps, 2026-12-26 at `1e686a662`
 
 `src/actors/gpu/gpu_manager_actor.rs` lost two delegations whose messages nobody sent (`ApplyOntologyConstraints`, `UploadConstraintsToGPU`). It still spawns the same four supervisors and registers them for the shared context: read again, those clauses hold.
+
+## One route for shortest paths, 2026-12-26 at `977f325bd`
+
+`src/actors/gpu/gpu_manager_actor.rs` lost one delegation, `ComputeShortestPaths`, which nothing sent to it. It still spawns the same four supervisors and hands on the shared context. Those clauses were read again and hold.

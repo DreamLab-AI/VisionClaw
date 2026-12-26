@@ -53,6 +53,7 @@ use crate::temporal_vocab::{
 };
 
 const PROV: &str = "http://www.w3.org/ns/prov#";
+const PROV_AGENT: &str = "http://www.w3.org/ns/prov#Agent";
 const PROV_ENTITY: &str = "http://www.w3.org/ns/prov#Entity";
 const PROV_GENERATED_AT_TIME: &str = "http://www.w3.org/ns/prov#generatedAtTime";
 const PROV_WAS_GENERATED_BY: &str = "http://www.w3.org/ns/prov#wasGeneratedBy";
@@ -208,6 +209,8 @@ pub struct Plan {
     open_digest: String,
     open_count: usize,
     quads_before: usize,
+    /// Agents the store names without saying that they are agents; the rewrite says so.
+    agents_typed: usize,
     census_before: BTreeMap<&'static str, usize>,
 }
 
@@ -511,6 +514,7 @@ pub fn plan(store: &Store, opts: &Options) -> Result<Plan, RefitError> {
     let mut insert: Vec<Quad> = Vec::new();
     let mut pure_versions: Vec<AssertionVersion> = Vec::new();
     let mut by_iri: HashMap<String, AssertionVersion> = HashMap::new();
+    let mut untyped_agents: HashSet<Quad> = HashSet::new();
     let mut check_rebuilt = |id: &str,
                              old_quads: &[Quad],
                              built: &[Quad],
@@ -519,9 +523,15 @@ pub fn plan(store: &Store, opts: &Options) -> Result<Plan, RefitError> {
             .iter()
             .filter(|q| matches!(&q.subject, oxigraph::model::Subject::NamedNode(n) if n.as_str() == id))
             .collect();
-        // The activity quads the builder also emits must already be in the store.
+        // The activity quads the builder also emits must already be in the store. Not so the
+        // agent's type: the writers of the old form never said it, so the rewrite adds it.
         for q in built.iter().filter(|q| !new_self.contains(q)) {
-            if !store.contains(q).unwrap_or(false) {
+            if store.contains(q).unwrap_or(false) {
+                continue;
+            }
+            if q.predicate.as_str() == rdf::TYPE.as_str() && named(&q.object) == Some(PROV_AGENT) {
+                untyped_agents.insert(q.clone());
+            } else {
                 why.push(format!(
                     "{id}: the builder would also write {q}, which the store lacks"
                 ));
@@ -575,6 +585,9 @@ pub fn plan(store: &Store, opts: &Options) -> Result<Plan, RefitError> {
             Err(e) => why.push(format!("closure {id}: {e}")),
         }
     }
+
+    let agents_typed = untyped_agents.len();
+    insert.extend(untyped_agents);
 
     // 4. Everything the census found must be inside what is being rewritten.
     let deleted: HashSet<&Quad> = delete.iter().collect();
@@ -636,6 +649,7 @@ pub fn plan(store: &Store, opts: &Options) -> Result<Plan, RefitError> {
         cuts,
         before_cuts,
         quads_before,
+        agents_typed,
         census_before: census(store),
     })
 }
@@ -1037,6 +1051,10 @@ pub fn run(store: &Store, opts: &Options) -> Result<Report, RefitError> {
     report.say(format!("  versions: {}", plan.versions.len()));
     report.say(format!("  closure records: {}", plan.closures.len()));
     report.say(format!("  quads in the store: {}", plan.quads_before));
+    report.say(format!(
+        "  agents to name as prov:Agent: {}",
+        plan.agents_typed
+    ));
     for (name, n) in &plan.census_before {
         report.say(format!("  before: {name}: {n}"));
     }
@@ -1408,6 +1426,34 @@ mod tests {
             store.remove(q).unwrap();
         }
         assert!(refused(&store, &dry()).contains("which is not a version read here"));
+    }
+
+    /// Old decisions name their agent and nothing says what it is: the rewrite does, once for each
+    /// agent, and the store is then what the writers of today would have written.
+    #[test]
+    fn an_agent_the_old_store_never_typed_is_typed() {
+        let agent_types = |store: &Store| -> Vec<Quad> {
+            let class = Term::from(NamedNode::new_unchecked(PROV_AGENT));
+            store
+                .quads_for_pattern(None, Some(rdf::TYPE), Some(class.as_ref()), None)
+                .map(Result::unwrap)
+                .collect()
+        };
+        let typed = fixture();
+        run(&typed, &apply(V, C)).unwrap();
+        let store = fixture();
+        let known = agent_types(&store);
+        assert!(!known.is_empty());
+        for q in &known {
+            store.remove(q).unwrap();
+        }
+        let report = run(&store, &apply(V, C)).unwrap();
+        let text = report.lines.join("\n");
+        assert!(report.applied && !text.contains("[FAIL]"), "{text}");
+        let said = format!("agents to name as prov:Agent: {}", known.len());
+        assert!(text.contains(&said), "{text}");
+        assert_eq!(dump(&store), dump(&typed));
+        assert!(run(&store, &dry()).unwrap().already_current);
     }
 
     #[test]

@@ -12,9 +12,6 @@ pub mod ontology_messages;
 pub mod physics_messages;
 pub mod settings_messages;
 
-// Re-export PathfindingResult from the port for convenience
-pub use visionclaw_domain::ports::gpu_semantic_analyzer::PathfindingResult;
-
 // =============================================================================
 // Re-export everything from each submodule
 // =============================================================================
@@ -144,7 +141,7 @@ pub use analytics_messages::{
     AnomalyDetectionMethod, AnomalyDetectionParams, AnomalyDetectionStats, AnomalyMethod,
     AnomalyParams, AnomalyResult, ClearPageRankCache, CommunityDetectionAlgorithm,
     CommunityDetectionParams, CommunityDetectionResult, ComputeAllPairsShortestPaths,
-    ComputePageRank, ComputeSSSP, ComputeShortestPaths, DBSCANParams, DBSCANResult, DBSCANStats,
+    ComputePageRank, ComputeSSSP, DBSCANParams, DBSCANResult, DBSCANStats,
     ExportClusterAssignments, GetClusteringResults, GetClusteringStatus, GetPageRankResult,
     KMeansParams, KMeansResult, PerformGPUClustering, RunAnomalyDetection, RunCommunityDetection,
     RunDBSCAN, RunKMeans, SetNodeAnalytics, StartGPUClustering,

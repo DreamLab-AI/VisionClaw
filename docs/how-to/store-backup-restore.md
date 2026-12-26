@@ -30,6 +30,7 @@ not part of the store-backup tool's coverage.
 | `kpi.sqlite3` | `app_state.rs:475` | same | **Yes**: KPI lineage series |
 | `shares.sqlite3` | `app_state.rs:484` | same | **Yes**: shared graph records |
 | `liveness.sqlite3` | `app_state.rs:445` | same | No: canary telemetry, recreated on boot (optional member) |
+| `headset-signer.sqlite3` | `src/services/headset_signer.rs` | same | No, and **left out on purpose**: it holds the key of each paired headset in plain text. After a restore, pair the headset again (Decisions, on the desktop). |
 
 Not covered by this tool (listed so the gap is visible): the payment and
 exchange ledger (`cfg.ledger_dir`), Solid pod data (`/app/data/solid`),
@@ -48,6 +49,8 @@ per-table row counts and a content digest). The run is built as
 Required members are Oxigraph and `settings`, `enrichment`, `kpi`, `shares`; a
 missing one fails the whole run (same contract as `scripts/backup-sqlite.sh`,
 ADR-2069). A missing `liveness` is recorded in the manifest and skipped.
+A SQLite database that is there and is not copied is named in the output and in the manifest
+(`left_out`): the headset store, and any new one that nobody added to a list yet.
 The newest `VISIONCLAW_BACKUP_KEEP` complete runs are kept (default 14).
 
 ## Settings

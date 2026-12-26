@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: 3adb41e664c8da390ed60e6a84a78b5d6d83fb7b
 verified_paths: [crates/visionclaw-backup/src/run.rs, crates/visionclaw-backup/src/checkpoint.rs, crates/visionclaw-backup/tests/restore_roundtrip.rs, src/services/ontology_checkpoint.rs, src/services/data_reconciliation.rs, docs/how-to/store-backup-restore.md]
 owner: jjohare
 review_trigger: an Oxigraph/RocksDB data-loss incident, a restore drill, or any change to scripts/backup-sqlite.sh's membership contract
@@ -338,3 +338,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - 5. No cross-store consistency is claimed (`docs/DATA-authority-erasure.md:202-204`)
 - Ruling of 2026-11-16: periodic in-server checkpoint, stale ones refused, a failure is a retried warning (`src/services/ontology_checkpoint.rs:23-125`, `crates/visionclaw-backup/src/checkpoint.rs:256`)
 - Acceptance: provenance stays append-only after a restore (`tests/restore_roundtrip.rs:504`)
+
+## Decisions and backups, 2026-12-26 at `3adb41e66`
+
+`crates/visionclaw-backup/src/run.rs` and its test changed. A manifest names the SQLite files that were there and are not in the run (`left_out`), and the pairing store of the headsets is left out on purpose (`EXCLUDED_SQLITE`). Read again: clause 1 (a consistent snapshot with a sha256 per artefact) and clause 3 (Oxigraph is required; a failed or missing one publishes nothing) rest on lines that did not change, and their tests pass. The manifest format stays 1: the field is optional, and older manifests read as before. Both clauses hold.

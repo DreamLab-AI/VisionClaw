@@ -62,7 +62,7 @@ pub use params_handlers::{
 pub use performance_handlers::{
     get_gpu_features, get_gpu_metrics, get_gpu_status, get_performance_stats,
 };
-pub use sssp_handlers::{compute_sssp, get_sssp_status, toggle_sssp};
+pub use sssp_handlers::{get_sssp_status, toggle_sssp};
 
 pub async fn run_community_detection(
     auth: crate::settings::auth_extractor::AuthenticatedUser,
@@ -202,7 +202,10 @@ pub fn config(cfg: &mut web::ServiceConfig) {
             .route("/anomaly/detect", web::post().to(run_anomaly_detection))
             // Agent-health heuristic (MCP telemetry) -> ANOMALY_STATE, NOT node_analytics
             .route("/anomaly/toggle", web::post().to(toggle_anomaly_detection))
-            .route("/sssp/compute", web::post().to(compute_sssp))
+            .route(
+                "/sssp/compute",
+                web::to(crate::handlers::retired_handler::sssp_compute),
+            )
             // Each toggle is a full physics write (store, GPU, SQLite, broadcast), so it carries
             // the same limit as `/api/settings/*`.
             .service(

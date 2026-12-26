@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: f1032502623923b655384f7221a1e837a63c88ce
 verified_paths: [src/config/security_profile.rs, src/middleware/rbac_gate.rs, src/main.rs, src/services/role_store.rs, src/handlers/socket_flow_handler/position_updates.rs, docker-compose.unified.yml]
 owner: jjohare
 review_trigger: adding a fourth profile, machine-selecting a profile at boot, or changing a compose security default
@@ -720,3 +720,7 @@ Where an earlier section says, in any wording, that the decision holds or is una
 - A missing declared profile is a finding, and compose forwards the declaration without a default. (`src/config/security_profile.rs:706`, `docker-compose.unified.yml:15`)
 - The effective profile is asserted before the listener binds. (`src/main.rs:862`)
 - The full-disclosure flag pair (ADR-2043) is a finding whether or not a profile is declared. (`src/config/security_profile.rs:660`)
+
+## After the review, 2026-12-26 at `f10325026`
+
+In `position_updates.rs` only what is sent when a socket closes changed. No profile, flag or gate is read there. The clauses hold.

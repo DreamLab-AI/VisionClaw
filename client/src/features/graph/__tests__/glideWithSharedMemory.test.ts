@@ -38,10 +38,4 @@ describe('placing nodes with shared memory', () => {
     await worker.tick(0.016);
     expect(shared[0]).toBe(21);
   });
-
-  it('leaves a pinned node where it is', async () => {
-    await worker.pinNode(9);
-    await to(31);
-    expect(shared[0]).toBe(21);
-  });
 });

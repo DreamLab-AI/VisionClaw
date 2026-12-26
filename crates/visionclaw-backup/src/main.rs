@@ -5,7 +5,9 @@ use clap::{Parser, Subcommand};
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Duration;
-use visionclaw_backup::{backup, restore, verify, BackupRequest, Manifest, OxigraphSource};
+use visionclaw_backup::{
+    backup, restore, verify, BackupRequest, Manifest, OxigraphSource, EXCLUDED_SQLITE,
+};
 
 /// Back up, verify and restore the VisionClaw Oxigraph store and SQLite databases.
 #[derive(Parser)]
@@ -81,6 +83,14 @@ fn summarise(verb: &str, run: &std::path::Path, manifest: &Manifest) {
     }
     for name in &manifest.absent_optional {
         println!("  {name:<20} absent (optional)");
+    }
+    for name in &manifest.left_out {
+        let why = if EXCLUDED_SQLITE.contains(&name.as_str()) {
+            "on purpose: it holds keys"
+        } else {
+            "no list names it"
+        };
+        println!("  {name:<20} NOT in this backup ({why})");
     }
 }
 

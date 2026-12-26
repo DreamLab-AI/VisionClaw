@@ -32,10 +32,11 @@ const SPAWNS: &[(&str, usize, &str)] = &[
         "git revision of the vault being built (two), and a test fixture (one)",
     ),
     (
-        "crates/vault/src/history.rs",
-        2,
-        "git log and cat-file over the vault that `vault verify` checks, for one page by its \
-         literal file name (one), and a test fixture (one)",
+        "crates/vault-core/src/history.rs",
+        3,
+        "git over the vault that `vault verify`, `vault apply` and `vault propose --whole-page` \
+         check, for one page by its literal file name, without git's own environment variables \
+         (one), and test fixtures (two). The server links it and never runs it",
     ),
     (
         "crates/visionclaw-splat/src/bin/splat_admit.rs",
@@ -85,6 +86,11 @@ const SPAWNS: &[(&str, usize, &str)] = &[
         2,
         "the test binary itself: to read the log of a spoken task in the test that it stays out, \
          and behind a proxy that must not get the words",
+    ),
+    (
+        "src/services/vault_apply.rs",
+        1,
+        "git, to keep the throwaway vault of the unit tests under version control",
     ),
     (
         "src/utils/unified_gpu_compute/lifecycle_gpu_tests.rs",
@@ -158,6 +164,7 @@ fn a_spawn_listed_as_test_code_stays_in_the_test_module() {
         "src/config/security_profile.rs",
         "src/services/github_pr_service.rs",
         "src/services/proposal_spine.rs",
+        "src/services/vault_apply.rs",
         "src/services/role_store.rs",
         "src/services/speech_service.rs",
     ] {

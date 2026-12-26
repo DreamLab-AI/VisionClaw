@@ -118,6 +118,8 @@ mod tests {
             hypothesis: hyp.into(),
             diff: format!("+ {hyp}"),
             base: None,
+            page_check: None,
+            hidden_characters: vec![],
             digest: "sha256:00".into(),
             blockers: vec![],
             preexisting: vec![],

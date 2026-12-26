@@ -427,6 +427,37 @@ fn every_declared_database_is_restore_checked() {
     );
 }
 
+/// A database that no list names is not copied, and the run says so.
+#[test]
+fn a_database_that_is_not_copied_is_named() {
+    require_tools!();
+    let scratch = Scratch::new("left-out");
+    let data = scratch.path().join("data");
+    let backups = scratch.path().join("backups");
+    seed_data_dir(&data, &[]);
+    make_db(&data.join("headset-signer.sqlite3"), &["pairings"]);
+
+    let out = run_backup(&data, &backups, &[]);
+    let err = stderr(&out);
+    assert!(out.status.success(), "run failed:\n{err}");
+    assert!(
+        err.contains("NOT in this backup: headset-signer.sqlite3"),
+        "{err}"
+    );
+    let run = std::fs::read_dir(&backups)
+        .expect("backups")
+        .next()
+        .expect("one run")
+        .expect("entry")
+        .path();
+    let manifest = std::fs::read_to_string(run.join("MANIFEST.txt")).expect("manifest");
+    assert!(
+        manifest.contains("left_out=headset-signer.sqlite3\n"),
+        "{manifest}"
+    );
+    assert!(!run.join("headset-signer.sqlite3").exists());
+}
+
 /// The restore check is opt-out for the rare case where sqlite3 is unavailable
 /// on the backup host; opting out is recorded in the manifest.
 #[test]

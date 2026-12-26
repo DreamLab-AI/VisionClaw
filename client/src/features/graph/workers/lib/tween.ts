@@ -17,12 +17,6 @@ export interface TweenInput {
   vel: Float32Array;
   /** Number of nodes to process. */
   nodeCount: number;
-  /** Set of numeric node IDs that are pinned (skip interpolation). */
-  pinnedNodeIds: Set<number>;
-  /** nodeIdMap: string node id → numeric id (for pinning check). */
-  nodeIdMap: Map<string, number>;
-  /** graphData node id list (parallel to position arrays). */
-  nodeIds: string[];
   /** Tweening configuration. */
   tweenSettings: TweenSettings;
   /** Delta time in seconds (clamped to max 0.033 by caller). */
@@ -43,7 +37,7 @@ export interface TweenResult {
  * Hot path: no allocations, typed-array index arithmetic only.
  */
 export function tickTween(input: TweenInput): TweenResult {
-  const { curPos, tgtPos, vel, nodeCount, pinnedNodeIds, nodeIdMap, nodeIds, tweenSettings, deltaTime } = input;
+  const { curPos, tgtPos, vel, nodeCount, tweenSettings, deltaTime } = input;
 
   // Early-exit check: is any node still moving?
   let hadMovement = false;
@@ -73,12 +67,6 @@ export function tickTween(input: TweenInput): TweenResult {
 
   for (let i = 0; i < nodeCount; i++) {
     const i3 = i * 3;
-
-    // Skip pinned nodes
-    const nodeId = nodeIdMap.get(nodeIds[i]);
-    if (nodeId !== undefined && pinnedNodeIds.has(nodeId)) {
-      continue;
-    }
 
     const dx = tgtPos[i3]     - curPos[i3];
     const dy = tgtPos[i3 + 1] - curPos[i3 + 1];

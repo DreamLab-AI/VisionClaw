@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2140, ADR-2169]
-verified_commit: 1e686a662b5c89cc3ea84d48b04d7d30fd1b6417
+verified_commit: f1032502623923b655384f7221a1e837a63c88ce
 verified_paths: [src/actors/gpu/force_compute_actor.rs, src/actors/physics_orchestrator_actor.rs, src/actors/messages/physics_messages.rs]
 owner: jjohare
 review_trigger: node positions being saved across restarts (the seed would then be an arrangement), or a graph on which 2,400 steps are visibly too few
@@ -348,3 +348,13 @@ Where an earlier section says, in any wording, that the decision holds or is una
 ## What the engine keeps, 2026-12-26 at `1e686a662`
 
 The end of the first layout now also saves it (ADR-2252); `after_step` is otherwise the same, and so is the message to the orchestrator. Clauses 1 to 5 were read against that, and 6 to 8 rest on lines that did not change. They hold. In `physics_messages.rs` and the orchestrator only the unused constraint upload went.
+
+## Small repairs, 2026-12-26 at `6de248a30`
+
+`src/actors/physics_orchestrator_actor.rs` changed in how it counts who holds a node (ADR-2169). The initial layout, its bound and what ends it are other code, unchanged; decision 5 (a hold acts as with physics on, within the same bound) holds as before.
+
+The two notes above met in a merge. Both changes were read together: the hold count is separate from the constraint sets and from the save at the end of the first layout. `verified_commit` names the merge.
+
+## After the review, 2026-12-26 at `f10325026`
+
+`physics_orchestrator_actor.rs` gained the handler that forgets the holds of a closed connection (ADR-2169). The initial layout, its bound and what ends it did not change. The clauses hold.

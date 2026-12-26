@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 868a4db1a93200ed8314755d4f718c29d10228d2
+verified_commit: f1032502623923b655384f7221a1e837a63c88ce
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -1360,6 +1360,14 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 ## What the engine keeps, 2026-12-26 at `1e686a662`
 
 `src/actors` and `crates/visionclaw-actors/src` changed: some messages and handlers without a sender are gone (ADR-2192, ADR-2238). No crate, dependency or allowed direction changed. The clauses on the crates hold; the points under **Differs** stand, with about 1,500 lines less in the root crate.
+
+## One route for shortest paths, 2026-12-26 at `977f325bd`
+
+`src/actors`, `crates/visionclaw-actors/src`: the message `ComputeShortestPaths` and its four handlers are gone with the one route that sent it, and so is the port type only it used. No crate, dependency or allowed direction changed. The clauses on the crates hold; the points under **Differs** stand.
+
+## After the review, 2026-12-26 at `f10325026`
+
+A connection's end now tells the orchestrator as well as the GPU actor (`ReleaseHolder` passes through `graph_service_supervisor.rs`), and `main` brought the withdrawn shortest-path route. No crate, dependency or allowed direction changed. The clauses hold; the points under **Differs** stand.
 
 ## The estate's libraries, 2026-12-26 at `868a4db1a`
 

@@ -118,3 +118,7 @@ stands under the first by its own height, as callers reserve it; under a large n
 ## What the engine keeps, 2026-12-26 at `1e686a662`
 
 `src/actors/gpu/clustering_actor.rs` changed in what it remembers of a chosen run (ADR-2244). The stable numbers, the quality gate and the labels, on which this record rests, were read and are untouched. The decision is unaffected by this change.
+
+## One route for shortest paths, 2026-12-26 at `977f325bd`
+
+`src/actors/gpu/clustering_actor.rs` gained a test and, in test builds only, an answer to give in place of a run on the card. The stable numbers, the quality gate and the labels are untouched. The clauses hold.

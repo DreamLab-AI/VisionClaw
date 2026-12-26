@@ -257,15 +257,23 @@ pub(crate) fn release_holds(
         use crate::actors::messages::{
             NodeInteractionMessage, NodeInteractionType, ReleaseHolder, ReleaseNodes,
         };
-        for node_id in &nodes {
+        if disconnected {
+            // Not by the list: a drag that ended just before the socket closed is already off it,
+            // and its own release may never have been sent.
             app_state
                 .graph_service_addr
-                .do_send(NodeInteractionMessage {
-                    node_id: *node_id,
-                    holder,
-                    interaction_type: NodeInteractionType::Released,
-                    position: None,
-                });
+                .do_send(ReleaseHolder { holder });
+        } else {
+            for node_id in &nodes {
+                app_state
+                    .graph_service_addr
+                    .do_send(NodeInteractionMessage {
+                        node_id: *node_id,
+                        holder,
+                        interaction_type: NodeInteractionType::Released,
+                        position: None,
+                    });
+            }
         }
         if let Some(gpu_addr) = app_state.get_gpu_compute_addr().await {
             if disconnected {

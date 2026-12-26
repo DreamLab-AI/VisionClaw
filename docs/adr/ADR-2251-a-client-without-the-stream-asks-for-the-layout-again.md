@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: 6de248a30a399cd20df31f06eefca1435799cb38
 verified_paths: [client/src/features/graph/managers/dataManager/layoutFollow.ts, client/src/features/graph/managers/dataManager/restClient.ts, client/src/features/graph/hooks/useCameraAutoFit.ts, src/handlers/api_handler/graph/mod.rs, client/src/features/graph/managers/graphDataManager.ts, client/src/features/graph/managers/graphWorkerProxy.ts, client/src/features/graph/workers/graph.worker.ts]
 relates: [ADR-2141, ADR-2243]
 owner: jjohare
@@ -144,3 +144,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - The stream owns positions when up; a late REST answer is dropped; a later drop does not restart the follow, the next load does (`layoutFollow.ts:109`)
 - The topology load gives the renderer positions with or without shared memory (`graphWorkerProxy.ts`)
 - /wss stays closed to signed-out visitors **But:** except a development build with insecure defaults allowed. (`src/handlers/socket_flow_handler/ws_upgrade.rs`)
+
+## Small repairs, 2026-12-26 at `6de248a30`
+
+`graphWorkerProxy.ts` and `graph.worker.ts` lost the worker's own pins, which nothing called. The follow of the layout, its times and its rules for moving held nodes do not use them. The clauses hold.

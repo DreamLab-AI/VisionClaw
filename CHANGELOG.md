@@ -14,6 +14,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A relay for headset signing is refused at more addresses that only look public: private ones written inside an IPv6
   address (NAT64, 6to4) and further reserved ranges.
 
+### 2026-12-26: `vault apply` checks the whole page, and `vault verify` says when it cannot know
+
+- `vault apply` makes the whole of `vault verify`'s check before it writes, back through every signed change, and writes over
+  a page only when a commit holds it. A signed diff may not write or remove a review.
+- A page put back to an earlier version does not keep that version's verdict. Where git's history is cut short, damaged or
+  missing, `vault verify` answers `HISTORY NOT READ` (exit code 20) instead of `VERIFIED` or `NOT REVIEWED`, and
+  `vault apply` writes nothing.
+- `vault propose --whole-page` is for a page that cannot be verified. The proposal tells its signer what is wrong with the
+  page, which signed corrections are missing and which lines nobody signed; `vault apply` refuses it without that, or if it
+  would keep a rejected change. New options for it: `--forum-api` and `--events`.
+- Characters that are not shown are named in every proposal.
+- New exit codes. `vault verify`: 17 to 20. `vault apply`: 5, the page is written and only the receipt is outstanding.
+
+### 2026-12-26: small repairs
+
+- A node that two people hold stays held until both have let go. The first to let go used to end it for the pause of the
+  layout. A connection that ends leaves no hold behind, also when it closes right after letting go.
+- The provenance of a page's version and of its closing says that its author is an agent, as the standard asks. `temporal-refit`
+  adds the same to a store of the old form.
+- The server builds again without its own pods.
+- `vault apply`: six refusals that had no test have one.
+- Gone: pins in the desktop's graph worker and a type of user settings, neither of which anything used. A log line no longer
+  says that a stored filter was applied at sign-in.
+
+### 2026-12-26: decisions and backups
+
+- "Promote" and "demote" at a high or critical risk need a written reason, like every other decision and as the forum asks.
+- The trail of a page (`GET /api/trace`) says who decided: a human, an agent's key or an unsigned
+  administrative write. It marks an approval by an agent's key of a proposal no human signed.
+- HITL Precision reads the decision that closed a case, not a later recommendation nobody signed.
+- A process in the roster is never taken for a human, filed under nobody included. No page of the corpus changes.
+- A backup names every `*.sqlite3` file of the data directory that it does not copy. The store of paired headsets is one of them, on purpose: it holds keys.
+
+### 2026-12-26: one route for shortest paths
+
+- `POST /api/analytics/sssp/compute` is withdrawn and answers 410. It ran over the whole graph, held up the graph's own actor
+  for that time and threw the result away. `POST /api/analytics/pathfinding/sssp` answers with the distances.
+
 ### 2026-12-26: the layout keeps what it was given
 
 - Validating the ontology no longer takes the reasoner's constraints off the layout until the next sync.

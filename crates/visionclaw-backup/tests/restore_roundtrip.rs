@@ -14,7 +14,7 @@ use std::thread::sleep;
 use std::time::Duration;
 use visionclaw_backup::{
     backup, backup_at, checkpoint, restore, sqlite_content_digest, verify, BackupRequest,
-    OxigraphSource, MANIFEST_FILE, OPTIONAL_SQLITE, REQUIRED_SQLITE,
+    OxigraphSource, EXCLUDED_SQLITE, MANIFEST_FILE, OPTIONAL_SQLITE, REQUIRED_SQLITE,
 };
 
 const PROVENANCE: &str = "urn:graph:provenance";
@@ -271,6 +271,27 @@ fn missing_optional_store_is_recorded_and_does_not_fail() {
         outcome.manifest.absent_optional,
         vec!["liveness.sqlite3".to_owned()]
     );
+}
+
+#[test]
+fn a_store_the_run_does_not_copy_is_named_and_not_copied() {
+    let f = fixture(true, None);
+    let clean = backup(&request(&f, 14)).expect("backup");
+    assert!(clean.manifest.left_out.is_empty());
+
+    let f = fixture(true, None);
+    for name in [EXCLUDED_SQLITE[0], "a-new-store.sqlite3"] {
+        drop(make_sqlite(&f.data.join(name), 3));
+    }
+    let run = backup(&request(&f, 14)).expect("backup");
+    assert_eq!(
+        run.manifest.left_out,
+        ["a-new-store.sqlite3", "headset-signer.sqlite3"]
+    );
+    for name in &run.manifest.left_out {
+        assert!(!run.run_dir.join(name).exists(), "{name} was copied");
+    }
+    verify(&run.run_dir).expect("verify");
 }
 
 #[test]

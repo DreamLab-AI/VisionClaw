@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: 3adb41e664c8da390ed60e6a84a78b5d6d83fb7b
 verified_paths: [src/services/data_reconciliation.rs, src/services/github_sync_service.rs, scripts/backup-sqlite.sh, scripts/backup-secrets.sh]
 owner: jjohare
 review_trigger: an Oxigraph/RocksDB PITR or backup requirement, a cross-store consistency incident, or wiring RuVector delete-propagation
@@ -556,3 +556,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - VERIFY_RESTORE application-level check is on by default (2026-09-05 amendment) (`backup-sqlite.sh:81`)
 - No cross-store consistent restore may be relied on (`src/services/ontology_checkpoint.rs`, `crates/visionclaw-backup/src/run.rs`)
 - RuVector delete-propagation is missing (stated as a defect) (`src/services/ontology_class_index.rs:159-200`)
+
+## Decisions and backups, 2026-12-26 at `3adb41e66`
+
+`scripts/backup-sqlite.sh` changed. The run now lists the databases that are in the data directory and not in the set, in its log and in `left_out=` of the manifest. `headset-signer.sqlite3` is left out on purpose: it holds each pairing's key in plain text, and a headset can be paired again. This settles the second point under **Differs** above (VC-BACKUP-SIXTH-STORE). Read against the clauses that rest on this script: it still uses the online backup and `integrity_check`, the required and optional lists are the same, and `VERIFY_RESTORE` is still on by default. They hold. The first point under **Differs** stands.

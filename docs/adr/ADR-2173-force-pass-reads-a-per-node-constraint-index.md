@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 1e686a662b5c89cc3ea84d48b04d7d30fd1b6417
+verified_commit: 977f325bdc3817c3881bae6a5da020f89a5fe8ac
 relates: [ADR-2169]
 verified_paths: [src/utils/unified_gpu_compute/constraint_index.rs, src/utils/unified_gpu_compute/memory.rs, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu, src/utils/unified_gpu_compute/execution.rs, src/actors/gpu/force_compute_actor.rs]
 owner: jjohare
@@ -506,3 +506,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 ## What the engine keeps, 2026-12-26 at `1e686a662`
 
 The first point under **Differs** is settled: when the constraint actor stops, it hands over an empty set of its own, and the user's constraints stay on the card (VC-CONSTRAINT-SET-SIDE-WAYS). `UploadConstraintsToGPU` had no sender but an unused path of the orchestrator and is gone, so two messages put a set in the cache now: `UpdateConstraints` and `UpdateOntologyConstraintBuffer`. The clauses on uploading only on change and on clearing only when both sources are empty were read again; the exception named there no longer exists. They hold. Still open: `ConstraintActor` writes the engine directly for `UpdateConstraints` sent through the GPU manager.
+
+## One route for shortest paths, 2026-12-26 at `977f325bd`
+
+A correction of the note above. That the user's constraints stay when the constraint actor stops is true of the actor's own message, but nothing stops that actor alone while the server runs: a failure makes the supervisor replace all three physics actors, and the new compute actor starts without the user's constraints. So a person sees no gain yet. Keeping them over such a restart is open (VC-CONSTRAINTS-OVER-RESTART).
