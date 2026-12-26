@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 <<<<<<< HEAD
-verified_commit: 1f8a1a01c5bebea3eff2ff03a8913947cc0b3895
+verified_commit: fa21579fec5a9c8de357b3d6d38914b785619f33
 =======
 verified_commit: aff2c40ff47874cb1b32fa73851a9c370cf8175b
 >>>>>>> origin/main
@@ -782,5 +782,17 @@ Refused after a sign-in with a key it threw the person out, approved it replaced
 
 Default 1.0. The most linked nodes are up to five times as heavy as the test had them, so 0.5 was too slow.
 >>>>>>> origin/main
+
+**The decision holds.**
+
+## Re-verified 2026-12-26 (`fa21579fe`, docs: small corrections from the review of the levels)
+
+Where a pull of 1.0 cannot overshoot, which commit set which default, and a gate step that fails when its tests are gone.
+
+**The decision holds.**
+
+## Re-verified 2026-12-26 (`fa21579fe`, docs: small corrections from the review of the levels)
+
+Where a pull of 1.0 cannot overshoot, which commit set which default, and a gate step that fails when its tests are gone.
 
 **The decision holds.**
