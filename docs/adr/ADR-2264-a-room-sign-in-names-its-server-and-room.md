@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: b6c9fcde5742481704bbcfc05cfbd14efd33edf0
+verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 verified_paths: [src/services/nostr_identity_verifier.rs, src/handlers/presence_handler.rs, src/utils/public_origin.rs, crates/visionclaw-xr-presence/src/ports/mod.rs, xr-client/rust/src/presence.rs, xr-client/rust/src/signer.rs, xr-client/rust/src/transport.rs, tests/presence_relay.rs, tests/presence_sign_in.rs]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first session of a headset with a deployed server; a remote signer (ADR-2233) signing in to rooms; a change to how the server knows its own addresses
@@ -59,13 +59,13 @@ Run on 2026-12-24 at the `verified_commit`.
 
 `presence_handler.rs` changes one comment, `presence.rs` and `transport.rs` read the room frame through the shared codec. The sign-in is untouched.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`813de9964`, the real headset's sign-in)
 
 Only the test changes. `cargo test --test presence_relay -- --ignored` now builds the headset's `live_handshake` itself and gives it a key made in the test. The room knows the wearer by that key, and somebody already in the room hears of nobody through the dishonest server. Both tests pass; with the key not handed on, the second fails. Without TLS, on one machine; no CI job runs it.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`1a1d93ddc`, the headset signs its body)
 
@@ -75,10 +75,29 @@ Only the test changes. `cargo test --test presence_relay -- --ignored` now build
 
 An event may answer a challenge; `validate_nip98_token_at` then compares it, and refuses an event with a `challenge` tag wherever none was set. That is looked at before the id is claimed, which stays the last step. The room verifier uses this check in place of its own and still insists on one tag each. A refusal for another challenge no longer uses the event up; an answer that was taken and is sent again on a new connection is now refused as one for another challenge, no longer as used.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`b6c9fcde5`, the headset's pieces together)
 
 Several branches of the headset meet here, each verified on its own above. Where they touch the same files, both changes stand and nothing of this record is altered by their meeting.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
+
+## Checked 2026-12-26 at `2092e3cfe`, clause by clause
+
+**Every clause in force holds in the source.** 8 clauses hold, 0 differ, 0 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+
+4 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
+
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
+**Holds**
+
+- 1. A headset signs in with a NIP-98 event (kind 27235, GET, u) with one challenge tag and one room tag (`src/services/nostr_identity_verifier.rs:28-70`, `src/utils/nip98.rs:464`)
+- 2. The headset signs the address it dialled and the room it asked for (`xr-client/rust/src/presence.rs:204-246`, `xr-client/rust/src/transport.rs`)
+- 3. The server compares with its own configured addresses; only listed ones count when VISIONCLAW_PUBLIC_ORIGINS is set; case and default port do not matter (`src/utils/public_origin.rs:25`, `src/utils/nip98.rs:730`)
+- 4. A loopback address counts only from the machine itself, judged by the connection and every forwarded hop, at the server's own port **But:** the `Forwarded` header of RFC 7239 is not read. (`src/utils/public_origin.rs:194`)
+- 5. Exactly one of each tag; room and this connection's challenge must match, within 10 s; event within 60 s; id used once; no session key (`src/handlers/presence_handler.rs:39`, `src/utils/nip98.rs:188`)
+- 6. The member is the key that signed; did and signature fields no longer authenticate (`src/handlers/presence_handler.rs:154-169`)
+- 7. No way back: the server announces sign_in nip98, refuses the old answer, and the headset signs nothing for a server that does not announce it; no setting (`src/handlers/presence_handler.rs:82`, `xr-client/rust/src/presence.rs:229-237`)
+- A dishonest server cannot relay a visitor into another server's room (`tests/presence_relay.rs`)

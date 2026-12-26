@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: fc5075037c38a941ffecacaf2cb3031f6ca1e633
+verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 verified_paths: [crates/vault/src/build/turtle.rs, crates/vault/src/build/generation.rs, crates/vault/src/build/mod.rs, crates/vault-core/src/vocabulary.rs, crates/vault/tests/golden_parity.rs, crates/vault/tests/golden/README.md]
 owner: jjohare
 review_trigger: the first consumer pinning a versionIRI (agentbox ADR-2129); the first property given a non-Thing domain or range; any change to the ontology IRI itself
@@ -119,7 +119,7 @@ Governed changes in `6a498d9a7..5b27585e1`, where the finished branches of 2026-
 - `crates/vault/src/build/mod.rs`: published review counts follow the roster; fixtures declare vocabulary 3.
 - `crates/vault/src/build/turtle.rs`: fixtures declare vocabulary 3; the emitter is unchanged.
 
-**The decision holds.** Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).
+**Not checked clause by clause** (corrected 2026-12-26). Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).
 
 ## Re-verification — 2026-12-22 (`fc5075037`)
 
@@ -127,4 +127,36 @@ The socket sign-in branch and its later tests are merged; comments, some test na
 
 - `crates/vault/src/build/mod.rs`: comments only.
 
-**The decision holds.** At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
+**Not checked clause by clause** (corrected 2026-12-26). At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
+
+## Checked 2026-12-26 at `2092e3cfe`, clause by clause
+
+**The code differs from this record in the points below.** 8 clauses hold, 3 differ, 2 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+
+2 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
+
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
+**Differs**
+
+- The status route of the ontology does not name the version loaded; answers to queries do. (VC-ONTOLOGY-VERSION-NOT-COMPARED)
+- Nothing compares the version of the Loom with VisionClaw's. (VC-ONTOLOGY-VERSION-NOT-COMPARED)
+- The build does not report what a new domain or range entails. The record says so. (VC-ONTOLOGY-VERSION-NOT-COMPARED)
+
+The decision is not changed by this note. The ids are rows of the open-work register.
+
+**Not shown**
+
+- The Loom reports the version IRI it loaded
+- Declaring a domain or range is a signed Schema change
+
+**Holds**
+
+- The ontology header carries owl:versionIRI ending in the ontology digest (`crates/vault/src/build/turtle.rs:493-515`)
+- The digest is a sha256-12 over the emitted graph without the header's own triples (`crates/vault/src/build/turtle.rs:615-645`)
+- A page or vocabulary change alters the version IRI and an identical rebuild does not (`turtle.rs:615-645`, `turtle.rs`)
+- .generation.json records ontology_digest beside content_digest (`crates/vault/src/build/generation.rs:60-65`, `build/mod.rs:557-567`)
+- owl:versionInfo stays a semver string, not the integer vocabulary version (`crates/vault/src/build/turtle.rs:55`)
+- A vocabulary entry may declare domain and range as a slug or IRI; logical relations may not (`crates/vault-core/src/vocabulary.rs:213-222`, `crates/vault/src/build/turtle.rs:714-724`)
+- With none declared, a vc: property emits no domain or range, except the built-in range of vc:hasMaturity (`crates/vault/src/build/turtle.rs:757-784`)
+- Published rdfs:domain/range is never used to validate; fixed lists for example.org and mv: edges are separate (`crates/vault/src/validate.rs`, `crates/visionclaw-ontology/src/services/owl_validator.rs:765-787`)

@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: ce2be27ac314e940cd4992213620302db38509e7
+verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 verified_paths: [src/services/share_contents.rs, src/handlers/graph_export_handler.rs, src/services/graph_serialization.rs, crates/visionclaw-domain/src/utils/visibility_filter.rs]
 owner: jjohare
 review_trigger: the owner wants shares frozen again; a new export format; a change to what identifies a page in the graph; a change to who may see a node
@@ -56,13 +56,13 @@ Unit tests in `src/services/share_contents.rs` (each format, with and without a 
 
 `src/services/share_contents.rs` also goes by the names of unpublished pages, deleted ones included; the consequence above is brought up to date. The filter it uses now goes through every text of a node.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`aea51631f`, One file has the node of a shared name)
 
 What the former file leaves behind goes with it; no decision changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`f8e2f39f7`, The fourth candidate)
 
@@ -72,70 +72,97 @@ Its parts together; no decision changed.
 
 Share records from before the tokens are read; no decision changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`0b2378ce1`, The fourth candidate)
 
 Its parts together; no decision changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`fcd363ca7`, The fourth candidate)
 
 Its parts together; no decision changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`7b9298cea`, The fourth candidate)
 
 Its parts together; no decision changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`52907d530`, class IRIs made of a page's name)
 
 The rule for links in a share did not change. `visibility_filter.rs` keeps more views, and has the rule for class IRIs of the ontology reads.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`2698f43e2`, the slug of a cut title)
 
 Decision 1 is extended: titles in GEXF and DOT files lose their links too, and a slug of a former title goes from a JSON file.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`7969cf708`, values checked like text)
 
 The titles and values in a share are checked like text, whatever they start with. Lists and maps come out as before.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`4761828d6`, names in every spelling)
 
 A slug that its author gave stays in a JSON file also when the title has changed since. In a DOT file a page name that stands in for a title is quoted.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`caecf5877`, quoted titles in DOT)
 
 Titles in DOT files are quoted when they are written, and read back with or without quoting. What a share shows did not change.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`1fadba4fe`, both readings of a title)
 
 Decision 1 is extended: a title in a DOT file is judged with and without quoting, and the name of the node's page stands for one that may not be shown in either.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`ce20e9f21`, links on record)
 
 The rule for class IRIs asks the links on record as well. Which pages a share shows did not change.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`ce2be27ac`, names in every spelling with main)
 
 The merge joins main's rule for values with this branch's rules for names. What a share shows follows both.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
+
+## Checked 2026-12-26 at `2092e3cfe`, clause by clause
+
+**The code differs from this record in the points below.** 10 clauses hold, 1 differ, 0 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+
+14 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
+
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
+**Differs**
+
+- The file of an expired share stays until the next start of the server, not until it expires. Opening it is refused at once. (VC-SHARE-EXPIRY-SWEEP)
+
+The decision is not changed by this note. The ids are rows of the open-work register.
+
+**Holds**
+
+- 1. A share is judged when it is opened, against the present graph; the stored file is only read. (`src/handlers/graph_export_handler.rs:429`, `src/services/share_contents.rs:100`)
+- 1. Links to, and names of, hidden pages are cut from what stays, in every link form; what cannot be decided is cut. (`crates/visionclaw-domain/src/utils/visibility_filter.rs`, `page_links.rs:153`)
+- 2. The maker's rights decide; a share without a maker shows public pages only. (`graph_export_handler.rs`, `visibility_filter.rs`)
+- 3. A node that never was a page stays unless it is present and hidden. (`share_contents.rs:237`)
+- 4. Without a graph there is no share, and no access is counted. (`src/handlers/api_handler/graph/mod.rs:235-263`, `graph_export_handler.rs:496`)
+- 5. Only the maker is told that nodes were left out. (`graph_export_handler.rs:344-345`, `share_contents.rs:581-618`)
+- 6. The 24-hour export downloads follow the same rule. (`graph_export_handler.rs:252`)
+- 7. Pages are recognised by a stored record of identity and token; doubtful ones are left out; the record is never served. (`share_contents.rs:39`, `src/services/graph_serialization.rs:59`)
+- 7. Names in DOT are quoted safely; GraphML and CSV carry ids and weights only and are returned as stored. (`graph_serialization.rs:25`, `share_contents.rs:109`)
+- Consequences: corpus re-read through a new publication rule, and the record file is deleted with its export. (`src/services/github_sync_service.rs:92`, `share_contents.rs:81`)

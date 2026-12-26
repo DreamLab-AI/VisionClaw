@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []                   # legacy ADR-011/ADR-142 distilled — not in this tree; see lineage
 superseded_by: []
-verified_commit: 753963027108f0aa665550f6a9f90437151cda57
+verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 verified_paths: [src/middleware/rbac_gate.rs, src/utils/auth.rs]
 owner: jjohare
 review_trigger: addition of an /api sub-scope with a distinct auth requirement, or any change to the public-prefix allowlist
@@ -171,7 +171,7 @@ Governed change in `51982453a..91313d934` (branch `fix/golden-thread-2026-12-20`
 
 - `src/utils/auth.rs` (`b4b9f7dbe`): `resolve_access_level` now delegates to a new `access_level_from(store, pubkey, is_power_user)` with the same rule (stored role, else Admin for a configured power user, else the store's default), so the `/wss` credential check in `socket_flow_handler::ws_auth` resolves roles exactly as REST does. No gate, bypass or level mapping changes.
 
-The decision holds.
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verification — 2026-12-22 (`bf02b0977`)
 
@@ -191,4 +191,28 @@ Two changes to `required_level`. `POST /api/bots/settings-command` needs `WriteS
 
 One exception is added to the write rule: `POST /api/graph-export` needs a signed-in caller, so Viewers can export (ADR-2245). Every other write still needs `WriteGraph`; a gate test covers both.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
+
+## Checked 2026-12-26 at `2092e3cfe`, clause by clause
+
+**Every clause in force holds in the source.** 13 clauses hold, 0 differ, 0 cannot be shown from the source, 1 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+
+2 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
+
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
+**Holds**
+
+- A single middleware computes the required level per (method, whole-segment path) for the entire /api scope (`src/api_routes.rs:32-39`, `src/main.rs:1053`)
+- Whole-segment matching: /api/administrator does not inherit /api/admin (`rbac_gate.rs:78-85`)
+- The gate classifies the router's decoded path, not the raw URI (2026-10-19) (`rbac_gate.rs:74-76`)
+- The admin surface requires Admin for every method, except GET /api/admin/rbac/whoami, which needs Authenticated (`rbac_gate.rs:176-178`, `admin_rbac_handler.rs:105-109`)
+- Mutations require WriteGraph, refused to a Viewer (`rbac_gate.rs:214`, `auth.rs:41-51`)
+- POST /api/bots/settings-command needs WriteSettings (2026-12-22) (`rbac_gate.rs:210-212`)
+- POST /api/graph-export needs only a signed-in caller (2026-12-23, ADR-2245) (`rbac_gate.rs:185-187`)
+- A public route must be on the whole-segment allowlist, or it is gated; client-logs is no longer public (`rbac_gate.rs:61-66`)
+- GET of a listed socket route is left to ws_upgrade::admit, which signs in the caller and checks the role (2026-12-22) (`rbac_gate.rs:167-171`, `ws_upgrade.rs:141-165`)
+- An upgrade to a route that is not a listed socket is answered 400, outside the gate (2026-12-22) (`src/middleware/listed_sockets.rs`, `api_routes.rs:41-42`)
+- Per-handler auth is foreclosed as the enforcement point; handlers may only narrow (`rbac_gate.rs:312-318`, `auth.rs:345-367`)
+- A bound browser session key is refused 403 on key binding, API-key management and non-GET /api/admin/rbac, whatever its level (2026-11-20) (`auth.rs:223-229`)
+- Report mode forwards denials only when acknowledged, and cannot be reached in a production artefact (2026-09-05) (`rbac_gate.rs:97-132`, `security_profile.rs:635-641`)

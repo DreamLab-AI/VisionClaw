@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 52a6041469a7951990490764e4c4a366dd72d763
+verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 verified_paths: [src/utils/binary_protocol.rs, xr-client/rust/src/binary_protocol.rs]
 owner: jjohare
 review_trigger: a new GPU analytics field that cannot fit an existing slot, or any need to change the 52-byte node-record layout
@@ -319,7 +319,7 @@ The XR branch `revamp/xr-legible-hands` changes governed files:
 
 - `xr-client/rust/src/binary_protocol.rs`: three additions for GDScript (`nodes_near_masked`, `drawn_scale_of`, `has_communities`) and the shared class-mask test behind them. No decoder, encoder, tag or record field is touched.
 
-**The decision holds.** The 52-byte record and the V5 envelope are read exactly as before.
+**Not checked clause by clause** (corrected 2026-12-26). The 52-byte record and the V5 envelope are read exactly as before.
 
 Checked by reading the change against the Decision, with `cargo test` in `xr-client/rust` (724 passed, 3 ignored) and headless GUT (731 of 740 passed; 6 fail on this machine's fonts, as they do without the change). No headset, real GPU or live server was used, so the acceptance boundary is unchanged.
 
@@ -331,61 +331,61 @@ Branch `revamp/stream-delivery`. Governed changes since `eba81532a`:
 
 The record is still 52 bytes with the same fields in the same places. `the_map_encoder_gives_the_scanning_encoders_bytes` compares it with the previous encoder, kept in the tests, over every overlap of classes; `the_v5_envelope_is_purely_additive_over_the_real_v3_body` and the shared V3 fixture pass. The server has no other position encoder, so it sends only V5 frames; the decoder still accepts a bare V3 one.
 
-**The decision holds.** Checked by reading the diff of the governed paths. At this commit the server library's tests gave 2322 passed, 0 failed, 30 ignored.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff of the governed paths. At this commit the server library's tests gave 2322 passed, 0 failed, 30 ignored.
 
 ## Re-verification — 2026-12-23 (`79ce9dde5`)
 
 The merged tree of the revamp branches. `src/utils/binary_protocol.rs`: the merge brings in the changes the notes above describe and no others. One encoder writes the V5 envelope and the 52-byte records; the decoder, the record layout and the refusal of unknown tags are as they were.
 
-**The decision holds.** Checked by reading the diff; no test was run for this stamp.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; no test was run for this stamp.
 
 ## Re-verified 2026-12-23 (`77358b7fc`, unused headset functions removed)
 
 `binary_protocol.rs` loses functions and signals no scene used, and the free `ingest_frame` helper. `decode_position_frame`, the record layout and the envelope are untouched.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verification 2026-12-23 (branch `revamp/quest-hands`)
 
 `xr-client/rust/src/binary_protocol.rs`: `77358b7fc` removes functions and signals that no scene called, among them `ingest_frame` (used only by tests), `set_attention_heat` and `get_node_heat` (the last two are named in a note above). The decoder, the record size and the wire constants are untouched.
 
-**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (627 library tests passed) and headless GUT (796 of 799 passed, 3 pending for want of a GL renderer). No headset was used.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (627 library tests passed) and headless GUT (796 of 799 passed, 3 pending for want of a GL renderer). No headset was used.
 
 ## Re-verified 2026-12-23 (`0c926d02b`, ADR-2246)
 
 `binary_protocol.rs`: a failed dial now reports its reason (a new inbox item and the `connection_failed` signal). The decoder, the record size and the wire constants are untouched.
 
-**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (792 passed, 3 ignored) and the GUT suite under software GL (827 of 827 passed). No headset was used.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (792 passed, 3 ignored) and the GUT suite under software GL (827 of 827 passed). No headset was used.
 
 ## Re-verified 2026-12-24 (`1de00147b`, ADR-2262)
 
 `binary_protocol.rs`: a new method finds nodes by name for the scene. The decoder, the record size and the wire constants are untouched.
 
-**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (818 passed, 3 ignored) and the GUT suite headless (900 passed, 3 pending, of 903). No headset was used.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (818 passed, 3 ignored) and the GUT suite headless (900 passed, 3 pending, of 903). No headset was used.
 
 ## Re-verified 2026-12-24 (`1cec30460`, review of ADR-2262)
 
 `binary_protocol.rs`: a method that asks whether an offered node is still on screen. The decoder, the record size and the wire constants are untouched.
 
-**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (820 passed, 3 ignored) and the GUT suite headless (921 tests, 3 pending; see ADR-2262 on failures under load). No headset was used.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (820 passed, 3 ignored) and the GUT suite headless (921 tests, 3 pending; see ADR-2262 on failures under load). No headset was used.
 
 ## Re-verified 2026-12-24 (`c0768af8e`, headset tidy)
 
 `binary_protocol.rs` loses doors to Godot that nothing called, `freshness_counters()` among them (ADR-2238), so the citation of it above is history. The V3 and V5 decoders are untouched. The web decoders are now also held to V3 and V5 files the wire crate wrote.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`f0e9e1c2c`, silent agents)
 
 `binary_protocol.rs` (headset) reads one more optional key, `quiet_s`, from the JSON payload of a `0x23` state frame. The position record and its envelope are untouched.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`b7f975fce`, review of the crowd branch)
 
 `binary_protocol.rs`: the payload key `blocked` of a `0x23` state frame is read (ADR-2266, decision 8). No byte of any frame's layout changes. Records and envelopes are untouched.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`935a0726a`, hulls come back after a partial cut)
 
@@ -395,34 +395,64 @@ The merged tree of the revamp branches. `src/utils/binary_protocol.rs`: the merg
 
 `binary_protocol.rs`: a text message that pins a node joins the one that unpins it, and a comment. Records and envelopes are untouched.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`f584eb300`, titles in Rust and far shapes)
 
 `xr-client/rust/src/binary_protocol.rs`: candidates for titles are handed to `title_pick.rs` instead of to a script, and an agent's words are kept through keep-alives. No decoder, encoder, tag, record width or field is touched.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`cc4cb2e7d`, the headset names the page)
 
 `binary_protocol.rs`: the text messages of a drag, a pin and an unpin also name the page (ADR-2169, item 13). Records and envelopes are untouched.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`9ab044389`, a full room in 47 calls, and pages in layout messages)
 
 `binary_protocol.rs`: when an agent's question ends, and the page in outbound layout messages. The position record and its envelope are untouched.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`2a69fcffa`, pointers with the frames, a route in two calls)
 
 `binary_protocol.rs`: one test more. The position record is untouched.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`52a604146`, agents that leave and sources that stop)
 
 One comment in `xr-client/rust/src/binary_protocol.rs` names the desktop's payload reader by its present name. No code changed.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
+
+## Checked 2026-12-26 at `2092e3cfe`, clause by clause
+
+**The code differs from this record in the points below.** 8 clauses hold, 2 differ, 1 cannot be shown from the source, 2 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+
+17 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
+
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
+**Differs**
+
+- Codescape uses two of the slots for other values, as ADR-2143 decided; this record was not amended. (VC-RECORDS-WORDING)
+- The live stream leaves the two path slots empty; a path comes from its own route. (VC-RECORDS-WORDING)
+
+The decision is not changed by this note. The ids are rows of the open-work register.
+
+**Not shown**
+
+- A new analytic is added only under a new tag with a new documented length
+
+**Holds**
+
+- The server's V3 node record is 52 bytes with nine fields: id, position, velocity and six analytics slots (`src/utils/binary_protocol.rs:38-51`, `crates/visionclaw-wire/src/lib.rs:76-86`)
+- WIRE_V3_ITEM_SIZE == 52 is asserted, at compile time and in a test (`src/utils/binary_protocol.rs`)
+- V5 is [0x05][u64 sequence LE][V3 records]; the server decoder skips 8 bytes and calls the V3 codec (`src/utils/binary_protocol.rs:445-447`)
+- The XR, web and Codescape clients read the same 52-byte record and 8-byte V5 sequence (`xr-client/rust/src/binary_protocol.rs:29-32`, `client/src/types/binaryProtocol.ts:83`)
+- No V3 field has been resized or reordered (`src/utils/binary_protocol.rs`, `crates/visionclaw-wire/src/lib.rs:147-190`)
+- The XR client alone gates freshness: lower or equal sequences are rejected, and bare V3 is accepted (`xr-client/rust/src/binary_protocol.rs:919-960`)
+- On the XR client a reconnect re-baselines the sequence at the first sequenced frame (`xr-client/rust/src/binary_protocol.rs:914`)
+- The XR client acknowledges (0x34) only sequenced frames it applied (`xr-client/rust/src/binary_protocol.rs:983-993`)

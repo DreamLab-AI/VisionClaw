@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2140, ADR-2169]
-verified_commit: b40f8c7e8e86e835d09446b89a3e158b3ce46ab8
+verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 verified_paths: [src/actors/gpu/force_compute_actor.rs, src/actors/physics_orchestrator_actor.rs, src/actors/messages/physics_messages.rs]
 owner: jjohare
 review_trigger: node positions being saved across restarts (the seed would then be an arrangement), or a graph on which 2,400 steps are visibly too few
@@ -88,73 +88,73 @@ positions for ever: a tangle that looks like a fault.
 
 Main now groups a loaded graph once, eight seconds after the load (ADR-2244), which can fall inside the initial layout. Both take the engine's lock: a step waits for the grouping run and then carries on, and only a step that ran is counted. Read in the code, not run on a server.
 
-**The decision holds.** Checked by reading the merged tree, with its tests: the server workspace (4,669 passed; the one failure was the process-spawn list, corrected in `a034ffa42`) and the GPU tests on an RTX A6000 (160 passed).
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the merged tree, with its tests: the server workspace (4,669 passed; the one failure was the process-spawn list, corrected in `a034ffa42`) and the GPU tests on an RTX A6000 (160 passed).
 
 ## Re-verified 2026-12-23 (`6581f3852`, withdrawn features)
 
 The features withdrawn by ADR-2247 left these paths, and `revamp/land` was merged. What this decision relies on is still there; this branch only deletes in these files.
 
-**The decision holds.** Checked by reading the diff; the server, GPU and client suites pass.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the server, GPU and client suites pass.
 
 ## Re-verified 2026-12-24 (`cf23e9980`, the saved layout)
 
 ADR-2252 amends two items and is what this record's review trigger named. Item 2: a restarted actor takes up the saved layout, and lays the graph out only if there is none. Item 6: a graph that is mostly new is laid out, where before any kept page prevented it. The rest stands: a frozen layout does not move.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`06efac026`, review fixes)
 
 A position read-back from before a graph change is dropped, and a renamed page re-uploads the graph (ADR-2252). A stored "physics off" that arrives after the graph no longer lays a restored, finished layout out again. A frozen layout does not move.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`680eb6aad`, test change)
 
 Only tests in the engine and its supervisor changed since the last check.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`40ec52979`, second review)
 
 A mostly new graph that replaces a restored one before the stored "physics off" arrives is laid out (ADR-2252). That follows item 6: a mostly new graph is laid out. A frozen layout still does not move.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`c3b1e7c09`, one engine per start)
 
 Only when and where the layout engine is built changed: the supervisor's is waited for, and an engine that replaces another gets the resident graph with its present positions (ADR-2053). The GPU gate gained the first-engine tests. What a step computes, the buffers, the constraints, the labels, the switches and what is saved are as this record says.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`15ef25cd6`, one engine per start, with main)
 
 The physics actor keeps the clustering settings for whichever engine arrives, and its own engine, built only if none does, knows where to publish positions. What a step computes and what is stored are unchanged.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`c7a4b36ae`, pins follow their node, and the first graph waits for the engine)
 
 Pins and holds follow their node through a renumbering, and the graph is served once the engine has placed it (ADR-2252, points 13 and 14). Nothing else this record describes has changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`45242ca9a`, the review's findings)
 
 A pin that ends frees its index on the device, a hold ends with physics off too, and a first load that succeeds after a failed one says it is loading (ADR-2252, points 13 and 14). Nothing else this record describes has changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`799f2324b`, community search beside the layout)
 
 The community search runs on a copy of the links while the layout goes on (ADR-2061, amendment of 2026-12-24). Nothing else this record describes has changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`2479c8201`, GPU tests do not skip unseen)
 
 Tests only: a GPU test fails when a card is required and says so when it skips.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`8980050aa`, GPU tests run on request)
 
@@ -164,19 +164,19 @@ The cited tests ask for the GPU through test_device; the cited code is unchanged
 
 Results carry the numbering they were worked out for; values move with their pages at a renumbering (ADR-2252, point 16).
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`2ab13a515`, analytics follow their page)
 
 Analytics are kept with the numbering they belong to and move with their pages.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`d6d762b00`, main with #130)
 
 Main merged; GPU tests ask for their device through test_device.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`29dd105c5`, the layout is saved first at a stop)
 
@@ -184,7 +184,7 @@ Main merged; GPU tests ask for their device through test_device.
 
 The cited code holds.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`85ab3f562`, the second candidate)
 
@@ -192,43 +192,43 @@ The cited code holds.
 
 The cited code holds.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`4237fed0b`, ontology totals)
 
 Totals over the whole ontology store go to those who see all of it.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`69ff58e4d`, Say nothing about what nobody measures)
 
 Unmeasured GPU, frame and network figures and the inference depth are null instead of zero or made up; the fields stay. The ontology browser no longer asks for ever when there is nothing or an error, and the inferred links stay when the server cannot answer.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`8325de27e`, Try for an engine ever more rarely)
 
 Without a card the attempts have a growing pause, the log stays quiet and the desktop says that the layout stands still. What these records decide is unchanged.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`42b26ed65`, Try for an engine ever more rarely)
 
 The pause grows to a minute also where the supervisor sends the same address again. What these records decide is unchanged.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`844e6761b`, A replaced engine actor is asked at once, and the log says less)
 
 The stored address goes to debug; the document says what the log has; the test covers a GPU actor the supervisor replaced.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`14608fccb`, An engine that stops is told, and a changed force starts it again)
 
 After five failed steps in a row, or a layout that ran away, the settlement answer has engineFailed and the desktop says Layout stopped. A changed force now clears the failed mark; before, it gave one step and the layout stood still for good.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`5c1bbf186`, Whatever wakes a layout gives a stopped one a new attempt)
 
@@ -238,7 +238,7 @@ orchestrator before the card. Now every wake lets it start again from its last g
 positions (a reset, an upload, another graph) are kept. The card's actor is told when the orchestrator
 gives up, so there is one count, and with physics switched off the status says paused. Not run on a card.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`18d6610f7`, A layout that ran away gets its good positions back before it steps again)
 
@@ -248,7 +248,7 @@ A changed setting starts the count of failed steps and of bad frames again; a mo
 wakes would keep the breaker from tripping. The desktop says "Standing still" where nobody paused anything.
 A card test holds new positions, the last good ones and a busy card. It has not run on a card yet.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`b00545810`, A start without a driver does no harm, and every changed setting gives a stopped layout its full attempts)
 
@@ -261,7 +261,7 @@ weighting starts the count of bad frames again; a step between the arrival of ne
 does not put the old ones over them.
 Not run on a card yet: the two card tests of a layout that ran away.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`086b6828d`, Remove two messages to the layout engine that nobody sent)
 
@@ -276,7 +276,7 @@ real graph. It now uses the ranks the radial layout has, from the subclass links
 three of the vocabulary's words; established, draft, stub and deprecated had no stage. Both forces are off
 by default. Not run on a card.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`e867a419e`, Every class lies below all its parents, and an old switch that did nothing is turned off once)
 
@@ -287,7 +287,7 @@ A stored "DAG Layering: on" from before is archived and turned off once, so that
 Not run on a card yet: the new card test, and the goldens semantic_dag and semantic_production, which have to
 be recorded anew because the force changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`b741917a7`, No height tells of a hidden page, and the order of the graph decides no level)
 
@@ -299,23 +299,48 @@ GET /api/semantic-forces/hierarchy-levels derives the levels for every caller fr
 see; GetHierarchyLevels through three actors is gone (ADR-2238 says where to read it).
 Not run on a card yet.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`8b8ea8053`, The two references of the hierarchy force, recorded anew)
 
 semantic_dag agrees with its reference on the processor. semantic_production has none: its change equals that
 of semantic_dag node by node. Both approved by an independent reader by checksum.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-26 (`aff2c40ff`, fix(gpu): the pull of the levels is measured with the masses of the server)
 
 Default 1.0. The most linked nodes are up to five times as heavy as the test had them, so 0.5 was too slow.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-26 (`b40f8c7e8`, fix(store): older databases can be opened by two at once)
 
 Missing columns are looked for and added under the write lock, in one transaction, by one shared function. Two openers of an older KPI or decisions file collided with 'duplicate column name'.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
+
+## Checked 2026-12-26 at `2092e3cfe`, clause by clause
+
+**Holds as far as the source can show.** 10 clauses hold, 0 differ, 1 cannot be shown from the source, 2 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+
+32 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
+
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
+**Not shown**
+
+- 3. Measured energies and timings on the 9,909-node graph; the bound is the normal end on a large graph
+
+**Holds**
+
+- 1. With physics off, a graph not laid out gets one initial layout, then freezes and publishes the resting frame; the stored value is unchanged (`src/actors/gpu/force_compute_actor.rs:507`)
+- 2. The GPU actor decides and tells the orchestrator through InitialLayout { running } (`force_compute_actor.rs:583`, `src/actors/messages/physics_messages.rs:540`)
+- 3. It ends at rest, after 2,400 steps, or when the divergence breaker trips; it counts steps, not seconds (`force_compute_actor.rs:82`)
+- 4. The user's switch wins at once; the first stored `off` a new actor receives is not such an action (`force_compute_actor.rs:3298-3322`)
+- 5. Settings writes, holds, resumes and settle modes neither end nor extend it (`physics_orchestrator_actor.rs:3074`)
+- 5. Repeated failed steps stop it through the degraded state, clients are told it is off, a later resume carries it on (`physics_orchestrator_actor.rs:155`)
+- 6. A frozen layout keeps its nodes and seeds new ones; a change during the initial layout keeps places and restarts the bound only if more than half are new (`force_compute_actor.rs:1326`)
+- 7. A layout reset with physics off is followed by an initial layout (`force_compute_actor.rs`)
+- 8. Status through existing fields: arranging is physicsRunning true and isSettled false; off is false and true (`force_compute_actor.rs:785-806`, `src/handlers/api_handler/graph/mod.rs:178-222`)
+- Consequence: while frozen the orchestrator retries an unanswered GPU initialisation after 30 s (`physics_orchestrator_actor.rs:490`)

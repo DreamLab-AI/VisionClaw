@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 7562b79aef798622899941825802bd2e8287cb60
+verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 verified_paths: [crates/vault-core/src/domains.rs]
 owner: visionGraph corpus maintainer
 review_trigger: domain identity, vocabulary or graph-tier format change
@@ -77,10 +77,39 @@ record, not to this one.
 
 Class pages read the older key source-domain too. A domain is a plain name; anything else counts as not written.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`7562b79ae`, A domain has at most 64 characters)
 
 A longer value counts as not written. The record says what a page without a domain costs in the layout.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
+
+## Checked 2026-12-26 at `2092e3cfe`, clause by clause
+
+**The code differs from this record in the points below.** 7 clauses hold, 1 differ, 2 cannot be shown from the source, 1 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+
+2 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
+
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
+**Differs**
+
+- Not every kind of page reads its domain by one rule: the server's sync does, the publication build reads `domain` only (`crates/vault/src/model.rs:391`). (VC-VAULT-RULES-NOT-ENFORCED)
+
+The decision is not changed by this note. The ids are rows of the open-work register.
+
+**Not shown**
+
+- The explorer uses the same append-only order, descriptors and theme colours
+- The 922 public drafts are published through the SHA-pinned site pipeline and are live
+
+**Holds**
+
+- Space and earth domains are appended; existing domain and category IDs do not move (`crates/vault-core/src/domains.rs:4-18`, `crates/vault/src/build/graph_tiers.rs:87`)
+- Vocabulary and Turtle builder know both roots (`crates/vault-core/src/consistency.rs:50-60`, `crates/vault/src/build/turtle.rs:61`)
+- Graph tiers and WebVOWL label and colour both (`crates/vault/src/build/graph_tiers.rs:62-64`, `crates/vault/src/build/webvowl.rs:32-33`)
+- No disjointness axiom is added between domains (`crates/vault/src/validate.rs:691-717`)
+- Overview indices put domains first, then categories, from the registry length (`crates/vault/src/build/graph_tiers.rs:686`)
+- One shared registry serves publication, runtime roots and GPU class IDs (`src/services/github_sync_service.rs:3926`, `src/actors/gpu/force_compute_actor.rs:1607`)
+- A fresh store ingests (missing assert graph tolerated) and sync_corpus fails on stage errors (`crates/visionclaw-adapters/src/oxigraph_ontology_repository.rs:3622`, `src/services/github_sync_service.rs:3471`)

@@ -3,11 +3,11 @@ id: ADR-2061
 title: Validate the GPU analytics kernels against the CPU reference oracle
 date: 2026-09-05
 decision_status: accepted
-implementation_status: complete
+implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 2479c8201ee84d8bf0a4c2af5a8522225c4f3bc0
+verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 verified_paths: [crates/visionclaw-gpu/src/cuda_sources/gpu_clustering_kernels.cu, crates/visionclaw-gpu/tests/analytics_oracle_conformance.rs, docs/GPU-wire-abi.md]
 owner: jjohare
 review_trigger: Before any claim that Louvain, PageRank or DBSCAN output is trustworthy, or before a release that surfaces community/centrality/cluster values to users; activates when a rebuilt running backend serves Louvain/PageRank/DBSCAN output that is checked against the CPU oracle
@@ -325,25 +325,25 @@ So the limits recorded for LOF here (the grid's extent, a 32-entry neighbourhood
 
 The single-pass LOF kernel is deleted; the staged LOF kernels the server runs keep their oracle test. K-means and PageRank sums gain barriers. No tolerance or fixture changes.
 
-**The decision holds.** The GPU crate's accuracy tests passed on an RTX A6000 with the change.
+**Not checked clause by clause** (corrected 2026-12-26). The GPU crate's accuracy tests passed on an RTX A6000 with the change.
 
 ## Re-verified 2026-12-23 (`65727989b`, neighbours follow a held node)
 
 `docs/GPU-wire-abi.md` gains a paragraph on `ForceExtras`. The analytics kernels and the trust table are unchanged.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-23 (`19e100494`, the revamp branches together)
 
 The unused-kernel removal (`1eb37f599`) and the held-node change (`65727989b`) were each checked against this record on their own branches; the notes above say how.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-23 (`6581f3852`, withdrawn features)
 
 The two stress kernels, which no code could reach, left `gpu_clustering_kernels.cu` (ADR-2247). The kernels checked against the oracle are unchanged, and the GPU suites pass.
 
-**The decision holds.** Checked by reading the diff; the server, GPU and client suites pass.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the server, GPU and client suites pass.
 
 ## Re-verified 2026-12-24 (`4522892bd`, one copy of each GPU kernel)
 
@@ -402,25 +402,25 @@ weights with those it has (`links_fingerprint`); the same graph uploaded again k
 
 Community detection reads each link once and is otherwise unchanged (ADR-2061, amendment of 2026-12-24). Nothing this record describes has changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`191e3d227`, a kernel without a caller removed)
 
 init_communities_kernel, which only a test called, is removed. Nothing this record describes has changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`35c228cfa`, community weights added up on the host)
 
 The host adds up community weights between Louvain passes, in node order (ADR-2061). Nothing this record describes has changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`eaf3fd247`, communities contracted on the host, main taken in)
 
 Communities are contracted on the host in node order, and two clustering kernels are gone (ADR-2061, ADR-2238). Main with pins that follow their page (#117) is in. What this record describes has not changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Amendment — 2026-12-24: Louvain and Leiden run on the host
 
@@ -467,7 +467,7 @@ million directed links. The real graph of 9,909 nodes, with its weights, went fr
 
 Louvain and Leiden run on the host (ADR-2061, amendment of 2026-12-24); their kernel and its buffer are gone. Nothing else this record describes has changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Amendment — 2026-12-24: the layout does not wait for a community search
 
@@ -530,4 +530,31 @@ nothing on the real graph takes 89 ms instead of 61 (Leiden, best of five on a b
 
 Tests only: a GPU test fails when a card is required and says so when it skips.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
+
+## Checked 2026-12-26 at `2092e3cfe`, clause by clause
+
+**The code differs from this record in the points below.** 10 clauses hold, 1 differ, 0 cannot be shown from the source, 1 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+
+10 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
+
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
+**Differs**
+
+- No test asserts the bar for LOF, the exact set above the 95th percentile. The remaining test looks at the first place only. (VC-CHECKS-PROMISED-NOT-RUN)
+
+The decision is not changed by this note. The ids are rows of the open-work register.
+
+**Holds**
+
+- A conformance suite compares each GPU analytics kernel with the CPU oracle on fixtures (`crates/visionclaw-gpu/tests/analytics_oracle_conformance.rs`, `src/actors/gpu/clustering_actor.rs:561`)
+- PageRank: every fixture, per-node difference < 1e-4 and exact top-decile order (by search)
+- DBSCAN: exact labels up to permutation, noise included (by search)
+- LOF: per-point difference < 1e-3 (by search)
+- Louvain/Leiden bars on the host: two_clique optimal, triangle and star one community, canonical_live_scale within 0.05 of the planted modularity, reported modularity equal to the oracle's (`src/utils/communities.rs:864-912`)
+- Host search: move, split into connected parts, refine (Leiden), contract, rounds until one gains nothing; deterministic; non-finite weight counts as 0; at most 100 looks per node on average, then … (`src/utils/communities.rs`)
+- Groups stay when little changes: search from the previous groups and from nothing, take the latter only if more than 0.01 better (`src/utils/communities.rs`)
+- The layout does not wait: search on its own thread, one at a time, given up on a graph change, retried after a panic or 3,600 steps, no skipped steps while searching (`src/utils/unified_gpu_compute/community.rs`, `buffers.rs:302-315`)
+- Detection route: engine released after copying links and ids, runs take turns, up to three runs if the graph changes, starts from wire groups for the same method and resolution, community_id is the … (`src/actors/gpu/clustering_actor.rs`)
+- The trust table records a kernel as trusted only once its test passes (`docs/GPU-wire-abi.md:233-250`)

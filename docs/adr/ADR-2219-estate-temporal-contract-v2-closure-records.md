@@ -9,7 +9,7 @@ evidence_class: source+test
 acceptance_boundary: "Source present at a33927b16 and the adapters-crate tests recorded in Verification (2026-12-04, 462deb34b); the 2026-12-04 store rewrite is reported by its tool output only. Establishes neither that the deployed build reads the rewritten store nor any live acceptance."
 supersedes: []
 superseded_by: []
-verified_commit: b922d77ede6849d11fcaae40d3d045918e798051
+verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 verified_paths: [crates/visionclaw-adapters/src/provenance_writer.rs, crates/visionclaw-adapters/src/corpus_history.rs, crates/visionclaw-adapters/src/temporal_rewrite.rs, crates/visionclaw-adapters/src/temporal_export.rs, crates/visionclaw-adapters/src/temporal_vocab.rs, crates/visionclaw-adapters/src/legacy_v2.rs, crates/visionclaw-adapters/tests/temporal_contract.rs, crates/visionclaw-adapters/tests/temporal_conformance.rs, scripts/check-temporal-conformance.sh]
 owner: jjohare
 review_trigger: the v2-to-v3 store rewrite being run on the live volume (amend the 2026-12-04 section with the date and figures), or a change to the contract in ontomark conformance/temporal or to upstream memory-ontology temporal terms
@@ -149,4 +149,33 @@ The two header fields `evidence_class` and `acceptance_boundary` were added in t
 
 Results carry the numbering they were worked out for; values move with their pages at a renumbering (ADR-2252, point 16).
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
+
+## Checked 2026-12-26 at `2092e3cfe`, clause by clause
+
+**Holds as far as the source can show.** 13 clauses hold, 0 differ, 2 cannot be shown from the source, 2 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+
+1 earlier section above said that the decision holds without recording a check of each clause; it says so now, and what it tells of diffs and test runs stands.
+
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
+**Not shown**
+
+- The IRIs match agentbox uris.js byte for byte.
+- The exported data passes upstream's shapes, and the live store was rewritten with the recorded figures.
+
+**Holds**
+
+- Contract v3 (2026-12-04) uses upstream agent-memory terms. (`crates/visionclaw-adapters/src/temporal_vocab.rs`)
+- A version carries no end; it is a prov:Entity with statement, validFrom, recordedFrom, activity and agent. (`crates/visionclaw-adapters/src/provenance_writer.rs:504`)
+- A separate closure record closes a version, and invalid closures are rejected. (`provenance_writer.rs:633`)
+- State is computed from versions and closures on both clocks. (`provenance_writer.rs:795`, `src/handlers/api_handler/ontology/mod.rs:1620`)
+- Version and closure IRIs hash the stated inputs to sha256-12 under the agent scope. (`provenance_writer.rs:375`)
+- Writers: corpus sync writes closure records with its own activity, open means no closure, build_correction exists, and the listed old helpers are deleted. (`crates/visionclaw-adapters/src/corpus_history.rs:298`, `provenance_writer.rs:759`)
+- Monotonic instants depend on full syncs being serialised (stated as a limitation: nothing prevents overlap). (`src/services/github_sync_service.rs:457`, `src/adapters/sqlite_settings_repository.rs:386`)
+- Provenance timestamps are canonical and invalid ones are refused. (`crates/visionclaw-adapters/src/provenance_emitter.rs:157-161`)
+- The v3 rewrite is offline, a dry run by default, refuses unknown forms, rehearses on a copy, applies in one transaction and verifies. (`crates/visionclaw-adapters/src/temporal_rewrite.rs:164`)
+- A read-only guard logs an error at boot and stops history recording while old forms remain. (`src/app_state.rs:437-451`, `corpus_history.rs:233`)
+- Append-only in operation, with only the named exceptions. (`src/adapters/oxigraph_graph_repository.rs:1213-1217`, `sparql_migrations.rs:128`)
+- The shared vector file and frozen store fixture are the recorded ones. (`tests/fixtures/temporal/estate-temporal-v3.json`, `crates/visionclaw-adapters/tests/temporal_contract.rs:32`)
+- Attribution to memory-ontology is in NOTICE. (by search)

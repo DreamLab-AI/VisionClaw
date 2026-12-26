@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 790974b740fa742b4619d96b79c6481eda58e483
+verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 verified_paths: [src/handlers/ontology_agent_handler.rs, tests/rec1_route_guard.rs, crates/vault/src/main.rs, crates/vault/src/propose.rs]
 owner: jjohare
 review_trigger: "the first caller reported still POSTing to /api/ontology-agent/propose; any change to the 410 body, or any new HTTP ontology write route"
@@ -151,7 +151,7 @@ Governed change on branch `feat/revive-and-archive-2026-12-21`, up to `0e5a7247f
 
 Governed change on branch `feat/adr-followups-b-2026-12-21`, from `57e2960d6`: `crates/vault/src/propose.rs` changed only in test vocabularies, `crates/vault/src/main.rs` in the argument to `Vault::rules` for `vault verify` (`6cca64519`). Proposals still go out as forum ActionRequests.
 
-**The decision holds.** Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.
 
 ## Re-verification — 2026-12-22 (`5b27585e1`)
 
@@ -160,7 +160,7 @@ Governed changes in `ed35652a5..5b27585e1`, where the finished branches of 2026-
 - `crates/vault/src/main.rs`: the read-only `vault gaps` command, and the visibility rules take the vocabulary itself. `certify`, `propose` and `apply` are unchanged.
 - `crates/vault/src/propose.rs`: test fixtures declare vocabulary 3.
 
-**The decision holds.** Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).
+**Not checked clause by clause** (corrected 2026-12-26). Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).
 
 ## Re-verification — 2026-12-22 (`3c649bac5`)
 
@@ -173,7 +173,7 @@ Governed changes in `5b27585e1..94ec690d8`:
 - `crates/vault/src/main.rs`: `vault verify` loads its own pages and reports `CONTENT UNPROVEN`; after the merge it takes the publication rule from the vocabulary itself. `vault gaps` stands beside it.
 - `crates/vault/src/propose.rs`: a proposal is diffed against the page's own bytes, and one that `vault apply` could not write exactly is blocked before anyone signs it.
 
-**The decision holds.** At the merge `0a25cc90a` the workspace's tests gave 4474 passed and 36 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), and the list of process spawns, which lacked `crates/vault/src/history.rs` and passes at `94ec690d8`. `vault` passes with `apply` (438), with default features, and with none (415).
+**Not checked clause by clause** (corrected 2026-12-26). At the merge `0a25cc90a` the workspace's tests gave 4474 passed and 36 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), and the list of process spawns, which lacked `crates/vault/src/history.rs` and passes at `94ec690d8`. `vault` passes with `apply` (438), with default features, and with none (415).
 
 ## Re-verification — 2026-12-22 (`527657593`)
 
@@ -186,7 +186,7 @@ The vault follow-ups are merged. Governed changes in `94ec690d8..0d568ff0b`:
 - `crates/vault/src/main.rs`: the change this record's note for `527657593` describes; the merge altered nothing in it.
 - `crates/vault/src/propose.rs`: the change this record's note for `527657593` describes; the merge altered nothing in it.
 
-**The decision holds.** At the merge `a6ef16f33` the workspace's tests gave 4481 passed and 35 failed, the library tests that fail by the same name at `57e2960d6` (no GPU here). `vault` passes with `apply` (450) and with no default features (416), and `vault` with `vault-core` by default (698).
+**Not checked clause by clause** (corrected 2026-12-26). At the merge `a6ef16f33` the workspace's tests gave 4481 passed and 35 failed, the library tests that fail by the same name at `57e2960d6` (no GPU here). `vault` passes with `apply` (450) and with no default features (416), and `vault` with `vault-core` by default (698).
 
 ## Re-verification — 2026-12-22 (`bf02b0977`)
 
@@ -199,34 +199,60 @@ The socket sign-in branch and its later tests are merged; comments, some test na
 - `crates/vault/src/main.rs`: formatting only; comments only.
 - `crates/vault/src/propose.rs`: formatting only; comments only.
 
-**The decision holds.** At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
+**Not checked clause by clause** (corrected 2026-12-26). At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
 
 ## Re-verified 2026-12-24 (`bafa13cc0`, unreadable settings are named by their place)
 
 The .env reader, two argument checks and the help of the vault commands changed; no setting has another meaning.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`61d9caeb2`, names of hidden pages in class IRIs)
 
 `src/handlers/ontology_agent_handler.rs` passes the ontology on when it asks what is hidden from the caller. How proposals are made and decided is as before.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`fcd363ca7`, The fourth candidate)
 
 Its parts together; no decision changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`7b935acf5`, ADR-2267)
 
 Point 3 no longer describes the tree: nothing called `OntologyMutationService` after this record retired its route, so it is removed, with `ProposeInput`. The three error prefixes live in `src/services/proposal_spine.rs`. `src/handlers/ontology_agent_handler.rs` changes in comments only; `/propose` still answers 410.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`790974b74`, server-tidy with the fifth candidate)
 
 Comments only: the service behind the retired route is deleted (ADR-2267). The route still answers as retired.
 
-**The decision holds.** Checked by reading the diff to main.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff to main.
+
+## Checked 2026-12-26 at `2092e3cfe`, clause by clause
+
+**The code differs from this record in the points below.** 8 clauses hold, 2 differ, 0 cannot be shown from the source, 1 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+
+10 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
+
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
+**Differs**
+
+- `POST /api/ontology-agent/propose` answers 410 only to callers who may write. The gate answers the others 401 or 403 first. (VC-PROPOSE-BEHIND-GATE)
+- So callers are told that their credentials are the problem, which this record set out to avoid. (VC-PROPOSE-BEHIND-GATE)
+
+The decision is not changed by this note. The ids are rows of the open-work register.
+
+**Holds**
+
+- 1b. The 410 body names the replacement command, decision outcomes, apply path and the records. (`ontology_agent_handler.rs:298-310`)
+- 2a. The nested /propose sub-scope, RequireAuth and RateLimit are removed; /propose is a plain route. (`ontology_agent_handler.rs:460-475`)
+- 4. ProposeRequest is deleted. (`ontology_agent_handler.rs:92`)
+- 5. ontology_propose is not in the status capability list. (`ontology_agent_handler.rs:427-445`)
+- 6a. The REC-1 guard asserts 410 to authenticated and unauthenticated callers, with a body naming vault propose. **But:** the test mounts the route without the gate, so it does not see the first point above. (`tests/rec1_route_guard.rs`)
+- 6b. /ontology/{load,load-axioms} stay gated power_user().mutations_only(). (`src/handlers/api_handler/ontology/mod.rs:1773`)
+- Title and context: vault propose runs Whelk and the conflict detector as blockers and posts a forum kind-31402. (`crates/vault/src/propose.rs`, `crates/vault/src/nostr.rs:110-122`)
+- Apply half (notes of 2026-12-20 and 2026-12-21): a signed 31403 is applied by 'vault apply', replacing agentbox's guarded vault edit. (`crates/vault/src/main.rs:475`, `crates/vault/Cargo.toml`)

@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 790974b740fa742b4619d96b79c6481eda58e483
+verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 verified_paths: [Cargo.toml, Cargo.lock, crates/vault/Cargo.toml, crates/vault/src/main.rs, crates/vault/tests/shared_layout.rs, src/services/corpus_source/local.rs]
 owner: jjohare
 review_trigger: a layout or discovery change, Ontomark dependency upgrade, or producer cutover
@@ -156,7 +156,7 @@ Governed change on branch `feat/revive-and-archive-2026-12-21`, up to `0e5a7247f
 
 Governed change on branch `feat/adr-followups-b-2026-12-21`, from `57e2960d6`: `Cargo.lock` moves `ontomark-parse` 0.1.4 to 0.1.5 and drops `vault-core`'s `bech32` edge; `crates/vault/src/main.rs` changed one argument and `crates/vault/tests/shared_layout.rs` its fixture's vocabulary version (`1b98e6c6b`, `6cca64519`). The layout checks still come from ontomark's crate; `shared_layout` passes.
 
-**The decision holds.** Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.
 
 ## Re-verification — 2026-12-22 (`5b27585e1`)
 
@@ -167,7 +167,7 @@ Governed changes in `bd1b49b28..5b27585e1`, where the finished branches of 2026-
 - `crates/vault/src/main.rs`: the read-only `vault gaps` command, and the visibility rules take the vocabulary itself. `certify`, `propose` and `apply` are unchanged.
 - `crates/vault/tests/shared_layout.rs`: fixtures declare vocabulary 3.
 
-**The decision holds.** Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).
+**Not checked clause by clause** (corrected 2026-12-26). Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).
 
 ## Re-verification — 2026-12-22 (`3c649bac5`)
 
@@ -182,7 +182,7 @@ Governed changes in `5b27585e1..94ec690d8`:
 - `crates/vault/Cargo.toml`: `ontomark-parse` as a development dependency.
 - `crates/vault/src/main.rs`: `vault verify` loads its own pages and reports `CONTENT UNPROVEN`; after the merge it takes the publication rule from the vocabulary itself. `vault gaps` stands beside it.
 
-**The decision holds.** At the merge `0a25cc90a` the workspace's tests gave 4474 passed and 36 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), and the list of process spawns, which lacked `crates/vault/src/history.rs` and passes at `94ec690d8`. `vault` passes with `apply` (438), with default features, and with none (415).
+**Not checked clause by clause** (corrected 2026-12-26). At the merge `0a25cc90a` the workspace's tests gave 4474 passed and 36 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), and the list of process spawns, which lacked `crates/vault/src/history.rs` and passes at `94ec690d8`. `vault` passes with `apply` (438), with default features, and with none (415).
 
 ## Re-verification — 2026-12-22 (`527657593`)
 
@@ -194,7 +194,7 @@ The vault follow-ups are merged. Governed changes in `94ec690d8..0d568ff0b`:
 
 - `crates/vault/src/main.rs`: the change this record's note for `527657593` describes; the merge altered nothing in it.
 
-**The decision holds.** At the merge `a6ef16f33` the workspace's tests gave 4481 passed and 35 failed, the library tests that fail by the same name at `57e2960d6` (no GPU here). `vault` passes with `apply` (450) and with no default features (416), and `vault` with `vault-core` by default (698).
+**Not checked clause by clause** (corrected 2026-12-26). At the merge `a6ef16f33` the workspace's tests gave 4481 passed and 35 failed, the library tests that fail by the same name at `57e2960d6` (no GPU here). `vault` passes with `apply` (450) and with no default features (416), and `vault` with `vault-core` by default (698).
 
 ## Re-verification — 2026-12-22 (`bf02b0977`)
 
@@ -207,7 +207,7 @@ The socket sign-in branch and its later tests are merged; comments, some test na
 - `crates/vault/src/main.rs`: formatting only; comments only.
 - `src/services/corpus_source/local.rs`: example names only: one folder and one page now have invented names.
 
-**The decision holds.** At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
+**Not checked clause by clause** (corrected 2026-12-26). At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
 
 ## Re-verification — 2026-12-23 (`2a820b9ce`)
 
@@ -217,37 +217,37 @@ Governed changes in `c108c4b97..2a820b9ce`, branch `revamp/server-truth`: `Cargo
 
 `Cargo.lock`: `visionclaw-xr-presence` uses `serde_json`, already locked, in its tests. The `ontomark-compile` entry is unchanged.
 
-**The decision holds.** Checked by reading the diff; the server's library tests gave 2,293 passed, 0 failed, 43 ignored, with `desk_presence` (11), `speech_socket_auth` (58) and `xr_room_admission` (14) all passing.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the server's library tests gave 2,293 passed, 0 failed, 43 ignored, with `desk_presence` (11), `speech_socket_auth` (58) and `xr_room_admission` (14) all passing.
 
 ## Re-verified 2026-12-24 (`acb40e6c1`, no log reuse)
 
 The graph store is built from Oxigraph 0.4.11 with RocksDB's log reuse switched off, and flushed after each sync again (ADR-2253). What is read, written and served is unchanged.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`1de00147b`, ADR-2262)
 
 `Cargo.toml` and `Cargo.lock` gain `rmp-serde` and what it needs. The `ontomark-compile` entry is unchanged.
 
-**The decision holds.** Checked by reading the diff; the server crate's tests gave 2,735 passed, 0 failed, 90 ignored.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the server crate's tests gave 2,735 passed, 0 failed, 90 ignored.
 
 ## Re-verified 2026-12-24 (`6c1981b2a`, main taken in)
 
 Main with one engine per start (#107), the reload that keeps places (#111) and the headset's voice (#115) taken in; none of them touches how the store is opened or flushed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`5f78b4651`, review of ADR-2264 and main taken in)
 
 The only change to `Cargo.toml` since is the comment on `secp256k1`, which now names what still uses it (the proposal spine); no dependency, feature or profile changes. The `ontomark-compile` entry and `Cargo.lock` are unchanged by it.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`8f76116aa`, with #132)
 
 The cited code holds.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`ed004f546`, links to hidden pages, shares judged by identity)
 
@@ -257,28 +257,52 @@ The cited code holds.
 
 `src/services/corpus_source/local.rs` gains `roster()`, which reads the attribution file. The layout checks are unchanged.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`0223abd74`, links in every text a reader gets)
 
 `src/services/corpus_source/local.rs` also names the files that are no pages. It reads no text of them, and follows a link to a folder only within the vault. The checks of the configured roots and the page walk are as before.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`bafa13cc0`, unreadable settings are named by their place)
 
 The .env reader, two argument checks and the help of the vault commands changed; no setting has another meaning.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`f8e2f39f7`, The fourth candidate)
 
 Its parts together; no decision changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`790974b74`, server-tidy with the fifth candidate)
 
 `local.rs` gains the reading of the roster. The layout checks are as before.
 
-**The decision holds.** Checked by reading the diff to main.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff to main.
+
+## Checked 2026-12-26 at `2092e3cfe`, clause by clause
+
+**Every clause in force holds in the source.** 13 clauses hold, 0 differ, 0 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+
+16 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
+
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
+**Holds**
+
+- vault/shared-layout and server shared-corpus-layout are default features (`crates/vault/Cargo.toml:20-22`, `Cargo.toml:260-262`)
+- Registry dependency ontomark-compile >=0.6.3,<0.7 without its default reasoner feature (`Cargo.toml:45`, `crates/vault/Cargo.toml:33`)
+- No cross-repository path dependency ships (`Cargo.toml`, `/Cargo.toml`)
+- vault shares canonical ancestor discovery and validates its estate layout (`crates/vault/src/main.rs:440-458`, `src/input/vocabulary.rs:507-523`)
+- vault keeps vault-core vocabulary parsing and the existing producer (`crates/vault/src/main.rs:23`)
+- A layout refusal exits 2 before build promotion (`crates/vault/src/main.rs:416-420`, `crates/vault/tests/shared_layout.rs`)
+- The local source checks configured roots before listing: canonical, inside the repository, no alias, no containment (`src/services/corpus_source/local.rs`, `src/profile/layout.rs:140-165`)
+- Missing optional halves remain skippable (`src/services/corpus_source/local.rs`)
+- Child symlinks are skipped in the page walk (`src/services/corpus_source/local.rs:208-215`)
+- Prefixes and fetched files must stay within the configured roots (`src/services/corpus_source/local.rs:94-111`)
+- Feature-off builds preserve the old path (`src/services/corpus_source/local.rs:92-93`, `crates/vault/src/main.rs:433-439`)
+- Root checks are configuration validation, not a defence against concurrent replacement; GitHub ingestion is outside (`layout.rs:180-189`, `docs/VAULT-corpus-format.md`)
+- The format contract moves to 3.0.0 (`docs/VAULT-corpus-format.md:577`)

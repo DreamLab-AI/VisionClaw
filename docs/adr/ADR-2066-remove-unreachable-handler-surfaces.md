@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: b00c28a0d766c8cf46cd00b100dab60ef2dd74a4
+verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 verified_paths: []
 owner: jjohare
 review_trigger: any future `.configure()` call, actor `Handler` impl, or `app_data` registration that would make one of the removed surfaces reachable again — re-derive the ADR from scratch rather than un-deleting this code
@@ -184,3 +184,22 @@ $ grep -rn "FastWebSocketServer\|SetNodeSSSP\|ProtectedSettingsActor\|get_api_ke
 ## Note — 2026-12-22 (`fix/socket-followups-2026-12-22`)
 
 The notification socket this record describes as only tracking subscriptions now delivers: `src/handlers/pod_notifications.rs` replaces it, and `PublishedStorage` announces each write and delete made through it. The unused `storage_rx` field stays removed. The decision holds.
+
+## Checked 2026-12-26 at `2092e3cfe`, clause by clause
+
+**Every clause in force holds in the source.** 10 clauses hold, 0 differ, 0 cannot be shown from the source, 2 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
+**Holds**
+
+- handle_ragflow_chat is gone; chat goes through EnhancedRagFlowHandler::chat_enhanced (`src/handlers/ragflow_handler.rs:210`, `src/handlers/api_handler/mod.rs:114`)
+- The QUIC transport types, helpers and server are gone (`Cargo.toml`)
+- SetNodeSSSP and the node_sssp map are gone (`tests/sssp_integration_test.rs:115`)
+- The ProtectedSettings types and get_nostr_user are gone; the Nostr handler's own get_api_keys route remains (`src/handlers/nostr_handler.rs:63`)
+- The inference handler, service, event triggers and routes are gone; post-sync reasoning stays live (`src/api_routes.rs:148`, `src/handlers/mod.rs:42-50`)
+- MultiMcpVisualizationMessage, its four create methods, SwarmInfo and GlobalTopology are gone (by search)
+- The unused storage_rx is gone, and pod changes the server makes are announced by pod_notifications (`src/handlers/pod_notifications.rs:182-200`, `solid_proxy_handler.rs:1752`)
+- Ontology writes to the pod announce their changes (`src/services/ontology_generation.rs:54-70`)
+- The bots visualisation socket honours pause and resume (`src/handlers/bots_visualization_handler.rs:27`)
+- get_real_agent_data is gone; the socket's first frame has an empty roster, and the snapshot GET gives real agents (`bots_visualization_handler.rs:44-46`)

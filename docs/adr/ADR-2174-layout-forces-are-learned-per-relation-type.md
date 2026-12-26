@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: aff2c40ff47874cb1b32fa73851a9c370cf8175b
+verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 relates: [ADR-2028, ADR-2029, ADR-2035, ADR-2143]
 verified_paths: [crates/relational-field/PREREGISTRATION.md, crates/relational-field/results/h1/summary.json, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu, crates/visionclaw-gpu/src/cuda_sources/semantic_forces.cu, crates/visionclaw-domain/src/types/physics_config.rs, src/utils/unified_gpu_compute/execution.rs]
 owner: jjohare
@@ -81,19 +81,19 @@ The changes to the kernel files are deletions of code nothing launched, plus the
 
 The hold-only follow share is not a per-relation force and adds no `SimParams` field, settings key or wire frame.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-23 (`19e100494`, the revamp branches together)
 
 The unused-kernel removal (`1eb37f599`) and the held-node change (`65727989b`) were each checked against this record on their own branches; the notes above say how.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-23 (`6581f3852`, withdrawn features)
 
 The features withdrawn by ADR-2247 left these paths, and `revamp/land` was merged. What this decision relies on is still there; this branch only deletes in these files.
 
-**The decision holds.** Checked by reading the diff; the server, GPU and client suites pass.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the server, GPU and client suites pass.
 
 ## Re-verified 2026-12-24 (`4522892bd`, one copy of each GPU kernel)
 
@@ -107,55 +107,55 @@ Since the last stamp, `execution.rs` changed in one test comment only. The relat
 
 Community detection runs once per graph and settings, and the route refuses detector values that the engine cannot use (ADR-2140, amendment of 2026-12-24). Nothing else here changes.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`ca540a85d`, linear Louvain pass)
 
 Community detection reads each link once and is otherwise unchanged (ADR-2061, amendment of 2026-12-24). Nothing this record describes has changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`cc342282a`, new link weights detect communities again)
 
 The engine detects communities again when the links' weights change (ADR-2061), and the merge of a settings patch repairs stored detector settings in one function. Nothing this record describes has changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`35c228cfa`, community weights added up on the host)
 
 The host adds up community weights between Louvain passes, in node order (ADR-2061). Nothing this record describes has changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`eaf3fd247`, communities contracted on the host, main taken in)
 
 Communities are contracted on the host in node order, and two clustering kernels are gone (ADR-2061, ADR-2238). Main with pins that follow their page (#117) is in. What this record describes has not changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`b7daef001`, communities found on the host)
 
 Louvain and Leiden run on the host (ADR-2061, amendment of 2026-12-24); their kernel and its buffer are gone. Nothing else this record describes has changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`799f2324b`, community search beside the layout)
 
 The community search runs on a copy of the links while the layout goes on (ADR-2061, amendment of 2026-12-24). Nothing else this record describes has changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`26581b016`, one community search at a time)
 
 A community search keeps its place until its thread ends, an unchanged graph is not searched again, and detection runs take turns (ADR-2061, amendment of 2026-12-24). What this record describes is as it was.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`8dd1d2bca`, steady groups with one search at a time)
 
 Community searches start from the previous groups, one at a time, and a community goes on the wire under its stable id (ADR-2061 and ADR-2206, amendments of 2026-12-24). No frame, force or stored setting changes; what this record describes is as it was.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`a37812d82`, two more assertions in tests)
 
@@ -163,31 +163,31 @@ Community searches start from the previous groups, one at a time, and a communit
 
 Only tests changed. What this record describes is as it was.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`489ad61d2`, a test allows for a better grouping)
 
 Only a test changed. What this record describes is as it was.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`07e1482a1`, searches go on until nothing is gained)
 
 Only when a community search ends has changed, as ADR-2061 says.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`2479c8201`, GPU tests do not skip unseen)
 
 Tests only: a GPU test fails when a card is required and says so when it skips.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`8980050aa`, GPU tests run on request)
 
 The cited tests ask for the GPU through test_device; the cited code is unchanged.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`e867a419e`, Every class lies below all its parents, and an old switch that did nothing is turned off once)
 
@@ -198,7 +198,7 @@ A stored "DAG Layering: on" from before is archived and turned off once, so that
 Not run on a card yet: the new card test, and the goldens semantic_dag and semantic_production, which have to
 be recorded anew because the force changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`29a4bf375`, Measure a step with and without the hierarchy levels)
 
@@ -207,7 +207,7 @@ fails if the force did not separate the levels, so that a force that did nothing
 It ran on the HP's GPU 0 at `4f3d8d33f`: 6.45 and 6.50 ms a step without the levels, 7.12 and 7.18 ms with
 them.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`b741917a7`, No height tells of a hidden page, and the order of the graph decides no level)
 
@@ -219,19 +219,19 @@ GET /api/semantic-forces/hierarchy-levels derives the levels for every caller fr
 see; GetHierarchyLevels through three actors is gone (ADR-2238 says where to read it).
 Not run on a card yet.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`9fa6e55b4`, one value per setting)
 
 `execution.rs`: `clusterStrength` is used as stored, without a second clamp and without its own 0.0001 threshold; 0 is off. `physics_config.rs`: comments only. No force is learned at run time, as decided.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`e280a0d99`, merge with candidate-8)
 
 The two branches read above are joined. `execution.rs`: one side applies the community pull as stored, so it also runs between 0 and 0.0001; the other only adds a measurement.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-26 (`462254797`, feat(gpu): a level alone decides the height of its nodes)
 
@@ -240,10 +240,42 @@ of order. sf_scatter_add_forces, the last step before the integration, now sets 
 a level to that pull. Default pull 0.5 instead of 0.03 (1.0 since `aff2c40ff`). Goldens semantic_dag and semantic_production recorded anew
 on the HP's RTX 6000 Ada.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-26 (`aff2c40ff`, fix(gpu): the pull of the levels is measured with the masses of the server)
 
 Default 1.0. The most linked nodes are up to five times as heavy as the test had them, so 0.5 was too slow.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
+
+## Checked 2026-12-26 at `2092e3cfe`, clause by clause
+
+**The code differs from this record in the points below.** 10 clauses hold, 2 differ, 1 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+
+24 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
+
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
+**Differs**
+
+- The axial term applies to every relation, not to directed ones only; the text can be read either way. (VC-RECORDS-WORDING)
+- Arm B0 replicates the older spring form, not the live default (linLog). (VC-RECORDS-WORDING)
+
+The decision is not changed by this note. The ids are rows of the open-work register.
+
+**Not shown**
+
+- H2 (RuVector's evolving edge weights as another learned relation type) is the next channel, preregistered separately before it runs
+
+**Holds**
+
+- Each relation type has its own learned stiffness κ_r ≥ 0, rest length L_r and bias b_r (`crates/relational-field/src/embed.rs:24-51`)
+- Positions and parameters are trained jointly by maximising logistic likelihood of recorded triples against negatively sampled corruptions; the edge term's negative gradient is a spring force plus an … (`embed.rs:105-119`)
+- The work lives in standalone crate crates/relational-field with its own [workspace], never touching the main lockfile (`crates/relational-field/Cargo.toml:10`, `Cargo.toml`)
+- Hypothesis, arms, splits, metrics and thresholds were fixed in PREREGISTRATION.md, committed before any experiment code or result (`PREREGISTRATION.md`)
+- A threshold changes only through a dated deviation entry that keeps the original (by search)
+- Arm B1 is a LINE-style untyped distance embedding; arm B2 is TransE in three dimensions (`embed.rs`, `src/bin/h1.rs:308-319`)
+- RF-sim: learned parameters only, loaded into the B0 simulator from a fresh random start (`h1.rs:325-326`)
+- Kernel, ABI, settings and wire are untouched by this decision until a follow-on ADR accepts an integration; no learned parameters ship to live physics (`visionclaw_unified.cu:118`, `ptx_loader.rs:353`)
+- The space, earth-observation and supply-chain slice is descriptive, has no thresholds, and every arm trains on the whole graph (`h1.rs:24-30`, `summary.json`)
+- Result reconciliation 2026-11-14: H1 not supported as stated; gates 2, 4 and 6 pass, 1, 3 and 5 fail; the negative result is preserved with the D2 exposure disclosure (`crates/relational-field/results/h1/summary.json`, `PREREGISTRATION.md:263-303`)

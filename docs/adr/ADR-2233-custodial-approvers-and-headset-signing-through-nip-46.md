@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: fc096c60def540a3973e699f0749ecf4c3c585dd
+verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 verified_paths: [src/services/acsp/forum_confirmation.rs, src/services/signed_decision.rs, src/services/headset_signer.rs, src/handlers/headset_signer_handler.rs, src/handlers/enrichment_proposals_handler.rs, src/adapters/sqlite_enrichment_repository.rs, migrations/sqlite/0008_decision_approver_label.sql, migrations/sqlite/0009_decision_supersessions.sql, migrations/sqlite/0010_case_lifecycle.sql, src/adapters/sqlite_enrichment_repository/lifecycle.rs, src/actors/case_application.rs, src/services/acsp/client.rs, src/actors/elevation_actor.rs, src/actors/decision_elevation_actor.rs, src/services/github_pr_service.rs, src/adapters/sqlite_enrichment_repository/lifecycle_properties.rs, src/adapters/sqlite_enrichment_repository/writer_scan.rs, src/config/security_profile.rs, xr-client/scripts/hud.gd, xr-client/scripts/hud_decisions.gd, client/src/features/control-center/governance/decisionHistory.ts, client/src/features/control-center/governance/AcspCaseQueue.tsx]
 owner: jjohare
 review_trigger: a change to VISIONCLAW_DECISION_APPROVERS labels or to the agent-only sign-off default; leaving development (see the checklist); a `nostr` or `nostr-sdk` version change (NIP-44 properties below); a headset that can hold a signer itself; a request to offer nostrconnect:// pairing
@@ -136,7 +136,7 @@ Governed change in `51982453a..91313d934` (branch `fix/golden-thread-2026-12-20`
 
 **Amendment of fact.** The body says only `bunker://` pairing is offered; from `91313d934` `nostrconnect://` pairing is offered too, with the same checks (the signer must report the signed-in human's key; nothing is stored otherwise). The decision itself (custodial labels, agent-only sign-off kept visible, headset decisions signed by the human's own signer through NIP-46) is unchanged.
 
-The decision holds.
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Note — 2026-12-21: the pairing store stays unencrypted, because nothing here is encrypted at rest
 
@@ -176,7 +176,7 @@ Governed change in `83aed36f9..c7a362f84` (branch `fix/golden-thread-2026-12-20`
 
 - The changes in this range are the fixes described in the note of 2026-12-21 above (`d46365b1a`, `eec89ba15`, `6913b069b`, `f8c55fa0f`, `b6712da9d`, `c7a362f84`).
 
-The decision holds.
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Note — 2026-12-21: an independent review — one admission, no reopened cases, supersessions recorded, the profile stated
 
@@ -562,7 +562,7 @@ Governed change in `57e2960d6..9f92ab6b5` (branch `feat/visibility-conformance-2
 
 **Behaviour change.** Pairing over a private relay needs that relay to be one of the two configured ones, and a stored pairing over another private relay stops working. **Not covered:** the address is looked up again when the library connects, so a name whose answer changes in between is not caught.
 
-**The decision holds.** `a_relay_at_an_internal_address_is_refused_before_connecting` and the loopback pairing tests pass.
+**Not checked clause by clause** (corrected 2026-12-26). `a_relay_at_an_internal_address_is_refused_before_connecting` and the loopback pairing tests pass.
 
 ## Note — 2026-12-22: the relay connection is pinned (`2eceab354`)
 
@@ -581,7 +581,7 @@ Governed changes in `ed35652a5..5b27585e1`, where the finished branches of 2026-
 - `src/services/headset_signer.rs`: a signer's relay must resolve to public addresses, and the connection goes to the address that was checked.
 - `xr-client/scripts/hud.gd`: Approve and Deny need a second press within six seconds (ADR-2033); the two buttons change their text while waiting. No tab, colour, layout or render setting changed.
 
-**The decision holds.** Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).
+**Not checked clause by clause** (corrected 2026-12-26). Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).
 
 ## Note — 2026-12-22: `not-held` is bounded, and narrower
 
@@ -606,7 +606,7 @@ Governed changes in `5b27585e1..94ec690d8`:
 - `src/handlers/enrichment_proposals_handler.rs`: the change that branch's own note (`3c649bac5`) describes; the merge altered nothing in it.
 - `src/services/acsp/forum_confirmation.rs`: the change that branch's own note (`3c649bac5`) describes; the merge altered nothing in it.
 
-**The decision holds.** At the merge `0a25cc90a` the workspace's tests gave 4474 passed and 36 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), and the list of process spawns, which lacked `crates/vault/src/history.rs` and passes at `94ec690d8`. `vault` passes with `apply` (438), with default features, and with none (415).
+**Not checked clause by clause** (corrected 2026-12-26). At the merge `0a25cc90a` the workspace's tests gave 4474 passed and 36 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), and the list of process spawns, which lacked `crates/vault/src/history.rs` and passes at `94ec690d8`. `vault` passes with `apply` (438), with default features, and with none (415).
 
 ## Note — 2026-12-22 (second): a forum API behind its relay is `not-yet-consistent`
 
@@ -629,7 +629,7 @@ The vault follow-ups are merged. Governed changes in `94ec690d8..0d568ff0b`:
 - `src/handlers/enrichment_proposals_handler.rs`: the change this record's note for `527657593` describes; the merge altered nothing in it.
 - `src/services/acsp/forum_confirmation.rs`: the change this record's note for `527657593` describes; the merge altered nothing in it.
 
-**The decision holds.** At the merge `a6ef16f33` the workspace's tests gave 4481 passed and 35 failed, the library tests that fail by the same name at `57e2960d6` (no GPU here). `vault` passes with `apply` (450) and with no default features (416), and `vault` with `vault-core` by default (698).
+**Not checked clause by clause** (corrected 2026-12-26). At the merge `a6ef16f33` the workspace's tests gave 4481 passed and 35 failed, the library tests that fail by the same name at `57e2960d6` (no GPU here). `vault` passes with `apply` (450) and with no default features (416), and `vault` with `vault-core` by default (698).
 
 ## Re-verification — 2026-12-22 (`bf02b0977`)
 
@@ -659,7 +659,7 @@ The socket sign-in branch and its later tests are merged; comments, some test na
 - `src/services/headset_signer.rs`: the socket branch's change, which its own note in this record describes; the merge altered nothing in it; comments, and example names in one test, only; formatting only; comments only.
 - `src/services/signed_decision.rs`: formatting only; comments only.
 
-**The decision holds.** At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
+**Not checked clause by clause** (corrected 2026-12-26). At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
 
 ## Re-verification — 2026-12-23 (`3cfb03d1c`)
 
@@ -667,7 +667,7 @@ The XR branch `revamp/xr-legible-hands` changes governed files:
 
 - `xr-client/scripts/hud.gd`: the case panel grows upwards. Before this, the reasoning line pushed Approve and Deny below the edge of the HUD, where they could be neither seen nor pressed. The rest is rail width and Key, Help and Pins text.
 
-**The decision holds.** The two presses, the reasoning line, the pairing page and the signer states are unchanged.
+**Not checked clause by clause** (corrected 2026-12-26). The two presses, the reasoning line, the pairing page and the signer states are unchanged.
 
 Checked by reading the change against the Decision, with `cargo test` in `xr-client/rust` (724 passed, 3 ignored) and headless GUT (731 of 740 passed; 6 fail on this machine's fonts, as they do without the change). No headset, real GPU or live server was used, so the acceptance boundary is unchanged.
 
@@ -679,31 +679,31 @@ Checked by reading the change against the Decision, with `cargo test` in `xr-cli
 
 The merged tree of the revamp branches. `src/handlers/enrichment_proposals_handler.rs`: the lock described above, and nothing else. Who may decide, and how a decision is verified, are unchanged.
 
-**The decision holds.** Checked by reading the diff; no test was run for this stamp.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; no test was run for this stamp.
 
 ## Re-verified 2026-12-23 (`753963027`, access follows the stored role)
 
 `security_profile.rs` gains one flag (ADR-2245). Approver labels and headset signing are untouched.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verification 2026-12-23 (branch `revamp/quest-hands`)
 
 `xr-client/scripts/hud.gd`: help text and hints for bare hands (ADR-2242). Pairing, signing and the second press on Approve and Deny are untouched. The headset's own device key is still only a device key: it must be paired or given a role.
 
-**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (627 library tests passed) and headless GUT (796 of 799 passed, 3 pending for want of a GL renderer). No headset was used.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (627 library tests passed) and headless GUT (796 of 799 passed, 3 pending for want of a GL renderer). No headset was used.
 
 ## Re-verified 2026-12-23 (`e4744face`, review of the bare-hand change)
 
 `hud.gd`: wording of the bare-hand Help rows only. Signing and approval are untouched.
 
-**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (771 passed, 3 ignored) and the GUT suite under software GL (806 of 806 passed). No headset was used.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (771 passed, 3 ignored) and the GUT suite under software GL (806 of 806 passed). No headset was used.
 
 ## Re-verified 2026-12-23 (`0c926d02b`, ADR-2246)
 
 `hud.gd`: a Server… button and the server's name on the Connection page, a "See the room" switch on the Headset page, two Help rows for the thumbstick, and a way to put the connection panel over the pages. Pairing, its page and its message format are untouched.
 
-**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (792 passed, 3 ignored) and the GUT suite under software GL (827 of 827 passed). No headset was used.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (792 passed, 3 ignored) and the GUT suite under software GL (827 of 827 passed). No headset was used.
 
 
 ## Re-verified 2026-12-23 (`753963027`, access follows the stored role)
@@ -712,93 +712,93 @@ The merged tree of the revamp branches. `src/handlers/enrichment_proposals_handl
 
 The features withdrawn by ADR-2247 left these paths, and `revamp/land` was merged. What this decision relies on is still there; this branch only deletes in these files.
 
-**The decision holds.** Checked by reading the diff; the server, GPU and client suites pass.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the server, GPU and client suites pass.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-23 (`ac6e13bec`, presence and the access rules together)
 
 `hud.gd` has the bare-hand Help wording and hints (ADR-2242). The signing controls are untouched.
 
-**The decision holds.** Checked by reading both sides' diffs in the merged tree; the server workspace tests gave 4,674 passed, 0 failed, 162 ignored.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading both sides' diffs in the merged tree; the server workspace tests gave 4,674 passed, 0 failed, 162 ignored.
 
 ## Re-verified 2026-12-24 (`2a3f96328`, the headset connection on main)
 
 The headset's server panel and certificate checks (ADR-2246) meet main's access rules (ADR-2245) in `security_profile.rs`, which this branch does not change. The signing controls and the approver rules are untouched.
 
-**The decision holds.** Checked by reading the merged tree, with its tests: `cargo test` in `xr-client/rust` (798 passed, 3 ignored) and the GUT suite (861 of 864 passed, 3 pending for want of a GL renderer). No headset was used.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the merged tree, with its tests: `cargo test` in `xr-client/rust` (798 passed, 3 ignored) and the GUT suite (861 of 864 passed, 3 pending for want of a GL renderer). No headset was used.
 
 ## Re-verified 2026-12-24 (`ec0f1129d`, ADR-2260)
 
 `hud.gd`: the Room row of the Session page also names the people at desks. Approving and signing are untouched.
 
-**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (804 passed, 3 ignored) and the GUT suite headless (870 passed, 3 pending, of 873). No headset was used.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (804 passed, 3 ignored) and the GUT suite headless (870 passed, 3 pending, of 873). No headset was used.
 
 ## Re-verified 2026-12-24 (`1de00147b`, ADR-2262)
 
 `hud.gd`: the Headset page gains two voice buttons and a line of text, and the microphone badge serves two uses. The approval path and the signer are untouched, and no spoken command reaches them.
 
-**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (818 passed, 3 ignored) and the GUT suite headless (900 passed, 3 pending, of 903). No headset was used.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (818 passed, 3 ignored) and the GUT suite headless (900 passed, 3 pending, of 903). No headset was used.
 
 ## Re-verified 2026-12-24 (`5c73dea65`, ADR-2263)
 
 `hud.gd`: only the Reset Layout and Unpin All buttons changed; the approval card is now drawn over every node (ADR-2263). Approving and signing logic is untouched.
 
-**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (804 passed, 3 ignored) and the GUT suite headless (898 passed, 3 pending, of 901). No headset was used.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (804 passed, 3 ignored) and the GUT suite headless (898 passed, 3 pending, of 901). No headset was used.
 
 ## Re-verified 2026-12-24 (`1c09c7041`, review of ADR-2263)
 
 `hud.gd`: Approve and Deny still take two presses, now 0.6 s apart; none counts until the card has been up for 0.8 s, nor while it is out of view or covered; and reasoning written for one case is no longer sent with another. What is sent, pairing and the signer states are untouched.
 
-**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (805 passed, 3 ignored) and the GUT suite headless (933 passed, 3 pending, of 936). No headset was used.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (805 passed, 3 ignored) and the GUT suite headless (933 passed, 3 pending, of 936). No headset was used.
 
 ## Re-verified 2026-12-24 (`b1228a888`, merge of ADR-2262 with ADR-2263)
 
 Each side was verified on its own above. In the scripts both changed, the one function touched by both is `_apply_hands_focus`: losing focus now lets go of a held node and stops a recording. The merge adds one rule: no decision counts while the voice card shows.
 
-**The decision holds.** Checked by comparing what each side changed since `df7996110`, and by the full headset suite on the merge.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by comparing what each side changed since `df7996110`, and by the full headset suite on the merge.
 
 ## Re-verified 2026-12-24 (`c0768af8e`, headset tidy)
 
 `hud.gd` lost two variables that were written and never read. The approval page and its signing are untouched.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`ed69d89ac`, Mute and text near the wearer)
 
 `hud.gd`: the Mute button works and names what it covers, and the header's microphone badge says when it is on. The signing and decision paths are untouched.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`116afaf29`, review of the headset tidy)
 
 `hud.gd`: the Key says "No community" for community 0, and that links lose a little strength as they breathe. The signing and decision paths are untouched.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`f0e9e1c2c`, silent agents)
 
 `hud.gd`: the Key and the Swarm tab have a row and a colour for "No word". The signing and decision paths are untouched.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`14e5100e0`, crowd and badges)
 
 `hud.gd`: one more row in the Key. The signing and decision paths are untouched.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`d7320614c`, the headset's menus)
 
 The card, its signer states and the reasoning keys have moved from `hud.gd` to `hud_decisions.gd` without a change to what is sent or shown of it. New is Later, which closes the card and decides nothing; the case waits in the Agents list, and a case decided elsewhere leaves it. Another server clears the list.
 
-**The decision holds.** Checked by reading the diff; `test_decisions.gd` and `test_hud_intervention.gd` pass.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; `test_decisions.gd` and `test_hud_intervention.gd` pass.
 
 ## Re-verified 2026-12-24 (`e6e9cdf85`, the signature setting is strict)
 
 The first start-up check refuses the same variables as the profile check. The cited code holds.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`cde8366c5`, reading the environment)
 
@@ -808,73 +808,73 @@ The cited code holds.
 
 `AcspCaseQueue.tsx`: a case with a reason typed but not sent is reported, without its words, as unsaved work when the person signs out. What is shown, signed and sent for a decision is unchanged.
 
-**The decision holds.** Checked by reading the diff; the client suite passed.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the client suite passed.
 
 ## Re-verified 2026-12-24 (`bcca246df`, third candidate)
 
 Merging #148, #150, #151 and #154 onto main changes the files this record cites only as those reviewed pull requests do.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`bafa13cc0`, unreadable settings are named by their place)
 
 The .env reader, two argument checks and the help of the vault commands changed; no setting has another meaning.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`9ab044389`, a full room in 47 calls, and pages in layout messages)
 
 `hud.gd`: a notice's end is timed by a clock that a test can replace. Who approves and how a decision is signed are untouched.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`f8e2f39f7`, The fourth candidate)
 
 Its parts together; no decision changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`7b935acf5`, ADR-2267)
 
 `src/services/github_pr_service.rs` loses `PrOwner::Proposal`, whose only user was `OntologyMutationService`. The elevation branch names are unchanged.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`86e89e892`, ADR-2267 merged with main)
 
 The merge joins two sides that were each verified above. `src/services/github_pr_service.rs` has only this branch's removals (ADR-2267). No approval or signing step changes.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`790974b74`, server-tidy with the fifth candidate)
 
 `PrOwner` loses the kind for unsigned proposals, which nothing made. Cases keep their branches; signing is as before.
 
-**The decision holds.** Checked by reading the diff to main.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff to main.
 
 ## Re-verified 2026-12-25 (`c149ba9b8`, both grips in a room again)
 
 `hud.gd`: the words of the hint on Fit view. Approvals and signing are untouched.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`5f65ac7d8`, both grips in a room, merged with main)
 
 The merge joins two sides that were each verified above: `hud.gd` has only the hint's words, `github_pr_service.rs` only main's removal. No approval or signing step changes.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`4aa169008`, Every kind of page reads its domain by one rule)
 
 Class pages read the older key source-domain too. A domain is a plain name; anything else counts as not written.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`9326305c2`, Restamp the decision records for the seventh bundle)
 
 All seven reviewed branches are in.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 
 
@@ -894,19 +894,19 @@ All seven reviewed branches are in.
 
 `hud.gd`: one line that passes the state of the new Spoken replies switch to its page. No approval or signing step changes.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`16cbfaa71`, Eighth bundle: reviewed parts together)
 
 engine-breaks e59177741 and spoken-replies e20b6edd2
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`b6c9fcde5`, the headset's pieces together)
 
 Several branches of the headset meet here, each verified on its own above. Where they touch the same files, both changes stand and nothing of this record is altered by their meeting.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`1f4fa7b12`, Ninth bundle: reviewed parts together)
 
@@ -919,60 +919,93 @@ does not ask the busy handler there, whatever the timeout. Two parts that open a
 meet that. All five stores now set the wait and try the switch again through one helper, for ten seconds at
 most. The tests hold the lock from a second connection; without the cure both fail.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`65f22efc1`, Ninth bundle: reviewed parts together)
 
 names c1857c582, headset-eight 5b63fba11, stores-wait-to-open 1daa805e0
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`9fa6e55b4`, one value per setting)
 
 `hud.gd` passes on whether the hierarchy's spheres act. Signing is untouched.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`e280a0d99`, merge with candidate-8)
 
 The two branches read above are joined. `hud.gd`: one side passes on whether Spheres act, the other the switch for spoken replies.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`2d095f242`, Ninth bundle: formatting of the joined write test, records stamped)
 
 The one write that touches both rules, as cargo fmt wants it.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-26 (`b8f6cae05`, fix(client): the corner panels open above the dock)
 
 KPIs, Status, Governance and Headset signer lay on the dock's controls and moved the other chips. All six
 now share CornerPanel, one is open per side, and the KPIs say when they could not be loaded.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-26 (`f4be20865`, fix(client): a corner panel that gives way keeps what was typed)
 
 From the review of 339843958: the reason for a decision was lost, the left panels covered the settings, and
 in a narrow window panel and legend left the screen.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-26 (`a16131db8`, fix(client): what the review of the sign-in card found)
 
 The key form stays open when an extension is found late, the texts say what is true, and an extension that does not answer no longer blocks the key.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-26 (`b40f8c7e8`, fix(store): older databases can be opened by two at once)
 
 Missing columns are looked for and added under the write lock, in one transaction, by one shared function. Two openers of an older KPI or decisions file collided with 'duplicate column name'.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-26 (`fc096c60d`, fix(store): a KPI database of the first version opens again)
 
 The schema script made an index on agent_did before the migration added that column. The index is made with the columns now, as in the decisions store.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
+
+## Checked 2026-12-26 at `2092e3cfe`, clause by clause
+
+**The code differs from this record in the points below.** 15 clauses hold, 2 differ, 0 cannot be shown from the source, 3 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+
+54 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
+
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
+**Differs**
+
+- A paired headset cannot decide with its own key unless that key is an admin or power user: the scope refuses it before the pairing is looked up (`broker_inbox_handler.rs:375`). It errs on the closed side. (VC-HEADSET-DECIDE-SCOPE)
+- `GET /api/trace` leaves out the approver's label and the mark that no human signed. The stored rows have both. (VC-TRACE-APPROVER-LABEL)
+
+The decision is not changed by this note. The ids are rows of the open-work register.
+
+**Holds**
+
+- D1: roster entries are <key> (human) or <key>:custodial, hex/did:nostr/npub; unknown label, malformed or contradictory entry refuses start-up (`src/services/signed_decision.rs:110-185`, `src/main.rs:256`)
+- D2: the label is on the stored row, decide response, broadcast, log line, case history and write-back provenance; an off-roster key carries none (`migrations/sqlite/0008_decision_approver_label.sql`, `src/handlers/enrichment_proposals_handler.rs`)
+- D3: the proposal's signer may not decide it; a custodial key may not approve an agent's or custodial key's proposal unless agent-only sign-off is allowed (403 decision_agent_only_signoff) (`src/services/signed_decision.rs`, `enrichment_proposals_handler.rs:1009`)
+- D4: agent-only sign-off allowed in development, refused in production; production override needs the acknowledgement; start-up notice; marked no_human_signer; listed at … (`signed_decision.rs`, `src/config/security_profile.rs:316-368`)
+- D5 pairing: the signer must report the signed-in human's key; the device proves itself with a code; a device is re-paired only by the same human; only the pairing human unpairs (`src/services/headset_signer.rs:655-694`)
+- D5: pairing store in its own file at mode 0600, not encrypted, secure_delete on, no user secret (`src/services/headset_signer.rs:1167-1222`)
+- D5 steps 2 to 6: rationale checked first, template event, default 120 s wait, returned event must equal the request and verify, then the common admission; same-device polling (`src/handlers/headset_signer_handler.rs:130-195`, `src/services/headset_signer.rs:69-72`)
+- D5: headset panel shows awaiting, signed and applied, refused with reason, timed out (`xr-client/scripts/hud_decisions.gd:339-370`, `xr-client/tests/unit/test_decisions.gd`)
+- Cryptography only from the nostr crate 0.43.1 (nip44, nip46); pairing request timeout 110 s under nginx's 120 s (`Cargo.toml:133`, `src/main.rs`)
+- One admission for every signed decision, bound to the stored case and request; decide routes refuse supersessions; future-dated decisions refused (`enrichment_proposals_handler.rs:911-1010`, `signed_decision.rs`)
+- One durable state machine; claim, stop and retry read the one outcome-in-force statement; a chain through a refusal or with conflicting siblings is never applied; one successor per decision (`src/adapters/sqlite_enrichment_repository/lifecycle.rs`, `lifecycle_properties.rs`)
+- Point-of-use confirmation: the forum is asked immediately before the pull request; failures hold only that case, by class, with back-off 1 to 30 min, STUCK after 24 h; no FORUM_API_URL means nothing … (`src/actors/case_application.rs:601-614`, `src/services/acsp/forum_confirmation.rs`)
+- Each case has its own pull-request branch, reused only when it carries that case's draft (`src/services/github_pr_service.rs:88-101`)
+- POST /api/ontology/derived refuses decision predicates, wasGeneratedBy, ownerDid and decision subjects; the write-back route refuses elevation cases (`src/handlers/ontology_derived_handler.rs:40-66`, `src/handlers/ingest_writeback_handler.rs:201-211`)
+- Custodial and no-human decisions are not counted as human review in the KPIs (originally listed as not done) (`src/services/kpi_compute.rs:60-62`)

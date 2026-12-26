@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 8c2dfb76c96d1d0436bdc7557660f8178ba2bd4a
+verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 verified_paths: [src/utils/agent_key.rs, src/handlers/image_gen_handler.rs, src/handlers/liveness_harness_handler.rs, src/handlers/enrichment_proposals_handler.rs]
 owner: jjohare
 review_trigger: any new route that authenticates with VISIONCLAW_AGENT_KEY, or a change to the dev-auth build profile
@@ -154,7 +154,7 @@ Governed change in `83aed36f9..c7a362f84` (branch `fix/golden-thread-2026-12-20`
 
 - `src/handlers/enrichment_proposals_handler.rs` (`d46365b1a`, `eec89ba15`, `6913b069b`, `c7a362f84`): admission, attribution and the decision store changed after an independent review (ADR-2233 note of 2026-12-21); the `X-Agent-Key` check (`require_agent_key`, constant-time, fail-closed) is unchanged.
 
-The decision holds.
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verification — 2026-12-21 (`2d60c56ee`)
 
@@ -162,7 +162,7 @@ Governed change in `628fd90ac..2d60c56ee` (branch `fix/golden-thread-2026-12-20`
 
 - `src/handlers/enrichment_proposals_handler.rs` (`df0b05275`, `75ff68f60`): the signed-decision admission is shared with the relay intake, and the production determination moves to `security_profile`; `require_agent_key` and its constant-time comparison are untouched.
 
-The decision holds.
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verification — 2026-12-21 (`54c63b4d7`)
 
@@ -170,7 +170,7 @@ Governed change in `7a5624582..54c63b4d7` (branch `fix/golden-thread-2026-12-20`
 
 - `src/handlers/enrichment_proposals_handler.rs`: the decide core records through the case state machine and two power-user broker routes are added (`/cases/lifecycle`, `/cases/{id}/retry`); `require_agent_key` and its constant-time, fail-closed comparison are unchanged.
 
-The decision holds.
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verification — 2026-12-21 (`7f7a147de`)
 
@@ -178,7 +178,7 @@ Governed change in `723b5d747..7f7a147de` (branch `fix/golden-thread-2026-12-20`
 
 - `src/handlers/enrichment_proposals_handler.rs` (`e673cf23c`): the retry route answers from the case's outcome in force, the case history and lifecycle bodies gain fields, and a missing journal entry has its own code (independent review, H1, L6). `require_agent_key` and its constant-time comparison are untouched, and the `X-Agent-Key` route still fails closed.
 
-The decision holds.
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 
 ## Re-verification — 2026-12-21 (`937e89d51`)
@@ -209,7 +209,7 @@ Governed changes in `ed35652a5..5b27585e1`, where the finished branches of 2026-
 
 - `src/handlers/image_gen_handler.rs`: a job id that is not a UUID is refused, so it cannot change the path that is asked for; the agent-key check is unchanged.
 
-**The decision holds.** Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).
+**Not checked clause by clause** (corrected 2026-12-26). Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).
 
 ## Re-verification — 2026-12-22 (`3c649bac5`)
 
@@ -221,7 +221,7 @@ Governed changes in `5b27585e1..94ec690d8`:
 
 - `src/handlers/enrichment_proposals_handler.rs`: the change that branch's own note (`3c649bac5`) describes; the merge altered nothing in it.
 
-**The decision holds.** At the merge `0a25cc90a` the workspace's tests gave 4474 passed and 36 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), and the list of process spawns, which lacked `crates/vault/src/history.rs` and passes at `94ec690d8`. `vault` passes with `apply` (438), with default features, and with none (415).
+**Not checked clause by clause** (corrected 2026-12-26). At the merge `0a25cc90a` the workspace's tests gave 4474 passed and 36 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), and the list of process spawns, which lacked `crates/vault/src/history.rs` and passes at `94ec690d8`. `vault` passes with `apply` (438), with default features, and with none (415).
 
 ## Re-verification — 2026-12-22 (`527657593`)
 
@@ -233,7 +233,7 @@ The vault follow-ups are merged. Governed changes in `94ec690d8..0d568ff0b`:
 
 - `src/handlers/enrichment_proposals_handler.rs`: the change this record's note for `527657593` describes; the merge altered nothing in it.
 
-**The decision holds.** At the merge `a6ef16f33` the workspace's tests gave 4481 passed and 35 failed, the library tests that fail by the same name at `57e2960d6` (no GPU here). `vault` passes with `apply` (450) and with no default features (416), and `vault` with `vault-core` by default (698).
+**Not checked clause by clause** (corrected 2026-12-26). At the merge `a6ef16f33` the workspace's tests gave 4481 passed and 35 failed, the library tests that fail by the same name at `57e2960d6` (no GPU here). `vault` passes with `apply` (450) and with no default features (416), and `vault` with `vault-core` by default (698).
 
 ## Re-verification — 2026-12-22 (`fc5075037`)
 
@@ -241,8 +241,27 @@ The socket sign-in branch and its later tests are merged; comments, some test na
 
 - `src/handlers/enrichment_proposals_handler.rs`: formatting only; a test message only; comments only.
 
-**The decision holds.** At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
+**Not checked clause by clause** (corrected 2026-12-26). At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
 
 ## Re-verification — 2026-12-23 (`8c2dfb76c`)
 
 `src/handlers/enrichment_proposals_handler.rs`: a write-back holds a lock from its append until its commit mark, so a regeneration cannot erase it. The agent-key check is unchanged. The decision holds. Checked by reading the diff.
+
+## Checked 2026-12-26 at `2092e3cfe`, clause by clause
+
+**Every clause in force holds in the source.** 8 clauses hold, 0 differ, 0 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+
+8 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
+
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
+**Holds**
+
+- The key check passes only if a non-empty configured key exactly matches the presented key (`src/utils/agent_key.rs:13-18`)
+- No default key is substituted when VISIONCLAW_AGENT_KEY is unset (`image_gen_handler.rs:50-55`, `liveness_harness_handler.rs:40-47`)
+- Keys of equal length are compared in constant time with subtle; a length mismatch returns early (`src/utils/agent_key.rs:8`, `Cargo.toml:175`)
+- All three handlers use the one shared check_agent_key, and no hand-rolled comparison remains (`image_gen_handler.rs:51`, `liveness_harness_handler.rs:46`)
+- image-gen agent-submit needs the key in release builds; debug-assertion or dev-auth builds accept any caller (`src/handlers/image_gen_handler.rs:49-63`, `Cargo.toml:309-311`)
+- Canary register and observe need the key in release builds; debug-assertion or dev-auth builds accept any caller (`src/handlers/liveness_harness_handler.rs:39-56`)
+- The enrichment decide route requires the key in every build profile, with no bypass (`src/handlers/enrichment_proposals_handler.rs:226-243`)
+- The check is a pure function of (expected, provided), testable without a request (`src/utils/agent_key.rs:13`, `image_gen_handler.rs:926-977`)

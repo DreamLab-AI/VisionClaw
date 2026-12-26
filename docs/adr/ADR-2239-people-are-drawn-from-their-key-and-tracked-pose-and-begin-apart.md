@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 9ab044389c0a9ea46f18082351718938b7a6f87f
+verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 verified_paths: [xr-client/scripts/person_look.gd, xr-client/scripts/start_spot.gd, xr-client/scripts/avatar.gd, xr-client/scenes/Avatar.tscn, xr-client/rust/src/presence.rs]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first session with two headsets; a change to the domain palette or agent colours; body tracking or colocation
@@ -51,52 +51,84 @@ acceptance_boundary: Headless scene tests, simulated colour blindness and softwa
 
 `presence.rs`: a failed dial now reports its reason (a new inbox item and the `connection_failed` signal). How people are drawn and placed is untouched.
 
-**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (792 passed, 3 ignored) and the GUT suite under software GL (827 of 827 passed). No headset was used.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (792 passed, 3 ignored) and the GUT suite under software GL (827 of 827 passed). No headset was used.
 
 ## Re-verified 2026-12-24 (`ec0f1129d`, ADR-2260)
 
 `presence.rs`: a new inbox item, signal and call for what people point at. How people are drawn and where they begin is untouched, and the desktop now gives a key the same colour, held by a fixture both clients' tests read.
 
-**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (804 passed, 3 ignored) and the GUT suite headless (870 passed, 3 pending, of 873). No headset was used.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (804 passed, 3 ignored) and the GUT suite headless (870 passed, 3 pending, of 873). No headset was used.
 
 ## Re-verified 2026-12-24 (`72e9c4578`, review of ADR-2260)
 
 `avatar.gd` takes invisible and reordering characters out of the name on a plate, and calls a name that draws nothing no name. The look, the badge and the starting places are untouched; the name still identifies.
 
-**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (804 passed, 3 ignored) and the GUT suite headless (876 passed, 3 pending, of 879). No headset was used.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (804 passed, 3 ignored) and the GUT suite headless (876 passed, 3 pending, of 879). No headset was used.
 
 ## Re-verified 2026-12-24 (`dfe091728`, ADR-2264)
 
 `presence.rs` signs in with an event. The look and the starting place of a person still come from the key, which is the one that signs.
 
-**The decision holds.** Checked by reading the diff; the headset's Rust tests (808 passed, 3 ignored) and the GUT suite headless (934 passed, 3 pending, of 937) pass.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the headset's Rust tests (808 passed, 3 ignored) and the GUT suite headless (934 passed, 3 pending, of 937) pass.
 
 ## Re-verified 2026-12-24 (`5f78b4651`, review of ADR-2264 and main taken in)
 
 `presence.rs`: only a time limit in one test.
 
-**The decision holds.** Checked by reading the diff; the headset's Rust tests (828 passed, 3 ignored) and the GUT suite headless (979 passed, 3 pending, of 982) pass.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the headset's Rust tests (828 passed, 3 ignored) and the GUT suite headless (979 passed, 3 pending, of 982) pass.
 
 ## Re-verified 2026-12-24 (`c0768af8e`, headset tidy)
 
 In `Avatar.tscn` the name and the badge joined the group that `text_batch.gd` draws in one call: same place, font and colours. `presence.rs` reads the room frame through the shared codec. Colour, marking and starting spots are untouched.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`14e5100e0`, crowd and badges)
 
 The meshes are made once for everybody, and the shader mixes in the colour and mark of the person's key. Shapes, colours, marks, the fade and the ring on the floor are as they were: a picture before and after differs only by thin edges.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`f584eb300`, titles in Rust and far shapes)
 
 `person_look.gd`: both hands come from one mesh, whose thumb the shader puts on the right side, and somebody with five others nearer has a simpler shape with the same outline, colours, bands, crown and visor (ADR-2268, decision 14). Colour and marking still come from the key alone.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`9ab044389`, a full room in 47 calls, and pages in layout messages)
 
 `person_look.gd`: head and body are one mesh, whose body the shader hangs from the neck and turns. Shapes, colours, bands, cuffs and the ring are as they were, compared with main side by side.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
+
+## Checked 2026-12-26 at `2092e3cfe`, clause by clause
+
+**The code differs from this record in the points below.** 14 clauses hold, 2 differ, 0 cannot be shown from the source, 2 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+
+9 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
+
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
+**Differs**
+
+- A newcomer in a clear place is moved all the same if somebody in the room has not said where they are. (VC-RECORDS-WORDING)
+- If another change of view takes too long, the move is made without the dark. (VC-RECORDS-WORDING)
+
+The decision is not changed by this note. The ids are rows of the open-work register.
+
+**Holds**
+
+- A person is a head with a visor in front, a neck and a chest, without arms or legs (`xr-client/scripts/person_look.gd`)
+- The body is placed by the head alone: under it, upright, turned the way it faces (`xr-client/scripts/avatar.gd:274-289`)
+- No untracked movement is drawn, except a hand flagged tracked with an all-zero pose, put at a guessed offset (`avatar.gd:260-270`, `xr-client/rust/src/presence.rs`)
+- Hands point along the controller's aim; the left cuff is pale and the right one dark (`xr-client/scenes/GraphScene.tscn:111`, `person_look.gd:91-93`)
+- SHA-256 of the lower-case key picks one of eight colours and one of eight markings; clashes are not changed (`person_look.gd`, `test_person_look.gd`)
+- The badge goes beyond 2.6 m, back at 2.4 m, unless it warns that nobody checked the key (`avatar.gd:121`)
+- Names are one line, cut at 24 characters; all labels go at 5 m (`avatar.gd:147-171`, `xr-client/rust/src/lod.rs:13`)
+- A newcomer sends no pose until it has settled (`xr-client/scripts/graph_scene.gd:6167`)
+- It waits for a pose from everybody listed, 1 s plus 0.2 s for each at most, and 4 s in all (`xr-client/scripts/start_spot.gd`, `graph_scene.gd:1507-1509`)
+- It takes the first spot clear by 0.9 m, leaving one free for each silent member (`start_spot.gd:86-96`, `test_start_spot.gd`)
+- The spot is taken once for a room, by moving XROrigin3D (`start_spot.gd`, `graph_scene.gd`)
+- The rig is never moved after the user has moved it or while they hold something (`graph_scene.gd`)
+- Nothing on the wire changes for the starting spot (`start_spot.gd`, `xr-client/rust/src/presence.rs`)
+- A settled person who loses the connection and returns is not moved (`start_spot.gd`)

@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 2026-12-26: decision records checked, questions listed
+
+- 99 decision records said "The decision holds" in some 2,200 places, most of them written by scripts, that record no check of
+  the decision itself. 1,906 of them now say so, and a new section in each record replaces the rest. Each of the 99 was then read against the code, clause by clause: 24 hold, 13
+  hold as far as the source can show, and 62 differ from it in 154 points, listed in each record. The open-work register has
+  rows for them. No decision and no code changed.
+- The questions that wait for the owner stand in five governing documents, and `docs/TODO-unified.md` is up to date.
+
 ### 2026-12-26: the fog nobody saw
 
 - The background fog is computed only while it is switched on, and then ten times a second. It was computed in full for every

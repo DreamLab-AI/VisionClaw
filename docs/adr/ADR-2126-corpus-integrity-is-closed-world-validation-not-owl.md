@@ -3,11 +3,11 @@ id: ADR-2126
 title: Corpus integrity requirements are closed-world validation rules, never OWL axioms; the emitted OWL stays inside the EL profile
 date: 2026-10-05
 decision_status: accepted
-implementation_status: complete
+implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: a12e720eee23205dc2714984a57d720ac33c48d5
+verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 verified_paths: [crates/vault-core/src/vocabulary.rs, crates/vault/tests/el_profile.rs]
 owner: jjohare
 review_trigger: "Activation (staged → live): a green ontology-publish.yml run whose vault build gates the published generation through the closed-world validator. Review: any proposal to emit owl:allValuesFrom, a cardinality restriction or owl:hasValue; a request to validate the Oxigraph store (not the vault) against shapes; the reasoner changing from Whelk to a DL reasoner"
@@ -64,4 +64,35 @@ Re-verified at `7da4c1798` (`git diff b5200feb4..7da4c1798` over the governed pa
 
 Governed change on branch `feat/adr-followups-b-2026-12-21`, from `57e2960d6`: `crates/vault-core/src/vocabulary.rs` (`6cca64519`): versions below 3 are refused and the list form of `working_types` is gone. The closed-world rules are untouched.
 
-**The decision holds.** Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.
+
+## Checked 2026-12-26 at `2092e3cfe`, clause by clause
+
+**The code differs from this record in the points below.** 6 clauses hold, 5 differ, 1 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+
+1 earlier section above said that the decision holds without recording a check of each clause; it says so now, and what it tells of diffs and test runs stands.
+
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
+**Differs**
+
+- Ten rules of `vault validate` have no test that makes them fail. (VC-VAULT-RULES-NOT-ENFORCED)
+- `shacl_lite` was replaced by a shape engine, and nothing in the server calls that for agents' entries. (VC-UNMOUNTED-ONTOLOGY-PARTS)
+- The reasoner does stop a page: ADR-2125 and ADR-2147 require it. (VC-RECORDS-WORDING)
+- `propose` puts its findings into the same list as the others; the code tells them apart. (VC-RECORDS-WORDING)
+- Two of the vocabulary's `required` marks enforce nothing: a missing scalar is passed over (`validate.rs:428`), a missing `resource` is made up. (VC-VAULT-RULES-NOT-ENFORCED)
+
+The decision is not changed by this note. The ids are rows of the open-work register.
+
+**Not shown**
+
+- If full SHACL over the store is adopted, its shapes are generated from vocabulary.yaml
+
+**Holds**
+
+- Corpus requirements are never emitted as OWL restrictions (`crates/vault/src/build/turtle.rs:354-394`)
+- turtle.rs emits only EL constructs, plus ADR-2124 defined classes and ADR-2125 disjointness (`crates/vault/src/build/turtle.rs:396-425`, `crates/vault/tests/el_profile.rs`)
+- A vocabulary entry mapping to allValuesFrom, a cardinality or hasValue is refused at load (`crates/vault-core/src/vocabulary.rs:108-128`)
+- Full SHACL validation over the store is not done (`oxigraph_ontology_repository.rs`)
+- A validation rule never adds a triple (`crates/vault/src/validate.rs:346`)
+- vault build reports validation and inference as separate outputs (`crates/vault/src/build/mod.rs:384-385`)

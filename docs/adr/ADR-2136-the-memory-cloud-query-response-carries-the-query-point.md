@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 1a1d93ddc731e33d9f15e89b80bbfe27cd443263
+verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 verified_paths: [crates/visionclaw-memory-cloud/src/pca.rs, crates/visionclaw-memory-cloud/src/snapshot.rs, crates/visionclaw-memory-cloud/src/wire.rs, src/services/memory_cloud_service.rs, xr-client/rust/src/memory_query.rs, xr-client/rust/src/memory_route.rs, xr-client/scripts/onscreen_keyboard.gd, xr-client/scripts/memory_search.gd]
 owner: jjohare
 review_trigger: the snapshot projection changing from PCA; a second consumer drawing from query.position; the headset gaining its own HNSW or the vectors blob
@@ -163,40 +163,75 @@ Governed-path change since `c75004696`: `bd170e81a` only (`cargo fmt --all`) in 
 
 `memory_route.rs` loses the unused `query_text` getter. The query point is decoded and drawn as before.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verification 2026-12-23 (branch `revamp/quest-hands`)
 
 `xr-client/rust/src/memory_route.rs`: `77358b7fc` removes functions and signals that nothing called, here `query_text`. The query point and its parsing are untouched.
 
-**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (627 library tests passed) and headless GUT (796 of 799 passed, 3 pending for want of a GL renderer). No headset was used.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (627 library tests passed) and headless GUT (796 of 799 passed, 3 pending for want of a GL renderer). No headset was used.
 
 ## Re-verified 2026-12-24 (`1c09c7041`, review of ADR-2263)
 
 `memory_route.rs`: comments and one test name. No constant or code changed.
 
-**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (805 passed, 3 ignored) and the GUT suite headless (933 passed, 3 pending, of 936). No headset was used.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (805 passed, 3 ignored) and the GUT suite headless (933 passed, 3 pending, of 936). No headset was used.
 
 ## Re-verified 2026-12-24 (`c0768af8e`, headset tidy)
 
 `memory_route.rs` lost `held_render_priority`, a door only a constant's test used. The query response and the route built from it are unchanged.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`d7320614c`, the headset's menus)
 
 `onscreen_keyboard.gd` changes one comment.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`2a69fcffa`, pointers with the frames, a route in two calls)
 
 `memory_route.rs`: a route's rings are marked, so that they are drawn with its beads. What the response carries is untouched.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`1a1d93ddc`, the headset signs its body)
 
 `memory_search.gd` signs its query for the text of its body. The request and the response keep their shape.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
+
+## Checked 2026-12-26 at `2092e3cfe`, clause by clause
+
+**The code differs from this record in the points below.** 18 clauses hold, 1 differ, 0 cannot be shown from the source, 2 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+
+7 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
+
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
+**Differs**
+
+- An embedder of another dimension fails the whole query, instead of leaving the position empty (`memory_cloud_service.rs:633`). (VC-RECORDS-WORDING)
+
+The decision is not changed by this note. The ids are rows of the open-work register.
+
+**Holds**
+
+- The snapshot keeps its PCA projector (mean, axes, scale), and None for an empty sample (`crates/visionclaw-memory-cloud/src/pca.rs:170`, `snapshot.rs:41`)
+- A sampled row's vector projects onto that row's position bit for bit (`crates/visionclaw-memory-cloud/src/pca.rs:212`, `snapshot.rs:301`)
+- The query response carries optional query.position in the snapshot's coordinates; the request is unchanged (`crates/visionclaw-memory-cloud/src/wire.rs:127`, `src/services/memory_cloud_service.rs:714`)
+- query.position is null for an empty snapshot (`src/services/memory_cloud_service.rs:922`)
+- Amended: each hit carries an optional position from its own embedding, null if it cannot be placed (`crates/visionclaw-memory-cloud/src/wire.rs:110`, `memory_cloud_service.rs:116`)
+- Amended: with a query point the headset route runs from it through every placed hit in rank order (`xr-client/rust/src/memory_query.rs:261-306`, `memory_route.rs:1352`)
+- Without a query point the headset draws the old rank-order line, top hit last, when two or more hits are sampled (`xr-client/rust/src/memory_query.rs:268-272`)
+- The headset caption never presents a drawn sidecar route as a search path (`xr-client/rust/src/memory_query.rs`)
+- Amended: a hit outside the sample gets a dimmer, smaller, cool ring; the list marks hits ●, ☐ or — (`xr-client/rust/src/memory_route.rs:45-47`, `memory_query.rs`)
+- Amended: pressing a hit outside the sample sends the guide cue to its point (`xr-client/scripts/memory_search.gd:255-269`, `xr-client/rust/src/memory_route.rs`)
+- A press-fire keyboard, 120 characters at most, replaces the lists while a query is typed (`xr-client/scripts/onscreen_keyboard.gd:28`, `hud_keyboard.gd`)
+- Amended: a typed query uses the Scope key's choice, starting at project-state if sampled, else all memory (`xr-client/scripts/memory_search.gd:153-181`, `hud_find_pages.gd`)
+- A typed query becomes a recent preset (`xr-client/scripts/memory_search.gd:328`, `xr-client/rust/src/memory_query.rs:415`)
+- This decision adds no speech service; hold to talk came later (ADR-2262) and cannot run a memory search (`xr-client/rust/src/voice_command.rs:48`, `voice_control.gd:793-797`)
+- Amended: the desktop space view draws a gold line through placed hits, ghost rings and a white query dot (`client/src/features/visualisation/memoryCloud/TrajectoryLayer.tsx:230-256`, `sidecarRoute.ts:64`)
+- Amended: memory_flash goes only to verified power users and administrators, not to the development token (`src/handlers/memory_flash_handler.rs:77`, `crates/visionclaw-actors/src/messages/client_messages.rs`)
+- Amended: enrichment and broker case frames go only to sessions the broker routes accept, development token included (`src/services/broker_events.rs:74`, `src/handlers/enrichment_proposals_handler.rs:1703`)
+- Amended: the coordinator never logs broadcast text, though the flash handler debug-logs the memory key and namespace (`src/actors/client_coordinator_actor.rs:1782-1789`, `src/handlers/memory_flash_handler.rs`)

@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: b40f8c7e8e86e835d09446b89a3e158b3ce46ab8
+verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -471,7 +471,7 @@ Governed change in `83aed36f9..c7a362f84` (branch `fix/golden-thread-2026-12-20`
 
 - `src/actors/elevation_actor.rs` (`dfc130782`): the approve path no longer opens an ontology pull request when its decision record is refused by the store; no crate boundary or dependency changes.
 
-The decision holds.
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verification — 2026-12-21 (`2d60c56ee`)
 
@@ -479,7 +479,7 @@ Governed change in `628fd90ac..2d60c56ee` (branch `fix/golden-thread-2026-12-20`
 
 - `src/actors/elevation_actor.rs`, `src/actors/decision_elevation_actor.rs` (`df0b05275`, `75ff68f60`): the actors open cases insert-only, bind approvals to the request they cite, and read the production profile from the one determination in `src/config/security_profile.rs`. They stay in the root crate; no crate boundary moves.
 
-The decision holds.
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verification — 2026-12-21 (`54c63b4d7`)
 
@@ -487,7 +487,7 @@ Governed change in `7a5624582..54c63b4d7` (branch `fix/golden-thread-2026-12-20`
 
 - `src/actors/case_application.rs` (new, `pub(crate)`), `src/actors/elevation_actor.rs`, `src/actors/decision_elevation_actor.rs`, `src/actors/mod.rs`: the two elevation actors share one application module and drive from the store. Both stay in the root crate's `src/actors`, which this decision leaves in the root binary; no crate boundary or layer direction changes.
 
-The decision holds.
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verification — 2026-12-21 (`7f7a147de`)
 
@@ -495,7 +495,7 @@ Governed change in `723b5d747..7f7a147de` (branch `fix/golden-thread-2026-12-20`
 
 - `src/actors/case_application.rs`, `src/actors/elevation_actor.rs`, `src/actors/decision_elevation_actor.rs` (`e673cf23c`), `src/services/github_pr_service.rs` (`b7b9efd49`): the boot reconciliation, drive gate and pre-request check stay in the root crate's actor layer, reading the store through the existing adapter; the pull-request service stays a root-crate service. No crate boundary, dependency or `Cargo.toml` changes (`crates/` untouched).
 
-The decision holds.
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verification — 2026-12-21 (`1c2640eda`)
 
@@ -503,7 +503,7 @@ Governed change in `ed5a5dcea..1c2640eda` (branch `fix/golden-thread-2026-12-20`
 
 - `src/actors/case_application.rs`, `src/actors/elevation_actor.rs`, `src/actors/decision_elevation_actor.rs` (`d3c1d94e5`, `1c2640eda`): the re-check of unconfirmed requests, the expiry shared by boot and the cycle, and the drive gate's back-off stay in the root crate's actor layer, reading the store through the existing adapter. The class-elevation actor's boot-only reconciliation planner is deleted. No crate boundary, dependency or `Cargo.toml` changes (`crates/` untouched).
 
-The decision holds.
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 
 ## Re-verification — 2026-12-21 (`937e89d51`)
@@ -547,7 +547,7 @@ Governed changes in `ed35652a5..5b27585e1`, where the finished branches of 2026-
 - `Cargo.toml`: two direct dependencies nostr-sdk already locked (`async-wsocket`, `tokio-tungstenite` 0.26, for pinned signer relays) and a test-only actix feature that lists routes. No member, profile or feature default changed.
 - `src/actors/presence_actor.rs`: a room has a member cap, and a dead session no longer holds a place (ADR-2157). No layer boundary moved.
 
-**The decision holds.** Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).
+**Not checked clause by clause** (corrected 2026-12-26). Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).
 
 **Its machine check fails, and this note does not change its list.** `layer_direction.rs` reports three edges. Two were there at `57e2960d6`: `vault` depends on the server crate (the `apply` feature, ADR-2234) and `visionclaw-domain` on `vault-core` (one visibility rule, ADR-2221). The third is new and test-only: `visionclaw-backup` uses `visionclaw-adapters` in its restore tests (`bd1b49b28`). Whether to allow these edges or remove them is open; the CI job that runs the check fails until then.
 
@@ -571,7 +571,7 @@ Governed changes in `5b27585e1..94ec690d8`:
 
 **Open item.** The last two are allowances, not a settled layout. Removing the `vault` edge needs those parts of the root crate moved to a lower crate, which belongs with the unfinished actor extraction. The owner may still rule against either.
 
-**The decision holds.** At the merge `0a25cc90a` the workspace's tests gave 4474 passed and 36 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), and the list of process spawns, which lacked `crates/vault/src/history.rs` and passes at `94ec690d8`. `vault` passes with `apply` (438), with default features, and with none (415).
+**Not checked clause by clause** (corrected 2026-12-26). At the merge `0a25cc90a` the workspace's tests gave 4474 passed and 36 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), and the list of process spawns, which lacked `crates/vault/src/history.rs` and passes at `94ec690d8`. `vault` passes with `apply` (438), with default features, and with none (415).
 
 ## Note — 2026-12-22: where the backup test lives
 
@@ -587,7 +587,7 @@ The vault follow-ups are merged. Governed changes in `94ec690d8..0d568ff0b`:
 
 - `src/actors/case_application.rs`: the change this record's note for `527657593` describes; the merge altered nothing in it.
 
-**The decision holds.** At the merge `a6ef16f33` the workspace's tests gave 4481 passed and 35 failed, the library tests that fail by the same name at `57e2960d6` (no GPU here). `vault` passes with `apply` (450) and with no default features (416), and `vault` with `vault-core` by default (698).
+**Not checked clause by clause** (corrected 2026-12-26). At the merge `a6ef16f33` the workspace's tests gave 4481 passed and 35 failed, the library tests that fail by the same name at `57e2960d6` (no GPU here). `vault` passes with `apply` (450) and with no default features (416), and `vault` with `vault-core` by default (698).
 
 ## Re-verification — 2026-12-22 (`bf02b0977`)
 
@@ -604,7 +604,7 @@ The socket sign-in branch and its later tests are merged; comments, some test na
 - `src/actors/mod.rs`: comments only.
 - `src/actors/voice_interface_actor.rs`: as in `elevation_actor.rs`, for spoken settings changes; no module moved between crates.
 
-**The decision holds.** At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
+**Not checked clause by clause** (corrected 2026-12-26). At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
 
 ## Note — 2026-12-23: the uncalled application modules are gone
 
@@ -623,7 +623,7 @@ Governed changes in `c108c4b97..2a820b9ce`, branch `revamp/server-truth`:
 - `crates/visionclaw-actors/src`: `supervisor.rs`, used only by its own tests, is deleted.
 - `Cargo.toml`: unused dependencies go. The workspace members and exclusions are unchanged.
 
-**The decision holds.** No crate gained a dependency on another layer; the workspace's `layer_direction` test passes.
+**Not checked clause by clause** (corrected 2026-12-26). No crate gained a dependency on another layer; the workspace's `layer_direction` test passes.
 
 ## Re-verification — 2026-12-23 (`1b3873f23`)
 
@@ -634,7 +634,7 @@ Branch `revamp/stream-delivery`. Governed changes since `fc5075037`:
 
 No crate, dependency or module moved.
 
-**The decision holds.** Checked by reading the diff of the governed paths. At this commit the server library's tests gave 2322 passed, 0 failed, 30 ignored.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff of the governed paths. At this commit the server library's tests gave 2322 passed, 0 failed, 30 ignored.
 
 ## Re-verification — 2026-12-23 (`79ce9dde5`)
 
@@ -645,19 +645,19 @@ The merged tree of the revamp branches. Governed changes since `2a820b9ce`:
 
 No crate, workspace member or dependency between crates moved.
 
-**The decision holds.** Checked by reading the diff; no test was run for this stamp.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; no test was run for this stamp.
 
 ## Re-verification — 2026-12-23 (`22ae8dbfa`, presence)
 
 Governed change on branch `revamp/presence`: `src/actors/presence_actor.rs`: a newer session of a key replaces the older, and poses go out on the room's timer (ADR-2237). It stays in the root crate and still uses the validators and the codec of `visionclaw-xr-presence`; that crate's admission port now answers through a boxed future from `std`, with no new dependency. No crate, workspace member or dependency between crates moved.
 
-**The decision holds.** Checked by reading the diff against the Decision; no headset or live server was used.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff against the Decision; no headset or live server was used.
 
 ## Re-verified 2026-12-23 (node holds while physics is off)
 
 `force_compute_actor.rs` changes in one comment only. No crate boundary or dependency changes.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-23 (`0f46c4fe4`, a loaded graph is grouped once)
 
@@ -671,61 +671,61 @@ The GPU actors lose the unused buffer pool, APSP module and async transfer code.
 
 `force_compute_actor.rs` builds the pinned mask from the hold registry. No crate boundary or dependency changes.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-23 (`19e100494`, the revamp branches together)
 
 The unused-kernel removal (`1eb37f599`) and the held-node change (`65727989b`) were each checked against this record on their own branches; the notes above say how. Grouping on load (`579dacf5e`) adds messages inside the existing actors and no new layer.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-23 (initial layout while physics is off)
 
 `src/actors` gains one internal message, `InitialLayout`, from the GPU actor to the orchestrator (ADR-2241). No crate boundary or dependency changes.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-23 (review of the initial layout)
 
 Since `ba2996527` the actors change in one branch of the orchestrator (a failed initial layout is reported as off, ADR-2241) and in tests. No crate boundary or dependency changes.
 
-**The decision holds.** Checked by reading the diff; the server library's tests gave 2335 passed, 0 failed, 46 ignored.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the server library's tests gave 2335 passed, 0 failed, 46 ignored.
 
 ## Re-verified 2026-12-23 (`a034ffa42`, the revamp branches on main)
 
 The held-node change and the kernel clean-up from main now stand beside the initial layout (ADR-2241). Each was checked against this record on its own branch; no text of theirs overlaps. `presence_actor.rs` comes from the presence branch (ADR-2236, ADR-2237) and adds no layer.
 
-**The decision holds.** Checked by reading the merged tree, with its tests: the server workspace (4,669 passed; the one failure was the process-spawn list, corrected in `a034ffa42`) and the GPU tests on an RTX A6000 (160 passed).
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the merged tree, with its tests: the server workspace (4,669 passed; the one failure was the process-spawn list, corrected in `a034ffa42`) and the GPU tests on an RTX A6000 (160 passed).
 
 ## Re-verified 2026-12-23 (`6581f3852`, withdrawn features)
 
 The features withdrawn by ADR-2247 left these paths, and `revamp/land` was merged. What this decision relies on is still there; this branch only deletes in these files.
 
-**The decision holds.** Checked by reading the diff; the server, GPU and client suites pass.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the server, GPU and client suites pass.
 
 ## Re-verified 2026-12-24 (`ec0f1129d`, ADR-2260)
 
 `src/actors` gains `room_roster.rs`, which keeps who sits in a room beside the room's actor there; `presence_actor.rs` learns of people at desks. The types both sides share went into `visionclaw-xr-presence`, as this record asks.
 
-**The decision holds.** Checked by reading the diff; the server's library tests gave 2,293 passed, 0 failed, 43 ignored, with `desk_presence` (11), `speech_socket_auth` (58) and `xr_room_admission` (14) all passing.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the server's library tests gave 2,293 passed, 0 failed, 43 ignored, with `desk_presence` (11), `speech_socket_auth` (58) and `xr_room_admission` (14) all passing.
 
 ## Re-verified 2026-12-24 (`cf23e9980`, the saved layout)
 
 The new `saved_layout.rs` sits with the actor that owns the positions. `KnowledgeGraphRepository` gained `is_empty`, implemented in the adapter. The dependency directions are unchanged.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`06efac026`, review fixes)
 
 `saved_layout.rs` and the engine changed inside their own modules. The store gained three methods in the adapter that owns it. The dependency directions are unchanged.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`680eb6aad`, test change)
 
 Only tests in the engine and its supervisor changed since the last check.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`4522892bd`, one copy of each GPU kernel)
 
@@ -735,13 +735,13 @@ Since the last stamp, `pagerank_actor.rs` no longer forwards the ignored `use_op
 
 The GPU clean-up on main (#106, ADR-2238) is merged in; its own check is above. The store's record of classes given lives in the adapter that owns the store. The dependency directions are unchanged.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`58f052b09`, merge of the shared room with main)
 
 The merge joins two sides that were each verified above. The only file outside the records that both changed is `GraphManager.tsx`, in separate places: main moved the layout request into a hook, this branch mounts the room marks.
 
-**The decision holds.** Checked by comparing the files each side changed since `82e88b6c4`.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by comparing the files each side changed since `82e88b6c4`.
 
 ## Re-verified 2026-12-24 (`acb40e6c1`, no log reuse)
 
@@ -751,7 +751,7 @@ The graph store is built from Oxigraph 0.4.11 with RocksDB's log reuse switched 
 
 Only when and where the layout engine is built changed: the supervisor's is waited for, and an engine that replaces another gets the resident graph with its present positions (ADR-2053). The GPU gate gained the first-engine tests. What a step computes, the buffers, the constraints, the labels, the switches and what is saved are as this record says.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`15ef25cd6`, one engine per start, with main)
 
@@ -761,37 +761,37 @@ The physics actor keeps the clustering settings for whichever engine arrives, an
 
 `Cargo.toml` gains `rmp-serde` for the server crate. No crate is added and no dependency between layers changes.
 
-**The decision holds.** Checked by reading the diff; the server crate's tests gave 2,735 passed, 0 failed, 90 ignored.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the server crate's tests gave 2,735 passed, 0 failed, 90 ignored.
 
 ## Re-verified 2026-12-24 (`0ab0f13a1`, a reload keeps places)
 
 A graph reloaded from the store now gives each node that was already there the position it had (ADR-2252, point 12). Compact ids, their order, node types, labels and what is read from the store are unchanged.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`33dd85962`, tests of what a reload keeps)
 
 Tests only, from the independent review, and main taken in (headset hands, #114). No behaviour covered here has changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`409ab3248`, main taken in: a reload keeps places)
 
 The one-engine start and the reload that keeps places (#111) meet here. The merge needed no code by hand.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`e9925de04`, merge of ADR-2262 with main)
 
 Main changed `graph_state_actor.rs` (a reload keeps the nodes' places); this branch changed the speech files. No file outside the records was changed by both, and neither moves code between crates.
 
-**The decision holds.** Checked by comparing the files each side changed.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by comparing the files each side changed.
 
 ## Re-verified 2026-12-24 (`b385bc506`, main taken in: headset voice)
 
 Main with the headset's voice service (#115) taken in. It shares no code with the layout engine; the merge needed no code by hand.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`37953a886`, community detection once)
 
@@ -801,55 +801,55 @@ Community detection runs once per graph and settings, and the route refuses dete
 
 Main with one engine per start (#107), the reload that keeps places (#111) and the headset's voice (#115) taken in; none of them touches how the store is opened or flushed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`c7a4b36ae`, pins follow their node, and the first graph waits for the engine)
 
 Pins and holds follow their node through a renumbering, and the graph is served once the engine has placed it (ADR-2252, points 13 and 14). Nothing else this record describes has changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`5f78b4651`, review of ADR-2264 and main taken in)
 
 The only change to `Cargo.toml` since is the comment on `secp256k1`, which now names what still uses it (the proposal spine); no dependency, feature or profile changes.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`43bfc6b29`, main with the store's log reuse off)
 
 Main with the patched Oxigraph (#113) taken in; it changes how the store reuses its logs, and nothing this record describes.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`92c7738ce`, main taken in: detect once)
 
 `src/actors/gpu/physics_bounds.rs` gains bounds on the detector settings (main, #116). No code moves between crates and no new dependency between layers appears.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`c0768af8e`, headset tidy)
 
 `src/actors/presence_actor.rs` now encodes the room frame through `visionclaw_xr_presence::room_frame` instead of by hand. The crate split is what makes that possible, and the dependency already existed.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`116afaf29`, review of the headset tidy)
 
 `src/actors/agent_roster_feed.rs` and `agent_beam_actor.rs`: agents known only by their hub actions are named with the keep-alives (ADR-2266). No file moved, no crate boundary changed.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`f0e9e1c2c`, silent agents)
 
 `agent_roster_feed.rs`: a keep-alive for an agent known only by its actions says how long it has been silent (ADR-2266). No crate boundary changed.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`81bb5b6fa`, main with room sign-in and single detection)
 
 Main brought room sign-in (ADR-2264) and one community detection per graph (ADR-2061). Pins and holds follow their page as before. Nothing this record describes has changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`49df75006`, a node keeps its number across a reload)
 
@@ -859,13 +859,13 @@ A node keeps its number when the graph is loaded again (ADR-2252, point 15), and
 
 A pin that ends frees its index on the device, a hold ends with physics off too, and a first load that succeeds after a failed one says it is loading (ADR-2252, points 13 and 14). Nothing else this record describes has changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`59841d38d`, the review's findings of #117 taken in)
 
 Main and the fixes from the review of pins that follow their page are in: a pin that ends frees its index, holds end with physics off too. What this record describes has not changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`a132c701d`, main taken in, tests wait for their reply)
 
@@ -875,7 +875,7 @@ Main with pins that follow their page (#117) is in, and two tests of the client 
 
 Communities are contracted on the host in node order, and two clustering kernels are gone (ADR-2061, ADR-2238). Main with pins that follow their page (#117) is in. What this record describes has not changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`b7daef001`, communities found on the host)
 
@@ -885,31 +885,31 @@ Louvain and Leiden run on the host (ADR-2061, amendment of 2026-12-24); their ke
 
 Main with the linear, repeatable community detection (#118) is in; it does not touch node numbers. What this record describes has not changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`0be5e3dc4`, tests and texts from the review)
 
 Tests from the independent review and corrections to ADR-2252, points 13 to 15. No behaviour described here has changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`1ea005d09`, main taken in: a node keeps its number)
 
 Main with numbers that stay across a reload (#120) is in. What this record describes has not changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`799f2324b`, community search beside the layout)
 
 The community search runs on a copy of the links while the layout goes on (ADR-2061, amendment of 2026-12-24). Nothing else this record describes has changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`26581b016`, one community search at a time)
 
 A community search keeps its place until its thread ends, an unchanged graph is not searched again, and detection runs take turns (ADR-2061, amendment of 2026-12-24). What this record describes is as it was.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`8dd1d2bca`, steady groups with one search at a time)
 
@@ -919,7 +919,7 @@ Community searches start from the previous groups, one at a time, and a communit
 
 Main with #120 and #121 is in. What this record describes has not changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`31a4379bc`, main and #122 taken in)
 
@@ -929,31 +929,31 @@ Main with #120 and #121, and #122, are in. What this record describes has not ch
 
 The merge joins two sides that were each verified above. The only file outside the records that both changed is `docs/PROTOCOL-registry.md`, in separate rows; both sides' text is kept.
 
-**The decision holds.** Checked by comparing the files each side changed since `b40706b0b`.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by comparing the files each side changed since `b40706b0b`.
 
 ## Re-verified 2026-12-24 (`a1f28619c`, review of the headset tidy-up)
 
 `agent_roster_feed.rs` (`fb67c6e86`): the keep-alives of agents known only by their actions carry state, name and silence, never the intent (ADR-2266, decision 6). Main with the Codescape pin is merged in.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`34ec1e7d4`, re-verified after #125)
 
 Main taken in after #125, which changes the headset client only.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`261b92922`, re-verified after #122, #125 and #127)
 
 Main taken in after #122, #125 and #127; no code of this record changed on both sides.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`2479c8201`, GPU tests do not skip unseen)
 
 Tests only: a GPU test fails when a card is required and says so when it skips.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`8980050aa`, GPU tests run on request)
 
@@ -963,37 +963,37 @@ The cited tests ask for the GPU through test_device; the cited code is unchanged
 
 Results carry the numbering they were worked out for; values move with their pages at a renumbering (ADR-2252, point 16).
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`2ab13a515`, analytics follow their page)
 
 Analytics are kept with the numbering they belong to and move with their pages.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`d6d762b00`, main with #130)
 
 Main merged; GPU tests ask for their device through test_device.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`b7f975fce`, review of the crowd branch)
 
 `agent_roster_feed.rs`: a blocked agent stays blocked until its next action, said by the payload key `blocked` (ADR-2266, decision 8). No crate boundary moves.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`396be81c4`, script time and main with the desktop)
 
 Main is merged in. `agent_roster_feed.rs`: a blocked agent stays blocked until its next action (ADR-2266, decision 8), as described above at `b7f975fce`. No crate boundary moves.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`935a0726a`, hulls come back after a partial cut)
 
 Main is merged in, with the analytics that move with their pages. This branch changes no file of the record beyond what is described above.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`8f76116aa`, with #132)
 
@@ -1003,7 +1003,7 @@ The cited code holds.
 
 Main merged; the cited code holds.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`29dd105c5`, the layout is saved first at a stop)
 
@@ -1011,7 +1011,7 @@ Main merged; the cited code holds.
 
 The cited code holds.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`85ab3f562`, the second candidate)
 
@@ -1019,7 +1019,7 @@ The cited code holds.
 
 The cited code holds.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`099481758`, the second candidate)
 
@@ -1029,25 +1029,25 @@ The cited code holds with the five parts together.
 
 The cited code holds.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`4237fed0b`, ontology totals)
 
 Totals over the whole ontology store go to those who see all of it.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`4c186ac6e`, The ontology routes wait for the pages)
 
 They answer 503 while no page is loaded; no decision changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`fcd363ca7`, The fourth candidate)
 
 Its parts together; no decision changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`08b332c60`, Retries for node sets)
 
@@ -1057,19 +1057,19 @@ Pauses and counts only; no decision changed.
 
 Decisions are plain functions now and drags are tested against the engine; no decision changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`a1e524607`, Steady decisions)
 
 The settings file and tests; no decision changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`48e882542`, Steady decisions)
 
 The settings file and tests; no decision changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`3d3eed729`, The fifth candidate)
 
@@ -1079,43 +1079,43 @@ Merged branches; the decisions are those of their records.
 
 Unmeasured GPU, frame and network figures and the inference depth are null instead of zero or made up; the fields stay. The ontology browser no longer asks for ever when there is nothing or an error, and the inferred links stay when the server cannot answer.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`09f5893dc`, Survive a missing card, and remove what nothing filled or proved)
 
 Asking the driver for a card returned a panic where there is none; it is an error now, so the server goes on running. The layout stands still without a card: there is no CPU fallback. GET /api/pages and the metadata actor are gone: nothing ever filled it (ADR-2254). So is a test that compared two times of a few milliseconds and said nothing of our code.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`3c5c8674c`, Sixth candidate)
 
 Five reviewed branches together: private names in titles, ontology classes during a sync, figures nobody measures, one ingest path, and the unused pages route. The combination was reviewed and tested at a358dab17.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`c3c477cb8`, figures of agents that nobody measured)
 
 The Management API monitor and the roster feed stay in `src/actors/`; they changed what they say of an agent's figures, not where they live.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`fdf71aa55`, agentbox's status reply)
 
 `task_orchestrator_actor.rs` stays in `src/actors/`; only its reading of the Management API's status changed.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`0c28f6cf4`, a silent source of agents)
 
 The orchestrator lost a status query that nobody sent, and the monitor in `src/actors/` now tells what its polls brought. No actor moved.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`52a604146`, agents that leave and sources that stop)
 
 The monitor in `src/actors/` shares its rule for an empty list with the MCP client. No actor moved.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`76a417af1`, The seventh bundle: agent figures and agent status)
 
@@ -1125,13 +1125,13 @@ The two merges leave what these records decide unchanged.
 
 Without a card the attempts have a growing pause, the log stays quiet and the desktop says that the layout stands still. What these records decide is unchanged.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`42b26ed65`, Try for an engine ever more rarely)
 
 The pause grows to a minute also where the supervisor sends the same address again. What these records decide is unchanged.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`c5ea33d1b`, Seventh bundle: engine retries added)
 
@@ -1141,19 +1141,19 @@ Agent figures, agent status and engine retries together; checked by reading the 
 
 The stored address goes to debug; the document says what the log has; the test covers a GPU actor the supervisor replaced.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`23297be8c`, Seventh bundle: engine retries follow-up)
 
 Checked by reading the diff.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`5425a9347`, an agent is ordered once)
 
 The task orchestrator has a typed error for a creation, exported beside its messages, and tries again only where no connection was made. No crate boundary moved.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`b53b1db1d`, Restamp the decision records for the seventh bundle)
 
@@ -1163,7 +1163,7 @@ Steer says what it does.
 
 Class pages read the older key source-domain too. A domain is a plain name; anything else counts as not written.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`9326305c2`, Restamp the decision records for the seventh bundle)
 
@@ -1173,7 +1173,7 @@ All seven reviewed branches are in.
 
 After five failed steps in a row, or a layout that ran away, the settlement answer has engineFailed and the desktop says Layout stopped. A changed force now clears the failed mark; before, it gave one step and the layout stood still for good.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`5c1bbf186`, Whatever wakes a layout gives a stopped one a new attempt)
 
@@ -1183,7 +1183,7 @@ orchestrator before the card. Now every wake lets it start again from its last g
 positions (a reset, an upload, another graph) are kept. The card's actor is told when the orchestrator
 gives up, so there is one count, and with physics switched off the status says paused. Not run on a card.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`18d6610f7`, A layout that ran away gets its good positions back before it steps again)
 
@@ -1193,7 +1193,7 @@ A changed setting starts the count of failed steps and of bad frames again; a mo
 wakes would keep the breaker from tripping. The desktop says "Standing still" where nobody paused anything.
 A card test holds new positions, the last good ones and a busy card. It has not run on a card yet.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`b00545810`, A start without a driver does no harm, and every changed setting gives a stopped layout its full attempts)
 
@@ -1206,7 +1206,7 @@ weighting starts the count of bad frames again; a step between the arrival of ne
 does not put the old ones over them.
 Not run on a card yet: the two card tests of a layout that ran away.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`16cbfaa71`, Eighth bundle: reviewed parts together)
 
@@ -1219,25 +1219,25 @@ them. The card test of a layout that ran away sets the far positions on the engi
 are tested by the reset. The repulsion mode is now covered in the orchestrator's test of a new attempt.
 Not run on a card yet.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`cde58896a`, Eighth bundle: reviewed parts together)
 
 engine-breaks 030047862 and spoken-replies e20b6edd2
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`24242e0bd`, an emptied graph store is filled again)
 
 In `graph_service_supervisor.rs` one comment changed. No crate gained or lost a dependency.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`bcdccbb1d`, Eighth bundle: reviewed parts together)
 
 engine-breaks 030047862, spoken-replies e20b6edd2, refill-an-empty-store e957b464e
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`dafad6819`, DAG and maturity layering read what the graph stores)
 
@@ -1246,7 +1246,7 @@ real graph. It now uses the ranks the radial layout has, from the subclass links
 three of the vocabulary's words; established, draft, stub and deprecated had no stage. Both forces are off
 by default. Not run on a card.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`e867a419e`, Every class lies below all its parents, and an old switch that did nothing is turned off once)
 
@@ -1257,7 +1257,7 @@ A stored "DAG Layering: on" from before is archived and turned off once, so that
 Not run on a card yet: the new card test, and the goldens semantic_dag and semantic_production, which have to
 be recorded anew because the force changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`b741917a7`, No height tells of a hidden page, and the order of the graph decides no level)
 
@@ -1269,65 +1269,90 @@ GET /api/semantic-forces/hierarchy-levels derives the levels for every caller fr
 see; GetHierarchyLevels through three actors is gone (ADR-2238 says where to read it).
 Not run on a card yet.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`8b8ea8053`, The two references of the hierarchy force, recorded anew)
 
 semantic_dag agrees with its reference on the processor. semantic_production has none: its change equals that
 of semantic_dag node by node. Both approved by an independent reader by checksum.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`e61beea4c`, orders that outlive their panel)
 
 The task orchestrator tells a task that has ended from one that could not be stopped. No crate boundary moved.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`8441fb4d5`, a refused stop says what the task API says)
 
 The change is in the handler, the orchestrator actor and the Management API client of the root crate; no crate boundary or dependency moved.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`c34365721`, Ninth bundle: reviewed parts together)
 
 names c1857c582, headset-eight 5b63fba11, stores-wait 1daa805e0, orders cb26b7226
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`9fa6e55b4`, one value per setting)
 
 `physics_bounds.rs` re-exports the ranges from the domain crate, where they moved; `physics_restore.rs` repairs a refused row. The dependency runs downwards, as decided.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`cf2fbcf26`, one value per setting, second part)
 
 `physics_restore.rs`: what the start did with the physics row in `app_state.rs` is done there, still through the settings port. No layer gained a dependency.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`e280a0d99`, merge with candidate-8)
 
 The two branches read above are joined. The governed files were changed on one side only.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`2d095f242`, Ninth bundle: formatting of the joined write test, records stamped)
 
 The one write that touches both rules, as cargo fmt wants it.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-26 (`aff2c40ff`, fix(gpu): the pull of the levels is measured with the masses of the server)
 
 Default 1.0. The most linked nodes are up to five times as heavy as the test had them, so 0.5 was too slow.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-26 (`b40f8c7e8`, fix(store): older databases can be opened by two at once)
 
 Missing columns are looked for and added under the write lock, in one transaction, by one shared function. Two openers of an older KPI or decisions file collided with 'duplicate column name'.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
+
+## Checked 2026-12-26 at `2092e3cfe`, clause by clause
+
+**The code differs from this record in the points below.** 7 clauses hold, 2 differ, 0 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+
+106 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
+
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
+**Differs**
+
+- New layer code still lands in the root crate, for example `src/layout/scc.rs` and `src/utils/communities.rs`.
+- The root is far from start-up wiring only: about 258,000 lines in `src/`. The header says partial, which is right.
+
+The decision is not changed by this note. The ids are rows of the open-work register.
+
+**Holds**
+
+- Workspace declares the root plus the nine named visionclaw-* crates, with later additions recorded (`Cargo.toml:2-22`)
+- Workspace excludes xr-client/rust and agentbox/crates/headroom-napi (`Cargo.toml:26`)
+- contracts is a deliberate leaf (no actix, no heavy deps), independently buildable (`crates/visionclaw-contracts/Cargo.toml:27-41`)
+- Close-out 2026-10-31: dependency direction is machine-checked against a per-crate allow-list; every member must declare its layer; runs in CI (`crates/visionclaw-integration-tests/tests/layer_direction.rs:36-64`, `.github/workflows/ci.yml:139`)
+- Amendment 2026-12-22: no member depends on visionclaw-server, except vault as an optional dependency no default feature turns on (`crates/vault/Cargo.toml:20`, `layer_direction.rs:91-118`)
+- Amendment 2026-12-22: visionclaw-domain may depend on vault-core, which is a leaf (`crates/visionclaw-domain/Cargo.toml:22`, `layer_direction.rs:41`)
+- Remaining work stated by the record: actor move, reconciling the duplicated voice_commands.rs, incremental-build timing (`src/actors/voice_commands.rs`, `crates/visionclaw-actors/src/voice_commands.rs`)

@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 84591dca94cb74c4630378346c05789af26abcba
+verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 verified_paths: [crates/visionclaw-gpu/build.rs, crates/visionclaw-gpu/src/ptx_policy.rs, crates/visionclaw-gpu/src/ptx_loader.rs]
 owner: jjohare
 review_trigger: host driver gains support for a newer PTX ISA, or nvcc changes its .version emission
@@ -277,7 +277,7 @@ design. A stale copy with the right settings size but older kernels is therefore
 
 `build.rs` and `ptx_loader.rs` list five modules instead of nine. The ISA rewrite, the fallback and the validation are unchanged.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`4522892bd`, one copy of each GPU kernel)
 
@@ -286,3 +286,30 @@ Since the last stamp, `build.rs` builds one PTX module fewer (connected componen
 ## Re-verified 2026-12-24 (`84591dca9`, review fixes and the merge of main)
 
 Since the last stamp, `build.rs` removes the old linked library before the stub path as well as the native one, so a used output directory cannot keep old objects. The ISA rewrite, fallback and validation are unchanged. Decision unaffected.
+
+## Checked 2026-12-26 at `2092e3cfe`, clause by clause
+
+**The code differs from this record in the points below.** 9 clauses hold, 2 differ, 0 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+
+1 earlier section above said that the decision holds without recording a check of each clause; it says so now, and what it tells of diffs and test runs stands.
+
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
+**Differs**
+
+- Without `nvcc` the build stops at the native objects (`build.rs:342`), and a clean checkout has no compiled kernels to fall back on. (VC-BUILD-WITHOUT-NVCC)
+- The production image compiles the kernels in a stage of its own, past the checks of `build.rs`. (VC-BUILD-WITHOUT-NVCC)
+
+The decision is not changed by this note. The ids are rows of the open-work register.
+
+**Holds**
+
+- build.rs rewrites each PTX it builds or takes as a fallback to .version 9.0 if above 9.0; 9.0 and below is unchanged (`crates/visionclaw-gpu/build.rs:218-237`, `crates/visionclaw-gpu/src/ptx_policy.rs:35`)
+- In the PTX phase, a missing nvcc and a failing nvcc both consult the fallback paths, differing only in the diagnosis (`crates/visionclaw-gpu/build.rs:157-193`, `ptx_policy.rs:75-90`)
+- In build.rs, if neither compilation nor a fallback yields PTX, the build panics (`crates/visionclaw-gpu/build.rs:195-204`)
+- build.rs output must pass structural validation; required symbols are checked for visionclaw_unified only (`crates/visionclaw-gpu/build.rs:244-256`, `ptx_policy.rs:262`)
+- Amended: the host compiler is NVCC_CCBIN, then CUDAHOSTCXX, then fixed paths; CUDA -I is added for PTX and object steps (`crates/visionclaw-gpu/src/nvcc_toolchain.rs:38-72`, `build.rs:337-340`)
+- Amended: a baked PTX whose content tag differs is refused with no fall-through; a missing baked file is not checked (`crates/visionclaw-gpu/src/ptx_loader.rs:445-455`, `build.rs:272`)
+- Amended: a PTX identity mismatch stops GPU physics but not the server (`src/actors/gpu/force_compute_actor.rs:1174-1192`, `src/actors/gpu/gpu_resource_actor.rs:89-117`)
+- Amended: unified PTX loaded from a file must declare a 212-byte c_params; PTX compiled at run time is not checked for it (`crates/visionclaw-gpu/src/ptx_loader.rs:361-373`)
+- Amended: no PTX is embedded in the binary (by search)

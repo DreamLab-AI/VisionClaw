@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []                   # legacy ADR-142/ADR-094 distilled — not in this tree; see lineage
 superseded_by: []
-verified_commit: 46d70442120aa3f5af9497da7f649f75e1999ae4
+verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 verified_paths: [src/models/rbac.rs, src/services/role_store.rs, src/utils/auth.rs, src/handlers/admin_rbac_handler.rs, tests/rbac_concurrent_mutation_http_test.rs, tests/rbac_audit_http_test.rs, tests/wss_layout_write_roles.rs, src/handlers/socket_flow_handler/position_updates.rs]
 owner: jjohare
 review_trigger: adoption of a multi-user-locked deployment, or any change to default_authenticated() or the last-Owner guard
@@ -232,7 +232,7 @@ Governed change in `51982453a..91313d934` (branch `fix/golden-thread-2026-12-20`
 
 - `src/utils/auth.rs` (`b4b9f7dbe`): `resolve_access_level` now delegates to a new `access_level_from(store, pubkey, is_power_user)` with the same rule (stored role, else Admin for a configured power user, else the store's default), so the `/wss` credential check in `socket_flow_handler::ws_auth` resolves roles exactly as REST does. No gate, bypass or level mapping changes.
 
-The decision holds.
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verification — 2026-12-21 (`4c284ab5f`)
 
@@ -240,7 +240,7 @@ Governed change in `11043e11f..4c284ab5f` (branch `fix/golden-thread-2026-12-20`
 
 - `src/services/role_store.rs` (`46932dcea`): a second append-only table, `unsigned_write_audit`, is created beside `role_audit` with two methods to write and read it; role resolution, assignment and the role audit are unchanged.
 
-The decision holds.
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verification — 2026-12-21 (`c7a362f84`)
 
@@ -248,7 +248,7 @@ Governed change in `83aed36f9..c7a362f84` (branch `fix/golden-thread-2026-12-20`
 
 - `src/services/role_store.rs` (`cea314a60`): one start-up line now states the effective unassigned-signer default role and its source; parsing, the fail-closed rule, role resolution and mutations are unchanged.
 
-The decision holds.
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Amendment — 2026-12-22: two processes on one role store, a route to read the audit, and role changes on open sockets (`a12e720ee`)
 
@@ -285,7 +285,7 @@ The socket sign-in branch and its later tests are merged; comments, some test na
 - `src/utils/auth.rs`: the socket branch's change, which its own note in this record describes; the merge altered nothing in it.
 - `tests/wss_layout_write_roles.rs`: the test follows the socket rule that a power user's connection ends with the level.
 
-**The decision holds.** At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
+**Not checked clause by clause** (corrected 2026-12-26). At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
 
 ## Re-verification — 2026-12-22 (`24013ddff`)
 
@@ -293,7 +293,7 @@ The pod, socket and command changes of `fix/socket-followups-2026-12-22` are mer
 
 - `src/services/role_store.rs`: every committed change of a role signals open sockets to check their caller again. The transactions, the last-Owner guard and the audit records are unchanged.
 
-**The decision holds.** At this commit the server library's tests gave 2273 passed and 35 failed, the tests that need a GPU and fail by the same name before this work.
+**Not checked clause by clause** (corrected 2026-12-26). At this commit the server library's tests gave 2273 passed and 35 failed, the tests that need a GPU and fail by the same name before this work.
 
 ## Re-verification — 2026-12-23 (`04e751249`)
 
@@ -303,13 +303,13 @@ The pod, socket and command changes of `fix/socket-followups-2026-12-22` are mer
 
 ADR-2245 changes one rule stated above: pinning needs the Editor role, not the `POWER_USER_PUBKEYS` list. The lattice, atomic role changes and the per-message role check on open sockets stand. `tests/wss_layout_write_roles.rs` now also pins as an Editor, demotes that Editor on the open socket, and checks that a read-only demo refuses an Editor.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-23 (`93dc5f4b5`, wording and tests)
 
 Only comments, a profile description and tests changed. No server behaviour changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`fbe0625bc`, server tests hide the card)
 
@@ -319,19 +319,19 @@ The cited tests hide the card unless the run asks for it; the cited code is unch
 
 Drag, pin and unpin messages may name the page; it decides over the number (ADR-2169, item 13).
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`65870c13f`, ended grabs and own pins)
 
 A grab the server ended keeps its page; own pins can be taken off when the page is hidden.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`77a5d2b56`, grabs by the client's number)
 
 A drag under way is found by the number the client used for it.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`e2598329d`, own pins only)
 
@@ -341,16 +341,41 @@ Point 13 narrowed; the cited code holds.
 
 The cited code holds.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`de2c48f75`, the second candidate)
 
 The cited code holds.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`46d704421`, Groups stay steady from run to run)
 
 Decisions are plain functions now and drags are tested against the engine; no decision changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
+
+## Checked 2026-12-26 at `2092e3cfe`, clause by clause
+
+**Every clause in force holds in the source.** 14 clauses hold, 0 differ, 0 cannot be shown from the source, 1 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+
+13 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
+
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
+**Holds**
+
+- Persisted per-pubkey roles form Owner(4) > Admin(3) > Editor(2) > Viewer(1) (`src/models/rbac.rs:36-57`, `src/services/role_store.rs:387-420`)
+- In force: an unassigned pubkey resolves to the configured default; unset or empty is Viewer, editor opts in (`src/services/role_store.rs:294-311`, `docker-compose.unified.yml:158`)
+- Unrecognised values, admin and owner included, fail closed to Viewer (`src/services/role_store.rs:298-309`)
+- Any lookup error, including an unparseable stored role, fails closed to Viewer (`src/services/role_store.rs:521-525`, `src/utils/auth.rs:82-88`)
+- Assign and remove fold the current-role read, can_assign and the last-Owner guard into one SQLite transaction (`src/services/role_store.rs:566-644`)
+- The caller's role is re-read in the transaction; a demotion is refused (409), a promotion does not escalate (2026-09-05, replacing the Decision's 'outside this transaction') (`src/services/role_store.rs:1092-1118`, `src/handlers/admin_rbac_handler.rs`)
+- Removal is not revocation, and the API says so (`src/services/role_store.rs:724-739`, `src/handlers/admin_rbac_handler.rs:277-313`)
+- No role logic scattered across handlers, no read-then-write of a role outside a transaction (`role_store.rs`, `src/services/room_admission.rs:362`)
+- 2026-12-20: every role change writes one audit row in the same transaction; an unchanged role writes none (`src/services/role_store.rs:1025-1049`)
+- 2026-12-22: role writes and store set-up take the write lock at the start; the bootstrap grants Owner only to a key with no role (`src/services/role_store.rs:999-1001`)
+- 2026-12-22: GET /api/admin/rbac/audit is read-only, Admin or Owner, checked before the query is read, 50 by default and 200 at most, paged by next_before (`src/handlers/admin_rbac_handler.rs`, `tests/rbac_audit_http_test.rs`)
+- 2026-12-22: every drag and pin message on /wss reads the role first, handle_layout_write is the only way in, a refusal is answered with layoutWriteRefused, and a hold ends when its owner may no … (`src/handlers/socket_flow_handler/message_routing.rs:56`, `position_updates.rs:330-360`)
+- ADR-2245: pinning needs the Editor role, not the power-user list; a read-only demo refuses drags and pins whatever the role (`src/handlers/socket_flow_handler/ws_auth.rs:323-362`)
+- 2026-11-20: a bound session key may not change roles (`src/utils/auth.rs:223-229`)

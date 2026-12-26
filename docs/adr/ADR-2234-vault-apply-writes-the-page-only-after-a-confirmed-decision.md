@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 790974b740fa742b4619d96b79c6481eda58e483
+verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 verified_paths: [crates/vault-core/src/apply.rs, crates/vault-core/src/proposal.rs, crates/vault-core/src/page.rs, crates/vault-core/src/patch.rs, crates/vault/src/verify.rs, crates/vault/tests/apply_cli.rs, crates/vault/src/propose.rs, src/services/vault_verify.rs, crates/vault/src/nostr.rs, crates/vault/src/main.rs, src/services/vault_apply.rs, src/services/vault_files.rs, crates/vault-core/src/header_edit.rs, crates/vault/src/history.rs, src/adapters/sqlite_enrichment_repository/approval_rule.rs, src/actors/case_application.rs, src/services/acsp/forum_confirmation.rs, src/adapters/sqlite_enrichment_repository/lifecycle.rs]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; a change to the forum's receipt endpoint (authority or stage ladder); a forum route that lists admins; grouped (multi-page) proposals becoming appliable; a demand that vault cases be applied by the server
@@ -121,7 +121,7 @@ Governed change on branch `feat/revive-and-archive-2026-12-21`, up to `0e5a7247f
 
 Governed change on branch `feat/adr-followups-b-2026-12-21`, from `57e2960d6`: `6cca64519`: `apply_promotion`, `vault verify` and the server's applier call `promotion::apply` and `PromotionState::of`, the roster-taking functions under their plain names (they were `apply_with` and `of_with`); the roster-less versions are deleted. `page.rs` takes the vocabulary where it took its version, and its review counts follow the roster (`1b98e6c6b`). The order (decision admitted, confirmed with the forum, then the page written) and every refusal are unchanged; `apply_cli` passes.
 
-**The decision holds.** Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.
 
 ## Re-verification — 2026-12-22 (`5b27585e1`)
 
@@ -135,7 +135,7 @@ Governed changes in `9f92ab6b5..5b27585e1`, where the finished branches of 2026-
 - `crates/vault/tests/apply_cli.rs`: fixtures declare vocabulary 3.
 - `src/services/vault_apply.rs`: fixtures and roster calls follow vocabulary 3.
 
-**The decision holds.** Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).
+**Not checked clause by clause** (corrected 2026-12-26). Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).
 
 ## Note — 2026-12-22: after an independent review — what is signed is what is written, which verb applies what, and what VERIFIED means
 
@@ -197,7 +197,7 @@ Governed changes in `5b27585e1..94ec690d8`:
 - `src/services/vault_files.rs`: the change that branch's own note (`3c649bac5`) describes; the merge altered nothing in it.
 - `src/services/vault_verify.rs`: the change that branch's own note (`3c649bac5`) describes; the merge altered nothing in it.
 
-**The decision holds.** At the merge `0a25cc90a` the workspace's tests gave 4474 passed and 36 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), and the list of process spawns, which lacked `crates/vault/src/history.rs` and passes at `94ec690d8`. `vault` passes with `apply` (438), with default features, and with none (415).
+**Not checked clause by clause** (corrected 2026-12-26). At the merge `0a25cc90a` the workspace's tests gave 4474 passed and 36 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), and the list of process spawns, which lacked `crates/vault/src/history.rs` and passes at `94ec690d8`. `vault` passes with `apply` (438), with default features, and with none (415).
 
 ## Note — 2026-12-22 (second): after the second read of the same review — hand edits, overturned changes, exit codes
 
@@ -242,7 +242,7 @@ The vault follow-ups are merged. Governed changes in `94ec690d8..0d568ff0b`:
 - `src/services/vault_files.rs`: the change this record's note for `527657593` describes; the merge altered nothing in it.
 - `src/services/vault_verify.rs`: the change this record's note for `527657593` describes; the merge altered nothing in it.
 
-**The decision holds.** At the merge `a6ef16f33` the workspace's tests gave 4481 passed and 35 failed, the library tests that fail by the same name at `57e2960d6` (no GPU here). `vault` passes with `apply` (450) and with no default features (416), and `vault` with `vault-core` by default (698).
+**Not checked clause by clause** (corrected 2026-12-26). At the merge `a6ef16f33` the workspace's tests gave 4481 passed and 35 failed, the library tests that fail by the same name at `57e2960d6` (no GPU here). `vault` passes with `apply` (450) and with no default features (416), and `vault` with `vault-core` by default (698).
 
 ## Re-verification — 2026-12-22 (`fc5075037`)
 
@@ -262,28 +262,73 @@ The socket sign-in branch and its later tests are merged; comments, some test na
 - `src/services/vault_files.rs`: comments only.
 - `src/services/vault_verify.rs`: formatting only; comments only.
 
-**The decision holds.** At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
+**Not checked clause by clause** (corrected 2026-12-26). At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
 
 ## Re-verified 2026-12-24 (`bafa13cc0`, unreadable settings are named by their place)
 
 The .env reader, two argument checks and the help of the vault commands changed; no setting has another meaning.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`7b935acf5`, ADR-2267)
 
 `crates/vault-core/src/apply.rs` gains `check_latest_stamp`, moved out of `vault verify` with its messages unchanged, and `approval_state`, which names its outcome for the corpus sync. Applying a page, and what `vault verify` prints, do not change.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`86e89e892`, ADR-2267 merged with main)
 
 `crates/vault-core/src/apply.rs` and `crates/vault/src/verify.rs`: only names and wording change, from "changed since" to "does not match", because the check cannot know why. What passes and what is refused is the same.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`790974b74`, server-tidy with the fifth candidate)
 
 The offline stamp check moved from `vault verify` to `vault_core::apply::check_latest_stamp`, in the same order, so that the sync can use it. `vault apply` writes as before. The message for a stamp that does not match no longer says that the page was edited, which the check cannot know.
 
-**The decision holds.** Checked by reading the diff to main.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff to main.
+
+## Checked 2026-12-26 at `2092e3cfe`, clause by clause
+
+**The code differs from this record in the points below.** 24 clauses hold, 1 differ, 1 cannot be shown from the source, 3 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+
+9 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
+
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
+**Differs**
+
+- The reference is written as `vault:<page>#sha256:<digest>` with the attested digest, not `#sha256=<bytes written>`. (VC-RECORDS-WORDING)
+
+The decision is not changed by this note. The ids are rows of the open-work register.
+
+**Not shown**
+
+- Forum operator assigns `vault-` to the vault key and `vc-` to the panel key; the forum accepts receipts only from the case's key or an admin
+
+**Holds**
+
+- Decision 1: exact diff, then the promotion state machine under the corpus roster (Propose if draft, Approve -> stable, Demote -> deprecated; human-reviewed page re-approved from machine-confirmed); … (`crates/vault-core/src/apply.rs:540`, `src/services/vault_apply.rs:359`)
+- Decision 2: proposal digest commits to level, IRI, page, hypothesis, diff (and kind); request bound to digest field and case id; no NIP-40 expiration tag; old id forms refused LEGACY_CASE_ID (`crates/vault-core/src/proposal.rs:406-419`, `apply.rs:375`)
+- Decision 3: decision admitted by admit_signed_decision, recorded by record_signed_decision, confirmed immediately before the write by confirm_at_point_of_use (`src/services/vault_apply.rs:1244-1303`, `src/actors/case_application.rs:833`)
+- Note 1 item 1: only a human's decision is applied; --allow-no-human-signer is a flag only, refused under a production profile, warned about loudly; custodial may not amend a reviewed page, change … (`vault_apply.rs:158-177`, `crates/vault/src/main.rs:298-303`)
+- Decision 4: command line only, cargo feature `apply` off by default, one implementation in the server library; server actors do not drive vault cases (`crates/vault/Cargo.toml`, `main.rs:475-490`)
+- Decision 5: existing lifecycle states pending/approved/applying/elevating/elevated in the applier's own store, strict signed-decision rules, one run per data directory (`vault_apply.rs:317-335`, `enrichment.sqlite3`)
+- Decision 6: order refuse, claim, re-admit, compute, confirm, atomic write, record, post consumer-received then applied; noted stages not re-posted; elevated answered `already applied` (`vault_apply.rs:664-1042`)
+- Decision 7: crash points recovered by running again; STALE or a failed write leaves the case failed with its reason (`vault_apply.rs:711-722`, `crates/vault/tests/apply_cli.rs:1898`)
+- Decision 8 and later codes: each refusal has a stable code (`apply.rs`, `vault_apply.rs`)
+- Note 1 item 3: proposal carries `base`, the whole prior page's digest, inside the case id; any differing byte is STALE, none is NO_BASE; stamp carries base and page_digest (`crates/vault/src/propose.rs:646-653`, `apply.rs:306`)
+- Note 1 item 4: `already applied` is judged from the recorded write intent and a consistent stamp, else STAMP_MISMATCH and nothing is posted (`vault_apply.rs:987-997`)
+- Note 1 item 6: page id resolved strictly; no symlinks, exact spelling, diff names exactly that page, creation is a flat name (`crates/vault-core/src/page.rs:581`, `vault_apply.rs`)
+- Note 1 item 7: a receipt succeeds only on a 200 naming event and stage; `would regress or repeat` for applied is held as receipt state unknown; a re-posted request is followed (`src/services/acsp/forum_confirmation.rs:1492-1505`, `vault_apply.rs:1527-1538`)
+- Note 2 table: approval depends on proposal level and signed verb; unreadable level approves nothing (`src/adapters/sqlite_enrichment_repository/approval_rule.rs:28-58`, `sqlite_enrichment_repository.rs:399-406`)
+- Note 2 item 1: only the status value and the end of verified are edited as text and proved; otherwise HEADER_NOT_EDITABLE, also a blocker at propose (`crates/vault-core/src/header_edit.rs`, `apply.rs:719`)
+- Note 2 item 2: verify replays the signed change from the git-history base; different bytes INVALID, base not found CONTENT UNPROVEN (`crates/vault/src/verify.rs:287-370`, `crates/vault/src/history.rs`)
+- Note 2 item 3 with note 3 item 8: vault lock on the parent directory, unique temporary names, renameat2 exchange with comparison, permissions kept, an editor's save kept as .kept (`src/services/vault_files.rs`, `vault_apply.rs:246-251`)
+- Note 2 items 4 and 5: a later change made to exactly the written page does not strand the receipt; an overturned decision is not receipted and is reported until taken out (`vault_apply.rs`)
+- Note 2 item 7 and note 3 item 7: signed subject checked, read one way, byte for byte (`src/handlers/enrichment_proposals_handler.rs:1017-1077`)
+- Note 2 item 8 and note 3 item 8: custodial never amends a possibly-human-stamped page, unlisted did:nostr included; no status/verified/<< in any letter case (`crates/vault-core/src/apply.rs:1075`)
+- Note 2 items 6 and 9: private pages not named without --show-private; an honest page stays valid after a later approval; unstamped stable pages counted (`verify.rs`, `src/services/vault_verify.rs`)
+- Note 3 items 1 and 2: EDITED_AFTER_REVIEW at propose and apply; OVERTURNED_BENEATH, unknown is held (`apply.rs:451`, `propose.rs:573-583`)
+- Note 3 items 3 and 4: SUPERSEDED verdict; each exit code has one meaning (0,1,2,3,4,10-16) (`verify.rs:355`, `vault_apply.rs:259-266`)
+- Note 3 item 5: a forum API behind its relay is not-yet-consistent (`forum_confirmation.rs:172-175`, `vault_verify.rs`)

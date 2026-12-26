@@ -1,10 +1,11 @@
 ---
 title: Identity & Authority Chain
 doc_id: VC-IDENTITY
-version: 0.1.11
+version: 0.1.12
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.12 (2026-12-26): the questions that wait for the owner are listed, with their register ids. No rule changed."
   - "0.1.11 (2026-12-24): the presence handshake is a NIP-98 event naming server, room and challenge (ADR-2264, proposed)."
   - "0.1.10 (2026-12-24): a desk enters a presence room with the key its graph socket proved, through the same admission (ADR-2260, proposed)."
   - "0.1.9 (2026-12-23): a presence room that is not private admits only keys with a role in the role store (ADR-2236); it admitted any key."
@@ -333,6 +334,15 @@ Of what follows, only the port and the member cap exist in code (section above).
 - **Retraction authority.** A retraction of `urn:visionclaw:dataspace:<K>:…` is accepted only from an envelope authenticated by `K`. The envelope types are exactly `dataspace_announce`, `link_notice` and `retraction`; the catalogue is a separately signed kind-30078 event. A link notice's asserting node must equal the authenticated sender, the link's subject must be under the sender's key, and its object under the receiver's key. Each sender carries a persisted sequence; replays are rejected.
 - Peers are pinned by the operator out of band, never learned on first use. A peer read is admitted by pinned peer key in this sense: it is possible only against a pinned peer (catalogue signed by a pinned key; its endpoint exactly equal to the configured one). An Origin is browser policy only, never node provenance. That is necessary, not sufficient. The read itself is decided by the viewer's own NIP-98 identity and the space's `acl`; a pinned peer key, or a node-issued token, never reads on a viewer's behalf.
 - Cross-operator federation is out of scope; it un-parks agentbox ADR-2025 and ADR-2101. ADR-2013's reading is unchanged: no delegation, no identity federation.
+
+## Questions for the owner — 2026-12-26
+
+Open when work stopped on 26 December. Nothing below has been changed on an assumption. The register in VisionFlow (`docs/open-work/register.jsonl`; this repository's rows in [TODO-unified.md](TODO-unified.md)) keeps their state under the id given.
+
+| Question | Today, and what is recommended | Id |
+|---|---|---|
+| How is a headset's own key tied to the person who wears it? | Today the key is given a role by hand, and the wearer has two identities. No design has been chosen. | VC-HEADSET-KEY-PERSON |
+| Who is owner or power user in development? | To be set by the owner. Without either, a key with no granted role can only read and export (ADR-2245). | VC-DEV-OWNER-KEY-SETTING |
 
 ## Invariants (must not silently change)
 

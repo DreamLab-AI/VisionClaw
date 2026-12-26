@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 32872641c0e915828bee564ddf0b3434571a8390
+verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 verified_paths: [src/actors/agent_demo_director.rs, src/actors/agent_roster_feed.rs, src/actors/agent_beam_actor.rs, client/src/features/bots/agentMarkerPass.ts, client/src/store/agentTargetStore.ts, client/src/features/bots/virtualAgents.ts, tests/fixtures/agents/real-agent-frames.v1.json]
 owner: jjohare
 review_trigger: "Activation (staged → live): the demo started from one client and observed running on the other (desktop and headset) against a backend built from main. Review: any change to the demo's events or ids, to who can start it, or to what reads the agent-action rail"
@@ -119,19 +119,19 @@ Re-verified 2026-12-23 at 235d71462. `virtualAgents.ts` gains one constant, `AGE
 
 An agent that is on no roster, known only by its hub actions, is now named with the 5 s keep-alives too, on the node of its last action, until 30 minutes after that action or until an action says `retired` (ADR-2266). It takes the same strictly increasing timestamps and the same per-client filter, and is not in the roster view. An agent on a roster, the join and the demo's reserved ids work as before.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`f0e9e1c2c`, silent agents)
 
 A state frame for an agent known only by its hub actions carries `quiet_s`, the seconds since its last action, once that is 60 or more (ADR-2266). Its `state` stays `working`, because the desktop takes an unknown word for an ordinary action. For an agent that said it is blocked, or whose roster does, it carries `blocked: true` in the same way until its next action (ADR-2266, decision 8); this one also goes on frames for roster agents. Frames for roster agents and the demo, and the shared fixture, are byte for byte what they were.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`a1f28619c`, review of the headset tidy-up)
 
 `agent_roster_feed.rs` (`fb67c6e86`): the keep-alives of agents known only by their actions carry state, name and silence, never the intent (ADR-2266, decision 6). Main with the Codescape pin is merged in.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 Re-verified 2026-12-24 at `e48fe44e3`. `virtualAgents.ts` gains `agentMarkerRadius`: a marker is drawn at its usual size, but never smaller than 5 px in radius, so that agents can be found from the overview. The marker map is still the only agent position path; the reserved ids, the 30 s expiry and the hover point are unchanged. **The decision holds.** Checked by reading the diff; the client suite passed (2,769 tests).
 
@@ -155,46 +155,70 @@ The server's changes and the desktop's, each described above, now stand together
 
 The desktop holds agent actions back while its graph may not be the server's, and forgets an agent's work node when a new graph gives its number to another page (`forgetTargets`), until its next frame. Presence and state are shown throughout, and no frame has changed.
 
-**The decision holds.** Checked by reading the diff; the client suite passed.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the client suite passed.
 
 ## Re-verified 2026-12-24 (`b7f975fce`, review of the crowd branch)
 
 `agent_roster_feed.rs`: a blocked agent stays blocked until its next action, said by the payload key `blocked` (ADR-2266, decision 8). The frame layout, the demo's frames and the fixture are unchanged.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`396be81c4`, script time and main with the desktop)
 
 The two sides now stand together: the server sends `blocked` and the desktop reads it. The frame layout, the demo's frames and the fixture are unchanged.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`5c5f84165`, the reconnect branch with main)
 
 The desktop's holding back of agent actions after a reconnect and main's `blocked` key now stand together. No frame has changed by the merge.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`c3c477cb8`, figures of agents that nobody measured)
 
 `/api/bots/data` leaves out a figure that the agent's producer did not tell, and may carry `tokens`; the names of mock agents end in "(mock)". Producers, ids, frames, the fixture and when an agent goes are untouched.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-26 (`a98a849c0`, perf(client): no needless recolouring and measuring twice a second)
 
 The analysis store makes a new version only when a value changes, the gems are coloured again only then, and the scene's edge is measured only while there are agents.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-26 (`1492ab7f7`, fix(client): cycle colours follow each report; silent agents no longer count)
 
 From the reviews of #182 and #183: a new cycle report of the same size is painted, the scene is not measured for agents that are only still listed, and a test for a change that an unchanged node follows.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-26 (`32872641c`, fix(settings): colour rows show the colour drawn; four that did nothing are gone)
 
 A kind of agent without a set colour shows its own colour, not white. "Default / Other" colours every kind without one. The three edge colours per mode and the agents' base colour had no effect.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
+
+## Checked 2026-12-26 at `2092e3cfe`, clause by clause
+
+**Holds as far as the source can show.** 9 clauses hold, 0 differ, 1 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+
+11 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
+
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
+**Not shown**
+
+- A real agent's roster entry and its tool-use actions join live into one agent on both clients
+
+**Holds**
+
+- D1: one server director produces the demo's agents and timings and sends through the client coordinator; frames are encoded per client with the visibility filter (as amended 2026-11-07) (`src/actors/agent_demo_director.rs:47-85`, `src/actors/client_coordinator_actor.rs:613-650`)
+- D2: the demo does not touch the agent hub or stored graph (`src/actors/agent_demo_director.rs`)
+- D3: both clients control it through one authenticated route and poll its state (`src/handlers/api_handler/agents_demo.rs:18-60`, `api_handler/mod.rs:123`)
+- D4: reserved ids, retired at the end or on stop, and expiring when frames cease (`agentDemo.ts:47`, `agentTargetStore.ts`)
+- D5/D6: nothing in the frames says demo; targets are public, non-agent nodes only (`src/actors/agent_demo_director.rs:491-515`)
+- D7 as amended: beams, labels, trails, collaboration edges and payment labels start at the one drawn marker position (`agentMarkerPass.ts`, `VirtualAgentMarkers.tsx:68-74`)
+- D8: the clients' own demo generators and legacy bots graph paths are deleted (`agent_demo_director.rs`)
+- Real agents: the roster feed sends identity and lifecycle state frames (5 s keep-alive, held finished agents, retired), and a state frame adds no beam, heat, drift or transcript line (`src/actors/agent_roster_feed.rs`, `src/actors/agent_beam_actor.rs`)
+- Agent updates and the mock-agents route need a signed-in caller (`src/handlers/bots_handler.rs:128-160`, `src/handlers/bots_visualization_handler.rs:270`)

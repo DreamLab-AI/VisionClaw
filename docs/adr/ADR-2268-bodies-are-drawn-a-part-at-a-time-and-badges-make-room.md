@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 2a69fcffaac9c68e919e0b43c3d37aaee4bc558a
+verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 verified_paths: [xr-client/scripts/crowd_view.gd, xr-client/scripts/badge_room.gd, xr-client/scripts/person_look.gd, xr-client/scripts/agent_role.gd, xr-client/perf/shipping_scene.gd]
 owner: jjohare
 review_trigger: the first session on a headset with other people and agents in the room; a body part that needs its own mesh for each person
@@ -67,40 +67,89 @@ relates: [ADR-2109, ADR-2135, ADR-2186, ADR-2188, ADR-2238, ADR-2239, ADR-2266]
 
 The changes are the ones decisions 5, 7, 10 and 11 describe.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`396be81c4`, script time and main with the desktop)
 
 The changes are the ones decisions 10, 12 and 13 describe.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`aa042c04b`, the check waits for the hulls)
 
 `perf/shipping_scene.gd` waits, 25 s at most, for hulls that a tighter view before had cut (decision 13), and fails when fewer are drawn than there is room for.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`d7320614c`, the headset's menus)
 
 `shipping_scene.gd`: a comment gives the calls of the dearest views, now 44 with the menus of ADR-2270. The Agents list puts a blocked agent first by its own ranking, so the scene no longer sorts for it. All agents leave when the connection is lost. Bodies, badges and hulls are drawn as decided.
 
-**The decision holds.** Checked by reading the diff; the shipping check passes, with a crowd too, in software GL.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the shipping check passes, with a crowd too, in software GL.
 
 ## Re-verified 2026-12-24 (`f584eb300`, titles in Rust and far shapes)
 
 Decision 14 is new, and decisions 3, 5 and 9 follow it: far shapes, a first badge that is never lost, titles never in the badges' step.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`9ab044389`, a full room in 47 calls, and pages in layout messages)
 
 The changes are the ones decisions 1, 10 and 14 describe.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`2a69fcffa`, pointers with the frames, a route in two calls)
 
 The changes are the ones decisions 1 and 10 and the consequences describe.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
+
+## Checked 2026-12-26 at `2092e3cfe`, clause by clause
+
+**The code differs from this record in the points below.** 27 clauses hold, 2 differ, 1 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+
+7 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
+
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
+**Differs**
+
+- Marking a node in the menu chooses titles in the same step that may place badges. (VC-BADGES-SMALL-DRIFT)
+- A badge pointed at, looked at or selected goes to a better place at once, not after 0.6 s. (VC-BADGES-SMALL-DRIFT)
+
+The decision is not changed by this note. The ids are rows of the open-work register.
+
+**Not shown**
+
+- The measured call and triangle counts are as recorded
+
+**Holds**
+
+- crowd_view.gd draws all people and agents with one MultiMesh per part, plus separate far-shape MultiMeshes (`xr-client/scripts/crowd_view.gd`)
+- Pointers and floor rings are drawn with the frames, and the speaking dot with the glows (`crowd_view.gd:32`)
+- Parts except glows and gaze cones have a second MultiMesh for faded bodies, hidden while nobody is faded (`crowd_view.gd`)
+- avatar.gd and agent_avatar.gd draw no body; their parts are plain nodes, and only their labels are text nodes (`xr-client/scenes/Avatar.tscn`, `AgentAvatar.tscn`)
+- An agent's body fills at most 12 degrees, is full size from 2 m and shrinks nearer, as does its hit radius (`agent_avatar.gd:173`, `graph_scene.gd:575`)
+- People keep their size and their own near fade (`avatar.gd`)
+- Badge room goes to the agent pointed at, then looked at, then blocked, then selected, then the nearest (`graph_scene.gd:5756-5765`, `badge_room.gd`)
+- Badges avoid badges, names and pinned node labels, except a first-ranked one with no free place or counter (`graph_scene.gd:5774-5785`, `badge_room.gd`)
+- A badge moves up, is cut to the name, then left out; a badge in its way counts it, but a person's name does not (`badge_room.gd`)
+- A first-ranked badge tries more places than others (`badge_room.gd`)
+- Badge places are directions in the room, so turning the head moves nothing (`badge_room.gd`)
+- Nodes and bodies do not hide the badge pointed at, looked at, selected or blocked (`badge_room.gd`, `agent_avatar.gd`)
+- A blocked agent's keep-alive says state working with blocked: true (`src/actors/agent_roster_feed.rs:253-254`)
+- The desktop reads the blocked key and shows such an agent as blocked (`client/src/services/binaryProtocol/agentActionPayload.ts:52`, `store/agentTargetStore.ts:86`)
+- An unchecked key stays marked with ? however short the badge is (`agent_avatar.gd:464-466`)
+- Ranked node titles keep clear of names and badges and are chosen in Rust (`graph_scene.gd:2349-2388`, `xr-client/rust/src/title_pick.rs`)
+- The timed slow chores take turns, one to a step, outside a badge step unless steps last 1/8 s or more (`graph_scene.gd:3858-3866`)
+- The shipping check fails a non-full view over 46 calls, 100 000 triangles or the allocator's budget (`xr-client/perf/shipping_scene.gd:36`)
+- The full room of 64 agents and 20 people has limits of measured calls plus one, 50 for all at once, 97 000 triangles (`shipping_scene.gd`)
+- A far node is one triangle round its disc (`xr-client/scripts/node_lod.gd:39`)
+- Scripts send only changed bodies and texts, and place badges eight times a second while they glide every frame (`crowd_view.gd`, `text_batch.gd:295`)
+- Hulls without room go first, smallest clusters first, at the next hull rebuild within half a second (`graph_parity.gd`, `xr-client/rust/src/hulls.rs:202-203`)
+- Cut hulls return after 8 s with a tenth to spare, doubling up to 64 s if cut again within a minute (`graph_parity.gd`)
+- After 3 s of missing hulls the panel says so, once each time they are switched on, when the panel is open (`graph_parity.gd`)
+- Only the nearest five people and ten agents in view have the full shape, except faded people, who always do (`crowd_view.gd:41-42`)
+- Nearness is ranked four times a second and when the number in view changes, with 15 % in favour of the near (`crowd_view.gd:43-44`)
+- Far agents are lit discs, frame bars are flat ribbons near and far, and effect rings are flat (`crowd_view.gd:195`, `agent_core_far.gdshader`)

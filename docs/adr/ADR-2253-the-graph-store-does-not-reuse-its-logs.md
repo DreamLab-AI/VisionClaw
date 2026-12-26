@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 5f78b4651a8a949348be9faf73509f1ad255a905
+verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 verified_paths: [Cargo.toml, crates/oxigraph/src/storage/rocksdb_wrapper.rs, crates/visionclaw-adapters/tests/store_reopens.rs]
 owner: jjohare
 review_trigger: Any change of the Oxigraph version
@@ -89,16 +89,38 @@ No run lost a quad. All 52 refusing stores opened, complete, with the older log 
 
 Main with one engine per start (#107), the reload that keeps places (#111) and the headset's voice (#115) taken in; none of them touches how the store is opened or flushed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`c5db07bf0`, guide and guards)
 
 Only the operators' guide, the guard tests and the counts have changed since the last verification.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`5f78b4651`, review of ADR-2264 and main taken in)
 
 The only change to `Cargo.toml` since is the comment on `secp256k1`, which now names what still uses it (the proposal spine); no dependency, feature or profile changes. The Oxigraph version and its patch are unchanged.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
+
+## Checked 2026-12-26 at `2092e3cfe`, clause by clause
+
+**Holds as far as the source can show.** 6 clauses hold, 0 differ, 2 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+
+3 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
+
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
+**Not shown**
+
+- 2b. a_flushed_store_opens_again shows the fault: fails every time with unpatched 0.4.11, passes with unpatched 0.5.14
+- 5. Builds #104 to #109 are never run again
+
+**Holds**
+
+- 1. The workspace builds Oxigraph from crates/oxigraph: published 0.4.11 with the log-reuse setting at 0 and nothing else changed (`Cargo.toml:347-348`, `crates/oxigraph/src/storage/rocksdb_wrapper.rs:369`)
+- 1b. PATCH.md says how to compare with upstream and how to raise the version (`crates/oxigraph/PATCH.md`)
+- 2. The version is raised together with the patch, guarded by the_lock_file_builds_the_bundled_oxigraph (`crates/visionclaw-adapters/tests/store_reopens.rs:41-57`, `Cargo.toml:345-346`)
+- 3. The flush after a sync stays (`src/services/github_sync_service.rs:457-462`, `tests/corpus_local_sync.rs:317`)
+- 3b. Nothing bulk loads into a store in use; a restore loads into a new one (`crates/visionclaw-backup/src/oxigraph_dump.rs:111`, `run.rs:448`)
+- 4. A refusing store is recovered by hand per the guide; the server never moves or deletes a log by itself (`docs/how-to/store-backup-restore.md:166-215`, `crates/visionclaw-adapters/src/oxigraph_ontology_repository.rs:633-636`)

@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: b6c9fcde5742481704bbcfc05cfbd14efd33edf0
+verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 verified_paths: [crates/visionclaw-splat, src/handlers/splat_handler.rs, client/src/features/splats, xr-client/rust/src/frame_budget.rs, xr-client/rust/src/splat_governor.rs, xr-client/rust/src/splat_sort.rs, xr-client/rust/src/splat_loader.rs, xr-client/materials/splat.gdshader, xr-client/scripts/splat_volume.gd]
 owner: jjohare
 review_trigger: The first splat frame on either client, any three.js bump past 0.183, a Spark release with WebGPURenderer support (sparkjsdev/spark#394), or the first headset session with `XR_SPLATS=1`.
@@ -189,22 +189,74 @@ Governed-path changes since `7bd25427e`: `frame_budget.rs`, `splat_governor.rs` 
 
 `splat_volume.gd` lost one variable that was written and never read. Tiers, sorting and the splat account are unchanged.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`b7f975fce`, review of the crowd branch)
 
 `frame_budget.rs`: a far node costs one triangle and the caps carry `tris_minimum`. The splat account is untouched.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`d63370f06`, the size of a room is a setting)
 
 `splat_volume.gd` states its own room of 6 × 3 × 6 m, which used to be everybody's. How a scene is loaded and drawn is untouched.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`b6c9fcde5`, the headset's pieces together)
 
 Several branches of the headset meet here, each verified on its own above. Where they touch the same files, both changes stand and nothing of this record is altered by their meeting.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
+
+## Checked 2026-12-26 at `2092e3cfe`, clause by clause
+
+**The code differs from this record in the points below.** 24 clauses hold, 7 differ, 2 cannot be shown from the source, 3 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+
+4 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
+
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
+**Differs**
+
+- On the desktop the scene is placed once; a graph that grows afterwards, or lies far out in places, can reach into it. (VC-SPLATS-DRIFT)
+- The shader gives plain colour and lets the blend multiply, which is right for `blend_mix`. (VC-RECORDS-WORDING)
+- On the desktop reduced motion follows the system's setting; it is not the default. (VC-SPLATS-DRIFT)
+- A change to a lower tier hides the scene at once, without the dark. (VC-SPLATS-DRIFT)
+- A damaged file in the headset's cache is deleted and loaded again, not refused. (VC-SPLATS-DRIFT)
+- Un-entered, the scene shares its draw order with the links only; halos and beams are drawn after it. (VC-SPLATS-DRIFT)
+- The server neither fetches nor stores scenes; it serves what is there. (VC-SPLATS-DRIFT)
+
+The decision is not changed by this note. The ids are rows of the open-work register.
+
+**Not shown**
+
+- D4: variants are made with splat-transform 3.10.3 on a GPU build host, never the HP while the headset is in use
+- Acceptance: the stated frame-time and quality targets are met
+
+**Holds**
+
+- D1: a splat scene is its own volume or scene-level layer, never a child of a node or GraphRoot (`xr-client/scripts/graph_scene.gd:1742-1755`, `client/src/features/graph/components/GraphCanvas.tsx:380`)
+- D2: splats write no depth, on either client (`xr-client/materials/splat.gdshader:23`, `client/src/features/splats/coreAddonBackend.ts`)
+- D2 headset: un-entered splats never draw while their box meets a graph box, except in ADR-2178's merged space (`xr-client/scripts/splat_volume.gd:437-438`, `graph_scene.gd`)
+- D3 as amended: one three GaussianSplat addon backend under WebGPURenderer, with three at 0.187.0 (`client/src/features/splats/selectBackend.ts`, `client/src/rendering/rendererFactory.ts`)
+- D4: only SPZ v3 is served, and headset variants must be SH degree 0 (`crates/visionclaw-splat/src/spz.rs:20`, `manifest.rs`)
+- D5: the manifest lists the five ISS variants at the stated splat counts and SH degrees (`data/splats/manifest.json`)
+- D6: the headset draws one MultiMesh of quads with the listed blend flags and an elliptical Gaussian falloff (`xr-client/materials/splat.gdshader:23`, `xr-client/scripts/splat_volume.gd:196`)
+- D6: splat data uploads once per loaded variant; a sort uploads only a 4-byte-per-splat index texture (`xr-client/scripts/splat_volume.gd:550-565`)
+- D6: the sort is a 16-bit radix sort in Rust on a worker thread (`xr-client/rust/src/splat_sort.rs:74-140`)
+- D6: splat radius is capped at 64 px and splats within 0.3 m of the near plane fade (`xr-client/materials/splat.gdshader`, `xr-client/tests/unit/test_splat_volume.gd`)
+- D6: the splat shader reads no screen or depth texture, and uses no compute or post-process (`xr-client/materials/splat.gdshader`, `test_eye_candy.gd`)
+- D7: splat triangles sit outside TRI_LIMIT, while their draw calls count, for at most two volumes (`xr-client/rust/src/frame_budget.rs:322-338`)
+- D7: the splat governor drops above 8 ms and climbs below 5.5 ms after 8 s, with doubling hold-off, only while entered (`xr-client/rust/src/splat_governor.rs`, `frame_budget.rs`)
+- D7: on the frame-time fallback the splat ceiling is tier 2 with a 20 s hold (`xr-client/rust/src/splat_governor.rs`)
+- D8: one head-pose sort serves both eyes, triggered at 5 cm or 2 degrees, at most 30 Hz, late sorts dropped (`xr-client/rust/src/splat_sort.rs:191-210`, `splat_volume.gd:550`)
+- D9: neither client animates the scene's own transform; only a user changes scale, in ADR-2178's merged space (`xr-client/scripts/splat_volume.gd`, `hud_show_pages.gd`)
+- D9: on the headset reduced motion is the default, and entering or leaving is then a dim-and-snap (`xr-client/scripts/graph_scene.gd:5395`, `spatial_environment.gd:21`)
+- D9: low quality removes the splats and withdraws their request in the same frame (`xr-client/scripts/splat_volume.gd`)
+- D10: no splat asset is committed, and the manifest holds source, hashes, author, licence and attribution (`data/splats/manifest.json`)
+- D10: the backend serves variants read-only from a sha256-12 cache that is re-hashed at open (`splat_handler.rs`, `crates/visionclaw-splat/src/store.rs`)
+- D10: a desktop hash mismatch, on download or cache hit, is a refusal (`client/src/features/splats/splatCache.ts`, `splatCache.test.ts`)
+- D10: ND, NC and unlicensed assets are refused, except by explicit grant or in a private dev cache (`crates/visionclaw-splat/src/licence.rs`)
+- D10: both clients show the credit, licence and modification notice (`client/src/features/splats/SplatInfoPanel.tsx`, `credits.ts`)
+- HUD amendment: the scene is off by default and the stored preference outranks XR_SPLATS (`xr-client/scripts/xr_prefs.gd:142-157`, `graph_scene.gd:1747`)

@@ -3,11 +3,11 @@ id: ADR-2135
 title: Graph Separation opens a ground-plane triangle of knowledge, ontology and memory, with agents drifting at its centre
 date: 2026-10-07
 decision_status: accepted
-implementation_status: complete
+implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 1492ab7f713ecefeb12e60bba45556ed425b3007
+verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 verified_paths: [xr-client/rust/src/memory_route.rs, crates/visionclaw-tri-layout/src, crates/visionclaw-tri-layout/fixtures, src/actors/gpu/display_projection.rs, src/handlers/memory_flash_handler.rs, client/src/features/graph/triLayout.ts, client/src/features/graph/agentDrift.ts, client/src/features/bots/agentDriftFeed.ts, client/src/features/graph/utils/agentNudge.ts, client/src/features/graph/utils/drawnPositions.ts, client/src/features/bots/agentMarkerPass.ts, client/src/features/visualisation/memoryCloud/cloudFrame.ts, client/src/features/graph/utils/sceneFitBounds.ts, client/src/features/visualisation/memoryCloud/cloudSprites.ts, xr-client/rust/src/cloud_frame.rs, xr-client/scripts/spatial_volume.gd]
 owner: jjohare
 review_trigger: "Activation (staged → live): the operator seeing the triangle live on a backend built from main. Review: a change of the default camera direction; a fourth body joining the separated layout; agent nodes leaving the GPU graph; the XR work-layer pose rules (ADR-2109) changing; the live graph's p99 radius passing LIVE_GRAPH_RADIUS (152)"
@@ -359,19 +359,19 @@ The triangle and the drift are unchanged for those sessions. **For any other ses
 
 `src/actors/gpu/display_projection.rs`: the projection can now be given the centres to place each population about (`project_display_about`). While `physics.enabled` is off, `ForceComputeActor` passes the centres it found when the layout froze, so moving a held node does not shift its whole graph. While physics runs, each population is still re-centred on its live median, as the Triangle clause says. The geometry, the yaws and the drift are unchanged.
 
-**The decision holds.** Checked by reading the diff; no test was run for this stamp.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; no test was run for this stamp.
 
 ## Re-verified 2026-12-23 (`77358b7fc`, unused headset functions removed)
 
 `cloud_frame.rs` and `memory_route.rs` each lose one unused getter. The triangle layout and the cloud frame are untouched.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verification 2026-12-23 (branch `revamp/quest-hands`)
 
 `cloud_frame.rs`, `memory_route.rs`: `77358b7fc` removes functions and signals that nothing called, here `default_cloud_scale` and `query_text`. The triangle and the frame arithmetic are untouched.
 
-**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (627 library tests passed) and headless GUT (796 of 799 passed, 3 pending for want of a GL renderer). No headset was used.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (627 library tests passed) and headless GUT (796 of 799 passed, 3 pending for want of a GL renderer). No headset was used.
 
 ## Re-verification — 2026-12-23 (`ec724b979`)
 
@@ -385,25 +385,25 @@ The triangle and the drift are unchanged for those sessions. **For any other ses
 
 `sceneFitBounds.ts` is as checked at `cc2c20111`; the headset's frame arithmetic is as checked on `revamp/quest-hands`.
 
-**The decision holds.** Checked by reading the merged tree; the client suite passed (2,490 tests).
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the merged tree; the client suite passed (2,490 tests).
 
 ## Re-verified 2026-12-24 (`1c09c7041`, review of ADR-2263)
 
 `memory_route.rs`: comments and one test name. No constant or code changed.
 
-**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (805 passed, 3 ignored) and the GUT suite headless (933 passed, 3 pending, of 936). No headset was used.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (805 passed, 3 ignored) and the GUT suite headless (933 passed, 3 pending, of 936). No headset was used.
 
 ## Re-verified 2026-12-24 (`c0768af8e`, headset tidy)
 
 `memory_route.rs` lost `held_render_priority`, a door only a constant's test used. No layout or placement code changed.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`2a69fcffa`, pointers with the frames, a route in two calls)
 
 `memory_route.rs`: a route's rings are marked, so that they are drawn with its beads. Where the three bodies stand is untouched.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`d63370f06`, the size of a room is a setting)
 
@@ -413,35 +413,78 @@ The triangle and the drift are unchanged for those sessions. **For any other ses
 
 `cloudScale` (5 = ten graph radii) became `radiusInGraphs` (10), the cloud's radius counted in graph radii; where this record says `cloudScale`, read that. The old value is converted once, tests hold the placement before and after equal, and a screenshot shows the same cloud.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`2d095f242`, Ninth bundle: formatting of the joined write test, records stamped)
 
 The one write that touches both rules, as cargo fmt wants it.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`3519d59f4`, feat(client): Fit frames what a filter leaves)
 
 While a clause of Explore is active the dock's button reads Fit matches and frames the nodes that pass.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-26 (`793521f42`, fix(client): Fit matches frames the rows the Explore panel counts)
 
 From the review of 216e4ed8a: the camera followed a changed filter, a shown path or an all-passing clause
 left the button without effect, and the tests did not notice an inverted mask.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-26 (`a98a849c0`, perf(client): no needless recolouring and measuring twice a second)
 
 The analysis store makes a new version only when a value changes, the gems are coloured again only then, and the scene's edge is measured only while there are agents.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-26 (`1492ab7f7`, fix(client): cycle colours follow each report; silent agents no longer count)
 
 From the reviews of #182 and #183: a new cycle report of the same size is painted, the scene is not measured for agents that are only still listed, and a test for a change that an unchanged node follows.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
+
+## Checked 2026-12-26 at `2092e3cfe`, clause by clause
+
+**The code differs from this record in the points below.** 25 clauses hold, 2 differ, 0 cannot be shown from the source, 3 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+
+12 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
+
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
+**Differs**
+
+- The default fit frames the ontology body when knowledge pages are few. That is ADR-2243, still proposed. (VC-RECORDS-PROPOSED-BUT-BUILT)
+- WebGL draws sprites too; `THREE.Points` only until they are built. (VC-RECORDS-WORDING)
+
+The decision is not changed by this note. The ids are rows of the open-work register.
+
+**Holds**
+
+- One geometry, defined once in crates/visionclaw-tri-layout (MIT, no dependencies); server and XR link it; the TypeScript port is held to it by a committed fixture (`crates/visionclaw-tri-layout/Cargo.toml`, `src/actors/gpu/display_projection.rs:23`)
+- Triangle in the X-Z plane: knowledge -60, ontology +60, memory 180 degrees; R = separation x 2/sqrt3; centroid at the origin; each population re-centred on its median (`lib.rs`, `display_projection.rs`)
+- Each graph is yawed by theta x smoothstep strength, full at separation 100 (`lib.rs`)
+- Amendment: no separation setting; fixed SEPARATION = separation_for_radii(152,152) = 190; the retired key loads, is ignored and is never written back (`lib.rs`, `data/settings.yaml:148`)
+- Amendment: each population fully re-centred, Z-compressed and placed; dual-disc adds only the rim clamp; Z-scale and identity only before the population table arrives (`display_projection.rs`)
+- Display-only: the main loop, bad-frame fallback and immediate snapshot share the projection; physics is restored before every step (`src/actors/gpu/force_compute_actor.rs:2937`)
+- Amendment 2026-12-23: a frozen layout is placed about fixed centres (`force_compute_actor.rs:261-265`)
+- Memory body: ten graph radii wide, on the memory ray at half its clear distance (factor 0.5) (`lib.rs`, `client/src/features/graph/triLayout.ts`)
+- The cloud is sized from positions folded into one graph's frame, glides over 0.8 s and snaps under reduced motion; route, beads and camera rig live in its groups (`cloudFrame.ts`, `client/src/features/visualisation/components/EmbeddingCloudLayer.tsx:74-76`)
+- Agent drift: one rule, credit halves in 6 s, reach 0.6, lag 1.5 s, stored as vertex coefficients, home when idle (`crates/visionclaw-tri-layout/src/drift.rs`, `client/src/features/graph/agentDrift.ts`)
+- A 0x23 action credits the target population's vertex; a memory_flash credits the named agentId or is shared equally by all agents (`client/src/features/bots/agentDriftFeed.ts`, `crates/visionclaw-domain/src/models/node.rs:302`)
+- POST /api/memory-flash accepts and relays agentId; frames go only to sessions that may read the memory cloud (note 2026-12-21) (`src/handlers/memory_flash_handler.rs`)
+- The server keeps GPU-graph agent nodes at the centroid; clients apply the drift (`display_projection.rs`)
+- One desktop marker pass computes every agent position (hover base or centre ring, plus drift, plus done run) and every visual reads it (`client/src/features/bots/agentMarkerPass.ts`, `client/src/features/graph/components/GraphManager.tsx:438-452`)
+- Done rule, desktop: r0 + (edge - r0) x easeOutCubic(t/30 s), never past the edge, constant on it, clock restarts on work, explicit done state only (`client/src/features/graph/utils/agentNudge.ts:29`, `agentMarkerPass.ts`)
+- The desktop scene edge is the whole-scene sphere from sceneFitBounds, refreshed about twice a second (`GraphManager.tsx:439-440`, `sceneFitBounds.ts:185-190`)
+- Done rule, headset: same 30 s and easing; edge is the inscribed sphere of the knowledge volume box; stops at the 1 m head sphere (`xr-client/scripts/agent_choreography.gd`, `xr-client/scripts/spatial_volume.gd:122-128`)
+- XR: a work agent rests at centroid plus drift on a 0.18 m ring; a new avatar materialises at the centroid; choreography is the only pose writer (`graph_scene.gd:5383`)
+- XR layout, as amended by ADR-2158 D7/D9: the triangle is the default arrangement of volumes (-60, +60, Codescape 0; memory stays world furniture) (`xr-client/scripts/volume_arrangement.gd:43`)
+- Camera: the Whole scene scope frames the sphere enclosing both graphs and the cloud (`sceneFitBounds.ts:185-205`, `useCameraAutoFit.ts`)
+- Camera: refits once, 900 ms after the cloud's framing input settles (`client/src/features/graph/hooks/useCameraAutoFit.ts:199`)
+- Fit uses the largest canvas rectangle not covered by data-scene-occluder overlays (`sceneFitBounds.ts`, `useCameraAutoFit.ts`)
+- On WebGPU the cloud draws as an instanced Sprite with PointsNodeMaterial, point size with a 2 px floor; <points> stays for picking (`client/src/features/visualisation/memoryCloud/cloudSprites.ts`, `cloudFrame.ts`)
+- Namespace dropdown: at least two sampled rows, no whitespace, largest first (`client/src/features/visualisation/memoryCloud/cloudData.ts:214`)
+- XR scales: hover label, lift and reach x10; guide dots grow to half the answer ring; route lines at 0.1 (`xr-client/scripts/memory_cloud_layer.gd:209`, `xr-client/rust/src/memory_route.rs:74-77`)

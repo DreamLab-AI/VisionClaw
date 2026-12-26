@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 1f4fa7b12c4b2986f23c949f1f0882f68cd01b6d
+verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 verified_paths: [codescape, docs/PROTOCOL-registry.md]
 owner: jjohare
 review_trigger: a graphicle rev bump; any change to the V3 record, the V5 envelope or 0x23; Codescape gaining a compose service, a published port or a new egress target; a proposal to merge the workspace into the root
@@ -436,7 +436,7 @@ Governed changes in `ed35652a5..5b27585e1`, where the finished branches of 2026-
 
 - `docs/PROTOCOL-registry.md`: versions 0.1.26 and 0.1.27: who receives four text frames, and the presence room close codes. The Codescape rows are unchanged.
 
-**The decision holds.** Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).
+**Not checked clause by clause** (corrected 2026-12-26). Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).
 
 ## Re-verification — 2026-12-22 (`bf02b0977`)
 
@@ -448,7 +448,7 @@ The socket sign-in branch and its later tests are merged; comments, some test na
 
 - `docs/PROTOCOL-registry.md`: the socket branch's change, which its own note in this record describes; the merge altered nothing in it.
 
-**The decision holds.** At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
+**Not checked clause by clause** (corrected 2026-12-26). At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
 
 ## Re-verification — 2026-12-23 (`f6ab36f32`)
 
@@ -460,13 +460,13 @@ Branch `revamp/stream-delivery`. Governed changes since `fc5075037`:
 
 - `docs/PROTOCOL-registry.md` 0.1.29: `topologyRevision`, `lastRun`, the linked-page scope, and corrections to `0x44` and slots 28 and 32. The Codescape rows are unchanged, and no frame layout or tag changes.
 
-**The decision holds.** Checked by reading the diff of the governed paths. At this commit the server library's tests gave 2322 passed, 0 failed, 30 ignored.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff of the governed paths. At this commit the server library's tests gave 2322 passed, 0 failed, 30 ignored.
 
 ## Re-verification — 2026-12-23 (`79ce9dde5`)
 
 The merged tree of the revamp branches. `docs/PROTOCOL-registry.md` 0.1.30: line citations only, on top of 0.1.29 noted above. The Codescape rows are unchanged. The kernel arities it depends on are too (30 and 29).
 
-**The decision holds.** Checked by reading the diff; no test was run for this stamp.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; no test was run for this stamp.
 
 Re-verified 2026-12-23 at eddba8f33. `docs/PROTOCOL-registry.md`: one client line citation moved by one line (the acknowledgement send). The Codescape rows and the frozen wire are unchanged. **The decision holds.** Checked by reading the diff; no test was run for this stamp.
 
@@ -474,49 +474,49 @@ Re-verified 2026-12-23 at eddba8f33. `docs/PROTOCOL-registry.md`: one client lin
 
 Governed change on branch `revamp/presence`: `docs/PROTOCOL-registry.md`: who may enter a presence room, close code 4410 and how the `0x43` fan-out is timed (ADR-2236, ADR-2237). The frame layouts, the frozen position wire and everything said of Codescape are unchanged. Codescape is not touched.
 
-**The decision holds.** Checked by reading the diff against the Decision; no test was run for this stamp.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff against the Decision; no test was run for this stamp.
 
 ## Re-verified 2026-12-23 (node holds while physics is off)
 
 `docs/PROTOCOL-registry.md` gains one rule on node holds while physics is off. The frozen position wire and everything said of Codescape are unchanged.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-23 (initial layout while physics is off)
 
 `docs/PROTOCOL-registry.md` 0.1.32: one clause on the initial layout when physics is off (ADR-2241). The frozen position wire and everything said of Codescape are unchanged.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-23 (`a034ffa42`, the revamp branches on main)
 
 `docs/PROTOCOL-registry.md` carries the initial-layout entry as 0.1.32 and presence as 0.1.33. The Codescape rows and the frozen wire are unchanged.
 
-**The decision holds.** Checked by reading the diff; no test was run for this stamp.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; no test was run for this stamp.
 
 ## Re-verified 2026-12-24 (`6249f8653`, ADR-2260)
 
 `docs/PROTOCOL-registry.md` gains the text frames of a seat in a room. The Codescape section and the shared position wire are unchanged. Codescape sends no `participants`, so a headset in one of its rooms sends no `participant_state` there.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`72e9c4578`, review of ADR-2260)
 
 `docs/PROTOCOL-registry.md` changes two rows of the desk seat's frames: how often a desk's state is passed on, and that a refused join gives up an earlier seat. The Codescape section and the position wire are unchanged.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`fcded15e1`, the Codescape pin)
 
 The `codescape` submodule moved from `e3b76f63e` to `631d2aace` (Codescape pull requests 1 to 7): the desktop map of all repositories, live edits, who is here, agents reported by a hook, and configuration files counted instead of named unless `CODESCAPE_SHOW_CONFIG_FILES` is set. `codescape-hook` is a new crate that depends on no other member. The cache format went up, so a data directory is read once more on the first start.
 
-**The decision holds.** Checked by running the pinned `codescape-server` (CPU engine) over this repository and passing the frames it sent to the headset's reader: the four captures (topology, keyframe, agent action, the frame after it) pass `xr-client/rust/tests/codescape_wire.rs` in place of the stored fixtures, 3 of 3. No headset was used and nothing is deployed.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by running the pinned `codescape-server` (CPU engine) over this repository and passing the frames it sent to the headset's reader: the four captures (topology, keyframe, agent action, the frame after it) pass `xr-client/rust/tests/codescape_wire.rs` in place of the stored fixtures, 3 of 3. No headset was used and nothing is deployed.
 
 ## Re-verified 2026-12-24 (`58f052b09`, merge of the shared room with main)
 
 The merge joins two sides that were each verified above. The only file outside the records that both changed is `GraphManager.tsx`, in separate places: main moved the layout request into a hook, this branch mounts the room marks.
 
-**The decision holds.** Checked by comparing the files each side changed since `82e88b6c4`.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by comparing the files each side changed since `82e88b6c4`.
 
 ## Re-verified 2026-12-24 (`dfe091728`, ADR-2264)
 
@@ -526,151 +526,151 @@ The merge joins two sides that were each verified above. The only file outside t
 
 `docs/PROTOCOL-registry.md` gains the held-speech frames of `/ws/speech`, on VisionClaw's side only. Codescape's section, its voice and its submodule are untouched. An operator may point both servers at one recogniser; it serves one stream at a time, so they may have to wait for each other.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`1cec30460`, review of ADR-2262)
 
 `docs/PROTOCOL-registry.md` says more about the held-speech socket on VisionClaw's side: the frame allowance, and what a malformed utterance frame does. Codescape is untouched.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`5f78b4651`, review of ADR-2264 and main taken in)
 
 `docs/PROTOCOL-registry.md` now carries both changes of version 0.1.35, the room sign-in (now 0.1.36) and held speech. Both are on VisionClaw's sockets; Codescape's section and the position wire are untouched.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`c0768af8e`, headset tidy)
 
 `docs/PROTOCOL-registry.md` describes the shared `0x43` codec and closes the item on web wire parity. Codescape's section and the position wire are unchanged. Codescape can copy the committed golden file; it gains no dependency.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`b7daef001`, communities found on the host)
 
 Louvain and Leiden run on the host (ADR-2061, amendment of 2026-12-24); their kernel and its buffer are gone. Nothing else this record describes has changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`27aab6e1c`, groups that stay when little changes)
 
 Community searches start from the previous groups, and a community goes on the wire under its stable id (ADR-2061 and ADR-2206, amendments of 2026-12-24). No frame, force or stored setting changes; what this record describes is as it was.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`1d90ae013`, community numbers stay small)
 
 The number of a community that is gone is given again after ten runs (ADR-2206, amendment of 2026-12-24). What this record describes is as it was.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`7427bc7c9`, merge of the headset tidy-up with main)
 
 The merge joins two sides that were each verified above. The only file outside the records that both changed is `docs/PROTOCOL-registry.md`, in separate rows; both sides' text is kept.
 
-**The decision holds.** Checked by comparing the files each side changed since `b40706b0b`.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by comparing the files each side changed since `b40706b0b`.
 
 ## Re-verified 2026-12-24 (`3a0653c62`, the Codescape pin)
 
 The `codescape` submodule moved from `631d2aace` to `0b6819542` (Codescape pull requests 8 and 9): the server decides whether an actor is a person or an agent, and each kind has its own sign and shape; a name that fits several is asked back; map labels are placed by their size. An actor id is never given to a second actor while the server runs: people count up through the upper half of the 26 bits, agents through the million below. The binary wire formats, the headset's room frames, the ports and the egress targets are unchanged; the browser's JSON messages gained fields. Pages opened before the update need one reload. Codescape's own record is its ADR-0004.
 
-**The decision holds.** Checked as for the last pin: the pinned `codescape-server` (CPU engine) read this repository, and the four frames it sent (topology, keyframe, agent action, the frame after it) pass `xr-client/rust/tests/codescape_wire.rs` in place of the stored fixtures, 3 of 3. No headset was used and nothing is deployed.
+**Not checked clause by clause** (corrected 2026-12-26). Checked as for the last pin: the pinned `codescape-server` (CPU engine) read this repository, and the four frames it sent (topology, keyframe, agent action, the frame after it) pass `xr-client/rust/tests/codescape_wire.rs` in place of the stored fixtures, 3 of 3. No headset was used and nothing is deployed.
 
 ## Re-verified 2026-12-24 (`2aba5fabe`, a round that gains nothing is not used)
 
 The community search keeps the grouping it had when a round gains nothing, and stops after a fixed number of looks. Main taken in.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`a1f28619c`, review of the headset tidy-up)
 
 `agent_roster_feed.rs` (`fb67c6e86`): the keep-alives of agents known only by their actions carry state, name and silence, never the intent (ADR-2266, decision 6). Main with the Codescape pin is merged in.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`261b92922`, re-verified after #122, #125 and #127)
 
 Main taken in after #122, #125 and #127; no code of this record changed on both sides.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`b00727da4`, the desktop after a reconnect)
 
 `docs/PROTOCOL-registry.md`: one sentence on what the desktop does after a reconnect when it does not hold the graph that `topologyRevision` names. No tag, field or Codescape section is touched.
 
-**The decision holds.** Checked by reading the diff; the client suite passed.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the client suite passed.
 
 ## Re-verified 2026-12-24 (`b269d7710`, messages name the page)
 
 Drag, pin and unpin messages may name the page; it decides over the number (ADR-2169, item 13).
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`3bdb7a866`, one header in the protocol list)
 
 Text only.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`65870c13f`, ended grabs and own pins)
 
 A grab the server ended keeps its page; own pins can be taken off when the page is hidden.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`3ad9e187a`, sign-out and withdrawn pages)
 
 `docs/PROTOCOL-registry.md`: the sentence on what the desktop does after a reconnect and the entries on messages that name the page now stand together. No tag, field or Codescape section is touched.
 
-**The decision holds.** Checked by reading the diff; the client suite passed.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the client suite passed.
 
 ## Re-verified 2026-12-24 (`b7f975fce`, review of the crowd branch)
 
 `PROTOCOL-registry.md` 0.1.40 writes down the payload keys of `0x23` state frames. Codescape's part is unchanged.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`396be81c4`, script time and main with the desktop)
 
 `PROTOCOL-registry.md` 0.1.40 joins the payload keys of `0x23` state frames with main's changes. Codescape's part is unchanged.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`aa042c04b`, the check waits for the hulls)
 
 `PROTOCOL-registry.md` 0.1.40 joins the payload keys of `0x23` state frames with main's 0.1.39, the page in hold and pin messages. Codescape's part is unchanged.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`5c5f84165`, the reconnect branch with main)
 
 `docs/PROTOCOL-registry.md` joins main's 0.1.40 with the sentence on what the desktop does after a reconnect. Codescape's part is unchanged.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`73cf094e5`, ADR-2267)
 
 `docs/PROTOCOL-registry.md`: the entry on temporal columns drops a removed writer, and an entry on the optional `approval_state` key is added. The frozen position wire that this record governs is unchanged.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`86e89e892`, ADR-2267 merged with main)
 
 `docs/PROTOCOL-registry.md` gains the node key `approval_state` (ADR-2267). Codescape's tags and wire are untouched.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`5576cf558`, merge with main after #130)
 
 The merge joins two sides that were each verified above. In `docs/PROTOCOL-registry.md` main describes the stable community id at `@44`, and this branch adds the node key `approval_state`. Codescape's tags and wire are untouched.
 
-**The decision holds.** Checked by comparing the changes of each side.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by comparing the changes of each side.
 
 ## Re-verified 2026-12-25 (`790974b74`, server-tidy with the fifth candidate)
 
 The registry gains the approval state (ADR-2267). Nothing about Codescape changed.
 
-**The decision holds.** Checked by reading the diff to main.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff to main.
 
 ## Re-verified 2026-12-25 (`cdfb4abcd`, voice on a local network)
 
@@ -680,13 +680,13 @@ The registry gains the approval state (ADR-2267). Nothing about Codescape change
 
 The registry gains three frames on `/ws/speech` for spoken replies (ADR-2262). Nothing about Codescape changed.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`2f195c030`, fixes to spoken replies)
 
 The registry says that sound on `/ws/speech` is followed by pings (ADR-2262). Nothing about Codescape changed.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`b741917a7`, No height tells of a hidden page, and the order of the graph decides no level)
 
@@ -698,23 +698,79 @@ GET /api/semantic-forces/hierarchy-levels derives the levels for every caller fr
 see; GetHierarchyLevels through three actors is gone (ADR-2238 says where to read it).
 Not run on a card yet.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`8b8ea8053`, The two references of the hierarchy force, recorded anew)
 
 semantic_dag agrees with its reference on the processor. semantic_production has none: its change equals that
 of semantic_dag node by node. Both approved by an independent reader by checksum.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`b6c9fcde5`, the headset's pieces together)
 
 Several branches of the headset meet here, each verified on its own above. Where they touch the same files, both changes stand and nothing of this record is altered by their meeting.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`1f4fa7b12`, Ninth bundle: reviewed parts together)
 
 names-in-every-spelling c1857c582, headset-eight 5b63fba11
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
+
+## Checked 2026-12-26 at `2092e3cfe`, clause by clause
+
+**The code differs from this record in the points below.** 24 clauses hold, 9 differ, 4 cannot be shown from the source, 4 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+
+43 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
+
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
+**Differs**
+
+- There are six crates, not five; the sixth, `codescape-hook`, brought no wire format. (CODESCAPE-RECORD-DRIFT)
+- The hook opens a connection of its own, outside `codescape-server`. (CODESCAPE-RECORD-DRIFT)
+- The list of outgoing addresses also admits one for Jev. (CODESCAPE-RECORD-DRIFT)
+- With Jev switched on, it is asked before the Loom. (CODESCAPE-RECORD-DRIFT)
+- `CODESCAPE=1` set by hand is ignored by `launch.sh`. (CODESCAPE-RECORD-DRIFT)
+- Tabs with nothing to press are disabled, not taken away. (CODESCAPE-RECORD-DRIFT)
+- Headset and browser colour community 0 and foreign nodes differently. (CODESCAPE-RECORD-DRIFT)
+- The headset never puts the Codescape connection into the Codescape colours. (CODESCAPE-RECORD-DRIFT)
+- Only the kernel files are read-only; their directory can be written. (CODESCAPE-RECORD-DRIFT)
+
+The decision is not changed by this note. The ids are rows of the open-work register.
+
+**Not shown**
+
+- D3: :4101 reachable only on visionclaw_network
+- A1.4: open scale targets (GPU step 5 ms, cold settle 10 s at 100k)
+- D9: dispatch only as a browser-signed kind-31402 relayed to /v1/voice-intent; Codescape holds no signing key
+- A5.6: visionclaw-wire, codescape-model and codescape-collab published to crates.io
+
+**Holds**
+
+- D1/I6: Codescape is its own Cargo workspace with its own lock, never a member of the root workspace (`Cargo.toml`)
+- D2: only codescape-ingest uses graphicle; model and collab are pure (by search)
+- D3: :4100 serves clients; :4101 is a bearer-token hook-ingest listener, never published (`crates/codescape-server/src/config.rs:75`, `ingest_api.rs:201`)
+- D4: no new wire format; V3 in V5 on /ws/positions, /wss emulation, 0x34 pacing, 0x23 with existing AgentActionType values (`crates/codescape-server/src/routes/mod.rs`, `frames.rs:150`)
+- D4/I3: code nodes carry no flag bits, actors carry 0x8000_0000, bit 29 stays free (`crates/codescape-model/src/wire.rs`)
+- D5/I5: persisted monotonic interner, exhaustion errors, hostile count refused, epoch bump on full re-extract with topology resend (`codescape-model/src/ids.rs`, `codescape-server/src/engine.rs:314-323`)
+- D6: V3 field mapping (community, cluster, importance, heat, BFS hops and parent) (`codescape-model/src/wire.rs`, `codescape-server/src/frames.rs`)
+- D7/I7/A5.4: PTX refused unless c_params is 212 B, launched arities are 30/13/24, and provenance=compiled with matching tag; CPU Barnes-Hut fallback (`codescape-layout/src/abi.rs`, `ptx_source.rs`)
+- A1.1/A2.1: GPU conforms to the CPU oracle at the thresholds; required gate output committed (`codescape-layout/src/cuda.rs:1132`)
+- D8/I1/I10: no forbidden crate in the build graph; no VisionClaw git dependency (`isolation.rs`)
+- D8 filesystem: own compose service without /vault, data/markdown or visionclaw-data (`docker-compose.unified.yml`)
+- D8/I9 client: imports only its own modules and allowlisted packages (`client/src/__tests__/isolation.test.ts`, `binaryProtocol.ts`)
+- D8/I8: server exits 2 when RUVECTOR_PG_CONNINFO is set (`codescape-server/src/config.rs:15`, `main.rs`)
+- I2/I4: records and ack bytes equal the frozen fixtures, now from visionclaw-wire (`codescape-model/src/wire.rs`, `tests/wire_fixture.rs`)
+- D9: push-to-talk, single floor, typed Command before execution, invalid LLM output spoken and never executed (`client/src/audio/voice.ts`, `codescape-collab/src/floor.rs`)
+- Forbidden: knowledge routes return 404; no hashed ids; actors sit at the node they touch (`codescape-server/src/http.rs:123-136`, `ids.rs`)
+- A3: DAC_READ_SEARCH only; loopback default (`docker-compose.unified.yml`)
+- A4.1-A4.3: dev nginx proxies lazily to codescape:4100 with prefix strip, forwarded headers, 3600 s and hidden COOP/COEP/CORP; prod untouched (`nginx.dev.conf:66`)
+- A4.4: trust-proxy off by default; trust-proxy-from without trust is a boot error (`codescape-server/src/config.rs`, `proxy.rs`)
+- A4.5: desktop Codescape button and /ws/presence shim (`client/src/features/control-center/ControlCenter.tsx:165`, `codescape-server/src/routes/mod.rs`)
+- A5: submodule, licence split, visionclaw-wire as single source, deployment stays here (`deploy/codescape-entrypoint.sh`)
+- A6.1: one capability table, granting Codescape none of the listed surfaces; unknown mode treated as VisionClaw (`xr-client/scripts/backend_caps.gd`)
+- A6.2: gates sit inside the request helpers (`xr-client/scripts/graph_scene.gd:2852`, `backend_connection.gd`)
+- A6.3: affected buttons are greyed with the reason (`xr-client/scripts/hud_widgets.gd`, `hud.gd:727`)

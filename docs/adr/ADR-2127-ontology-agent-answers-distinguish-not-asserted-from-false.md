@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 790974b740fa742b4619d96b79c6481eda58e483
+verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 verified_paths: [src/bin/generate_types.rs, crates/visionclaw-ontology/src/open_world.rs, crates/visionclaw-ontology/src/lib.rs, crates/visionclaw-ontology/src/types/ontology_tools.rs, src/services/ontology_query_service.rs, src/handlers/ontology_agent_handler.rs, tests/ontology_agent_integration_test.rs]
 owner: jjohare
 review_trigger: the first entailed-false result (ADR-2125 disjointness landing); a change to the ontology-agent response types; an agent decision traced to an empty ontology result
@@ -133,31 +133,31 @@ Governed changes in `c108c4b97..2a820b9ce`, branch `revamp/server-truth`:
 - `crates/visionclaw-ontology/src/lib.rs`: the uncalled `inference`, `reasoning`, `ontology` and `utils` modules go (ADR-2065). `types::ontology_tools`, which carries the three-valued answers, is unchanged.
 - `tests/ontology_agent_integration_test.rs`: the graph supervisor's constructor takes one more argument.
 
-**The decision holds.**
+**Not checked clause by clause** (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`61d9caeb2`, links in every text a reader gets)
 
 `src/services/ontology_query_service.rs` leaves links to pages the reader may not see out of page texts and summaries. Basis, scope and the three answers are as before. The same holds for class IRIs made of a hidden page's name.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`4c186ac6e`, The ontology routes wait for the pages)
 
 They answer 503 while no page is loaded; no decision changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`f8e2f39f7`, The fourth candidate)
 
 Its parts together; no decision changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`fcd363ca7`, The fourth candidate)
 
 Its parts together; no decision changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`52907d530`, class IRIs made of a page's name)
 
@@ -167,10 +167,36 @@ A membership check still has three answers, with basis and generation. A reader 
 
 The proposal types leave `ontology_tools.rs` with the service that used them (ADR-2267), and the integration test loses the cases that built them. The open-world answers and their tests are unchanged.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`790974b74`, server-tidy with the fifth candidate)
 
 The proposal types and the tests that built them are gone (ADR-2267). The answers are as before.
 
-**The decision holds.** Checked by reading the diff to main.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff to main.
+
+## Checked 2026-12-26 at `2092e3cfe`, clause by clause
+
+**The code differs from this record in the points below.** 4 clauses hold, 2 differ, 1 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+
+7 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
+
+Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+
+**Differs**
+
+- `/read` gives parent classes without a basis. (VC-READ-ANSWERS-UNLABELLED)
+- `/read` and `/validate` do not say that an empty answer is open-world. (VC-READ-ANSWERS-UNLABELLED)
+
+The decision is not changed by this note. The ids are rows of the open-work register.
+
+**Not shown**
+
+- D4b: client and agent consumers read the new fields
+
+**Holds**
+
+- D2: membership and relation checks answer entailed_true, entailed_false or not_asserted, never a bare false (`ontology_query_service.rs`, `open_world.rs:197-234`)
+- D4a: TypeScript types for the new fields are generated from Rust (`src/bin/generate_types.rs:57`, `client/package.json`)
+- Amendment 2026-12-13: a local task inspector shows a task's report without network or storage, with bounded input (`client/src/features/ontology/components/TaskInspector.tsx`, `OntologyTabContent.tsx:79-82`)
+- Consequence: the integration test asserts the new shapes (`tests/ontology_agent_integration_test.rs:226-519`)
