@@ -2,7 +2,7 @@
 
 ## Overview
 
-VisionClaw integrates with JavaScript Solid Server (JSS) to provide user-owned data pods for ontology contributions, personal preferences, and agent memory. This document describes the pod creation and management flow.
+VisionClaw integrates with JavaScript Solid Server (JSS) to provide user-owned data pods. VisionClaw keeps saved graph views there. This document describes the pod creation and management flow.
 
 ## Architecture
 
@@ -175,56 +175,8 @@ Response:
 
 ### SolidPodService.ts
 
-```typescript
-import { useNostrAuth } from '@/hooks/useNostrAuth';
-
-export class SolidPodService {
-  private baseUrl = '/solid';
-
-  async ensurePodExists(): Promise<PodInfo> {
-    const { pubkey } = useNostrAuth();
-    const npub = nip19.npubEncode(pubkey);
-
-    // Check if pod exists
-    const response = await fetch(`${this.baseUrl}/pods/${npub}/`, {
-      method: 'HEAD',
-      headers: await this.getAuthHeaders()
-    });
-
-    if (response.status === 404) {
-      return this.createPod(npub);
-    }
-
-    return this.getPodInfo(npub);
-  }
-
-  async createPod(npub: string): Promise<PodInfo> {
-    const response = await fetch(`${this.baseUrl}/.pods`, {
-      method: 'POST',
-      headers: {
-        ...await this.getAuthHeaders(),
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
-        name: npub,
-        template: 'visionclaw-user'
-      })
-    });
-
-    return response.json();
-  }
-
-  private async getAuthHeaders(): Promise<Headers> {
-    const nip98Token = await generateNip98Token(
-      `${window.location.origin}${this.baseUrl}`,
-      'POST'
-    );
-    return {
-      'Authorization': `Nostr ${nip98Token}`
-    };
-  }
-}
-```
+`client/src/services/SolidPodService.ts` asks for the pod with `POST /solid/pods/init`, which creates it when there is none
+(`initPod`). `useSolidPod` calls it when the pod browser or its settings are shown, and every saved graph view goes through it.
 
 ## Nginx Reverse Proxy
 

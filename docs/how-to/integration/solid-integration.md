@@ -1,6 +1,6 @@
 ---
 title: Solid Pod Integration
-description: Comprehensive guide for VisionClaw's Solid Pod integration — decentralized user data, graph views, ontology governance, agent memory, and Type Index discovery via JavaScript Solid Server (JSS).
+description: Comprehensive guide for VisionClaw's Solid Pod integration — decentralized user data, graph views, and ontology reads via JavaScript Solid Server (JSS).
 category: how-to
 tags:
   - solid
@@ -11,7 +11,6 @@ tags:
   - authentication
   - ldp
   - rdf
-  - agent-memory
   - sparql-patch
   - type-index
 updated-date: 2026-04-03
@@ -25,7 +24,7 @@ dependencies:
 
 ## Overview
 
-VisionClaw integrates with [Solid](https://solidproject.org/) (Social Linked Data) via the [JavaScript Solid Server (JSS)](https://github.com/JavaScriptSolidServer/JavaScriptSolidServer) to provide decentralized, user-controlled data storage. Each user gets a personal Pod where they own their graph views, ontology contributions, agent memory, and preferences.
+VisionClaw integrates with [Solid](https://solidproject.org/) (Social Linked Data) via the [JavaScript Solid Server (JSS)](https://github.com/JavaScriptSolidServer/JavaScriptSolidServer) to provide decentralized, user-controlled data storage. Each user gets a personal Pod where they own their saved graph views and whatever they put there themselves.
 
 ### About JSS
 
@@ -36,7 +35,7 @@ JSS provides capabilities far beyond basic LDP storage:
 | Feature | Status | Used by VisionClaw |
 |---------|--------|-------------------|
 | LDP CRUD (GET/PUT/POST/DELETE/PATCH) | Implemented | Yes |
-| Web Access Control (WAC) with `.acl` files | Implemented | Yes — agent memory ACLs |
+| Web Access Control (WAC) with `.acl` files | Implemented | By the server; the client writes no `.acl` files |
 | WebSocket notifications (solid-0.1) | Implemented | Yes — cross-device sync |
 | SPARQL Update PATCH | Implemented | Yes — ontology mutations |
 | N3 Patch with `solid:where` | Implemented | Yes — conflict detection |
@@ -60,13 +59,10 @@ JSS provides capabilities far beyond basic LDP storage:
 Browser (React + Three.js)
     │
     ├── SolidPodService.ts ──── NIP-98 Auth ────┐
-    │   ├── Graph Views (save/load/list)         │
-    │   ├── Type Index (discover/register)       │
-    │   └── Agent Memory (store/list/audit)      │
+    │   └── Graph Views (save/load/list)         │
     │                                            ▼
     ├── Nginx (/solid/* proxy) ──────────► JSS (port 3030)
-    │   ├── /solid/{pod}/settings/               │
-    │   ├── /solid/{pod}/agents/{id}/memory/     │
+    │   ├── /solid/{pod}/preferences/            │
     │   └── /solid/.notifications (WebSocket)    │
     │                                            │
     └── (ontology reads: services/jss) ──────────┘
@@ -111,7 +107,8 @@ VisionClaw uses Nostr NIP-98 for all Solid operations:
 
 ### 1. Pod-Backed Graph Views (ADR-027)
 
-Save, load, and share named graph views across devices.
+Save and load named graph views. A view goes to the pod of the person who asked for it: if somebody else is signed in
+before it is written, it is not saved.
 
 ```typescript
 import solidPodService from '@/services/SolidPodService';
@@ -129,11 +126,6 @@ const view = await solidPodService.loadGraphView('AI Research');
 
 // List all saved views
 const views = await solidPodService.listGraphViews();
-
-// Subscribe to cross-device sync
-solidPodService.subscribeToGraphViewChanges((viewName) => {
-  console.log(`View "${viewName}" updated on another device`);
-});
 ```
 
 **Natural language:** Open the Ask box in the [Control Center](../../explanation/control-center.md)'s dock and type `save view AI Research` or `load view default`.
@@ -142,70 +134,25 @@ solidPodService.subscribeToGraphViewChanges((viewName) => {
 
 The client no longer ships a patch helper: `JssOntologyService` was never called and was removed.
 
-### 3. Type Index Discovery (ADR-029)
+### 3. Type Index and agent memory (ADR-029, ADR-030)
 
-Discover shared views and agent capabilities across users:
-
-```typescript
-// Register your views in the public Type Index
-await solidPodService.registerViewInTypeIndex('AI Research', viewUrl);
-
-// Discover another user's shared views
-const views = await solidPodService.discoverSharedViews('https://pod.example/alice/profile/card#me');
-
-// Discover available agents
-const agents = await solidPodService.discoverAgents('https://pod.example/bob/profile/card#me');
-```
-
-### 4. Agent Memory in Pods (ADR-030)
-
-Auditable, user-controlled AI agent memory:
-
-```typescript
-// Store agent memory
-await solidPodService.storeAgentMemory('coder-agent', {
-  key: 'auth-pattern',
-  value: 'JWT with refresh tokens works best for this codebase',
-  namespace: 'patterns',
-  tags: ['auth', 'jwt'],
-});
-
-// List agent memories
-const memories = await solidPodService.listAgentMemories('coder-agent');
-
-// Set WAC permissions (user controls agent access)
-await solidPodService.setAgentMemoryAccess('coder-agent', {
-  agentWebId: 'did:nostr:npub1agent...',
-  modes: ['Read', 'Append'],  // Agent can read and add, but not delete
-});
-
-// Revoke agent access
-await solidPodService.deleteAgentMemory('coder-agent', 'auth-pattern');
-```
+The client no longer has either: nothing called them. ADR-2238 names the last commit that has the code.
 
 ## Pod Structure
 
-Each user's Pod follows this directory structure:
+The server names these folders when it is asked for a pod (`pod_structure` in `src/handlers/solid_proxy_handler.rs`).
+VisionClaw writes the graph views; the others are there for their owner.
 
 ```
 /{npub}/
-  profile/
-    card                           # WebID profile (JSON-LD)
-  settings/
-    graph-views/                   # Saved graph views
+  profile/card                     # WebID profile
+  preferences/
+    graph-views/                   # Saved graph views, made by the first save
       ai-research.jsonld
-      default.jsonld
-    publicTypeIndex.jsonld         # Type Index for discovery
-    preferences/                   # App preferences
-  ontology_contributions/          # Proposed ontology changes
-  ontology_proposals/              # Formal proposals
-  ontology_annotations/            # Node/edge annotations
-  agents/
-    coder-agent/
-      memory/                      # Agent memory entries
-        auth-pattern.jsonld
-        debug-strategy.jsonld
-      .acl                         # WAC: agent Read+Append, user full Control
+  ontology/
+    contributions/
+    proposals/
+    annotations/
   inbox/                           # Linked Data Notifications
   .acl                             # Root access control
 ```

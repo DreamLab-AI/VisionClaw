@@ -250,7 +250,7 @@ cross-user settings leakage.
 |------|----------|-----|
 | Knowledge / ontology nodes | Shared in-process Oxigraph + SQLite | Public or organisation-wide |
 | Physics / UI preferences | Settings, keyed by pubkey | Per-user preference |
-| Agent episodic / semantic memory | User's Solid pod | User owns agent memory |
+| Agent episodic / semantic memory | RuVector (`ruvector-postgres`), through the MCP tools | Shared by the agents; not in the pod (ADR-2238) |
 | Session summaries, WebID profile | User's Solid pod | Personal / self-sovereign |
 
 ### Web Access Control

@@ -8,12 +8,12 @@ vi.mock('../solidPod/ldpClient', async (orig) => ({
 
 import solidPod from '../SolidPodService';
 
-const structure = { preferences: '/pods/a/preferences/' } as Awaited<ReturnType<typeof solidPod.getPodStructure>>;
+const pod = { success: true, created: false, structure: { preferences: '/pods/a/preferences/' } } as Awaited<ReturnType<typeof solidPod.initPod>>;
 
 describe('listGraphViews', () => {
   beforeEach(() => {
     fetchWithAuth.mockReset();
-    vi.spyOn(solidPod, 'getPodStructure').mockResolvedValue(structure);
+    vi.spyOn(solidPod, 'initPod').mockResolvedValue(pod);
   });
 
   it('names the saved views', async () => {
@@ -34,7 +34,7 @@ describe('listGraphViews', () => {
   it('neither is a missing Pod or a lost connection', async () => {
     fetchWithAuth.mockRejectedValue(new Error('offline'));
     expect(await solidPod.listGraphViews()).toBeNull();
-    vi.mocked(solidPod.getPodStructure).mockResolvedValue(null);
+    vi.mocked(solidPod.initPod).mockResolvedValue({ success: false, created: false });
     expect(await solidPod.listGraphViews()).toBeNull();
   });
 });
