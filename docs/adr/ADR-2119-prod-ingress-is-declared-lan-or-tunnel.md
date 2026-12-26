@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 753963027108f0aa665550f6a9f90437151cda57
+verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 verified_paths: [scripts/launch.sh, docker-compose.unified.yml, crates/visionclaw-integration-tests/tests/prod_ingress.rs]
 owner: jjohare
 review_trigger: "Activation (staged → live): the first prod-profile start on the Trust DGX Spark (NHS residential 2026-11-03..05), LAN-only with the tunnel down. Review: a third ingress (reverse proxy, VPN, public port), any change to the prod pre-flight in scripts/launch.sh, or the cloudflared service's profiles"
@@ -137,4 +137,20 @@ The socket sign-in branch and its later tests are merged; comments, some test na
 
 Compose now gives a signed-in key with no stored role the Viewer role by default (ADR-2245). Nothing this record governs changed. Checked by reading the diff.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
+
+## Checked 2026-12-26 at `2092e3cfe`, clause by clause
+
+**Every clause in force holds in the source.** 7 clauses hold, 0 differ, 0 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+
+1 earlier section above claimed that the decision holds although nobody had checked it; it says so now.
+
+**Holds**
+
+- 1. .env.prod declares VISIONCLAW_INGRESS=lan or tunnel; any other value refuses to start; undeclared keeps the tunnel contract (`scripts/launch.sh:177-190`, `prod_ingress.rs`)
+- 2a. cloudflared runs only under its own compose profile, tunnel (`docker-compose.unified.yml:352`, `docker-compose.cloudflared.yml`)
+- 2b. launch.sh activates prod,tunnel for tunnel ingress and prod alone for LAN (`scripts/launch.sh:300-304`)
+- 2c. LAN up removes a tunnel container left from an earlier tunnel start (`scripts/launch.sh:966-973`, `docker-compose.unified.yml:276-277`)
+- 2d. Prod down and clean always include the tunnel profile (`scripts/launch.sh:992-995`)
+- 3. The up/restart pre-flight requires three secrets in both modes, plus the tunnel token (tunnel) or CORS_ALLOWED_ORIGINS (LAN) (`scripts/launch.sh:215-232`, `docker-compose.unified.yml:293`)
+- 4. Both modes refuse SETTINGS_AUTH_BYPASS, ALLOW_INSECURE_DEFAULTS, VISIONCLAW_DEV_MODE and DEV_AUTH_LOOPBACK in .env.prod, even … (`scripts/launch.sh:204-210`, `src/config/security_profile.rs:60-65`)

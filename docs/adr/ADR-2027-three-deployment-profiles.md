@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 3c5c8674c971e641f9ac2da93959adba0f5029a2
+verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 verified_paths: [src/config/security_profile.rs, src/middleware/rbac_gate.rs, src/main.rs, src/services/role_store.rs, src/handlers/socket_flow_handler/position_updates.rs, docker-compose.unified.yml]
 owner: jjohare
 review_trigger: adding a fourth profile, machine-selecting a profile at boot, or changing a compose security default
@@ -537,7 +537,7 @@ Governed change on branch `revamp/presence`: `src/main.rs` gives the presence ro
 
 `demo-open` and `single-tenant` accept `viewer` or `editor` as the default role; `demo-open` also requires `PUBLIC_DEMO=read-only` (ADR-2245). There are still three profiles. Compose no longer matches `demo-open` by itself.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verification — 2026-12-23 (`22ae8dbfa`, presence)
 
@@ -549,7 +549,7 @@ Governed change on branch `revamp/presence`: `src/main.rs` gives the presence ro
 
 Only comments, a profile description and tests changed. No server behaviour changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-23 (`6581f3852`, withdrawn features)
 
@@ -573,25 +573,25 @@ The features withdrawn by ADR-2247 left these paths, and `revamp/land` was merge
 
 A node keeps its number when the graph is loaded again (ADR-2252, point 15), and the ontology constraints are mapped with the same numbers. Nothing this record describes has changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`b269d7710`, messages name the page)
 
 Drag, pin and unpin messages may name the page; it decides over the number (ADR-2169, item 13).
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`65870c13f`, ended grabs and own pins)
 
 A grab the server ended keeps its page; own pins can be taken off when the page is hidden.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`77a5d2b56`, grabs by the client's number)
 
 A drag under way is found by the number the client used for it.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`21c4d32b0`, the mirror follows the corpus)
 
@@ -603,7 +603,7 @@ A drag under way is found by the number the client used for it.
 
 Main merged; the cited code is unchanged in substance.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`e2598329d`, own pins only)
 
@@ -613,13 +613,13 @@ Point 13 narrowed; the cited code holds.
 
 Point 2 amended; the cited code holds.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`a02510a2a`, the second candidate)
 
 The cited code holds.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`e6e9cdf85`, the signature setting is strict)
 
@@ -629,13 +629,13 @@ The first start-up check refuses the same variables as the profile check. The ci
 
 The cited code holds.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`b4b11d808`, the second candidate)
 
 The cited code holds.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`d991cd45b`, shares and the mirror follow the corpus)
 
@@ -659,19 +659,19 @@ The merge joins two sides that were each verified above. In `src/main.rs` only t
 
 Merging #148, #150, #151 and #154 onto main changes the files this record cites only as those reviewed pull requests do.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`cde8366c5`, reading the environment)
 
 The cited code holds.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`bafa13cc0`, unreadable settings are named by their place)
 
 The .env reader, two argument checks and the help of the vault commands changed; no setting has another meaning.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`7b935acf5`, ADR-2267)
 
@@ -695,10 +695,26 @@ The merge joins two sides that were each verified above. In `src/main.rs` this b
 
 Asking the driver for a card returned a panic where there is none; it is an error now, so the server goes on running. The layout stands still without a card: there is no CPU fallback. GET /api/pages and the metadata actor are gone: nothing ever filled it (ADR-2254). So is a test that compared two times of a few milliseconds and said nothing of our code.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`3c5c8674c`, Sixth candidate)
 
 Five reviewed branches together: private names in titles, ontology classes during a sync, figures nobody measures, one ingest path, and the unused pages route. The combination was reviewed and tested at a358dab17.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
+
+## Checked 2026-12-26 at `2092e3cfe`, clause by clause
+
+**Every clause in force holds in the source.** 7 clauses hold, 0 differ, 0 cannot be shown from the source, 2 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+
+16 earlier sections above claimed that the decision holds although nobody had checked it; they say so now.
+
+**Holds**
+
+- There are exactly three ratified profiles: demo-open, single-tenant, multi-user-locked, each a defined flag set. (`src/config/security_profile.rs:97`)
+- The flags are read at the named places, and unset or unlisted flags have fail-closed code defaults. (`src/middleware/rbac_gate.rs`, `src/main.rs:709-731`)
+- Each named profile pins MEMORY_CLOUD_EXCLUDE_NAMESPACES to include personal-context (governance note, record line 328). (`docs/SECURITY-profiles.md:207`, `src/config/security_profile.rs:73-81`)
+- Any combination outside the three profiles is unsupported, and is refused at boot. (`src/config/security_profile.rs:706-709`)
+- A missing declared profile is a finding, and compose forwards the declaration without a default. (`src/config/security_profile.rs:706`, `docker-compose.unified.yml:15`)
+- The effective profile is asserted before the listener binds. (`src/main.rs:862`)
+- The full-disclosure flag pair (ADR-2043) is a finding whether or not a profile is declared. (`src/config/security_profile.rs:660`)

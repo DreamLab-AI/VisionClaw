@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []                   # legacy ADR-011 dev-bypass clause distilled — not in this tree; see lineage
 superseded_by: []
-verified_commit: 753963027108f0aa665550f6a9f90437151cda57
+verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 verified_paths: [src/utils/auth.rs, src/middleware/rbac_gate.rs]
 owner: jjohare
 review_trigger: any change to the dev-auth feature gate, DEV_AUTH_LOOPBACK handling, or the report-mode ack check
@@ -196,4 +196,28 @@ The decision holds.
 
 `rbac_gate.rs` gains the export rule (ADR-2245). The development token and report mode are untouched.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
+
+## Checked 2026-12-26 at `2092e3cfe`, clause by clause
+
+**The code differs from this record in the points below.** 9 clauses hold, 1 differ, 0 cannot be shown from the source, 3 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+
+1 earlier section above claimed that the decision holds although nobody had checked it; it says so now.
+
+**Differs**
+
+- "The development token always signs in as `dev-user`" is true for REST only. In a development build both sockets take the name the client gives (`filter_auth.rs:173`, `speech_socket_handler.rs:971`). (VC-DEV-SOCKET-IDENTITY)
+
+The decision is not changed by this note. The ids are rows of the open-work register.
+
+**Holds**
+
+- Gate 1: the dev-session-token code exists only in a debug or dev-auth build (`src/utils/auth.rs:309`, `src/handlers/socket_flow_handler/filter_auth.rs:164`)
+- Gate 2: runtime DEV_AUTH_LOOPBACK=1 (`src/utils/auth.rs:171-176`)
+- Gate 3: a loopback peer address (`src/utils/auth.rs:177-181`, `auth.rs:527`)
+- Amendment 2026-11-20: every address in X-Real-IP and X-Forwarded-For must be loopback, and an unparsable entry is refused (`src/utils/auth.rs:195-213`)
+- Amendment 2026-11-20: every acceptance site uses the request-level gate (`src/utils/auth.rs:317`, `src/settings/auth_extractor.rs:42`)
+- A refused token is rejected with a warning (`src/utils/auth.rs:322-327`, `src/settings/auth_extractor.rs:43-47`)
+- RBAC report mode stays in Enforce unless acknowledged by a debug build or RBAC_REPORT_MODE_ACK equal to today's UTC date, and … (`src/middleware/rbac_gate.rs:97-132`, `src/config/security_profile.rs:569-590`)
+- The acknowledgement is checked at construction and does not expire in a running middleware instance (`src/middleware/rbac_gate.rs:227-242`)
+- Acceptance work: presence of any forbidden dev variable, a dev-auth artefact, --allow-skip-auth or profile drift is fatal in a … (`src/config/security_profile.rs:60-65`, `src/main.rs`)

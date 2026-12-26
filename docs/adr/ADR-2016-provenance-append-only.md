@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: eb5a918829a587415d59c32a637b620508d2ba2a
+verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 verified_paths: [src/services/data_reconciliation.rs, crates/visionclaw-adapters/src/provenance_emitter.rs, crates/visionclaw-adapters/src/oxigraph_ontology_repository.rs, src/services/ontology_mutation_service.rs]
 owner: jjohare
 review_trigger: a GDPR/right-to-erasure obligation landing on provenance-recorded subjects, or introduction of a redaction/crypto-shred mechanism
@@ -338,31 +338,31 @@ The socket sign-in branch and its later tests are merged; comments, some test na
 
 A reasoner run whose closure is already stored writes nothing, so it also adds no `infer` activity: the axioms keep the run that produced them. A run that changes the closure is recorded as before. Nothing here deletes from or rewrites `GRAPH_PROVENANCE`.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`06efac026`, review fixes)
 
 The new store methods write to `:assert` and to the migrations graph. Nothing here deletes from or rewrites `GRAPH_PROVENANCE`. A first ordinary sync appends no corpus history, because it is not a full replace.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`40ec52979`, second review)
 
 The record of classes given is written to the migrations graph. Nothing here deletes from or rewrites `GRAPH_PROVENANCE`.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`7876af483`, class record)
 
 When a page leaves the corpus, its class now goes together with the record that it was given, so the class returns with the page (ADR-2252). Nothing here deletes from or rewrites `GRAPH_PROVENANCE`.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`b922d77ed`, analytics follow their page)
 
 Results carry the numbering they were worked out for; values move with their pages at a renumbering (ADR-2252, point 16).
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`61d9caeb2`, links in every text a reader gets)
 
@@ -380,25 +380,25 @@ In the repository file only reads changed: the lookup of named classes is gone, 
 
 ADR-2040 gains the rule; elsewhere no decision changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`7e56bc533`, The fifth candidate)
 
 Merged branches; the decisions are those of their records.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`3d3eed729`, The fifth candidate)
 
 Merged branches; the decisions are those of their records.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`e79776fe9`, A read that a sync overtakes)
 
 ADR-2040 gains the rule; elsewhere no decision changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`7b935acf5`, ADR-2267)
 
@@ -422,10 +422,38 @@ In the ontology repository only a comment names another service. No write to the
 
 Five reviewed branches together: private names in titles, ontology classes during a sync, figures nobody measures, one ingest path, and the unused pages route. The combination was reviewed and tested at a358dab17.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`eb5a91882`, the class list)
 
 The ontology repository sorts the listed classes and properties after reading them. Nothing is written differently.
 
 **The decision holds.** Checked by reading the diff.
+
+## Checked 2026-12-26 at `2092e3cfe`, clause by clause
+
+**The code differs from this record in the points below.** 7 clauses hold, 2 differ, 2 cannot be shown from the source, 2 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+
+10 earlier sections above claimed that the decision holds although nobody had checked it; they say so now.
+
+**Differs**
+
+- Decision events do not write `prov:Agent` (`provenance_writer.rs:504-615`), so the triad is incomplete there. (VC-PROV-AGENT-MISSING)
+- Not every activity is built by `build_activity_quads`: `build_assertion_version` and `build_closure` build their own. (VC-PROV-AGENT-MISSING)
+
+The decision is not changed by this note. The ids are rows of the open-work register.
+
+**Not shown**
+
+- The refit was run on the live store and recorded in ADR-2219
+- The store holds only the current contract form
+
+**Holds**
+
+- Inference events write the full triad (`crates/visionclaw-adapters/src/oxigraph_ontology_repository.rs:3127-3142`)
+- Runtime writers to urn:ngm:graph:provenance only insert (`provenance_emitter.rs:304-315`, `corpus_history.rs:524-535`)
+- No runtime path issues DELETE, DROP or CLEAR against the provenance graph (`oxigraph_ontology_repository.rs`, `src/adapters/oxigraph_graph_repository.rs:1100-1112`)
+- Exception (ADR-2219): an offline operator refit may rewrite the graph, dry run by default, verified (`crates/visionclaw-adapters/src/bin/temporal-refit.rs`, `temporal_rewrite.rs:642-740`)
+- Exception (ADR-2102): erasure by redaction or crypto-shredding, for which no mechanism exists yet (`src/services/data_reconciliation.rs`, `src/main.rs:400`)
+- No reader carries legacy forms (by search)
+- A record is validated first and written atomically (`provenance_emitter.rs:149-300`, `decision_service.rs:926`)

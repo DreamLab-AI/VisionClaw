@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: b741917a7c48e897e629f9061224df7a135ad2c2
+verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 verified_paths: [src/actors/gpu/gpu_manager_actor.rs, src/actors/gpu/mod.rs, src/actors/gpu/context_bus.rs, docs/GPU-wire-abi.md]
 owner: jjohare
 review_trigger: a new GPU subsystem that does not fit the four-supervisor split, or a change to SharedGPUContext distribution
@@ -237,7 +237,7 @@ The merged tree of the revamp branches. `docs/GPU-wire-abi.md` 0.1.11 and 0.1.12
 
 The unused-kernel removal (`1eb37f599`) and the held-node change (`65727989b`) were each checked against this record on their own branches; the notes above say how.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-23 (`6581f3852`, withdrawn features)
 
@@ -249,7 +249,7 @@ The unused-kernel removal (`1eb37f599`) and the held-node change (`65727989b`) w
 
 `mod.rs` gained the `saved_layout` module. The supervisors are untouched.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`e7ffc80ad`, GPU wire ABI record)
 
@@ -259,37 +259,37 @@ Since the last stamp, `GPU-wire-abi.md` gained the changelog line, step name and
 
 The GPU clean-up on main (#106, ADR-2238) is merged in; its own check is above. No supervisor changed here.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`ca540a85d`, linear Louvain pass)
 
 Community detection reads each link once and is otherwise unchanged (ADR-2061, amendment of 2026-12-24). Nothing this record describes has changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`35c228cfa`, community weights added up on the host)
 
 The host adds up community weights between Louvain passes, in node order (ADR-2061). Nothing this record describes has changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`eaf3fd247`, communities contracted on the host, main taken in)
 
 Communities are contracted on the host in node order, and two clustering kernels are gone (ADR-2061, ADR-2238). Main with pins that follow their page (#117) is in. What this record describes has not changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`b7daef001`, communities found on the host)
 
 Louvain and Leiden run on the host (ADR-2061, amendment of 2026-12-24); their kernel and its buffer are gone. Nothing else this record describes has changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`b922d77ed`, analytics follow their page)
 
 Results carry the numbering they were worked out for; values move with their pages at a renumbering (ADR-2252, point 16).
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`b741917a7`, No height tells of a hidden page, and the order of the graph decides no level)
 
@@ -301,4 +301,23 @@ GET /api/semantic-forces/hierarchy-levels derives the levels for every caller fr
 see; GetHierarchyLevels through three actors is gone (ADR-2238 says where to read it).
 Not run on a card yet.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
+
+## Checked 2026-12-26 at `2092e3cfe`, clause by clause
+
+**Holds as far as the source can show.** 6 clauses hold, 0 differ, 1 cannot be shown from the source, 3 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+
+9 earlier sections above claimed that the decision holds although nobody had checked it; they say so now.
+
+**Not shown**
+
+- Each supervisor isolates its own failures
+
+**Holds**
+
+- GPUManagerActor is a lightweight coordinator that spawns four supervisors: Resource, Physics, Analytics, GraphAnalytics (`src/actors/gpu/gpu_manager_actor.rs`, `src/app_state.rs:831`)
+- ResourceSupervisor distributes SharedGPUContext by direct messages to registered supervisors, with additional GPUContextBus … (`src/actors/gpu/gpu_resource_actor.rs:494`, `gpu_manager_actor.rs:577-603`)
+- Each supervisor restarts with exponential backoff (`physics_supervisor.rs:331-346`, `analytics_supervisor.rs:261-276`)
+- Each supervisor reports health independently (`physics_supervisor.rs:527`, `analytics_supervisor.rs:368`)
+- Shared context ownership and recovery still couple subsystem behaviour (`resource_supervisor.rs`)
+- Restart policies are organised per supervisor (`physics_supervisor.rs:139`, `analytics_supervisor.rs:104`)

@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 5f78b4651a8a949348be9faf73509f1ad255a905
+verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 verified_paths: [Cargo.toml, scripts/rust-backend-wrapper.sh, build.rs]
 owner: jjohare
 review_trigger: a runtime-performance regression traced to the dev-runtime profile, or a move to pre-baked dev binaries (ADR-2008)
@@ -153,7 +153,7 @@ Governed changes in `c108c4b97..2a820b9ce`, branch `revamp/server-truth`: `Cargo
 
 The graph store is built from Oxigraph 0.4.11 with RocksDB's log reuse switched off, and flushed after each sync again (ADR-2253). What is read, written and served is unchanged.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`1de00147b`, ADR-2262)
 
@@ -165,10 +165,26 @@ The graph store is built from Oxigraph 0.4.11 with RocksDB's log reuse switched 
 
 Main with one engine per start (#107), the reload that keeps places (#111) and the headset's voice (#115) taken in; none of them touches how the store is opened or flushed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`5f78b4651`, review of ADR-2264 and main taken in)
 
 The only change to `Cargo.toml` since is the comment on `secp256k1`, which now names what still uses it (the proposal spine); no dependency, feature or profile changes.
 
 **The decision holds.** Checked by reading the diff; no build was timed.
+
+## Checked 2026-12-26 at `2092e3cfe`, clause by clause
+
+**Every clause in force holds in the source.** 7 clauses hold, 0 differ, 0 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+
+2 earlier sections above claimed that the decision holds although nobody had checked it; they say so now.
+
+**Holds**
+
+- [profile.dev-runtime] inherits release with opt-level 3, debug-assertions and overflow-checks (`Cargo.toml:309-312`, `scripts/rust-backend-wrapper.sh:45`)
+- It overrides lto = "off", codegen-units = 256, incremental = true (`Cargo.toml:313-315`, `scripts/tests/test_dev_launcher.py:109-113`)
+- [profile.release] is unchanged, so production artefacts still use fat LTO (`Cargo.toml:297-302`, `scripts/prod-entrypoint.sh:9`)
+- On a build failure the wrapper runs only cargo clean --profile dev-runtime -p visionclaw-server before its single retry (`scripts/rust-backend-wrapper.sh:109-133`)
+- The wrapper never runs a full cargo clean (`rust-backend-wrapper.sh:124`, `test-dev-inputs.sh:215`)
+- The root build.rs declares .git/HEAD as a rerun input only when the file exists (`build.rs:43-47`)
+- Consequence: the cargo-target-cache volume holds the incremental artefacts (`docker-compose.unified.yml:222`)

@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 2d095f2424adac2bb7c76c363826c3bc50f3b1af
+verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 verified_paths: [xr-client/scripts/agent_choreography.gd, xr-client/scripts/agent_effects.gd, xr-client/scripts/agent_role.gd, xr-client/scripts/graph_scene.gd, xr-client/scenes/GraphScene.tscn, xr-client/rust/src/render_store.rs, xr-client/rust/src/binary_protocol.rs, xr-client/scripts/spatial_volume.gd]
 owner: jjohare
 review_trigger: a DID↔wire-id bridge lands (ADR-140 §5), or a second embodiment consumer (Quest build) ships
@@ -496,7 +496,7 @@ One comment in `xr-client/rust/src/binary_protocol.rs` names the desktop's paylo
 
 The two merges leave what these records decide unchanged.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`21ba01c35`, both grips turn about the boxes)
 
@@ -508,7 +508,7 @@ The two merges leave what these records decide unchanged.
 
 Checked by reading the diff.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 
 
@@ -540,7 +540,7 @@ The merge joins two changes checked before, each above. The scripts now differ f
 
 engine-breaks e59177741 and spoken-replies e20b6edd2
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`b6c9fcde5`, the headset's pieces together)
 
@@ -552,7 +552,7 @@ Several branches of the headset meet here, each verified on its own above. Where
 
 names-in-every-spelling c1857c582, headset-eight 5b63fba11
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`9fa6e55b4`, one value per setting)
 
@@ -576,4 +576,22 @@ The two branches read above are joined. `graph_scene.gd`: one side reads step an
 
 The one write that touches both rules, as cargo fmt wants it.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
+
+## Checked 2026-12-26 at `2092e3cfe`, clause by clause
+
+**Every clause in force holds in the source.** 9 clauses hold, 0 differ, 0 cannot be shown from the source, 2 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+
+5 earlier sections above claimed that the decision holds although nobody had checked it; they say so now.
+
+**Holds**
+
+- D1: agents and their effects live in the room, outside GraphRoot, as siblings of it; server positions are converted into the room … (`GraphScene.ts`, `graph_scene.gd:5460-5461`)
+- D2: one owner of an agent's position (the choreography), with the phases materialise, travel, arrive, work, rest (`graph_scene.gd`, `agent_choreography.gd`)
+- D3 as amended: 4 Hz reconcile of avatars from the action records; spawn, keep and despawn by agent id; a done run goes to the … (`graph_scene.gd:5496`, `agent_choreography.gd`)
+- D3: a working record with no new evidence for 30 s goes idle (`render_store.rs:467`)
+- D4 as amended: beams start only at a drawn agent; no fallback to a graph node (`graph_scene.gd:5723-5724`, `render_store.rs:2216-2247`)
+- D5 as amended by ADR-2142: one demonstration, produced by the server through the ordinary 0x23 path; headset has one ingest and … (`agent_demo_director.gd`, `src/actors/agent_demo_director.rs`)
+- D6: the Agents switch hides avatars and effects together while choreography carries on (`graph_scene.gd:3153-3178`, `crowd_view.gd:286-291`)
+- Invariant: deleted paths do not return (_agent_nudge_targets, _random_graph_point, radial drift, the headset director) (by search)
+- Consequence: with reduced motion an agent fades, relocates and fades in, and does not hover; reduced motion is the default (`graph_scene.gd:5395`, `agent_choreography.gd`)

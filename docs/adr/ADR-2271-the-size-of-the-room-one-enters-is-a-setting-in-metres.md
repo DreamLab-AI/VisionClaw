@@ -3,12 +3,12 @@ id: ADR-2271
 title: The size of the room one enters is a setting in metres
 date: 2026-12-25
 decision_status: proposed
-implementation_status: complete
+implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2166]
-verified_commit: 2d095f2424adac2bb7c76c363826c3bc50f3b1af
+verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 verified_paths: [crates/visionclaw-domain/src/types/headset_config.rs, crates/visionclaw-domain/src/config/xr.rs, src/settings/api/settings_routes.rs, client/src/features/control-center/registry/groups/headset.ts, client/src/features/control-center/registry/headsetFields.json, xr-client/data/headset_fields.json, xr-client/scripts/room_size.gd, xr-client/scripts/space_portals.gd]
 owner: jjohare
 review_trigger: the first headset session in a room at the default size (frame rate, the dim, half of the graph below the floor); unease in fast flight
@@ -80,10 +80,48 @@ acceptance_boundary: headless tests and software-GL pictures of layout, sizes, d
 
 names-in-every-spelling c1857c582, headset-eight 5b63fba11
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`2d095f242`, Ninth bundle: formatting of the joined write test, records stamped)
 
 The one write that touches both rules, as cargo fmt wants it.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
+
+## Checked 2026-12-26 at `2092e3cfe`, clause by clause
+
+**The code differs from this record in the points below.** 19 clauses hold, 1 differ, 1 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+
+2 earlier sections above claimed that the decision holds although nobody had checked it; they say so now.
+
+**Differs**
+
+- Choosing an agent ends at 30 m in every room; nodes follow the size of the room (`selection.rs:113`). (VC-AGENT-RAY-30M)
+
+The decision is not changed by this note. The ids are rows of the open-work register.
+
+**Not shown**
+
+- 6. Nodes, links and levels of detail come out the same in metres, and people are life-size
+
+**Holds**
+
+- 1. headset.roomWidthM in the visual document is the width of an entered room, half as high; 6 to 66 m in steps of 6, 60 by default (`crates/visionclaw-domain/src/types/headset_config.rs:29-38`, `xr-client/scripts/room_size.gd`)
+- 1. The protocol carries poses to 49.5 m per axis; at 66 m the corners stay inside (`xr-client/rust/src/pose_pacer.rs:29`, `src/actors/presence_actor.rs:415`)
+- 1. A wearer past the limit while others are there is told in the view, and again when somebody joins (`xr-client/scripts/graph_scene.gd:6182-6186`)
+- 2. One Rust definition; both panels load JSON emitted from it; a test pins the copies (`headset_config.rs`, `groups/headset.ts`)
+- 2. A write outside the range is refused with 400; an unusable stored value counts as none (`src/settings/api/settings_routes.rs:1438`, `room_size.gd`)
+- 3. The desktop (Look > Headset) sets it for everybody under the same rule as every shared setting (`ia.json:1597`, `src/middleware/rbac_gate.rs:209-212`)
+- 3. The headset (Show > In view) sets one's own, kept there; a size equal to the shared one is no own size (`xr-client/scripts/hud_show_pages.gd:67`, `graph_scene.gd:2519-2528`)
+- 4. Somebody inside a room gets the new size in the dark; what the grips did is dropped; Fit view gives back the size set (`space_portals.gd:595-603`, `graph_scene.gd:2537-2544`)
+- 5. Middle: half the height, never more than 1.5 m above the floor (`room_size.gd`, `space_portals.gd:197`)
+- 5. Portals are drawn larger round a wider room, at their own size round 6 m (`room_size.gd`, `space_portals.gd`)
+- 5. Both grips go from 0.3 m to 300 m of width in every room, about a point that comes towards the wearer (`room_size.gd`, `graph_scene.gd`)
+- 5. A room wider than 6 m opens in the dark even with motion allowed (`space_portals.gd:643-644`)
+- 5. Names: whole to 10 m and gone at 15 in a 60 m room, larger with distance, none larger nearer than 1 m, as many as before (`label_budget.gd:20-21`, `xr-client/rust/src/title_pick.rs`)
+- 5. Flight: full push crosses every room in 4 s, a light push stays slow, never above 16.5 m/s, tracked hands only, a corner push … (`room_size.gd`, `graph_scene.gd`)
+- 5. The edge of the view darkens with flight faster than 1.5 m/s and clears when it ends (`xr-client/scripts/travel_tunnel.gd`, `graph_scene.gd:4113-4117`)
+- 5. A teleport goes ten times as far in 60 m, and is made in the dark (`room_size.gd`, `graph_scene.gd:4103`)
+- 5. The veil lies beyond the far corner, and all of this goes by the room as it stands with the hands' scale (`room_size.gd`, `graph_scene.gd:4121-4125`)
+- 6. The scanned scene keeps its 6 m as a room of its own; the ring keeps its boxes; outside a room names, flight and teleports are … (`xr-client/scripts/splat_volume.gd:56`, `space_portals.gd`)
+- 7. xr.room_scale stays readable and unused (`crates/visionclaw-domain/src/config/xr.rs:26-29`, `src/config/path_accessible_impls.rs:393`)

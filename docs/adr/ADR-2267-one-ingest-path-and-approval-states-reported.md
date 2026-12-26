@@ -3,11 +3,11 @@ id: ADR-2267
 title: Keep one ingest path and report approval states
 date: 2026-12-24
 decision_status: proposed
-implementation_status: complete
+implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 70451c019ebd980ff08be3dd6556d7c6267582e4
+verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 verified_paths: [src/services/file_service.rs, src/services/corpus_source/mod.rs, src/services/corpus_source/local.rs, src/handlers/admin_sync_handler.rs, crates/vault-core/src/apply.rs, src/services/proposal_spine.rs, client/src/features/graph/components/NodeDetailPanel.tsx]
 owner: jjohare
 review_trigger: a second way to build the graph from the corpus, or a proposal that a sync refuse or hide pages by their approval state
@@ -112,10 +112,34 @@ The answer of a sync also says whether the store was built anew and why every pa
 
 The delete dialog stays in place while the server is asked, so its message is read out.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-26 (`70451c019`, fix(client): a deletion that runs cannot seem to be cancelled)
 
 Back to results keeps keyboard focus. New data for the node being read moves neither the page nor focus.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
+
+## Checked 2026-12-26 at `2092e3cfe`, clause by clause
+
+**The code differs from this record in the points below.** 9 clauses hold, 1 differ, 0 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+
+2 earlier sections above claimed that the decision holds although nobody had checked it; they say so now.
+
+**Differs**
+
+- `GET /api/graph/auto-balance-notifications` is still there and always answers an empty list. (VC-EMPTY-ANSWER-ROUTES)
+
+The decision is not changed by this note. The ids are rows of the open-work register.
+
+**Holds**
+
+- 1. The corpus sync alone builds the graph from the corpus; nothing builds it from the mirror; an empty store stays empty until a … (`src/main.rs:614-655`, `github_sync_service.rs:2614`)
+- 2. No unsigned proposal writer is kept in reserve; proposals go through vault propose (`src/services/ontology_mutation_service.rs`, `src/services/github_pr_service.rs:59-62`)
+- 4. The sync reports approval and does not enforce it: approval_state on each admitted page's node, counts in approvals, no page … (`src/services/github_sync_service.rs:2517-2521`, `src/handlers/admin_sync_handler.rs:46`)
+- 4b. If a changed page cannot be fetched, its node keeps its earlier state until a later sync reads it (`github_sync_service.rs:2567-2571`)
+- 5. An approval is shown as a claim: approval_claimed gives 'approval claimed, not verified'; approval_mismatch gives 'does not … (`crates/vault-core/src/apply.rs:1013-1053`, `client/src/features/graph/components/NodeDetailPanel.tsx:402-408`)
+- 5b. The stamp matches the text and binds neither file name nor identity (`apply.rs:934-953`)
+- 6. A held-back page is not counted; its state is on its node under the node's visibility (`github_sync_service.rs:2540-2543`, `crates/visionclaw-domain/src/utils/visibility_filter.rs:176-185`)
+- Removed table: listed features are gone and readable at BASE b40706b0b (`ontology_mutation_service.rs`, `useAutoBalanceNotifications.ts`)
+- Consequence: a roster change makes the next sync read every page again without clearing the graph; a GitHub corpus supplies no … (`github_sync_service.rs:696-756`, `src/services/corpus_source/mod.rs:155-157`)

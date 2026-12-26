@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 2d095f2424adac2bb7c76c363826c3bc50f3b1af
+verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 verified_paths: [xr-client/scenes/GraphScene.tscn, xr-client/scenes/HUD.tscn, xr-client/scripts/spatial_environment.gd, xr-client/scripts/xr_theme.gd, xr-client/scripts/hud.gd, xr-client/scripts/radial_menu.gd, xr-client/scripts/dwell_reticle.gd, xr-client/scripts/agent_avatar.gd, xr-client/materials/spatial_floor.gdshader, xr-client/materials/edge_flow.gdshader, xr-client/tests/spatial_visual_fixture.gd, xr-client/tests/unit/test_xr_visual_accessibility.gd]
 owner: jjohare
 review_trigger: Headset acceptance, a renderer change, or a change to graph instance channels and world-radius compensation.
@@ -384,4 +384,37 @@ Several branches of the headset meet here, each verified on its own above. Where
 
 The one write that touches both rules, as cargo fmt wants it.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
+
+## Checked 2026-12-26 at `2092e3cfe`, clause by clause
+
+**The code differs from this record in the points below.** 18 clauses hold, 1 differ, 0 cannot be shown from the source, 4 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+
+1 earlier section above claimed that the decision holds although nobody had checked it; it says so now.
+
+**Differs**
+
+- Low-cost quality hides the halos of an empty template, not those of the volumes that are drawn. (VC-HALOS-LOW-COST)
+
+The decision is not changed by this note. The ids are rows of the open-work register.
+
+**Holds**
+
+- One navy/cyan instrument palette across the HUD, radial menu and dwell indicator (was 'seven-tab HUD'; now six places, per the … (`xr-client/scripts/xr_theme.gd:5-11`, `hud.gd:146`)
+- Shared opaque panel surfaces, larger type, explicit hover/focus outlines, no reliance on bloom (`xr_theme.gd`, `hud.gd:171-176`)
+- Status text stays visible; colour does not replace it (amended: chosen tab has a bar, states carry sign and word, text at 4.5:1) (`xr_theme.gd`, `test_xr_visual_accessibility.gd:23-48`)
+- Restrained procedural sky and shadow-free cool key / warm fill (`xr-client/scenes/GraphScene.ts`, `eye_candy.gd`)
+- Preserve opaque/faded MultiMesh split, per-instance colours, centrality/fold/query channels and four edge relation styles (`GraphScene.ts`, `connection_volume_source.gd:32`)
+- Reduce fixed-purple emission and oversized halos (by search)
+- Antialias dashes with shader derivatives, correct smoothstep, dephase pulses by instance (`edge_flow_common.gd`, `edge_flow.gd`)
+- No screen-space effects, shadow maps, external textures or new renderer dependency (`splat.gd`, `batched_text.gd`)
+- Stationary metre-spaced grid independent of GraphRoot, transparent, no depth write, opacity at most 0.35, removed in low-cost … (`spatial_floor.gd`, `spatial_environment.gd:56-63`)
+- One pooled, depth-tested billboard brackets the hovered or grabbed node at its position and expires after 350 ms without a … (`spatial_environment.gd:7`, `focus_ring.gd`)
+- Bracket diameter follows the node radius of its box, never below 4.5 cm (2026-12-23 amendment) (`graph_scene.gd:538`)
+- The marker neither moves the camera nor scans every node each frame (`spatial_environment.gd`)
+- Reduced motion defaults on and stops query/edge pulsing and agent bobbing, keeping status colours and badges (`spatial_environment.gd`, `connection_volume_source.gd:303`)
+- Balanced quality uses 2x MSAA on desktop; MSAA always off when the viewport is XR; project msaa_3d=0 (`spatial_environment.gd:145`, `xr_boot.gd:18`)
+- Low-cost quality disables MSAA, edge pulses and the ground grid (`spatial_environment.gd:145`)
+- Comfort controls apply at once and reversibly through scene-local duplicates (`spatial_environment.gd`, `hud_settings_pages.gd:53`)
+- XR_REDUCED_MOTION=0 opts into motion; XR_VISUAL_QUALITY=low seeds low cost (amended: stored choice next, then defaults; low cost … (`spatial_environment.gd`)
+- Draw order: route 10, selection marks 15, panel and node menu 20, hands and rays 25 (2026-12-24 amendment) (`memory_route.rs:163`, `graph_scene.gd:728`)

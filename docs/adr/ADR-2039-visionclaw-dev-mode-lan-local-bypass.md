@@ -3,11 +3,11 @@ id: ADR-2039
 title: "VISIONCLAW_DEV_MODE — a peer-agnostic LAN-local full auth bypass for a 100%-local dev headset"
 date: 2026-09-01
 decision_status: accepted
-implementation_status: complete
+implementation_status: partial
 activation_status: staged
 supersedes: [ADR-2108]
 superseded_by: []
-verified_commit: 3c5c8674c971e641f9ac2da93959adba0f5029a2
+verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 verified_paths: [src/utils/auth.rs, src/settings/auth_extractor.rs, src/handlers/socket_flow_handler/filter_auth.rs, src/main.rs, docker-compose.unified.yml, env.example, env.development.template]
 owner: jjohare
 review_trigger: any change to verify_access, the dev-auth feature gates, enforce_release_env_hygiene, the WS authenticate handler, or the dev compose environment block
@@ -275,7 +275,7 @@ Governed change on branch `revamp/presence`: `src/main.rs` gives the presence ro
 
 Compose's default role is Viewer and the request extractor derives the pin right from the role (ADR-2245). The bypass itself is untouched.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verification — 2026-12-23 (`22ae8dbfa`, presence)
 
@@ -305,7 +305,7 @@ The features withdrawn by ADR-2247 left these paths, and `revamp/land` was merge
 
 A node keeps its number when the graph is loaded again (ADR-2252, point 15), and the ontology constraints are mapped with the same numbers. Nothing this record describes has changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`21c4d32b0`, the mirror follows the corpus)
 
@@ -317,7 +317,7 @@ A node keeps its number when the graph is loaded again (ADR-2252, point 15), and
 
 Point 2 amended; the cited code holds.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`e6e9cdf85`, the signature setting is strict)
 
@@ -327,13 +327,13 @@ The first start-up check refuses the same variables as the profile check. The ci
 
 The cited code holds.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`b4b11d808`, the second candidate)
 
 The cited code holds.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`d991cd45b`, shares and the mirror follow the corpus)
 
@@ -355,49 +355,49 @@ Merging #148, #150, #151 and #154 onto main changes the files this record cites 
 
 Totals over the whole ontology store go to those who see all of it.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`62ac01204`, Totals over the whole graph go only to who sees it)
 
 Reports are refused while no page is loaded; no decision changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`cde8366c5`, reading the environment)
 
 The cited code holds.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`bafa13cc0`, unreadable settings are named by their place)
 
 The .env reader, two argument checks and the help of the vault commands changed; no setting has another meaning.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`f8e2f39f7`, The fourth candidate)
 
 Its parts together; no decision changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`fcd363ca7`, The fourth candidate)
 
 Its parts together; no decision changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`e79776fe9`, A read that a sync overtakes)
 
 ADR-2040 gains the rule; elsewhere no decision changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`d9ac27fcc`, Pin the order in which an ontology read notes the last addition)
 
 The mark is noted before the record is read, and a test holds it there. The refusal over HTTP and the socket says that the classes changed and to ask again.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`7b935acf5`, ADR-2267)
 
@@ -421,10 +421,36 @@ The merge joins two sides that were each verified above. In `src/main.rs` this b
 
 Asking the driver for a card returned a panic where there is none; it is an error now, so the server goes on running. The layout stands still without a card: there is no CPU fallback. GET /api/pages and the metadata actor are gone: nothing ever filled it (ADR-2254). So is a test that compared two times of a few milliseconds and said nothing of our code.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`3c5c8674c`, Sixth candidate)
 
 Five reviewed branches together: private names in titles, ontology classes during a sync, figures nobody measures, one ingest path, and the unused pages route. The combination was reviewed and tested at a358dab17.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
+
+## Checked 2026-12-26 at `2092e3cfe`, clause by clause
+
+**The code differs from this record in the points below.** 10 clauses hold, 2 differ, 0 cannot be shown from the source, 1 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+
+15 earlier sections above claimed that the decision holds although nobody had checked it; they say so now.
+
+**Differs**
+
+- Under the bypass the owner's private nodes do not render: the visibility filter goes by the owner's key alone (`visibility_filter.rs:131`) and the bypass has a key of its own. (VC-RECORDS-WORDING)
+- There are more than two places that grant the bypass by themselves; the speech socket and the memory cloud do too. (VC-RECORDS-WORDING)
+
+The decision is not changed by this note. The ids are rows of the open-work register.
+
+**Holds**
+
+- When active, verify_access returns DEV_MODE_PUBKEY ('dev-mode-local-admin') for every request with no signature, token or peer … (`src/utils/auth.rs:290-298`, `src/middleware/rbac_gate.rs:312`)
+- The same grant is mirrored in the settings extractor (try_dev_bypass) (`src/settings/auth_extractor.rs:28-34`)
+- Compile-time gate: the reading code exists only under debug_assertions or dev-auth; release has a stub returning false (`src/utils/auth.rs:146-155`, `auth_extractor.rs`)
+- Boot refusal: a release binary that merely sees VISIONCLAW_DEV_MODE exits 2 (`src/config/security_profile.rs:60-65`, `src/main.rs`)
+- Peer-agnostic by design (`src/utils/auth.rs:147-155`)
+- Default off; only 1 or true arms it (ADR-2108's default of 1 is superseded by the 2026-11-16/17 ruling) (`docker-compose.unified.yml:126`, `auth.rs:148-153`)
+- Owner condition: dev service ports bind to loopback unless the operator sets a bind address (`docker-compose.unified.yml:237-238`, `scripts/launch.sh`)
+- The variable is set in the dev service only, not in the common anchor or the production service (`scripts/launch.sh:205`)
+- A loud multi-line boot banner when armed (`src/main.rs:322-334`)
+- Env files document the two opt-in lines for the LAN headset loop (by search)

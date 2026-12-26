@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: [ADR-2014]
 superseded_by: [ADR-2112]
-verified_commit: bcdccbb1dfffa2da467e021aa11796f555612be1
+verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 verified_paths: [crates/visionclaw-domain/src/vault/mod.rs, crates/visionclaw-domain/src/vault/link.rs, src/services/file_service.rs, src/services/github_sync_service.rs, src/services/parsers/knowledge_graph_parser.rs, src/services/github/content_enhanced.rs, src/services/decision_elevation.rs, docs/VAULT-corpus-format.md, src/services/markdown_mirror.rs]
 owner: jjohare
 review_trigger: "the first GitHub sync run after the corpus repo is converted in place, or 2026-12-01, whichever is earlier — at which point the Logseq `key:: value` tolerance is removed"
@@ -337,43 +337,43 @@ The socket sign-in branch and its later tests are merged; comments, some test na
 
 The file service asks whether the graph is empty instead of loading it. The inclusion gate and the parser are untouched.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`06efac026`, review fixes)
 
 A first ordinary sync adds the corpus classes the store lacks and clears nothing (ADR-2017). The inclusion gate and the parser are untouched.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`40ec52979`, second review)
 
 An ordinary sync adds the corpus classes the store was never given, each recorded, and removes nothing (ADR-2252). The inclusion gate and the parser are untouched.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`7876af483`, class record)
 
 When a page leaves the corpus, its class now goes together with the record that it was given, so the class returns with the page (ADR-2252). Which pages are admitted is decided as before.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`b76369f1b`, no flush after a sync)
 
 The store is no longer flushed after a sync, because it could then refuse to open (ADR-2252, point 8). What a sync reads, writes and clears is unchanged.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`acb40e6c1`, no log reuse)
 
 The graph store is built from Oxigraph 0.4.11 with RocksDB's log reuse switched off, and flushed after each sync again (ADR-2253). What is read, written and served is unchanged.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`49df75006`, a node keeps its number across a reload)
 
 A node keeps its number when the graph is loaded again (ADR-2252, point 15), and the ontology constraints are mapped with the same numbers. Nothing this record describes has changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`21c4d32b0`, the mirror follows the corpus)
 
@@ -395,13 +395,13 @@ The independent review found three limits. The amendment "the mirror follows eac
 
 Each sync now names different pages of the corpus that share one node id. No id, node or relation changes.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`b922d77ed`, analytics follow their page)
 
 Results carry the numbering they were worked out for; values move with their pages at a renumbering (ADR-2252, point 16).
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`6a51536c7`, merge of the mirror's rule with main)
 
@@ -413,7 +413,7 @@ The merge joins two sides that were each verified above. In `github_sync_service
 
 Analytics are kept with the numbering they belong to and move with their pages.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Amended 2026-12-24 (a page that is not listed is not always gone)
 
@@ -475,7 +475,7 @@ The merge joins two sides that were each verified above. In the files this recor
 
 The cited code holds.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Amended 2026-12-25 (the names of pages that are not published)
 
@@ -551,19 +551,19 @@ The two amendments of 2026-12-25 above. The gate itself is as before. The third 
 
 What the former file leaves behind goes with it; no decision changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`f8e2f39f7`, The fourth candidate)
 
 Its parts together; no decision changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`fcd363ca7`, The fourth candidate)
 
 Its parts together; no decision changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`52907d530`, class IRIs made of a page's name)
 
@@ -575,13 +575,13 @@ The amendment on names in IRIs was extended: links to a part of a page, what the
 
 ADR-2040 gains the rule; elsewhere no decision changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`7e56bc533`, The fifth candidate)
 
 Merged branches; the decisions are those of their records.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`73cf094e5`, ADR-2267)
 
@@ -624,19 +624,19 @@ Tests: `an_ordinary_sync_finishes_a_full_one_that_was_stopped` in `tests/corpus_
 
 A page's written domain stands and a guess needs a whole word (ADR-2255). What these records decide is unchanged.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`4aa169008`, Every kind of page reads its domain by one rule)
 
 Class pages read the older key source-domain too. A domain is a plain name; anything else counts as not written.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`7562b79ae`, A domain has at most 64 characters)
 
 A longer value counts as not written. The record says what a page without a domain costs in the layout.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`24242e0bd`, an emptied graph store is filled again)
 
@@ -654,4 +654,34 @@ A longer value counts as not written. The record says what a page without a doma
 
 engine-breaks 030047862, spoken-replies e20b6edd2, refill-an-empty-store e957b464e
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
+
+## Checked 2026-12-26 at `2092e3cfe`, clause by clause
+
+**The code differs from this record in the points below.** 14 clauses hold, 2 differ, 0 cannot be shown from the source, 5 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+
+20 earlier sections above claimed that the decision holds although nobody had checked it; they say so now.
+
+**Differs**
+
+- Names of unreadable pages still reach the log above debug level (`github_sync_service.rs:2366`, `:2392`, `:995`; `file_service.rs:179`). (VC-SYNC-LOG-NAMES)
+- `https://` alone counts as a class marker (`vault/mod.rs:732`). (VC-SYNC-LOG-NAMES)
+
+The decision is not changed by this note. The ids are rows of the open-work register.
+
+**Holds**
+
+- D6 as amended 2026-11-07: one exclusion rule (templates/bases/assets/journals at the first component, any dot component, bak at … (`vault/mod.rs:465`, `src/services/corpus_source/local.rs:228`)
+- D7: writers emit frontmatter pages only (only DecisionElevation remains after ADR-2267) (`src/services/decision_elevation.rs:318`, `decision_service.rs:924`)
+- Mirror route (2026-12-24): get_content serves a copy only if the loaded graph shows the caller that page and the copy's git blob … (`src/handlers/api_handler/files/mod.rs:46-80`, `src/services/markdown_mirror.rs:76-105`)
+- Mirror follows each sync (2026-12-24): judged by its own text, entry put right, present text written, empty mirror left empty, … (`src/services/markdown_mirror.rs:145-275`, `github_sync_service.rs:3197-3240`)
+- An incomplete listing removes nothing; a full sync over one clears nothing unless the corpus source changed; unlisted pages are … (`github_sync_service.rs`, `tests/an_incomplete_listing_removes_nothing.rs`)
+- One sync at a time over one database; a changed corpus source counts as taken over only when a sync of it is recorded (`github_sync_service.rs:457`, `tests/mirror_follows_the_corpus.rs:531`)
+- A stopped full sync is finished by the next (corpus_full_sync_unfinished); a store is not emptied if noting it fails; an emptied … (`github_sync_service.rs:81-84`, `tests/corpus_local_sync.rs:1289`)
+- Record of unpublished pages (2026-12-25): withheld_pages holds path, title, aliases and IRIs; broken frontmatter counts as not … (`src/adapters/sqlite_settings_repository.rs:126`, `src/services/withheld_pages.rs`)
+- Link rule holds for every text by default; exempt keys are the short NOT_PAGE_TEXT list; a new struct field does not compile … (`crates/visionclaw-domain/src/utils/visibility_filter.rs:1075-1137`, `tests/links_in_every_field.rs`)
+- The rule applies at each door: ontology reads, mirror as an anonymous reader, broker excerpt, history (`ontology_handler.rs`, `ontology_agent_handler.rs`)
+- IRIs made from a hidden page's name are hidden, in every spelling and by recorded written links; load_ontology mints the IRI of … (`visibility_filter.rs:471-511`, `src/services/page_parser.rs:193`)
+- A corpus-given class is shown only if a loaded page the caller sees gives it; a class deleted by hand keeps its place on the … (`crates/visionclaw-adapters/src/oxigraph_ontology_repository.rs:585`, `src/services/ontology_visibility.rs:68-83`)
+- A read overtaken by a sync that adds classes is withheld with 503, and on the socket no report (`src/middleware/classes_of_one_moment.rs:75-93`, `src/api_routes.rs:34`)
+- Views are kept, the eight asked for last, and change no answer (`visibility_filter.rs`)

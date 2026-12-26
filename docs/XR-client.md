@@ -1,10 +1,11 @@
 ---
 title: XR Client Architecture
 doc_id: VC-XR
-version: 0.1.66
+version: 0.1.67
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.67 (2026-12-26): the questions that wait for the owner are listed, with their register ids. No rule changed."
   - "0.1.66 (2026-12-25): spoken replies (ADR-2262, proposed): what a spoken command did is said aloud to this wearer, by the operator's own speech service, never while the microphone is open. Invariant 10 gains that. Rust and headless GUT evidence only, no headset."
   - "0.1.65 (2026-12-25, allowed by the owner): hold to talk also works unencrypted with a server on a home network, judged by the address the connection reached, and says while Voice is on that others on the network could listen (ADR-2246 rule 5, ADR-2262 decision 3). There it signs only an answer to a challenge of that one connection (ADR-2075), which needs a server from the same day. No invariant changed. Local sockets, headless GUT and software-GL evidence only, no headset."
   - "0.1.64 (2026-12-25): the voice card says when the microphone gives far fewer frames than it states (ADR-2262). No invariant changed. Headless GUT and software-GL evidence with a stand-in microphone; no headset."
@@ -1512,6 +1513,15 @@ The operator accepted these on 2026-10-30 for implementation. Nothing below exis
   - **Precondition.** Two `BinaryProtocolClient` instances must share the gdext tokio runtime. This preflight is unverified, and it gates any wiring into `graph_scene.gd`.
 - **Later (P6).** The native arm's first verified run on an Android XR device; per-device arrangement persistence keyed by room; marker-based colocation. No vendor anchor sharing.
 - **Citation drift noted at `e74bcddc7`, not corrected here:** the Transport section cites `_connect_from_env` at `graph_scene.gd:1123`; it is at `:1515` (unchanged at `00669b7a2`).
+
+## Questions for the owner — 2026-12-26
+
+Open when work stopped on 26 December. Nothing below has been changed on an assumption. The register in VisionFlow (`docs/open-work/register.jsonl`; this repository's rows in [TODO-unified.md](TODO-unified.md)) keeps their state under the id given.
+
+| Question | Today, and what is recommended | Id |
+|---|---|---|
+| When does the development trial take the ninth set of changes? | Server and headset change together. Waits for the owner's word. | VC-TRIAL-UPDATE-NINTH |
+| How is a headset's key tied to its wearer? | See IDENTITY-authority-chain. | VC-HEADSET-KEY-PERSON |
 
 ## Invariants (must not silently change)
 1. `gl_compatibility` / Compatibility (OpenGL 3) renderer — re-testing on Vulkan

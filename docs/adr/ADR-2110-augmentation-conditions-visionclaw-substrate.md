@@ -3,11 +3,11 @@ id: ADR-2110
 title: Instrument the VisionClaw judgment surfaces against the augmentation conditions
 date: 2026-09-14
 decision_status: accepted
-implementation_status: complete
+implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: fc096c60def540a3973e699f0749ecf4c3c585dd
+verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 verified_paths: [src/services/intent_match.rs, src/services/kpi_compute.rs, src/actors/elevation_actor.rs, src/adapters/sqlite_kpi_repository.rs, src/adapters/sqlite_enrichment_repository.rs, src/handlers/broker_inbox_handler.rs, client/src/features/control-center/governance/brokerCaseQueue.ts, client/src/features/control-center/governance/AcspCaseQueue.tsx]
 owner: jjohare
 review_trigger: The forum half of EXP-AC-002/004/006 landing, or the first live case queue with real decided cases
@@ -518,7 +518,7 @@ The socket sign-in branch and its later tests are merged; comments, some test na
 
 Class pages read the older key source-domain too. A domain is a plain name; anything else counts as not written.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`b9c407c9c`, Every SQLite store waits for who writes to its new file)
 
@@ -527,36 +527,65 @@ does not ask the busy handler there, whatever the timeout. Two parts that open a
 meet that. All five stores now set the wait and try the switch again through one helper, for ten seconds at
 most. The tests hold the lock from a second connection; without the cure both fail.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-26 (`b8f6cae05`, fix(client): the corner panels open above the dock)
 
 KPIs, Status, Governance and Headset signer lay on the dock's controls and moved the other chips. All six
 now share CornerPanel, one is open per side, and the KPIs say when they could not be loaded.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-26 (`f4be20865`, fix(client): a corner panel that gives way keeps what was typed)
 
 From the review of 339843958: the reason for a decision was lost, the left panels covered the settings, and
 in a narrow window panel and legend left the screen.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-26 (`a16131db8`, fix(client): what the review of the sign-in card found)
 
 The key form stays open when an extension is found late, the texts say what is true, and an extension that does not answer no longer blocks the key.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-26 (`b40f8c7e8`, fix(store): older databases can be opened by two at once)
 
 Missing columns are looked for and added under the write lock, in one transaction, by one shared function. Two openers of an older KPI or decisions file collided with 'duplicate column name'.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-26 (`fc096c60d`, fix(store): a KPI database of the first version opens again)
 
 The schema script made an index on agent_did before the migration added that column. The index is made with the columns now, as in the decisions store.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
+
+## Checked 2026-12-26 at `2092e3cfe`, clause by clause
+
+**The code differs from this record in the points below.** 13 clauses hold, 2 differ, 0 cannot be shown from the source, 1 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+
+7 earlier sections above claimed that the decision holds although nobody had checked it; they say so now.
+
+**Differs**
+
+- Risk and confidence also stand above the controls, in the list of the proposal's fields (`AcspCaseQueue.tsx:691`, `:716`). (VC-REVIEW-CARD-SCORES)
+- HITL Precision reads each case's newest decision row, not its closing one, so a later recommendation can take its place. (VC-HITL-PRECISION-ROWS)
+
+The decision is not changed by this note. The ids are rows of the open-work register.
+
+**Holds**
+
+- FR5.1: kpi_agent_events.intent stores the envelope intent verbatim; None persists as NULL, never synthesised (`src/services/kpi_compute.rs:872-907`, `src/adapters/sqlite_kpi_repository.rs:77`)
+- FR5.2: /api/trace reports intent and a three-valued intent_match; every declared component must be found and at least one … (`src/services/provenance_trace.rs:206-211`, `src/services/intent_match.rs:221-250`)
+- Follow-on 8 amendment: targets match on whole :// segments, operations by containment, with one shared helper for case correlation (`src/services/intent_match.rs:163-175`, `src/services/kpi_compute.rs:416-418`)
+- FR5.4 / invariant 8, as amended 2026-12-20: gate decisions carry system:whelk-gate and are excluded from Trust Variance and both … (`src/services/kpi_compute.rs:142-149`, `src/actors/elevation_actor.rs:1952-1973`)
+- FR4.5 as amended 2026-12-21: 14-day OPEN_CASE_TTL matching decision_elevation_actor; boot reconciliation precedes any cycle and … (`src/actors/elevation_actor.rs:76`, `src/actors/decision_elevation_actor.rs:78`)
+- FR4.5: a row with no draft is never rehydrated (`src/actors/elevation_actor.rs:1085-1110`)
+- FR2.2: the shared decide core refuses with 422 rationale_required any approve/reject/amend/delegate on a high/critical case with … (`src/handlers/enrichment_proposals_handler.rs:522-526`, `ingest_writeback_handler.rs:175`)
+- Amendment 2026-12-20: the control centre enforces the same rule in the event builder in Unicode scalars, and the headset sends no … (`client/src/features/control-center/governance/signedDecision.ts:71-83`, `brokerCaseQueue.ts:196`)
+- FR2.3: the card renders the full payload pretty-printed and unclipped, with URN, reasoning summary, hash and provenance only when … (`client/src/features/control-center/governance/AcspCaseQueue.tsx:83-90`)
+- The human's own rationale is published byte for byte; nothing is published when nothing was typed; high/critical is disabled … (`AcspCaseQueue.tsx:640-641`, `signedDecision.ts:149-154`)
+- AgentContext.confidence is Option<f32>; absence is representable and never fabricated (`crates/visionclaw-ontology/src/types/ontology_tools.rs:384`, `src/actors/elevation_actor.rs:1798`)
+- The queue sorts oldest first and badges each case's age (`brokerCaseQueue.ts:243-250`, `AcspCaseQueue.tsx:676`)
+- Notes 2026-12-20 closing follow-ons 6 and 7: write-back needs an Admin or Owner caller; a decision is attributed only through a … (`src/handlers/ingest_writeback_handler.rs:63`, `enrichment_proposals_handler.rs:313-340`)

@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: cf2fbcf261b462cd660001f66ba33fe55a631084
+verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 verified_paths: [Cargo.toml, src/app_state.rs]
 owner: jjohare
 review_trigger: a scale requirement that exceeds a single-node embedded store, or any proposal to reintroduce a networked graph database
@@ -402,13 +402,13 @@ The features withdrawn by ADR-2247 left these paths, and `revamp/land` was merge
 
 Start-up no longer reads the whole graph twice to log a node count, and the store is flushed after each sync. The one store, opened once, and the per-writer SQLite files are as decided.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`acb40e6c1`, no log reuse)
 
 The graph store is built from Oxigraph 0.4.11 with RocksDB's log reuse switched off, and flushed after each sync again (ADR-2253). What is read, written and served is unchanged.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`1de00147b`, ADR-2262)
 
@@ -420,7 +420,7 @@ The graph store is built from Oxigraph 0.4.11 with RocksDB's log reuse switched 
 
 Main with one engine per start (#107), the reload that keeps places (#111) and the headset's voice (#115) taken in; none of them touches how the store is opened or flushed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`5f78b4651`, review of ADR-2264 and main taken in)
 
@@ -432,7 +432,7 @@ The only change to `Cargo.toml` since is the comment on `secp256k1`, which now n
 
 A node keeps its number when the graph is loaded again (ADR-2252, point 15), and the ontology constraints are mapped with the same numbers. Nothing this record describes has changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`65870c13f`, ended grabs and own pins)
 
@@ -442,7 +442,7 @@ A grab the server ended keeps its page; own pins can be taken off when the page 
 
 Results carry the numbering they were worked out for; values move with their pages at a renumbering (ADR-2252, point 16).
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`21c4d32b0`, the mirror follows the corpus)
 
@@ -458,13 +458,13 @@ Main merged; the cited code is unchanged in substance.
 
 Analytics are kept with the numbering they belong to and move with their pages.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`5f1241563`, main with #130)
 
 Main merged; the cited code holds.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`d991cd45b`, shares and the mirror follow the corpus)
 
@@ -518,13 +518,13 @@ The merge joins two sides that were each verified above. In the files this recor
 
 Asking the driver for a card returned a panic where there is none; it is an error now, so the server goes on running. The layout stands still without a card: there is no CPU fallback. GET /api/pages and the metadata actor are gone: nothing ever filled it (ADR-2254). So is a test that compared two times of a few milliseconds and said nothing of our code.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`3c5c8674c`, Sixth candidate)
 
 Five reviewed branches together: private names in titles, ontology classes during a sync, figures nobody measures, one ingest path, and the unused pages route. The combination was reviewed and tested at a358dab17.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`9fa6e55b4`, one value per setting)
 
@@ -537,3 +537,18 @@ Five reviewed branches together: private names in titles, ontology classes durin
 `app_state.rs`: the start reads the physics row through one function in `physics_restore.rs`, which archives any row it replaces in the same SQLite store. Which store owns what is unchanged.
 
 **The decision holds.** Checked by reading the diff.
+
+## Checked 2026-12-26 at `2092e3cfe`, clause by clause
+
+**Every clause in force holds in the source.** 6 clauses hold, 0 differ, 0 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+
+9 earlier sections above claimed that the decision holds although nobody had checked it; they say so now.
+
+**Holds**
+
+- The canonical graph/ontology store is embedded Oxigraph (RocksDB-backed, SPARQL 1.1) (`Cargo.toml:97`, `Cargo.toml:347-348`)
+- Oxigraph is opened exactly once at data/oxigraph and shared; the graph repository is from_store off the ontology repository's … (`src/app_state.rs:428-435`, `src/bin/load_ontology.rs:62-66`)
+- Settings, enrichment, liveness and KPI state lives in SQLite files under DATA_DIR (four named files) (`src/app_state.rs:455`, `settings.sql`)
+- One file per single writer, to keep migration and lock posture isolated (`settings.sql`, `src/app_state.rs:457`)
+- Neo4j and any external or networked graph database are forbidden (`docker-compose.unified.yml`, `Cargo.toml:14`)
+- 2026-09-07 estate-audit note: Redis session persistence is an optional, non-default exception to 'non-triple state is SQLite' (`Cargo.toml:102`, `src/services/nostr_service.rs:6`)

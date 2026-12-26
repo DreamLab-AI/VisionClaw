@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: b7daef001aee5760fb973e464039e43729485bc1
+verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 verified_paths: [src/models/simulation_params.rs, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu]
 owner: jjohare
 review_trigger: any new SimParams field, or a driver/toolkit change altering the 212-byte size
@@ -257,7 +257,7 @@ The merged tree of the revamp branches. `visionclaw_unified.cu`: both force kern
 
 The unused-kernel removal (`1eb37f599`) and the held-node change (`65727989b`) were each checked against this record on their own branches; the notes above say how.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-23 (`6581f3852`, withdrawn features)
 
@@ -273,4 +273,26 @@ Since the last stamp, `visionclaw_unified.cu` lost a host template, an unused sc
 
 Louvain and Leiden run on the host (ADR-2061, amendment of 2026-12-24); their kernel and its buffer are gone. Nothing else this record describes has changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
+
+## Checked 2026-12-26 at `2092e3cfe`, clause by clause
+
+**The code differs from this record in the points below.** 7 clauses hold, 1 differ, 0 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+
+2 earlier sections above claimed that the decision holds although nobody had checked it; they say so now.
+
+**Differs**
+
+- "Declared once in Rust" is not so: a test harness and Codescape carry copies. All three agree today, field by field. (VC-RECORDS-WORDING)
+
+The decision is not changed by this note. The ids are rows of the open-work register.
+
+**Holds**
+
+- SimParams is a flat repr(C) struct (`src/models/simulation_params.rs:26-28`)
+- Transferred by raw POD device copy (Pod/Zeroable, DeviceRepr/DeviceCopy), with no serialisation layer (`simulation_params.rs:27`, `src/utils/unified_gpu_compute/execution.rs:581-582`)
+- Size frozen at 212 with twin compile-time assertions (`simulation_params.rs:238`, `visionclaw_unified.cu:118`)
+- New fields are appended at the tail; the prefix is never reordered, resized or retyped (by search)
+- Growing the struct requires bumping both assertions in the same change (`simulation_params.rs:238`, `visionclaw_unified.cu:118`)
+- Constraints ride a separate device buffer, not a struct field (Context, ADR-098 D2) (by search)
+- Amendment 2026-09-05 and note 2026-11-02: keep a versioned field/type/offset manifest and conformance checks (`simulation_params.rs:320`)

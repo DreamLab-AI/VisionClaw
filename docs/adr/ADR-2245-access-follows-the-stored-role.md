@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: bafa13cc05aada19848b8402c1fbaeab2c3b440b
+verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 verified_paths: [src/middleware/rbac_gate.rs, src/middleware/unsigned_write_switch.rs, src/settings/auth_extractor.rs, src/config/security_profile.rs, tests/unsigned_write_paths_auth.rs]
 relates: [ADR-2006, ADR-2010, ADR-2011, ADR-2027, ADR-2169, ADR-2236]
 owner: jjohare
@@ -72,16 +72,32 @@ The REST routes that pinned a node went with the unused `/api/physics` group (AD
 
 The first start-up check refuses the same variables as the profile check. The cited code holds.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`cde8366c5`, reading the environment)
 
 The cited code holds.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`bafa13cc0`, unreadable settings are named by their place)
 
 The .env reader, two argument checks and the help of the vault commands changed; no setting has another meaning.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
+
+## Checked 2026-12-26 at `2092e3cfe`, clause by clause
+
+**Every clause in force holds in the source.** 7 clauses hold, 0 differ, 0 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+
+3 earlier sections above claimed that the decision holds although nobody had checked it; they say so now.
+
+**Holds**
+
+- 1. Pinning and unpinning need the Editor role, with no list (`src/handlers/socket_flow_handler/ws_auth.rs:323-366`, `position_updates.rs`)
+- 2. Export needs only a signed-in caller and holds what they may read; share and publish stay Editor (`src/middleware/rbac_gate.rs`, `src/handlers/graph_export_handler.rs:144-170`)
+- 3. Unsigned fact changes on /api/ontology and /api/ontology/derived answer 403 unsigned_write_disabled unless the variable is 1; … (`src/middleware/unsigned_write_switch.rs:64-88`, `src/handlers/api_handler/ontology/mod.rs:1769`)
+- 4. An unknown key is a Viewer in development too; the operator names their key in RBAC_OWNER_PUBKEY or POWER_USER_PUBKEYS (`src/services/role_store.rs:297-312`, `docker-compose.unified.yml:158`)
+- 5. demo-open and single-tenant accept viewer or editor, multi-user-locked only viewer; demo-open requires PUBLIC_DEMO read-only (`src/config/security_profile.rs:123-157`)
+- 6. A read-only demo refuses drags and pins on /wss and the upgrade of the writing sockets; /ws/speech stays open and checks each … (`ws_auth.rs`, `ws_upgrade.rs:81-84`)
+- Role table: Viewer reads and exports; Editor also moves, pins, shares, starts agents; Admin and Owner also change settings, … (`src/utils/auth.rs:41-51`, `rbac_gate.rs`)

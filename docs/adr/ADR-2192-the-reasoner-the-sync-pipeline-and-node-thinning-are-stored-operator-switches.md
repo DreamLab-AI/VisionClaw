@@ -3,11 +3,11 @@ id: ADR-2192
 title: The reasoner's layout constraints, the sync pipeline's reasoning and materialisation, and node thinning are stored operator switches
 date: 2026-11-10
 decision_status: proposed
-implementation_status: complete
+implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: b40f8c7e8e86e835d09446b89a3e158b3ce46ab8
+verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 verified_paths: [crates/visionclaw-domain/src/types/physics_config.rs, src/actors/gpu/ontology_constraint_actor.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_supervisor.rs, src/actors/messages/physics_messages.rs, src/settings/models.rs, src/settings/api/settings_routes.rs, src/services/github_sync_service.rs, src/handlers/api_handler/ontology_physics/mod.rs, src/actors/client_filter.rs, src/actors/client_coordinator_actor.rs, src/handlers/api_handler/graph/mod.rs, client/src/features/control-center/registry/groups/quality.ts, client/src/features/control-center/registry/groups/motion.ts, client/src/features/ontology/components/OntologyForcesPanel.tsx]
 relates: [ADR-2140, ADR-2183, ADR-2189, ADR-2173, ADR-2071, ADR-098]
 owner: jjohare
@@ -187,7 +187,7 @@ The stored switches and their defaults are unchanged.
 
 The unused-kernel removal (`1eb37f599`) and the held-node change (`65727989b`) were each checked against this record on their own branches; the notes above say how.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-23 (initial layout while physics is off)
 
@@ -221,31 +221,31 @@ The features withdrawn by ADR-2247 left these paths, and `revamp/land` was merge
 
 Node positions are saved and restored by page identity (ADR-2252). The switches are read and applied as before. With reasoning on, a closure that is already stored is not rewritten.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`06efac026`, review fixes)
 
 A first ordinary sync adds the corpus classes the store lacks and clears nothing (ADR-2017). The switches are read and applied as before.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`680eb6aad`, test change)
 
 Only tests in the engine and its supervisor changed since the last check.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`40ec52979`, second review)
 
 An ordinary sync adds the corpus classes the store was never given, each recorded, and removes nothing (ADR-2252). A mostly new graph that replaces a restored one before the stored "physics off" arrives is laid out (ADR-2252). The switches are read and applied as before.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`7876af483`, class record)
 
 When a page leaves the corpus, its class now goes together with the record that it was given, so the class returns with the page (ADR-2252). The switches are read and applied as before.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`c3b1e7c09`, one engine per start)
 
@@ -255,7 +255,7 @@ Only when and where the layout engine is built changed: the supervisor's is wait
 
 The store is no longer flushed after a sync, because it could then refuse to open (ADR-2252, point 8). What a sync reads, writes and clears is unchanged.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`acb40e6c1`, no log reuse)
 
@@ -265,7 +265,7 @@ The graph store is built from Oxigraph 0.4.11 with RocksDB's log reuse switched 
 
 The physics actor keeps the clustering settings for whichever engine arrives, and its own engine, built only if none does, knows where to publish positions. What a step computes and what is stored are unchanged.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`37953a886`, community detection once)
 
@@ -275,7 +275,7 @@ Community detection runs once per graph and settings, and the route refuses dete
 
 Main with one engine per start (#107), the reload that keeps places (#111) and the headset's voice (#115) taken in; none of them touches how the store is opened or flushed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`c7a4b36ae`, pins follow their node, and the first graph waits for the engine)
 
@@ -285,7 +285,7 @@ Pins and holds follow their node through a renumbering, and the graph is served 
 
 Main with the patched Oxigraph (#113) taken in; it changes how the store reuses its logs, and nothing this record describes.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`cc342282a`, new link weights detect communities again)
 
@@ -295,7 +295,7 @@ The engine detects communities again when the links' weights change (ADR-2061), 
 
 Main brought room sign-in (ADR-2264) and one community detection per graph (ADR-2061). Pins and holds follow their page as before. Nothing this record describes has changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`49df75006`, a node keeps its number across a reload)
 
@@ -305,13 +305,13 @@ A node keeps its number when the graph is loaded again (ADR-2252, point 15), and
 
 A pin that ends frees its index on the device, a hold ends with physics off too, and a first load that succeeds after a failed one says it is loading (ADR-2252, points 13 and 14). Nothing else this record describes has changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`59841d38d`, the review's findings of #117 taken in)
 
 Main and the fixes from the review of pins that follow their page are in: a pin that ends frees its index, holds end with physics off too. What this record describes has not changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`a132c701d`, main taken in, tests wait for their reply)
 
@@ -321,13 +321,13 @@ Main with pins that follow their page (#117) is in, and two tests of the client 
 
 Communities are contracted on the host in node order, and two clustering kernels are gone (ADR-2061, ADR-2238). Main with pins that follow their page (#117) is in. What this record describes has not changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`799f2324b`, community search beside the layout)
 
 The community search runs on a copy of the links while the layout goes on (ADR-2061, amendment of 2026-12-24). Nothing else this record describes has changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`26581b016`, one community search at a time)
 
@@ -337,13 +337,13 @@ A community search keeps its place until its thread ends, an unchanged graph is 
 
 Main with the linear, repeatable community detection (#118) is in; it does not touch node numbers. What this record describes has not changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`0be5e3dc4`, tests and texts from the review)
 
 Tests from the independent review and corrections to ADR-2252, points 13 to 15. No behaviour described here has changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`21c4d32b0`, the mirror follows the corpus)
 
@@ -359,7 +359,7 @@ Main with #120 and #121 is in. What this record describes has not changed.
 
 Each sync now names different pages of the corpus that share one node id. No id, node or relation changes.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`6a51536c7`, merge of the mirror's rule with main)
 
@@ -371,19 +371,19 @@ The merge joins two sides that were each verified above. In `github_sync_service
 
 Main taken in after #121 and #123; the code this record cites was read again.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`8dd1d2bca`, steady groups with one search at a time)
 
 Community searches start from the previous groups, one at a time, and a community goes on the wire under its stable id (ADR-2061 and ADR-2206, amendments of 2026-12-24). No frame, force or stored setting changes; what this record describes is as it was.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`31a4379bc`, main and #122 taken in)
 
 Main with #120 and #121, and #122, are in. What this record describes has not changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`2aba5fabe`, a round that gains nothing is not used)
 
@@ -393,25 +393,25 @@ The community search keeps the grouping it had when a round gains nothing, and s
 
 The search beside the layout (#122) and the mirror's rule change no file in common except this record; each side was verified above.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`9de0bc9c3`, steady groups)
 
 Groups keep their members, numbers and colours when little changes.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`2479c8201`, GPU tests do not skip unseen)
 
 Tests only: a GPU test fails when a card is required and says so when it skips.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`da760e474`, GPU tests that did not run do not count)
 
 A GPU test that cannot run says so and fails instead of passing.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`8980050aa`, GPU tests run on request)
 
@@ -421,19 +421,19 @@ The cited tests ask for the GPU through test_device; the cited code is unchanged
 
 Results carry the numbering they were worked out for; values move with their pages at a renumbering (ADR-2252, point 16).
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`2ab13a515`, analytics follow their page)
 
 Analytics are kept with the numbering they belong to and move with their pages.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`d6d762b00`, main with #130)
 
 Main merged; GPU tests ask for their device through test_device.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`29dd105c5`, the layout is saved first at a stop)
 
@@ -441,7 +441,7 @@ Main merged; GPU tests ask for their device through test_device.
 
 The cited code holds.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`85ab3f562`, the second candidate)
 
@@ -449,7 +449,7 @@ The cited code holds.
 
 The cited code holds.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`d991cd45b`, shares and the mirror follow the corpus)
 
@@ -478,19 +478,19 @@ The cited code holds.
 
 Merging #148, #150, #151 and #154 onto main changes the files this record cites only as those reviewed pull requests do.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`aea51631f`, One file has the node of a shared name)
 
 What the former file leaves behind goes with it; no decision changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`bcca246df`, third candidate)
 
 Merging #148, #150, #151 and #154 onto main changes the files this record cites only as those reviewed pull requests do.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`61d9caeb2`, links in every text a reader gets)
 
@@ -502,25 +502,25 @@ Merging #148, #150, #151 and #154 onto main changes the files this record cites 
 
 Totals over the whole ontology store go to those who see all of it.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`62ac01204`, Totals over the whole graph go only to who sees it)
 
 Reports are refused while no page is loaded; no decision changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`f8e2f39f7`, The fourth candidate)
 
 Its parts together; no decision changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`fcd363ca7`, The fourth candidate)
 
 Its parts together; no decision changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`08b332c60`, Retries for node sets)
 
@@ -530,7 +530,7 @@ Pauses and counts only; no decision changed.
 
 ADR-2040 gains the rule; elsewhere no decision changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`7e56bc533`, The fifth candidate)
 
@@ -540,7 +540,7 @@ Merged branches; the decisions are those of their records.
 
 Unmeasured GPU, frame and network figures and the inference depth are null instead of zero or made up; the fields stay. The ontology browser no longer asks for ever when there is nothing or an error, and the inferred links stay when the server cannot answer.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`7b935acf5`, ADR-2267)
 
@@ -570,13 +570,13 @@ The merge joins two sides that were each verified above. In the files this recor
 
 Five reviewed branches together: private names in titles, ontology classes during a sync, figures nobody measures, one ingest path, and the unused pages route. The combination was reviewed and tested at a358dab17.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`8325de27e`, Try for an engine ever more rarely)
 
 Without a card the attempts have a growing pause, the log stays quiet and the desktop says that the layout stands still. What these records decide is unchanged.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`42b26ed65`, Try for an engine ever more rarely)
 
@@ -586,25 +586,25 @@ The pause grows to a minute also where the supervisor sends the same address aga
 
 A page's written domain stands and a guess needs a whole word (ADR-2255). What these records decide is unchanged.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`4aa169008`, Every kind of page reads its domain by one rule)
 
 Class pages read the older key source-domain too. A domain is a plain name; anything else counts as not written.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`9326305c2`, Restamp the decision records for the seventh bundle)
 
 All seven reviewed branches are in.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`14608fccb`, An engine that stops is told, and a changed force starts it again)
 
 After five failed steps in a row, or a layout that ran away, the settlement answer has engineFailed and the desktop says Layout stopped. A changed force now clears the failed mark; before, it gave one step and the layout stood still for good.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`5c1bbf186`, Whatever wakes a layout gives a stopped one a new attempt)
 
@@ -614,7 +614,7 @@ orchestrator before the card. Now every wake lets it start again from its last g
 positions (a reset, an upload, another graph) are kept. The card's actor is told when the orchestrator
 gives up, so there is one count, and with physics switched off the status says paused. Not run on a card.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`18d6610f7`, A layout that ran away gets its good positions back before it steps again)
 
@@ -624,7 +624,7 @@ A changed setting starts the count of failed steps and of bad frames again; a mo
 wakes would keep the breaker from tripping. The desktop says "Standing still" where nobody paused anything.
 A card test holds new positions, the last good ones and a busy card. It has not run on a card yet.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`b00545810`, A start without a driver does no harm, and every changed setting gives a stopped layout its full attempts)
 
@@ -637,7 +637,7 @@ weighting starts the count of bad frames again; a step between the arrival of ne
 does not put the old ones over them.
 Not run on a card yet: the two card tests of a layout that ran away.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`16cbfaa71`, Eighth bundle: reviewed parts together)
 
@@ -650,13 +650,13 @@ them. The card test of a layout that ran away sets the far positions on the engi
 are tested by the reset. The repulsion mode is now covered in the orchestrator's test of a new attempt.
 Not run on a card yet.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`cde58896a`, Eighth bundle: reviewed parts together)
 
 engine-breaks 030047862 and spoken-replies e20b6edd2
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`24242e0bd`, an emptied graph store is filled again)
 
@@ -674,7 +674,7 @@ engine-breaks 030047862 and spoken-replies e20b6edd2
 
 engine-breaks 030047862, spoken-replies e20b6edd2, refill-an-empty-store e957b464e
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`dafad6819`, DAG and maturity layering read what the graph stores)
 
@@ -683,7 +683,7 @@ real graph. It now uses the ranks the radial layout has, from the subclass links
 three of the vocabulary's words; established, draft, stub and deprecated had no stage. Both forces are off
 by default. Not run on a card.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`e867a419e`, Every class lies below all its parents, and an old switch that did nothing is turned off once)
 
@@ -694,7 +694,7 @@ A stored "DAG Layering: on" from before is archived and turned off once, so that
 Not run on a card yet: the new card test, and the goldens semantic_dag and semantic_production, which have to
 be recorded anew because the force changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`b741917a7`, No height tells of a hidden page, and the order of the graph decides no level)
 
@@ -706,14 +706,14 @@ GET /api/semantic-forces/hierarchy-levels derives the levels for every caller fr
 see; GetHierarchyLevels through three actors is gone (ADR-2238 says where to read it).
 Not run on a card yet.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`8b8ea8053`, The two references of the hierarchy force, recorded anew)
 
 semantic_dag agrees with its reference on the processor. semantic_production has none: its change equals that
 of semantic_dag node by node. Both approved by an independent reader by checksum.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`3f1100cc0`, the size of a room is a setting)
 
@@ -731,7 +731,7 @@ Several branches of the headset meet here, each verified on its own above. Where
 
 names-in-every-spelling c1857c582, headset-eight 5b63fba11
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`9fa6e55b4`, one value per setting)
 
@@ -755,40 +755,64 @@ The two branches read above are joined. The governed files were changed on one s
 
 The one write that touches both rules, as cargo fmt wants it.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-26 (`6f05b4b00`, fix(client): Escape closes the corner panel one is in)
 
 And Layout Mode names its choices in words.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-26 (`a16131db8`, fix(client): what the review of the sign-in card found)
 
 The key form stays open when an extension is found late, the texts say what is true, and an extension that does not answer no longer blocks the key.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-26 (`1f8a1a01c`, fix(client): a late answer of the extension changes nobody's sign-in)
 
 Refused after a sign-in with a key it threw the person out, approved it replaced them. login() now checks the stay, as leave() and the session key do.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-26 (`aff2c40ff`, fix(gpu): the pull of the levels is measured with the masses of the server)
 
 Default 1.0. The most linked nodes are up to five times as heavy as the test had them, so 0.5 was too slow.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-26 (`fa21579fe`, docs: small corrections from the review of the levels)
 
 Where a pull of 1.0 cannot overshoot, which commit set which default, and a gate step that fails when its tests are gone.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-26 (`b40f8c7e8`, fix(store): older databases can be opened by two at once)
 
 Missing columns are looked for and added under the write lock, in one transaction, by one shared function. Two openers of an older KPI or decisions file collided with 'duplicate column name'.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
+
+## Checked 2026-12-26 at `2092e3cfe`, clause by clause
+
+**The code differs from this record in the points below.** 8 clauses hold, 2 differ, 0 cannot be shown from the source, 1 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+
+63 earlier sections above claimed that the decision holds although nobody had checked it; they say so now.
+
+**Differs**
+
+- The constraint actor still clears the set on the card when it stops. (VC-CONSTRAINT-SET-SIDE-WAYS)
+- Validating the ontology uploads constraints without asking the switch or the strength. (VC-CONSTRAINT-SET-SIDE-WAYS)
+
+The decision is not changed by this note. The ids are rows of the open-work register.
+
+**Holds**
+
+- D1: two stored physics keys (enabled true, strength 0.6, bound 0..1, serde defaults), sent to the constraint actor from every … (`crates/visionclaw-domain/src/types/physics_config.rs:122-137`, `src/settings/api/settings_routes.rs`)
+- D1: two host-side sources are uploaded as a union; the device is cleared only when both are empty; GET constraints reports … (`src/actors/gpu/force_compute_actor.rs:2215-2295`, `src/handlers/api_handler/ontology_physics/mod.rs:149-205`)
+- D1: a supervisor restart drops both sources until the next sync; the help text says so (`src/actors/gpu/physics_supervisor.rs:351-450`, `registry/groups/motion.ts:63`)
+- D2: three quality gates, missing key reads as on, read once per sync or start-up load; off purges roots, forgets inference, … (`src/services/github_sync_service.rs:249-292`, `tests/corpus_local_sync.rs:191-262`)
+- D3: with reasoning off, answers and constraints come from asserted axioms, nothing is persisted, and per-view reasoning does not … (`src/services/ontology_query_service.rs`, `src/handlers/ontology_handler.rs`)
+- D4: ontologyPhysics/ontologyStrength retired, strength migrated with a write-once archive, thin enable/disable/weights writers, … (`src/settings/models.rs:304-367`, `src/actors/gpu/physics_restore.rs:58-118`)
+- D5: the five values are not in the semantic FIELDS table (`crates/visionclaw-domain/src/types/semantic_config.rs:463`)
+- D6: maxNodes cap (0 = none, ceiling 100,000) under enabled && serverRemove, ranked by quality, degree, id; stored document … (`src/actors/client_filter.rs:28-140`, `src/settings/models.rs:175`)

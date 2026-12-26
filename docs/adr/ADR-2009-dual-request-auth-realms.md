@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 8defe02e41dfc018939fc6b065b3efac6bfc0aad
+verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 verified_paths: [src/utils/auth.rs, src/services/nostr_service.rs, src/middleware/rbac_gate.rs, client/src/services/api/authInterceptor.ts]
 owner: jjohare
 review_trigger: React client migrating to per-request NIP-98 signing, or any multi-tenant deployment where session-bearer mutations are unacceptable
@@ -212,7 +212,7 @@ At `8ee26bea9` one log macro path in `nostr_service.rs` changed so that the `red
 
 `rbac_gate.rs`: exporting a graph now needs a signed-in caller rather than an Editor (ADR-2245). Both sign-in realms are unchanged.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`da419449e`, what waits when the person changes)
 
@@ -225,3 +225,25 @@ At `8ee26bea9` one log macro path in `nostr_service.rs` changed so that the `red
 `nostr_service.rs`: the part that finds whose request a validated token makes it is its own function, now shared with the answer to a challenge. Both realms and the session-key rules are untouched.
 
 **The decision holds.** Checked by reading the diff.
+
+## Checked 2026-12-26 at `2092e3cfe`, clause by clause
+
+**Holds as far as the source can show.** 9 clauses hold, 0 differ, 1 cannot be shown from the source, 1 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+
+1 earlier section above claimed that the decision holds although nobody had checked it; it says so now.
+
+**Not shown**
+
+- NIP-98 is the only one of the two realms agents use
+
+**Holds**
+
+- NIP-98 is the primary realm: per-request Schnorr signature, freshness window, single use (`src/utils/auth.rs:332-420`, `src/services/nostr_service.rs:814`)
+- The legacy realm is off by default; only 1/true turns it on; when off no token is issued and validate, refresh and lookup refuse (`nostr_service.rs:159`, `docker-compose.unified.yml:16`)
+- When on, a UUID session expires token_expiry after last_seen, is compared by plain equality and is replayable until expiry (`nostr_service.rs:536`, `auth.rs:423-467`)
+- NIP-98 is the only one of the two realms the XR client uses (`xr-client/scripts/graph_scene.gd:3563-3568`)
+- Agent-events, client-messages, MCP relay and multi-MCP sockets take a signed event only (note of 2026-12-22) (`src/handlers/socket_flow_handler/ws_upgrade.rs:96-142`, `src/agent_events/ingest.rs:245`)
+- The RBAC lattice binds to the pubkey whichever realm authenticated; missing credential 401, insufficient level 403 (`auth.rs:396`, `src/middleware/rbac_gate.rs:312`)
+- Amendment of 2026-11-20 (ADR-2205): a bound session key signs as its principal; 401 session_key_expired and 403 session_key_scope (`nostr_service.rs:847-905`, `auth.rs:223-246`)
+- The browser signs per request and sends no legacy session token (`client/src/services/api/authInterceptor.ts:51-72`)
+- IDENTITY-authority-chain.md presents both realms (`docs/IDENTITY-authority-chain.md:76-90`, `nostr_service.rs`)

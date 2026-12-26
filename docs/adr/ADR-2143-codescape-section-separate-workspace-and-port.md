@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 1f4fa7b12c4b2986f23c949f1f0882f68cd01b6d
+verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 verified_paths: [codescape, docs/PROTOCOL-registry.md]
 owner: jjohare
 review_trigger: a graphicle rev bump; any change to the V3 record, the V5 envelope or 0x23; Codescape gaining a compose service, a published port or a new egress target; a proposal to merge the workspace into the root
@@ -550,19 +550,19 @@ The merge joins two sides that were each verified above. The only file outside t
 
 Louvain and Leiden run on the host (ADR-2061, amendment of 2026-12-24); their kernel and its buffer are gone. Nothing else this record describes has changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`27aab6e1c`, groups that stay when little changes)
 
 Community searches start from the previous groups, and a community goes on the wire under its stable id (ADR-2061 and ADR-2206, amendments of 2026-12-24). No frame, force or stored setting changes; what this record describes is as it was.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`1d90ae013`, community numbers stay small)
 
 The number of a community that is gone is given again after ten runs (ADR-2206, amendment of 2026-12-24). What this record describes is as it was.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`7427bc7c9`, merge of the headset tidy-up with main)
 
@@ -580,7 +580,7 @@ The `codescape` submodule moved from `631d2aace` to `0b6819542` (Codescape pull 
 
 The community search keeps the grouping it had when a round gains nothing, and stops after a fixed number of looks. Main taken in.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`a1f28619c`, review of the headset tidy-up)
 
@@ -592,7 +592,7 @@ The community search keeps the grouping it had when a round gains nothing, and s
 
 Main taken in after #122, #125 and #127; no code of this record changed on both sides.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`b00727da4`, the desktop after a reconnect)
 
@@ -604,19 +604,19 @@ Main taken in after #122, #125 and #127; no code of this record changed on both 
 
 Drag, pin and unpin messages may name the page; it decides over the number (ADR-2169, item 13).
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`3bdb7a866`, one header in the protocol list)
 
 Text only.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`65870c13f`, ended grabs and own pins)
 
 A grab the server ended keeps its page; own pins can be taken off when the page is hidden.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`3ad9e187a`, sign-out and withdrawn pages)
 
@@ -698,14 +698,14 @@ GET /api/semantic-forces/hierarchy-levels derives the levels for every caller fr
 see; GetHierarchyLevels through three actors is gone (ADR-2238 says where to read it).
 Not run on a card yet.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`8b8ea8053`, The two references of the hierarchy force, recorded anew)
 
 semantic_dag agrees with its reference on the processor. semantic_production has none: its change equals that
 of semantic_dag node by node. Both approved by an independent reader by checksum.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`b6c9fcde5`, the headset's pieces together)
 
@@ -717,4 +717,58 @@ Several branches of the headset meet here, each verified on its own above. Where
 
 names-in-every-spelling c1857c582, headset-eight 5b63fba11
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
+
+## Checked 2026-12-26 at `2092e3cfe`, clause by clause
+
+**The code differs from this record in the points below.** 24 clauses hold, 9 differ, 4 cannot be shown from the source, 4 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+
+11 earlier sections above claimed that the decision holds although nobody had checked it; they say so now.
+
+**Differs**
+
+- There are six crates, not five; the sixth, `codescape-hook`, brought no wire format. (CODESCAPE-RECORD-DRIFT)
+- The hook opens a connection of its own, outside `codescape-server`. (CODESCAPE-RECORD-DRIFT)
+- The list of outgoing addresses also admits one for Jev. (CODESCAPE-RECORD-DRIFT)
+- With Jev switched on, it is asked before the Loom. (CODESCAPE-RECORD-DRIFT)
+- `CODESCAPE=1` set by hand is ignored by `launch.sh`. (CODESCAPE-RECORD-DRIFT)
+- Tabs with nothing to press are disabled, not taken away. (CODESCAPE-RECORD-DRIFT)
+- Headset and browser colour community 0 and foreign nodes differently. (CODESCAPE-RECORD-DRIFT)
+- The headset never puts the Codescape connection into the Codescape colours. (CODESCAPE-RECORD-DRIFT)
+- Only the kernel files are read-only; their directory can be written. (CODESCAPE-RECORD-DRIFT)
+
+The decision is not changed by this note. The ids are rows of the open-work register.
+
+**Not shown**
+
+- D3: :4101 reachable only on visionclaw_network
+- A1.4: open scale targets (GPU step 5 ms, cold settle 10 s at 100k)
+- D9: dispatch only as a browser-signed kind-31402 relayed to /v1/voice-intent; Codescape holds no signing key
+- A5.6: visionclaw-wire, codescape-model and codescape-collab published to crates.io
+
+**Holds**
+
+- D1/I6: Codescape is its own Cargo workspace with its own lock, never a member of the root workspace (`Cargo.toml`)
+- D2: only codescape-ingest uses graphicle; model and collab are pure (by search)
+- D3: :4100 serves clients; :4101 is a bearer-token hook-ingest listener, never published (`crates/codescape-server/src/config.rs:75`, `ingest_api.rs:201`)
+- D4: no new wire format; V3 in V5 on /ws/positions, /wss emulation, 0x34 pacing, 0x23 with existing AgentActionType values (`crates/codescape-server/src/routes/mod.rs`, `frames.rs:150`)
+- D4/I3: code nodes carry no flag bits, actors carry 0x8000_0000, bit 29 stays free (`crates/codescape-model/src/wire.rs`)
+- D5/I5: persisted monotonic interner, exhaustion errors, hostile count refused, epoch bump on full re-extract with topology resend (`codescape-model/src/ids.rs`, `codescape-server/src/engine.rs:314-323`)
+- D6: V3 field mapping (community, cluster, importance, heat, BFS hops and parent) (`codescape-model/src/wire.rs`, `codescape-server/src/frames.rs`)
+- D7/I7/A5.4: PTX refused unless c_params is 212 B, launched arities are 30/13/24, and provenance=compiled with matching tag; CPU … (`codescape-layout/src/abi.rs`, `ptx_source.rs`)
+- A1.1/A2.1: GPU conforms to the CPU oracle at the thresholds; required gate output committed (`codescape-layout/src/cuda.rs:1132`)
+- D8/I1/I10: no forbidden crate in the build graph; no VisionClaw git dependency (`isolation.rs`)
+- D8 filesystem: own compose service without /vault, data/markdown or visionclaw-data (`docker-compose.unified.yml`)
+- D8/I9 client: imports only its own modules and allowlisted packages (`client/src/__tests__/isolation.test.ts`, `binaryProtocol.ts`)
+- D8/I8: server exits 2 when RUVECTOR_PG_CONNINFO is set (`codescape-server/src/config.rs:15`, `main.rs`)
+- I2/I4: records and ack bytes equal the frozen fixtures, now from visionclaw-wire (`codescape-model/src/wire.rs`, `tests/wire_fixture.rs`)
+- D9: push-to-talk, single floor, typed Command before execution, invalid LLM output spoken and never executed (`client/src/audio/voice.ts`, `codescape-collab/src/floor.rs`)
+- Forbidden: knowledge routes return 404; no hashed ids; actors sit at the node they touch (`codescape-server/src/http.rs:123-136`, `ids.rs`)
+- A3: DAC_READ_SEARCH only; loopback default (`docker-compose.unified.yml`)
+- A4.1-A4.3: dev nginx proxies lazily to codescape:4100 with prefix strip, forwarded headers, 3600 s and hidden COOP/COEP/CORP; … (`nginx.dev.conf:66`)
+- A4.4: trust-proxy off by default; trust-proxy-from without trust is a boot error (`codescape-server/src/config.rs`, `proxy.rs`)
+- A4.5: desktop Codescape button and /ws/presence shim (`client/src/features/control-center/ControlCenter.tsx:165`, `codescape-server/src/routes/mod.rs`)
+- A5: submodule, licence split, visionclaw-wire as single source, deployment stays here (`deploy/codescape-entrypoint.sh`)
+- A6.1: one capability table, granting Codescape none of the listed surfaces; unknown mode treated as VisionClaw (`xr-client/scripts/backend_caps.gd`)
+- A6.2: gates sit inside the request helpers (`xr-client/scripts/graph_scene.gd:2852`, `backend_connection.gd`)
+- A6.3: affected buttons are greyed with the reason (`xr-client/scripts/hud_widgets.gd`, `hud.gd:727`)

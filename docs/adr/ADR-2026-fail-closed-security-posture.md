@@ -3,11 +3,11 @@ id: ADR-2026
 title: Fail-closed security posture — flag absence widens nothing, release aborts on promoted dev-auth
 date: 2026-08-31
 decision_status: accepted
-implementation_status: complete
+implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 3c5c8674c971e641f9ac2da93959adba0f5029a2
+verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 verified_paths: [src/middleware/rbac_gate.rs, src/main.rs, src/services/role_store.rs]
 owner: jjohare
 review_trigger: any new security-relevant env flag, or a request to soften the release boot-abort to a warning
@@ -350,7 +350,7 @@ Governed change on branch `revamp/presence`: `src/main.rs` gives the presence ro
 
 ADR-2245 tightens defaults: unsigned ontology writes are refused unless an operator allows them, and `demo-open` must also declare `PUBLIC_DEMO=read-only`. Nothing is widened by a missing flag.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verification — 2026-12-23 (`22ae8dbfa`, presence)
 
@@ -362,7 +362,7 @@ Governed change on branch `revamp/presence`: `src/main.rs` gives the presence ro
 
 Only comments, a profile description and tests changed. No server behaviour changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-23 (`6581f3852`, withdrawn features)
 
@@ -386,7 +386,7 @@ The features withdrawn by ADR-2247 left these paths, and `revamp/land` was merge
 
 A node keeps its number when the graph is loaded again (ADR-2252, point 15), and the ontology constraints are mapped with the same numbers. Nothing this record describes has changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`21c4d32b0`, the mirror follows the corpus)
 
@@ -398,7 +398,7 @@ A node keeps its number when the graph is loaded again (ADR-2252, point 15), and
 
 Point 2 amended; the cited code holds.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`e6e9cdf85`, the signature setting is strict)
 
@@ -408,13 +408,13 @@ The first start-up check refuses the same variables as the profile check. The ci
 
 The cited code holds.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`b4b11d808`, the second candidate)
 
 The cited code holds.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`d991cd45b`, shares and the mirror follow the corpus)
 
@@ -432,19 +432,19 @@ The cited code holds.
 
 Merging #148, #150, #151 and #154 onto main changes the files this record cites only as those reviewed pull requests do.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`cde8366c5`, reading the environment)
 
 The cited code holds.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`bafa13cc0`, unreadable settings are named by their place)
 
 The .env reader, two argument checks and the help of the vault commands changed; no setting has another meaning.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`7b935acf5`, ADR-2267)
 
@@ -468,10 +468,32 @@ The merge joins two sides that were each verified above. In `src/main.rs` this b
 
 Asking the driver for a card returned a panic where there is none; it is an error now, so the server goes on running. The layout stands still without a card: there is no CPU fallback. GET /api/pages and the metadata actor are gone: nothing ever filled it (ADR-2254). So is a test that compared two times of a few milliseconds and said nothing of our code.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`3c5c8674c`, Sixth candidate)
 
 Five reviewed branches together: private names in titles, ontology classes during a sync, figures nobody measures, one ingest path, and the unused pages route. The combination was reviewed and tested at a358dab17.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
+
+## Checked 2026-12-26 at `2092e3cfe`, clause by clause
+
+**The code differs from this record in the points below.** 7 clauses hold, 1 differ, 0 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+
+11 earlier sections above claimed that the decision holds although nobody had checked it; they say so now.
+
+**Differs**
+
+- Two flags do not follow "absence grants nothing more". Without `APP_ENV=production` the server also accepts pages from its own host name (`src/main.rs:943-968`), as the flag table in SECURITY-profiles says. The other is the setting for signed proposals, which waits for the owner (VC-PROPOSAL-SIGNATURE-DEFAULT). (VC-PROFILE-PINS-UNCHECKED)
+
+The decision is not changed by this note. The ids are rows of the open-work register.
+
+**Holds**
+
+- RBAC_PUBLIC_READS and RBAC_ALLOW_OWNERLESS both unwrap_or(false) (`src/middleware/rbac_gate.rs:140-147`, `src/main.rs:709-711`)
+- An owner-less store aborts boot with PermissionDenied unless RBAC_ALLOW_OWNERLESS=1 (`src/main.rs:712-731`)
+- Every role-lookup Err resolves down to Viewer, never up (`src/services/role_store.rs:511-525`, `src/utils/auth.rs`)
+- In non-debug builds without dev-auth, --allow-skip-auth in argv exits 1 (`src/main.rs:103-112`, `tests/startup_refusals.rs`)
+- Any of the three suspect variables, or NODE_ENV=development with DOCKER_ENV, exits 2 (`src/main.rs:114-145`, `src/config/security_profile.rs:60-65`)
+- The check applies only to non-debug builds without dev-auth; other builds have a no-op stub (`src/main.rs:103`)
+- 2026-09-05 and 2026-09-07 extensions: the whole profile is asserted before the listener binds, presence not truthiness, rejecting … (`src/main.rs:857-868`, `security_profile.rs`)

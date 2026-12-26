@@ -1,7 +1,7 @@
 ---
 title: VisionClaw Current Architecture Baseline
 doc_id: VC-BASELINE
-version: 0.4.11
+version: 0.4.12
 status: draft-for-ratification
 verified_commit: 
 date: 2026-08-31
@@ -21,6 +21,7 @@ sources:
   - crates/visionclaw-protocol/src/protocols/binary_settings_protocol.rs
   - src/utils/binary_protocol.rs
 changelog:
+  - "0.4.12 (2026-12-26): the questions that wait for the owner are listed, with their register ids. No rule changed."
   - "0.4.11 (2026-12-24): ADR-2251 (proposed): a desktop client without the position stream asks for node positions again (`positions_only=true`), a bounded number of times, and draws them without shared memory. No invariant changed."
   - "0.4.10 (2026-12-23): ADR-2243 (proposed): overview edge alpha follows density and zoom; the focus fit takes the body that holds the graph and frames its outline; a selected node is framed with its neighbours and the rest recedes; long legend lists fold; Explore for visitors who cannot use the memory cloud; a colour per corpus domain. No invariant changed."
   - "0.4.9 (2026-12-23): line citations refreshed on the merged tree; no rule changed."
@@ -458,6 +459,19 @@ read-only guard defaults off (`public_demo.rs:29-33`, `unwrap_or(false)`).
   hex/npub), DID doc ADR-074-D2' vs ADR-125 conflict.
 - **SOPS** (legacy ADR-109) accepted 2026-05-09, never executed — `.env`
   plaintext today, no SOPS artifacts.
+
+## Questions for the owner — 2026-12-26
+
+Open when work stopped on 26 December. Nothing below has been changed on an assumption. The register in VisionFlow (`docs/open-work/register.jsonl`; this repository's rows in [TODO-unified.md](TODO-unified.md)) keeps their state under the id given.
+
+| Question | Today, and what is recommended | Id |
+|---|---|---|
+| Must the tests of the root server and the GPU crate pass before a merge? | Hosted checks cover the CPU crates and the client. Recommended: yes, which needs a runner with a GPU. | VC-MERGE-GATE-SERVER-TESTS |
+| May the production start script pass a stop on to the server? | From reading it, the script waits for nginx and the server is killed before it saves the layout; the save every 30 s remains (ADR-2252). Recommended: yes, before production next starts. | VC-PRODUCTION-STOP-SIGNAL |
+| Is `FORCE_FULL_SYNC=1` right in `env.example`? | It reads the whole corpus again at every start. Recommended: 0. | VC-ENV-EXAMPLE-FULL-SYNC |
+| Is the log reuse reported to the Oxigraph project? | This workspace builds a patched copy (ADR-2253). No recommendation recorded. | VC-OXIGRAPH-UPSTREAM |
+| Is the "Cross-Domain Links" switch corrected? | It does not turn its force on or off. A correction shifts every layout, so it was left alone (ADR-2256). | VC-CROSS-DOMAIN-LINKS-SWITCH |
+| Is the graph in levels what the owner wants to see? | Built, never seen on the real graph. It needs the update of the development trial and "Levels" at 1.0 in the panel (ADR-2256). | VC-LEVELS-ON-REAL-GRAPH |
 
 ## Invariants (must not silently change)
 

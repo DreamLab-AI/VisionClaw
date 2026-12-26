@@ -1,10 +1,11 @@
 ---
 title: Data Authority & Erasure
 doc_id: VC-DATA
-version: 0.2.14
+version: 0.2.15
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.2.15 (2026-12-26): the questions that wait for the owner are listed, with their register ids. No rule changed."
   - "0.2.14 (2026-12-25): what a headset has spoken goes to the speech service and is not kept (ADR-2262, proposed). No invariant changed."
   - "0.2.13 (2026-12-24): one ingest path: the graph is built by the corpus sync alone and never from the markdown mirror (ADR-2267, proposed). No invariant changed."
   - "0.2.12 (2026-12-25): the sync keeps the names of pages it does not publish, so that no text names them (ADR-2040). No invariant changed."
@@ -275,6 +276,16 @@ Nothing below exists at `e74bcddc7`, and the ownership matrix above is deliberat
 - A remote node is render-only: no consumer copies its nodes, edges, owners or positions into any durable store, server-side import, cache or backup. A **disposable session-memory render store** in the viewer (one per connection, ADR-2159, discarded on disconnect) is permitted, and is how the content is viewed. Home erasure is complete when its `/v1/uri` 410 is live; nothing else holds the content. Remote content already on screen leaves the display on receipt of a retraction or on the next (re)connect, whichever is first.
 - A received link copy is derived, droppable without loss and authoritative for nothing about the remote node (the asserting node's own record is not: it is primary data, and its lease means re-announce). The copy is a **lease**: it expires after T = 7 days, renewed by the home's catalogue refresh and the asserter's re-announcement, so an offline consumer drops it at expiry whether or not it received the retraction. On a `retraction` or a 410 for its remote URN it is tombstoned and the reference purged within min(receipt + 24 h, lease expiry). Tombstones persist for T + 1 day as anti-resurrection state. A retraction is accepted only from the key `K` named in the URN, and each sender carries a persisted sequence so replays are rejected. A link that embeds a remote owner's pubkey is a foreign reference in the same class and follows the same rule.
 - Persisted state added by these proposals: the per-kind watermarks, per-sender sequences, received-link leases and tombstones (disposable or non-personal), and the asserting node's own link records (primary local data, erasable by their author). None holds a remote node's content.
+
+## Questions for the owner — 2026-12-26
+
+Open when work stopped on 26 December. Nothing below has been changed on an assumption. The register in VisionFlow (`docs/open-work/register.jsonl`; this repository's rows in [TODO-unified.md](TODO-unified.md)) keeps their state under the id given.
+
+| Question | Today, and what is recommended | Id |
+|---|---|---|
+| Do "Delete pod" and the pod browser's "Delete" for a file stay? | Neither works: the server answers the first with an error, and the second does nothing after its question. Recommended: remove both. | VC-POD-DELETE-CONTROLS |
+| Do saved views stay in the folder that names the member twice? | `/pods/init` names the member twice, `/pods/check` once. Recommended: leave them. A correction would move people's files or read both places. | VC-POD-VIEWS-DOUBLE-FOLDER |
+| Do journal entries belong in the memory cloud? | Admins and power users see them; personal notes are never served. No recommendation recorded. | VC-MEMORY-CLOUD-JOURNALS |
 
 ## Invariants
 

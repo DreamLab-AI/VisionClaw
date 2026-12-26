@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 753963027108f0aa665550f6a9f90437151cda57
+verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 verified_paths: [scripts/dev-entrypoint.sh, docker-compose.unified.yml, scripts/rust-backend-wrapper.sh, scripts/lib/dev-inputs.sh, scripts/launch.sh]
 owner: jjohare
 review_trigger: a dev-loop turnaround that makes on-start compilation intolerable, or a move to pre-baked dev binaries by default
@@ -241,4 +241,32 @@ Re-verified 2026-11-17 at c143ef890: `docker-compose.unified.yml` dev service: `
 
 Compose now gives a signed-in key with no stored role the Viewer role by default (ADR-2245). Nothing this record governs changed. Checked by reading the diff.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
+
+## Checked 2026-12-26 at `2092e3cfe`, clause by clause
+
+**The code differs from this record in the points below.** 8 clauses hold, 2 differ, 1 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+
+1 earlier section above claimed that the decision holds although nobody had checked it; it says so now.
+
+**Differs**
+
+- `SKIP_RUST_REBUILD=true` selects a binary that the development image does not contain, so the wrapper stops. (VC-BUILD-INPUTS-EMBEDDED)
+- The list of build inputs leaves out files compiled in with `include_str!`: `data/relations.yaml`, `shapes/*.shacl.ttl`, `migrations/sparql/*.rups`. A change to one of them alone does not rebuild. (VC-BUILD-INPUTS-EMBEDDED)
+
+The decision is not changed by this note. The ids are rows of the open-work register.
+
+**Not shown**
+
+- Production pre-compiles in the image build.
+
+**Holds**
+
+- Both development entry paths use scripts/rust-backend-wrapper.sh. (`supervisord.dev.conf`, `/app/scripts/rust-backend-wrapper.sh`)
+- The wrapper builds with cargo --profile dev-runtime and features gpu,ontology,dev-auth. (`scripts/rust-backend-wrapper.sh:42`)
+- dev-runtime inherits release and enables debug assertions and overflow checks. (`Cargo.toml:309-315`)
+- The binary and build stamp are separate from release outputs. (`scripts/rust-backend-wrapper.sh:39`)
+- Production does not recompile on start. (`scripts/production-startup.sh`, `prod-entrypoint.sh`)
+- A broken tree fails loudly and does not run an old binary. (`scripts/rust-backend-wrapper.sh:124`)
+- 2026-10-07: root build files are published to .dev-inputs, verified and installed at boot, before each build and by a watcher; … (`scripts/lib/dev-inputs.sh`, `docker-compose.unified.yml:206-211`)
+- launch.sh publishes on build, start, restart and redeploy; git hooks republish; redeploy refuses prod and compose drift. (`scripts/launch.sh:464`, `scripts/tests/test-dev-inputs.sh`)

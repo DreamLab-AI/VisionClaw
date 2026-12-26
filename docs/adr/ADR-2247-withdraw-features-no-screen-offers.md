@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: b6c9fcde5742481704bbcfc05cfbd14efd33edf0
+verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 verified_paths: [src/handlers/retired_handler.rs, src/handlers/speech_socket_handler.rs, src/handlers/api_handler/analytics/mod.rs, tests/speech_socket_auth.rs]
 relates: [ADR-2189, ADR-2238]
 owner: jjohare
@@ -94,13 +94,13 @@ The cited tests hide the card unless the run asks for it; the cited code is unch
 
 A grab the server ended keeps its page; own pins can be taken off when the page is hidden.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`995512eea`, the room test)
 
 Only a test cited here changed: missing and hidden pages are not announced, visible ones are.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`be4e7904d`, results judged after the run)
 
@@ -110,25 +110,25 @@ Point 16 names every route; the cited code holds.
 
 The cited code holds.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`b93a5041b`, every whole-graph route has its test)
 
 The cited code holds.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`37132a939`, answers to a restricted caller)
 
 The cited code holds.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`fcd363ca7`, The fourth candidate)
 
 Its parts together; no decision changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`c80f147ae`, voice on a local network)
 
@@ -157,3 +157,20 @@ Its parts together; no decision changed.
 Several branches of the headset meet here, each verified on its own above. Where they touch the same files, both changes stand and nothing of this record is altered by their meeting.
 
 **The decision holds.** Checked by reading the diff.
+
+## Checked 2026-12-26 at `2092e3cfe`, clause by clause
+
+**Every clause in force holds in the source.** 8 clauses hold, 0 differ, 0 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+
+6 earlier sections above claimed that the decision holds although nobody had checked it; they say so now.
+
+**Holds**
+
+- 1. The withdrawn features' code is deleted and ADR-2238's table indexes each to the commit that still has it (`crates/visionclaw-domain/src/ports/gpu_semantic_analyzer.rs`, `src/handlers/workspace_handler.rs`)
+- 2. Withdrawn addresses answer 410 with feature_withdrawn and a sentence (`src/handlers/retired_handler.rs:9-48`, `src/api_routes.rs:137`)
+- 3. Stress fields, the GPU flag bit and stored settings keep their place, unused (`src/handlers/api_handler/analytics/performance_handlers.rs:66-75`, `crates/visionclaw-domain/src/models/simulation_params.rs:125`)
+- 4. Stored settings and files are left in their format (`client/src/features/settings/config/settings.ts:291-296`, `workspaces.json`)
+- 5. /ws/speech stays; a typed command that names no agent is refused with the reason (`src/api_routes.rs:74`, `src/handlers/speech_socket_handler.rs`)
+- 6. The status chip no longer reports voice (`client/src/features/control-center/status/StatusSurface.tsx`, `voiceSupport.ts`)
+- 7. Raw research output and duplicate media are removed (by search)
+- Consequence: the page loads no face-tracking code (by search)

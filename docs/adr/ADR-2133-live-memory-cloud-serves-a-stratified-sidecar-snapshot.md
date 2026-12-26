@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 9fa6e55b4e3e9e9e8be125aec30672070dc4e876
+verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 verified_paths: [crates/visionclaw-memory-cloud/src, src/services/memory_cloud_service.rs, src/handlers/memory_cloud_handler.rs, src/utils/auth.rs, tests/memory_cloud_live_test.rs, docker-compose.unified.yml, src/middleware/rate_limit.rs, tests/memory_cloud_auth_test.rs, client/src/features/visualisation/memoryCloud/api.ts, client/src/features/visualisation/memoryCloud/MemoryExplorerPanel.tsx, client/src/features/graph/components/GraphCanvas.tsx]
 owner: jjohare
 review_trigger: "a change of embedding model or dimension; an HNSW rebuild of idx_memory_embedding_hnsw; any request to expose personal-context; the System One rerank egress (ADR-2148) being widened"
@@ -312,7 +312,7 @@ The merged tree of the revamp branches. `GraphCanvas.tsx`: the image role now wr
 
 Compose now gives a signed-in key with no stored role the Viewer role by default (ADR-2245). Nothing this record governs changed. Checked by reading the diff.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-23 (`6581f3852`, withdrawn features)
 
@@ -324,7 +324,7 @@ The features withdrawn by ADR-2247 left these paths, and `revamp/land` was merge
 
 `GraphCanvas.tsx` now passes the page-local effects reduction to the ambient particles. The memory cloud layer is untouched.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`5a1f64439`, the renderer is let go)
 
@@ -337,3 +337,35 @@ The features withdrawn by ADR-2247 left these paths, and `revamp/land` was merge
 `GraphCanvas.tsx` takes the fallback of the two light strengths from the settings defaults. The memory cloud's source is untouched.
 
 **The decision holds.** Checked by reading the diff.
+
+## Checked 2026-12-26 at `2092e3cfe`, clause by clause
+
+**Holds as far as the source can show.** 19 clauses hold, 0 differ, 1 cannot be shown from the source, 2 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+
+2 earlier sections above claimed that the decision holds although nobody had checked it; they say so now.
+
+**Not shown**
+
+- 4c. It connects as the SELECT-only ruvector_reader role provisioned by the sidecar's owner.
+
+**Holds**
+
+- 1a. GET /api/memory-cloud serves a sample rebuilt in the background every MEMORY_CLOUD_REFRESH_SECS (default 900, minimum 60); … (`src/services/memory_cloud_service.rs`, `crates/visionclaw-memory-cloud/src/config.rs:16-18`)
+- 1b. Sample default 30000, clamped 500..50000 (amended 2026-10-08). (`config.rs:9-14`, `docker-compose.unified.yml:175`)
+- 1c. Stratified: floor min(count, 40), rest in proportion to the square root of count, noise namespaces x0.25. (`crates/visionclaw-memory-cloud/src/sampling.rs`)
+- 1d. Rows are L2-normalised, projected by deterministic PCA, with the 99th-percentile absolute coordinate scaled to 100. (`crates/visionclaw-memory-cloud/src/pca.rs:29`, `snapshot.rs`)
+- 1e. GET /vectors?snapshot=<id> serves the same rows as little-endian f32; a stale id gets 409. (`memory_cloud_handler.rs`, `vector.rs:122`)
+- 1f. Expired rows are hidden from every read (amendment 2026-10-19). (`memory_cloud_service.rs`)
+- 2a. Global queries use the HNSW index; namespace queries use an exact scan; a global query with fewer than k rows reruns exactly; … (`memory_cloud_service.rs`)
+- 2b. score is cosine similarity; sampleIndex places a hit in the cloud or is null. (by search)
+- 2c. The UI shows the sidecar's list beside any browser trajectory and never presents the sample search as the store's answer. (`client/src/features/visualisation/memoryCloud/MemoryExplorerPanel.tsx:45-49`)
+- 3. After each build 20 sampled rows go through HNSW and an exact sequential scan (k = 10), both plans checked with EXPLAIN; … (`memory_cloud_service.rs`, `recall.rs`)
+- 3b. Health is served only from state cached by the refresh cycle. (`memory_cloud_service.rs`)
+- 4a. Excluded namespaces (default personal-context; empty keeps the default) are never sampled, searched, probed or listed. (`config.rs:20`, `validate.rs`)
+- 4b. Sessions run with default_transaction_read_only=on. (`memory_cloud_service.rs`)
+- 4d. The connection string comes only from RUVECTOR_PG_CONNINFO, with no password default; without it data endpoints answer 503 … (`docker-compose.unified.yml:174`, `tests/memory_cloud_auth_test.rs:212-215`)
+- 5a. Every endpoint, health included, needs a NIP-98-signed power user, whatever RBAC_PUBLIC_READS or DEV_AUTH_LOOPBACK say. (`memory_cloud_handler.rs`)
+- 5c. POST /query has a per-pubkey budget (default 30 a minute) on RateLimit, with admission before the limiter. (`memory_cloud_handler.rs`, `config.rs:26`)
+- 5d. Fixed messages to clients; health error is one of not_configured, building, unreachable; embedder URL not on the wire; … (`wire.rs`)
+- 6. The contract is hand-written in types.ts and mirrored by visionclaw_memory_cloud::wire with a field-name test. (`client/src/features/visualisation/memoryCloud/types.ts`, `wire.rs:332`)
+- Amendment 2026-11-07: the explorer is mounted in the right-hand drawer; the canvas mounts only the cloud. (`client/src/features/control-center/drawer/RightDrawer.tsx:34`, `GraphCanvas.tsx:383`)

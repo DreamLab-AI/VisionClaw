@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2158, ADR-2166]
-verified_commit: 2d095f2424adac2bb7c76c363826c3bc50f3b1af
+verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 verified_paths: [xr-client/scripts/graph_scene.gd, xr-client/scripts/spatial_environment.gd, xr-client/scripts/backend_connection.gd, xr-client/scripts/connection_volume_source.gd, xr-client/rust/src/render_store.rs, xr-client/rust/src/binary_protocol.rs, xr-client/materials/edge_flow_common.gdshaderinc, xr-client/materials/edge_flow.tres]
 owner: jjohare
 review_trigger: the first headset session grabbing in the Ontology volume and inside an entered room (reach, depth feel, two-hand comfort); or the server's drag-release unpin (stream GS) merging
@@ -388,7 +388,7 @@ One comment in `xr-client/rust/src/binary_protocol.rs` names the desktop's paylo
 
 The two merges leave what these records decide unchanged.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`21ba01c35`, both grips turn about the boxes)
 
@@ -400,7 +400,7 @@ The two merges leave what these records decide unchanged.
 
 Checked by reading the diff.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 
 
@@ -432,7 +432,7 @@ The merge joins two changes checked before, each above. The scripts now differ f
 
 engine-breaks e59177741 and spoken-replies e20b6edd2
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`b6c9fcde5`, the headset's pieces together)
 
@@ -444,7 +444,7 @@ Several branches of the headset meet here, each verified on its own above. Where
 
 names-in-every-spelling c1857c582, headset-eight 5b63fba11
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`9fa6e55b4`, one value per setting)
 
@@ -468,4 +468,43 @@ The two branches read above are joined. `graph_scene.gd`: one side reads step an
 
 The one write that touches both rules, as cargo fmt wants it.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
+
+## Checked 2026-12-26 at `2092e3cfe`, clause by clause
+
+**The code differs from this record in the points below.** 20 clauses hold, 1 differ, 1 cannot be shown from the source, 3 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+
+5 earlier sections above claimed that the decision holds although nobody had checked it; they say so now.
+
+**Differs**
+
+- Taking the headset off does not end a hold on a node; it ends the two-hand grip only (`graph_scene.gd:3889`). (VC-HEADSET-OFF-KEEPS-HOLD)
+
+The decision is not changed by this note. The ids are rows of the open-work register.
+
+**Not shown**
+
+- D5: haptics are as before (2026-12-23 note: no tick on an idle hover, tick under a squeezed trigger as before)
+
+**Holds**
+
+- D1: any VisionClaw volume drags; links, and nodes or frames in a volume without DRAG (Codescape), are blocked; third argument … (`xr-client/scripts/graph_scene.gd:363-381`, `backend_caps.gd`)
+- D2: per-hand grab state, one node per hand, independent release, no node held by both hands (`graph_scene.gd:1048-1055`, `test_grab_client.gd:113`)
+- D3: a claimed press grabs in that volume only; an unclaimed press may catch in any draggable ring volume, or only in the entered … (`graph_scene.gd`)
+- D3: candidates come from the volume's own pack slot, mapped through its drawn Content transform; drag frames go to that volume's … (`volume_picker.gd:96-103`, `graph_scene.gd:5001-5034`)
+- D4: portals never grab; no grab starts in a room transition; entering, swapping or leaving a space releases held nodes (`graph_scene.gd:386-387`, `test_grab_client.gd:213`)
+- D5: double-click opens the document; HUD and radial pointers do not grab; the two-hand gesture never runs while a node is held (`graph_scene.gd`, `test_grab_client.gd:368`)
+- D6: a drag release records no pin in the scene or in BackendConnection; close() sends no nodeUnpin; the server lets the node … (`graph_scene.gd:5174-5191`, `backend_connection.gd:348-357`)
+- D7 F1: every held node is excluded from its volume's refit (`graph_scene.gd:215-219`, `connection_volume_source.gd:56`)
+- D7 F2: the merge transforms each volume's run natively, drops held ids by find/remove_at, and resolves the volume afterwards (`graph_scene.gd:5001-5034`, `test_grab_client.gd:600`)
+- D7 F4: no grab starts while an arrangement ease is in flight (`graph_scene.gd`)
+- D7 F8: while a node is held, a link press and HUD Front move no volume, and a box grip does not move the holding volume (`graph_scene.gd:624`, `test_grab_client.gd:660`)
+- D7 F6: double-click state is per hand (`graph_scene.gd:1150-1151`, `test_grab_client.gd:698`)
+- D7 F7: the hand-local catch offset is stored at grab and applied by the drive; the breathe comment states the true trough (`graph_scene.gd:5102-5107`, `materials/edge_flow_common.gd`)
+- D8 as changed 2026-12-24: period 36 s, depth 0.25, albedo and alpha both scaled, 0 under Reduced motion (the default), copied to … (`materials/edge_flow_common.gd`, `spatial_environment.gd:14`)
+- 2026-11-05 note: a topology change releases grabs on that connection; links plus endpoint markers are capped at 512 instances (`graph_scene.gd`, `xr-client/rust/src/render_store_pack.rs:793`)
+- 2026-11-10 note: a socket swap releases grabs first, on the old socket (`graph_scene.gd`, `test_grab_client.gd:756`)
+- 2026-12-23 note: a grab starts only on the rising edge of a press; a nearer agent keeps the press; idle hover works in any drawn … (`graph_scene.gd`)
+- 2026-12-24 note (ADR-2263): the drag is sent only after 0.3 s or 5 cm of movement, and not for a node another person holds (`graph_scene.gd:1059-1062`)
+- 2026-12-24 note: Fit, Reset Layout, a box ease or room transition, a hidden type and a fold end a hold, as does lost tracking … (`graph_scene.gd:2582`)
+- 2026-12-25 notes: a refused drag opens the hand; a node in hand keeps the depth it was caught at; nothing can be taken with the … (`graph_scene.gd:184-188`, `volume_picker.gd:79-89`)

@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: fc096c60def540a3973e699f0749ecf4c3c585dd
+verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 verified_paths: [src/services/acsp/forum_confirmation.rs, src/services/signed_decision.rs, src/services/headset_signer.rs, src/handlers/headset_signer_handler.rs, src/handlers/enrichment_proposals_handler.rs, src/adapters/sqlite_enrichment_repository.rs, migrations/sqlite/0008_decision_approver_label.sql, migrations/sqlite/0009_decision_supersessions.sql, migrations/sqlite/0010_case_lifecycle.sql, src/adapters/sqlite_enrichment_repository/lifecycle.rs, src/actors/case_application.rs, src/services/acsp/client.rs, src/actors/elevation_actor.rs, src/actors/decision_elevation_actor.rs, src/services/github_pr_service.rs, src/adapters/sqlite_enrichment_repository/lifecycle_properties.rs, src/adapters/sqlite_enrichment_repository/writer_scan.rs, src/config/security_profile.rs, xr-client/scripts/hud.gd, xr-client/scripts/hud_decisions.gd, client/src/features/control-center/governance/decisionHistory.ts, client/src/features/control-center/governance/AcspCaseQueue.tsx]
 owner: jjohare
 review_trigger: a change to VISIONCLAW_DECISION_APPROVERS labels or to the agent-only sign-off default; leaving development (see the checklist); a `nostr` or `nostr-sdk` version change (NIP-44 properties below); a headset that can hold a signer itself; a request to offer nostrconnect:// pairing
@@ -685,7 +685,7 @@ The merged tree of the revamp branches. `src/handlers/enrichment_proposals_handl
 
 `security_profile.rs` gains one flag (ADR-2245). Approver labels and headset signing are untouched.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verification 2026-12-23 (branch `revamp/quest-hands`)
 
@@ -714,7 +714,7 @@ The features withdrawn by ADR-2247 left these paths, and `revamp/land` was merge
 
 **The decision holds.** Checked by reading the diff; the server, GPU and client suites pass.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-23 (`ac6e13bec`, presence and the access rules together)
 
@@ -798,7 +798,7 @@ The card, its signer states and the reasoning keys have moved from `hud.gd` to `
 
 The first start-up check refuses the same variables as the profile check. The cited code holds.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`cde8366c5`, reading the environment)
 
@@ -814,13 +814,13 @@ The cited code holds.
 
 Merging #148, #150, #151 and #154 onto main changes the files this record cites only as those reviewed pull requests do.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`bafa13cc0`, unreadable settings are named by their place)
 
 The .env reader, two argument checks and the help of the vault commands changed; no setting has another meaning.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`9ab044389`, a full room in 47 calls, and pages in layout messages)
 
@@ -832,7 +832,7 @@ The .env reader, two argument checks and the help of the vault commands changed;
 
 Its parts together; no decision changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`7b935acf5`, ADR-2267)
 
@@ -868,13 +868,13 @@ The merge joins two sides that were each verified above: `hud.gd` has only the h
 
 Class pages read the older key source-domain too. A domain is a plain name; anything else counts as not written.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`9326305c2`, Restamp the decision records for the seventh bundle)
 
 All seven reviewed branches are in.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 
 
@@ -900,7 +900,7 @@ All seven reviewed branches are in.
 
 engine-breaks e59177741 and spoken-replies e20b6edd2
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`b6c9fcde5`, the headset's pieces together)
 
@@ -919,13 +919,13 @@ does not ask the busy handler there, whatever the timeout. Two parts that open a
 meet that. All five stores now set the wait and try the switch again through one helper, for ten seconds at
 most. The tests hold the lock from a second connection; without the cure both fail.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`65f22efc1`, Ninth bundle: reviewed parts together)
 
 names c1857c582, headset-eight 5b63fba11, stores-wait-to-open 1daa805e0
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`9fa6e55b4`, one value per setting)
 
@@ -943,36 +943,67 @@ The two branches read above are joined. `hud.gd`: one side passes on whether Sph
 
 The one write that touches both rules, as cargo fmt wants it.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-26 (`b8f6cae05`, fix(client): the corner panels open above the dock)
 
 KPIs, Status, Governance and Headset signer lay on the dock's controls and moved the other chips. All six
 now share CornerPanel, one is open per side, and the KPIs say when they could not be loaded.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-26 (`f4be20865`, fix(client): a corner panel that gives way keeps what was typed)
 
 From the review of 339843958: the reason for a decision was lost, the left panels covered the settings, and
 in a narrow window panel and legend left the screen.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-26 (`a16131db8`, fix(client): what the review of the sign-in card found)
 
 The key form stays open when an extension is found late, the texts say what is true, and an extension that does not answer no longer blocks the key.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-26 (`b40f8c7e8`, fix(store): older databases can be opened by two at once)
 
 Missing columns are looked for and added under the write lock, in one transaction, by one shared function. Two openers of an older KPI or decisions file collided with 'duplicate column name'.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-26 (`fc096c60d`, fix(store): a KPI database of the first version opens again)
 
 The schema script made an index on agent_did before the migration added that column. The index is made with the columns now, as in the decisions store.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
+
+## Checked 2026-12-26 at `2092e3cfe`, clause by clause
+
+**The code differs from this record in the points below.** 15 clauses hold, 2 differ, 0 cannot be shown from the source, 3 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+
+17 earlier sections above claimed that the decision holds although nobody had checked it; they say so now.
+
+**Differs**
+
+- A paired headset cannot decide with its own key unless that key is an admin or power user: the scope refuses it before the pairing is looked up (`broker_inbox_handler.rs:375`). It errs on the closed side. (VC-HEADSET-DECIDE-SCOPE)
+- `GET /api/trace` leaves out the approver's label and the mark that no human signed. The stored rows have both. (VC-TRACE-APPROVER-LABEL)
+
+The decision is not changed by this note. The ids are rows of the open-work register.
+
+**Holds**
+
+- D1: roster entries are <key> (human) or <key>:custodial, hex/did:nostr/npub; unknown label, malformed or contradictory entry … (`src/services/signed_decision.rs:110-185`, `src/main.rs:256`)
+- D2: the label is on the stored row, decide response, broadcast, log line, case history and write-back provenance; an off-roster … (`migrations/sqlite/0008_decision_approver_label.sql`, `src/handlers/enrichment_proposals_handler.rs`)
+- D3: the proposal's signer may not decide it; a custodial key may not approve an agent's or custodial key's proposal unless … (`src/services/signed_decision.rs`, `enrichment_proposals_handler.rs:1009`)
+- D4: agent-only sign-off allowed in development, refused in production; production override needs the acknowledgement; start-up … (`signed_decision.rs`, `src/config/security_profile.rs:316-368`)
+- D5 pairing: the signer must report the signed-in human's key; the device proves itself with a code; a device is re-paired only by … (`src/services/headset_signer.rs:655-694`)
+- D5: pairing store in its own file at mode 0600, not encrypted, secure_delete on, no user secret (`src/services/headset_signer.rs:1167-1222`)
+- D5 steps 2 to 6: rationale checked first, template event, default 120 s wait, returned event must equal the request and verify, … (`src/handlers/headset_signer_handler.rs:130-195`, `src/services/headset_signer.rs:69-72`)
+- D5: headset panel shows awaiting, signed and applied, refused with reason, timed out (`xr-client/scripts/hud_decisions.gd:339-370`, `xr-client/tests/unit/test_decisions.gd`)
+- Cryptography only from the nostr crate 0.43.1 (nip44, nip46); pairing request timeout 110 s under nginx's 120 s (`Cargo.toml:133`, `src/main.rs`)
+- One admission for every signed decision, bound to the stored case and request; decide routes refuse supersessions; future-dated … (`enrichment_proposals_handler.rs:911-1010`, `signed_decision.rs`)
+- One durable state machine; claim, stop and retry read the one outcome-in-force statement; a chain through a refusal or with … (`src/adapters/sqlite_enrichment_repository/lifecycle.rs`, `lifecycle_properties.rs`)
+- Point-of-use confirmation: the forum is asked immediately before the pull request; failures hold only that case, by class, with … (`src/actors/case_application.rs:601-614`, `src/services/acsp/forum_confirmation.rs`)
+- Each case has its own pull-request branch, reused only when it carries that case's draft (`src/services/github_pr_service.rs:88-101`)
+- POST /api/ontology/derived refuses decision predicates, wasGeneratedBy, ownerDid and decision subjects; the write-back route … (`src/handlers/ontology_derived_handler.rs:40-66`, `src/handlers/ingest_writeback_handler.rs:201-211`)
+- Custodial and no-human decisions are not counted as human review in the KPIs (originally listed as not done) (`src/services/kpi_compute.rs:60-62`)

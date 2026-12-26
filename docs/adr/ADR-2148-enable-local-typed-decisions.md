@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 753963027108f0aa665550f6a9f90437151cda57
+verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 verified_paths: [docker-compose.unified.yml, crates/visionclaw-jev/src/edge.rs, src/handlers/jev_handler.rs, crates/visionclaw-jev/src/wire.rs]
 owner: operator
 review_trigger: "labelled confidence calibration setting the automatic thresholds (VISIONCLAW_JEV_AUTO_MIN_CONFIDENCE); the System One route moving off the shared agentbox proxy; any graph write or proposal approval driven by /api/jev/edge"
@@ -130,4 +130,31 @@ Re-verified 2026-11-17 at c143ef890: `docker-compose.unified.yml` dev service: `
 
 Compose now gives a signed-in key with no stored role the Viewer role by default (ADR-2245). Nothing this record governs changed. Checked by reading the diff.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
+
+## Checked 2026-12-26 at `2092e3cfe`, clause by clause
+
+**Holds as far as the source can show.** 13 clauses hold, 0 differ, 2 cannot be shown from the source, 2 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+
+1 earlier section above claimed that the decision holds although nobody had checked it; it says so now.
+
+**Not shown**
+
+- Current-state note 2026-12-21: do not point typed decisions at agentbox:8094
+- Supervisord inherits the application environment
+
+**Holds**
+
+- Both Compose application profiles enable the master switch (`docker-compose.unified.yml:24`)
+- Amendment 2026-10-30: one x-system-one-environment block (proxy on, http://agentbox:8094/v1/systemone, jev-latest, BACKEND_LOCAL … (`docker-compose.unified.yml:7-11`, `crates/visionclaw-jev/tests/deployment.rs`)
+- Codescape opts its existing classifier in against the same endpoint (`docker-compose.unified.yml:517`, `crates/codescape-server/src/voice/jev.rs:172`)
+- Environment values stay overridable; no vendor key is introduced (`docker-compose.unified.yml`)
+- Owner ruling 2026-11-16: the three ALLOW_CLOUD variables default to 0, and a local-only item then resolves no endpoint unless the … (`docker-compose.unified.yml:25`, `crates/visionclaw-jev/src/config.rs`)
+- POST /api/jev/edge is authenticated (`src/handlers/jev_handler.rs:78`, `src/api_routes.rs:145`)
+- The route accepts bounded labels, classes and evidence (`crates/visionclaw-jev/src/edge.rs:85`)
+- It returns a fixed-vocabulary suggestion with authority: none (`jev_handler.rs:71`, `edge.rs`)
+- It uses the suggestion threshold and domain/range checks (`edge.rs:184`)
+- Automatic edge gap-fill keeps its separate automatic threshold (`edge.rs:170`, `hub.rs:111`)
+- Neither the route nor the configuration creates graph writes or approves proposals (`jev_handler.rs`, `src/services/github_sync_service.rs:2866`)
+- Automatic thresholds remain unset pending calibration (`docker-compose.unified.yml:31`)
+- Model failures fall open (`jev_handler.rs`)

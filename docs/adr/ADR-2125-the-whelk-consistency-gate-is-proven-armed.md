@@ -3,11 +3,11 @@ id: ADR-2125
 title: The Whelk consistency gate must be provably armed — register and wire the existing disjoint-with key for sibling partitions, add end-to-end probes, and a zero-unsatisfiable build gate
 date: 2026-10-05
 decision_status: accepted
-implementation_status: complete
+implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 4aa1690083b2663ff612cb65fad5092922c610f4
+verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 verified_paths: [crates/vault-core/src/consistency.rs, crates/vault-core/src/lib.rs, crates/vault/src/model.rs, crates/vault/src/build/turtle.rs, crates/vault/src/whelk.rs, crates/vault/src/validate.rs, crates/vault/src/build/mod.rs, crates/vault/src/propose.rs, crates/vault/tests/probe_consistency.rs, src/actors/elevation_actor.rs]
 owner: jjohare
 review_trigger: the `disjoint-with` key entering ontology/vocabulary.yaml; any proposal to re-enable domain-root disjointness; a WHELK_INCONSISTENT blocker firing on a real proposal
@@ -236,4 +236,34 @@ The socket sign-in branch and its later tests are merged; comments, some test na
 
 Class pages read the older key source-domain too. A domain is a plain name; anything else counts as not written.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
+
+## Checked 2026-12-26 at `2092e3cfe`, clause by clause
+
+**The code differs from this record in the points below.** 10 clauses hold, 2 differ, 1 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+
+1 earlier section above claimed that the decision holds although nobody had checked it; it says so now.
+
+**Differs**
+
+- No hosted check runs the test that proves the gate of the elevation path. (VC-CHECKS-PROMISED-NOT-RUN)
+- A proposal that touches an already unsatisfiable class is logged, not blocked. (VC-RECORDS-WORDING)
+
+The decision is not changed by this note. The ids are rows of the open-work register.
+
+**Not shown**
+
+- 1a. disjoint-with is registered in ontology/vocabulary.yaml as a provisional key by a signed Schema change
+
+**Holds**
+
+- 1b. It is emitted as owl:disjointWith (`crates/vault/src/build/turtle.rs:396-424`)
+- 1c. vault::whelk extracts it into DisjointClasses (`crates/vault/src/whelk.rs:276-280`)
+- 1d. Members must share a direct parent; domain roots and categories are refused by vault validate with DISJOINT_NOT_SIBLINGS (`crates/vault-core/src/consistency.rs`, `crates/vault/src/validate.rs:488`)
+- 1e. The elevation actor applies the same rule (`src/actors/elevation_actor.rs:934`)
+- 2. The elevation gate reports WHELK_INCONSISTENT with the unsatisfiable class, matching vault propose (`elevation_actor.rs:1050`, `crates/vault/src/propose.rs:145-147`)
+- 3a. A probe through vault propose on built output must yield WHELK_INCONSISTENT (`crates/vault/tests/probe_consistency.rs`)
+- 3b. A probe through the elevation actor's run_consistency_gate (`elevation_actor.rs:3199`)
+- 3d. Probes live in test fixtures, never in knowledge/ (`probe_consistency.rs`, `elevation_actor.rs:3160`)
+- 4. vault build fails if any class is unsatisfiable and names root causes (`crates/vault/src/build/mod.rs:361-368`, `whelk.rs:711-726`)
+- Consequence: no_domain_disjointness_is_emitted replaced by a test that domain roots never receive owl:disjointWith (`crates/vault/src/build/turtle.rs:1530`)

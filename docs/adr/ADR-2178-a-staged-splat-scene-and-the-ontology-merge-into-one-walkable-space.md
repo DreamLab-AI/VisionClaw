@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 2d095f2424adac2bb7c76c363826c3bc50f3b1af
+verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 verified_paths: [crates/visionclaw-splat/src/manifest.rs, xr-client/rust/src/splat_loader.rs, xr-client/scripts/space_portals.gd, xr-client/scripts/splat_volume.gd, xr-client/scripts/graph_scene.gd, xr-client/scripts/hud.gd, xr-client/scripts/hud_show_pages.gd, xr-client/scripts/xr_prefs.gd]
 owner: jjohare
 review_trigger: The first headset session in the merged space, a second staged asset, or any change to ADR-2170's placement or budget rules.
@@ -363,4 +363,32 @@ Several branches of the headset meet here, each verified on its own above. Where
 
 The one write that touches both rules, as cargo fmt wants it.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
+
+## Checked 2026-12-26 at `2092e3cfe`, clause by clause
+
+**The code differs from this record in the points below.** 9 clauses hold, 1 differ, 1 cannot be shown from the source, 1 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+
+1 earlier section above claimed that the decision holds although nobody had checked it; it says so now.
+
+**Differs**
+
+- Reset layout leaves the merged space in full view, without the dark (`space_portals.gd:550`). (VC-MENUS-PARTLY-BUILT)
+
+The decision is not changed by this note. The ids are rows of the open-work register.
+
+**Not shown**
+
+- 1c. The asset is baked into its stage frame before decimation (origin start, +Y up, facing -Z)
+
+**Holds**
+
+- 1a. Manifest and listing gain an optional, additive stage {metresPerUnit, focus} (serde default, skip_serializing_if) (`crates/visionclaw-splat/src/manifest.rs:53-54`, `xr-client/rust/src/splat_loader.rs:116`)
+- 1b. Validation: positive finite scale, focus and origin inside the bounds; absent means bounded volume only (`manifest.rs:247-262`, `splat_volume.gd:461-469`)
+- 2a. Merged space is a second entered state of SpacePortals, toggled from the HUD, shown only for a staged scene (`space_portals.gd`, `graph_scene.gd`)
+- 2b. The splat is the room: BOUNDED, bounds = content extent x viewer scale, start at the user's floor point, stage -Z along the … (`space_portals.gd:209-218`, `spatial_volume.gd:107-112`)
+- 2c. Guest cube on the sight line: centre at most 4 m out, near face at least 1 m, at least 0.3 m off the floor, at most 1.5 m … (`space_portals.gd:92-99`, `graph_scene.gd:386-387`)
+- 2d. Every other volume hidden and shown again on leave; no portals; ring and bounds restored from the snapshot (`space_portals.gd`, `test_space_portals.gd:1243`)
+- 3a. Viewer scale = metresPerUnit x multiplier in {0.25, 0.5, 0.71, 1, 1.41, 2}, stored in xr.merged_splat_scale; a step re-scales … (`space_portals.gd:101`, `graph_scene.gd:2051-2062`)
+- 3b. Amendment 2026-12-25: both grips also turn, move and scale the space, unstored, kept through a step, dropped by Fit view (`graph_scene.gd:4696-4698`, `space_portals.gd`)
+- 4. Off by default: only with the splat scene on (XR_SPLATS=1 or the HUD toggle) and a staged asset loaded (`xr_prefs.gd:144-150`, `graph_scene.gd:1747`)

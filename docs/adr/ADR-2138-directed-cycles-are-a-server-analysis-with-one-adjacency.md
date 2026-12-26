@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 2d095f2424adac2bb7c76c363826c3bc50f3b1af
+verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 verified_paths: [src/layout/scc.rs, src/handlers/api_handler/analytics/cycles_handlers.rs, src/settings/api/settings_routes.rs, client/src/api/layoutApi.ts, client/src/features/graph/hooks/useCyclicNodeIds.ts, xr-client/rust/src/render_store.rs, xr-client/scripts/hud.gd, xr-client/scripts/hud_show_pages.gd]
 owner: jjohare
 review_trigger: "Activation (staged → live): the XR Shapes tab first run on a headset against a live graph. Review: before any cycle datum is added to the 52-byte position frame"
@@ -228,7 +228,7 @@ The merged tree of the revamp branches. `src/settings/api/settings_routes.rs`: a
 
 The one-client change (`9b98f7f38`) and the accessibility work met here. The merged client type-checks, builds and passes its 2,373 tests.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verification 2026-12-23 (branch `revamp/quest-hands`)
 
@@ -258,7 +258,7 @@ The one-client change (`9b98f7f38`) and the accessibility work met here. The mer
 
 `layoutApi.ts` gained the test for modes the server places once. The cycle analysis calls are untouched.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`2a3f96328`, the headset connection on main)
 
@@ -276,7 +276,7 @@ The headset's server panel and certificate checks (ADR-2246) meet main, where `l
 
 The client fixes meet main. The governed statements of this record are untouched by the merge; the client suite passes on the merged tree (2,689 tests).
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`58f052b09`, merge of the shared room with main)
 
@@ -318,7 +318,7 @@ Each side was verified on its own above. In the scripts both changed, the one fu
 
 Community detection runs once per graph and settings, and the route refuses detector values that the engine cannot use (ADR-2140, amendment of 2026-12-24). Nothing else here changes.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`c0768af8e`, headset tidy)
 
@@ -354,7 +354,7 @@ Community detection runs once per graph and settings, and the route refuses dete
 
 The engine detects communities again when the links' weights change (ADR-2061), and the merge of a settings patch repairs stored detector settings in one function. Nothing this record describes has changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`7427bc7c9`, merge of the headset tidy-up with main)
 
@@ -436,10 +436,31 @@ Several branches of the headset meet here, each verified on its own above. Where
 
 names-in-every-spelling c1857c582, headset-eight 5b63fba11
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`2d095f242`, Ninth bundle: formatting of the joined write test, records stamped)
 
 The one write that touches both rules, as cargo fmt wants it.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
+
+## Checked 2026-12-26 at `2092e3cfe`, clause by clause
+
+**Every clause in force holds in the source.** 12 clauses hold, 0 differ, 0 cannot be shown from the source, 1 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+
+7 earlier sections above claimed that the decision holds although nobody had checked it; they say so now.
+
+**Holds**
+
+- 1a. src/layout/scc.rs is the only directed-cycle implementation: iterative Tarjan, condensation longest-path ranks, … (`src/layout/scc.rs:41`, `src/services/ontology_conflict_gate.rs:304`)
+- 1b. The CPU hierarchical_layout fallback ranks with it (`src/layout/engines.rs:71`)
+- 1c. The GPU compute_dag_ranks keeps its shortest-depth semantics and does not use scc (`src/actors/gpu/force_compute_actor.rs:916-966`)
+- 2a. GET /api/analytics/cycles[?edgeType=<type>|all] returns {nodeCount, edgeCount, edgeFilter, cyclicNodeIds, components} (`src/handlers/api_handler/analytics/mod.rs:267`, `cycles_handlers.rs:33-45`)
+- 2b. It reads the graph through GetGraphData and is a public read like /api/graph/data (`cycles_handlers.rs:65`, `src/middleware/rbac_gate.rs:193-199`)
+- 2c (amended 2026-11-07). The report runs over the caller's view, not the whole graph (`cycles_handlers.rs:63-66`, `src/handlers/graph_access.rs:26-45`)
+- 2d. The default edge set is Edge::asserts_subsumption (`cycles_handlers.rs:52`, `crates/visionclaw-domain/src/models/edge.rs:289-297`)
+- 2e. REST only: the position frame and the analytics buffer carry no cycle datum (`src/utils/binary_protocol.rs`, `binary_protocol.rs`)
+- 3a. Desktop: colour scheme `cycles` via useCyclicNodeIds, with no analysis of its own (`client/src/features/graph/hooks/useCyclicNodeIds.ts:26-32`, `analyticsApi.ts:352`)
+- 3b. XR: a dedicated RenderStore cycle overlay, separate from the query-variable channel, with a query mark outranking it (`xr-client/rust/src/render_store.rs:526`, `graph_scene.gd:3332-3364`)
+- 4. The server layout-mode validation, layoutApi.ts and the registry accept the full engine vocabulary, including spectral and … (`src/settings/api/settings_routes.rs:1401`, `src/handlers/layout_handler.rs:64`)
+- 5 as amended. Planes and rings are under Layout > Shape, and cycles under Show > Colours (`xr-client/scripts/hud_layout_pages.gd:75-89`, `hud_show_pages.gd:136-143`)

@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 090caae48a213ca7ff40feb8c75ea272b2b345e2
+verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 verified_paths: [src/services/speech_recogniser.rs, src/services/speech_upload.rs, src/services/speech_service.rs, src/handlers/speech_socket_handler.rs, xr-client/rust/src/voice_command.rs, xr-client/rust/src/voice_link.rs, xr-client/scripts/voice_control.gd, xr-client/scripts/voice_mic.gd, src/services/spoken_reply.rs, xr-client/scripts/voice_reply.gd]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first session on a headset; a spoken command that would write anything; a second recogniser protocol
@@ -107,7 +107,7 @@ Decision 10 is new. The audio paths of decisions 3 and 4 are unchanged; a senten
 - **Real services, synthetic speech, no headset:** the Piper voice `jarvis-high` began to sound after 0.10 to 0.75 s, once after 1.0 s. The recogniser understood its short commands but not always a name: "violet gate" came back as "vile cape". "Send it." said alone was not recognised at all; "Yes, send it." with quiet around it was.
 - **Not tried:** a headset. Whether its microphone still hears the last tenth of a second of a reply is unknown.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`2f195c030`, fixes to spoken replies)
 
@@ -119,7 +119,7 @@ Decision 10 gained its last two sentences after a review found that a redirect t
 - The real speech service answers `audio/pcm`.
 - **Not tried:** a headset, or a slow link. Sound needs about 510 kbit/s; below that a reply has gaps with or without the bound.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`e75449faa`, speech without a proxy)
 
@@ -128,10 +128,45 @@ Decision 10: a proxy named in the environment is not used, and `audio/L16` is no
 - `cargo test --test speech_socket_auth`: 75 tests. All passed but the new one of the bound, whose own mistake was corrected; it and the one of what is not sound then passed. Library tests of speech and voice: 69 passed, 2 ignored.
 - Planted and caught, one test each: the speech client and the voice loop's client through a proxy, the 4 MB bound taken out (6 MB came), the older way playing a web page, `audio/L16` played.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`090caae48`, the headset's pieces together)
 
 The card names a microphone that loses sound, as described under its own heading above. Since the list of agents asks the server for something, opening it by voice needs encryption; the test named under Consequences found that when the two changes met. When the microphone runs and what is sent are untouched.
 
 **The decision holds.** Checked by reading the diff.
+
+## Checked 2026-12-26 at `2092e3cfe`, clause by clause
+
+**The code differs from this record in the points below.** 20 clauses hold, 1 differ, 0 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+
+3 earlier sections above claimed that the decision holds although nobody had checked it; they say so now.
+
+**Differs**
+
+- Not every failure has a code or comes to the card: a role withdrawn in mid-session has no code, and a server without voice is told on the panel. (VC-RECORDS-WORDING)
+
+The decision is not changed by this note. The ids are rows of the open-work register.
+
+**Holds**
+
+- 1. Fixed command list matched as whole sentences; none writes shared data, approves, signs, changes a role or reaches an agent; … (`xr-client/rust/src/voice_command.rs`, `xr-client/scripts/voice_control.gd`)
+- 2. Held only, off at every start, ten seconds at most, no wake word (`voice_control.gd`, `voice_mic.gd`)
+- 2. Focus lost, headset off, lost controller, hands/controller change, connection lost, another server or Voice off discards; an … (`voice_control.gd`, `graph_scene.gd:2924`)
+- 3. Audio goes headset, graph's server, recogniser at VISIONCLAW_ASR_URL, which has no default (`voice_control.gd`, `src/services/integration_config.rs:98-99`)
+- 3. Sent over wss, to this device, or unencrypted to a home network only; the address reached is judged before sign-in on every … (`xr-client/rust/src/voice_link.rs:267`, `xr-client/rust/src/secure.rs`)
+- 3. 'Not encrypted' warning on the Voice line and every voice card; an outside server turns Voice off and says why; audio in 200 … (`voice_control.gd`, `voice_link.rs`)
+- 3. The server's code neither logs nor stores audio or words (`speech_recogniser.rs`, `speech_socket_handler.rs`)
+- 4. Held until release, so a cancelled utterance never reaches the recogniser; words go only to the sending socket; 12 s, one at a … (`src/handlers/speech_socket_handler.rs`, `speech_recogniser.rs`)
+- 5. Names are looked up in the headset among labels sent; exact or unique is followed, several or near are offered, five at most (`voice_control.gd`, `voice_command.rs`)
+- 6. Recogniser protocol is Codescape's: 24 kHz float frames in MessagePack over a WebSocket (`speech_recogniser.rs`, `crates/codescape-server/src/voice/asr.rs:33-101`)
+- 7. A command the scene refuses is reported as refused; the rest of the client does not depend on voice (`voice_control.gd`, `graph_scene.gd`)
+- 8. The older upload path runs off the speech loop, in order for each user; its failures and the server's notices are sent as … (`src/services/speech_service.rs`, `speech_socket_handler.rs:1331`)
+- 9. Mute: no press opens the microphone and the card says so; the beat's Mic goes off and cannot be turned on; a press or … (`voice_control.gd`, `beat_pulse.gd`)
+- 10. Outcome spoken in plain stereo to the one socket that asked; what was heard is not repeated; never together with the … (`voice_control.gd`, `voice_reply.gd`)
+- 10. No redirect, no environment proxy, only raw sound played, about four seconds kept for a client that does not read (`speech_service.rs`, `spoken_reply.rs`)
+- Consequence: unencrypted, the upgrade is unsigned and a challenge is answered; an older server is refused; such a socket does … (`voice_link.rs`, `speech_socket_handler.rs`)
+- Consequence: over such a connection only WITHOUT_ENCRYPTION commands run, a later one is refused until listed, 'show memory' and … (`voice_control.gd`, `test_voice_control.gd:306-330`)
+- Consequence: only Editors can speak; compose does not pass the variable (`speech_socket_handler.rs`, `docker-compose.unified.yml:514-515`)
+- A microphone that loses sound is named: below 85 % over at least a second, with the USB hint (`xr-client/scripts/mic_tally.gd`, `voice_control.gd`)
+- A touch under 0.3 s sends nothing and does not drop the sentence before it (`voice_control.gd`)

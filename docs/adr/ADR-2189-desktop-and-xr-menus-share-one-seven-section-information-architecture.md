@@ -3,11 +3,11 @@ id: ADR-2189
 title: Desktop and XR menus share one seven-section information architecture, generated from the settings registry
 date: 2026-11-06
 decision_status: accepted
-implementation_status: complete
+implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 32872641c0e915828bee564ddf0b3434571a8390
+verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 verified_paths: [client/src/features/control-center/registry/placement.ts, client/src/features/control-center/registry/manifest.ts, client/src/features/control-center/registry/ia.json, xr-client/data/ia.json, client/src/store/settings/retiredPaths.ts, client/src/features/control-center/state/settingWrites.ts, client/src/features/control-center/integrationSlots.ts, client/src/features/control-center/drawer/RightDrawer.tsx, client/src/features/control-center/hooks/useExclusiveSidePanels.ts, client/src/features/control-center/macros/MacroBar.tsx]
 relates: [ADR-2179, ADR-2180, ADR-2181, ADR-2182, ADR-2183, ADR-2184, ADR-2185, ADR-2186, ADR-2187, ADR-2188]
 owner: jjohare
@@ -497,14 +497,14 @@ The one write that touches both rules, as cargo fmt wants it.
 
 In a window of at most 800 px height the five dials fold into their menu, as in a narrow one.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`166f7d5b7`, fix(client): the folded dials by keyboard, and every dock control on screen)
 
 From the review of 959e88569: a dialog in place of the menu, which kept Tab from the sliders; in a
 narrow window the words give way; capitals by one rule for every reader; tests for both changes.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`2175efee9`, feat(client): page and ontology nodes shine in their own colour)
 
@@ -512,7 +512,7 @@ The glow was a fixed blue or violet, dimmed by quality, age and authority; it hi
 scale. Gem Glow and Gem Pulse act now, four controls without effect are gone, and Gem IOR is
 called Edge Reflection, since it acts on edges alone (ADR-2273).
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`4260f9274`, fix(client): one glow for pages and ontology nodes, and a touch that shows on every colour)
 
@@ -520,54 +520,91 @@ From the review of 12d882001: the strength of the glow follows Gem Glow and Gem 
 brightening by an agent's touch is no longer capped, five controls nothing reads are gone, and
 GemNodes and GlassEdges have tests that catch the reviewer's plants.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`f1c1a64fb`, Merge main (node colours, #170) into desk-names)
 
 Text conflicts only, in CHANGELOG and ADR-2189: both sides kept.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`3519d59f4`, feat(client): Fit frames what a filter leaves)
 
 While a clause of Explore is active the dock's button reads Fit matches and frames the nodes that pass.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`d9c8c4511`, fix(client): the dock measures anew at another height, and the dials stay above their button)
 
 From the review of 492f14dc4: a dock that had folded for width stayed so after the window became low, and
 the open dials kept their place when the window changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-26 (`793521f42`, fix(client): Fit matches frames the rows the Explore panel counts)
 
 From the review of 216e4ed8a: the camera followed a changed filter, a shown path or an all-passing clause
 left the button without effect, and the tests did not notice an inverted mask.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-26 (`3170d10ce`, fix(client): a setting without a value shows what acts)
 
 Edge memory budget showed 0 while the renderer used 65,536. Label Layout Cadence is removed: nothing has read it since ADR-2186.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-26 (`70451c019`, fix(client): a deletion that runs cannot seem to be cancelled)
 
 Back to results keeps keyboard focus. New data for the node being read moves neither the page nor focus.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-26 (`c644887f6`, docs: the guide says whom a dial changes)
 
 Glow, Labels and Atmosphere are saved for every viewer. Buckets, the status chip and the sign-in are described as they are.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-26 (`32872641c`, fix(settings): colour rows show the colour drawn; four that did nothing are gone)
 
 A kind of agent without a set colour shows its own colour, not white. "Default / Other" colours every kind without one. The three edge colours per mode and the agents' base colour had no effect.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
+
+## Checked 2026-12-26 at `2092e3cfe`, clause by clause
+
+**The code differs from this record in the points below.** 12 clauses hold, 11 differ, 0 cannot be shown from the source, 4 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+
+12 earlier sections above claimed that the decision holds although nobody had checked it; they say so now.
+
+**Differs**
+
+- Headset, Help, the Codescape link, KPIs and the case queue are in other places than the section table says. (VC-MENUS-PARTLY-BUILT)
+- The headset shows the badge for shared settings on the Layout pages only. (VC-MENUS-PARTLY-BUILT)
+- The dials fold when the dock is too narrow for them, not at 1180 px. (VC-RECORDS-WORDING)
+- Of the five dials the headset has Spread and "Labels at once". (VC-MENUS-PARTLY-BUILT)
+- The Layout dial's tooltip does not name the layout mode. (VC-MENUS-PARTLY-BUILT)
+- There is no read-only headset status. (VC-MENUS-PARTLY-BUILT)
+- Command rules still hold paths and values of their own (`CommandInput.tsx`). (VC-MENUS-PARTLY-BUILT)
+- The list of folded subsections has 19 entries, not 20. (VC-RECORDS-WORDING)
+- There is no "Width by" for links. (VC-MENUS-PARTLY-BUILT)
+- Developer has no route flag; its record, ADR-2187, is archived. (VC-RECORDS-WORDING)
+- The headset does not keep the position of its panel. (VC-MENUS-PARTLY-BUILT)
+
+The decision is not changed by this note. The ids are rows of the open-work register.
+
+**Holds**
+
+- S1: seven sections in fixed order, desktop hotkeys 1-7, every control in exactly one section and one subsection (`client/src/features/control-center/registry/placement.ts:35-115`, `registry/ia.json`)
+- S2: ia.json is generated from the registry, two committed copies kept equal, pinned by a Vitest test (`client/scripts/emit-settings-manifest.ts`, `client/src/features/control-center/registry/ia.json`)
+- S2: derived scope (shared / server / browser) shown as a badge on every SettingRow; dock layout dials carry the shared marker (`registry/manifest.ts`, `SettingRow.tsx`)
+- S2: hotkeys from section order, '?' opens a generated shortcut sheet, controlcenter:help and show-keyboard-shortcuts are wired (`control-center/hooks/useControlCenterHotkeys.ts`, `help/controlCenterBindings.ts:30`)
+- S3: five dials Spread, Motion, Labels (0-120), Glow, Atmosphere, with aria-valuetext saying what each changes (`registry/macros.ts`, `MacroDial.tsx`)
+- S3: Glow drives ambient light and emphasis glow only, not global bloom (`registry/macros.ts`, `registry/groups/graphView.ts:53`)
+- S3: Physics switch, Reset layout with confirmation and result toast, Fit split button, Legend, Explore, seven icons, Ask, … (`client/src/features/control-center/macros/MacroBar.tsx:152`)
+- S4: one z-scale, one corner layout, dock alone at bottom-centre, one right-hand drawer with Explore/Memory/Node tabs, one corner … (`drawer/RightDrawer.tsx`, `primitives/CornerPanel.tsx:23`)
+- S4: warnings go to a toast region at top-centre (`client/src/features/design-system/components/Toast.tsx:16-17`, `client/src/app/App.tsx`)
+- S5: filters write the highlight mask by default; one 'Hide filtered nodes' switch, off by default, removes; Populations is scoping (`useGraphFiltering.ts`, `features/graph/explore/filterRegistry.ts:97`)
+- S6: Timeline diff and Memory explorer share the registry's setting path (`TimelineScrubber.tsx:80`, `MemoryExplorerPanel.tsx:599`)
+- S6: technical force names gain a plain subtitle; enum options get display labels (`registry/groups/motion.ts:49`, `registry/types.ts:56`)

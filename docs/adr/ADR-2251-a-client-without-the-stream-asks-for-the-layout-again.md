@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 793521f42c44143a85343153ad7c4d1c02988466
+verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 verified_paths: [client/src/features/graph/managers/dataManager/layoutFollow.ts, client/src/features/graph/managers/dataManager/restClient.ts, client/src/features/graph/hooks/useCameraAutoFit.ts, src/handlers/api_handler/graph/mod.rs, client/src/features/graph/managers/graphDataManager.ts, client/src/features/graph/managers/graphWorkerProxy.ts, client/src/features/graph/workers/graph.worker.ts]
 relates: [ADR-2141, ADR-2243]
 owner: jjohare
@@ -49,7 +49,7 @@ On a page without shared memory (not cross-origin isolated) even that answer was
 
 Pins and holds follow their node through a renumbering, and the graph is served once the engine has placed it (ADR-2252, points 13 and 14). Nothing else this record describes has changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`b00727da4`, the desktop after a reconnect)
 
@@ -73,19 +73,19 @@ Pins and holds follow their node through a renumbering, and the graph is served 
 
 Its parts together; no decision changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`8325de27e`, Try for an engine ever more rarely)
 
 Without a card the attempts have a growing pause, the log stays quiet and the desktop says that the layout stands still. What these records decide is unchanged.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`14608fccb`, An engine that stops is told, and a changed force starts it again)
 
 After five failed steps in a row, or a layout that ran away, the settlement answer has engineFailed and the desktop says Layout stopped. A changed force now clears the failed mark; before, it gave one step and the layout stood still for good.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`9fa6e55b4`, one value per setting)
 
@@ -103,11 +103,42 @@ The two branches read above are joined. The governed files were changed on one s
 
 While a clause of Explore is active the dock's button reads Fit matches and frames the nodes that pass.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-26 (`793521f42`, fix(client): Fit matches frames the rows the Explore panel counts)
 
 From the review of 216e4ed8a: the camera followed a changed filter, a shown path or an all-passing clause
 left the button without effect, and the tests did not notice an inverted mask.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
+
+## Checked 2026-12-26 at `2092e3cfe`, clause by clause
+
+**The code differs from this record in the points below.** 11 clauses hold, 2 differ, 1 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+
+6 earlier sections above claimed that the decision holds although nobody had checked it; they say so now.
+
+**Differs**
+
+- Four is the number of steps, not of requests: one that failed offline or was interrupted is repeated. (VC-RECORDS-WORDING)
+- It does not stop early when nothing moved at all or movement is not measured. Tests pin that on purpose. (VC-RECORDS-WORDING)
+
+The decision is not changed by this note. The ids are rows of the open-work register.
+
+**Not shown**
+
+- Each streamed frame gives the renderer positions with or without shared memory
+
+**Holds**
+
+- While the stream is down, the client asks positions_only=true 5, 15, 40 and 100 s after the answer before (`client/src/features/graph/managers/dataManager/layoutFollow.ts:12`, `restClient.ts:69-71`)
+- positions_only answers the caller's nodes without edges or metadata, behind the same gate, in the same shape (`src/handlers/api_handler/graph/mod.rs:113`)
+- The repeat sends no population or node filter and is not retried at once (`graphDataManager.ts:301-313`, `restClient.ts:49`)
+- It stops early on a measured settled layout; zero counters are not a measurement (`layoutFollow.ts:30-31`)
+- It stops when the stream is up or the read is refused with 401 or 403 (`layoutFollow.ts:109`)
+- It waits while the tab is hidden, and after a failure without an HTTP answer while offline; onLine alone is not trusted (`layoutFollow.ts:111`)
+- It does not ask when asking would open the signer's prompt (`dataManager/mayAsk.ts`, `layoutFollow.ts:109`)
+- A repeat only moves nodes already held, matched by id and label; a later full load does the same; an untouched camera follows (`graphDataManager.ts`, `graph.worker.ts:216-234`)
+- The stream owns positions when up; a late REST answer is dropped; a later drop does not restart the follow, the next load does (`layoutFollow.ts:109`)
+- The topology load gives the renderer positions with or without shared memory (`graphWorkerProxy.ts`)
+- /wss stays closed to signed-out visitors (`src/handlers/socket_flow_handler/ws_upgrade.rs`)

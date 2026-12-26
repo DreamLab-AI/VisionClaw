@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: bcdccbb1dfffa2da467e021aa11796f555612be1
+verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 verified_paths: [src/services/data_reconciliation.rs, src/services/github_sync_service.rs, scripts/backup-sqlite.sh, scripts/backup-secrets.sh]
 owner: jjohare
 review_trigger: an Oxigraph/RocksDB PITR or backup requirement, a cross-store consistency incident, or wiring RuVector delete-propagation
@@ -353,43 +353,43 @@ The socket sign-in branch and its later tests are merged; comments, some test na
 
 The `:assert` rebuild also runs in an ordinary sync while the store holds no class, so a new install gets its ontology; there is nothing to lose then. Once there are classes only a forced sync rebuilds. The store is flushed after each sync. `saved-layout.json` is a cache and is not backed up (ADR-2252).
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`06efac026`, review fixes)
 
 This corrects the note above. An ordinary sync no longer rebuilds `:assert`: a store may hold properties, axioms and decisions added at run time even while it holds no class, and the rebuild cleared them. It now adds the corpus classes the store lacks, once per store, recorded by a marker in the migrations graph. Only a forced sync clears.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`40ec52979`, second review)
 
 This refines the note above. Instead of one marker for the store, each corpus class given is recorded, so a page the first sync could not read gets its class later, and a deleted class stays deleted until a forced sync. Only a forced sync clears.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`7876af483`, class record)
 
 When a page leaves the corpus, its class now goes together with the record that it was given, so the class returns with the page (ADR-2252). Only a forced sync clears `:assert`.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`b76369f1b`, no flush after a sync)
 
 The store is no longer flushed after a sync, because it could then refuse to open (ADR-2252, point 8). What a sync reads, writes and clears is unchanged.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`acb40e6c1`, no log reuse)
 
 The graph store is built from Oxigraph 0.4.11 with RocksDB's log reuse switched off, and flushed after each sync again (ADR-2253). What is read, written and served is unchanged.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`49df75006`, a node keeps its number across a reload)
 
 A node keeps its number when the graph is loaded again (ADR-2252, point 15), and the ontology constraints are mapped with the same numbers. Nothing this record describes has changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`21c4d32b0`, the mirror follows the corpus)
 
@@ -401,13 +401,13 @@ A node keeps its number when the graph is loaded again (ADR-2252, point 15), and
 
 Each sync now names different pages of the corpus that share one node id. No id, node or relation changes.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`b922d77ed`, analytics follow their page)
 
 Results carry the numbering they were worked out for; values move with their pages at a renumbering (ADR-2252, point 16).
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`6a51536c7`, merge of the mirror's rule with main)
 
@@ -419,7 +419,7 @@ The merge joins two sides that were each verified above. In `github_sync_service
 
 Analytics are kept with the numbering they belong to and move with their pages.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`d991cd45b`, shares and the mirror follow the corpus)
 
@@ -443,7 +443,7 @@ The merge joins two sides that were each verified above. In the files this recor
 
 The cited code holds.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`0223abd74`, links in every text a reader gets)
 
@@ -457,25 +457,25 @@ The cited code holds.
 
 What the former file leaves behind goes with it; no decision changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`f8e2f39f7`, The fourth candidate)
 
 Its parts together; no decision changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`fcd363ca7`, The fourth candidate)
 
 Its parts together; no decision changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`d16542da5`, Classes without a loaded page)
 
 ADR-2040 gains the rule; elsewhere no decision changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`7b935acf5`, ADR-2267)
 
@@ -505,13 +505,13 @@ The merge joins two sides that were each verified above. In the files this recor
 
 A page's written domain stands and a guess needs a whole word (ADR-2255). What these records decide is unchanged.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`4aa169008`, Every kind of page reads its domain by one rule)
 
 Class pages read the older key source-domain too. A domain is a plain name; anything else counts as not written.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`24242e0bd`, an emptied graph store is filled again)
 
@@ -529,4 +529,28 @@ Class pages read the older key source-domain too. A domain is a plain name; anyt
 
 engine-breaks 030047862, spoken-replies e20b6edd2, refill-an-empty-store e957b464e
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
+
+## Checked 2026-12-26 at `2092e3cfe`, clause by clause
+
+**The code differs from this record in the points below.** 8 clauses hold, 2 differ, 0 cannot be shown from the source, 2 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+
+18 earlier sections above claimed that the decision holds although nobody had checked it; they say so now.
+
+**Differs**
+
+- `:assert` can be edited through the ontology write routes. They are refused by default, and `VISIONCLAW_ALLOW_UNSIGNED_DECISION_WRITES=1` opens them. (VC-RECORDS-WORDING)
+- The server has six SQLite databases, not five: `headset-signer.sqlite3` is in neither backup list and is left out without a word. (VC-BACKUP-SIXTH-STORE)
+
+The decision is not changed by this note. The ids are rows of the open-work register.
+
+**Holds**
+
+- Each data class linearises at its own commit point with a single authoritative store (`crates/visionclaw-adapters/src/oxigraph_ontology_repository.rs`, `src/app_state.rs:455-534`)
+- The :assert projection is regenerated by full CLEAR + INSERT DATA from the upstream (upstream amended 2026-09-22 to the … (`oxigraph_ontology_repository.rs:3614-3636`, `src/services/github_sync_service.rs:1602-1620`)
+- Later amendments: an ordinary sync clears nothing, adds classes never given, and withdraws the class of a page that left the … (`github_sync_service.rs:1200`, `oxigraph_ontology_repository.rs`)
+- Secondary fan-outs are best-effort, with no cross-store 2PC and no tombstones (`crates/vault/src/projection.rs:172`, `crates/vault-core/src/page.rs:97`)
+- The backup script uses the SQLite online backup API and integrity_check (membership amended to four required plus one optional … (`scripts/backup-sqlite.sh:75-76`, `crates/visionclaw-backup/src/run.rs:15-23`)
+- VERIFY_RESTORE application-level check is on by default (2026-09-05 amendment) (`backup-sqlite.sh:81`)
+- No cross-store consistent restore may be relied on (`src/services/ontology_checkpoint.rs`, `crates/visionclaw-backup/src/run.rs`)
+- RuVector delete-propagation is missing (stated as a defect) (`src/services/ontology_class_index.rs:159-200`)

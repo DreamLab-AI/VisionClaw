@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 258f38d20849dc7973245da9d1627d39d8301058
+verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 verified_paths: [src/utils/nip98.rs, docs/SECURITY-profiles.md]
 owner: jjohare
 review_trigger: horizontal scaling of the backend (replicas/load balancer), or any change to TOKEN_MAX_AGE_SECONDS
@@ -365,7 +365,7 @@ Governed change on branch `revamp/presence`: `docs/SECURITY-profiles.md` gains o
 
 `docs/SECURITY-profiles.md`: the profile table and the read-only demo's sockets are described (ADR-2245). Replay protection is untouched.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verification — 2026-12-23 (`d40cb1afe`, presence)
 
@@ -377,7 +377,7 @@ Governed change on branch `revamp/presence`: `docs/SECURITY-profiles.md` gains o
 
 Only comments, a profile description and tests changed. No server behaviour changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-23 (`6581f3852`, withdrawn features)
 
@@ -423,13 +423,13 @@ Point 16 names every route; the cited code holds.
 
 A release build is started with each development setting and refuses.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`a20545306`, release check, main with #135)
 
 The cited code holds.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`e6e9cdf85`, the signature setting is strict)
 
@@ -439,7 +439,7 @@ The first start-up check refuses the same variables as the profile check. The ci
 
 The cited code holds.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`099481758`, the second candidate)
 
@@ -449,37 +449,37 @@ The cited code holds with the five parts together.
 
 The cited code holds.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`4237fed0b`, ontology totals)
 
 Totals over the whole ontology store go to those who see all of it.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`62ac01204`, Totals over the whole graph go only to who sees it)
 
 Reports are refused while no page is loaded; no decision changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`4c186ac6e`, The ontology routes wait for the pages)
 
 They answer 503 while no page is loaded; no decision changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`fcd363ca7`, The fourth candidate)
 
 Its parts together; no decision changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`09f5893dc`, Survive a missing card, and remove what nothing filled or proved)
 
 Asking the driver for a card returned a panic where there is none; it is an error now, so the server goes on running. The layout stands still without a card: there is no CPU fallback. GET /api/pages and the metadata actor are gone: nothing ever filled it (ADR-2254). So is a test that compared two times of a few milliseconds and said nothing of our code.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Amendment, 2026-12-25: the headset signs the body of every write
 
@@ -523,4 +523,34 @@ Several branches of the headset meet here, each verified on its own above. Where
 
 Nothing answers /idp since 5b8fc5797, so passkey sign-in and registration always failed. They are removed; ADR-2238 says where they were.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
+
+## Checked 2026-12-26 at `2092e3cfe`, clause by clause
+
+**Every clause in force holds in the source.** 21 clauses hold, 0 differ, 0 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+
+12 earlier sections above claimed that the decision holds although nobody had checked it; they say so now.
+
+**Holds**
+
+- Layer 1: symmetric 60 s freshness window (`src/utils/nip98.rs:188`)
+- Layer 2: process-wide single-use event-id cache, claimed atomically under one lock (`nip98.rs:240-255`)
+- The id is claimed only after full validation, so failed checks do not burn it (`nip98.rs:525-668`)
+- Monotonic Instant bookkeeping, TTL twice the window (`nip98.rs:197`)
+- Hard cap of 100,000 live entries fails closed with ReplayCacheFull; a live entry is never evicted (`nip98.rs:217`)
+- Per-pubkey quota applied after verification and before the global claim, under the same mutex (2026-09-07) (`nip98.rs:234`)
+- Every NIP-98 call site goes through the shared validator (`nostr_service.rs:516`, `nostr_identity_verifier.rs:30`)
+- The cache is process-local by design, and one process is a condition of starting (2026-12-22) (`src/main.rs:259-271`, `sole_process.rs`)
+- No Redis in shipped builds (`Cargo.toml`, `scripts/rust-backend-wrapper.sh:42`)
+- Body binding is a declared policy, default Required; a supplied body must be bound (RequiredWhenSupplied for the shared helper) (`nip98.rs:422-438`)
+- /pay: JSON POSTs require binding on the transmitted bytes, GETs use NoBody, 2 MiB limit (`src/handlers/pay_handler.rs:404-418`)
+- A claimed body is checked on every route before gates and extractors: 401 on mismatch, 413 above 2 MiB (2026-12-22) (`src/middleware/signed_body.rs`, `src/main.rs:986`)
+- A signed request without a payload tag is still accepted, its body unbound (open for the owner) (`signed_body.rs`, `nip98.rs:643`)
+- Address compared exactly, and the expected address is built from configuration (`nip98.rs:730-743`, `auth.rs:266-268`)
+- Login accepts only a fresh, single-use NIP-98 event for the login address (`src/services/nostr_service.rs:508-526`)
+- One spelling and one use: id computed from fields, signature checked against it, verified id and key recorded, lower-case hex … (`nip98.rs`)
+- A token is verified once per request; layered checks and pod handlers reuse the gate's signer (`auth.rs:345-367`, `settings/auth_extractor.rs`)
+- A challenge answer is checked before the claim, and a challenge tag is refused where none was set (`nip98.rs:608-616`)
+- The conformance corpus (17 vectors) runs through the production validator (`tests/fixtures/nip98/v1/vectors.json`, `src/utils/nip98/conformance.rs`)
+- Every signed POST and PUT of the headset names its body's SHA-256; reads name none (2026-12-25) (`xr-client/rust/src/signer.rs:169-172`, `graph_scene.gd:3470`)
+- SECURITY-profiles invariant 4 records the scheme (`docs/SECURITY-profiles.md:294-300`, `auth.rs:412-416`)

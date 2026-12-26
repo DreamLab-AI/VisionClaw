@@ -7,7 +7,7 @@ implementation_status: none
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: b1381d6adce52894ab6bb1a7464aed54f3f08553
+verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 relates: [ADR-2174, ADR-2139, ADR-2157, ADR-2160, ADR-2170, ADR-2022, ADR-2115]
 verified_paths: [crates/relational-field/src/lib.rs, crates/relational-field/src/bin/h1.rs, crates/relational-field/results/h1/summary.json, crates/relational-field/Cargo.toml, crates/relational-field/PREREGISTRATION.md, crates/relational-field/PREREGISTRATION-D2.md, src/services/semantic_type_registry.rs, crates/visionclaw-domain/src/utils/visibility_filter.rs, src/handlers/api_handler/graph/mod.rs, docs/DATA-authority-erasure.md]
 owner: jjohare
@@ -181,13 +181,13 @@ The decision, still proposed, does not depend on either. Checked by reading the 
 
 The data document gained the saved layout file. The relation law is untouched.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`06efac026`, review fixes)
 
 The data document now says when a removed page can stay named in the saved layout file. The relation law is untouched.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`4522892bd`, one copy of each GPU kernel)
 
@@ -197,13 +197,13 @@ Since the last stamp, `semantic_type_registry.rs` changed in its module comment 
 
 The data document now says how long the class of an erased page stays. The relation law is untouched.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`7876af483`, class record)
 
 The data document now says that a sync removes an erased page's class and its record. The relation law is untouched.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`0f716a7e3`, ADR-2262)
 
@@ -215,13 +215,13 @@ The data document now says that a sync removes an erased page's class and its re
 
 Pins and holds follow their node through a renumbering, and the graph is served once the engine has placed it (ADR-2252, points 13 and 14). Nothing else this record describes has changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`b922d77ed`, analytics follow their page)
 
 Results carry the numbering they were worked out for; values move with their pages at a renumbering (ADR-2252, point 16).
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`21c4d32b0`, the mirror follows the corpus)
 
@@ -233,7 +233,7 @@ Results carry the numbering they were worked out for; values move with their pag
 
 Analytics are kept with the numbering they belong to and move with their pages.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`d991cd45b`, shares and the mirror follow the corpus)
 
@@ -269,7 +269,7 @@ The merge joins two sides that were each verified above. In the files this recor
 
 Its parts together; no decision changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`52907d530`, class IRIs made of a page's name)
 
@@ -311,19 +311,19 @@ The merge joins two sides that were each verified above. In the files this recor
 
 Asking the driver for a card returned a panic where there is none; it is an error now, so the server goes on running. The layout stands still without a card: there is no CPU fallback. GET /api/pages and the metadata actor are gone: nothing ever filled it (ADR-2254). So is a test that compared two times of a few milliseconds and said nothing of our code.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`3c5c8674c`, Sixth candidate)
 
 Five reviewed branches together: private names in titles, ontology classes during a sync, figures nobody measures, one ingest path, and the unused pages route. The combination was reviewed and tested at a358dab17.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`8325de27e`, Try for an engine ever more rarely)
 
 Without a card the attempts have a growing pause, the log stays quiet and the desktop says that the layout stands still. What these records decide is unchanged.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`7969cf708`, values checked like text)
 
@@ -339,7 +339,7 @@ All seven reviewed branches are in.
 
 After five failed steps in a row, or a layout that ran away, the settlement answer has engineFailed and the desktop says Layout stopped. A changed force now clears the failed mark; before, it gave one step and the layout stood still for good.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`9f5b4b73c`, spoken replies)
 
@@ -351,7 +351,7 @@ After five failed steps in a row, or a layout that ran away, the settlement answ
 
 engine-breaks e59177741 and spoken-replies e20b6edd2
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`4761828d6`, names in every spelling)
 
@@ -381,7 +381,7 @@ The merge joins two changes to how the text of a page is judged. Relation laws a
 
 names-in-every-spelling c1857c582
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`b6c9fcde5`, the headset's pieces together)
 
@@ -393,10 +393,32 @@ Several branches of the headset meet here, each verified on its own above. Where
 
 The server's whole address got a second /solid. What is read for one person is not given to the next. The governing documents no longer name the removed agent memory.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-26 (`b1381d6ad`, fix(client): the pod is asked for where the page came from)
 
 The server may name itself without the port. A pod it does not delete is reported. The documents say where agents' memory and saved views lie.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
+
+## Checked 2026-12-26 at `2092e3cfe`, clause by clause
+
+**Holds as far as the source can show.** 1 clauses hold, 0 differ, 9 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+
+16 earlier sections above claimed that the decision holds although nobody had checked it; they say so now.
+
+**Not shown**
+
+- Overall: adopt the learned relation law as core estate infrastructure
+- I1. relational-field drops its standalone [workspace] and joins the root workspace once it has a lib.rs and builds
+- I2. One corpus parser: the learner uses VisionClaw's parser and history service, no second reader kept
+- I3. A versioned mapping table from learned types to registry entries, with entries for the six types that have none
+- I4. Releases and ledger entries travel as signed events on the existing Nostr identity and crates
+- M1. Agents act only under a signed mandate scope and every release is charged to a ledger
+- M2. Owners written at creation; every read path filters server-side; rooms bound to spaces; highlights and settings session-scoped
+- M3. The live engine runs the learned law; ghosts stay outside the shared physics
+- M4. Signed accept/reject outcomes feed the law's training, joining the Agentbox judgement loop
+
+**Holds**
+
+- I5. ADR-2174 corrected to describe the live typed registry (`docs/adr/ADR-2174-layout-forces-are-learned-per-relation-type.md:23`)

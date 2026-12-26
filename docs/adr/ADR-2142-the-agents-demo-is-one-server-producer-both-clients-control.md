@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 32872641c0e915828bee564ddf0b3434571a8390
+verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 verified_paths: [src/actors/agent_demo_director.rs, src/actors/agent_roster_feed.rs, src/actors/agent_beam_actor.rs, client/src/features/bots/agentMarkerPass.ts, client/src/store/agentTargetStore.ts, client/src/features/bots/virtualAgents.ts, tests/fixtures/agents/real-agent-frames.v1.json]
 owner: jjohare
 review_trigger: "Activation (staged → live): the demo started from one client and observed running on the other (desktop and headset) against a backend built from main. Review: any change to the demo's events or ids, to who can start it, or to what reads the agent-action rail"
@@ -185,16 +185,38 @@ The desktop's holding back of agent actions after a reconnect and main's `blocke
 
 The analysis store makes a new version only when a value changes, the gems are coloured again only then, and the scene's edge is measured only while there are agents.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-26 (`1492ab7f7`, fix(client): cycle colours follow each report; silent agents no longer count)
 
 From the reviews of #182 and #183: a new cycle report of the same size is painted, the scene is not measured for agents that are only still listed, and a test for a change that an unchanged node follows.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-26 (`32872641c`, fix(settings): colour rows show the colour drawn; four that did nothing are gone)
 
 A kind of agent without a set colour shows its own colour, not white. "Default / Other" colours every kind without one. The three edge colours per mode and the agents' base colour had no effect.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
+
+## Checked 2026-12-26 at `2092e3cfe`, clause by clause
+
+**Holds as far as the source can show.** 9 clauses hold, 0 differ, 1 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+
+3 earlier sections above claimed that the decision holds although nobody had checked it; they say so now.
+
+**Not shown**
+
+- A real agent's roster entry and its tool-use actions join live into one agent on both clients
+
+**Holds**
+
+- D1: one server director produces the demo's agents and timings and sends through the client coordinator; frames are encoded per … (`src/actors/agent_demo_director.rs:47-85`, `src/actors/client_coordinator_actor.rs:613-650`)
+- D2: the demo does not touch the agent hub or stored graph (`src/actors/agent_demo_director.rs`)
+- D3: both clients control it through one authenticated route and poll its state (`src/handlers/api_handler/agents_demo.rs:18-60`, `api_handler/mod.rs:123`)
+- D4: reserved ids, retired at the end or on stop, and expiring when frames cease (`agentDemo.ts:47`, `agentTargetStore.ts`)
+- D5/D6: nothing in the frames says demo; targets are public, non-agent nodes only (`src/actors/agent_demo_director.rs:491-515`)
+- D7 as amended: beams, labels, trails, collaboration edges and payment labels start at the one drawn marker position (`agentMarkerPass.ts`, `VirtualAgentMarkers.tsx:68-74`)
+- D8: the clients' own demo generators and legacy bots graph paths are deleted (`agent_demo_director.rs`)
+- Real agents: the roster feed sends identity and lifecycle state frames (5 s keep-alive, held finished agents, retired), and a … (`src/actors/agent_roster_feed.rs`, `src/actors/agent_beam_actor.rs`)
+- Agent updates and the mock-agents route need a signed-in caller (`src/handlers/bots_handler.rs:128-160`, `src/handlers/bots_visualization_handler.rs:270`)

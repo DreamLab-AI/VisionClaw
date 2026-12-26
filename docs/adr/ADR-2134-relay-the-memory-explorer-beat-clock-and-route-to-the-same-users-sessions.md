@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 08b332c60bdf8c1669d637d7878b6596b24e03a1
+verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 verified_paths: [src/handlers/socket_flow_handler/session_relay.rs, src/handlers/socket_flow_handler/message_routing.rs, src/actors/client_coordinator_actor.rs, crates/visionclaw-protocol/src/socket_flow_messages.rs, client/src/features/visualisation/memoryCloud/xrRelay.ts, xr-client/rust/src/beat.rs, xr-client/rust/src/pulse.rs, xr-client/scripts/beat_pulse.gd]
 owner: jjohare
 review_trigger: "Activation (staged → live): a desktop and headset filmed side by side with phase error below 30 ms. Review: a second consumer of beatClock or memoryRoute; any request to relay across users or rooms; a headset receipt showing desktop/headset phase error above 30 ms; a change to RECORD_AUDIO policy"
@@ -243,13 +243,13 @@ A community search keeps its place until its thread ends, an unchanged graph is 
 
 Main with pins that follow their page (#117) is in, and two tests of the client coordinator wait for their reply. What this record describes has not changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`eec9d8291`, main taken in: numbers that stay, one search on the host)
 
 Main with #120 and #121 is in. What this record describes has not changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`7427bc7c9`, merge of the headset tidy-up with main)
 
@@ -261,13 +261,13 @@ The merge joins two sides that were each verified above. The only file outside t
 
 Main taken in after #125, which changes the headset client only.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`b922d77ed`, analytics follow their page)
 
 Results carry the numbering they were worked out for; values move with their pages at a renumbering (ADR-2252, point 16).
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`d7320614c`, the headset's menus)
 
@@ -279,10 +279,34 @@ Results carry the numbering they were worked out for; values move with their pag
 
 Its parts together; no decision changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`08b332c60`, Retries for node sets)
 
 Pauses and counts only; no decision changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
+
+## Checked 2026-12-26 at `2092e3cfe`, clause by clause
+
+**Every clause in force holds in the source.** 15 clauses hold, 0 differ, 0 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+
+6 earlier sections above claimed that the decision holds although nobody had checked it; they say so now.
+
+**Holds**
+
+- beatClock and memoryRoute go to every other session with the sender's pubkey and to no other session (`src/handlers/socket_flow_handler/message_routing.rs:59-63`, `session_relay.rs`)
+- A sender with no authenticated pubkey gets one error frame and nothing is relayed (`session_relay.rs:338-349`)
+- beatClock validation: bpm 40-220, confidence 0-1, phaseAt finite and >= 0, source off/file/tap/spotify (`session_relay.rs:42-45`)
+- memoryRoute validation: non-blank snapshotId up to 128, path up to 64 rows with any bad entry rejecting, sidecar filtered to 64, … (`session_relay.rs:164-206`)
+- The rules are the headset parser's, and both suites read memory_route_cases.json (`xr-client/rust/src/memory_route.rs:516-560`, `session_relay.rs:593`)
+- The raw frame is at most 16 KiB; the relayed frame is rebuilt from validated fields only and stamped with serverTime (`session_relay.rs:32`)
+- With sentAt present, phaseAt is rebased onto the server clock (`session_relay.rs:125-137`)
+- The JSON pong carries serverTime; the headset uses serverTime - (sent + rtt/2) from the minimum-RTT sample of the last eight (`src/handlers/socket_flow_handler/types.rs:178-191`, `crates/visionclaw-protocol/src/socket_flow_messages.rs:131-145`)
+- At most one relay per 250 ms per session and per kind, with the newest held frame flushed at the end (`session_relay.rs:30`)
+- The desktop sends beat changes plus a 2 s heartbeat while on, one off frame when it stops, and a live route every 10 s (`client/src/features/visualisation/memoryCloud/xrRelay.ts:44-46`, `memoryCloudInstance.ts:41`)
+- Every route frame carries a fresh seq and sentAt; the headset orders by (sentAt, seq) (`xrRelay.ts`, `memory_route.rs:599-604`)
+- The headset drops a relayed clock after 6.5 s of silence (`xr-client/rust/src/beat.rs:368`)
+- SetClientId forwards an upgrade-time pubkey as AuthenticateClient (`src/handlers/socket_flow_handler/actor_messages.rs:14-31`, `http_handler.rs:126-128`)
+- Amendment 2026-10-07: optional sidecarTotal and sidecarAgree, sent only when they describe the rows sent, relayed only as a … (`xrRelay.ts`, `session_relay.rs:206-214`)
+- Consequences: under reduced motion nothing pulses; beat microphone audio is opt-in and never sent (`beat.rs:543-546`, `beat_pulse.gd:52`)

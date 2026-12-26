@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: a1e5246071fcd4470efea58fb03803b7051e1129
+verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 verified_paths: [src/gpu/mod.rs, src/actors/gpu/connected_components_actor.rs, src/handlers/socket_flow_handler/mod.rs, src/handlers/socket_flow_handler/actor_messages.rs, src/handlers/socket_flow_handler/types.rs, tests/gpu_safety_tests.rs]
 owner: jjohare
 review_trigger: Any reintroduction of a message type, module or kernel with no caller at merge time
@@ -271,7 +271,7 @@ The features withdrawn by ADR-2247 left these paths, and `revamp/land` was merge
 
 A grab the server ended keeps its page; own pins can be taken off when the page is hidden.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`46d704421`, Groups stay steady from run to run)
 
@@ -281,10 +281,33 @@ Decisions are plain functions now and drags are tested against the engine; no de
 
 Its parts together; no decision changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`a1e524607`, Steady decisions)
 
 The settings file and tests; no decision changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
+
+## Checked 2026-12-26 at `2092e3cfe`, clause by clause
+
+**The code differs from this record in the points below.** 7 clauses hold, 2 differ, 0 cannot be shown from the source, 1 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+
+3 earlier sections above claimed that the decision holds although nobody had checked it; they say so now.
+
+**Differs**
+
+- One deletion, `apsp_module`, has no breadcrumb. (VC-RECORDS-WORDING)
+- The path routes send `ComputeSSP`; nothing sends `ComputeShortestPaths` to the two GPU handlers this record keeps. (VC-RECORDS-WORDING)
+
+The decision is not changed by this note. The ids are rows of the open-work register.
+
+**Holds**
+
+- StreamingPipeline, UpdateComponentEdges and cached_edges, VisualAnalyticsGPU/Engine, TSNode/TSEdge are deleted (`src/gpu/streaming_pipeline.rs`, `src/gpu/mod.rs:27`)
+- PushDirective and directive queueing are deleted (`src/utils/websocket_heartbeat.rs:17`, `tests/orchestration_improvements_test.rs`)
+- approximate_apsp_kernel and UnifiedGPUCompute::apsp_module are deleted (`gpu_landmark_apsp.cu`)
+- Dead code is deleted, not stubbed, gated or left with a future-use comment (`src/actors/gpu/connected_components_actor.rs:213-226`)
+- The ComputeAPSP handler is retained and returns an explicit NFR-7 refusal naming the O(n^2) reason (`src/actors/gpu/shortest_path_actor.rs:284-301`)
+- ComputeShortestPaths and ComputeConnectedComponents handlers are retained on GPUManagerActor and GraphAnalyticsSupervisor (`src/actors/gpu/gpu_manager_actor.rs:759`, `src/actors/gpu/graph_analytics_supervisor.rs:514`)
+- ADR-2053 makes ComputeConnectedComponents the live entry for the /pathfinding routes (`pathfinding.rs:413`, `gpu_routes.rs`)

@@ -3,11 +3,11 @@ id: ADR-2244
 title: A loaded graph is grouped into communities once, without anyone asking
 date: 2026-12-23
 decision_status: accepted
-implementation_status: complete
+implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 24242e0bdd5e669d1592631e159b98c27e88d144
+verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 verified_paths: [src/actors/graph_service_supervisor.rs, src/actors/gpu/clustering_actor.rs, src/utils/unified_gpu_compute/leiden.rs, src/utils/unified_gpu_compute/community.rs, src/utils/unified_gpu_compute/lifecycle_gpu_tests.rs]
 relates: [ADR-2191, ADR-2206]
 owner: jjohare
@@ -73,13 +73,13 @@ The first eight seconds of a graph whose physics is off may now be spent in its 
 
 The physics actor keeps the clustering settings for whichever engine arrives, and its own engine, built only if none does, knows where to publish positions. What a step computes and what is stored are unchanged.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`37953a886`, community detection once)
 
 Community detection runs once per graph and settings, and the route refuses detector values that the engine cannot use (ADR-2140, amendment of 2026-12-24). Nothing else here changes.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`49df75006`, a node keeps its number across a reload)
 
@@ -89,19 +89,19 @@ A node keeps its number when the graph is loaded again (ADR-2252, point 15), and
 
 Community detection reads each link once and is otherwise unchanged (ADR-2061, amendment of 2026-12-24). Nothing this record describes has changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`35c228cfa`, community weights added up on the host)
 
 The host adds up community weights between Louvain passes, in node order (ADR-2061). Nothing this record describes has changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`eaf3fd247`, communities contracted on the host, main taken in)
 
 Communities are contracted on the host in node order, and two clustering kernels are gone (ADR-2061, ADR-2238). Main with pins that follow their page (#117) is in. What this record describes has not changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`b7daef001`, communities found on the host)
 
@@ -111,31 +111,31 @@ Louvain and Leiden run on the host (ADR-2061, amendment of 2026-12-24); their ke
 
 Main with the linear, repeatable community detection (#118) is in; it does not touch node numbers. What this record describes has not changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`0be5e3dc4`, tests and texts from the review)
 
 Tests from the independent review and corrections to ADR-2252, points 13 to 15. No behaviour described here has changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`1ea005d09`, main taken in: a node keeps its number)
 
 Main with numbers that stay across a reload (#120) is in. What this record describes has not changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`799f2324b`, community search beside the layout)
 
 The community search runs on a copy of the links while the layout goes on (ADR-2061, amendment of 2026-12-24). Nothing else this record describes has changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`26581b016`, one community search at a time)
 
 A community search keeps its place until its thread ends, an unchanged graph is not searched again, and detection runs take turns (ADR-2061, amendment of 2026-12-24). What this record describes is as it was.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`8dd1d2bca`, steady groups with one search at a time)
 
@@ -145,13 +145,13 @@ Community searches start from the previous groups, one at a time, and a communit
 
 Main with #120 and #121 is in. What this record describes has not changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`31a4379bc`, main and #122 taken in)
 
 Main with #120 and #121, and #122, are in. What this record describes has not changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`2479c8201`, GPU tests do not skip unseen)
 
@@ -161,34 +161,58 @@ Tests only: a GPU test fails when a card is required and says so when it skips.
 
 Results carry the numbering they were worked out for; values move with their pages at a renumbering (ADR-2252, point 16).
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`d6d762b00`, main with #130)
 
 Main merged; GPU tests ask for their device through test_device.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`b93a5041b`, every whole-graph route has its test)
 
 The cited code holds.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`46d704421`, Groups stay steady from run to run)
 
 Decisions are plain functions now and drags are tested against the engine; no decision changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`48e882542`, Steady decisions)
 
 The settings file and tests; no decision changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`24242e0bd`, an emptied graph store is filled again)
 
 In `graph_service_supervisor.rs` one comment changed.
 
 **The decision holds.** Checked by reading the diff.
+
+## Checked 2026-12-26 at `2092e3cfe`, clause by clause
+
+**The code differs from this record in the points below.** 9 clauses hold, 1 differ, 0 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+
+17 earlier sections above claimed that the decision holds although nobody had checked it; they say so now.
+
+**Differs**
+
+- A community run chosen through `/api/analytics/community/detect` is not remembered, so the next load replaces its groups (`clustering_actor.rs:684`, `:775`). (VC-COMMUNITY-RUN-FORGOTTEN)
+
+The decision is not changed by this note. The ids are rows of the open-work register.
+
+**Holds**
+
+- One run, eight seconds after the stored graph is loaded and handed to the GPU (`src/actors/graph_service_supervisor.rs:986`, `src/main.rs:652`)
+- A newer load replaces a run that is still waiting (`graph_service_supervisor.rs:576-584`)
+- The choice is kept in memory, so a restart returns to the default (`clustering_actor.rs:58`)
+- K-means and DBSCAN are not repeated (`clustering_actor.rs:750-803`)
+- A result below the modularity gate changes nothing (`clustering_actor.rs:1317-1326`)
+- Failed runs are tried again every 15 s, five tries in all; 'no clear groups' is not repeated (`graph_service_supervisor.rs:51-52`)
+- VISIONCLAW_AUTO_COMMUNITY_ENABLED=0 turns it off; =1 also adds the repeating pass every 60 s (`graph_service_supervisor.rs:56-65`)
+- PageRank, anomaly and connected components stay opt-in (`graph_service_supervisor.rs:199-240`)
+- Consequence: the repeating pass runs Leiden or the last choice, not always Louvain (by search)

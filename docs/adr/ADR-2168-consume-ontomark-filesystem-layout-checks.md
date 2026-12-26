@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 790974b740fa742b4619d96b79c6481eda58e483
+verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 verified_paths: [Cargo.toml, Cargo.lock, crates/vault/Cargo.toml, crates/vault/src/main.rs, crates/vault/tests/shared_layout.rs, src/services/corpus_source/local.rs]
 owner: jjohare
 review_trigger: a layout or discovery change, Ontomark dependency upgrade, or producer cutover
@@ -223,7 +223,7 @@ Governed changes in `c108c4b97..2a820b9ce`, branch `revamp/server-truth`: `Cargo
 
 The graph store is built from Oxigraph 0.4.11 with RocksDB's log reuse switched off, and flushed after each sync again (ADR-2253). What is read, written and served is unchanged.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`1de00147b`, ADR-2262)
 
@@ -235,7 +235,7 @@ The graph store is built from Oxigraph 0.4.11 with RocksDB's log reuse switched 
 
 Main with one engine per start (#107), the reload that keeps places (#111) and the headset's voice (#115) taken in; none of them touches how the store is opened or flushed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`5f78b4651`, review of ADR-2264 and main taken in)
 
@@ -247,7 +247,7 @@ The only change to `Cargo.toml` since is the comment on `secp256k1`, which now n
 
 The cited code holds.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`ed004f546`, links to hidden pages, shares judged by identity)
 
@@ -269,16 +269,38 @@ The cited code holds.
 
 The .env reader, two argument checks and the help of the vault commands changed; no setting has another meaning.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`f8e2f39f7`, The fourth candidate)
 
 Its parts together; no decision changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`790974b74`, server-tidy with the fifth candidate)
 
 `local.rs` gains the reading of the roster. The layout checks are as before.
 
 **The decision holds.** Checked by reading the diff to main.
+
+## Checked 2026-12-26 at `2092e3cfe`, clause by clause
+
+**Every clause in force holds in the source.** 13 clauses hold, 0 differ, 0 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+
+5 earlier sections above claimed that the decision holds although nobody had checked it; they say so now.
+
+**Holds**
+
+- vault/shared-layout and server shared-corpus-layout are default features (`crates/vault/Cargo.toml:20-22`, `Cargo.toml:260-262`)
+- Registry dependency ontomark-compile >=0.6.3,<0.7 without its default reasoner feature (`Cargo.toml:45`, `crates/vault/Cargo.toml:33`)
+- No cross-repository path dependency ships (`Cargo.toml`, `/Cargo.toml`)
+- vault shares canonical ancestor discovery and validates its estate layout (`crates/vault/src/main.rs:440-458`, `src/input/vocabulary.rs:507-523`)
+- vault keeps vault-core vocabulary parsing and the existing producer (`crates/vault/src/main.rs:23`)
+- A layout refusal exits 2 before build promotion (`crates/vault/src/main.rs:416-420`, `crates/vault/tests/shared_layout.rs`)
+- The local source checks configured roots before listing: canonical, inside the repository, no alias, no containment (`src/services/corpus_source/local.rs`, `src/profile/layout.rs:140-165`)
+- Missing optional halves remain skippable (`src/services/corpus_source/local.rs`)
+- Child symlinks are skipped in the page walk (`src/services/corpus_source/local.rs:208-215`)
+- Prefixes and fetched files must stay within the configured roots (`src/services/corpus_source/local.rs:94-111`)
+- Feature-off builds preserve the old path (`src/services/corpus_source/local.rs:92-93`, `crates/vault/src/main.rs:433-439`)
+- Root checks are configuration validation, not a defence against concurrent replacement; GitHub ingestion is outside (`layout.rs:180-189`, `docs/VAULT-corpus-format.md`)
+- The format contract moves to 3.0.0 (`docs/VAULT-corpus-format.md:577`)

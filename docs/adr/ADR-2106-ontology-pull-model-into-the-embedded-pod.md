@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 3c5c8674c971e641f9ac2da93959adba0f5029a2
+verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 verified_paths: [src/services/ontology_generation.rs, .github/workflows/ontology-publish.yml, src/services/ontology_pull.rs, src/main.rs, scripts/ontology/pack-pod-resources.py, client/src/features/ontology/services/jss/contextLoader.ts, client/src/features/ontology/services/jss/schemaParser.ts, env.example, scripts/ontology/build-local-release.sh, docker-compose.unified.yml]
 owner: jjohare
 review_trigger: A pod that becomes reachable from CI (self-hosted runner or public endpoint); a change to the /public/ontology/ resource set; the release channel moving off GitHub (e.g. to the Loom or narrativegoldmine.com).
@@ -351,7 +351,7 @@ Governed change on branch `revamp/presence`: `src/main.rs` gives the presence ro
 
 Compose now gives a signed-in key with no stored role the Viewer role by default (ADR-2245). Nothing this record governs changed. Checked by reading the diff.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verification — 2026-12-23 (`22ae8dbfa`, presence)
 
@@ -381,7 +381,7 @@ The features withdrawn by ADR-2247 left these paths, and `revamp/land` was merge
 
 A node keeps its number when the graph is loaded again (ADR-2252, point 15), and the ontology constraints are mapped with the same numbers. Nothing this record describes has changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`21c4d32b0`, the mirror follows the corpus)
 
@@ -393,7 +393,7 @@ A node keeps its number when the graph is loaded again (ADR-2252, point 15), and
 
 Point 2 amended; the cited code holds.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`e6e9cdf85`, the signature setting is strict)
 
@@ -403,13 +403,13 @@ The first start-up check refuses the same variables as the profile check. The ci
 
 The cited code holds.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`b4b11d808`, the second candidate)
 
 The cited code holds.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`d991cd45b`, shares and the mirror follow the corpus)
 
@@ -427,19 +427,19 @@ The cited code holds.
 
 Merging #148, #150, #151 and #154 onto main changes the files this record cites only as those reviewed pull requests do.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`cde8366c5`, reading the environment)
 
 The cited code holds.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`bafa13cc0`, unreadable settings are named by their place)
 
 The .env reader, two argument checks and the help of the vault commands changed; no setting has another meaning.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`7b935acf5`, ADR-2267)
 
@@ -463,10 +463,43 @@ The merge joins two sides that were each verified above. In `src/main.rs` this b
 
 Asking the driver for a card returned a panic where there is none; it is an error now, so the server goes on running. The layout stands still without a card: there is no CPU fallback. GET /api/pages and the metadata actor are gone: nothing ever filled it (ADR-2254). So is a test that compared two times of a few milliseconds and said nothing of our code.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`3c5c8674c`, Sixth candidate)
 
 Five reviewed branches together: private names in titles, ontology classes during a sync, figures nobody measures, one ingest path, and the unused pages route. The combination was reviewed and tested at a358dab17.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
+
+## Checked 2026-12-26 at `2092e3cfe`, clause by clause
+
+**The code differs from this record in the points below.** 13 clauses hold, 1 differ, 2 cannot be shown from the source, 3 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+
+10 earlier sections above claimed that the decision holds although nobody had checked it; they say so now.
+
+**Differs**
+
+- The browser neither fetches nor pins the ontology from the pod: the code is there and nothing calls it since 2026-12-23. (VC-UNMOUNTED-ONTOLOGY-PARTS)
+
+The decision is not changed by this note. The ids are rows of the open-work register.
+
+**Not shown**
+
+- Parity figures: the local build is byte-identical to the release for three files; 9,595 classes and 352,196 triples
+- Current-state note 2026-12-21: the deployment repository's dev-overlay.yml replaces the mount and gives the new instructions
+
+**Holds**
+
+- Delivery is inverted: the server, under solid-pod-embed, spawns the pull right after the pod state is initialised (`src/main.rs:819-827`, `Cargo.toml:260`)
+- Fetch index.jsonld and compare buildSha and sourceSha with the pod's manifest. An atomic generation is also required. Only if … (`src/services/ontology_pull.rs:360-375`)
+- Every digest is verified before anything is written (`src/services/ontology_pull.rs:378-406`)
+- Amended: staged immutable generation, fsync, then atomic replacement of an active pointer. The pod handler uses the same storage (`src/services/ontology_generation.rs:147-226`, `src/handlers/solid_proxy_handler.rs`)
+- Public-read WAC ACL at /public/ontology/.acl with absolute paths. An existing ACL is preserved (`src/services/ontology_pull.rs:307-334`)
+- Repeats every ONTOLOGY_PULL_INTERVAL_SECS (default one hour, 0 = boot only). The four ONTOLOGY_PULL_* variables are read and … (`src/services/ontology_pull.rs:88-113`)
+- Fail-open: an unreachable release leaves the pod as it was and is logged (`src/services/ontology_pull.rs:493-496`)
+- Workflow: publish-release attaches the resources and SHA256SUMS to the rolling ontology-latest release (`.github/workflows/ontology-publish.yml:287-355`)
+- deploy-jss stays, gated on vars.SOLID_POD_URL, and deploy-target-missing reports that the pull model is in effect (`.github/workflows/ontology-publish.yml:358-363`)
+- Amendment 2026-11-16: the workflow is dispatch-only (`.github/workflows/ontology-publish.yml:3-19`)
+- Amendment 2026-11-16: the base URL is local by default, file:// is read by FileFetch, https still uses HttpFetch, and the code … (`docker-compose.unified.yml:141`, `ontology_pull.rs:49`)
+- Amendment 2026-11-16: build-local-release.sh builds committed HEAD in a detached worktree, runs the gates, publishes … (`scripts/ontology/build-local-release.sh:39-50`)
+- Current-state note 2026-12-21: do not run the builder in agentbox; the script still calls `vault`; nothing schedules it (`scripts/ontology/build-local-release.sh:27`)

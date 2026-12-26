@@ -3,11 +3,11 @@ id: ADR-2147
 title: Inferences carry a re-checkable derivation certificate and proposals carry a consequence delta — Whelk stays the blocker
 date: 2026-10-20
 decision_status: accepted
-implementation_status: complete
+implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: bafa13cc05aada19848b8402c1fbaeab2c3b440b
+verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 verified_paths: [crates/vault/Cargo.toml, crates/vault-core/Cargo.toml, crates/vault/src/certificate.rs, crates/vault/src/propose.rs, crates/vault/src/main.rs, crates/vault-core/src/proposal.rs, crates/vault/tests/certificate_oo_cert.rs, crates/visionclaw-ontology/shapes/ontology-class.shacl.ttl, crates/visionclaw-ontology/src/services/jsonld_validator/shacl.rs]
 owner: jjohare
 review_trigger: "Activation (staged → live): the `vault certify` step of ontology-publish.yml exiting 0 on a published generation. Review: the emitter putting a restriction or an equivalence on the subclass side of rdfs:subClassOf (Whelk parity would no longer be structural), a new release of the oo-cert checker changing the oo-cert/1 grammar, or `vault certify` exiting 1 on a published generation"
@@ -196,4 +196,40 @@ Governed changes in `c108c4b97..2a820b9ce`, branch `revamp/server-truth`: `crate
 
 The .env reader, two argument checks and the help of the vault commands changed; no setting has another meaning.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
+
+## Checked 2026-12-26 at `2092e3cfe`, clause by clause
+
+**The code differs from this record in the points below.** 15 clauses hold, 2 differ, 2 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+
+1 earlier section above claimed that the decision holds although nobody had checked it; it says so now.
+
+**Differs**
+
+- A refusal of Whelk to run blocks a proposal too, not only an inconsistency. (VC-RECORDS-WORDING)
+- No screen shows the consequences: `OntologyProposalList` is mounted nowhere. (VC-UNMOUNTED-ONTOLOGY-PARTS)
+
+The decision is not changed by this note. The ids are rows of the open-work register.
+
+**Not shown**
+
+- 2b. Parity holds on the published corpus (81,396 of 81,396)
+- 3g. The delta is shown to the signer
+
+**Holds**
+
+- 1a. The engine is the rdfs-certificate crate from crates.io 0.1.0, and crates/vault/src/certificate.rs is only the adapter (`crates/vault/Cargo.toml:41`, `crates/vault-core/Cargo.toml:21`)
+- 1b. It records rdfs2, 3, 5, 7, 9 and 11 and writes asserted.tsv, derivations.tsv, asserted.sha256 and scope.tsv (`src/lib.rs:298-386`)
+- 1c. The upstream MIT notice is inside the crate and NOTICE points to it (by search)
+- 1d. oo-cert is never vendored and never a build dependency; it runs as a pinned release binary (`Cargo.toml`, `.github/workflows/ontology-publish.yml:192-207`)
+- 1e. tests/certificate_oo_cert.rs runs the checker when OO_CERT_BIN is set and says so when it is not (`crates/vault/tests/certificate_oo_cert.rs:49-57`)
+- 2a. `vault certify --out` certifies the published graph, reports whelk_parity, and exits 1 when the closures differ (`crates/vault/src/main.rs:1070-1143`, `ontology-publish.yml:181-187`)
+- 3a. Both the base and the patched corpus are certified inside Assessment::of, and the proposal carries `consequences` (`crates/vault/src/propose.rs:102-128`, `crates/vault-core/src/proposal.rs:149-155`)
+- 3b. The delta holds the verdict word, additions and losses over the asserted and derived closure, counts by predicate, bounded … (`src/lib.rs:611-664`)
+- 3c. --certificate-dir writes base/, proposed/ and consequences.json (`crates/vault/src/propose.rs:492-506`, `crates/vault/src/main.rs:993-1003`)
+- 3d. The delta is never a blocker (`crates/vault/src/propose.rs:640-645`)
+- 3f. The 31402 content is the proposal JSON, so the field and the digest are in it (`crates/vault/src/nostr.rs:151`)
+- 4a. ontology-class.shacl.ttl uses sh:nodeKind sh:Literal on rdfs:label (`crates/visionclaw-ontology/shapes/ontology-class.sh`)
+- 4b. The evaluator does not treat a @language value as xsd:string, and enforces sh:Literal and sh:BlankNode (`crates/visionclaw-ontology/src/services/jsonld_validator/shacl.rs:302-311`)
+- 5. Open Ontologies' lifecycle, store, SHACL and tableaux engines and MCP server are not adopted; ADR-2116 stands with `vault … (`Cargo.toml`, `src/handlers/ontology_agent_handler.rs:9`)
+- The publish job runs `vault certify`, re-checks with oo-cert and uploads the reports and the certificate (`.github/workflows/ontology-publish.yml:181-227`)

@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2158]
-verified_commit: 2d095f2424adac2bb7c76c363826c3bc50f3b1af
+verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 verified_paths: [xr-client/scripts/space_portals.gd, xr-client/scripts/spatial_volume.gd, xr-client/scripts/emulated_volume.gd, xr-client/scripts/volume_arrangement.gd, xr-client/scripts/graph_scene.gd, xr-client/scripts/hud.gd, xr-client/scripts/hud_show_pages.gd, xr-client/scripts/xr_prefs.gd, xr-client/materials/portal_membrane.gdshader]
 owner: jjohare
 review_trigger: the first headset session with Enter used (stereo membranes, 90 Hz with an entered 6 m room, comfort of the dim); or XE merging FrameBudgetPass.set_volume_weights
@@ -440,4 +440,41 @@ Several branches of the headset meet here, each verified on its own above. Where
 
 The one write that touches both rules, as cargo fmt wants it.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
+
+## Checked 2026-12-26 at `2092e3cfe`, clause by clause
+
+**The code differs from this record in the points below.** 20 clauses hold, 3 differ, 0 cannot be shown from the source, 2 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+
+1 earlier section above claimed that the decision holds although nobody had checked it; it says so now.
+
+**Differs**
+
+- A room higher than 3 m does not have its bottom at the floor: its middle is never above 1.5 m, so the 60 m room reaches 13.5 m below it. (VC-RECORDS-PROPOSED-BUT-BUILT)
+- Rooms wider than 6 m open in the dark also with motion allowed. (VC-RECORDS-PROPOSED-BUT-BUILT)
+- A change of the room's width drops what the grips did. All three come from ADR-2271, still proposed. (VC-RECORDS-PROPOSED-BUT-BUILT)
+
+The decision is not changed by this note. The ids are rows of the open-work register.
+
+**Holds**
+
+- 1a. 'Entered' is a separate SpacePortals state, not IMMERSIVE. The volume stays BOUNDED and gets room bounds through … (`xr-client/scripts/space_portals.gd:301-342`, `emulated_volume.gd:21`)
+- 1c. The room's frame and handles are hidden. (`xr-client/scripts/emulated_volume.gd:59-69`)
+- 1e. E7 holds for the room; IMMERSIVE and the shim's mapping are untouched. (`spatial_volume.gd`, `native_container_shim.gd:55-69`)
+- 2a. Every other visible, open volume moves to a ring about the user, facing them at eye height; radius = room half-diagonal + … (`space_portals.gd`)
+- 2b. No portal box can meet the room box or another portal, up to the maximum count (separating-axis test). (`space_portals.gd`, `test_space_portals.gd:209`)
+- 2c. No SubViewport, second camera, stencil, or screen or depth sampling for portals. (`portal_membrane.gd`)
+- 3. Membrane: unshaded, blend_add, depth_draw_never, cull_disabled, depth test on; rim, edge glow and fresnel; pulse only when … (`xr-client/materials/portal_membrane.gd`, `space_portals.gd`)
+- 4a. Entering is an explicit HUD action, volume_enter:<id>, which reads Leave (volume_leave) while entered; entering another … (`hud_show_pages.gd:124-125`, `graph_scene.gd:2957-2960`)
+- 4c. Trigger, grip and two-hand bindings are unchanged. (`graph_scene.gd`)
+- 4d. Walk-through is off by default (xr.portal_walkthrough); 0.25 s dwell; re-arms after 0.3 m outside every portal (scaled by the … (`xr_prefs.gd:23`, `space_portals.gd`)
+- 5a. The first enter snapshots the arrangement and Leave restores it exactly (arrangement transform and, per volume, transform, … (`volume_arrangement.gd`, `space_portals.gd`)
+- 5b. While entered, bring_to_front is refused for every caller, box grips are ignored, and Reset Layout leaves first. (`volume_arrangement.gd:208-211`, `graph_scene.gd`)
+- 5c. (2026-12-25) Both grips move, turn and scale the room and its portals, but not while the view is dark for a change; grips … (`graph_scene.gd:4579-4620`, `test_grip_in_a_room.gd`)
+- 5e. (2026-12-25) Only the wearer's own view turns; other people stay life-size where they stand. (`graph_scene.gd:4696`, `graph_scene.gd:1438-1439`)
+- 6a. Reduced motion on: 0.12 s dim (black quad 0.2 m ahead), instant snap with content fit while dark, dim back; includes portal … (`space_portals.gd`)
+- 6c. Leave and swap always dim; an arrangement carrying a two-hand transform dims; only Reset Layout leaves instantly. (`graph_scene.gd:911`)
+- 6d. The reduced-motion flag is read through _refresh_reduced_motion. (`graph_scene.gd:5609-5616`)
+- 7. Refusals return false and change nothing: native arm active or pending; unknown, closed, hidden or offline target; already … (`space_portals.gd`, `graph_scene.gd:1848-1857`)
+- 8. The ring stays the default, portal mode is opt-in, and Codescape drag is still refused locally in portal mode. (`backend_caps.gd`, `graph_scene.gd:362-383`)
+- 9. Budget hook: weights 1.0 for the entered volume and 0.15 for the others, all 1.0 on leave, guarded by has_method. (`space_portals.gd`, `graph_scene.gd:1862-1868`)

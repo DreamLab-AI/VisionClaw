@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2033, ADR-2172]
-verified_commit: 2d095f2424adac2bb7c76c363826c3bc50f3b1af
+verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 verified_paths: [xr-client/scripts/graph_scene.gd, xr-client/scripts/hud.gd, xr-client/scripts/hud_decisions.gd, xr-client/scripts/xr_theme.gd, xr-client/rust/src/interaction.rs, xr-client/scenes/HUD.tscn, xr-client/scenes/RadialMenu.tscn]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first headset session with two people in one room; a change to the drag protocol
@@ -195,4 +195,33 @@ Several branches of the headset meet here, each verified on its own above. Where
 
 The one write that touches both rules, as cargo fmt wants it.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
+
+## Checked 2026-12-26 at `2092e3cfe`, clause by clause
+
+**The code differs from this record in the points below.** 13 clauses hold, 2 differ, 0 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+
+1 earlier section above claimed that the decision holds although nobody had checked it; it says so now.
+
+**Differs**
+
+- Presses that come too early are ignored without a word. (VC-HEADSET-OFF-KEEPS-HOLD)
+- Taking the headset off does not end a hold on a node. (VC-HEADSET-OFF-KEEPS-HOLD)
+
+The decision is not changed by this note. The ids are rows of the open-work register.
+
+**Holds**
+
+- 1. A controller without tracking data presses, grips, holds and points at nothing (`xr-client/scripts/graph_scene.gd:476`)
+- 2. A press selects; the drag is sent after 0.3 s, or at 5 cm, or 2 degrees where that is more (`graph_scene.gd:1059-1062`)
+- 3. The headset does not take a node another person holds, says who holds it, and does not count the wearer's own desk (`graph_scene.gd:5123-5133`)
+- 4a. A hold ends before anything but the hand moves or hides its node (by search)
+- 4b. A hold ends when the app pauses or loses focus (by search)
+- 4d. Node travel is refused while holding; tracking may be lost for 0.15 s (by search)
+- 5. An irreversible shared control takes two presses 0.6 to 6 s apart; an early press restarts the wait; leaving the page or a … (`xr-client/scripts/hud.gd:371-391`, `hud_decisions.gd`)
+- 5 as later amended: the demonstration and arranging round a node take two presses unless nobody else is in the room (`hud_agents_pages.gd:68-71`, `node_menu.gd:63-76`)
+- 6a. Panel and node menu skip the depth test, draw over nodes, then write depth; hands and rays draw after them, depth-tested (`xr_theme.gd:115-126`, `hud.gd:145`)
+- 6b. The hand hint skips the depth test and draws over every node (`hand_input.gd:237-239`)
+- 7a. Approve and Deny count only 0.8 s after the card opens, is uncovered or returns from the keys; panel within 45 degrees; no … (`hud_decisions.gd`, `hud.gd:400`)
+- 7c. A panel takes no press from behind; reasoning belongs to its case (`graph_scene.gd:4450`)
+- 8. Hover, select, node menu and drag use one rule, reach: own radius plus 2 cm, or 1.5 degrees (`xr-client/rust/src/interaction.rs:81`, `graph_scene.gd:5032`)

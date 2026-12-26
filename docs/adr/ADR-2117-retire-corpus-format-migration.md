@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: bafa13cc05aada19848b8402c1fbaeab2c3b440b
+verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 verified_paths: [crates/vault/src/main.rs, crates/vault-core/Cargo.toml]
 owner: jjohare
 review_trigger: "any reintroduction of a corpus-format converter, a JSON-LD fence reader or migration mapping types; a second supported authored format"
@@ -154,4 +154,21 @@ The socket sign-in branch and its later tests are merged; comments, some test na
 
 The .env reader, two argument checks and the help of the vault commands changed; no setting has another meaning.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
+
+## Checked 2026-12-26 at `2092e3cfe`, clause by clause
+
+**Every clause in force holds in the source.** 8 clauses hold, 0 differ, 0 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+
+1 earlier section above claimed that the decision holds although nobody had checked it; it says so now.
+
+**Holds**
+
+- Remove vault migrate and its implementation (`crates/vault/src/main.rs:49-101`)
+- Remove vault-core's migration feature, JSON-LD fence reader and migration mapping types (`crates/vault-core/Cargo.toml`)
+- Proposal diff rendering moves to a shared helper (`crates/vault/src/diff.rs:9`, `lib.rs:68`)
+- Convert the 50 regression fixtures to canonical Obsidian input and keep their immutable publication references (`golden_parity.rs`)
+- New imports supply canonical Markdown/frontmatter through the current creation/proposal workflow (`crates/vault/src/main.rs`, `src/services/page_parser.rs:3-14`)
+- Retain rejection of obsolete authoring syntax (`crates/vault/src/validate.rs:216`)
+- Retain current body and fence repair (`crates/vault/src/main.rs:138-144`, `repair.rs`)
+- Stated consequence: there is one supported authored format (`Cargo.toml:342-343`, `src/bin/validate_md.rs`)

@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 73cf094e59b87325d51b1ab5ab453a9f28f89cb9
+verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 verified_paths: [crates/visionclaw-backup/src/run.rs, crates/visionclaw-backup/src/checkpoint.rs, crates/visionclaw-backup/tests/restore_roundtrip.rs, src/services/ontology_checkpoint.rs, src/services/data_reconciliation.rs, docs/how-to/store-backup-restore.md]
 owner: jjohare
 review_trigger: an Oxigraph/RocksDB data-loss incident, a restore drill, or any change to scripts/backup-sqlite.sh's membership contract
@@ -283,28 +283,56 @@ Governed changes in `bd1b49b28..94ec690d8`:
 
 The graph store is built from Oxigraph 0.4.11 with RocksDB's log reuse switched off, and flushed after each sync again (ADR-2253). What is read, written and served is unchanged.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`c5db07bf0`, guide and guards)
 
 Only the operators' guide, the guard tests and the counts have changed since the last verification.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`506727c10`, guide)
 
 Only the operators' guide has changed since the last verification.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`f7f9ba680`, guide)
 
 Only the operators' guide has changed since the last verification.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`73cf094e5`, ADR-2267)
 
 `docs/how-to/store-backup-restore.md`: one line now says the asserted graph is rebuilt from the corpus, where it said GitHub. The restore policy is unchanged.
 
 **The decision holds.** Checked by reading the diff.
+
+## Checked 2026-12-26 at `2092e3cfe`, clause by clause
+
+**The code differs from this record in the points below.** 6 clauses hold, 1 differ, 4 cannot be shown from the source, 1 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+
+4 earlier sections above claimed that the decision holds although nobody had checked it; they say so now.
+
+**Differs**
+
+- The skew between the two stores is not bounded by the time between two steps of one run: the graph comes from an earlier checkpoint, up to the greatest age allowed. (VC-RECORDS-WORDING)
+
+The decision is not changed by this note. The ids are rows of the open-work register.
+
+**Not shown**
+
+- 1. The backup is scheduled
+- 2. RPO and RTO are declared numbers, recorded in docs/DATA-authority-erasure.md and re-measured
+- 2. An undeclared RPO or RTO is treated as a failing backup
+- Ruling of 2026-11-16: backups go to the NAS destination
+
+**Holds**
+
+- 1. A backup routine takes a consistent point-in-time Oxigraph snapshot with a sha256 per artefact (`crates/visionclaw-backup/src/run.rs:108-300`, `checkpoint.rs`)
+- 3. Oxigraph is a required member; a failed or missing one publishes nothing (`crates/visionclaw-backup/src/run.rs:15-24`, `tests/restore_roundtrip.rs:277`)
+- 4. Restore policy is documented per graph, with provenance restore-only (`docs/DATA-authority-erasure.md:421-432`)
+- 5. No cross-store consistency is claimed (`docs/DATA-authority-erasure.md:202-204`)
+- Ruling of 2026-11-16: periodic in-server checkpoint, stale ones refused, a failure is a retried warning (`src/services/ontology_checkpoint.rs:23-125`, `crates/visionclaw-backup/src/checkpoint.rs:256`)
+- Acceptance: provenance stays append-only after a restore (`tests/restore_roundtrip.rs:504`)

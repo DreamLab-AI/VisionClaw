@@ -3,11 +3,11 @@ id: ADR-2270
 title: The headset shows six places of its own, each mapped to the shared sections
 date: 2026-12-24
 decision_status: proposed
-implementation_status: complete
+implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 32872641c0e915828bee564ddf0b3434571a8390
+verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 verified_paths: [xr-client/scripts/hud_ia.gd, xr-client/scripts/hud.gd, xr-client/scripts/hud_widgets.gd, xr-client/scripts/hud_state_button.gd, xr-client/scripts/node_menu.gd, xr-client/scripts/radial_menu.gd, xr-client/scripts/back_history.gd, xr-client/scripts/voice_card.gd, xr-client/data/ia.json]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first person to use the panel in a headset; a section added to or taken from ia.json; a control that finds no place
@@ -115,7 +115,7 @@ Several branches of the headset meet here, each verified on its own above. Where
 
 The one write that touches both rules, as cargo fmt wants it.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`2175efee9`, feat(client): page and ontology nodes shine in their own colour)
 
@@ -123,7 +123,7 @@ The glow was a fixed blue or violet, dimmed by quality, age and authority; it hi
 scale. Gem Glow and Gem Pulse act now, four controls without effect are gone, and Gem IOR is
 called Edge Reflection, since it acts on edges alone (ADR-2273).
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`4260f9274`, fix(client): one glow for pages and ontology nodes, and a touch that shows on every colour)
 
@@ -131,16 +131,48 @@ From the review of 12d882001: the strength of the glow follows Gem Glow and Gem 
 brightening by an agent's touch is no longer capped, five controls nothing reads are gone, and
 GemNodes and GlassEdges have tests that catch the reviewer's plants.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-26 (`3170d10ce`, fix(client): a setting without a value shows what acts)
 
 Edge memory budget showed 0 while the renderer used 65,536. Label Layout Cadence is removed: nothing has read it since ADR-2186.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-26 (`32872641c`, fix(settings): colour rows show the colour drawn; four that did nothing are gone)
 
 A kind of agent without a set colour shows its own colour, not white. "Default / Other" colours every kind without one. The three edge colours per mode and the agents' base colour had no effect.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
+
+## Checked 2026-12-26 at `2092e3cfe`, clause by clause
+
+**The code differs from this record in the points below.** 15 clauses hold, 3 differ, 0 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+
+5 earlier sections above claimed that the decision holds although nobody had checked it; they say so now.
+
+**Differs**
+
+- Several controls have other words than the desktop, among them "Demonstration" and "Space between planes". (VC-MENUS-PARTLY-BUILT)
+- Some messages of a failure do not say what to do. (VC-MENUS-PARTLY-BUILT)
+- Not everything that can be pressed can be said. (VC-MENUS-PARTLY-BUILT)
+
+The decision is not changed by this note. The ids are rows of the open-work register.
+
+**Holds**
+
+- 1a. ia.json is the one map, generated from the desktop's registry (`client/scripts/emit-settings-manifest.ts:18-29`, `xr-client/data/ia.json`)
+- 1b. Six places (Show, Find, Agents, Room, Layout, Settings); each page names its sections and all seven are covered; tests hold … (`xr-client/scripts/hud_ia.gd`, `xr-client/tests/unit/test_hud_ia.gd:67`)
+- 1c. Pointing at a page's button says where its controls are on the desktop (`xr-client/scripts/hud.gd`, `test_hud_ia.gd:83`)
+- 2b. Two levels at most, at most eight choices at once, longer lists scroll or turn pages (`hud_ia.gd`, `node_menu.gd`)
+- 3a. Back, Fit view, Mute and Legend are on every page, in the lower half (`hud.gd`, `test_hud_ia.gd:116`)
+- 3b. Back undoes the last jump, Enter, Fit view or box brought to the front, only what that step changed and what its hint names, … (`graph_scene.gd:1890`, `space_portals.gd:438`)
+- 3c. No control names a node that the present graph does not have (`graph_scene.gd`, `test_stale_names.gd`)
+- 4a. One look for a state: name left, sign and word right, or a dash and why not (`xr-client/scripts/hud_state_button.gd`, `hud_widgets.gd`)
+- 4b. The microphone is "☐ Mic idle", "● Mic on", "▲ Sending" or "× Muted" on the panel and the voice card (`xr_theme.gd:29-32`, `hud.gd`)
+- 5. The node menu has fixed places, leaves out what makes no sense, lists names as whole lines, keeps its size to the eye and … (`node_menu.gd`, `radial_menu.gd`)
+- 6a. Pin is for everyone and counts when the server says so; "asking…" until then, and why not on refusal; no Unpin all (`node_menu.gd`)
+- 6b. Arranging round a node and the demonstration take a second press unless the room has said that nobody else is in it (`node_menu.gd`, `hud_agents_pages.gd`)
+- 6c. Layout mode, rings and forces take one press and say "for everyone" (`hud_layout_pages.gd:49`)
+- 7. Voice shows, hides, moves, opens and mutes; it does not unmute and changes nothing that others see (`xr-client/rust/src/voice_command.rs:14-36`, `voice_control.gd`)
+- 8. Sizes are given in degrees, and a panel summoned by a bare hand stands at 0.46 m (`docs/XR-client.md:1374-1387`, `graph_scene.gd:4181-4185`)

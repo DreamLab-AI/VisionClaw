@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 793521f42c44143a85343153ad7c4d1c02988466
+verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 verified_paths: [client/src/features/graph/overview/edgeDensity.ts, client/src/features/graph/overview/nodePositionTexture.ts, client/src/features/graph/overview/OverviewNodes.tsx, client/src/features/graph/overview/haloPlan.ts, client/src/features/graph/overview/tubeSelect.ts, client/src/rendering/materials/OverviewEdgeMaterial.ts, client/src/features/graph/utils/sceneFitBounds.ts, client/src/features/graph/hooks/useCameraAutoFit.ts, client/src/features/graph/hooks/useGraphSelection.ts, client/src/features/graph/state/highlightMask.ts]
 relates: [ADR-2180, ADR-2181, ADR-2182, ADR-2183, ADR-2184, ADR-2186, ADR-2189]
 owner: jjohare
@@ -84,17 +84,43 @@ The glow was a fixed blue or violet, dimmed by quality, age and authority; it hi
 scale. Gem Glow and Gem Pulse act now, four controls without effect are gone, and Gem IOR is
 called Edge Reflection, since it acts on edges alone (ADR-2273).
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`3519d59f4`, feat(client): Fit frames what a filter leaves)
 
 While a clause of Explore is active the dock's button reads Fit matches and frames the nodes that pass.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-26 (`793521f42`, fix(client): Fit matches frames the rows the Explore panel counts)
 
 From the review of 216e4ed8a: the camera followed a changed filter, a shown path or an all-passing clause
 left the button without effect, and the tests did not notice an inverted mask.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
+
+## Checked 2026-12-26 at `2092e3cfe`, clause by clause
+
+**Every clause in force holds in the source.** 17 clauses hold, 0 differ, 0 cannot be shown from the source, 1 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+
+3 earlier sections above claimed that the decision holds although nobody had checked it; they say so now.
+
+**Holds**
+
+- 1: overview alpha scaled so lit edges cover about a third of their area, body by body, with a floor; strengthens with zoom (`client/src/features/graph/overview/edgeDensity.ts`, `OverviewLayer.tsx:151-160`)
+- 1: greyed links are not counted with the lit ones; their opacity is scaled by the density of the whole set (`OverviewLayer.tsx:44-51`, `OverviewEdgeLines.tsx:182`)
+- 1: only links of the selected or hovered node reach full strength, as lines and tubes; selected tubes never fainter than 0.6 (`client/src/rendering/materials/OverviewEdgeMaterial.ts:200`, `overview/nodePositionTexture.ts:104`)
+- 1: Edge Opacity scales this at or below the default and draws as before at the top of the slider (`overview/edgeDensity.ts`, `client/src/api/settings/defaults.ts:164`)
+- 1: the breathe takes no line below alpha 0.05 (`overview/edgeStyle.ts:93-103`, `OverviewEdgeMaterial.ts:210`)
+- 2: with a selection, every node that is not selected, a neighbour, hovered or a search hit is drawn greyed, unlabelled; not a … (`state/highlightMask.ts:40`, `overview/highlightVisual.ts`)
+- 2 as amended 2026-12-24: selected and hovered nodes have a ring in front of everything, in every population and under every … (`overview/haloPlan.ts`, `client/src/rendering/materials/OverviewNodeMaterial.ts:135-139`)
+- 2: past forty emphasised nodes only the selected one glows (`overview/highlightVisual.ts:29`, `haloPlan.ts:44`)
+- 3: camera frames the node and its neighbours (nearest nine tenths of a hub's) in the uncovered canvas, along the view direction, … (`hooks/useGraphSelection.ts:195-229`, `utils/sceneFitBounds.ts:453`)
+- 4: the knowledge body keeps the frame while it holds at least a tenth of the rows, otherwise the ontology body (`utils/sceneFitBounds.ts:97`)
+- 5: the fit frames all points but strays beyond 1.25 box sizes outside the 5th-95th percentile box, with label room; follows … (`utils/sceneFitBounds.ts`, `hooks/useCameraAutoFit.ts`)
+- 6: no label crosses the view edge or lies under a panel, except the selected or hovered node's (`overview/labelBudget.ts:207-214`, `components/InstancedLabels.tsx:653`)
+- 6 as extended: the Agents and shared-room panels count as covering the canvas (`client/src/features/control-center/primitives/CornerPanel.tsx:54`, `control-center/agents/AgentOpsSurface.tsx`)
+- 7: a visitor who cannot use the memory cloud is shown Explore rather than Memory (`client/src/features/control-center/drawer/RightDrawer.tsx:158-160`)
+- 7: every corpus domain has its own colour on desktop and XR (`client/src/features/graph/utils/domainColors.ts:4-24`, `xr-client/rust/src/domain_palette.rs`)
+- 7: long legend lists fold behind a button showing the remaining colours and naming them (`client/src/features/graph/explore/GraphLegend.tsx`)
+- Consequence: added colours keep CIEDE2000 7.5 or more in normal, protan and deutan; tritan minimum 5.4 (supply chains and … (`domainColors.ts`, `colourScience.ts`)

@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 790974b740fa742b4619d96b79c6481eda58e483
+verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 verified_paths: [src/handlers/ontology_agent_handler.rs, tests/rec1_route_guard.rs, crates/vault/src/main.rs, crates/vault/src/propose.rs]
 owner: jjohare
 review_trigger: "the first caller reported still POSTing to /api/ontology-agent/propose; any change to the 410 body, or any new HTTP ontology write route"
@@ -205,7 +205,7 @@ The socket sign-in branch and its later tests are merged; comments, some test na
 
 The .env reader, two argument checks and the help of the vault commands changed; no setting has another meaning.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`61d9caeb2`, names of hidden pages in class IRIs)
 
@@ -217,7 +217,7 @@ The .env reader, two argument checks and the help of the vault commands changed;
 
 Its parts together; no decision changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`7b935acf5`, ADR-2267)
 
@@ -230,3 +230,27 @@ Point 3 no longer describes the tree: nothing called `OntologyMutationService` a
 Comments only: the service behind the retired route is deleted (ADR-2267). The route still answers as retired.
 
 **The decision holds.** Checked by reading the diff to main.
+
+## Checked 2026-12-26 at `2092e3cfe`, clause by clause
+
+**The code differs from this record in the points below.** 8 clauses hold, 2 differ, 0 cannot be shown from the source, 1 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+
+2 earlier sections above claimed that the decision holds although nobody had checked it; they say so now.
+
+**Differs**
+
+- `POST /api/ontology-agent/propose` answers 410 only to callers who may write. The gate answers the others 401 or 403 first. (VC-PROPOSE-BEHIND-GATE)
+- So callers are told that their credentials are the problem, which this record set out to avoid. (VC-PROPOSE-BEHIND-GATE)
+
+The decision is not changed by this note. The ids are rows of the open-work register.
+
+**Holds**
+
+- 1b. The 410 body names the replacement command, decision outcomes, apply path and the records. (`ontology_agent_handler.rs:298-310`)
+- 2a. The nested /propose sub-scope, RequireAuth and RateLimit are removed; /propose is a plain route. (`ontology_agent_handler.rs:460-475`)
+- 4. ProposeRequest is deleted. (`ontology_agent_handler.rs:92`)
+- 5. ontology_propose is not in the status capability list. (`ontology_agent_handler.rs:427-445`)
+- 6a. The REC-1 guard asserts 410 to authenticated and unauthenticated callers, with a body naming vault propose. (`tests/rec1_route_guard.rs`)
+- 6b. /ontology/{load,load-axioms} stay gated power_user().mutations_only(). (`src/handlers/api_handler/ontology/mod.rs:1773`)
+- Title and context: vault propose runs Whelk and the conflict detector as blockers and posts a forum kind-31402. (`crates/vault/src/propose.rs`, `crates/vault/src/nostr.rs:110-122`)
+- Apply half (notes of 2026-12-20 and 2026-12-21): a signed 31403 is applied by 'vault apply', replacing agentbox's guarded vault … (`crates/vault/src/main.rs:475`, `crates/vault/Cargo.toml`)

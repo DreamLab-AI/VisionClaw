@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: bcdccbb1dfffa2da467e021aa11796f555612be1
+verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 verified_paths: [src/actors/mod.rs, src/actors/graph_service_supervisor.rs, tests/orchestration_improvements_test.rs]
 owner: jjohare
 review_trigger: a new supervision requirement that GraphServiceSupervisor cannot express
@@ -320,37 +320,37 @@ The features withdrawn by ADR-2247 left these paths, and `revamp/land` was merge
 
 The physics actor keeps the clustering settings for whichever engine arrives, and its own engine, built only if none does, knows where to publish positions. What a step computes and what is stored are unchanged.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`49df75006`, a node keeps its number across a reload)
 
 A node keeps its number when the graph is loaded again (ADR-2252, point 15), and the ontology constraints are mapped with the same numbers. Nothing this record describes has changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`0be5e3dc4`, tests and texts from the review)
 
 Tests from the independent review and corrections to ADR-2252, points 13 to 15. No behaviour described here has changed.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`b922d77ed`, analytics follow their page)
 
 Results carry the numbering they were worked out for; values move with their pages at a renumbering (ADR-2252, point 16).
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`b93a5041b`, every whole-graph route has its test)
 
 The cited code holds.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`09f5893dc`, Survive a missing card, and remove what nothing filled or proved)
 
 Asking the driver for a card returned a panic where there is none; it is an error now, so the server goes on running. The layout stands still without a card: there is no CPU fallback. GET /api/pages and the metadata actor are gone: nothing ever filled it (ADR-2254). So is a test that compared two times of a few milliseconds and said nothing of our code.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`0c28f6cf4`, a silent source of agents)
 
@@ -362,7 +362,7 @@ Asking the driver for a card returned a panic where there is none; it is an erro
 
 The two merges leave what these records decide unchanged.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`5425a9347`, an agent is ordered once)
 
@@ -374,7 +374,7 @@ A re-export and the error type in one test changed. No supervision came back.
 
 Steer says what it does.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-25 (`24242e0bd`, an emptied graph store is filled again)
 
@@ -386,4 +386,19 @@ In `graph_service_supervisor.rs` one comment changed.
 
 engine-breaks 030047862, spoken-replies e20b6edd2, refill-an-empty-store e957b464e
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
+
+## Checked 2026-12-26 at `2092e3cfe`, clause by clause
+
+**Every clause in force holds in the source.** 6 clauses hold, 0 differ, 0 cannot be shown from the source, 2 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+
+9 earlier sections above claimed that the decision holds although nobody had checked it; they say so now.
+
+**Holds**
+
+- src/actors/lifecycle.rs, its module declaration and re-exports are deleted, with an ADR-2045 comment in place (`src/actors/mod.rs:77-86`, `mod.rs:77-81`)
+- GraphServiceSupervisor is the only supervisor outside the GPU tree, and future actor-boot code uses it (`src/actors/graph_service_supervisor.rs:316`, `main.rs`)
+- Children are checked with Addr::connected() every 30 s in place of the self-heartbeat (`graph_service_supervisor.rs:314`)
+- A loss is logged once and added to AppState::degraded_reason, so /readyz answers 503 and names the actor (`graph_service_supervisor.rs:552-557`, `app_state.rs:739-748`)
+- Restart, backoff, escalation, buffering and routing code, including the Escalate branch, is deleted from this supervisor (`supervisor_messages.rs:86`)
+- GraphServiceSupervisor::new takes AppState's ClientCoordinatorActor; SetClientCoordinatorAddr is deleted (`graph_service_supervisor.rs:370-373`, `app_state.rs:740-744`)
