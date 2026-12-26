@@ -106,6 +106,7 @@ describe('from the results to a node and back', () => {
     expect(useControlCenterUI.getState().drawerTab).toBe('node');
     grid().scrollTop = 0; // Chromium does this to a hidden element, and reports it
     fireEvent.scroll(grid());
+    screen.getByRole('button', { name: 'Back to results' }).focus(); // as a key or a real click does
     fireEvent.click(screen.getByRole('button', { name: 'Back to results' }));
     expect(useControlCenterUI.getState().drawerTab).toBe('explore');
     expect(grid().scrollTop).toBe(top);

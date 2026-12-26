@@ -26,6 +26,17 @@ it('asks for the file picked, and calls it by its name', async () => {
   expect(confirm).toHaveBeenCalledWith('Delete what?.jsonld?');
 });
 
+it('goes back to a folder by its address, not by its name', async () => {
+  pod.fetchJsonLd.mockImplementation(async (folder: string) => ({ 'ldp:contains': folder === '/p/' ? [{ '@id': '/p/d%41/', '@type': ['ldp:Container'] }] : [{ '@id': '/p/d%41/x' }] }));
+  render(<PodBrowser />);
+  const folder = await screen.findByText('d%41');
+  fireEvent.click(folder.parentElement!.querySelector('button')!);
+  fireEvent.click(await screen.findByText('x'));
+  fireEvent.click(screen.getByRole('button', { name: 'd%41' }));
+  fireEvent.click(screen.getByRole('button', { name: 'd%41' }));
+  expect(screen.getByRole('button', { name: 'd%41' })).toBeTruthy();
+});
+
 it('titles the editor with the name of the file', () => {
   render(<ResourceEditor resourceUrl="/p/50%2525.jsonld" />);
   expect(screen.getByText('50%25.jsonld')).toBeTruthy();

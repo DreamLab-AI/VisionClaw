@@ -220,7 +220,9 @@ export const RightDrawer: React.FC = () => {
       returnFocusRef.current = null;
       const focusWasInside = !active || active === document.body || rootRef.current?.contains(active);
       if (target && target.isConnected && focusWasInside) target.focus();
-    } else if (prev !== null && tab !== null && prev !== tab && rootRef.current?.contains(active)) {
+    } else if (prev !== null && tab !== null && prev !== tab
+      // "Back to results" goes away when pressed, and focus with it.
+      && (rootRef.current?.contains(active) || (backToResultsRef.current && active === document.body))) {
       // Switching tabs from inside the drawer (e.g. closing the node tab back to
       // explore) keeps focus inside, on the new tab.
       const toResults = backToResultsRef.current;

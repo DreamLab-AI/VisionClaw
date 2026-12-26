@@ -17,7 +17,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   being asked for.
 - Listing the saved views asked for an address that does not exist, and on localhost so did saving and loading.
 - Opened by an IP address with a port, the page looked for the pod at the address without the port, and found nothing.
-- When the server does not delete a pod, the dialog says so.
+- When the server does not delete a pod, the dialog says so, and it stays open while the server is asked.
+- Following a link in a node's details opens the next node at its top, and the keyboard goes on from its name instead of from
+  the start of the page. So it does from the results after "Back to results".
 - A saved view with `%` in its name no longer hides the whole list.
 - A view named with `?` or `#` was reported as saved but never listed, and `a#b` replaced `a#c`. Each now has a file of its own,
   and the pod browser opens the file one picks. Views already saved stay where they are and still load.
