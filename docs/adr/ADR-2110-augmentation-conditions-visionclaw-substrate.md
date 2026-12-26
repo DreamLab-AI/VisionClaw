@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 3adb41e664c8da390ed60e6a84a78b5d6d83fb7b
+verified_commit: 8d64f72a5cd8357c15ad92a7fb57fcbf5e4851b9
 verified_paths: [src/services/intent_match.rs, src/services/kpi_compute.rs, src/actors/elevation_actor.rs, src/adapters/sqlite_kpi_repository.rs, src/adapters/sqlite_enrichment_repository.rs, src/handlers/broker_inbox_handler.rs, client/src/features/control-center/governance/brokerCaseQueue.ts, client/src/features/control-center/governance/AcspCaseQueue.tsx]
 owner: jjohare
 review_trigger: The forum half of EXP-AC-002/004/006 landing, or the first live case queue with real decided cases
@@ -595,3 +595,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 ## Decisions and backups, 2026-12-26 at `3adb41e66`
 
 Two points above are settled. HITL Precision reads the newest decision that an approver, an administrator or the gate made, and a recommendation only where a case has nothing else (VC-HITL-PRECISION-ROWS, `decided_cases_since`). An approval worded `promote`, and a `demote`, need a rationale at a high or critical tier like every other decision (VC-PROMOTE-WITHOUT-RATIONALE, `is_human_outcome`); a test holds the rule against the forum's own list. The other clauses that rest on `src/adapters/sqlite_enrichment_repository.rs` (the stored label and the gate's name as the decider) were read: only this one query and its tests changed. They hold. The point on the review card stands.
+
+## After the review, 2026-12-26 at `8d64f72a5`
+
+In `sqlite_enrichment_repository.rs` only a comment and a test changed: the figures' query ranks an unsigned administrative write above a later recommendation, and a test now says so. The clauses hold.
