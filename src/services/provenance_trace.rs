@@ -124,6 +124,15 @@ pub struct TraceRecord {
     /// same as "the claim failed". See [`crate::services::intent_match`].
     #[serde(skip_serializing_if = "Option::is_none")]
     pub intent_match: Option<bool>,
+    /// Who decided: `human`, `custodial` (a key an agent holds) or `unsigned-administrative`.
+    /// Decisions only; absent when nobody is known (ADR-2233).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub approver_label: Option<String>,
+    /// `true` when a key an agent holds approved a proposal that no human signed either, as in the
+    /// case history (ADR-2233). Absent where nobody signed the decision: `attributed=false` in
+    /// `detail` says that, and `false` here would read as if somebody had.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub no_human_signer: Option<bool>,
 }
 
 /// A cross-source correlation under one `did:nostr` — the actual join. Present
@@ -209,6 +218,8 @@ pub fn build_trace(
                 t.action_type_name.as_deref(),
                 t.target_urn.as_deref(),
             ),
+            approver_label: None,
+            no_human_signer: None,
         });
     }
     for d in decisions {
@@ -221,6 +232,8 @@ pub fn build_trace(
             detail: Some(format!("case={} attributed={}", d.case_id, d.attributed)),
             intent: None,
             intent_match: None,
+            approver_label: d.approver_label.clone(),
+            no_human_signer: (d.attributed || d.no_human_signer).then_some(d.no_human_signer),
         });
     }
     for m in pod_marks {
@@ -233,6 +246,8 @@ pub fn build_trace(
             detail: Some(format!("resource={} anchored={}", m.resource, m.anchored)),
             intent: None,
             intent_match: None,
+            approver_label: None,
+            no_human_signer: None,
         });
     }
 
@@ -393,6 +408,41 @@ mod tests {
             decided_at_ms: at,
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn a_decision_says_who_decided_and_whether_a_human_signed() {
+        let custodial = ProvenanceDecisionRow {
+            approver_label: Some("custodial".into()),
+            no_human_signer: true,
+            ..decision(Some("did:nostr:aaaa"), 2_000, "urn:a")
+        };
+        let human = ProvenanceDecisionRow {
+            approver_label: Some("human".into()),
+            ..decision(Some("did:nostr:bbbb"), 1_500, "urn:c")
+        };
+        let nobody = decision(None, 1_000, "urn:b");
+        let unsigned = ProvenanceDecisionRow {
+            approver_label: Some("unsigned-administrative".into()),
+            ..decision(None, 500, "urn:d")
+        };
+        let rows = [custodial, human, nobody, unsigned];
+        let trace = build_trace(&[], &rows, &[], false, None);
+        let said: Vec<_> = trace
+            .records
+            .iter()
+            .map(|r| (r.approver_label.as_deref(), r.no_human_signer))
+            .collect();
+        assert!(said.contains(&(Some("custodial"), Some(true))), "{said:?}");
+        assert!(said.contains(&(Some("human"), Some(false))), "{said:?}");
+        // Nobody signed these two, so neither says that somebody did.
+        assert!(said.contains(&(None, None)), "{said:?}");
+        assert!(
+            said.contains(&(Some("unsigned-administrative"), None)),
+            "{said:?}"
+        );
+        let json = serde_json::to_value(&trace).unwrap().to_string();
+        assert!(json.contains("custodial"), "{json}");
     }
 
     #[test]

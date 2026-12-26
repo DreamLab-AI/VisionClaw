@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: 3adb41e664c8da390ed60e6a84a78b5d6d83fb7b
 verified_paths: [src/utils/agent_key.rs, src/handlers/image_gen_handler.rs, src/handlers/liveness_harness_handler.rs, src/handlers/enrichment_proposals_handler.rs]
 owner: jjohare
 review_trigger: any new route that authenticates with VISIONCLAW_AGENT_KEY, or a change to the dev-auth build profile
@@ -265,3 +265,7 @@ Where an earlier section says, in any wording, that the decision holds or is una
 - Canary register and observe need the key in release builds; debug-assertion or dev-auth builds accept any caller (`src/handlers/liveness_harness_handler.rs:39-56`)
 - The enrichment decide route requires the key in every build profile, with no bypass (`src/handlers/enrichment_proposals_handler.rs:226-243`)
 - The check is a pure function of (expected, provided), testable without a request (`src/utils/agent_key.rs:13`, `image_gen_handler.rs:926-977`)
+
+## Decisions and backups, 2026-12-26 at `3adb41e66`
+
+`src/handlers/enrichment_proposals_handler.rs` changed in `is_human_outcome` (the rationale rule) and its tests only. The clause that rests on this file, that the decide route needs the key in every build, was read again: `check_agent_key` and its call are untouched. It holds.
