@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: [ADR-2042]
 superseded_by: []
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: 3efa066353119fb7127f0dad370761e76f9f5788
 verified_paths: [crates/vault/src/build/mod.rs, crates/vault/src/build/rvdb.rs, crates/vault/src/nostr.rs, crates/vault/tests/golden_parity.rs]
 owner: jjohare
 review_trigger: "`vault build --with-rvdb` run against the live Xinference endpoint, and `vault propose` posting a signed 31402 to the local forum relay (the WS-F end-to-end test); at that point implementation_status moves to complete"
@@ -544,3 +544,5 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - scaffold-index.json is written only through the CPython-compatible writer (`crates/vault/src/build/mod.rs:395`)
 - The bundle is staged and promoted atomically, so a failed build keeps the previous one (`crates/vault/src/build/mod.rs`)
 - build --with-rvdb uses a fixed LAN endpoint unless the flag or VAULT_EMBED_ENDPOINT names another (`crates/vault/src/main.rs:392-398`, `crates/vault/src/build/rvdb.rs`)
+
+Later on 2026-12-26: The search reads the header as written and value by value (`3efa06635`): a review found that an escaped tab before a key hid it from both earlier readings. What it does not cover: the names of files.
