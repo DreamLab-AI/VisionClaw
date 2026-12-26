@@ -35,7 +35,7 @@ type Way = 'extension' | 'key' | 'dev';
 export const SignInCard: React.FC = () => {
   const { isDevLoginAvailable, devLogin, hasNip07, login } = useNostrAuth();
   // An extension that never answers holds up its own button only.
-  const [busy, setBusy] = useState<Way | null>(null);
+  const [busy, setBusy] = useState<readonly Way[]>([]);
   const [error, setError] = useState<{ way: Way; text: string } | null>(null);
   // Its own state: an extension found while a key is typed must not close the form.
   const [keyOpen, setKeyOpen] = useState(!hasNip07);
@@ -43,15 +43,15 @@ export const SignInCard: React.FC = () => {
   const [shown, setShown] = useState(false);
 
   const signIn = async (way: Way, how: () => Promise<unknown>) => {
-    if (busy === way) return;
-    setBusy(way);
+    if (busy.includes(way)) return;
+    setBusy((ways) => [...ways, way]);
     setError(null);
     try {
       await how();
     } catch (e) {
       setError({ way, text: e instanceof Error ? e.message : 'Signing in failed' });
     } finally {
-      setBusy((now) => (now === way ? null : now));
+      setBusy((ways) => ways.filter((w) => w !== way));
     }
   };
 
@@ -74,8 +74,8 @@ export const SignInCard: React.FC = () => {
         <h1>VisionClaw</h1>
         <p>See your knowledge in three dimensions.</p>
         {hasNip07 ? (
-          <button className="sign-in-button" aria-disabled={busy === 'extension'} onClick={() => void signIn('extension', login)}>
-            {busy === 'extension' ? 'Waiting for the extension…' : 'Sign in with your signing extension'}
+          <button className="sign-in-button" aria-disabled={busy.includes('extension')} onClick={() => void signIn('extension', login)}>
+            {busy.includes('extension') ? 'Waiting for the extension…' : 'Sign in with your signing extension'}
           </button>
         ) : (
           <p className="sign-in-note">
@@ -103,7 +103,7 @@ export const SignInCard: React.FC = () => {
               <button type="button" aria-label="Show the key" aria-pressed={shown} onClick={() => setShown(!shown)}>Show</button>
             </div>
             <p>Only on a device you trust. The key is kept in this tab&apos;s memory only, and a reload forgets it.</p>
-            <button className="sign-in-button sign-in-button-second" disabled={!text.trim()} aria-disabled={busy === 'key'}>Sign in with this key</button>
+            <button className="sign-in-button sign-in-button-second" disabled={!text.trim()} aria-disabled={busy.includes('key')}>Sign in with this key</button>
           </form>
         </details>
         {isDevLoginAvailable && (

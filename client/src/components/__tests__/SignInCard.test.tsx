@@ -51,6 +51,10 @@ it('keeps the key out of logs, storage, the address and what is said', async () 
   const sent = fireEvent.submit(field.form!);
   expect(sent, 'the browser must not submit the form').toBe(false);
   expect((await screen.findByRole('alert')).textContent).toBe('no room to store the person');
+  const nsec = nip19.nsecEncode(KEY);
+  type(`${nsec.slice(0, -1)}${nsec.endsWith('q') ? 'p' : 'q'}`);
+  press('Sign in with this key');
+  expect(screen.getByRole('alert').textContent).not.toContain(nsec.slice(5, 15));
   type(`${HEX}ab`);
   press('Sign in with this key');
   expect(screen.getByRole('alert').textContent).not.toContain('0707');
@@ -79,6 +83,9 @@ it('lets one use a key while the extension does not answer', async () => {
   type(HEX);
   press('Sign in with this key');
   await waitFor(() => expect(auth.withKey).toHaveBeenCalledOnce());
+  // The key is done, the extension is still being asked: no second prompt.
+  press('Waiting for the extension…');
+  expect(auth.login).toHaveBeenCalledOnce();
 });
 
 it('offers the extension only where there is one, and says when it refuses', async () => {
