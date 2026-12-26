@@ -150,6 +150,8 @@ export interface AuthState {
   authenticated: boolean;
   user?: SimpleNostrUser;
   error?: string;
+  /** Why a sign-in has ended, when nobody here ended it. */
+  ended?: string;
 }
 
 type AuthStateListener = (state: AuthState) => void;
@@ -542,6 +544,8 @@ class NostrAuthService {
    * sign-in ends here. It stays stored, since another tab may hold their key.
    */
   private async signWithNip07(url: string, method: string, body?: string): Promise<string> {
+    const { stay } = this; // before anything is waited for: later it may be somebody else, or nobody
+    const expected = this.currentUser?.pubkey;
     // The sign tally measures signer prompts, so session-key signatures are not counted.
     recordSignature(method, url);
     const tags = await this.nip98Tags(url, method, body);
@@ -552,11 +556,11 @@ class NostrAuthService {
       content: '',
     };
 
-    const { stay } = this;
-    const expected = this.currentUser?.pubkey;
     const signedEvent = await window.nostr!.signEvent(unsignedEvent);
+    if (stay !== this.stay) throw new Error('The person signed in has changed.');
     if (expected && signedEvent.pubkey.toLowerCase() !== expected.toLowerCase()) {
-      if (stay === this.stay) await this.leave(false, 'Your signing extension now uses another account. Sign in again.');
+      // Who has since entered their own key needs no extension.
+      if (!this.localPrivateKey) await this.leave(false, 'Your signing extension uses another account than the one signed in. Sign in again.');
       throw new Error("The signer's key is not the signed-in user's key.");
     }
     const eventJson = JSON.stringify(signedEvent);
@@ -743,7 +747,7 @@ class NostrAuthService {
     const revoke = await this.prepareRevoke();
     if (stay === this.stay) { // else they are gone already, and somebody else may be in
       this.clearSession(alsoStored);
-      this.notifyListeners({ authenticated: false, ...(why && { error: why }) });
+      this.notifyListeners({ authenticated: false, ...(why && { ended: why }) });
     }
     await revoke?.();
   }

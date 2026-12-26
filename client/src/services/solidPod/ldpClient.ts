@@ -95,6 +95,7 @@ export async function fetchWithAuth(
 ): Promise<Response> {
   const headers = new Headers(options.headers);
 
+  const who = nostrAuth.getCurrentUser()?.pubkey;
   if (nostrAuth.isAuthenticated()) {
     try {
       const method = (options.method || 'GET').toUpperCase();
@@ -107,6 +108,8 @@ export async function fetchWithAuth(
     } catch (e) {
       logger.warn('NIP-98 signing failed:', e);
     }
+    // What one person began is not sent once they are gone, signed or not.
+    if (nostrAuth.getCurrentUser()?.pubkey !== who) throw new Error('The person signed in has changed.');
   } else if (nostrAuth.getCurrentUser()) {
     logger.warn(
       'Stale auth session: user exists but cannot sign requests. ' +
