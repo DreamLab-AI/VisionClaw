@@ -3,8 +3,6 @@
 //! Ports extracted here (all shipped):
 //! - `InferenceEngine` — Phase 2
 //! - `OntologyRepository`, `owl_types` — Phase 2
-//! - `PathfindingResult` — Phase 1b (unblocked once
-//!   GraphData became a canonical domain type)
 //!
 //! Ports that remain in `src/ports/` of the webxr crate:
 //! - `GraphRepository` — signature depends on `PhysicsState` and
@@ -14,7 +12,6 @@
 //!
 //! These will move when their dependencies are extracted in a future phase.
 
-pub mod gpu_semantic_analyzer;
 pub mod inference_engine;
 pub mod ontology_repository;
 pub mod owl_types;

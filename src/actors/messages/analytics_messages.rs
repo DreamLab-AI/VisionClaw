@@ -133,16 +133,6 @@ pub struct SetNodeAnalytics {
 }
 
 // ---------------------------------------------------------------------------
-// SSSP (ComputeShortestPaths refs ports::gpu_semantic_analyzer::PathfindingResult)
-// ---------------------------------------------------------------------------
-
-#[derive(Message)]
-#[rtype(result = "Result<super::PathfindingResult, String>")]
-pub struct ComputeShortestPaths {
-    pub source_node_id: u32,
-}
-
-// ---------------------------------------------------------------------------
 // PageRank Centrality (refs webxr-internal gpu actor types)
 // ---------------------------------------------------------------------------
 

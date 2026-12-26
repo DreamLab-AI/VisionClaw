@@ -682,8 +682,8 @@ impl Handler<SetPhysicsSettingsSource> for GPUManagerActor {
 }
 
 /// ADR-2053: the message set the `/api/analytics/*` pathfinding routes actually
-/// send, routed to the supervised children. Each mirrors the existing
-/// `ComputeShortestPaths` forward below.
+/// send, routed to the supervised children. Each mirrors the
+/// `ComputeConnectedComponents` forward below.
 macro_rules! forward_to_graph_analytics {
     ($msg:ty, $result:ty) => {
         impl Handler<$msg> for GPUManagerActor {
@@ -723,29 +723,6 @@ forward_to_graph_analytics!(
     super::graph_analytics_supervisor::GetSupervisedComponentsStats,
     super::connected_components_actor::ConnectedComponentsStats
 );
-
-/// Shortest path computation - routes to GraphAnalyticsSupervisor
-impl Handler<ComputeShortestPaths> for GPUManagerActor {
-    type Result = ResponseActFuture<Self, Result<PathfindingResult, String>>;
-
-    fn handle(&mut self, msg: ComputeShortestPaths, ctx: &mut Self::Context) -> Self::Result {
-        let supervisors = match self.get_supervisors(ctx) {
-            Ok(s) => s.clone(),
-            Err(e) => return Box::pin(async move { Err(e) }.into_actor(self)),
-        };
-
-        Box::pin(
-            async move {
-                supervisors
-                    .graph_analytics
-                    .send(msg)
-                    .await
-                    .map_err(|e| format!("GraphAnalyticsSupervisor communication failed: {}", e))?
-            }
-            .into_actor(self),
-        )
-    }
-}
 
 /// Connected components - routes to GraphAnalyticsSupervisor
 impl Handler<ComputeConnectedComponents> for GPUManagerActor {

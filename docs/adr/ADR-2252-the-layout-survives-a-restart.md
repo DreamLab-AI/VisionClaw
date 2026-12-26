@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2241]
-verified_commit: 1e686a662b5c89cc3ea84d48b04d7d30fd1b6417
+verified_commit: 977f325bdc3817c3881bae6a5da020f89a5fe8ac
 verified_paths: [src/actors/gpu/saved_layout.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_supervisor.rs, src/services/github_sync_service.rs, src/actors/graph_state_actor.rs, src/services/node_analytics.rs, src/actors/node_numbers.rs]
 owner: jjohare
 review_trigger: a layout file above about 20 MB, more than one layout per server, or a move of the positions into the graph store
@@ -618,3 +618,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 ## What the engine keeps, 2026-12-26 at `1e686a662`
 
 The point under **Differs** is settled: the layout is saved in the step in which it comes to rest, marked as laid out (VC-LAYOUT-SAVE-AT-FREEZE). A layout that the divergence breaker ended is still not saved. The clauses that rest on `force_compute_actor.rs` were read again: 2b keeps its other moments of saving, and restoring, resetting and re-numbering are untouched. They hold. `physics_supervisor.rs` lost two unused delegations only.
+
+## One route for shortest paths, 2026-12-26 at `977f325bd`
+
+`src/actors/graph_state_actor.rs` lost its shortest-path handler, which only read. What is saved, restored and re-numbered is untouched. The clauses hold.

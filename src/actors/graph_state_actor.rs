@@ -33,7 +33,6 @@
 //! - **RemoveNodeByMetadata**: Remove nodes by metadata ID
 //!
 //! ### 5. Path Computation
-//! - **ComputeShortestPaths**: Calculate shortest paths from source nodes
 //! - **Graph traversal**: Provide efficient path finding algorithms
 //!
 //! ## Usage Pattern
@@ -714,13 +713,6 @@ impl GraphStateActor {
             Err(format!("Node with metadata_id {} not found", metadata_id))
         }
     }
-
-    fn compute_shortest_paths(
-        &self,
-        source_node_id: u32,
-    ) -> Result<HashMap<u32, (f32, Vec<u32>)>, String> {
-        shortest_paths_over(&self.node_map, &self.graph_data, source_node_id)
-    }
 }
 
 impl Actor for GraphStateActor {
@@ -1028,78 +1020,6 @@ impl Handler<GetNodeIdMapping> for GraphStateActor {
     }
 }
 
-/// Shortest distance and path from `source_node_id` to every reachable node, through the one
-/// CPU Dijkstra ([`crate::services::pathfinding::single_source`]). An edge to an id outside the
-/// graph is not followed (before the merge it named that id as reachable).
-fn shortest_paths_over(
-    node_map: &HashMap<u32, Node>,
-    graph_data: &GraphData,
-    source_node_id: u32,
-) -> Result<HashMap<u32, (f32, Vec<u32>)>, String> {
-    if !node_map.contains_key(&source_node_id) {
-        return Err(source_not_found(source_node_id));
-    }
-    let sp = crate::services::pathfinding::single_source(graph_data, source_node_id)
-        .ok_or_else(|| source_not_found(source_node_id))?;
-    let result: HashMap<u32, (f32, Vec<u32>)> = sp
-        .distances
-        .iter()
-        .map(|(&t, &d)| (t, (d, sp.path_to(t))))
-        .collect();
-    info!(
-        "Computed shortest paths from node {} to {} reachable nodes",
-        source_node_id,
-        result.len()
-    );
-    Ok(result)
-}
-
-/// The error for a shortest-path source that is not in the graph. `/sssp/compute` returns the
-/// same text for a source the caller cannot see, so the two are indistinguishable (ADR-060).
-pub(crate) fn source_not_found(source_node_id: u32) -> String {
-    format!("Source node {} not found", source_node_id)
-}
-
-impl Handler<ComputeShortestPaths> for GraphStateActor {
-    type Result = Result<crate::ports::gpu_semantic_analyzer::PathfindingResult, String>;
-
-    fn handle(&mut self, msg: ComputeShortestPaths, _ctx: &mut Self::Context) -> Self::Result {
-        use std::collections::HashMap;
-        let start_time = std::time::Instant::now();
-
-        match self.compute_shortest_paths(msg.source_node_id) {
-            Ok(paths) => {
-                info!(
-                    "Computed shortest paths from node {}: {} reachable nodes",
-                    msg.source_node_id,
-                    paths.len()
-                );
-
-                // Convert HashMap<u32, Option<f32>> to HashMap<u32, f32> and Vec<u32>
-                let mut distances = HashMap::new();
-                let mut path_map = HashMap::new();
-
-                for (node_id, (distance, path)) in paths {
-                    distances.insert(node_id, distance);
-                    // Use the actual path from the algorithm
-                    path_map.insert(node_id, path);
-                }
-
-                Ok(crate::ports::gpu_semantic_analyzer::PathfindingResult {
-                    source_node: msg.source_node_id,
-                    distances,
-                    paths: path_map,
-                    computation_time_ms: start_time.elapsed().as_secs_f32() * 1000.0,
-                })
-            }
-            Err(e) => {
-                error!("Failed to compute shortest paths: {}", e);
-                Err(e)
-            }
-        }
-    }
-}
-
 /// Give each node of a reloaded graph the position its identity has in the graph `before`. The
 /// store holds the positions of the last import, not the layout, and a reload that changes
 /// nothing is not uploaded to the GPU, so with physics off no frame would correct them.
@@ -1219,73 +1139,6 @@ mod compact_id_stability {
         assert_eq!(
             a.nodes.iter().map(|n| n.id).collect::<Vec<_>>(),
             vec![0, 1, 2, 3, 4]
-        );
-    }
-}
-
-#[cfg(test)]
-mod shortest_path_characterisation {
-    use super::*;
-    use visionclaw_domain::models::edge::Edge;
-
-    /// 0–1 (1), 1–2 (1), 0–2 (3), 2–3 (2), and an isolated 4. No two paths to any node tie.
-    fn fixture() -> (HashMap<u32, Node>, GraphData) {
-        let nodes: Vec<Node> = (0..5)
-            .map(|id| {
-                let mut n = Node::new_with_id(format!("n{id}"), None);
-                n.id = id;
-                n
-            })
-            .collect();
-        let g = GraphData {
-            nodes: nodes.clone(),
-            edges: vec![
-                Edge::new(0, 1, 1.0),
-                Edge::new(1, 2, 1.0),
-                Edge::new(0, 2, 3.0),
-                Edge::new(2, 3, 2.0),
-            ],
-            ..GraphData::default()
-        };
-        (nodes.into_iter().map(|n| (n.id, n)).collect(), g)
-    }
-
-    #[test]
-    fn distances_and_paths_from_a_source() {
-        let (map, g) = fixture();
-        let r = shortest_paths_over(&map, &g, 0).unwrap();
-        assert_eq!(r.len(), 4, "the isolated node is unreachable and absent");
-        assert_eq!(r[&0], (0.0, vec![0]));
-        assert_eq!(r[&1], (1.0, vec![0, 1]));
-        assert_eq!(r[&2], (2.0, vec![0, 1, 2]));
-        assert_eq!(r[&3], (4.0, vec![0, 1, 2, 3]));
-        assert!(!r.contains_key(&4));
-    }
-
-    #[test]
-    fn edges_are_undirected() {
-        let (map, g) = fixture();
-        let r = shortest_paths_over(&map, &g, 3).unwrap();
-        assert_eq!(r[&0], (4.0, vec![3, 2, 1, 0]));
-    }
-
-    #[test]
-    fn an_unknown_source_is_not_found() {
-        let (map, g) = fixture();
-        assert_eq!(
-            shortest_paths_over(&map, &g, 99).unwrap_err(),
-            source_not_found(99)
-        );
-    }
-
-    #[test]
-    fn an_edge_to_an_id_outside_the_graph_is_not_followed() {
-        let (map, mut g) = fixture();
-        g.edges.push(Edge::new(3, 9, 1.0));
-        let r = shortest_paths_over(&map, &g, 0).unwrap();
-        assert!(
-            !r.contains_key(&9),
-            "a dangling edge must not invent a reachable node 9"
         );
     }
 }

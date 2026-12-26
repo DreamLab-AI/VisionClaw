@@ -1044,11 +1044,6 @@ impl Default for OwlValidatorService {
     }
 }
 
-// NOTE: `validation_report_to_reasoning_report` was removed in ADR-090 Phase A4.
-// It depended on `physics::ontology_constraints::{OntologyReasoningReport, …}`
-// which are webxr-internal types that cannot move to this crate yet.
-// The function had zero callers outside owl_validator itself.
-
 #[cfg(test)]
 mod tests {
     use super::*;
