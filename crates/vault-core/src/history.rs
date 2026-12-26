@@ -200,7 +200,10 @@ fn every_change(beside: &Path, spec: &str) -> Result<Vec<(String, String)>, Stri
         // Asked again for its reason: read beside the other's output, a long
         // one would stop both.
         git(beside, &["rev-list", "--all"])?;
-        return Err("git could not list its commits".into());
+        // It lists them now, so it was cut off because the other stopped.
+        if changes.status.success() {
+            return Err("git could not list its commits".into());
+        }
     }
     if !changes.status.success() {
         let said = String::from_utf8_lossy(&changes.stderr);
@@ -587,6 +590,43 @@ mod tests {
         std::fs::write(&page, vec![b'x'; MAX_VERSION_BYTES + 1]).unwrap();
         run(&full, &["commit", "-q", "-a", "-m", "large"]);
         assert!(why(&page).contains("over the"));
+    }
+
+    /// Git stops at a lost tree while thousands of commits are still being
+    /// listed to it: the reason is the tree, not the listing it cut off.
+    #[test]
+    fn a_long_history_says_what_is_lost() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut commits = String::new();
+        for n in 0..3000 {
+            commits.push_str(&format!(
+                "commit refs/heads/long\ncommitter t <t@example.invalid> {n} +0000\ndata 0\n\
+                 M 100644 inline P.md\ndata <<END\n{n}\nEND\n\n"
+            ));
+        }
+        let input = dir.path().join("input");
+        std::fs::write(&input, commits).unwrap();
+        let run = |args: &[&str]| {
+            let out = Command::new("git")
+                .arg("-C")
+                .arg(dir.path())
+                .args(["-c", "fastimport.unpackLimit=1000000"])
+                .args(args)
+                .stdin(std::fs::File::open(&input).unwrap())
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "{args:?}");
+            String::from_utf8(out.stdout).unwrap().trim().to_owned()
+        };
+        run(&["init", "-q"]);
+        run(&["fast-import", "--quiet"]);
+        let page = dir.path().join("P.md");
+        assert_eq!(reviews_of(&page), Ok(Vec::new()));
+        let tree = run(&["rev-parse", "long^{tree}"]);
+        let lost = dir.path().join(".git/objects").join(&tree[..2]);
+        std::fs::remove_file(lost.join(&tree[2..])).unwrap();
+        let why = reviews_of(&page).unwrap_err();
+        assert!(why.contains(&tree), "{why}");
     }
 
     #[test]

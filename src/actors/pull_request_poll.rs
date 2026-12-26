@@ -44,7 +44,6 @@ impl PullRequestPoll {
             return waiting.len();
         }
         let github = GitHubPRService::new();
-        let (forum, authority) = (acsp.forum(), acsp.decision_authority());
         self.settle(
             repo,
             waiting.into_iter().map(|c| c.case_id).collect(),
@@ -53,9 +52,10 @@ impl PullRequestPoll {
                 async move { github.pr_state(&url).await }
             },
             |receipt| async move { acsp.publish(&receipt).await.map(drop) },
-            |case_id| {
-                let (forum, authority) = (&forum, &authority);
-                async move { recheck_open_pull_request(repo, &case_id, forum, authority).await }
+            // The roster and the time are read for each case, not once a run.
+            |case_id| async move {
+                let (forum, authority) = (acsp.forum(), acsp.decision_authority());
+                recheck_open_pull_request(repo, &case_id, &forum, &authority).await
             },
         )
         .await
@@ -134,14 +134,22 @@ mod tests {
     };
 
     /// Each state of a pull request leaves its case, the receipt and the count
-    /// as it should; a receipt that cannot be posted holds nothing up.
+    /// as it should. The receipt goes out before the store closes the case; one
+    /// that cannot be posted holds nothing up, and a case the store could not
+    /// close is asked about again.
     #[tokio::test]
     async fn each_state_of_a_pull_request_settles_its_case() {
         let dir = tempfile::tempdir().unwrap();
-        let repo = SqliteEnrichmentRepository::open(&dir.path().join("e.sqlite3"))
-            .await
-            .unwrap();
-        for name in ["merged", "closed", "open", "unreachable", "unrecorded"] {
+        let path = dir.path().join("e.sqlite3");
+        let repo = SqliteEnrichmentRepository::open(&path).await.unwrap();
+        for name in [
+            "merged",
+            "closed",
+            "open",
+            "unreachable",
+            "unrecorded",
+            "stuck",
+        ] {
             let mut body = serde_json::json!({ "draft": "# page" });
             if name != "unrecorded" {
                 body["pr_url"] = serde_json::json!(name);
@@ -163,7 +171,15 @@ mod tests {
             .into_iter()
             .map(|c| c.case_id)
             .collect();
-        assert_eq!(ids.len(), 5);
+        assert_eq!(ids.len(), 6);
+        rusqlite::Connection::open(&path)
+            .unwrap()
+            .execute_batch(
+                "CREATE TRIGGER stuck BEFORE UPDATE ON enrichment_proposals \
+                 WHEN OLD.case_id = 'vc-elev-stuck' \
+                 BEGIN SELECT RAISE(ABORT, 'the disk is full'); END;",
+            )
+            .unwrap();
         let (receipts, rechecked) = (RefCell::new(Vec::new()), RefCell::new(Vec::new()));
         let still_open = POLL
             .settle(
@@ -171,7 +187,7 @@ mod tests {
                 ids,
                 |url| async move {
                     match url.as_str() {
-                        "merged" => Ok(PrState::Merged),
+                        "merged" | "stuck" => Ok(PrState::Merged),
                         "closed" => Ok(PrState::ClosedUnmerged),
                         "open" => Ok(PrState::Open),
                         other => Err(other.to_string()),
@@ -180,11 +196,15 @@ mod tests {
                 |receipt| {
                     let content: serde_json::Value =
                         serde_json::from_str(&receipt.content).unwrap();
-                    receipts.borrow_mut().push((
-                        content["case_id"].as_str().unwrap().to_string(),
-                        content["status"].as_str().unwrap().to_string(),
-                    ));
-                    async { Err("the relay is away".to_string()) }
+                    let case_id = content["case_id"].as_str().unwrap().to_string();
+                    let status = content["status"].as_str().unwrap().to_string();
+                    receipts.borrow_mut().push((case_id.clone(), status));
+                    let repo = &repo;
+                    async move {
+                        let case = repo.get(&case_id).await.unwrap().unwrap();
+                        assert_eq!(case.status, "elevating", "{case_id} closed first");
+                        Err("the relay is away".to_string())
+                    }
                 },
                 |case_id| {
                     rechecked.borrow_mut().push(case_id);
@@ -192,7 +212,7 @@ mod tests {
                 },
             )
             .await;
-        assert_eq!(still_open, 2, "the open one, and the one nobody could ask");
+        assert_eq!(still_open, 3, "open, not reached, and not stored");
         let mut receipts = receipts.into_inner();
         receipts.sort();
         let pair = |a: &str, b: &str| (a.to_string(), b.to_string());
@@ -200,7 +220,8 @@ mod tests {
             receipts,
             [
                 pair("vc-elev-closed", "test_abandoned"),
-                pair("vc-elev-merged", "test_elevated")
+                pair("vc-elev-merged", "test_elevated"),
+                pair("vc-elev-stuck", "test_elevated")
             ]
         );
         assert_eq!(rechecked.into_inner(), ["vc-elev-open"]);
@@ -210,6 +231,7 @@ mod tests {
             ("open", "elevating"),
             ("unreachable", "elevating"),
             ("unrecorded", "elevating"),
+            ("stuck", "elevating"),
         ] {
             let case = repo.get(&format!("vc-elev-{name}")).await.unwrap().unwrap();
             assert_eq!(case.status, status, "{name}");
