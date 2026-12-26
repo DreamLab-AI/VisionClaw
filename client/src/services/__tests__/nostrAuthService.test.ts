@@ -283,7 +283,10 @@ describe('NostrAuthService', () => {
         getPublicKey: vi.fn().mockRejectedValue(new Error('User rejected')),
         signEvent: vi.fn(),
       };
+      const told: unknown[] = [];
+      nostrAuth.onAuthStateChanged((s) => told.push(s.ended));
       await expect(nostrAuth.login()).rejects.toThrow('rejected');
+      expect(told.every((ended) => ended === undefined)).toBe(true); // nobody's sign-in has ended
     });
 
     it('says so when the browser cannot store who signed in', async () => {

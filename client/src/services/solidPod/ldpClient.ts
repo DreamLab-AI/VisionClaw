@@ -4,9 +4,8 @@
  * Low-level Linked Data Platform operations against a Solid/JSS server:
  * - URL resolution and path canonicalisation
  * - NIP-98 / dev-mode auth header construction
- * - JSON-LD and Turtle resource fetch
- * - PUT, POST, DELETE, HEAD (resourceExists)
- * - JSON-LD coercion helper
+ * - JSON-LD resource fetch
+ * - PUT, POST, DELETE
  * - sanitizePreferenceKey path-traversal guard
  */
 
@@ -70,18 +69,6 @@ export function resolvePath(path: string): string {
   return `${SOLID_POD_BASE_URL}/${cleanPath}`;
 }
 
-/**
- * Extract the pathname from a full URL; returns the input unchanged if it is
- * already a path.
- */
-export function extractPath(url: string): string {
-  try {
-    return new URL(url).pathname;
-  } catch {
-    return url;
-  }
-}
-
 // ---------------------------------------------------------------------------
 // Auth
 // ---------------------------------------------------------------------------
@@ -136,20 +123,6 @@ export async function fetchJsonLd(resourcePath: string): Promise<JsonLdDocument>
   }
 
   return response.json();
-}
-
-/** Fetch a resource as a raw Turtle string. */
-export async function fetchTurtle(resourcePath: string): Promise<string> {
-  const url = resolvePath(resourcePath);
-  const response = await fetchWithAuth(url, {
-    headers: { Accept: 'text/turtle' },
-  });
-
-  if (!response.ok) {
-    throw new Error(`Failed to fetch Turtle ${resourcePath}: ${response.status}`);
-  }
-
-  return response.text();
 }
 
 /** Create or replace a resource (PUT). */
@@ -211,51 +184,4 @@ export async function deleteResource(resourcePath: string): Promise<boolean> {
   }
 
   return true;
-}
-
-/** Check whether a resource exists (HEAD). */
-export async function resourceExists(resourcePath: string): Promise<boolean> {
-  const url = resolvePath(resourcePath);
-  try {
-    const response = await fetchWithAuth(url, { method: 'HEAD' });
-    return response.ok;
-  } catch {
-    return false;
-  }
-}
-
-// ---------------------------------------------------------------------------
-// JSON-LD coercion
-// ---------------------------------------------------------------------------
-
-/** Ensure content has a valid JSON-LD @context, wrapping if necessary. */
-export function ensureJsonLd(
-  content: JsonLdDocument | Record<string, unknown> | string
-): JsonLdDocument {
-  if (typeof content === 'string') {
-    try {
-      return ensureJsonLd(JSON.parse(content));
-    } catch {
-      return {
-        '@context': 'https://www.w3.org/ns/ldp',
-        '@type': 'Resource',
-        content,
-      };
-    }
-  }
-
-  if ('@context' in content && content['@context']) {
-    return content as JsonLdDocument;
-  }
-
-  const { '@context': _, '@type': __, ...rest } = content as Record<string, unknown>;
-  return {
-    '@context': {
-      '@vocab': 'https://narrativegoldmine.com/ontology#',
-      ldp: 'https://www.w3.org/ns/ldp#',
-      xsd: 'http://www.w3.org/2001/XMLSchema#',
-    },
-    '@type': 'Resource',
-    ...rest,
-  };
 }

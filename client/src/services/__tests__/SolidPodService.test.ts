@@ -6,7 +6,7 @@
  * - LDP CRUD operations
  * - WebSocket subscription handling
  * - Authentication header management
- * - JSON-LD content handling
+ * - Whose pod a saved view goes to
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi, Mock } from 'vitest';
@@ -99,38 +99,6 @@ describe('SolidPodService', () => {
       expect(result.exists).toBe(false);
       expect(result.suggestedUrl).toBeDefined();
     });
-
-    it('should create a new pod', async () => {
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({
-          pod_url: 'http://localhost:3030/pods/newpod/',
-          webid: 'http://localhost:3030/pods/newpod/profile/card#me'
-        })
-      });
-
-      const { default: solidPodService } = await import('../SolidPodService');
-      const result = await solidPodService.createPod('newpod');
-
-      expect(result.success).toBe(true);
-      expect(result.podUrl).toBe('http://localhost:3030/pods/newpod/');
-      expect(result.webId).toBeDefined();
-    });
-
-    it('should handle pod creation failure', async () => {
-      mockFetch.mockResolvedValueOnce({
-        ok: false,
-        json: async () => ({
-          error: 'Pod already exists'
-        })
-      });
-
-      const { default: solidPodService } = await import('../SolidPodService');
-      const result = await solidPodService.createPod('existing');
-
-      expect(result.success).toBe(false);
-      expect(result.error).toBe('Pod already exists');
-    });
   });
 
   describe('LDP Operations', () => {
@@ -157,21 +125,6 @@ describe('SolidPodService', () => {
         })
       );
     });
-
-    it('should fetch Turtle resource', async () => {
-      const mockTurtle = '@prefix ldp: <http://www.w3.org/ns/ldp#>.\n<> a ldp:Container.';
-
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        text: async () => mockTurtle
-      });
-
-      const { default: solidPodService } = await import('../SolidPodService');
-      const result = await solidPodService.fetchTurtle('/pods/test/public/');
-
-      expect(result).toContain('ldp:Container');
-    });
-
     it('should PUT resource', async () => {
       mockFetch.mockResolvedValueOnce({
         ok: true
@@ -231,79 +184,45 @@ describe('SolidPodService', () => {
         })
       );
     });
-
-    it('should check resource existence with HEAD', async () => {
-      mockFetch.mockResolvedValueOnce({
-        ok: true
-      });
-
-      const { default: solidPodService } = await import('../SolidPodService');
-      const exists = await solidPodService.resourceExists('/pods/test/public/resource.jsonld');
-
-      expect(exists).toBe(true);
-      expect(mockFetch).toHaveBeenCalledWith(
-        expect.any(String),
-        expect.objectContaining({
-          method: 'HEAD'
-        })
-      );
-    });
-
-    it('should return false for non-existent resource', async () => {
-      mockFetch.mockResolvedValueOnce({
-        ok: false,
-        status: 404
-      });
-
-      const { default: solidPodService } = await import('../SolidPodService');
-      const exists = await solidPodService.resourceExists('/pods/test/public/nonexistent.jsonld');
-
-      expect(exists).toBe(false);
-    });
   });
+  describe('Graph views', () => {
+    const pod = { ok: true, json: async () => ({ pod_url: '/pods/p/', structure: { preferences: '/pods/p/settings/' } }) };
 
-  describe('JSON-LD Content Handling', () => {
-    it('should write resource with plain object', async () => {
-      mockFetch.mockResolvedValueOnce({ ok: true });
-
+    it('saves a view in the pod of the person who asked', async () => {
       const { default: solidPodService } = await import('../SolidPodService');
-
-      const plainObject = {
-        title: 'Test',
-        value: 42
-      };
-
-      const result = await solidPodService.writeResource('/pods/test/public/data.jsonld', plainObject);
-
-      expect(result).toBe(true);
-      // Should have wrapped with @context
-      expect(mockFetch).toHaveBeenCalledWith(
-        expect.any(String),
-        expect.objectContaining({
-          body: expect.stringContaining('@context')
-        })
-      );
+      mockFetch.mockResolvedValueOnce(pod).mockResolvedValueOnce({ ok: true });
+      expect(await solidPodService.saveGraphView('mine', { physics: { damping: 1 } })).toBe(true);
+      expect(mockFetch.mock.calls[1][0]).toBe('/solid/pods/p/settings/graph-views/mine.jsonld');
+      expect(JSON.parse(mockFetch.mock.calls[1][1].body)).toMatchObject({ name: 'mine', physics: { damping: 1 } });
     });
 
-    it('should preserve existing @context', async () => {
-      mockFetch.mockResolvedValueOnce({ ok: true });
-
+    it('says so when there is no pod', async () => {
       const { default: solidPodService } = await import('../SolidPodService');
+      mockFetch.mockResolvedValue({ ok: false, json: async () => ({ error: 'no' }) });
+      expect(await solidPodService.saveGraphView('mine', {})).toBe(false);
+      expect(await solidPodService.loadGraphView('mine')).toBeNull();
+      expect(mockFetch).toHaveBeenCalledTimes(2);
+    });
 
-      const jsonLdObject = {
-        '@context': 'https://schema.org',
-        '@type': 'Person',
-        'name': 'Test'
-      };
-
-      await solidPodService.writeResource('/pods/test/public/person.jsonld', jsonLdObject);
-
-      expect(mockFetch).toHaveBeenCalledWith(
-        expect.any(String),
-        expect.objectContaining({
-          body: expect.stringContaining('"@context":"https://schema.org"')
-        })
-      );
+    it.each([
+      ['somebody else has signed in', { pubkey: 'other', npub: 'npub1other', isPowerUser: false }],
+      ['nobody is signed in', null],
+    ])('neither saves nor reads once %s while the pod was asked for', async (_, next) => {
+      const { default: solidPodService } = await import('../SolidPodService');
+      const { nostrAuth } = await import('../nostrAuthService');
+      const first = nostrAuth.getCurrentUser();
+      try {
+        for (const work of [() => solidPodService.saveGraphView('mine', {}), () => solidPodService.loadGraphView('mine'), () => solidPodService.listGraphViews()]) {
+          (nostrAuth.getCurrentUser as Mock).mockReturnValue(first);
+          mockFetch.mockReset().mockImplementationOnce(async () => ({
+            ...pod, json: async () => { (nostrAuth.getCurrentUser as Mock).mockReturnValue(next); return pod.json(); },
+          }));
+          await expect(work()).rejects.toThrow(/changed/);
+          expect(mockFetch).toHaveBeenCalledOnce();
+        }
+      } finally {
+        (nostrAuth.getCurrentUser as Mock).mockReturnValue(first);
+      }
     });
   });
 
