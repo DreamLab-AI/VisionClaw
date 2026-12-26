@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2241]
-verified_commit: aff2c40ff47874cb1b32fa73851a9c370cf8175b
+verified_commit: b40f8c7e8e86e835d09446b89a3e158b3ce46ab8
 verified_paths: [src/actors/gpu/saved_layout.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_supervisor.rs, src/services/github_sync_service.rs, src/actors/graph_state_actor.rs, src/services/node_analytics.rs, src/actors/node_numbers.rs]
 owner: jjohare
 review_trigger: a layout file above about 20 MB, more than one layout per server, or a move of the positions into the graph store
@@ -573,5 +573,11 @@ of semantic_dag node by node. Both approved by an independent reader by checksum
 ## Re-verified 2026-12-26 (`aff2c40ff`, fix(gpu): the pull of the levels is measured with the masses of the server)
 
 Default 1.0. The most linked nodes are up to five times as heavy as the test had them, so 0.5 was too slow.
+
+**The decision holds.**
+
+## Re-verified 2026-12-26 (`b40f8c7e8`, fix(store): older databases can be opened by two at once)
+
+Missing columns are looked for and added under the write lock, in one transaction, by one shared function. Two openers of an older KPI or decisions file collided with 'duplicate column name'.
 
 **The decision holds.**
