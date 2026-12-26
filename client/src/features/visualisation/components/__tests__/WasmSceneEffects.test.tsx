@@ -5,8 +5,9 @@ import { render, cleanup } from '@testing-library/react';
 import * as THREE from 'three';
 
 const frames = new Set<() => void>();
+const view = new THREE.PerspectiveCamera();
 vi.mock('@react-three/fiber', () => ({
-  useThree: () => ({ camera: new THREE.PerspectiveCamera() }),
+  useThree: () => ({ camera: view }),
   useFrame: (cb: (s: unknown, dt: number) => void) => {
     const ref = useRef(cb);
     ref.current = cb;
@@ -24,8 +25,10 @@ const field = {
   getPositions: () => new Float32Array(3), getOpacities: () => new Float32Array([1]), getSizes: () => new Float32Array([1]),
   getHues: () => new Float32Array([0]), getPixels: () => new Uint8Array(4),
 };
+/** The fog's own field: another one after a change of "Fog detail". */
+const fog: { now: unknown } = { now: field };
 vi.mock('../../../../hooks/useWasmSceneEffects', () => ({
-  useWasmSceneEffects: () => ({ ready: true, failed: false, particles: field, wisps: field, atmosphere: field, update }),
+  useWasmSceneEffects: () => ({ ready: true, failed: false, particles: field, wisps: field, atmosphere: fog.now, update }),
 }));
 
 import WasmSceneEffects, { type WasmSceneEffectsProps } from '../WasmSceneEffects';
@@ -100,6 +103,43 @@ describe('WasmSceneEffects settings', () => {
     expect(on.calls[1]).toBeLessThanOrEqual(21);
     expect(on.time).toBeGreaterThan(1.9); // it drifts by the clock, not by the number of paintings
     expect(on.time).toBeLessThanOrEqual(2.021);
+  });
+
+  it('hands each painting to the graphics card, also to the new texture after a change of detail', () => {
+    const made = (size: number, value: number) => ({ ...field, update: vi.fn(), width: size, height: size, getPixels: () => new Uint8Array(size * size * 4).fill(value) });
+    const sent: THREE.DataTexture[] = [];
+    vi.spyOn(THREE.Texture.prototype, 'needsUpdate', 'set').mockImplementation(function (this: THREE.Texture) { sent.push(this as THREE.DataTexture); });
+    const el = <WasmSceneEffects particleCount={1} wispCount={1} {...base} atmosphereEnabled />;
+    /** One frame: the textures sent in it, as [width, every pixel's value]. */
+    const frame = () => {
+      sent.length = 0;
+      for (const f of frames) f();
+      return sent.map((t) => [t.image.width, ...new Set(t.image.data as Uint8Array)]);
+    };
+    try {
+      fog.now = made(2, 7);
+      const { container, rerender } = render(el);
+      Object.assign(container.querySelector('mesh')!, { position: new THREE.Vector3(), quaternion: new THREE.Quaternion() });
+      expect(frame()).toEqual([[2, 7]]);
+      expect(frame()).toEqual([]);
+      fog.now = made(4, 9);
+      rerender(<WasmSceneEffects particleCount={1} wispCount={1} {...base} atmosphereEnabled atmosphereResolution={4} />);
+      expect(frame()).toEqual([[4, 9]]);
+    } finally { fog.now = field; }
+  });
+
+  it('keeps the fog in front of the camera on every frame, also between two paintings', () => {
+    const { container } = render(<WasmSceneEffects particleCount={1} wispCount={1} {...base} atmosphereEnabled />);
+    const plane = Object.assign(container.querySelector('mesh')!, { position: new THREE.Vector3(), quaternion: new THREE.Quaternion() });
+    field.update.mockClear();
+    try {
+      for (const x of [0, 10, 20]) {
+        view.position.set(x, 0, 0);
+        for (const f of frames) f();
+        expect(plane.position.toArray()).toEqual([x, 0, -90]);
+      }
+      expect(field.update).toHaveBeenCalledTimes(1); // the last two frames painted nothing
+    } finally { view.position.set(0, 0, 0); }
   });
 
   it('particleDrift scales the particle clock: the default is the old pace, 0 holds still', () => {
