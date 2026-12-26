@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 6de248a30a399cd20df31f06eefca1435799cb38
+verified_commit: 4f0f2d92a7e5e87e69e95ff4fddbcb4d982433e4
 verified_paths: [crates/vault-core/src/apply.rs, crates/vault-core/src/proposal.rs, crates/vault-core/src/page.rs, crates/vault-core/src/patch.rs, crates/vault/src/verify.rs, crates/vault/tests/apply_cli.rs, crates/vault/src/propose.rs, src/services/vault_verify.rs, crates/vault/src/nostr.rs, crates/vault/src/main.rs, src/services/vault_apply.rs, src/services/vault_files.rs, crates/vault-core/src/header_edit.rs, crates/vault/src/history.rs, src/adapters/sqlite_enrichment_repository/approval_rule.rs, src/actors/case_application.rs, src/services/acsp/forum_confirmation.rs, src/adapters/sqlite_enrichment_repository/lifecycle.rs]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; a change to the forum's receipt endpoint (authority or stage ladder); a forum route that lists admins; grouped (multi-page) proposals becoming appliable; a demand that vault cases be applied by the server
@@ -382,3 +382,7 @@ The digest, and so the case, covers `page_check` and the named characters. A pro
 ## Vault follow-ups, 2026-12-26 at `e3a1adb8e`
 
 Both notes above were compared with the code when they were written. The clauses of the decision and of the earlier notes that rest on the changed files were read again: the order (refuse, claim, admit, compute, confirm, write, record, receipt) is the same, with the check between computing and confirming; a run again still changes nothing twice. Two are replaced: the exit codes (17 to 20, and 5), and what is said of a page whose stamp was taken away. `cargo test -p vault -p vault-core` and the same with `--features apply` pass, 52 of them against the built command; the server library passes (2,577). Fourteen planted faults, one for each new check, each fail at least one of the 52.
+
+## Merged with the small repairs, 2026-12-26 at `4f0f2d92a`
+
+Three changes met in a merge: the check of a page's history, the roster rule for generators and new tests for refusals (`apply.rs`, `vault_apply.rs`). Read together: the refusals those tests name come before the check, so they answer as they did; the replay's use of the roster is in the note of ADR-2221. The clauses hold.
