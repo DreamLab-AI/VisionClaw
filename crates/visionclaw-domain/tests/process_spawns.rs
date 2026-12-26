@@ -171,6 +171,7 @@ fn a_spawn_listed_as_test_code_stays_in_the_test_module() {
         let text = fs::read_to_string(repo_root().join(name)).unwrap();
         let (shipped, tests) = text
             .split_once("\n#[cfg(test)]\nmod tests {\n")
+            .or_else(|| text.split_once("\n#[cfg(test)]\npub(crate) mod tests {\n"))
             .unwrap_or_else(|| panic!("{name}: no test module"));
         let spawns = |code: &str| {
             code.lines()
