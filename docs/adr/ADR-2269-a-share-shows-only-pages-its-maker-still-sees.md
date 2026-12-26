@@ -166,3 +166,9 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - 7. Pages are recognised by a stored record of identity and token; doubtful ones are left out; the record is never served. (`share_contents.rs:39`, `src/services/graph_serialization.rs:59`)
 - 7. Names in DOT are quoted safely; GraphML and CSV carry ids and weights only and are returned as stored. (`graph_serialization.rs:25`, `share_contents.rs:109`)
 - Consequences: corpus re-read through a new publication rule, and the record file is deleted with its export. (`src/services/github_sync_service.rs:92`, `share_contents.rs:81`)
+
+## Re-verified 2026-12-25 (`deabaf165`, the link on record decides)
+
+`visibility_filter.rs` changes how the slug of a class IRI is judged, which only the ontology reads ask. What a share shows is as before.
+
+**Not checked clause by clause.** Checked by reading the diff.
