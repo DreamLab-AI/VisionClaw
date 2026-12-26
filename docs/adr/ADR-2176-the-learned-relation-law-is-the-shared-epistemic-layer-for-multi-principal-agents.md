@@ -7,7 +7,7 @@ implementation_status: none
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 55aa42742272359380f276c80410023c0a1f4956
+verified_commit: 9ec74c381296b904e025b776f948628e1e893a1e
 relates: [ADR-2174, ADR-2139, ADR-2157, ADR-2160, ADR-2170, ADR-2022, ADR-2115]
 verified_paths: [crates/relational-field/src/lib.rs, crates/relational-field/src/bin/h1.rs, crates/relational-field/results/h1/summary.json, crates/relational-field/Cargo.toml, crates/relational-field/PREREGISTRATION.md, crates/relational-field/PREREGISTRATION-D2.md, src/services/semantic_type_registry.rs, crates/visionclaw-domain/src/utils/visibility_filter.rs, src/handlers/api_handler/graph/mod.rs, docs/DATA-authority-erasure.md]
 owner: jjohare
@@ -426,3 +426,7 @@ Where an earlier section says, in any wording, that the decision holds or is una
 - I5. ADR-2174 corrected to describe the live typed registry (`docs/adr/ADR-2174-layout-forces-are-learned-per-relation-type.md:23`)
 
 Since that check `docs/DATA-authority-erasure.md` alone changed among the cited files (`55aa42742`): a version line and a table of questions for the owner. No clause above rests on either.
+
+## The owner's answers, 2026-12-26 at `9ec74c381`
+
+`docs/DATA-authority-erasure.md` changed: version 0.2.16, and the table of questions now has the owner's answers (ADR-2274). No data class, owner or visibility rule changed. No clause of this record rests on that table. The decision, still proposed, is unaffected by this change.
