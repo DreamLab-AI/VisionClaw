@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 6f05b4b00516d88e689b9a11d6c040634e4794ae
+verified_commit: a16131db8ae79399ac08dae6b3099501525e190e
 verified_paths: [crates/visionclaw-xr-presence/src/participants.rs, src/actors/presence_actor.rs, src/actors/room_roster.rs, src/handlers/presence_handler.rs, src/handlers/socket_flow_handler/desk_seat.rs, src/services/node_sight.rs, client/src/features/room-presence, xr-client/scripts/room_marks.gd]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the presence sign-in changes; the first session with a real headset and a desk
@@ -140,5 +140,11 @@ From the last review of #171: words written for one case could have been signed 
 ## Re-verified 2026-12-26 (`6f05b4b00`, fix(client): Escape closes the corner panel one is in)
 
 And Layout Mode names its choices in words.
+
+**The decision holds.**
+
+## Re-verified 2026-12-26 (`a16131db8`, fix(client): what the review of the sign-in card found)
+
+The key form stays open when an extension is found late, the texts say what is true, and an extension that does not answer no longer blocks the key.
 
 **The decision holds.**

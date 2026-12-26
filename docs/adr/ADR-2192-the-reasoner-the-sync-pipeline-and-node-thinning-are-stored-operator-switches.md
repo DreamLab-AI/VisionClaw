@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 6f05b4b00516d88e689b9a11d6c040634e4794ae
+verified_commit: a16131db8ae79399ac08dae6b3099501525e190e
 verified_paths: [crates/visionclaw-domain/src/types/physics_config.rs, src/actors/gpu/ontology_constraint_actor.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_supervisor.rs, src/actors/messages/physics_messages.rs, src/settings/models.rs, src/settings/api/settings_routes.rs, src/services/github_sync_service.rs, src/handlers/api_handler/ontology_physics/mod.rs, src/actors/client_filter.rs, src/actors/client_coordinator_actor.rs, src/handlers/api_handler/graph/mod.rs, client/src/features/control-center/registry/groups/quality.ts, client/src/features/control-center/registry/groups/motion.ts, client/src/features/ontology/components/OntologyForcesPanel.tsx]
 relates: [ADR-2140, ADR-2183, ADR-2189, ADR-2173, ADR-2071, ADR-098]
 owner: jjohare
@@ -760,5 +760,11 @@ The one write that touches both rules, as cargo fmt wants it.
 ## Re-verified 2026-12-26 (`6f05b4b00`, fix(client): Escape closes the corner panel one is in)
 
 And Layout Mode names its choices in words.
+
+**The decision holds.**
+
+## Re-verified 2026-12-26 (`a16131db8`, fix(client): what the review of the sign-in card found)
+
+The key form stays open when an extension is found late, the texts say what is true, and an extension that does not answer no longer blocks the key.
 
 **The decision holds.**
