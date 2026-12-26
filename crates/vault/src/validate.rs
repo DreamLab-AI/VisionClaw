@@ -323,9 +323,8 @@ fn page_level_checks(
     // the page is ever served. The finding names the file, the line and the
     // credential TYPE, and never the value — a validation report is itself a
     // published artefact.
-    for finding in vault_core::secrets::scan(&page.body) {
-        // `finding.line` is body-relative; the reader needs a FILE line.
-        let line = page.body_line + finding.line - 1;
+    for finding in page.credentials() {
+        let line = finding.line;
         report.push(
             path,
             Severity::Error,
@@ -971,6 +970,23 @@ scalars:
             "{}",
             found[0].message
         );
+        assert!(!found[0].message.contains("AAAA"), "{}", found[0].message);
+    }
+
+    #[test]
+    fn a_credential_in_the_header_is_an_error_too() {
+        // Synthetic value; never live.
+        let page = "---\ntype: Class\nresource: urn:ngm:class:a\nstatus: draft\n\
+                    description: sk-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\n---\nNotes.\n";
+        let r = run(vec![("A", page)], VaultKind::Knowledge);
+        let found: Vec<&Issue> = r
+            .issues
+            .iter()
+            .filter(|i| i.code == "SECRET_DETECTED")
+            .collect();
+        assert_eq!(found.len(), 1, "{:?}", r.issues);
+        assert_eq!(found[0].severity, Severity::Error);
+        assert!(found[0].message.contains(":5 "), "{}", found[0].message);
         assert!(!found[0].message.contains("AAAA"), "{}", found[0].message);
     }
 

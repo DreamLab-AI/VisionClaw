@@ -27,7 +27,7 @@ use std::path::Path;
 
 use serde::Serialize;
 use vault_core::page::{is_held_back, Page, Vault};
-use vault_core::secrets::{self, CredentialKind};
+use vault_core::secrets::CredentialKind;
 use vault_core::vocabulary::Vocabulary;
 
 /// One credential found in a page selected for publication.
@@ -175,11 +175,11 @@ pub fn stage(vaults: &[&Vault], vocabulary: Option<&Vocabulary>) -> Result<Stagi
                 continue;
             }
             counts.published += 1;
-            for finding in secrets::scan(&page.body) {
+            for finding in page.credentials() {
                 findings.push(SecretFinding {
                     vault: name.clone(),
                     path: page.rel_path.display().to_string(),
-                    line: page.body_line + finding.line - 1,
+                    line: finding.line,
                     kind: finding.kind,
                 });
             }
@@ -436,6 +436,21 @@ mod tests {
         assert!(message.contains("Leaky"), "{message}");
         assert!(message.contains("openai_key"), "{message}");
         assert!(!message.contains("AAAA"), "{message}");
+    }
+
+    #[test]
+    fn a_credential_in_the_header_refuses_the_staging_because_the_header_is_published() {
+        let knowledge = vault(
+            VaultKind::Knowledge,
+            vec![(
+                "Leaky",
+                "---\ntype: Class\npublic: true\nnote: sk-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\n---\nText.\n",
+            )],
+        );
+        let err = stage(&[&knowledge], Some(&vocab())).unwrap_err();
+        assert_eq!(err.findings.len(), 1);
+        assert_eq!(err.findings[0].line, 4);
+        assert!(!err.to_string().contains("AAAA"), "{err}");
     }
 
     #[test]
