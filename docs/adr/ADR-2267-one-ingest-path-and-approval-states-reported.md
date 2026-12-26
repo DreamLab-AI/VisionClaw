@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: c72761509d08873d363204325c047cda223eb4ef
 verified_paths: [src/services/file_service.rs, src/services/corpus_source/mod.rs, src/services/corpus_source/local.rs, src/handlers/admin_sync_handler.rs, crates/vault-core/src/apply.rs, src/services/proposal_spine.rs, client/src/features/graph/components/NodeDetailPanel.tsx]
 owner: jjohare
 review_trigger: a second way to build the graph from the corpus, or a proposal that a sync refuse or hide pages by their approval state
@@ -145,3 +145,11 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - 6. A held-back page is not counted; its state is on its node under the node's visibility (`github_sync_service.rs:2540-2543`, `crates/visionclaw-domain/src/utils/visibility_filter.rs:176-185`)
 - Removed table: listed features are gone and readable at BASE b40706b0b (`ontology_mutation_service.rs`, `useAutoBalanceNotifications.ts`)
 - Consequence: a roster change makes the next sync read every page again without clearing the graph; a GitHub corpus supplies no roster (`github_sync_service.rs:696-756`, `src/services/corpus_source/mod.rs:155-157`)
+
+## The owner's answers, 2026-12-26 at `9ec74c381`
+
+`src/services/proposal_spine.rs` changed in the signature setting only: missing, empty or misspelt now means required (ADR-2274). Clause 2, that no unsigned proposal writer is kept in reserve, was read again: there is still none, and the change points the same way. It holds.
+
+## After the review, 2026-12-26 at `c72761509`
+
+`src/services/proposal_spine.rs`: two comments and the line logged at the start speak of recorded decisions only, since proposals do not pass through this check. No code changed. The clauses hold.

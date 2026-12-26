@@ -385,6 +385,51 @@ fn nginx_tells_the_room_which_address_was_dialled() {
     }
 }
 
+/// No route of either file drops the port: a request is signed for the address with it.
+#[test]
+fn nginx_never_drops_the_dialled_port() {
+    for conf in [
+        include_str!("../nginx.production.conf"),
+        include_str!("../nginx.dev.conf"),
+    ] {
+        let mut passed = 0;
+        // Each `location`, up to the brace that closes it; nothing in a comment.
+        for block in conf.split("\n        location ").skip(1) {
+            let block = block.split("\n        }").next().unwrap_or_default();
+            let mut lines = block
+                .lines()
+                .map(|l| l.split('#').next().unwrap_or("").trim());
+            let route = lines.next().unwrap_or_default();
+            let lines: Vec<&str> = lines.collect();
+            if !lines
+                .iter()
+                .any(|l| l.starts_with("proxy_pass http://rust_backend"))
+            {
+                continue;
+            }
+            // Asked by machines, with no signature.
+            if ["/healthz", "/readyz", "/.well-known/"]
+                .iter()
+                .any(|r| route.contains(r))
+            {
+                continue;
+            }
+            let hosts: Vec<&&str> = lines
+                .iter()
+                .filter(|l| l.starts_with("proxy_set_header X-Forwarded-Host "))
+                .collect();
+            assert_eq!(
+                hosts,
+                [&"proxy_set_header X-Forwarded-Host $http_host;"],
+                "{route}"
+            );
+            passed += 1;
+        }
+        // /api/, the three pod routes and the sockets.
+        assert!(passed >= 5, "{passed} routes were read");
+    }
+}
+
 /// Neither a key nor a signed event, which is as good as one for a minute, is logged.
 #[actix_web::test]
 async fn the_log_holds_no_key_and_no_signature() {

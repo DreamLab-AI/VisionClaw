@@ -1,9 +1,10 @@
 ---
 title: Security Profiles & Flag Matrix
 doc_id: VC-SECURITY
-version: 0.1.18
+version: 0.1.19
 status: draft-for-ratification
 changelog:
+  - "0.1.19 (2026-12-26): a decision must be signed unless the setting says no, and the proxy keeps the port on every route (ADR-2274); three questions are answered."
   - "0.1.18 (2026-12-26): the questions that wait for the owner are listed, with their register ids. No rule changed."
   - "0.1.17 (2026-12-24): presence rooms take a NIP-98 sign-in for this server's own address, room and challenge (ADR-2264, proposed); a localhost address only from the machine itself."
   - "0.1.16 (2026-12-24): held speech from a headset (ADR-2262, proposed): who may use it, its limits, and that a spoken name is looked up only in what the wearer was sent. `VISIONCLAW_ASR_URL` has no default."
@@ -284,14 +285,14 @@ Each profile is an **exact** flag set. Anything not listed takes its code defaul
 
 ## Questions for the owner — 2026-12-26
 
-Open when work stopped on 26 December. Nothing below has been changed on an assumption. The register in VisionFlow (`docs/open-work/register.jsonl`; this repository's rows in [TODO-unified.md](TODO-unified.md)) keeps their state under the id given.
+Nothing below has been changed on an assumption; an answer names the record that carries it. The register in VisionFlow (`docs/open-work/register.jsonl`; this repository's rows in [TODO-unified.md](TODO-unified.md)) keeps their state under the id given.
 
 | Question | Today, and what is recommended | Id |
 |---|---|---|
 | Who may run direct ontology queries? | On hold by the owner since 2026-12-25. Nothing about it changes until the owner answers. | VC-DIRECT-QUERY-ACCESS |
-| May the proxy pass the host with its port to the pod routes? | `/api/` does so by the owner's decision of 2026-10-02 (Q3). `/solid/`, `/solid/.notifications` and `/pods/` do not, so a request signed for an address with a port is refused there. Recommended: yes, the same line as for `/api/`. | VC-POD-PROXY-PORT |
-| What applies when the setting for signed proposals is missing? | Today they are optional then (`ONTOLOGY_REQUIRE_SIGNED_ENVELOPE`, docs/reference/configuration.md). Recommended: signatures are required. The branch for it is parked, not merged. | VC-PROPOSAL-SIGNATURE-DEFAULT |
-| Does `GET /api/ontology/class-count` give everybody the full count? | It does today, hidden classes included, and the drift counter reads it. Recommended: leave it. | VC-CLASS-COUNT-SCOPE |
+| May the proxy pass the host with its port to the pod routes? | **Answered 2026-12-26 (ADR-2274):** yes. Every route of both nginx files keeps the port. | VC-POD-PROXY-PORT |
+| What applies when the setting for signed proposals is missing? | **Answered 2026-12-26 (ADR-2274):** signatures are required. Only `0`, `false`, `no` or `off` makes them optional. | VC-PROPOSAL-SIGNATURE-DEFAULT |
+| Does `GET /api/ontology/class-count` give everybody the full count? | **Answered 2026-12-26 (ADR-2274):** it stays as it is: the full count, hidden classes included. | VC-CLASS-COUNT-SCOPE |
 | Does a release build start when a line of `.env` cannot be read? | Today it names the line, ignores the rest of the file and starts. No recommendation recorded. | VC-ENV-LINE-UNREADABLE |
 
 ## Invariants (must not silently change)
