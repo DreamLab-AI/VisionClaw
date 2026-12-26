@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 9ec74c381296b904e025b776f948628e1e893a1e
+verified_commit: c72761509d08873d363204325c047cda223eb4ef
 verified_paths: [nginx.dev.conf, nginx.production.conf, scripts/production-startup.sh, scripts/tests/test-production-startup-stop.sh, src/services/proposal_spine.rs, src/services/decision_service.rs, tests/startup_refusals.rs, client/src/features/solid/components/PodSettings.tsx, client/src/features/solid/components/PodBrowser.tsx]
 owner: jjohare
 review_trigger: a client that records decisions without a signature, a server that can delete a whole pod, or a GPU runner for hosted checks
@@ -57,3 +57,7 @@ Read and tested on the branch of this record: `proposal_spine` and `decision_ser
 `tests/startup_refusals.rs` (what the real program says for eight settings), `nginx_never_drops_the_dialled_port`,
 the pod panel tests, and `scripts/tests/test-production-startup-stop.sh`, of whose eight checks five
 fail on the script as it was. The stop test needs no Docker and is run by hand: no workflow calls it.
+
+## After the review, 2026-12-26 at `c72761509`
+
+The review of this record's branch found that decision 2 was not yet true of `/ws/mcp-relay` in the development file: it passed the host without its port, and the test looked only at routes that already set the header. The route passes it now and the test reads every route that leads to the server. A second test ties the decision service to the setting of decision 1. Both fail on a planted fault. The other decisions rest on files this change did not touch, and hold.

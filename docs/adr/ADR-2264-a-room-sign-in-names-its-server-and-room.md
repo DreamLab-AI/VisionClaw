@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 9ec74c381296b904e025b776f948628e1e893a1e
+verified_commit: c72761509d08873d363204325c047cda223eb4ef
 verified_paths: [src/services/nostr_identity_verifier.rs, src/handlers/presence_handler.rs, src/utils/public_origin.rs, crates/visionclaw-xr-presence/src/ports/mod.rs, xr-client/rust/src/presence.rs, xr-client/rust/src/signer.rs, xr-client/rust/src/transport.rs, tests/presence_relay.rs, tests/presence_sign_in.rs]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first session of a headset with a deployed server; a remote signer (ADR-2233) signing in to rooms; a change to how the server knows its own addresses
@@ -105,3 +105,7 @@ Where an earlier section says, in any wording, that the decision holds or is una
 ## The owner's answers, 2026-12-26 at `9ec74c381`
 
 `tests/presence_sign_in.rs` gained one test, `nginx_never_drops_the_dialled_port`: every route of both nginx files that leads to the server passes the host as it was dialled, the pod routes and the sockets included; only the health checks and the certificate challenge, which nobody signs, are left out (ADR-2274). The tests of this record's clauses are unchanged and pass. They hold.
+
+## After the review, 2026-12-26 at `c72761509`
+
+`tests/presence_sign_in.rs`: the test of the proxy files now reads every route that leads to the server, and found one that did not pass the dialled host, `/ws/mcp-relay` in the development file. It does now (ADR-2274). The tests of this record's clauses are unchanged and pass. They hold.
