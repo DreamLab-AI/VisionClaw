@@ -40,6 +40,11 @@
 #   be regenerated. liveness holds canary telemetry that the runtime watchdog
 #   recreates on boot, so it is optional.
 #
+#   A database that is there and is in neither list is not copied, and the log
+#   and the manifest say so (left_out=). headset-signer.sqlite3 is left out on
+#   purpose: it holds each paired headset's key in plain text. After a restore a
+#   headset is paired again.
+#
 # ADR-2017 destination contract:
 #   The default destination is OUTSIDE the source data directory. Writing
 #   backups into ./data puts them in the same failure domain as the databases
@@ -248,6 +253,21 @@ fi
 [[ -n "$missing_optional" ]] && log "optional database(s) absent, continuing: $missing_optional"
 [[ "$count" -gt 0 ]] || die "no databases backed up — check CONTAINER/DATA_DIR"
 
+# Databases that are there and are not in this set: never leave one out unsaid.
+if [[ "$MODE" == docker ]]; then
+  present="$(docker exec "$CONTAINER" find "${CONTAINER_DATA_DIR%/}/" -maxdepth 1 -type f -name '*.sqlite3')" \
+    || die "cannot list the databases in $CONTAINER"
+else
+  present="$(find "${DATA_DIR%/}/" -maxdepth 1 -type f -name '*.sqlite3')" \
+    || die "cannot list the databases in $DATA_DIR"
+fi
+left_out=""
+while IFS= read -r path; do
+  db="${path##*/}"
+  [[ -z "$db" || -f "$DEST/$db" ]] || left_out="${left_out}${left_out:+ }$db"
+done < <(sort <<<"$present")
+[[ -n "$left_out" ]] && log "NOT in this backup: $left_out"
+
 # Manifest for the restore drill and for auditing what a run captured.
 {
   echo "backup_utc=$STAMP"
@@ -257,6 +277,7 @@ fi
   echo "required_dbs=$REQUIRED_DBS"
   echo "optional_dbs=$OPTIONAL_DBS"
   echo "missing_optional=$missing_optional"
+  echo "left_out=$left_out"
   echo "restore_check=$([[ "$VERIFY_RESTORE" == "1" ]] && echo application-level || echo skipped)"
   for db in $DBS; do
     [[ -f "$DEST/$db" ]] && echo "sha256=$(sha256sum "$DEST/$db" | cut -d' ' -f1)  $db"

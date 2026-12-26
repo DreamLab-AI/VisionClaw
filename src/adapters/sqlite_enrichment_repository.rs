@@ -1086,15 +1086,19 @@ impl SqliteEnrichmentRepository {
     ///
     /// A case re-decided (a supersession, or an admin answering twice) counts
     /// ONCE, as its latest decision: HITL Precision measures cases escalated to
-    /// a human, not decision events. Rows whose parent proposal has vanished are
+    /// a human, not decision events. A decision nobody signed is a
+    /// recommendation and closes nothing, so it counts only for a case that has
+    /// no other: a case closed before `cutoff_ms` is not in the window because of
+    /// a later recommendation. Rows whose parent proposal has vanished are
     /// still returned, with the default requested action.
     pub async fn decided_cases_since(&self, cutoff_ms: i64) -> Result<Vec<DecidedCaseRow>> {
         let raw: Vec<RawDecidedCase> = self
             .conn
             .call(move |c| -> rusqlite::Result<_> {
-                // The inner MAX(decided_at_ms) per case keeps one row per case;
-                // the id tiebreak keeps it deterministic when two decisions
-                // share a millisecond.
+                // The inner SELECT keeps one row per case: the newest that an
+                // approver, an administrator or the system's gate made, else the
+                // newest. The id tiebreak keeps it deterministic when two
+                // decisions share a millisecond.
                 let mut stmt = c.prepare_cached(
                     "SELECT d.case_id, d.outcome, d.broker_pubkey, d.decided_at_ms,
                             p.proposal_json, d.approver_label, d.no_human_signer
@@ -1104,7 +1108,10 @@ impl SqliteEnrichmentRepository {
                        AND d.id = (
                            SELECT id FROM enrichment_decisions d2
                            WHERE d2.case_id = d.case_id
-                           ORDER BY d2.decided_at_ms DESC, d2.id DESC
+                           ORDER BY (d2.attributed = 1
+                                     OR d2.approver_label IS NOT NULL
+                                     OR COALESCE(d2.broker_pubkey, '') LIKE 'system:%') DESC,
+                                    d2.decided_at_ms DESC, d2.id DESC
                            LIMIT 1
                        )
                      ORDER BY d.decided_at_ms DESC",
@@ -1984,6 +1991,67 @@ mod tests {
         assert_eq!(
             decided[0].requested_action, "approve",
             "an unlabelled proposal requests its own approval"
+        );
+    }
+
+    /// A recommendation nobody signed does not replace the decision that closed
+    /// the case, though it is newer; a case that has only recommendations still counts.
+    #[tokio::test]
+    async fn a_later_recommendation_does_not_replace_the_closing_decision() {
+        let repo = temp_repo().await;
+        for case in ["case-admin", "case-advice", "case-closed", "case-gate"] {
+            repo.create_or_update(&proposal(case)).await.unwrap();
+        }
+        let row = |case: &str, outcome: &str, at: i64, by: Option<&str>, attributed: bool| {
+            let mut d = decision(case, false);
+            d.attributed = attributed;
+            d.outcome = outcome.into();
+            d.decided_at_ms = at;
+            d.activity_urn = format!("urn:visionclaw:execution:sha256-12-{case}-{at}");
+            d.broker_pubkey = by.map(str::to_string);
+            d.approver_label = attributed.then(|| "human".to_string());
+            d
+        };
+        let mut administrative = row("case-admin", "reject", 1_000, None, false);
+        administrative.approver_label = Some("unsigned-administrative".into());
+        for d in [
+            administrative,
+            row("case-admin", "approve", 2_000, None, false),
+            row("case-closed", "reject", 1_000, Some("aa"), true),
+            row("case-closed", "approve", 2_000, None, false),
+            row(
+                "case-gate",
+                "reject",
+                1_000,
+                Some("system:whelk-gate"),
+                false,
+            ),
+            row("case-gate", "approve", 2_000, None, false),
+            row("case-advice", "approve", 1_000, None, false),
+            row("case-advice", "amend", 2_000, None, false),
+        ] {
+            repo.record_unapplied_decision(&d).await.unwrap();
+        }
+        let mut cases: Vec<_> = repo
+            .decided_cases_since(0)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|r| (r.case_id, r.outcome))
+            .collect();
+        cases.sort();
+        let said: Vec<_> = cases
+            .iter()
+            .map(|(c, o)| (c.as_str(), o.as_str()))
+            .collect();
+        assert_eq!(
+            said,
+            [
+                ("case-admin", "reject"),
+                ("case-advice", "amend"),
+                ("case-closed", "reject"),
+                ("case-gate", "reject")
+            ]
         );
     }
 

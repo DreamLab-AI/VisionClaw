@@ -545,7 +545,8 @@ pub struct RationaleRejection {
 
 /// Does this outcome record a HUMAN's judgement on a case?
 ///
-/// `approve`/`reject`/`amend`/`delegate` (in any spelling the broker uses) do.
+/// `approve`/`reject`/`amend`/`delegate`/`promote`/`demote` (in any spelling the broker uses)
+/// do, as in the forum's `outcome_requires_rationale`.
 /// System-produced terminal states do not — they are not a human's judgement and
 /// there is no rationale to demand of them.
 fn is_human_outcome(outcome: &str) -> bool {
@@ -555,6 +556,8 @@ fn is_human_outcome(outcome: &str) -> bool {
         || o.starts_with("reject")
         || o.starts_with("amend")
         || o.starts_with("delegate")
+        || o.starts_with("promote")
+        || o.starts_with("demote")
 }
 
 /// Does this tier require a typed human rationale? `high` and `critical` do.
@@ -2775,12 +2778,26 @@ mod tests {
     fn every_human_outcome_family_is_gated() {
         for outcome in [
             "approve", "approved", "reject", "rejected", "amend", "delegate", "DELEGATE",
+            "promote", "Promoted", "demote",
         ] {
             assert!(
                 check_rationale(Some("critical"), outcome, None).is_err(),
                 "outcome {outcome} must be gated"
             );
         }
+    }
+
+    /// What the forum asks a rationale for is never decided here without one.
+    #[test]
+    fn the_gate_covers_every_outcome_the_forum_gates() {
+        use nostr_bbs_core::governance::outcome_requires_rationale;
+        for verb in crate::services::signed_decision::DECISION_ACTIONS {
+            assert!(
+                !outcome_requires_rationale(verb) || is_human_outcome(verb),
+                "{verb}"
+            );
+        }
+        assert!(outcome_requires_rationale("promote"));
     }
 
     #[test]

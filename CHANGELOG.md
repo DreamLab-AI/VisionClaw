@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 2026-12-26: decisions and backups
+
+- "Promote" and "demote" at a high or critical risk need a written reason, like every other decision and as the forum asks.
+- The trail of a page (`GET /api/trace`) says who decided: a human, an agent's key or an unsigned
+  administrative write. It marks an approval by an agent's key of a proposal no human signed.
+- HITL Precision reads the decision that closed a case, not a later recommendation nobody signed.
+- A process in the roster is never taken for a human, filed under nobody included. No page of the corpus changes.
+- A backup names every `*.sqlite3` file of the data directory that it does not copy. The store of paired headsets is one of them, on purpose: it holds keys.
+
 ### 2026-12-26: one route for shortest paths
 
 - `POST /api/analytics/sssp/compute` is withdrawn and answers 410. It ran over the whole graph, held up the graph's own actor

@@ -62,6 +62,10 @@ pub struct Manifest {
     pub artefacts: Vec<Artefact>,
     /// Optional stores that were not present and so were skipped.
     pub absent_optional: Vec<String>,
+    /// SQLite databases that were there and are not in the run: left out on purpose
+    /// ([`crate::EXCLUDED_SQLITE`]) or unknown to it. Empty in runs that predate it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub left_out: Vec<String>,
     /// Set when the Oxigraph artefact was dumped from a server checkpoint
     /// rather than directly from a store; absent in runs that predate it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
