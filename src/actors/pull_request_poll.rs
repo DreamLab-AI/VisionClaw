@@ -140,8 +140,9 @@ mod tests {
     #[tokio::test]
     async fn each_state_of_a_pull_request_settles_its_case() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("e.sqlite3");
-        let repo = SqliteEnrichmentRepository::open(&path).await.unwrap();
+        let repo = SqliteEnrichmentRepository::open(&dir.path().join("e.sqlite3"))
+            .await
+            .unwrap();
         for name in [
             "merged",
             "closed",
@@ -172,14 +173,7 @@ mod tests {
             .map(|c| c.case_id)
             .collect();
         assert_eq!(ids.len(), 6);
-        rusqlite::Connection::open(&path)
-            .unwrap()
-            .execute_batch(
-                "CREATE TRIGGER stuck BEFORE UPDATE ON enrichment_proposals \
-                 WHEN OLD.case_id = 'vc-elev-stuck' \
-                 BEGIN SELECT RAISE(ABORT, 'the disk is full'); END;",
-            )
-            .unwrap();
+        repo.refuse_changes_to("vc-elev-stuck").await.unwrap();
         let (receipts, rechecked) = (RefCell::new(Vec::new()), RefCell::new(Vec::new()));
         let still_open = POLL
             .settle(

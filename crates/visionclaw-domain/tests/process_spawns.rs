@@ -33,10 +33,10 @@ const SPAWNS: &[(&str, usize, &str)] = &[
     ),
     (
         "crates/vault-core/src/history.rs",
-        3,
+        4,
         "git over the vault that `vault verify`, `vault apply` and `vault propose --whole-page` \
          check, for one page by its literal file name, without git's own environment variables \
-         (one), and test fixtures (two). The server links it and never runs it",
+         (one), and test fixtures (three). The server links it and never runs it",
     ),
     (
         "crates/visionclaw-splat/src/bin/splat_admit.rs",
