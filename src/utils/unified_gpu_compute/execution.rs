@@ -1,5 +1,6 @@
 //! Physics simulation execution pipeline (force computation, integration, stability).
 
+use super::buffers::REDUCTION_BLOCK;
 use super::construction::UnifiedGPUCompute;
 use super::types::{int3, thrust_sort_key_value, Aabb, ForceExtras, GridPlan, RepulsionPath};
 use crate::models::simulation_params::{SimParams, ToSimParams};
@@ -584,8 +585,10 @@ impl UnifiedGPUCompute {
     /// Whether the system is at rest, so that this step can be skipped: the kinetic energy and the
     /// largest constraint force of the last step, reduced on the device.
     fn system_at_rest(&mut self, params: &SimParams) -> Result<bool> {
-        let block_size = Self::kernel_block_size();
-        let num_blocks = self.num_nodes.div_ceil(block_size as usize);
+        // Not the tunable block size: `partial_kinetic_energy` has one slot per REDUCTION_BLOCK
+        // nodes, and smaller blocks would write past its end.
+        let block_size = REDUCTION_BLOCK as u32;
+        let num_blocks = self.num_nodes.div_ceil(REDUCTION_BLOCK);
         let shared_mem_size =
             block_size * (std::mem::size_of::<f32>() + std::mem::size_of::<i32>()) as u32;
 
@@ -975,11 +978,14 @@ impl UnifiedGPUCompute {
                     let update_kernel = self
                         .analytics_module()?
                         .get_function("update_centroids_kernel")?;
-                    let centroid_shared_memory = block_size * (3 * 4 + 4);
+                    // Not the tunable block size: this kernel halves its block width, so the
+                    // width must be a power of two. K-means launches it with the same one.
+                    let centroid_block = REDUCTION_BLOCK as u32;
+                    let centroid_shared_memory = centroid_block * (3 * 4 + 4);
                     let stream = &self.stream;
                     unsafe {
                         launch!(
-                            update_kernel<<<ncomm as u32, block_size, centroid_shared_memory, stream>>>(
+                            update_kernel<<<ncomm as u32, centroid_block, centroid_shared_memory, stream>>>(
                             self.pos_in_x.as_device_ptr(),
                             self.pos_in_y.as_device_ptr(),
                             self.pos_in_z.as_device_ptr(),
@@ -5844,5 +5850,30 @@ mod step_truth_gpu_tests {
         queue(&g);
         g.execute(quiet_with_repel(0.0)).expect("step");
         assert_eq!(read(&g.repulsion_out_x), want);
+    }
+
+    /// Run it with other values of VISIONCLAW_BLOCK_SIZE too.
+    #[test]
+    #[ignore = "needs CUDA device"]
+    fn the_energy_of_every_node_is_counted() {
+        let Some((_ctx, mut g)) = engine() else {
+            return;
+        };
+        // Whole numbers, so that the sum is exact in any order.
+        let v: Vec<f32> = (0..g.vel_in_x.len())
+            .map(|i| (2 * (i % 7)) as f32)
+            .collect();
+        g.vel_in_x.copy_from(&v).expect("velocities");
+        let unit = vec![1.0; g.mass.len()];
+        g.mass.copy_from(&unit).expect("mass");
+        let mut p = quiet();
+        p.stability_threshold = 0.1;
+        p.min_velocity_threshold = 0.5;
+        g.system_at_rest(&p).expect("check");
+        let want: f32 = v[..N].iter().map(|v| 0.5 * v * v).sum();
+        cust::context::CurrentContext::synchronize().expect("sync");
+        let mut got = [0f32];
+        g.system_kinetic_energy.copy_to(&mut got).expect("energy");
+        assert_eq!(got[0], want);
     }
 }
