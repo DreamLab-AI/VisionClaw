@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: b00c28a0d766c8cf46cd00b100dab60ef2dd74a4
+verified_commit: 977f325bdc3817c3881bae6a5da020f89a5fe8ac
 verified_paths: []
 owner: jjohare
 review_trigger: Any new GPU subsystem supervisor, or any second instance of a GPU actor being spawned outside its supervisor
@@ -192,3 +192,7 @@ the supervisor chain. That is deliberate and is recorded here as such.
   after that, it takes over the graph and the positions as they stand.
 - **Review trigger.** Remove the fallback once context delivery has been boot-reliable
   across a release, or fold it into the supervisor so the context is registered there.
+
+## One route for shortest paths, 2026-12-26 at `977f325bd`
+
+The supervised way of this record is the only one now: `/api/analytics/pathfinding/sssp` sends `ComputeSSP` through the GPU manager to the shortest-path actor. `ComputeShortestPaths`, which the text above names as the older handler beside it, is gone with the route that sent it to the graph's actor (ADR-2238). The clauses on the shared context and on forwarding only to a running child hold.
