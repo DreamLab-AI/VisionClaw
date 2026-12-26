@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 2026-12-26: constraint settings no longer claim to reach the layout
+
+- Saving `/api/settings/constraints` sent the values to an actor that always refused them, and the log said they had been
+  passed on. The values are kept and read back as before; nothing uses them, and nothing claims to.
+- That actor (`ConstraintActor`) is gone. Constraints come from the ontology and from `/api/constraints` and
+  `/api/analytics/constraints`, through one writer, as before.
+- The physics part of the GPU counts the actors that exist. It said five, and ran three.
+
 ### 2026-12-26: elevations ask for a reason
 
 - Every request to elevate a concept or a decision into the public corpus now declares the highest risk tier, in the signed request

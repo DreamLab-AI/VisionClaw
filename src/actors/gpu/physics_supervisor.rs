@@ -1,9 +1,9 @@
 //! Physics Supervisor - Manages physics computation actors with fault isolation
 //!
-//! Supervises: ForceComputeActor, ConstraintActor, OntologyConstraintActor
+//! Supervises: ForceComputeActor, OntologyConstraintActor
 //!
 //! ## Error Isolation
-//! If one physics actor fails (e.g., ConstraintActor hangs), the supervisor:
+//! If one physics actor fails (e.g., OntologyConstraintActor hangs), the supervisor:
 //! 1. Detects the failure via timeout or explicit error
 //! 2. Attempts restart with backoff
 //! 3. Continues operating with remaining healthy actors
@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 use super::shared::SharedGPUContext;
 use super::supervisor_messages::*;
-use super::{ConstraintActor, ForceComputeActor, OntologyConstraintActor};
+use super::{ForceComputeActor, OntologyConstraintActor};
 use crate::actors::messages::*;
 
 /// Tracks state of a supervised actor
@@ -89,12 +89,10 @@ pub struct PhysicsSupervisor {
 
     /// Child actor addresses
     force_compute_actor: Option<Addr<ForceComputeActor>>,
-    constraint_actor: Option<Addr<ConstraintActor>>,
     ontology_constraint_actor: Option<Addr<OntologyConstraintActor>>,
 
     /// Actor states for supervision
     force_compute_state: SupervisedActorState,
-    constraint_state: SupervisedActorState,
     ontology_constraint_state: SupervisedActorState,
 
     /// Supervision policy
@@ -131,10 +129,8 @@ impl PhysicsSupervisor {
             shared_context: None,
             graph_service_addr: None,
             force_compute_actor: None,
-            constraint_actor: None,
             ontology_constraint_actor: None,
             force_compute_state: SupervisedActorState::new("ForceComputeActor"),
-            constraint_state: SupervisedActorState::new("ConstraintActor"),
             ontology_constraint_state: SupervisedActorState::new("OntologyConstraintActor"),
             policy: SupervisionPolicy::critical(), // Physics is critical
             last_success: None,
@@ -161,12 +157,6 @@ impl PhysicsSupervisor {
         self.force_compute_actor = Some(force_compute_actor);
         self.force_compute_state.is_running = true;
         debug!("PhysicsSupervisor: ForceComputeActor spawned");
-
-        // Spawn ConstraintActor
-        let constraint_actor = ConstraintActor::new().start();
-        self.constraint_actor = Some(constraint_actor);
-        self.constraint_state.is_running = true;
-        debug!("PhysicsSupervisor: ConstraintActor spawned");
 
         // Spawn OntologyConstraintActor
         let ontology_constraint_actor = OntologyConstraintActor::new().start();
@@ -238,23 +228,6 @@ impl PhysicsSupervisor {
             }
         }
 
-        // Send context to ConstraintActor
-        if let Some(ref addr) = self.constraint_actor {
-            match addr.try_send(SetSharedGPUContext {
-                context: context.clone(),
-                graph_service_addr: graph_service_addr.clone(),
-                correlation_id: None,
-            }) {
-                Ok(_) => {
-                    self.constraint_state.has_context = true;
-                    info!("PhysicsSupervisor: Context sent to ConstraintActor");
-                }
-                Err(e) => {
-                    self.handle_actor_failure("ConstraintActor", &e.to_string(), ctx);
-                }
-            }
-        }
-
         // Send context to OntologyConstraintActor
         if let Some(ref addr) = self.ontology_constraint_actor {
             match addr.try_send(SetSharedGPUContext {
@@ -282,7 +255,6 @@ impl PhysicsSupervisor {
 
         let state = match actor_name {
             "ForceComputeActor" => &mut self.force_compute_state,
-            "ConstraintActor" => &mut self.constraint_state,
             "OntologyConstraintActor" => &mut self.ontology_constraint_state,
             _ => {
                 warn!("PhysicsSupervisor: Unknown actor: {}", actor_name);
@@ -362,19 +334,13 @@ impl PhysicsSupervisor {
 
         // Stop all existing actors by dropping their addresses
         self.force_compute_actor = None;
-        self.constraint_actor = None;
         self.ontology_constraint_actor = None;
 
         // Mark all actors as stopped
-        let all_names = [
-            "ForceComputeActor",
-            "ConstraintActor",
-            "OntologyConstraintActor",
-        ];
+        let all_names = ["ForceComputeActor", "OntologyConstraintActor"];
         for name in &all_names {
             let state = match *name {
                 "ForceComputeActor" => &mut self.force_compute_state,
-                "ConstraintActor" => &mut self.constraint_state,
                 "OntologyConstraintActor" => &mut self.ontology_constraint_state,
                 _ => continue,
             };
@@ -399,11 +365,6 @@ impl PhysicsSupervisor {
         self.force_compute_state.is_running = true;
         self.force_compute_state.last_restart = Some(Instant::now());
 
-        let constraint_actor = ConstraintActor::new().start();
-        self.constraint_actor = Some(constraint_actor);
-        self.constraint_state.is_running = true;
-        self.constraint_state.last_restart = Some(Instant::now());
-
         let ontology_constraint_actor = OntologyConstraintActor::new().start();
         self.ontology_constraint_actor = Some(ontology_constraint_actor);
         self.ontology_constraint_state.is_running = true;
@@ -419,7 +380,7 @@ impl PhysicsSupervisor {
             info!("PhysicsSupervisor: AllForOne — re-wired OntologyConstraintActor with new ForceComputeActor address");
         }
 
-        info!("PhysicsSupervisor: AllForOne — all 3 physics actors re-spawned successfully");
+        info!("PhysicsSupervisor: AllForOne — both physics actors re-spawned successfully");
 
         // The new ForceComputeActor starts on defaults: give it the saved settings.
         self.restore_saved_physics(ctx);
@@ -445,11 +406,7 @@ impl PhysicsSupervisor {
 
     /// Calculate subsystem status based on actor states
     fn calculate_status(&self) -> SubsystemStatus {
-        let states = [
-            &self.force_compute_state,
-            &self.constraint_state,
-            &self.ontology_constraint_state,
-        ];
+        let states = [&self.force_compute_state, &self.ontology_constraint_state];
 
         let running_count = states.iter().filter(|s| s.is_running).count();
         let with_context = states.iter().filter(|s| s.has_context).count();
@@ -494,16 +451,6 @@ impl Actor for PhysicsSupervisor {
                 }
             }
 
-            // Check ConstraintActor
-            if let Some(ref addr) = act.constraint_actor {
-                if !addr.connected() && act.constraint_state.is_running {
-                    warn!("PhysicsSupervisor: ConstraintActor mailbox disconnected — triggering restart");
-                    act.constraint_state.is_running = false;
-                    act.handle_actor_failure("ConstraintActor", "Mailbox disconnected (detected by health check)", ctx);
-                    return;
-                }
-            }
-
             // Check OntologyConstraintActor
             if let Some(ref addr) = act.ontology_constraint_actor {
                 if !addr.connected() && act.ontology_constraint_state.is_running {
@@ -530,7 +477,6 @@ impl Handler<GetSubsystemHealth> for PhysicsSupervisor {
     fn handle(&mut self, _msg: GetSubsystemHealth, _ctx: &mut Self::Context) -> Self::Result {
         let actor_states = vec![
             self.force_compute_state.to_health_state(),
-            self.constraint_state.to_health_state(),
             self.ontology_constraint_state.to_health_state(),
         ];
 
@@ -543,7 +489,7 @@ impl Handler<GetSubsystemHealth> for PhysicsSupervisor {
             subsystem_name: "physics".to_string(),
             status: self.calculate_status(),
             healthy_actors: healthy,
-            total_actors: 5,
+            total_actors: actor_states.len() as u32,
             actor_states,
             last_success_ms: self.last_success.map(|t| t.elapsed().as_millis() as u64),
             restart_count: self.restart_count,
@@ -619,30 +565,6 @@ impl Handler<ComputeForces> for PhysicsSupervisor {
                 }
                 result
             }),
-        )
-    }
-}
-
-impl Handler<UpdateConstraints> for PhysicsSupervisor {
-    type Result = ResponseActFuture<Self, Result<(), String>>;
-
-    fn handle(&mut self, msg: UpdateConstraints, _ctx: &mut Self::Context) -> Self::Result {
-        let addr = match &self.constraint_actor {
-            Some(a) if self.constraint_state.is_running => a.clone(),
-            _ => {
-                return Box::pin(
-                    async { Err("ConstraintActor not available".to_string()) }.into_actor(self),
-                );
-            }
-        };
-
-        Box::pin(
-            async move {
-                addr.send(msg)
-                    .await
-                    .map_err(|e| format!("Communication failed: {}", e))?
-            }
-            .into_actor(self),
         )
     }
 }
@@ -928,6 +850,20 @@ mod tests {
     use crate::adapters::SqliteSettingsRepository;
     use crate::config::PhysicsSettings;
     use crate::ports::settings_repository::{SettingValue, SettingsRepository};
+
+    /// The number of actors was written down as 5 while three ran, so the
+    /// physics subsystem never reported all of its actors.
+    #[actix::test]
+    async fn the_health_counts_the_actors_that_exist() {
+        let health = PhysicsSupervisor::with_force_compute_factory(ForceComputeActor::new)
+            .start()
+            .send(GetSubsystemHealth)
+            .await
+            .unwrap();
+        let names: Vec<&str> = health.actor_states.iter().map(|a| &*a.actor_name).collect();
+        assert_eq!(names, ["ForceComputeActor", "OntologyConstraintActor"]);
+        assert_eq!(health.total_actors, 2);
+    }
 
     /// A restarted ForceComputeActor used to come back with compiled-in
     /// defaults until the next settings PUT. The supervisor's restart hook now

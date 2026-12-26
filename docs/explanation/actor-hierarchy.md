@@ -60,7 +60,6 @@ graph TD
     ResourceSup --> GPUResource["GPUResourceActor"]
 
     PhysicsSup --> ForceCompute["ForceComputeActor"]
-    PhysicsSup --> ConstraintA["ConstraintActor"]
     PhysicsSup --> OntConst["OntologyConstraintActor"]
 
     AnalyticsSup --> Clustering["ClusteringActor"]
@@ -73,7 +72,7 @@ graph TD
     ClientCoord --> WSSessions["WebSocketSession × N<br/>(one per client)"]
 ```
 
-The 20 named actors (excluding the ephemeral `WebSocketSession × N` instances):
+The 19 named actors (excluding the ephemeral `WebSocketSession × N` instances):
 
 1. `GraphStateActor`
 2. `GraphUpdateActor`
@@ -81,20 +80,19 @@ The 20 named actors (excluding the ephemeral `WebSocketSession × N` instances):
 4. `GPUManagerActor`
 5. `GPUResourceActor`
 6. `ForceComputeActor`
-7. `ConstraintActor`
-8. `OntologyConstraintActor`
-9. `ClusteringActor`
-10. `AnomalyDetectionActor`
-11. `PageRankActor`
-12. `ShortestPathActor`
-13. `ConnectedComponentsActor`
-14. `ClientCoordinatorActor`
-15. `SemanticProcessorActor`
-16. `OptimizedSettingsActor`
-17. `OntologyActor`
-18. `GitHubSyncActor`
-19. `AgentMonitorActor`
-20. `TaskOrchestratorActor`
+7. `OntologyConstraintActor`
+8. `ClusteringActor`
+9. `AnomalyDetectionActor`
+10. `PageRankActor`
+11. `ShortestPathActor`
+12. `ConnectedComponentsActor`
+13. `ClientCoordinatorActor`
+14. `SemanticProcessorActor`
+15. `OptimizedSettingsActor`
+16. `OntologyActor`
+17. `GitHubSyncActor`
+18. `AgentMonitorActor`
+19. `TaskOrchestratorActor`
 
 ---
 
@@ -153,10 +151,9 @@ Orchestration sequence per tick:
 3. `PhysicsSupervisor/ForceComputeActor` ← `ComputeForces(stream)`
 4. `PhysicsSupervisor/SemanticForcesActor` ← `ComputeSemanticForces(stream)` (parallel with step 3)
 5. Merge force vectors
-6. `PhysicsSupervisor/ConstraintActor` ← `ApplyConstraints(combined)`
-7. `ForceComputeActor` ← `UpdateOntologyConstraintBuffer`, when a sync or the stored switch changed the ontology's set
-8. `ForceComputeActor` ← `UpdatePositions`
-9. `ClientCoordinatorActor` ← `BroadcastPositions(binary)`
+6. `ForceComputeActor` ← `UpdateOntologyConstraintBuffer`, when a sync or the stored switch changed the ontology's set
+7. `ForceComputeActor` ← `UpdatePositions`
+8. `ClientCoordinatorActor` ← `BroadcastPositions(binary)`
 
 ---
 
@@ -202,18 +199,6 @@ Barnes-Hut O(n log n) force calculation with Verlet integration. Owns the primar
 Key messages: `ComputeForces`, `UpdateNodePositions`, `UpdateSimulationParams { params: SimulationParams }`, `ForceFullBroadcast`, `ResetPositions`.
 
 On CUDA OOM: calls `ctx.stop()` to trigger `PhysicsSupervisor` AllForOne restart.
-
----
-
-### ConstraintActor
-
-| Property | Value |
-|---|---|
-| Supervisor | `PhysicsSupervisor` (AllForOne) |
-| CUDA kernels | 5 |
-| Typical latency | 1ms/step |
-
-Hard spatial constraints — collision detection, boundary enforcement, user-pinned node positions.
 
 ---
 
@@ -572,10 +557,8 @@ graph TB
     subgraph "Zone 2 — Physics (AllForOne)"
         PS["PhysicsSupervisor"]
         FCA["ForceComputeActor<br/>CUDA kernel dispatch"]
-        CA["ConstraintActor<br/>5 kernels, 1ms/step"]
         OCA["OntologyConstraintActor<br/>5 kernels, 2.3ms/step"]
         PS --> FCA
-        PS --> CA
         PS --> OCA
     end
 

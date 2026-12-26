@@ -95,11 +95,9 @@ flowchart TB
 
     subgraph PHYS["Physics subsystem"]
         FCA["ForceComputeActor"]
-        CA["ConstraintActor"]
         OCA["OntologyConstraintActor"]
     end
     PS --> FCA
-    PS --> CA
     PS --> OCA
 
     subgraph ANA["Analytics subsystem"]

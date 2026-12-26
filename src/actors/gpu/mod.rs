@@ -40,7 +40,6 @@ pub mod analytics_telemetry;
 pub mod anomaly_detection_actor;
 pub mod clustering_actor;
 pub mod connected_components_actor;
-pub mod constraint_actor;
 pub mod context_bus;
 pub mod cuda_stream_wrapper;
 pub(crate) mod display_projection;
@@ -70,7 +69,6 @@ pub mod supervisor_messages;
 pub use anomaly_detection_actor::AnomalyDetectionActor;
 pub use clustering_actor::ClusteringActor;
 pub use connected_components_actor::ConnectedComponentsActor;
-pub use constraint_actor::ConstraintActor;
 pub use context_bus::{
     GPUContextBus, GPUContextReady, GPUContextSubscriber, GPUContextSubscription,
 };

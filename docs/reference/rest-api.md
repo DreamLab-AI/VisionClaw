@@ -712,7 +712,7 @@ Full list registered by `settings_routes.rs:1404-1430` (`configure_routes`). GET
 |--------|------|-------------|
 | GET / PUT | `/api/settings/physics` | Physics simulation parameters |
 | POST | `/api/settings/physics/reset-layout` | Reset layout to canonical defaults and re-heat physics |
-| GET / PUT | `/api/settings/constraints` | Ontology constraint weights |
+| GET / PUT | `/api/settings/constraints` | Detail levels for constraints: kept and read back, used by nothing |
 | GET / PUT | `/api/settings/rendering` | Rendering quality settings |
 | GET / PUT | `/api/settings/node-filter` | Global node filter |
 | GET / PUT | `/api/settings/quality-gates` | Quality gate thresholds |

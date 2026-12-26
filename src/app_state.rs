@@ -216,7 +216,6 @@ pub struct GraphQueryHandlers {
 #[derive(Clone, Default)]
 pub struct PhysicsSubsystem {
     pub force_compute: Option<Addr<gpu::ForceComputeActor>>,
-    pub constraint: Option<Addr<gpu::ConstraintActor>>,
 }
 
 /// Graph algorithm subsystem actors
@@ -229,15 +228,12 @@ pub struct GraphSubsystem {
 impl PhysicsSubsystem {
     /// Check if any physics actors are initialized
     pub fn is_initialized(&self) -> bool {
-        self.force_compute.is_some() || self.constraint.is_some()
+        self.force_compute.is_some()
     }
 
     /// Get count of active actors
     pub fn active_count(&self) -> usize {
-        [self.force_compute.is_some(), self.constraint.is_some()]
-            .iter()
-            .filter(|&&x| x)
-            .count()
+        usize::from(self.force_compute.is_some())
     }
 }
 
@@ -1161,7 +1157,6 @@ impl AppState {
         // These will receive GPU context via the event bus when GPUManagerActor initializes
         let physics = PhysicsSubsystem {
             force_compute: None,
-            constraint: None,
         };
 
         // ADR-2053: the graph-ops children (ShortestPathActor,

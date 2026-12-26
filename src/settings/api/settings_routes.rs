@@ -11,7 +11,7 @@ use std::sync::Arc;
 use crate::actors::messages::{
     BroadcastAudience, BroadcastMessage, ConfigureStream, ForceResumePhysics, GetSettings,
     ResetPositions, SetComputeMode, SetOntologyConstraintPolicy, UpdateClusteringParams,
-    UpdateConstraints, UpdateSettings, UpdateSimulationParams,
+    UpdateSettings, UpdateSimulationParams,
 };
 use crate::adapters::SqliteSettingsRepository;
 use crate::config::{PhysicsSettings, RenderingSettings};
@@ -787,8 +787,10 @@ pub async fn get_constraint_settings(
 /// PUT /api/settings/constraints
 /// Validates input before accepting (QE Fix #1). Returns updated state (QE Fix #2).
 /// Persists to SQLite repository via set_setting.
+///
+/// Kept, and read back by GET; nothing else reads them. The layout has no
+/// detail levels for constraints, so these values change nothing in it.
 pub async fn update_constraint_settings(
-    state: web::Data<AppState>,
     settings_repo: web::Data<Arc<SqliteSettingsRepository>>,
     body: web::Json<ConstraintSettings>,
     auth: AuthenticatedUser,
@@ -834,36 +836,6 @@ pub async fn update_constraint_settings(
         "Constraint settings updated and persisted for user {}",
         auth.pubkey
     );
-
-    // Propagate constraint settings to GPU actors so physics simulation reflects changes
-    let constraint_json = match serde_json::to_value(&settings) {
-        Ok(json) => json,
-        Err(e) => {
-            error!(
-                "Failed to serialize constraint settings for GPU propagation: {}",
-                e
-            );
-            // Settings are already persisted; return success but log the propagation failure
-            return HttpResponse::Ok().json(&settings);
-        }
-    };
-
-    let constraint_msg = UpdateConstraints {
-        constraint_data: constraint_json,
-    };
-
-    if let Some(ref gpu_manager) = state.gpu_manager_addr {
-        if let Err(e) = gpu_manager.send(constraint_msg).await {
-            error!("Failed to propagate constraints to GPUManagerActor: {}", e);
-        } else {
-            info!(
-                "Constraint settings propagated to GPUManagerActor for user {}",
-                auth.pubkey
-            );
-        }
-    } else {
-        warn!("GPUManagerActor not available; constraint settings persisted but not propagated to GPU");
-    }
 
     HttpResponse::Ok().json(&settings)
 }

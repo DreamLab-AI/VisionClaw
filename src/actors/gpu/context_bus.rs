@@ -10,7 +10,7 @@
 //!       │
 //!       ├──► PhysicsSubsystem (Subscriber)
 //!       │       ├── ForceComputeActor
-//!       │       └── ConstraintActor
+//!       │       └── OntologyConstraintActor
 //!       │
 //!       ├──► AnalyticsSubsystem (Subscriber)
 //!       │       ├── ClusteringActor

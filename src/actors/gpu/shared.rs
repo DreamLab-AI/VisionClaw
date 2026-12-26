@@ -15,7 +15,7 @@ pub use crate::utils::unified_gpu_compute::{SimParams, UnifiedGPUCompute};
 
 // Import the child actors for address storage
 // use super::{GPUResourceActor, ForceComputeActor, ClusteringActor,
-//            AnomalyDetectionActor, ConstraintActor};
+//            AnomalyDetectionActor};
 
 #[derive(Debug, Clone)]
 pub struct GPUResourceMetrics {
