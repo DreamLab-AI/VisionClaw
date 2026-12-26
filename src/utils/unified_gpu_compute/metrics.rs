@@ -7,15 +7,16 @@ use cust::context::Context;
 use cust::memory::{CopyDestination, DeviceBuffer};
 use log::info;
 
-/// Written to the component count before the call, and still there if nothing ran: the stub that
-/// replaces the CUDA objects where they cannot be built does nothing.
+/// Written to the component count before the call, so that a call which writes none is an error.
 const NOT_RUN: i32 = i32::MIN;
 
 /// The component count, or the CUDA error that `compute_connected_components_gpu` gives as a
 /// negative one.
 fn component_count(raw: i32) -> Result<i32> {
     match raw {
-        NOT_RUN => Err(anyhow!("connected components did not run: no CUDA objects")),
+        NOT_RUN => Err(anyhow!(
+            "connected components did not run: no count was written"
+        )),
         1.. => Ok(raw),
         _ => Err(anyhow!(
             "connected components: CUDA error {}",
