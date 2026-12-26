@@ -54,42 +54,6 @@ Commands (`CARGO_TARGET_DIR=/home/devuser/workspace/.cargo-target-prd029`), 2026
 
 - Defect fix 6 (2026-10-05): `declare_object_properties` previously emitted a `domain:`/`range:` only for the 14 hard-coded `vc:` properties, and silently dropped one on any other emitted relation. It now emits `rdfs:domain`/`rdfs:range` for every emitted, non-logical relation that declares one. Unemitted relations emit nothing. `build::turtle::tests::a_signature_on_any_emitted_relation_is_emitted` was red first (`left: {}`), then green. `golden_parity` is 15 passed. The real-corpus build still carries only `vc:hasMaturity rdfs:range ngm:MaturityLevel`.
 
-## Re-verification — 2026-10-07 (clippy sweep)
-
-At f6a502e47, the `chore/clippy-sweep` branch (194ea20f0..f6a502e47) changes the governed paths for lint only: `crates/vault-core/src/vocabulary.rs`: two test asserts become `assert_eq!(.., [])`; `crates/vault/src/build/mod.rs`: two test asserts become `assert_eq!(.., [])`; `crates/vault/src/build/turtle.rs`: two test asserts become `assert_eq!(.., [])`. No decision-relevant behaviour changed. `cargo test --workspace --tests`: 3239 passed, 0 failed, 83 ignored (3260 at 194ea20f0; the 21 removed tests covered deleted dead modules outside this record). **Still holds.**
-
-## Re-checked at b4a175412 (2026-10-19)
-
-**Holds; `implementation_status: partial` is still accurate.** Governed changes since f6a502e47: the corpus-layout move, `generation.rs` test paths, and the attribution roster, which adds `prov:wasAttributedTo` annotation properties and triples to the graph before the header digest is taken (so the ontology digest now covers them, as D1 requires for any non-header triple). Fresh anchors at HEAD (the Context and Verification line numbers are pre-implementation history):
-- **D1:** `ONTOLOGY_IRI` (`turtle.rs:51`), `VERSION_INFO` `"3.1.0"` (`:55`), header added last with `owl:versionIRI` (`:493-517`), `ontology_digest` (`:615`); `.generation.json` carries `ontology_digest` beside `content_digest` (`generation.rs:63`, `build/mod.rs:525-531`, test `:738-743`).
-- **D3:** `RelationDef.domain`/`range` are optional slugs (`vault-core/src/vocabulary.rs:218`, `:221`); `property_signature` emits a triple only for a declared non-`owl:Thing` value (`turtle.rs:757`); `declare_property` no longer emits `owl:Thing` (`:727`).
-- **D2, VisionClaw half, now partly landed:** `AnswerScope.generation` reports the bundle's `owl:versionIRI` (`crates/visionclaw-ontology/src/types/ontology_tools.rs:75`; `open_world.rs:451` `version_iri_from_turtle`, `:777` `generation_from_location`; wired at `src/services/ontology_query_service.rs:190-206`). That is the ADR-2127 answer surface, not a status endpoint; the Loom side and the EXP-V08 "same version IRI" check remain open, so decision 2 stays not done, as the Implementation evidence says.
-- **Still not done:** D3's "report newly entailed classes before the change is accepted".
-
-Not re-run: no build was permitted. Governing document `docs/VAULT-corpus-format.md` listed this ADR as proposed; corrected in the same change (version 2.3.0).
-
-Governed-path change since the last stamp (server consolidation, 2026-11-06, `923feef34..b5200feb4`): `crates/vault-core/src/vocabulary.rs` reads `validation.blockers` through `canonical_blocker_code` (the `RESOURCE_MUTATED` alias). Relation signatures and their check are untouched. **Decision unaffected.** Re-run: `git diff 923feef34..b5200feb4 -- <verified_paths>`.
-
-## Re-verification — 2026-11-15
-
-Generation markers add compiler identity, separate from source and ontology digests. Existing version-IRI and property-signature tests pass; the graph digest still excludes its header.
-
-Evidence: `cargo test -p vault-core -p vault --tests` against published
-ontomark-parse 0.1.4: 520 passed, 5 existing diagnostics ignored. The source
-review contract is recorded in VisionFlow ADR-2024 and Ontomark ADR-OM-013.
-
-## Re-verification — 2026-11-25 (vocabulary 3 readers, review fixes)
-
-Re-verified at `7da4c1798` (`git diff 91fac7731..7da4c1798` over the governed paths). `vocabulary.rs` and `build/mod.rs`: The changes are additive: the vocabulary 3 `working_types` map form and per-type rules in `vocabulary.rs`, the roster-aware `validate_with` (with `validate` kept) and the `INVALID_*` checks in `validate.rs`, the `Rules` argument threaded into `model.rs`, `projection.rs` (the census) and `build/mod.rs`, and the new `vault-core` modules exported from `lib.rs`. Under vocabulary 2 nothing new is an error; one thing is new as a warning: an unreadable `generated`, `verified` or `sources` value, which the old reader discarded without a word, is now reported (`INVALID_STAMP`, `INVALID_SOURCE`; 0 such values in the real corpus, measured read-only). The version IRI and the per-property signatures are emitted by `turtle.rs` and `generation.rs`, which did not change; `golden_parity` still passes byte for byte. `cargo test -p vault-core -p visionclaw-domain -p vault` passes at `bb686f270` (1,027 passed, 0 failed, 22 ignored; every `vault` test target, including `golden_parity`, `el_profile`, `defined_classes`, `probe_consistency`, `propose_cli`, `certificate_oo_cert` and `publish_gate`), and a read-only run over the 11,649 real pages with the real (vocabulary 2) vocabulary gives the same publication answer as the code before the branch for every page.
-
-## Re-verification — 2026-11-25 (roster, stamps, second pass)
-
-Re-verified at `37a08cf11` (`git diff 7da4c1798..37a08cf11` over the governed paths). `crates/vault/src/build/mod.rs`: roster loading as for ADR-2113; version IRI and property signatures are emitted by files that did not change, and `golden_parity` passes. `cargo test -p vault-core -p visionclaw-domain -p vault` passes at `37a08cf11` (1,034 passed, 0 failed, 22 ignored).
-
-## Re-verification — 2026-12-20 (`6a498d9a7`)
-
-`crates/vault/src/build/mod.rs` no longer writes `ns/v2.jsonld`, `context/v3.jsonld` or `ns/v3.jsonld` (ontomark is their single producer), and `golden_parity.rs`'s context test asserts that (`0db8c8d84`). The corpus parse, validation, certificate and graph outputs are unchanged; `cargo test -p vault` passes (golden parity 15/15). **Decision unaffected.**
-
 ## Note — 2026-12-21 (the Loom reports the version IRI)
 
 The Loom's half of decision 2 is written. Loom commit "Serve ontomark's adversarial bundle in
@@ -111,31 +75,9 @@ the two services' version IRIs (EXP-V08); and the build does not report the clas
 domain or range entails (decision 3). Checked by reading the commit; the Loom's tests were not
 run here.
 
-## Re-verification — 2026-12-22 (`5b27585e1`)
+## Last check
 
-Governed changes in `6a498d9a7..5b27585e1`, where the finished branches of 2026-12-21 are merged:
-
-- `crates/vault-core/src/vocabulary.rs`: a vocabulary older than 3 is refused, and `working_types` is read as a map only. Relations, domains, ranges and characteristics are read as before.
-- `crates/vault/src/build/mod.rs`: published review counts follow the roster; fixtures declare vocabulary 3.
-- `crates/vault/src/build/turtle.rs`: fixtures declare vocabulary 3; the emitter is unchanged.
-
-**Not checked clause by clause** (corrected 2026-12-26). Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).
-
-## Re-verification — 2026-12-22 (`fc5075037`)
-
-The socket sign-in branch and its later tests are merged; comments, some test names and formatting followed. Governed changes in `5b27585e1..fc5075037`:
-
-- `crates/vault/src/build/mod.rs`: comments only.
-
-**Not checked clause by clause** (corrected 2026-12-26). At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
-
-## Checked 2026-12-26 at `2092e3cfe`, clause by clause
-
-**The code differs from this record in the points below.** 8 clauses hold, 3 differ, 2 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
-
-2 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
-
-Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+**Checked clause by clause on 2026-12-26 at `2092e3cfe`.** **The code differs from this record in the points below.** 8 clauses hold, 3 differ, 2 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
 **Differs**
 
@@ -160,3 +102,9 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - A vocabulary entry may declare domain and range as a slug or IRI; logical relations may not (`crates/vault-core/src/vocabulary.rs:213-222`, `crates/vault/src/build/turtle.rs:714-724`)
 - With none declared, a vc: property emits no domain or range, except the built-in range of vc:hasMaturity (`crates/vault/src/build/turtle.rs:757-784`)
 - Published rdfs:domain/range is never used to validate; fixed lists for example.org and mv: edges are separate (`crates/vault/src/validate.rs`, `crates/visionclaw-ontology/src/services/owl_validator.rs:765-787`)
+
+**Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
+
+- **2026-10-19, `b4a175412`.** **D2, VisionClaw half, now partly landed:** `AnswerScope.generation` reports the bundle's `owl:versionIRI` (`crates/visionclaw-ontology/src/types/ontology_tools.rs:75`; `open_world.rs:451` `version_iri_from_turtle`, `:777` `generation_from_location`; wired at `src/services/ontology_query_service.rs:190-206`). That is the ADR-2127 answer surface, not a status endpoint; the Loom side and the EXP-V08 "same version IRI" check remain open, so decision 2 stays not done, as the Implementation evidence says. **Still not done:** D3's "report newly entailed classes before the change is accepted".
+
+**Earlier wording.** This entry replaced 9 sections on 2026-12-26; 2 of them said that they were not checked clause by clause or against the decision. Their full text, with test counts and moved line numbers, is in `git show 82fceb5d2:docs/adr/ADR-2128-published-ontology-carries-a-version-iri-and-scoped-property-signatures.md`; a pointer elsewhere in this record to a re-verification means that text.

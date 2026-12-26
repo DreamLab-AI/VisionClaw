@@ -47,37 +47,9 @@ acceptance_boundary: Library tests and tests over a real presence socket with re
 ## Verification
 `tests/xr_room_admission.rs`: `the_default_room_admits_only_keys_with_a_role`, `a_member_who_loses_their_role_is_put_out_of_the_default_room`, `without_a_role_store_the_default_room_is_shut`, `a_demonstration_can_open_the_rooms_to_any_key`. `src/services/room_admission.rs`: `the_default_role_of_an_unknown_signer_opens_no_room`, `only_a_plain_yes_opens_the_rooms_and_never_a_private_one`. Run at the verified commit.
 
-## Re-verified 2026-12-24 (`ec0f1129d`, ADR-2260)
+## Last check
 
-The admission rule is untouched, and is now also asked for a person at a desk, before they enter and every second (ADR-2260). `presence_handler.rs`: getting or making a room became a function, and a joined headset may send one kind of text. `xr_room_admission.rs`: its client moved to a file that `desk_presence.rs` shares; its checks are the same.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the server's library tests gave 2,293 passed, 0 failed, 43 ignored, with `desk_presence` (11), `speech_socket_auth` (58) and `xr_room_admission` (14) all passing.
-
-## Re-verified 2026-12-24 (`dfe091728`, ADR-2264)
-
-The key is proved by a signed event that names this server, the room and the challenge, in place of a signature on the challenge. Who is admitted, and when that is asked, is untouched: `RoomAdmission` is still asked after the key is proved and before the room exists. In `tests/xr_room_admission.rs` an impostor now writes another key over the signer's, and the case of a DID spelled in capitals is gone, since none is sent.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; `xr_room_admission` (14) passes.
-
-## Re-verified 2026-12-24 (`5f78b4651`, review of ADR-2264 and main taken in)
-
-The review of ADR-2264 changed which reason a refused sign-in is given in `presence_handler.rs`. Who is admitted, and when `RoomAdmission` is asked, is untouched.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; On the merge, with no GPU visible: the server crate's library tests gave 2,324 passed, 0 failed, 52 ignored and `xr_room_admission` 14 passed.
-
-## Re-verified 2026-12-24 (`c0768af8e`, headset tidy)
-
-`presence_handler.rs` changes one comment. Admission is untouched.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Checked 2026-12-26 at `2092e3cfe`, clause by clause
-
-**Every clause in force holds in the source.** 8 clauses hold, 0 differ, 0 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
-
-4 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
-
-Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+**Checked clause by clause on 2026-12-26 at `2092e3cfe`.** **Every clause in force holds in the source.** 8 clauses hold, 0 differ, 0 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
 **Holds**
 
@@ -89,3 +61,10 @@ Where an earlier section says, in any wording, that the decision holds or is una
 - PRESENCE_ADMIT_ANY_KEY of 1 or true (any case, trimmed) opens non-private rooms; other values do not (`src/services/room_admission.rs:121`)
 - PRESENCE_ADMIT_ANY_KEY never opens a private room (`src/services/room_admission.rs:262`)
 - A private room admits only keys on its list; a role does not get anyone in (`src/services/room_admission.rs:212`)
+
+**Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
+
+- **2026-12-24, `ec0f1129d`.** The admission rule is untouched, and is now also asked for a person at a desk, before they enter and every second (ADR-2260). `presence_handler.rs`: getting or making a room became a function, and a joined headset may send one kind of text. `xr_room_admission.rs`: its client moved to a file that `desk_presence.rs` shares; its checks are the same.
+- **2026-12-24, `dfe091728`.** The key is proved by a signed event that names this server, the room and the challenge, in place of a signature on the challenge. Who is admitted, and when that is asked, is untouched: `RoomAdmission` is still asked after the key is proved and before the room exists.
+
+**Earlier wording.** This entry replaced 5 sections on 2026-12-26; 4 of them said that they were not checked clause by clause or against the decision. Their full text, with test counts and moved line numbers, is in `git show 82fceb5d2:docs/adr/ADR-2236-presence-rooms-admit-only-keys-with-a-role.md`; a pointer elsewhere in this record to a re-verification means that text.

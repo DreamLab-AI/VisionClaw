@@ -55,41 +55,9 @@ Run on 2026-12-24 at the `verified_commit`.
 
 **Partial**: no headset, deployed server or real proxy has run this. The proxies are represented by the headers that `nginx.dev.conf` and `nginx.production.conf` set.
 
-## Re-verified 2026-12-24 (`c0768af8e`, headset tidy)
+## Last check
 
-`presence_handler.rs` changes one comment, `presence.rs` and `transport.rs` read the room frame through the shared codec. The sign-in is untouched.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-24 (`813de9964`, the real headset's sign-in)
-
-Only the test changes. `cargo test --test presence_relay -- --ignored` now builds the headset's `live_handshake` itself and gives it a key made in the test. The room knows the wearer by that key, and somebody already in the room hears of nobody through the dishonest server. Both tests pass; with the key not handed on, the second fails. Without TLS, on one machine; no CI job runs it.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-25 (`1a1d93ddc`, the headset signs its body)
-
-`signer.rs` adds the hash of the body to signed writes. The room sign-in and the socket upgrades are `GET` events without it, as before.
-
-## Re-verified 2026-12-25 (`8defe02e4`, voice on a local network)
-
-An event may answer a challenge; `validate_nip98_token_at` then compares it, and refuses an event with a `challenge` tag wherever none was set. That is looked at before the id is claimed, which stays the last step. The room verifier uses this check in place of its own and still insists on one tag each. A refusal for another challenge no longer uses the event up; an answer that was taken and is sent again on a new connection is now refused as one for another challenge, no longer as used.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`b6c9fcde5`, the headset's pieces together)
-
-Several branches of the headset meet here, each verified on its own above. Where they touch the same files, both changes stand and nothing of this record is altered by their meeting.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Checked 2026-12-26 at `2092e3cfe`, clause by clause
-
-**Every clause in force holds in the source.** 8 clauses hold, 0 differ, 0 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
-
-4 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
-
-Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+**Checked clause by clause on 2026-12-26 at `2092e3cfe`.** **Every clause in force holds in the source.** 8 clauses hold, 0 differ, 0 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
 **Holds**
 
@@ -102,20 +70,16 @@ Where an earlier section says, in any wording, that the decision holds or is una
 - 7. No way back: the server announces sign_in nip98, refuses the old answer, and the headset signs nothing for a server that does not announce it; no setting (`src/handlers/presence_handler.rs:82`, `xr-client/rust/src/presence.rs:229-237`)
 - A dishonest server cannot relay a visitor into another server's room (`tests/presence_relay.rs`)
 
-## The owner's answers, 2026-12-26 at `9ec74c381`
+**Read since, on 2026-12-26 unless a line says otherwise.** Only what had changed in the cited files was read, not every clause again. What a line says of a commit holds for that commit.
 
-`tests/presence_sign_in.rs` gained one test, `nginx_never_drops_the_dialled_port`: every route of both nginx files that leads to the server passes the host as it was dialled, the pod routes and the sockets included; only the health checks and the certificate challenge, which nobody signs, are left out (ADR-2274). The tests of this record's clauses are unchanged and pass. They hold.
+- **`9ec74c381`, the owner's answers.** `tests/presence_sign_in.rs` gained one test, `nginx_never_drops_the_dialled_port`: every route of both nginx files that leads to the server passes the host as it was dialled, the pod routes and the sockets included; only the health checks and the certificate challenge, which nobody signs, are left out (ADR-2274). The tests of this record's clauses are unchanged and pass. They hold.
+- **`c72761509`, after the review.** `tests/presence_sign_in.rs`: the test of the proxy files now reads every route that leads to the server, and found one that did not pass the dialled host, `/ws/mcp-relay` in the development file. It does now (ADR-2274). The tests of this record's clauses are unchanged and pass. They hold.
+- **`d40acfde3`.** `signer.rs` builds the sign-in event and the new confirmation of a task (kind 27262) with one function; the sign-in's tags are unchanged. The server checks the kind, so neither passes for the other. The clauses hold.
 
-## After the review, 2026-12-26 at `c72761509`
+**Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 
-`tests/presence_sign_in.rs`: the test of the proxy files now reads every route that leads to the server, and found one that did not pass the dialled host, `/ws/mcp-relay` in the development file. It does now (ADR-2274). The tests of this record's clauses are unchanged and pass. They hold.
+- **2026-12-24, `813de9964`.** Only the test changes. `cargo test --test presence_relay -- --ignored` now builds the headset's `live_handshake` itself and gives it a key made in the test. The room knows the wearer by that key, and somebody already in the room hears of nobody through the dishonest server. Both tests pass; with the key not handed on, the second fails. Without TLS, on one machine; no CI job runs it.
+- **2026-12-25, `8defe02e4`.** An event may answer a challenge; `validate_nip98_token_at` then compares it, and refuses an event with a `challenge` tag wherever none was set. That is looked at before the id is claimed, which stays the last step. The room verifier uses this check in place of its own and still insists on one tag each. A refusal for another challenge no longer uses the event up; an answer that was taken and is sent again on a new connection is now refused as one for another challenge, no longer as used.
+- **2026-12-25, `6d39237a8`.** `signer.rs` signs one more kind of event, the confirmation of a spoken task (27262). It is no sign-in, and a sign-in is none; the sign-in is made by the same code as before, from the same parts.
 
-## Re-verified 2026-12-25 (`6d39237a8`, tasks and results by headset)
-
-`signer.rs` signs one more kind of event, the confirmation of a spoken task (27262). It is no sign-in, and a sign-in is none; the sign-in is made by the same code as before, from the same parts.
-
-**Not checked clause by clause.** Checked by reading the diff.
-
-## Re-verified, 2026-12-26 at `d40acfde3`
-
-`signer.rs` builds the sign-in event and the new confirmation of a task (kind 27262) with one function; the sign-in's tags are unchanged. The server checks the kind, so neither passes for the other. The clauses hold.
+**Earlier wording.** This entry replaced 10 sections on 2026-12-26; 5 of them said that they were not checked clause by clause or against the decision. Their full text, with test counts and moved line numbers, is in `git show 82fceb5d2:docs/adr/ADR-2264-a-room-sign-in-names-its-server-and-room.md`; a pointer elsewhere in this record to a re-verification means that text.

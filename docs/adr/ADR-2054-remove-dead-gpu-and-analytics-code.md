@@ -163,144 +163,18 @@ deleted type re-stales this record instead of passing silently.
 and are unchanged — what was incomplete was the *verification*, which is what
 this section repairs.
 
-## Re-verification — 2026-10-07 at b6fbe772d (XR beat clock, memory bursts, attention heat; ADR-2134)
-
-**Governed change:** in `src/handlers/socket_flow_handler/`, `mod.rs` registers `session_relay`, and `types.rs` adds the relay throttles, a one-shot unauthenticated-relay flag and `serverTime` on the pong. In `actor_messages.rs`, `SetClientId` now forwards an upgrade-time pubkey to the coordinator. **Decision unaffected.** No code removed by ADR-2054 comes back, and every `REMOVED (ADR-2054):` marker is intact (grep). The new fields are read on the live relay path, with unit and probe-actor tests. Verified with `cargo check --lib --tests` and the 11 relay/coordinator tests.
-
-## Re-verification — 2026-10-07 (clippy sweep)
-
-At f6a502e47, the `chore/clippy-sweep` branch (194ea20f0..f6a502e47) changes the governed paths for lint only: `src/gpu/mod.rs`: the deprecated, unused `dynamic_buffer_manager` module deleted; `src/handlers/socket_flow_handler/actor_messages.rs`: the V3 encoder call passes `NodeClassIds::default()` for the five empty class sets; `src/handlers/socket_flow_handler/types.rs`: the never-called change-detection method, its two maps and deadband fields deleted; `get_client_id`'s identical branches merged; `tests/gpu_safety_tests.rs`: a never-read accumulator and index loops tidied. No decision-relevant behaviour changed. `cargo test --workspace --tests`: 3239 passed, 0 failed, 83 ignored (3260 at 194ea20f0; the 21 removed tests covered deleted dead modules outside this record). **Still holds.**
-
-## Re-verification — 2026-10-07 at 3b3ee7779 (clippy sweep, round 2)
-
-`chore/clippy-sweep` (merged with main at c025c1694) changes this record's governed paths only as follows:
-
-- `src/handlers/socket_flow_handler/mod.rs`: stops re-exporting the deleted `PreReadSocketSettings`.
-- `src/handlers/socket_flow_handler/types.rs`: deletes `PreReadSocketSettings` and eight never-read rate/motion fields; `dev_bypass_ok` is now compiled only in dev/`dev-auth` builds, matching its only reader.
-
-None of these changes touches the decision this record makes. Every deletion had no caller in any build (debug, release, `--features redis`). `cargo clippy --workspace --all-targets -- -D warnings` is clean in debug and release; `cargo test --workspace --tests` on the merged tree: 3242 passed, 0 failed, 83 ignored. **Still holds.**
-
-## Re-verification — 2026-10-07 at 6e89f6adb (fix/broadcast-timer merge)
-
-`socket_flow_handler/actor_messages.rs` gains `Handler<CloseClientSession>` (`:101`), the coordinator's stall-eviction close. `mod.rs` registers `heartbeat` and `transport` and records inbound liveness (`:35`). `types.rs` adds the `heartbeat` and `transport` fields and replaces the fixed 5 s ping (which counted its own ping as liveness) with a configured `Heartbeat` that closes after `heartbeatTimeout` of inbound silence. All of this is new live code, not resurrected dead code. Every `REMOVED (ADR-2054)` marker is still in place (`mod.rs:17`, `actor_messages.rs:262`, `types.rs:184`, `:482`). The per-socket `run_later` re-subscribe loop removed from `position_updates.rs` is deleted outright, not stubbed, as this record requires. **Still holds.** Checked by reading `git diff <previous verified_commit> 6e89f6adb` over this record's governed paths; the test suites were not re-run for this stamp.
-
-## Re-checked at b4a175412 (2026-10-19)
-
-Governed diff `6e89f6adb..b4a175412` touches `src/gpu/mod.rs`, `socket_flow_handler/{mod,actor_messages,types}.rs`; none re-adds a removed item. **Holds.** Source-read at HEAD: `src/gpu/streaming_pipeline.rs` absent; no `StreamingPipeline`, `UpdateComponentEdges` (outside comments), `VisualAnalyticsGPU`, `VisualAnalyticsEngine`, `TSNode`, `TSEdge`, `PushDirective`, `queue_directive`, `pending_directives` or `apsp_module` in `src/`, `crates/` or `tests/`; `send_pong` is never called (only the trait default and comments), the live path answers pings with `ctx.pong` (`socket_flow_handler/mod.rs:37-40`). `REMOVED (ADR-2054)` markers now at `connected_components_actor.rs:276`, `socket_flow_handler/mod.rs:16`, `actor_messages.rs:174`, `types.rs:139` and `:373`, `gpu/mod.rs:33`, `utils/unified_gpu_compute/construction.rs:321`, `tests/gpu_safety_tests.rs:9`, `:337`, `:410`. Retained by design and still present: `Handler<ComputeAPSP>` NFR-7 refusal (`shortest_path_actor.rs:348`), `ComputeShortestPaths`/`ComputeConnectedComponents` on `GPUManagerActor` (`gpu_manager_actor.rs:804`, `:827`) and `GraphAnalyticsSupervisor` (`:552`, `:611`), now the entry for `handlers/api_handler/analytics/pathfinding.rs:278`. `gpu_landmark_apsp.cu` keeps only the explanatory comment (`#if 0` at `:19` is prose). The `HeartbeatDirective` enum and `WebSocketHeartbeat::get_pending_directives` default remain in `utils/websocket_heartbeat.rs:17,40` as inert trait surface, which this record did not claim to delete. No build or test run for this note.
-
-## Re-verification — 2026-11-07 (`7bd25427e`)
-
-Governed-path change since `aba13edc5`: `src/handlers/socket_flow_handler/types.rs` (`dc7fd3858`, `5d1d841a1`, `ab05ee9d6`, the visibility sweep). The `/wss` `initialGraphLoad` replaces its inline `is_visible` closure with the shared `visible_subgraph` scrub (`:505-509`), and the state-sync counts come from `graph_access::visible_counts` (`:210`). No removed item comes back. `grep -rn "REMOVED (ADR-2054)" src/ crates/` still finds every recorded site; the two in this file are now `types.rs:158` (`queue_directive`, cited `:219`) and `:313` (`get_pending_directives` and `pending_directives`, cited `:603`). No `queue_directive` or `pending_directives` definition exists. **Decision unaffected.** Re-run: `git diff aba13edc5..7bd25427e -- <verified_paths>`. Checked by reading that diff and the grep; no test was re-run for this stamp.
-
 ## Amendment — 2026-11-20
 
 Amendment 2026-11-20, re-verified at b188b0397 (`git diff 7bd25427e..b188b0397 -- src/handlers/socket_flow_handler/types.rs`). The diff adds 39 lines at `:196`, the boot-readiness wait in the initial-graph sync (`graph_loading` / `graph_load_failed` frames), and removes nothing. Nothing ADR-2054 deleted has come back: `queue_directive`, `get_pending_directives` and the `pending_directives` field appear in `types.rs` only inside the two `REMOVED (ADR-2054)` markers (grep). **Anchor correction:** the Verification section cites those markers at `types.rs:219` and `:603`; they are now at `:158` and `:352` (earlier removals in the file moved them before this change, which sits below `:196` and shifts only what follows it). The `mod.rs`, `actor_messages.rs`, `connected_components_actor.rs` and `gpu/mod.rs` sites were not re-located in this pass. Decision holds.
 
-## Re-verification — 2026-12-20 (`91313d934`)
+## Last check
 
-Governed change in `51982453a..91313d934` (branch `fix/golden-thread-2026-12-20`):
-
-- Socket handlers (`b4b9f7dbe`, register VCX-01): every `/wss` carrier (signed subprotocol, bearer token, dev-only `?token=`, the `authenticate` frame) now extracts a credential and calls one shared check, `ws_auth::verify`, which also resolves the caller's role from the role store as REST does. Drag frames need `WriteGraph`; pin and unpin need `WriteGraph` and the power-user flag, as `/api/physics/nodes/pin`. A Viewer can no longer drag or pin over the socket. The dev-only paths (`dev-session-token`, `VISIONCLAW_DEV_MODE`, `ALLOW_INSECURE_DEFAULTS`) are unchanged and still behind `cfg(any(debug_assertions, feature = "dev-auth"))`; the duplicate dev `?token=` read after the upgrade is removed.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verification — 2026-12-21 (`ed35652a5`)
-
-Governed change in `91313d934..ed35652a5`, branch `feat/adr-followups-c-2026-12-21`. Socket handlers: a session now also carries what it may be sent of a restricted broadcast, computed from its server-side access level (ADR-2136). Authentication itself is unchanged.
-
-Nothing this record deleted has come back. The decision holds.
-
-## Re-verification — 2026-12-22 (`a12e720ee`)
-
-Governed change on branch `feat/adr-followups-b-2026-12-21`, from `57e2960d6`: `src/handlers/socket_flow_handler/types.rs` (`33aeaec2a`): two fields of the socket actor are added. Nothing this record removed returns.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.
-
-## Re-verification — 2026-12-22 (`5b27585e1`)
-
-Governed changes in `ed35652a5..5b27585e1`, where the finished branches of 2026-12-21 are merged:
-
-- `src/handlers/socket_flow_handler/types.rs`: the connection records whether its identity came from the development token, and whether the client was told that its drag is refused.
-
-**Not checked clause by clause** (corrected 2026-12-26). Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).
-
-## Re-verification — 2026-12-22 (`bf02b0977`)
-
-`src/handlers/socket_flow_handler/mod.rs` makes `ws_upgrade` public. Nothing deleted under this record returns. The decision holds.
-
-## Re-verification — 2026-12-22 (`e2d81189c`)
-
-`socket_flow_handler/types.rs` gains one field, where a sign-in by frame is recorded so that the socket ends with it. Nothing this record governs is touched. The decision holds. Checked by reading the diff; the server library tests pass except the 35 that need a GPU or freshly compiled kernels here.
-
-## Re-verification — 2026-12-22 (`fc5075037`)
-
-The socket sign-in branch and its later tests are merged; comments, some test names and formatting followed. Governed changes in `5b27585e1..fc5075037`:
-
-- `src/handlers/socket_flow_handler/mod.rs`: the socket branch's change, which its own note in this record describes; the merge altered nothing in it.
-- `src/handlers/socket_flow_handler/types.rs`: the socket branch's change, which its own note in this record describes; the merge altered nothing in it.
-
-**Not checked clause by clause** (corrected 2026-12-26). At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
-
-## Re-verification — 2026-12-23 (`1b3873f23`)
-
-Branch `revamp/stream-delivery`. Governed changes since `fc5075037`:
-
-- `src/handlers/socket_flow_handler/actor_messages.rs`: `SendToClientBinary` drops an empty frame, which the coordinator uses to see whether a session's mailbox drains. Nothing this record deleted has come back.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff of the governed paths. At this commit the server library's tests gave 2322 passed, 0 failed, 30 ignored.
-
-## Re-verified 2026-12-23 (`1eb37f599`, unused kernels removed)
-
-More dead GPU code goes the same way: `src/gpu/mod.rs` drops `memory_manager` and `conversion_utils`. The `ComputeAPSP` handler still refuses under NFR-7. The breadcrumb for new deletions is ADR-2238, with the commit to mine, instead of a `REMOVED` comment at each site.
-
-**The decision holds**, with ADR-2238 as the place to look. Checked by reading the diff.
-
-## Re-verified 2026-12-23 (`6581f3852`, withdrawn features)
-
-The features withdrawn by ADR-2247 left these paths, and `revamp/land` was merged. What this decision relies on is still there; this branch only deletes in these files.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the server, GPU and client suites pass.
-
-## Re-verified 2026-12-24 (`ec0f1129d`, ADR-2260)
-
-`mod.rs` declares `desk_seat`; `types.rs` gains one field for it and gives the seat up when the socket stops. Nothing that was removed is back.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the server's library tests gave 2,293 passed, 0 failed, 43 ignored, with `desk_presence` (11), `speech_socket_auth` (58) and `xr_room_admission` (14) all passing.
-
-## Re-verified 2026-12-24 (`65870c13f`, ended grabs and own pins)
-
-A grab the server ended keeps its page; own pins can be taken off when the page is hidden.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`46d704421`, Groups stay steady from run to run)
-
-Decisions are plain functions now and drags are tested against the engine; no decision changed.
-
-## Re-verified 2026-12-24 (`fcd363ca7`, The fourth candidate)
-
-Its parts together; no decision changed.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`a1e524607`, Steady decisions)
-
-The settings file and tests; no decision changed.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Checked 2026-12-26 at `2092e3cfe`, clause by clause
-
-**The code differs from this record in the points below.** 7 clauses hold, 2 differ, 0 cannot be shown from the source, 1 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
-
-10 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
-
-Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+**Checked clause by clause on 2026-12-26 at `2092e3cfe`.** **The code differs from this record in the points below.** 7 clauses hold, 2 differ, 0 cannot be shown from the source, 1 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
 **Differs**
 
 - One deletion, `apsp_module`, has no breadcrumb. (VC-RECORDS-WORDING)
-- The path routes send `ComputeSSP`; nothing sends `ComputeShortestPaths` to the two GPU handlers this record keeps. (VC-RECORDS-WORDING)
+- The path routes send `ComputeSSP`; nothing sends `ComputeShortestPaths` to the two GPU handlers this record keeps. (VC-RECORDS-WORDING) *(Settled at `977f325bd`; see "Read since".)*
 
 The decision is not changed by this note. The ids are rows of the open-work register.
 
@@ -314,6 +188,13 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - ComputeShortestPaths and ComputeConnectedComponents handlers are retained on GPUManagerActor and GraphAnalyticsSupervisor (`src/actors/gpu/gpu_manager_actor.rs:759`, `src/actors/gpu/graph_analytics_supervisor.rs:514`)
 - ADR-2053 makes ComputeConnectedComponents the live entry for the /pathfinding routes (`pathfinding.rs:413`, `gpu_routes.rs`)
 
-## One route for shortest paths, 2026-12-26 at `977f325bd`
+**Read since, on 2026-12-26 unless a line says otherwise.** Only what had changed in the cited files was read, not every clause again. What a line says of a commit holds for that commit.
 
-The second point under **Differs** is settled: the two handlers of `ComputeShortestPaths` that this record kept had no sender and are gone, with the route that used the same message elsewhere (ADR-2238). `ComputeConnectedComponents` stays, as the live entry of its route.
+- **`977f325bd`, one route for shortest paths.** The second point under **Differs** is settled: the two handlers of `ComputeShortestPaths` that this record kept had no sender and are gone, with the route that used the same message elsewhere (ADR-2238). `ComputeConnectedComponents` stays, as the live entry of its route.
+
+**Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
+
+- **2026-10-19, `b4a175412`.** The `HeartbeatDirective` enum and `WebSocketHeartbeat::get_pending_directives` default remain in `utils/websocket_heartbeat.rs:17,40` as inert trait surface, which this record did not claim to delete.
+- **2026-12-23, `1eb37f599`.** More dead GPU code goes the same way: `src/gpu/mod.rs` drops `memory_manager` and `conversion_utils`. The `ComputeAPSP` handler still refuses under NFR-7. The breadcrumb for new deletions is ADR-2238, with the commit to mine, instead of a `REMOVED` comment at each site. **The decision holds**, with ADR-2238 as the place to look.
+
+**Earlier wording.** This entry replaced 23 sections on 2026-12-26; 10 of them said that they were not checked clause by clause or against the decision. Their full text, with test counts and moved line numbers, is in `git show 82fceb5d2:docs/adr/ADR-2054-remove-dead-gpu-and-analytics-code.md`; a pointer elsewhere in this record to a re-verification means that text.

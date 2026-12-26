@@ -203,39 +203,6 @@ running, nothing has been written to `/mnt/dell`, and no restore has been timed 
 data (acceptance items 1 live-writer variant and 3 remain unmet). Steps to switch it on
 are in `docs/how-to/store-backup-restore.md`.
 
-## Re-verification and activation — 2026-11-23
-
-Re-verified at `c7c1437959f65e8fe9e45e2a29d568b38d5a4e4a`. The only governed-path change since `2671bdb5f` is
-`docs/how-to/store-backup-restore.md` (checklist step 1 now says to build from `main` at or
-after merge `4f02b817c`, which carries the checkpoint task, instead of merging the branch).
-`git diff 2671bdb5f..c7c1437959f65e8fe9e45e2a29d568b38d5a4e4a` over the other verified paths (`crates/visionclaw-backup/src/run.rs`,
-`checkpoint.rs`, `tests/restore_roundtrip.rs`, `src/services/ontology_checkpoint.rs`,
-`src/services/data_reconciliation.rs`) is empty, so the code claims above still hold.
-
-The "Not merged, not scheduled, not running" statements in the two 2026-11-16 sections are
-superseded by the facts below; the sections stay as the record of that day.
-
-- **On main.** Merge `4f02b817c` (2026-11-16) brought `crates/visionclaw-backup` (workspace
-  member, `Cargo.toml:21`) and the checkpoint task (`src/main.rs:750-759`) to `main`.
-  Compose sets `ONTOLOGY_CHECKPOINT_DIR=/app/checkpoints` and a 21600 s interval by default
-  (`docker-compose.unified.yml:26-28`) on its own volume (`:184,327,713`).
-- **Running (runtime, read-only check 2026-11-23).** In `visionclaw_container` (up 3 days),
-  `/app/checkpoints` holds `checkpoint-20261123T031715826Z` and
-  `checkpoint-20261123T091722716Z`: six hours apart, the keep-two rule in effect. The latest
-  `checkpoint.json` records 3,561,085 triples, format `oxigraph-0.4-rocksdb-checkpoint`.
-- **Scheduled (deployment record).** `docs/estate-closeout/2026-11-16/deployment-rollout.md:60-86`:
-  the nightly 03:15 user timer was enabled, the service backed up a live checkpoint (run
-  `20261116T212245Z`), and a cold stopped-server backup restored into an empty directory in
-  19.512 s with 2,093,326 quads. The timer runs in the host's user systemd, which this check
-  could not reach, so that it has run since 2026-11-16 is not re-observed here.
-
-**Status.** `activation_status` moves from `inactive` to `live` on that evidence
-(`evidence_class: deployment+runtime`). `implementation_status` stays `partial`: acceptance
-item 2's `GRAPH_PROVENANCE` count and `append_only_verified` check after restore, item 3's
-declared RPO/RTO figures in `docs/DATA-authority-erasure.md`, and item 5's per-graph
-restore policy are not done. `decision_status` stays `proposed`: accepting the record is
-the owner's call.
-
 ## Append-only check, measured figures and restore policy — 2026-12-22
 
 - **The artefact is N-Quads, not RocksDB.** Decision item 1 allowed either. What a run stores is
@@ -257,65 +224,9 @@ the owner's call.
 `implementation_status` stays `partial`: a timed cold restore of live data on the deployed host with this
 check, and figures the owner accepts, are still open. `decision_status` stays `proposed`.
 
-## Re-verification — 2026-12-22 (`bd1b49b28`)
+## Last check
 
-Governed change since `c7c143795`: `tests/restore_roundtrip.rs` gained the append-only test and `docs/how-to/store-backup-restore.md` two links, both described in the section above. `run.rs`, `checkpoint.rs`, `src/services/ontology_checkpoint.rs` and `src/services/data_reconciliation.rs` are unchanged. The live state recorded on 2026-11-23 was not looked at again.
-
-## Re-verification — 2026-12-22 (`94ec690d8`)
-
-Governed changes in `bd1b49b28..94ec690d8`:
-
-- `crates/visionclaw-backup/tests/restore_roundtrip.rs`: the append-only test moved out; see below.
-
-`provenance_stays_append_only_after_a_restore` is now in the server package, `tests/backup_provenance.rs`, because the backup crate may not depend on the adapters crate (ADR-2005). It is the same test with the server's own writer. CI does not build the server package, so CI no longer runs it; before the move CI's `visionclaw-backup` tests did. `backup_then_restore_reproduces_every_store` still runs there. The drill in `recovery_objectives.rs` stays in the backup crate and writes the same six statements per record itself; the figures above were measured with the server's writer.
-
-**Not checked clause by clause** (corrected 2026-12-26). At the merge `0a25cc90a` the workspace's tests gave 4474 passed and 36 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), and the list of process spawns, which lacked `crates/vault/src/history.rs` and passes at `94ec690d8`. `vault` passes with `apply` (438), with default features, and with none (415).
-
-## Re-verification — 2026-12-22 (`6fde3c088`)
-
-`provenance_stays_append_only_after_a_restore` is back in `crates/visionclaw-backup/tests/restore_roundtrip.rs`, so CI runs it; this replaces what the note for `94ec690d8` says about its place. It writes four records from `crates/visionclaw-adapters/tests/fixtures/provenance_records.nq`, and `tests/provenance_records.rs` in the adapters crate fails unless that file is exactly what the server's writer makes. Its assertions are unchanged. Both tests pass.
-
-**The recovery timings need retaking.** The drill now writes its own records, and the published figures were measured with the server's writer, on tmpfs and a busy machine.
-
-**Not checked clause by clause** (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`acb40e6c1`, no log reuse)
-
-The graph store is built from Oxigraph 0.4.11 with RocksDB's log reuse switched off, and flushed after each sync again (ADR-2253). What is read, written and served is unchanged.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`c5db07bf0`, guide and guards)
-
-Only the operators' guide, the guard tests and the counts have changed since the last verification.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`506727c10`, guide)
-
-Only the operators' guide has changed since the last verification.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`f7f9ba680`, guide)
-
-Only the operators' guide has changed since the last verification.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`73cf094e5`, ADR-2267)
-
-`docs/how-to/store-backup-restore.md`: one line now says the asserted graph is rebuilt from the corpus, where it said GitHub. The restore policy is unchanged.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Checked 2026-12-26 at `2092e3cfe`, clause by clause
-
-**The code differs from this record in the points below.** 6 clauses hold, 1 differ, 4 cannot be shown from the source, 1 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
-
-7 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
-
-Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+**Checked clause by clause on 2026-12-26 at `2092e3cfe`.** **The code differs from this record in the points below.** 6 clauses hold, 1 differ, 4 cannot be shown from the source, 1 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
 **Differs**
 
@@ -339,6 +250,13 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - Ruling of 2026-11-16: periodic in-server checkpoint, stale ones refused, a failure is a retried warning (`src/services/ontology_checkpoint.rs:23-125`, `crates/visionclaw-backup/src/checkpoint.rs:256`)
 - Acceptance: provenance stays append-only after a restore (`tests/restore_roundtrip.rs:504`)
 
-## Decisions and backups, 2026-12-26 at `3adb41e66`
+**Read since, on 2026-12-26 unless a line says otherwise.** Only what had changed in the cited files was read, not every clause again. What a line says of a commit holds for that commit.
 
-`crates/visionclaw-backup/src/run.rs` and its test changed. A manifest names the SQLite files that were there and are not in the run (`left_out`), and the pairing store of the headsets is left out on purpose (`EXCLUDED_SQLITE`). Read again: clause 1 (a consistent snapshot with a sha256 per artefact) and clause 3 (Oxigraph is required; a failed or missing one publishes nothing) rest on lines that did not change, and their tests pass. The manifest format stays 1: the field is optional, and older manifests read as before. Both clauses hold.
+- **`3adb41e66`, decisions and backups.** `crates/visionclaw-backup/src/run.rs` and its test changed. A manifest names the SQLite files that were there and are not in the run (`left_out`), and the pairing store of the headsets is left out on purpose (`EXCLUDED_SQLITE`). Read again: clause 1 (a consistent snapshot with a sha256 per artefact) and clause 3 (Oxigraph is required; a failed or missing one publishes nothing) rest on lines that did not change, and their tests pass. The manifest format stays 1: the field is optional, and older manifests read as before. Both clauses hold.
+
+**Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
+
+- **2026-11-23.** The "Not merged, not scheduled, not running" statements in the two 2026-11-16 sections are superseded by the facts below; the sections stay as the record of that day. **Running (runtime, read-only check 2026-11-23).** In `visionclaw_container` (up 3 days), `/app/checkpoints` holds `checkpoint-20261123T031715826Z` and `checkpoint-20261123T091722716Z`: six hours apart, the keep-two rule in effect. The latest `checkpoint.json` records 3,561,085 triples, format `oxigraph-0.4-rocksdb-checkpoint`. **Scheduled (deployment record).** `docs/estate-closeout/2026-11-16/deployment-rollout.md:60-86`: the nightly 03:15 user timer was enabled, the service backed up a live checkpoint (run `20261116T212245Z`), and a cold stopped-server backup restored into an empty directory in 19.512 s with 2,093,326 quads. The timer runs in the host's user systemd, which this check could not reach, so that it has run since 2026-11-16 is not re-observed here. `implementation_status` stays `partial`: acceptance item 2's `GRAPH_PROVENANCE` count and `append_only_verified` check after restore, item 3's declared RPO/RTO figures in `docs/DATA-authority-erasure.md`, and item 5's per-graph restore policy are not done. `decision_status` stays `proposed`: accepting the record is the owner's call.
+- **2026-12-22, `6fde3c088`.** `provenance_stays_append_only_after_a_restore` is back in `crates/visionclaw-backup/tests/restore_roundtrip.rs`, so CI runs it; this replaces what the note for `94ec690d8` says about its place. **The recovery timings need retaking.** The drill now writes its own records, and the published figures were measured with the server's writer, on tmpfs and a busy machine.
+
+**Earlier wording.** This entry replaced 11 sections on 2026-12-26; 7 of them said that they were not checked clause by clause or against the decision. Their full text, with test counts and moved line numbers, is in `git show 82fceb5d2:docs/adr/ADR-2103-oxigraph-point-in-time-backup.md`; a pointer elsewhere in this record to a re-verification means that text.

@@ -238,26 +238,6 @@ Still open, for `live`: PRD acceptance 2 (see `review_trigger`).
 
 Governed-path change since the last stamp (server consolidation, 2026-11-06, `923feef34..b5200feb4`): `crates/vault-core/src/vocabulary.rs` reads `validation.blockers` through `vault_core::promotion::canonical_blocker_code`, so the corpus's `RESOURCE_MUTATED` reads as the emitted `RESOURCE_IMMUTABLE`. Frontmatter and vocabulary parsing are otherwise unchanged. **Decision unaffected.** Re-run: `git diff 923feef34..b5200feb4 -- <verified_paths>`.
 
-## Re-verification — 2026-11-15
-
-Frontmatter-only parsing and the OKF header remain the format contract. The
-golden scaffold comparison now allows only the explicit provenance fields added
-by VisionFlow ADR-2024, and still compares every legacy payload field. All 15
-golden tests pass; the complete vault/core test run passes 520 tests with 5
-existing diagnostics ignored. No legacy fence reader was reintroduced.
-
-## Re-verification — 2026-11-25 (vocabulary 3 readers, review fixes)
-
-Re-verified at `7da4c1798` (`git diff 91fac7731..7da4c1798` over the governed paths). `vocabulary.rs` and `validate.rs`: The changes are additive: the vocabulary 3 `working_types` map form and per-type rules in `vocabulary.rs`, the roster-aware `validate_with` (with `validate` kept) and the `INVALID_*` checks in `validate.rs`, the `Rules` argument threaded into `model.rs`, `projection.rs` (the census) and `build/mod.rs`, and the new `vault-core` modules exported from `lib.rs`. Under vocabulary 2 nothing new is an error; one thing is new as a warning: an unreadable `generated`, `verified` or `sources` value, which the old reader discarded without a word, is now reported (`INVALID_STAMP`, `INVALID_SOURCE`; 0 such values in the real corpus, measured read-only). The frontmatter-only OKF contract and the versioned `ontology/vocabulary.yaml` are as decided; Under vocabulary 2 nothing new is an error; one thing is new as a warning: an unreadable `generated`, `verified` or `sources` value, which the old reader discarded without a word, is now reported (`INVALID_STAMP`, `INVALID_SOURCE`; 0 such values in the real corpus, measured read-only). `cargo test -p vault-core -p visionclaw-domain -p vault` passes at `bb686f270` (1,027 passed, 0 failed, 22 ignored; every `vault` test target, including `golden_parity`, `el_profile`, `defined_classes`, `probe_consistency`, `propose_cli`, `certificate_oo_cert` and `publish_gate`), and a read-only run over the 11,649 real pages with the real (vocabulary 2) vocabulary gives the same publication answer as the code before the branch for every page.
-
-## Re-verification — 2026-11-25 (roster, stamps, second pass)
-
-Re-verified at `37a08cf11` (`git diff 7da4c1798..37a08cf11` over the governed paths). `crates/vault/src/validate.rs`: under vocabulary 3 only, a `human:` `by` is now an `INVALID_STAMP` error and certifies nobody (`Roster::under_vocabulary`); under vocabulary 2 nothing changes (no new error; the prefix rule stands). `cargo test -p vault-core -p visionclaw-domain -p vault` passes at `37a08cf11` (1,034 passed, 0 failed, 22 ignored).
-
-## Re-verification — 2026-12-20 (`6a498d9a7`)
-
-`crates/vault/src/build/mod.rs` no longer writes `ns/v2.jsonld`, `context/v3.jsonld` or `ns/v3.jsonld` (ontomark is their single producer), and `golden_parity.rs`'s context test asserts that (`0db8c8d84`). The corpus parse, validation, certificate and graph outputs are unchanged; `cargo test -p vault` passes (golden parity 15/15). **Decision unaffected.**
-
 ## Note — 2026-12-22: which inclusion rule runs
 
 `implementation_status: complete → partial`: decision 8 is not fully implemented.
@@ -271,19 +251,9 @@ At `2eceab354` `PageMeta::is_kg_included()` (`crates/visionclaw-domain/src/vault
 
 **Who decided.** This is a recommendation, applied under the owner's general instruction; the owner did not choose it in their own words and may reverse it.
 
-## Re-verification — 2026-12-22 (`a12e720ee`)
+## Last check
 
-Governed change on branch `feat/adr-followups-b-2026-12-21`, from `57e2960d6`: `crates/vault-core/src/vocabulary.rs` and `crates/vault/src/validate.rs` (`6cca64519`): `Vocabulary::from_yaml_str` refuses a version below 3, the list form of `working_types` is gone, and `INVALID_STAMP` and `INVALID_SOURCE` are always errors (they were warnings under vocabulary 2). The corpus is still frontmatter-only and governed by the versioned `ontology/vocabulary.yaml`; this makes that version binding.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.
-
-## Checked 2026-12-26 at `2092e3cfe`, clause by clause
-
-**The code differs from this record in the points below.** 12 clauses hold, 12 differ, 1 cannot be shown from the source, 3 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
-
-1 earlier section above said that the decision holds without recording a check of each clause; it says so now, and what it tells of diffs and test runs stands.
-
-Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+**Checked clause by clause on 2026-12-26 at `2092e3cfe`.** **The code differs from this record in the points below.** 12 clauses hold, 12 differ, 1 cannot be shown from the source, 3 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
 **Differs**
 
@@ -322,3 +292,10 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - Consequence: crates/vault-migrate and the server's `logseq` serde alias are deleted; the client still maps old saved settings (`client/src/api/settings/schemaMappings.ts:197`, `client/src/store/settingsStore.ts:53`)
 
 Change of 2026-12-26 (`b4ebfd738`): the credential loop of `validate.rs` now asks the page for its credentials, header included. Read against the clauses above that rest on this file (D1a and D9a among those that hold, D5a, D5b, D7b, D7c and D9b among those that differ): none of their lines changed.
+
+**Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
+
+- **2026-11-15.** Frontmatter-only parsing and the OKF header remain the format contract. The golden scaffold comparison now allows only the explicit provenance fields added by VisionFlow ADR-2024, and still compares every legacy payload field. All 15 golden tests pass; the complete vault/core test run passes 520 tests with 5 existing diagnostics ignored. No legacy fence reader was reintroduced.
+- **2026-12-22, `a12e720ee`.** Governed change on branch `feat/adr-followups-b-2026-12-21`, from `57e2960d6`: `crates/vault-core/src/vocabulary.rs` and `crates/vault/src/validate.rs` (`6cca64519`): `Vocabulary::from_yaml_str` refuses a version below 3, the list form of `working_types` is gone, and `INVALID_STAMP` and `INVALID_SOURCE` are always errors (they were warnings under vocabulary 2). The corpus is still frontmatter-only and governed by the versioned `ontology/vocabulary.yaml`; this makes that version binding.
+
+**Earlier wording.** This entry replaced 6 sections on 2026-12-26; 1 of them said that they were not checked clause by clause or against the decision. Their full text, with test counts and moved line numbers, is in `git show 82fceb5d2:docs/adr/ADR-2112-vault-corpus-format-v2-frontmatter-only-okf.md`; a pointer elsewhere in this record to a re-verification means that text.

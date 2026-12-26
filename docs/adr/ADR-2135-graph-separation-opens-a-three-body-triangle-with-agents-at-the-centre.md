@@ -261,33 +261,6 @@ Citations: `client/src/features/graph/utils/sceneFitBounds.ts:127` (`unoccludedR
 `client/src/features/visualisation/memoryCloud/cloudFrame.ts:100`;
 `client/src/features/visualisation/memoryCloud/cloudData.ts:205`.
 
-## Re-verification — 2026-10-08 at 43838bf00
-
-The walk fix (470dd26ae) changed `xr-client/rust/src/memory_route.rs`. It adds a separate headset scale for the animated walk (XR_WALK_THICKNESS_SCALE 1.0, XR_WALK_GLOW_SCALE 0.5, a comet minimum of 0.5° at 15 m) while settled route lines keep XR_ROUTE_THICKNESS_SCALE and XR_ROUTE_GLOW_SCALE at 0.1, and makes the walk replay for every route source (relay, preset, typed). The geometry, the query point and the rank-order route are unchanged, so this decision holds.
-
-## Re-checked at b4a175412 (2026-10-19)
-
-**Holds.** Governed changes since 43838bf00: `src/actors/gpu/display_projection.rs` gains `unproject_point` (`:239`), the exact inverse of the display projection for one node, used by `force_compute_actor.rs:608` so that a pin taken from a client (which sees and drags in display space) lands at the commanded position instead of at `projection(command)`. That is consistent with "display-only stays the rule": the physics buffer is still restored before every step, and the triangle placement, the Z-scale and identity all invert exactly (the dual-disc rim clamp does not, and only matters beyond `DISC_RIM_RADIUS`). `xr-client/rust/src/memory_route.rs` changes are a reload-loop guard on `RouteGate` (`reloaded_for`, `:595`, cleared on Apply and Clear, estate ER-26); the memory cloud's sRGB colour conversion in `cloudData.ts:101-113` is a colour fix. None moves the geometry. Opened at HEAD:
-- **Geometry:** `SEPARATION` is `separation_for_radii(152, 152)` = 190 (`crates/visionclaw-tri-layout/src/lib.rs:84-106`); `MEMORY_BODY_SCALE` 10 (`:110`); `MEMORY_DISTANCE_FACTOR` 0.5 (`:115`); `VERTEX_ANGLES_DEG` [-60, 60, 180] (`:128`); `TriangleFrame::separated` (`:226`), `memory_centre` (`:234`), `memory_clear_distance` (`:244`), `at_live_scale_the_closer_memory_body_encloses_both_graphs` (`:542`).
-- **Drift:** `HALF_LIFE_S` 6, `REACH` 0.6, `FOLLOW_S` 1.5 (`drift.rs:47-58`).
-- **Server:** `display_mode` is `Triangle` whenever the population table is present, else Z-scale or identity (`display_projection.rs:110-118`); `agentId` is accepted and relayed by `POST /api/memory-flash` (`memory_flash_handler.rs:27-46`).
-- **Retired setting:** `graphSeparationX` is gone from the settings structs; the retired-key test is at `crates/visionclaw-domain/src/models/simulation_params.rs:741`, and `data/settings.yaml` mentions it only in a comment.
-- **XR:** the scene still chooses only the rest slot (`graph_scene.gd:2665-2690`, `_choreo.set_rim_slot`); the desktop fit is `unoccludedRect` (`sceneFitBounds.ts:127`) and `fitPose` (`:190`); `namespaceOptions` is `cloudData.ts:214`; the line factors are `memory_route.rs:74-86`.
-
-**Defect noted, outside the ADR's claims.** `src/actors/gpu/display_projection.rs:349-350` carries a doubled `#[test]` on `the_triangle_is_always_on_once_populations_are_known` (introduced together with `unproject_point`'s tests); one of the two attributes should go. Not re-run: no build was permitted, so whether this compiles was not tested.
-
-## Re-verification — 2026-10-31 (`46c77c465`)
-
-Re-verified 2026-11-01 at `46c77c465` (three.js 0.183 → 0.187.0, owner-approved): the only change to a governed path is a type-only cast in `cloudSprites.ts`, which passes `instancedBufferAttribute(colAttr)` as `TslNode<'vec3'>` to satisfy 0.187's stricter TSL typings. The runtime node graph is unchanged and nothing this record decides is affected. Evidence: `git diff 46c77c465^..46c77c465 -- '*cloudSprites.ts'` (2 lines). R17 review: tsc 0, vitest 140/1462, vite build OK.
-
-## Re-verification — 2026-11-01 (finished-agent drift)
-
-`client/src/features/graph/utils/agentNudge.ts` runs a finished agent's drift on time: it reaches the scene edge (`sceneFitBounds`) in `AGENT_EDGE_SECONDS` (30 s), easing out, and holds there. An agent with no work relaxes home and snaps to zero. The nudge runs in `DrawnPositions.applyAgents` (once a frame, on the single drawn-positions array). The Done rule (both clients) bullet and the 2026-11-01 amendment record the rule, which the headset shares. Tests: `agentNudge.test.ts` and `drawnPositions.test.ts` (arrival at 60 and 120 fps, never past the edge, the edge gate skipping once every finished agent has arrived).
-
-## Re-verification — 2026-11-01 (one drawn position for the bots overlay)
-
-R20 found the bots overlay (`BotsVisualization`, `BotsNode`, `BotsEdges`, `ChainPaymentLabels`, `AgentTrail`) drawing agents from the server position with its own 0.35 nudge and 0.15 smoothing, so a finished agent's body and its gem could end a scene radius apart. The overlay now resolves every agent through `agentDrawnPosition` (`client/src/features/bots/agentDrawnPosition.ts`, which calls `resolveNodeWorldPosition` on the drawn array); the nudge plumbing and the smoothing are deleted. An agent with no slot in the drawn array is hidden, not drawn elsewhere. The same change moved the drag override into the drawn array (`DrawnPositions.applyDrag`, called by GraphManager after the agent pass), so the gem, its edges, labels and inferred edges agree during a drag, and made the agent pass read its base and target from the drawn copy. Tests: `singleDrawnSource.test.ts` (no `agent.position`, `nudgeTargets` or `lerpVector3` in the overlay) and `drawnPositions.test.ts` (D1 to D3, D5).
-
 ## Amendment — 2026-11-01: the drift and the done run live on the one agent path
 
 Agents are not graph nodes (ADR-2142 amendment, 2026-11-01).
@@ -327,17 +300,9 @@ They are in different languages and cannot share code, so the pin is a test: `te
 
 **Re-verified at b9aed414334b9d7898e49ff399962b36ff38e084.** What ran: `cargo test` in `xr-client/rust` (620 passed, 0 failed); the full GUT suite on x86 headless Godot 4.6.1 (50 scripts, 555 tests, 545 passing, 7 failing, all in `test_memory_search.gd` and the same seven as on the parent commit in the same harness; `tests/gut_guard.sh` exit 0), including all of `test_agent_edge_run.gd` (19) and `test_agent_choreography.gd` (9); `adr-index-gen --check` (only the four baseline stale records) and the ratchet. Not repeated: the HP-Desktop VIVE run and the `--all-features` build named in the original Verification paragraph; nothing was measured in the headset.
 
-## Re-verification — 2026-10-31 (`633423357`)
-
-Re-verified 2026-11-01 after the inscribed-sphere edge change: `git diff df3e2aca5..6334233576941af20879a2b3d3d00b30ecb3c231 -- xr-client/scripts/spatial_volume.gd` replaces half the box diagonal with half its smallest extent (owner decision); this record's claims about volume bounds and agent edge placement hold.
-
 ## Amendment — 2026-11-01: the finished agent holds at the edge until it leaves the roster
 
 (Owner decision.) The done rule above ends at the scene edge and does not end there in time: a finished agent holds on the edge, bit-constant, until it leaves the roster. Nothing retires it on arrival. The server's separate 30 s retirement timer (`DONE_RUN_MS`) is deleted; `retired` is sent only when the agent leaves the roster (ADR-2142 amendment of the same date), and both clients remove it on that frame. The 30 s remains defined here once, in `AGENT_EDGE_SECONDS` and `EDGE_SECONDS`, pinned equal by `test_agent_edge_run.gd`. The desktop's dead working nudge (`AGENT_NUDGE_SPEED`, the `target` parameter) and the parallel `agentWorkTargets` tracker are deleted.
-
-## Re-verification — 2026-11-01 (`abcf36db1`, branch `viz/edge-tracking`)
-
-Re-verified after the R23 fixes. The hold-at-the-edge amendment is recorded above. `agentNudge.ts` drops the working branch, `target` and `AGENT_NUDGE_SPEED`; `agentMarkerPass.ts` drops the `null` target argument. The done rule is unchanged. Every claim in this record holds. Evidence: `cargo test` in `xr-client/rust` (623 passed), server `cargo test --lib` (1781 passed, `CUDA_VISIBLE_DEVICES=1`), client vitest (1540 passed), GUT on a fresh `.so` (553 passed, 0 failed, `gut_guard` ok). Not run: the headset.
 
 ## Amendment — 2026-11-07: the Camera clause, as ADR-2180 D5 requires (re-verified at `7bd25427e`)
 
@@ -349,110 +314,15 @@ ADR-2180 (accepted, `complete`, 2026-11-05) said in D5 that ADR-2135's Camera cl
 
 Other governed changes: `xr-client/scripts/spatial_volume.gd` gains `refit()` (`:156`) for the HUD Fit button (ADR-2189 §3). It refits a volume's content to its box and is not a camera fit. Current anchors: `unoccludedRect` `sceneFitBounds.ts:186`, previously cited at `:127`; `fitPose` `:249`, previously `:190`. Re-run: `git diff abcf36db1..7bd25427e -- <verified_paths>`. Checked by reading that diff and the call sites; vitest was not re-run for this stamp.
 
-## Re-verification — 2026-12-21 (`ed35652a5`)
-
-Governed change in `7bd25427e..ed35652a5`, branch `feat/adr-followups-c-2026-12-21`. `memory_flash_handler.rs`: `memory_flash` goes only to sessions that may read the memory cloud (ADR-2136). `agentId` is still relayed.
-
-The triangle and the drift are unchanged for those sessions. **For any other session the drift by `memory_flash` no longer happens,** because the frame that drives it carries a memory key. The decision holds.
-
 ## Amendment — 2026-12-23: a frozen layout is placed about fixed centres (re-verified at `79ce9dde5`)
 
 `src/actors/gpu/display_projection.rs`: the projection can now be given the centres to place each population about (`project_display_about`). While `physics.enabled` is off, `ForceComputeActor` passes the centres it found when the layout froze, so moving a held node does not shift its whole graph. While physics runs, each population is still re-centred on its live median, as the Triangle clause says. The geometry, the yaws and the drift are unchanged.
 
 **Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; no test was run for this stamp.
 
-## Re-verified 2026-12-23 (`77358b7fc`, unused headset functions removed)
+## Last check
 
-`cloud_frame.rs` and `memory_route.rs` each lose one unused getter. The triangle layout and the cloud frame are untouched.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verification 2026-12-23 (branch `revamp/quest-hands`)
-
-`cloud_frame.rs`, `memory_route.rs`: `77358b7fc` removes functions and signals that nothing called, here `default_cloud_scale` and `query_text`. The triangle and the frame arithmetic are untouched.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (627 library tests passed) and headless GUT (796 of 799 passed, 3 pending for want of a GL renderer). No headset was used.
-
-## Re-verification — 2026-12-23 (`ec724b979`)
-
-`sceneFitBounds.ts`: the `'knowledge'` scope now takes the body that holds the graph and frames its outline (ADR-2243, proposed). The `'graphs'` and `'scene'` results, which the Camera and Done-rule clauses rest on, are unchanged. **The decision holds.** Checked by reading the diff; `sceneFitBounds.test.ts` passes.
-
-## Re-verification — 2026-12-23 (`cc2c20111`)
-
-`sceneFitBounds.ts`: the `'knowledge'` scope keeps all but far strays and leaves room for labels, and the file gains the framing of a selected node with its neighbours (ADR-2243, proposed). `sceneFitBounds()` and `fitPose()`, which the `'graphs'` and `'scene'` scopes use, are unchanged. **The decision holds.** Checked by reading the diff; `sceneFitBounds.test.ts` passes.
-
-## Re-verified 2026-12-23 (`a034ffa42`, the revamp branches on main)
-
-`sceneFitBounds.ts` is as checked at `cc2c20111`; the headset's frame arithmetic is as checked on `revamp/quest-hands`.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the merged tree; the client suite passed (2,490 tests).
-
-## Re-verified 2026-12-24 (`1c09c7041`, review of ADR-2263)
-
-`memory_route.rs`: comments and one test name. No constant or code changed.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (805 passed, 3 ignored) and the GUT suite headless (933 passed, 3 pending, of 936). No headset was used.
-
-## Re-verified 2026-12-24 (`c0768af8e`, headset tidy)
-
-`memory_route.rs` lost `held_render_priority`, a door only a constant's test used. No layout or placement code changed.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`2a69fcffa`, pointers with the frames, a route in two calls)
-
-`memory_route.rs`: a route's rings are marked, so that they are drawn with its beads. Where the three bodies stand is untouched.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`d63370f06`, the size of a room is a setting)
-
-`spatial_volume.gd` gains one value, a volume's own room size. The three bodies and what separates them are untouched.
-
-## Re-verified 2026-12-25 (`9fa6e55b4`, one value per setting)
-
-`cloudScale` (5 = ten graph radii) became `radiusInGraphs` (10), the cloud's radius counted in graph radii; where this record says `cloudScale`, read that. The old value is converted once, tests hold the placement before and after equal, and a screenshot shows the same cloud.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`2d095f242`, Ninth bundle: formatting of the joined write test, records stamped)
-
-The one write that touches both rules, as cargo fmt wants it.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-25 (`3519d59f4`, feat(client): Fit frames what a filter leaves)
-
-While a clause of Explore is active the dock's button reads Fit matches and frames the nodes that pass.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-26 (`793521f42`, fix(client): Fit matches frames the rows the Explore panel counts)
-
-From the review of 216e4ed8a: the camera followed a changed filter, a shown path or an all-passing clause
-left the button without effect, and the tests did not notice an inverted mask.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-26 (`a98a849c0`, perf(client): no needless recolouring and measuring twice a second)
-
-The analysis store makes a new version only when a value changes, the gems are coloured again only then, and the scene's edge is measured only while there are agents.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-26 (`1492ab7f7`, fix(client): cycle colours follow each report; silent agents no longer count)
-
-From the reviews of #182 and #183: a new cycle report of the same size is painted, the scene is not measured for agents that are only still listed, and a test for a change that an unchanged node follows.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Checked 2026-12-26 at `2092e3cfe`, clause by clause
-
-**The code differs from this record in the points below.** 25 clauses hold, 2 differ, 0 cannot be shown from the source, 3 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
-
-12 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
-
-Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+**Checked clause by clause on 2026-12-26 at `2092e3cfe`.** **The code differs from this record in the points below.** 25 clauses hold, 2 differ, 0 cannot be shown from the source, 3 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
 **Differs**
 
@@ -488,3 +358,13 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - On WebGPU the cloud draws as an instanced Sprite with PointsNodeMaterial, point size with a 2 px floor; <points> stays for picking (`client/src/features/visualisation/memoryCloud/cloudSprites.ts`, `cloudFrame.ts`)
 - Namespace dropdown: at least two sampled rows, no whitespace, largest first (`client/src/features/visualisation/memoryCloud/cloudData.ts:214`)
 - XR scales: hover label, lift and reach x10; guide dots grow to half the answer ring; route lines at 0.1 (`xr-client/scripts/memory_cloud_layer.gd:209`, `xr-client/rust/src/memory_route.rs:74-77`)
+
+**Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
+
+- **2026-10-19, `b4a175412`.** That is consistent with "display-only stays the rule": the physics buffer is still restored before every step, and the triangle placement, the Z-scale and identity all invert exactly (the dual-disc rim clamp does not, and only matters beyond `DISC_RIM_RADIUS`).
+- **2026-11-01.** The overlay now resolves every agent through `agentDrawnPosition` (`client/src/features/bots/agentDrawnPosition.ts`, which calls `resolveNodeWorldPosition` on the drawn array); the nudge plumbing and the smoothing are deleted. An agent with no slot in the drawn array is hidden, not drawn elsewhere. The same change moved the drag override into the drawn array (`DrawnPositions.applyDrag`, called by GraphManager after the agent pass), so the gem, its edges, labels and inferred edges agree during a drag, and made the agent pass read its base and target from the drawn copy.
+- **2026-11-01, `abcf36db1`.** `agentNudge.ts` drops the working branch, `target` and `AGENT_NUDGE_SPEED`; `agentMarkerPass.ts` drops the `null` target argument. Not run: the headset.
+- **2026-12-21, `ed35652a5`.** Governed change in `7bd25427e..ed35652a5`, branch `feat/adr-followups-c-2026-12-21`. `memory_flash_handler.rs`: `memory_flash` goes only to sessions that may read the memory cloud (ADR-2136). `agentId` is still relayed. The triangle and the drift are unchanged for those sessions. **For any other session the drift by `memory_flash` no longer happens,** because the frame that drives it carries a memory key.
+- **2026-12-25, `9fa6e55b4`.** `cloudScale` (5 = ten graph radii) became `radiusInGraphs` (10), the cloud's radius counted in graph radii; where this record says `cloudScale`, read that. The old value is converted once, tests hold the placement before and after equal, and a screenshot shows the same cloud.
+
+**Earlier wording.** This entry replaced 24 sections on 2026-12-26; 12 of them said that they were not checked clause by clause or against the decision. Their full text, with test counts and moved line numbers, is in `git show 82fceb5d2:docs/adr/ADR-2135-graph-separation-opens-a-three-body-triangle-with-agents-at-the-centre.md`; a pointer elsewhere in this record to a re-verification means that text.

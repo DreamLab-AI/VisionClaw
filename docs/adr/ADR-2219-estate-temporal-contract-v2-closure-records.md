@@ -145,19 +145,9 @@ Header changed from `partial`/`inactive` to `complete`/`staged`; `decision_statu
 
 The two header fields `evidence_class` and `acceptance_boundary` were added in the same pass, as the status contract requires of a record dated after 2026-10-31 that reaches `complete`.
 
-## Re-verified 2026-12-24 (`b922d77ed`, analytics follow their page)
+## Last check
 
-Results carry the numbering they were worked out for; values move with their pages at a renumbering (ADR-2252, point 16).
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Checked 2026-12-26 at `2092e3cfe`, clause by clause
-
-**Holds as far as the source can show.** 13 clauses hold, 0 differ, 2 cannot be shown from the source, 2 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
-
-1 earlier section above said that the decision holds without recording a check of each clause; it says so now, and what it tells of diffs and test runs stands.
-
-Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+**Checked clause by clause on 2026-12-26 at `2092e3cfe`.** **Holds as far as the source can show.** 13 clauses hold, 0 differ, 2 cannot be shown from the source, 2 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
 **Not shown**
 
@@ -180,10 +170,9 @@ Where an earlier section says, in any wording, that the decision holds or is una
 - The shared vector file and frozen store fixture are the recorded ones. (`tests/fixtures/temporal/estate-temporal-v3.json`, `crates/visionclaw-adapters/tests/temporal_contract.rs:32`)
 - Attribution to memory-ontology is in NOTICE. (by search)
 
-## Small repairs, 2026-12-26 at `6de248a30`
+**Read since, on 2026-12-26 unless a line says otherwise.** Only what had changed in the cited files was read, not every clause again. What a line says of a commit holds for that commit.
 
-`crates/visionclaw-adapters/src/provenance_writer.rs` changed: a version and a closure now also say that their agent is a `prov:Agent`, as an activity did. One quad more for each; none of the terms, identities, clocks or validations of decisions 1 to 6 changed, and nothing stored is rewritten. The clauses hold.
+- **`6de248a30`, small repairs.** `crates/visionclaw-adapters/src/provenance_writer.rs` changed: a version and a closure now also say that their agent is a `prov:Agent`, as an activity did. One quad more for each; none of the terms, identities, clocks or validations of decisions 1 to 6 changed, and nothing stored is rewritten. The clauses hold.
+- **`f10325026`, after the review.** The review found that decision 7's tool would have refused an old store: the builders now say that an agent is a `prov:Agent`, the old writers did not, and `temporal-refit` refuses whatever a builder writes that the store lacks. It now adds that one statement, once for each agent, and says how many; a test takes the statements out of the fixture and gets the same store as with them. Any other missing quad is still refused. The one live store was rewritten on 4 December, so this is for a restored older backup. The clauses hold.
 
-## After the review, 2026-12-26 at `f10325026`
-
-The review found that decision 7's tool would have refused an old store: the builders now say that an agent is a `prov:Agent`, the old writers did not, and `temporal-refit` refuses whatever a builder writes that the store lacks. It now adds that one statement, once for each agent, and says how many; a test takes the statements out of the fixture and gets the same store as with them. Any other missing quad is still refused. The one live store was rewritten on 4 December, so this is for a restored older backup. The clauses hold.
+**Earlier wording.** This entry replaced 4 sections on 2026-12-26; 1 of them said that they were not checked clause by clause or against the decision. Their full text, with test counts and moved line numbers, is in `git show 82fceb5d2:docs/adr/ADR-2219-estate-temporal-contract-v2-closure-records.md`; a pointer elsewhere in this record to a re-verification means that text.

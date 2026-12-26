@@ -111,84 +111,6 @@ outcomes, response-loss retries, whoami, missing identity services and
 report-mode lifecycle through real routes remain. Binding accepted behaviour to
 the release profile is partly addressed by the ADR-2038 boot assertion.
 
-## Re-verification — 2026-09-05 at b0bc275f6501aae7751b85a72ce15fe1e730e7e8
-
-
-**Range note.** `bed6b617d..b0bc275f6` is `cargo fmt --all` plus the test-side
-fixes that made `--all-targets` build; **no production logic changed**. Verified,
-not assumed: comparing every changed file with all whitespace stripped leaves
-only rustfmt artefacts — struct-literal reflow, import/module reordering and
-added trailing commas. The largest single case,
-`src/models/simulation_params.rs` (+303/-70 raw), is the `SIMPARAMS_MANIFEST`
-literal reflowed one-field-per-line: its field names and byte offsets hash
-identically on both sides. Citations below are
-therefore re-derived line numbers over unchanged code, not new findings.
-
-**Governed changes since `f326a3b11`:** `src/services/role_store.rs` only
-(+596/-38 — the caller-freshness and removal-semantics work recorded above).
-`src/models/rbac.rs` and `src/utils/auth.rs` are unchanged.
-
-**Lattice and defaults intact.** `Owner(4) > Admin(3) > Editor(2) > Viewer(1)` at
-`src/models/rbac.rs:52-55`; `default_authenticated()` still returns `Editor` with
-its rationale comment at `:62-69`. `parse_default_role` (`role_store.rs:195-211`)
-still maps only `editor`/`viewer` and logs-then-fails-closed to `Viewer` on any
-other value at `:202-208`; unset and empty both take the `Editor` default
-(`:197-198`). `effective_role` (`:359-374`) keeps the precedence explicit
-row → Admin-for-power-user → configured default, with `Err(e) => UserRole::Viewer`
-at `:369-372` — the fail-closed-never-up rule.
-`src/utils/auth.rs:60` `resolve_access_level` is unmoved.
-
-**Atomicity holds; the API changed shape.** `assign_checked` is now at `:408`
-(was `:243`), enforcing `can_assign` at `:444` and `:450` and the last-Owner guard
-at `:465`, all inside one transaction folded through `TxOutcome` (`:775-798`).
-`revoke_checked` **no longer exists** — the citation `(:310)`/`:330`/`:342` in the
-Verification block above is historical and describes a removed function. Its
-replacement is `remove_checked` at `:500-577`, enforcing `can_assign` at `:538`
-and last-Owner at `:550`, returning `RemovalOutcome` (`:129-160`) so a caller can
-tell removal from revocation. Caller freshness is now *inside* the transaction:
-`CallerAuthority` (`:95`), `resolve_caller_role_in_tx` (`:717`) and
-`effective_mutation_authority` (`:750`), with a mid-request demotion surfacing as
-`RoleStoreError::CallerAuthorityChanged` (`:81`, `:798`).
-
-**Status unchanged at `partial`, and correctly so.** The 2026-09-04 acceptance
-condition is only part-discharged: no HTTP request or real race has run, and
-audit/idempotency/whoami/report-mode lifecycle remain unexercised.
-
-**Commands run:** `git diff --stat f326a3b11..HEAD -- src/models/rbac.rs
-src/services/role_store.rs src/utils/auth.rs`; `grep -n` over `role_store.rs` for
-`assign_checked|remove_checked|revoke_checked|CallerAuthority|LastOwner|can_assign|
-parse_default_role|effective_role`; `awk` dumps of `role_store.rs:195-215` and
-`:355-395`; `cargo test --lib --no-default-features role_store` → **29 passed,
-0 failed** (1238 filtered out).
-
-## Re-verification — 2026-10-02 at e7e6b61d8 (headset NIP-98 behind the prod nginx)
-
-**Governed changes:** `src/utils/auth.rs` gains `nip98_request_url` (`:153`), which is the URL reconstruction that `verify_access` previously did inline: `X-Forwarded-Proto`/`X-Forwarded-Host` first, then `connection_info`. Empty forwarded headers now fall through to `connection_info`. The settings extractor and the `/wss` and `/ws/speech` authenticate URLs share it, and `nip98_proxy_tests` (`:544`) were added. The change exists so that the headset's NIP-98 writes validate behind the prod nginx (owner decision 2026-10-02, Q3). **Decision unaffected.** The lattice (`AccessLevel::has_permission`, `:41`) and role resolution (`resolve_access_level`, `:60`) are untouched. `verified_commit` moved to the landing commit. Source reading, plus the unit tests named in that commit.
-
-## Re-verification — 2026-10-07 at ed5644d03 (live memory cloud, ADR-2133)
-
-**Governed change:** `src/utils/auth.rs` adds `effective_access_level(pubkey, nostr)` after `resolve_access_level` (+17 lines after line 75; later citations such as `dev_bypass_permitted_for_addr`, cited at `:122`, now sit at `:139`). It resolves the role of a pubkey the gate has *already* verified, using the same `resolve_access_level` path as `verify_access`, so a handler can demand a higher level without re-verifying a single-use NIP-98 token. It maps the dev-mode sentinel to `Admin` only when `dev_full_bypass_active()` is true, which is compile-gated to dev builds. **Decision unaffected.** The lattice, the `RBAC_DEFAULT_ROLE` default and fail-closed-to-Viewer all apply unchanged, because resolution goes through the same `resolve_access_level`. `verified_commit` moved to `ed5644d03`. Source reading of the diff (`git diff 20499efc6..ed5644d03` on the governed paths) plus `cargo check --lib --bins` and `cargo test --lib -- auth rbac memory_cloud` (62 + 5 pass) at the landing commit.
-
-## Re-verification — 2026-10-07 at c16b25774 (NIP-98 single verification per request)
-
-**Governed change:** `verify_access` (`src/utils/auth.rs:191`) no longer verifies a NIP-98 token a second time in one request. When the request carries `Authorization: Nostr …` and an outer layer (`RbacGate`, an enclosing `RequireAuth`) already left an `AuthenticatedUser` in the request extensions, it reuses that identity and checks only the required level via `effective_access_level`; extensions are server-side and cannot be populated from headers. Before this, every `RequireAuth` scope under `/api` answered NIP-98 callers 401 "Token replayed" (proved by `tests/rbac_gate_require_auth_stacking_test.rs`, now green). The lattice is untouched: the reused identity is held to the same `has_permission` check at the inner level, and a lower role still gets 403. Line citations into `src/utils/auth.rs` after line 265 shift by +25 (the NIP-98 branch of `verify_access` gains the reuse block; e.g. `nip98_request_url(req)` in that branch moves from `:266` to `:291`); earlier lines are unchanged. The decision holds.
-
-## Re-verification — 2026-10-07 at e48099f28 (401 for missing credentials; dev bypass on the memory cloud)
-
-**Governed change:** in `verify_access` (`src/utils/auth.rs`, legacy-header branch) a request with no credentials at all (no `X-Nostr-Pubkey` or no `X-Nostr-Token`) now gets **401** "Authentication required" instead of 403; 403 stays for an identified caller below the required level. The memory-cloud handler admits every caller under `dev_full_bypass_active()` (ADR-2133 amendment); that predicate is unchanged, compile-gated to debug/`dev-auth` builds and refused at boot in release. Every caller in the tree accepts 401 or 403 alike (`UnifiedApiClient` retry rule, the memory-cloud client, `adr142_rbac_gate`, `rec1_route_guard`, the stacking test). Verified with `cargo test --lib -- auth rbac memory_cloud` (69 pass) and those integration tests plus `memory_cloud_auth_test` (all pass). The decision holds.
-
-## Re-verification — 2026-10-07 (clippy sweep)
-
-At f6a502e47, the `chore/clippy-sweep` branch (194ea20f0..f6a502e47) changes the governed paths for lint only: `src/services/role_store.rs`: the never-constructed `TxOutcome::NoOp` variant deleted. No decision-relevant behaviour changed. `cargo test --workspace --tests`: 3239 passed, 0 failed, 83 ignored (3260 at 194ea20f0; the 21 removed tests covered deleted dead modules outside this record). **Still holds.**
-
-## Re-verification — 2026-10-07 at 3b3ee7779 (clippy sweep, round 2)
-
-`chore/clippy-sweep` (merged with main at c025c1694) changes this record's governed paths only as follows:
-
-- `src/services/role_store.rs`: since the recorded commit: `map(canonicalise_pubkey)` and the removal of the never-constructed `TxOutcome::NoOp` variant (both lint-only).
-
-None of these changes touches the decision this record makes. Every deletion had no caller in any build (debug, release, `--features redis`). `cargo clippy --workspace --all-targets -- -D warnings` is clean in debug and release; `cargo test --workspace --tests` on the merged tree: 3242 passed, 0 failed, 83 ignored. **Still holds.**
-
 ## Close-out 2026-10-31 — HTTP-level concurrent role-mutation test
 
 **Gap verified at `1c1ac674b`:** the 2026-09-05 acceptance progress records "No HTTP request or real race ran"; `grep -rln "admin/rbac" tests/` found only `adr142_rbac_gate.rs` (unauthenticated rejection) and the single-request stacking test. No test issued a role mutation over HTTP. The gap was real.
@@ -210,45 +132,13 @@ None of these changes touches the decision this record makes. Every deletion had
 
 **Re-verification 2026-10-31:** review fixes applied; re-run `git diff 1c1ac674b..685bc974ce4b4f813ffa247be0f866ebe27328bd -- tests/rbac_concurrent_mutation_http_test.rs`.
 
-## Re-verification — 2026-10-31 (`493148a3c`)
-
-The only governed-path change since `685bc974c` is `493148a3c`: the `PROD_WS` nginx marker in `src/utils/auth.rs`'s `#[cfg(test)] mod nip98_proxy_tests` now includes `ws/presence`, matching `nginx.production.conf` after `6d412afa7`. It is a test-only change; production code and this record's decision are unchanged. `cargo test --lib` at `493148a3c` passed 1826, 0 failed. Re-run: `git diff 685bc974c..493148a3c -- src/utils/auth.rs`.
-
 ## Amendment — 2026-11-20
 
 Amendment 2026-11-20, re-verified at b188b0397 (`git diff 493148a3c..b188b0397 -- src/services/role_store.rs src/utils/auth.rs`). `role_store.rs` changed only for the `rusqlite` 0.31 to 0.43 / `tokio-rusqlite` 0.5 to 0.10 upgrade: every `Connection::call` closure, including the two that open a transaction (`assign_checked`, closure at `:419`; `remove_checked`, closure at `:509`), gained `-> rusqlite::Result<_>` and nothing else (14 one-line changes, no statement, no `c.transaction()` boundary, no `TxOutcome` fold). The caller's authority is still re-read inside the same transaction, so the atomicity claim holds. `auth.rs` gains the ADR-2205 session-key scope refusal, which bears on this record's surface: a request signed by a bound session key is refused `403 session_key_scope` on every non-GET under `/api/admin/rbac` (`session_key_denied`), whatever the principal's own level, so role mutation needs the account's real signer. `resolve_access_level` (`auth.rs:60`) and `has_permission` are unmoved. Decision holds.
 
-## Re-verification — 2026-12-20 (`94038d579`)
-
-Governed change in `a33927b16..94038d579` is the golden-thread branch `fix/golden-thread-2026-12-20` (2026-12-20): `UserRole::default_authenticated()` returns **Viewer**, not Editor, and `parse_default_role` maps an unset or empty `RBAC_DEFAULT_ROLE` to Viewer (`src/services/role_store.rs`). This record's Decision text names `editor` as the default "preserving the pre-RBAC grant"; **that clause no longer holds** and is superseded by this note: Editor and above must be granted (an explicit row, `RBAC_OWNER_PUBKEY` for the bootstrap Owner, `POWER_USER_PUBKEYS` for the legacy Admin fallback) or opted into for every signer with `RBAC_DEFAULT_ROLE=editor`. The lattice, `can_assign`, the last-Owner guard and fail-closed-to-Viewer are unchanged. A consequence for the removal semantics: under the new default, removing an Editor or Admin row now reduces authority, and removing a Viewer row no longer raises it; the removal-raises-authority case is still covered under an explicit `editor` default (`removing_a_viewer_assignment_is_not_a_revocation`). Role-change audit, retry and multi-process tests (census work item 6) remain undone. Checked by `cargo test --lib -- rbac role_store auth security_profile admin` (127 passed; two GPU tests matched by the filter fail here for want of a CUDA device).
-
 ## Amendment — 2026-12-20, role-change audit (`83b7997a3`)
 
 Census work item 6 is built. Every grant or revoke writes one `role_audit` row (actor, target, old role, new role, time) in the same transaction as the role update, so concurrent changes to one target chain (the second record's old role equals the first's new role). A change that leaves the explicit role unchanged, including a retried DELETE, writes no record; `NULL` means "no explicit assignment", so a revoke records `new_role = NULL`. The table is created idempotently in `RoleStore::new`, the store's own inline-DDL scheme (it has no file under `migrations/`); `audit_for(target)` reads a target's history. Tests (`src/services/role_store.rs`): one record per change, an idempotent retried revoke, two concurrent changes to one target. Checked by `cargo test --lib role_store` (32 passed) and `cargo test --lib rbac` (17 passed). Still not covered: a race between two *processes* (the concurrency test is two tasks on one store, which share one serialised connection), and there is no HTTP surface for reading the audit.
-
-## Re-verification — 2026-12-20 (`91313d934`)
-
-Governed change in `51982453a..91313d934` (branch `fix/golden-thread-2026-12-20`):
-
-- `src/utils/auth.rs` (`b4b9f7dbe`): `resolve_access_level` now delegates to a new `access_level_from(store, pubkey, is_power_user)` with the same rule (stored role, else Admin for a configured power user, else the store's default), so the `/wss` credential check in `socket_flow_handler::ws_auth` resolves roles exactly as REST does. No gate, bypass or level mapping changes.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verification — 2026-12-21 (`4c284ab5f`)
-
-Governed change in `11043e11f..4c284ab5f` (branch `fix/golden-thread-2026-12-20`):
-
-- `src/services/role_store.rs` (`46932dcea`): a second append-only table, `unsigned_write_audit`, is created beside `role_audit` with two methods to write and read it; role resolution, assignment and the role audit are unchanged.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verification — 2026-12-21 (`c7a362f84`)
-
-Governed change in `83aed36f9..c7a362f84` (branch `fix/golden-thread-2026-12-20`, fixes after an independent review):
-
-- `src/services/role_store.rs` (`cea314a60`): one start-up line now states the effective unassigned-signer default role and its source; parsing, the fail-closed rule, role resolution and mutations are unchanged.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Amendment — 2026-12-22: two processes on one role store, a route to read the audit, and role changes on open sockets (`a12e720ee`)
 
@@ -272,96 +162,9 @@ A refusal used to be only logged. The client now receives `layoutWriteRefused` w
 
 **Evidence.** Library tests at the code tip, with 8 test threads and the two-process tests among them: 2180 passed, 36 failed, each of which also fails by name on `57e2960d6` (35 need a CUDA device; `a_directory_that_is_not_a_repository_is_an_error_not_a_guess` fails only where the temporary directory is inside a git tree). The two-process tests also passed alone. `cargo test -p vault-core -p vault -p visionclaw-domain`: 1084 passed, 0 failed, 22 ignored (1092 before the vocabulary 2 tests went); `cargo test -p vault --features apply`: 418 passed. `rbac_audit_http_test`, `rbac_concurrent_mutation_http_test`, `unsigned_write_paths_auth`, `adr142_rbac_gate`, `corpus_local_sync`, `relation_edges_golden`, `vault_gate_test` and `wss_layout_write_roles`: all pass. Clippy reports nothing in the lines changed.
 
-## Re-verification — 2026-12-22 (`bf02b0977`)
+## Last check
 
-`src/utils/auth.rs`: `nip98_request_url` now builds the signed address from the server's configured origins (`src/utils/public_origin.rs`) instead of the request's `Host`; its proxy tests sign the address a client dials. The lattice, the default role and the transactions are untouched. The decision holds.
-
-## Re-verification — 2026-12-22 (`fc5075037`)
-
-The socket sign-in branch and its later tests are merged; comments, some test names and formatting followed. Governed changes in `f58d843b8..fc5075037`:
-
-- `src/models/rbac.rs`: comments only.
-- `src/services/role_store.rs`: formatting only.
-- `src/utils/auth.rs`: the socket branch's change, which its own note in this record describes; the merge altered nothing in it.
-- `tests/wss_layout_write_roles.rs`: the test follows the socket rule that a power user's connection ends with the level.
-
-**Not checked clause by clause** (corrected 2026-12-26). At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
-
-## Re-verification — 2026-12-22 (`24013ddff`)
-
-The pod, socket and command changes of `fix/socket-followups-2026-12-22` are merged with the published main. Governed changes:
-
-- `src/services/role_store.rs`: every committed change of a role signals open sockets to check their caller again. The transactions, the last-Owner guard and the audit records are unchanged.
-
-**Not checked clause by clause** (corrected 2026-12-26). At this commit the server library's tests gave 2273 passed and 35 failed, the tests that need a GPU and fail by the same name before this work.
-
-## Re-verification — 2026-12-23 (`04e751249`)
-
-`src/services/role_store.rs`: the unsigned-write record is read by page, newest first, and serialises. Role lookup, role writes and their defaults are unchanged. Handlers now also take power-user standing from this store (`src/settings/auth_extractor.rs`), which carries the lattice further. The decision holds. Checked by reading the diff.
-
-## Re-verified 2026-12-23 (`753963027`, access follows the stored role)
-
-ADR-2245 changes one rule stated above: pinning needs the Editor role, not the `POWER_USER_PUBKEYS` list. The lattice, atomic role changes and the per-message role check on open sockets stand. `tests/wss_layout_write_roles.rs` now also pins as an Editor, demotes that Editor on the open socket, and checks that a read-only demo refuses an Editor.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-23 (`93dc5f4b5`, wording and tests)
-
-Only comments, a profile description and tests changed. No server behaviour changed.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`fbe0625bc`, server tests hide the card)
-
-The cited tests hide the card unless the run asks for it; the cited code is unchanged.
-
-## Re-verified 2026-12-24 (`b269d7710`, messages name the page)
-
-Drag, pin and unpin messages may name the page; it decides over the number (ADR-2169, item 13).
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`65870c13f`, ended grabs and own pins)
-
-A grab the server ended keeps its page; own pins can be taken off when the page is hidden.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`77a5d2b56`, grabs by the client's number)
-
-A drag under way is found by the number the client used for it.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`e2598329d`, own pins only)
-
-Point 13 narrowed; the cited code holds.
-
-## Re-verified 2026-12-24 (`4cccd2b95`, with #132 and main)
-
-The cited code holds.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`de2c48f75`, the second candidate)
-
-The cited code holds.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`46d704421`, Groups stay steady from run to run)
-
-Decisions are plain functions now and drags are tested against the engine; no decision changed.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Checked 2026-12-26 at `2092e3cfe`, clause by clause
-
-**Every clause in force holds in the source.** 14 clauses hold, 0 differ, 0 cannot be shown from the source, 1 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
-
-13 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
-
-Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+**Checked clause by clause on 2026-12-26 at `2092e3cfe`.** **Every clause in force holds in the source.** 14 clauses hold, 0 differ, 0 cannot be shown from the source, 1 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
 **Holds**
 
@@ -380,6 +183,14 @@ Where an earlier section says, in any wording, that the decision holds or is una
 - ADR-2245: pinning needs the Editor role, not the power-user list; a read-only demo refuses drags and pins whatever the role (`src/handlers/socket_flow_handler/ws_auth.rs:323-362`)
 - 2026-11-20: a bound session key may not change roles (`src/utils/auth.rs:223-229`)
 
-## After the review, 2026-12-26 at `f10325026`
+**Read since, on 2026-12-26 unless a line says otherwise.** Only what had changed in the cited files was read, not every clause again. What a line says of a commit holds for that commit.
 
-`release_holds` in `position_updates.rs` changed: when a socket closes, the orchestrator is told the holder is gone instead of being told node by node. `handle_layout_write` is still the only way in and still reads the role before every drag and pin. The clauses hold.
+- **`f10325026`, after the review.** `release_holds` in `position_updates.rs` changed: when a socket closes, the orchestrator is told the holder is gone instead of being told node by node. `handle_layout_write` is still the only way in and still reads the role before every drag and pin. The clauses hold.
+
+**Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
+
+- **2026-09-05, `b0bc275f6`.** `revoke_checked` **no longer exists** — the citation `(:310)`/`:330`/`:342` in the Verification block above is historical and describes a removed function. Its replacement is `remove_checked` at `:500-577`, enforcing `can_assign` at `:538` and last-Owner at `:550`, returning `RemovalOutcome` (`:129-160`) so a caller can tell removal from revocation. Caller freshness is now *inside* the transaction: `CallerAuthority` (`:95`), `resolve_caller_role_in_tx` (`:717`) and `effective_mutation_authority` (`:750`), with a mid-request demotion surfacing as `RoleStoreError::CallerAuthorityChanged` (`:81`, `:798`). **Status unchanged at `partial`, and correctly so.** The 2026-09-04 acceptance condition is only part-discharged: no HTTP request or real race has run, and audit/idempotency/whoami/report-mode lifecycle remain unexercised.
+- **2026-12-20, `94038d579`.** Governed change in `a33927b16..94038d579` is the golden-thread branch `fix/golden-thread-2026-12-20` (2026-12-20): `UserRole::default_authenticated()` returns **Viewer**, not Editor, and `parse_default_role` maps an unset or empty `RBAC_DEFAULT_ROLE` to Viewer (`src/services/role_store.rs`). This record's Decision text names `editor` as the default "preserving the pre-RBAC grant"; **that clause no longer holds** and is superseded by this note: Editor and above must be granted (an explicit row, `RBAC_OWNER_PUBKEY` for the bootstrap Owner, `POWER_USER_PUBKEYS` for the legacy Admin fallback) or opted into for every signer with `RBAC_DEFAULT_ROLE=editor`. A consequence for the removal semantics: under the new default, removing an Editor or Admin row now reduces authority, and removing a Viewer row no longer raises it; the removal-raises-authority case is still covered under an explicit `editor` default (`removing_a_viewer_assignment_is_not_a_revocation`). Role-change audit, retry and multi-process tests (census work item 6) remain undone.
+- **2026-12-23, `753963027`.** ADR-2245 changes one rule stated above: pinning needs the Editor role, not the `POWER_USER_PUBKEYS` list. The lattice, atomic role changes and the per-message role check on open sockets stand. `tests/wss_layout_write_roles.rs` now also pins as an Editor, demotes that Editor on the open socket, and checks that a read-only demo refuses an Editor.
+
+**Earlier wording.** This entry replaced 28 sections on 2026-12-26; 13 of them said that they were not checked clause by clause or against the decision. Their full text, with test counts and moved line numbers, is in `git show 82fceb5d2:docs/adr/ADR-2010-rbac-lattice-atomic-mutations.md`; a pointer elsewhere in this record to a re-verification means that text.

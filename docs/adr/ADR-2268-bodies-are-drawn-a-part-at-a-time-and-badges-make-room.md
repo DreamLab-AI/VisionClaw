@@ -63,55 +63,9 @@ relates: [ADR-2109, ADR-2135, ADR-2186, ADR-2188, ADR-2238, ADR-2239, ADR-2266]
 - A picture of eight people and fourteen agents of every role, state and fade, drawn before and after, differs only by thin edges.
 - Not shown: a headset. Whether 12 degrees, the order of the badges and their steadiness suit somebody who walks about needs one, so the implementation is `partial`.
 
-## Re-verified 2026-12-24 (`b7f975fce`, review of the crowd branch)
+## Last check
 
-The changes are the ones decisions 5, 7, 10 and 11 describe.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-24 (`396be81c4`, script time and main with the desktop)
-
-The changes are the ones decisions 10, 12 and 13 describe.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-24 (`aa042c04b`, the check waits for the hulls)
-
-`perf/shipping_scene.gd` waits, 25 s at most, for hulls that a tighter view before had cut (decision 13), and fails when fewer are drawn than there is room for.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-24 (`d7320614c`, the headset's menus)
-
-`shipping_scene.gd`: a comment gives the calls of the dearest views, now 44 with the menus of ADR-2270. The Agents list puts a blocked agent first by its own ranking, so the scene no longer sorts for it. All agents leave when the connection is lost. Bodies, badges and hulls are drawn as decided.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the shipping check passes, with a crowd too, in software GL.
-
-## Re-verified 2026-12-24 (`f584eb300`, titles in Rust and far shapes)
-
-Decision 14 is new, and decisions 3, 5 and 9 follow it: far shapes, a first badge that is never lost, titles never in the badges' step.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`9ab044389`, a full room in 47 calls, and pages in layout messages)
-
-The changes are the ones decisions 1, 10 and 14 describe.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`2a69fcffa`, pointers with the frames, a route in two calls)
-
-The changes are the ones decisions 1 and 10 and the consequences describe.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Checked 2026-12-26 at `2092e3cfe`, clause by clause
-
-**The code differs from this record in the points below.** 27 clauses hold, 2 differ, 1 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
-
-7 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
-
-Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+**Checked clause by clause on 2026-12-26 at `2092e3cfe`.** **The code differs from this record in the points below.** 27 clauses hold, 2 differ, 1 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
 **Differs**
 
@@ -153,3 +107,11 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - Only the nearest five people and ten agents in view have the full shape, except faded people, who always do (`crowd_view.gd:41-42`)
 - Nearness is ranked four times a second and when the number in view changes, with 15 % in favour of the near (`crowd_view.gd:43-44`)
 - Far agents are lit discs, frame bars are flat ribbons near and far, and effect rings are flat (`crowd_view.gd:195`, `agent_core_far.gdshader`)
+
+**Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
+
+- **2026-12-24, `aa042c04b`.** `perf/shipping_scene.gd` waits, 25 s at most, for hulls that a tighter view before had cut (decision 13), and fails when fewer are drawn than there is room for.
+- **2026-12-24, `d7320614c`.** `shipping_scene.gd`: a comment gives the calls of the dearest views, now 44 with the menus of ADR-2270. The Agents list puts a blocked agent first by its own ranking, so the scene no longer sorts for it. All agents leave when the connection is lost. Bodies, badges and hulls are drawn as decided.
+- **2026-12-24, `f584eb300`.** Decision 14 is new, and decisions 3, 5 and 9 follow it: far shapes, a first badge that is never lost, titles never in the badges' step.
+
+**Earlier wording.** This entry replaced 8 sections on 2026-12-26; 7 of them said that they were not checked clause by clause or against the decision. Their full text, with test counts and moved line numbers, is in `git show 82fceb5d2:docs/adr/ADR-2268-bodies-are-drawn-a-part-at-a-time-and-badges-make-room.md`; a pointer elsewhere in this record to a re-verification means that text.

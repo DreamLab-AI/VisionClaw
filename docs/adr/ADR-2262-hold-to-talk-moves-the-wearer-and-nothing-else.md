@@ -99,86 +99,13 @@ At `1cec30460`, on 2026-12-24:
 - At `1de00147b`, before the review and not repeated since: a real recogniser, once, with synthetic speech: three commands and one sentence of 8.6 s were recognised, in 0.4 to 2.0 s; noise and silence gave "nothing heard".
 - **Not tried:** a headset. Its microphone, the Android permission question, the stick click and a real voice are unproven, so this stays partial.
 
-## Re-verified 2026-12-24 (`b1228a888`, merge of ADR-2262 with ADR-2263)
-
-Each side was verified on its own above. In the scripts both changed, the one function touched by both is `_apply_hands_focus`: losing focus now lets go of a held node and stops a recording. The merge adds one rule: no decision counts while the voice card shows.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by comparing what each side changed since `df7996110`, and by the full headset suite on the merge.
-
-## Re-verified 2026-12-24 (`ed69d89ac`, Mute and text near the wearer)
-
-Decision 9 is new and is what changed: `voice_control.gd` refuses a press while Mute is on and discards what is under way. `test_voice_control.gd` (52) covers it; nine of its ten new tests failed before the change. Decisions 1 to 8 are untouched. Not tried on a headset.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-24 (`d7320614c`, the headset's menus)
-
-The grammar gains sentences: go back, fit view, show or hide a population, the names of the panel's places, and "mute". Each changes only what this wearer sees or hears, so decision 1 stands; "mute" only closes the microphone, and "unmute" and "unpin all" are refused by a test. The card stands above the panel or low in the view, out of the way of what is pointed at. The microphone's state is written "☐ Mic idle", "● Mic on" or "× Muted" everywhere, and the help of Mute says where sound goes: nowhere while it is closed or open for the beat, to the graph's server while held. After the release the panel says "▲ Sending" until the server has answered that all has come (`voice_link.rs`, tested on a line that is stuck). A touch under 0.3 s sends nothing and no longer drops the sentence before it.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; `test_voice_control.gd` and the Rust tests of the grammar pass. Not spoken to on a headset.
-
-## Re-verified 2026-12-25 (`c149ba9b8`, both grips in a room again)
-
-`voice_control.gd`: "fit view" says so when the view is still changing. The words that are understood, and what they may do, are unchanged.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`9f5b4b73c`, spoken replies)
-
-Decision 10 is new. The audio paths of decisions 3 and 4 are unchanged; a sentence of the headset's own goes the other way, to the speech service, and its sound to the one socket that asked.
-
-- `cargo test --test speech_socket_auth`: 72 passed. Three are new: the sound reaches the socket that asked and no other, another reply or a stop ends the one before, and somebody who may only read has nothing spoken. The library tests of speech and voice: 63 passed, 2 ignored.
-- Rust tests of the headset pass. GUT, headless: 1,195 tests, 1,192 passed, 3 pending. The shipping scene draws at most 38 calls a frame on software rendering.
-- Four faults were planted in the headset (a press, Mute or an approval case that does not silence the reply; a reply said into a press). Each failed a test.
-- **Real services, synthetic speech, no headset:** the Piper voice `jarvis-high` began to sound after 0.10 to 0.75 s, once after 1.0 s. The recogniser understood its short commands but not always a name: "violet gate" came back as "vile cape". "Send it." said alone was not recognised at all; "Yes, send it." with quiet around it was.
-- **Not tried:** a headset. Whether its microphone still hears the last tenth of a second of a reply is unknown.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-25 (`2f195c030`, fixes to spoken replies)
-
-Decision 10 gained its last two sentences after a review found that a redirect took the sentence to another host, that a web page was played as sound, and that a client which does not read could make the server keep megabytes.
-
-- `cargo test --test speech_socket_auth`: 74 passed, two of them new. Library tests of speech and voice: 68 passed, 2 ignored.
-- GUT, headless: 1,203 tests, 1,200 passed, 3 pending. The headset's Rust tests pass; one new test has its real socket answer the server's pings. The shipping scene draws at most 38 calls a frame on software rendering.
-- Planted and caught: redirects followed (speech, voice intent), any content type played, no bound (2.7 MB were kept), a lost connection that does not silence, and voice turned off that still believes the server speaks.
-- The real speech service answers `audio/pcm`.
-- **Not tried:** a headset, or a slow link. Sound needs about 510 kbit/s; below that a reply has gaps with or without the bound.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-25 (`e75449faa`, speech without a proxy)
-
-Decision 10: a proxy named in the environment is not used, and `audio/L16` is no longer taken for the samples that were asked for.
-
-- `cargo test --test speech_socket_auth`: 75 tests. All passed but the new one of the bound, whose own mistake was corrected; it and the one of what is not sound then passed. Library tests of speech and voice: 69 passed, 2 ignored.
-- Planted and caught, one test each: the speech client and the voice loop's client through a proxy, the 4 MB bound taken out (6 MB came), the older way playing a web page, `audio/L16` played.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
 ## A microphone that loses sound (added 2026-12-25)
 
 The card names it. The microphone of a Vive Pro stated 48,000 frames a second and gave about 27,400 while its tracking ran on the same USB line, and 48,200 without: the words came back wrong and nothing said why. The frames of a press are counted against a real clock. Below 85 % over at least a second the cards of that press say so and name the USB connection, whatever the recogniser made of it. Once a card has said what came of the press, or voice has gone off, the count is over: later cards are about something else. The first piece only starts the clock, and time in which the device's buffer may have gone round is not counted, so neither a slow start nor a slow picture raises it. The sound is not mended by assuming another rate, because what is missing is gone.
 
-## Re-verified 2026-12-25 (`99e4ee3e0`, voice on a local network)
+## Last check
 
-Decision 3 as amended above, with its consequences. What voice may do is untouched. The server lets a socket signed in by the answer to a challenge do held speech only, and without encryption the headset carries out listed commands only, none of which asks the server for anything. `localhost` that leads to another machine is given up.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`090caae48`, the headset's pieces together)
-
-The card names a microphone that loses sound, as described under its own heading above. Since the list of agents asks the server for something, opening it by voice needs encryption; the test named under Consequences found that when the two changes met. When the microphone runs and what is sent are untouched.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Checked 2026-12-26 at `2092e3cfe`, clause by clause
-
-**The code differs from this record in the points below.** 20 clauses hold, 1 differ, 0 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
-
-9 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
-
-Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+**Checked clause by clause on 2026-12-26 at `2092e3cfe`.** **The code differs from this record in the points below.** 20 clauses hold, 1 differ, 0 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
 **Differs**
 
@@ -209,56 +136,22 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - A microphone that loses sound is named: below 85 % over at least a second, with the USB hint (`xr-client/scripts/mic_tally.gd`, `voice_control.gd`)
 - A touch under 0.3 s sends nothing and does not drop the sentence before it (`voice_control.gd`)
 
-## Re-verified 2026-12-25 (`61caeab54`, one second press)
+**Read since, on 2026-12-26 unless a line says otherwise.** Only what had changed in the cited files was read, not every clause again. What a line says of a commit holds for that commit.
 
-`voice_control.gd`: the warning of a microphone that loses sound ends with the card that says what came of its press, as its own heading now says. A server test holds that a socket signed in by a challenge is spoken to, and no other. When the microphone runs and what is sent are untouched.
+- **`d40acfde3`.** A spoken task is sent only after a confirmation signed by the person (`voice_task.rs`), and without encryption both ends refuse one (`WITHOUT_ENCRYPTION` in `voice_control.gd:57`, `BY_ANSWER` in `speech_socket_handler.rs:65`). Between the merge and `b3c7a4f9d` a server with a task board offered tasks on such a connection too, the headset asked about its last one, and the refusal turned Voice off; they are no longer offered or asked for there. Decision 11 now says so. That the server refuses every `task_*` frame there is tested at the socket. The clauses hold.
 
-**Not checked clause by clause.** Checked by reading the diff.
+**Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 
-## Re-verified 2026-12-25 (`6d39237a8`, tasks and results by headset)
+- **2026-12-24, `ed69d89ac`.** Decision 9 is new and is what changed: `voice_control.gd` refuses a press while Mute is on and discards what is under way. `test_voice_control.gd` (52) covers it; nine of its ten new tests failed before the change. Decisions 1 to 8 are untouched. Not tried on a headset.
+- **2026-12-24, `d7320614c`.** The grammar gains sentences: go back, fit view, show or hide a population, the names of the panel's places, and "mute". Each changes only what this wearer sees or hears, so decision 1 stands; "mute" only closes the microphone, and "unmute" and "unpin all" are refused by a test. The card stands above the panel or low in the view, out of the way of what is pointed at. The microphone's state is written "☐ Mic idle", "● Mic on" or "× Muted" everywhere, and the help of Mute says where sound goes: nowhere while it is closed or open for the beat, to the graph's server while held. After the release the panel says "▲ Sending" until the server has answered that all has come (`voice_link.rs`, tested on a line that is stuck). A touch under 0.3 s sends nothing and no longer drops the sentence before it. Not spoken to on a headset.
+- **2026-12-25, `9f5b4b73c`.** Decision 10 is new. The audio paths of decisions 3 and 4 are unchanged; a sentence of the headset's own goes the other way, to the speech service, and its sound to the one socket that asked. **Real services, synthetic speech, no headset:** the Piper voice `jarvis-high` began to sound after 0.10 to 0.75 s, once after 1.0 s. The recogniser understood its short commands but not always a name: "violet gate" came back as "vile cape". "Send it." said alone was not recognised at all; "Yes, send it." with quiet around it was. **Not tried:** a headset. Whether its microphone still hears the last tenth of a second of a reply is unknown.
+- **2026-12-25, `2f195c030`.** Decision 10 gained its last two sentences after a review found that a redirect took the sentence to another host, that a web page was played as sound, and that a client which does not read could make the server keep megabytes. The real speech service answers `audio/pcm`. **Not tried:** a headset, or a slow link. Sound needs about 510 kbit/s; below that a reply has gaps with or without the bound.
+- **2026-12-25, `e75449faa`.** Decision 10: a proxy named in the environment is not used, and `audio/L16` is no longer taken for the samples that were asked for.
+- **2026-12-25, `99e4ee3e0`.** Decision 3 as amended above, with its consequences. What voice may do is untouched. The server lets a socket signed in by the answer to a challenge do held speech only, and without encryption the headset carries out listed commands only, none of which asks the server for anything. `localhost` that leads to another machine is given up.
+- **2026-12-25, `090caae48`.** The card names a microphone that loses sound, as described under its own heading above. Since the list of agents asks the server for something, opening it by voice needs encryption; the test named under Consequences found that when the two changes met. When the microphone runs and what is sent are untouched.
+- **2026-12-25, `6d39237a8`.** Decisions 11 to 14 are new, and decision 10 ends a reply when its listener loses the role. The signer and the relay are in-process stand-ins. **Not tried:** a headset, the real forum and its relay, a person's real signer, an agent that takes the task.
+- **2026-12-25, `912707256`.** No client in this repository sends a `voice_command`, a `set_ptt` or a recording; the browser's were withdrawn on 2026-12-23 (ADR-2247). Clients outside it are not known.
+- **2026-12-25, `26c2dd004`.** **Not tried:** a headset, a live relay.
+- **2026-12-25, `e735fb4ac`.** `cargo test --test speech_socket_auth`: 83 passed. Its server runs with the variables of the deleted modules still set, and nobody is called. The library tests of voice, speech, the forum, headset signing, configuration and canaries: 295 passed, 2 ignored. `cargo test -p visionclaw-domain`: one fails, the list of process spawns, for a test of spoken replies. The branch that lists it is not merged here yet.
 
-Decisions 11 to 14 are new, and decision 10 ends a reply when its listener loses the role.
-
-- `cargo test --test speech_socket_auth`: 82 passed. Library tests of speech, tasks, results and signing: 327 passed, 2 ignored. The signer and the relay are in-process stand-ins.
-- The headset's Rust tests pass. GUT, headless: 1,226 tests, 1,223 passed, 3 pending. The shipping scene draws at most 38 calls a frame on software rendering.
-- Pictures of the cards were looked at, the longest task with the longest notice included.
-- Planted and caught at the server: a confirmation whose signature, key, kind, time, server or tags are not checked, or that is not looked at; a kept task that goes without one; the faults of a result's approval (another column, shown to anybody, not read again after signing, two presses, one's own request, forged events, strangers). In the headset: "send it" without encryption, no warning of it, signs that cannot be seen, a text without room, the message signed instead of the card, a resend without a card, silence or a lost connection not told, a result decided without encryption.
-- **Not tried:** a headset, the real forum and its relay, a person's real signer, an agent that takes the task.
-
-**The decision holds.**
-
-## Re-verified 2026-12-25 (`912707256`, spoken work needs a confirmation)
-
-Decision 15 is new.
-
-- `cargo test --test speech_socket_auth`: 82 passed; after that the settings test gained a control (the same request from the panel does start a run) and passed again with the two beside it. Library tests of speech and voice: 75 passed, 2 ignored.
-- Planted and caught: the old code of each way with the rule off, one failing test each. With the rule on, the old code of recordings and of settings gave no agent work either.
-- No client in this repository sends a `voice_command`, a `set_ptt` or a recording; the browser's were withdrawn on 2026-12-23 (ADR-2247). Clients outside it are not known.
-
-**The decision holds.**
-
-## Re-verified 2026-12-25 (`26c2dd004`, what became of a spoken task)
-
-Decisions 3, 11, 13 and 14 are more exact, after a review.
-
-- `cargo test --test speech_socket_auth`: 83 passed. Library tests of speech, voice, forum, headset and log: 193 passed, 2 ignored. Clippy names nothing in the changed files.
-- The headset's Rust tests pass, clippy and format are clean. GUT, headless: 1,230 tests, 1,227 passed, 3 pending. The card was looked at in pictures.
-- Planted and caught at the server: a given-up confirmation is sent after all; too late for what never came; "nothing sent" claimed after a restart; a kept approval sent unchecked; no check after the signature; an approval that cannot go blocks a rejection; a cancel noted as confirmed; the two libraries not quieted; other names or scripts not looked at; the mark not sent.
-- Planted and caught in the headset: another task's answer ignored; arrival not said; a forgotten task told as not sent; no key on the card; Send for an agent without one; the mark not shown; the mark not read out.
-- **Not tried:** a headset, a live relay.
-
-**The decision holds.**
-
-## Re-verified 2026-12-25 (`e735fb4ac`, unused voice modules deleted)
-
-The corrections of decisions 3, 11, 13 and 14 are merged in, and the modules that decision 15 left without a caller are deleted (ADR-2238).
-
-- `cargo test --test speech_socket_auth`: 83 passed. Its server runs with the variables of the deleted modules still set, and nobody is called.
-- The library tests of voice, speech, the forum, headset signing, configuration and canaries: 295 passed, 2 ignored.
-- `cargo test -p visionclaw-domain`: one fails, the list of process spawns, for a test of spoken replies. The branch that lists it is not merged here yet.
-
-**The decision holds.**
-
-## Re-verified, 2026-12-26 at `d40acfde3`
-
-A spoken task is sent only after a confirmation signed by the person (`voice_task.rs`), and without encryption both ends refuse one (`WITHOUT_ENCRYPTION` in `voice_control.gd:57`, `BY_ANSWER` in `speech_socket_handler.rs:65`). Between the merge and `b3c7a4f9d` a server with a task board offered tasks on such a connection too, the headset asked about its last one, and the refusal turned Voice off; they are no longer offered or asked for there. Decision 11 now says so. That the server refuses every `task_*` frame there is tested at the socket. The clauses hold.
+**Earlier wording.** This entry replaced 16 sections on 2026-12-26; 10 of them said that they were not checked clause by clause or against the decision. Their full text, with test counts and moved line numbers, is in `git show 82fceb5d2:docs/adr/ADR-2262-hold-to-talk-moves-the-wearer-and-nothing-else.md`; a pointer elsewhere in this record to a re-verification means that text.

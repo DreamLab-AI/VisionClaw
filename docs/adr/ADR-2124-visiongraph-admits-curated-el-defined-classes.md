@@ -98,104 +98,9 @@ A definition over `requires` or `dependsOn` (which are transitive and share a hi
 - Defect fix 2, `DEFINITION_NOT_EXISTENTIAL` wired (2026-10-05): a `defines-as` over an emitted object property without `restriction: true` was reported as "not an object property". It now gets `Vocabulary::existential_refusal`, under code `DEFINITION_NOT_EXISTENTIAL`. The test was red first. On the real corpus copy, `enables` gave `[error] DEFINITION_NOT_EXISTENTIAL … relation enables is emitted as a plain property assertion …`.
 - Defect fix 3 (2026-10-05): the two red `vault-core` tests are fixed in the fixture and the contract, not by weakening an assertion. The `requires` fixture in `names_and_existentials_parse_in_author_order` gained `restriction: true`. `a_transitive_property_in_the_closure_is_found` now asserts the whole sorted set. The module doctest's `has-part` also gained `restriction: true`. Results: `cargo test -p vault-core` lib 123, real_vocabulary 6, doctests 26, 0 failed. `cargo test -p vault --all-targets`: lib 341, bin 8, build_cli 1, create_cli 2, defined_classes 4, el_profile 2, golden_parity 15, probe_consistency 2, propose_cli 1, publish_gate 6, whelk_scaling 1 (5 ignored), 0 failed. Clippy (`-D warnings`), `cargo doc -D warnings` and `cargo fmt --check` are clean.
 
-## Re-verification — 2026-10-07 (clippy sweep)
+## Last check
 
-At f6a502e47, the `chore/clippy-sweep` branch (194ea20f0..f6a502e47) changes the governed paths for lint only: `crates/vault-core/src/vocabulary.rs`: two test asserts become `assert_eq!(.., [])`; `crates/vault/src/build/mod.rs`: two test asserts become `assert_eq!(.., [])`; `crates/vault/src/build/turtle.rs`: two test asserts become `assert_eq!(.., [])`; `crates/vault/src/projection.rs`: one test assert becomes `assert_eq!(.., [])`; `crates/vault/src/whelk.rs`: two test asserts become `assert_eq!(.., [])`. No decision-relevant behaviour changed. `cargo test --workspace --tests`: 3239 passed, 0 failed, 83 ignored (3260 at 194ea20f0; the 21 removed tests covered deleted dead modules outside this record). **Still holds.**
-
-## Re-checked at b4a175412 (2026-10-19)
-
-**Holds.** The governed vault changes since f6a502e47 are the corpus-layout move (pages sit at the vault root, no `pages/` level; ADR-2112), the supply-chains domain slugs, and the `prov:wasAttributedTo` attribution roster (`build_graph_attributed`, `turtle.rs:204`). None touches definitions. The "evidence of the current state at `c4570c081`" line numbers in Context and Verification (`whelk.rs:66-82`, `:184-186`, `:387-441`) describe the pre-implementation code and are history. Fresh anchors at HEAD:
-- **D1-D2:** the key is registered in the corpus's own `ontology/vocabulary.yaml` (outside this repository; the emitter's fixture is `turtle.rs:1366`), and the emitter writes an `owl:equivalentClass` to an `owl:intersectionOf` list (`turtle.rs:428-446`, `definition_members` `:534`); `NON_EL_DEFINITION` is `vault-core/src/definition.rs:74`.
-- **D4:** `enum Restrictions { Skip, Relevant, Include }` (`whelk.rs:139`); `reason()` picks `Relevant` when a definition exists and `Skip` otherwise, never `Include` (`:494-533`); `RELEVANT_TRANSITIVE_CAP` 2,000 and `WHELK_RELEVANT_CAP` (`:432`, `:436`); `DEFINITION_OVER_TRANSITIVE` in `whelk.rs:478` and `vault-core`; the build logs the mode and counts (`build/mod.rs:345-349`) and the report carries `reasoner_mode`, `restrictions_kept`, `defined_classes` (`:559-561`).
-- **D5:** inferred memberships are build output only.
-- **Tests present:** `restrictions_change_no_named_subsumption` (`whelk.rs:796`), `relevant_and_include_give_the_same_closure_and_skip_loses_the_entailment` (`:1046`), `crates/vault/tests/defined_classes.rs:109`, `:142`. Not re-run: no build was permitted.
-
-Governing document `docs/VAULT-corpus-format.md` still listed this ADR as **PROPOSED, not ratified**; it is brought in line in the same change (see its Reasoning and integrity section, version 2.3.0).
-
-Re-verified 2026-10-30 at c75004696: `crates/vault/src/model.rs` changes one rustdoc link (`[`Actor`](vault_core::okf::Actor)`, the ADR-2147 rustdoc fix). No admission code changed. The decision holds.
-
-Governed-path change since the last stamp (server consolidation, 2026-11-06, `923feef34..b5200feb4`): `crates/vault-core/src/vocabulary.rs` reads `validation.blockers` through `canonical_blocker_code` (the `RESOURCE_MUTATED` alias). Definitions and their checks are untouched. **Decision unaffected.** Re-run: `git diff 923feef34..b5200feb4 -- <verified_paths>`.
-
-## Re-verification — 2026-11-15
-
-Class records carry explicit attestations through the existing redactor; definition projection and EL reasoning are unchanged. Defined-class, golden and corpus build integration controls pass.
-
-Evidence: `cargo test -p vault-core -p vault --tests` against published
-ontomark-parse 0.1.4: 520 passed, 5 existing diagnostics ignored. The source
-review contract is recorded in VisionFlow ADR-2024 and Ontomark ADR-OM-013.
-
-## Re-verification — 2026-11-25 (vocabulary 3 readers, review fixes)
-
-Re-verified at `7da4c1798` (`git diff 91fac7731..7da4c1798` over the governed paths). `lib.rs`, `vocabulary.rs`, `build/mod.rs`, `model.rs`, `projection.rs`, `validate.rs`: The changes are additive: the vocabulary 3 `working_types` map form and per-type rules in `vocabulary.rs`, the roster-aware `validate_with` (with `validate` kept) and the `INVALID_*` checks in `validate.rs`, the `Rules` argument threaded into `model.rs`, `projection.rs` (the census) and `build/mod.rs`, and the new `vault-core` modules exported from `lib.rs`. Under vocabulary 2 nothing new is an error; one thing is new as a warning: an unreadable `generated`, `verified` or `sources` value, which the old reader discarded without a word, is now reported (`INVALID_STAMP`, `INVALID_SOURCE`; 0 such values in the real corpus, measured read-only). The curated EL defined-class admission and the saturation rule are untouched. `cargo test -p vault-core -p visionclaw-domain -p vault` passes at `bb686f270` (1,027 passed, 0 failed, 22 ignored; every `vault` test target, including `golden_parity`, `el_profile`, `defined_classes`, `probe_consistency`, `propose_cli`, `certificate_oo_cert` and `publish_gate`), and a read-only run over the 11,649 real pages with the real (vocabulary 2) vocabulary gives the same publication answer as the code before the branch for every page.
-
-## Re-verification — 2026-11-25 (roster, stamps, second pass)
-
-Re-verified at `37a08cf11` (`git diff 7da4c1798..37a08cf11` over the governed paths). `crates/vault/src/build/mod.rs` and `validate.rs`: the build stops on a roster file that exists and will not parse (an absent roster is empty, as before), and under vocabulary 3 a `human:` stamp is an error. The defined-class admission is untouched. `cargo test -p vault-core -p visionclaw-domain -p vault` passes at `37a08cf11` (1,034 passed, 0 failed, 22 ignored).
-
-## Re-verification — 2026-12-20 (`6a498d9a7`)
-
-`crates/vault/src/build/mod.rs` no longer writes `ns/v2.jsonld`, `context/v3.jsonld` or `ns/v3.jsonld` (ontomark is their single producer), and `golden_parity.rs`'s context test asserts that (`0db8c8d84`). The corpus parse, validation, certificate and graph outputs are unchanged; `cargo test -p vault` passes (golden parity 15/15). **Decision unaffected.**
-
-## Re-verification — 2026-12-20 (`940397126`)
-
-Governed change in `6a498d9a7..940397126` (branch `fix/golden-thread-2026-12-20`, ADR-2221 amendment of 2026-12-20): `crates/vault/src/projection.rs`'s input census counts a page in a `misc`/`_misc` folder at any depth as an excluded directory (it counted only a top-level `_misc`), and a `public`/`visibility` conflict now refuses the build under vocabulary 2 and on knowledge pages as well. Definitions, the EL profile and the reasoner are untouched; `cargo test -p vault` passes (golden parity 15/15, defined classes 4/4). **Decision unaffected.**
-
-## Re-verification — 2026-12-21 (`1d2f92230`)
-
-Governed-path change on branch `fix/golden-thread-2026-12-20` (`23f4bb47a`, `710c29e15`, `1d2f92230`): `crates/vault-core/src/lib.rs` declares two new modules (`apply`, `patch`) for the governed `vault apply` (ADR-2234). The EL defined-class admission and the reasoner's saturation are untouched. **The decision holds.** Checked by reading the diff; the library tests were run at `710c29e15` and `cargo test -p vault-core -p vault -p visionclaw-domain` at `1d2f92230` (which changes only the `vault` binary and a `vault-core` test, outside the library) (ADR-2233 and ADR-2234 notes of the same date).
-
-## Re-verification — 2026-12-22 (`9f92ab6b5`)
-
-Governed change in `57e2960d6..9f92ab6b5` (branch `feat/visibility-conformance-2026-12-21`): `crates/vault/src/projection.rs`: the count of public pages uses the same two-reading rule as the build. Defined classes are untouched. **The decision holds.**
-
-## Re-verification — 2026-12-22 (`a12e720ee`)
-
-Governed change on branch `feat/adr-followups-b-2026-12-21`, from `57e2960d6`: `6cca64519` changes test vocabularies from version 1 to 3 in the governed files, passes the vocabulary to the publication rules, and removes the vocabulary 2 branches of `vocabulary.rs` and `validate.rs`. Admission of defined classes and the saturation rule are untouched; `defined_classes` passes.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.
-
-## Re-verification — 2026-12-22 (`5b27585e1`)
-
-Governed changes in `9f92ab6b5..5b27585e1`, where the finished branches of 2026-12-21 are merged:
-
-- `crates/vault-core/src/definition.rs`: fixtures declare vocabulary 3.
-- `crates/vault-core/src/vocabulary.rs`: a vocabulary older than 3 is refused, and `working_types` is read as a map only. Relations, domains, ranges and characteristics are read as before.
-- `crates/vault/src/build/mod.rs`: published review counts follow the roster; fixtures declare vocabulary 3.
-- `crates/vault/src/build/turtle.rs`: fixtures declare vocabulary 3; the emitter is unchanged.
-- `crates/vault/src/model.rs`: the vocabulary itself is passed to the visibility rules.
-- `crates/vault/src/projection.rs`: the census counts a page as public only when both readings do, as the build does.
-- `crates/vault/src/validate.rs`: the retired `human:` spelling is an `INVALID_STAMP` error; the class checks are unchanged.
-- `crates/vault/tests/defined_classes.rs`: fixtures declare vocabulary 3.
-
-**Not checked clause by clause** (corrected 2026-12-26). Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).
-
-## Re-verification — 2026-12-22 (`3c649bac5`)
-
-Governed-path change on branch `fix/vault-apply-fitness-2026-12-21` (`57e2960d6` … `3c649bac5`): `crates/vault-core/src/lib.rs` declares the module `header_edit`. Defined classes and the reasoner are untouched. **The decision holds.** Checked by reading the diff; `cargo test -p vault -p vault-core` (default features: every unit and integration test, and the 42 doc tests, passed), `cargo test -p vault --features apply` (all passed, 21 of 21 against the built binary) and the server library tests (2180 passed; the 35 failures are the GPU modules': 32 in `utils::unified_gpu_compute`, 3 in `actors::gpu`).
-
-## Re-verification — 2026-12-22 (`94ec690d8`)
-
-Governed changes in `5b27585e1..94ec690d8`:
-
-- `crates/vault-core/src/lib.rs`: one new module, `header_edit`.
-
-**Not checked clause by clause** (corrected 2026-12-26). At the merge `0a25cc90a` the workspace's tests gave 4474 passed and 36 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), and the list of process spawns, which lacked `crates/vault/src/history.rs` and passes at `94ec690d8`. `vault` passes with `apply` (438), with default features, and with none (415).
-
-## Re-verification — 2026-12-22 (`fc5075037`)
-
-The socket sign-in branch and its later tests are merged; comments, some test names and formatting followed. Governed changes in `94ec690d8..fc5075037`:
-
-- `crates/vault/src/build/mod.rs`: comments only.
-
-**Not checked clause by clause** (corrected 2026-12-26). At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
-
-## Checked 2026-12-26 at `2092e3cfe`, clause by clause
-
-**The code differs from this record in the points below.** 9 clauses hold, 1 differ, 2 cannot be shown from the source, 1 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
-
-4 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
-
-Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+**Checked clause by clause on 2026-12-26 at `2092e3cfe`.** **The code differs from this record in the points below.** 9 clauses hold, 1 differ, 2 cannot be shown from the source, 1 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
 **Differs**
 
@@ -222,6 +127,12 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 
 Change of 2026-12-26 (`b4ebfd738`): the credential loop of `validate.rs` now asks the page for its credentials, header included. D2, the refusal of constructs outside EL, is the clause that rests on this file, and its lines did not change.
 
-## Vault follow-ups, 2026-12-26 at `e3a1adb8e`
+**Read since, on 2026-12-26 unless a line says otherwise.** Only what had changed in the cited files was read, not every clause again. What a line says of a commit holds for that commit.
 
-`crates/vault-core/src/lib.rs` declares two modules, `history` and `verify`. Defined classes, the vocabulary and the reasoner are untouched. The clauses hold.
+- **`e3a1adb8e`, vault follow-ups.** `crates/vault-core/src/lib.rs` declares two modules, `history` and `verify`. Defined classes, the vocabulary and the reasoner are untouched. The clauses hold.
+
+**Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
+
+- **2026-10-19, `b4a175412`.** The "evidence of the current state at `c4570c081`" line numbers in Context and Verification (`whelk.rs:66-82`, `:184-186`, `:387-441`) describe the pre-implementation code and are history.
+
+**Earlier wording.** This entry replaced 16 sections on 2026-12-26; 4 of them said that they were not checked clause by clause or against the decision. Their full text, with test counts and moved line numbers, is in `git show 82fceb5d2:docs/adr/ADR-2124-visiongraph-admits-curated-el-defined-classes.md`; a pointer elsewhere in this record to a re-verification means that text.

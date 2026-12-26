@@ -62,37 +62,9 @@ until an Owner is named. `RBAC_DEFAULT_ROLE=editor` restores the old behaviour. 
 refuses an Owner by default, and the reads, queries and reloads beside them do not. Unit tests in
 `rbac_gate.rs`, `ws_auth.rs` and `security_profile.rs` cover export, pinning and the profiles.
 
-## Re-verified 2026-12-23 (`6581f3852`, withdrawn features)
+## Last check
 
-The REST routes that pinned a node went with the unused `/api/physics` group (ADR-2247), so pinning is on `/wss` only, under the same role rule.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the server, GPU and client suites pass.
-
-## Re-verified 2026-12-24 (`e6e9cdf85`, the signature setting is strict)
-
-The first start-up check refuses the same variables as the profile check. The cited code holds.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`cde8366c5`, reading the environment)
-
-The cited code holds.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`bafa13cc0`, unreadable settings are named by their place)
-
-The .env reader, two argument checks and the help of the vault commands changed; no setting has another meaning.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Checked 2026-12-26 at `2092e3cfe`, clause by clause
-
-**Every clause in force holds in the source.** 7 clauses hold, 0 differ, 0 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
-
-4 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
-
-Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+**Checked clause by clause on 2026-12-26 at `2092e3cfe`.** **Every clause in force holds in the source.** 7 clauses hold, 0 differ, 0 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
 **Holds**
 
@@ -103,3 +75,9 @@ Where an earlier section says, in any wording, that the decision holds or is una
 - 5. demo-open and single-tenant accept viewer or editor, multi-user-locked only viewer; demo-open requires PUBLIC_DEMO read-only (`src/config/security_profile.rs:123-157`)
 - 6. A read-only demo refuses drags and pins on /wss and the upgrade of the writing sockets; /ws/speech stays open and checks each command (`ws_auth.rs`, `ws_upgrade.rs:81-84`)
 - Role table: Viewer reads and exports; Editor also moves, pins, shares, starts agents; Admin and Owner also change settings, decide cases, reload the corpus and grant roles (`src/utils/auth.rs:41-51`, `rbac_gate.rs`)
+
+**Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
+
+- **2026-12-23, `6581f3852`.** The REST routes that pinned a node went with the unused `/api/physics` group (ADR-2247), so pinning is on `/wss` only, under the same role rule.
+
+**Earlier wording.** This entry replaced 5 sections on 2026-12-26; 4 of them said that they were not checked clause by clause or against the decision. Their full text, with test counts and moved line numbers, is in `git show 82fceb5d2:docs/adr/ADR-2245-access-follows-the-stored-role.md`; a pointer elsewhere in this record to a re-verification means that text.

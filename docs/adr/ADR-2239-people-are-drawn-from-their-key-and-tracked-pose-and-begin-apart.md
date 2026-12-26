@@ -47,67 +47,9 @@ acceptance_boundary: Headless scene tests, simulated colour blindness and softwa
 ## Verification
 `xr-client/tests/unit/test_person_look.gd`, `test_start_spot.gd` (eight scenes that join at once), `test_avatar_budget.gd` and `test_did_badge.gd`. Run at the verified commit.
 
-## Re-verified 2026-12-23 (`0c926d02b`, ADR-2246)
+## Last check
 
-`presence.rs`: a failed dial now reports its reason (a new inbox item and the `connection_failed` signal). How people are drawn and placed is untouched.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (792 passed, 3 ignored) and the GUT suite under software GL (827 of 827 passed). No headset was used.
-
-## Re-verified 2026-12-24 (`ec0f1129d`, ADR-2260)
-
-`presence.rs`: a new inbox item, signal and call for what people point at. How people are drawn and where they begin is untouched, and the desktop now gives a key the same colour, held by a fixture both clients' tests read.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (804 passed, 3 ignored) and the GUT suite headless (870 passed, 3 pending, of 873). No headset was used.
-
-## Re-verified 2026-12-24 (`72e9c4578`, review of ADR-2260)
-
-`avatar.gd` takes invisible and reordering characters out of the name on a plate, and calls a name that draws nothing no name. The look, the badge and the starting places are untouched; the name still identifies.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (804 passed, 3 ignored) and the GUT suite headless (876 passed, 3 pending, of 879). No headset was used.
-
-## Re-verified 2026-12-24 (`dfe091728`, ADR-2264)
-
-`presence.rs` signs in with an event. The look and the starting place of a person still come from the key, which is the one that signs.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the headset's Rust tests (808 passed, 3 ignored) and the GUT suite headless (934 passed, 3 pending, of 937) pass.
-
-## Re-verified 2026-12-24 (`5f78b4651`, review of ADR-2264 and main taken in)
-
-`presence.rs`: only a time limit in one test.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the headset's Rust tests (828 passed, 3 ignored) and the GUT suite headless (979 passed, 3 pending, of 982) pass.
-
-## Re-verified 2026-12-24 (`c0768af8e`, headset tidy)
-
-In `Avatar.tscn` the name and the badge joined the group that `text_batch.gd` draws in one call: same place, font and colours. `presence.rs` reads the room frame through the shared codec. Colour, marking and starting spots are untouched.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-24 (`14e5100e0`, crowd and badges)
-
-The meshes are made once for everybody, and the shader mixes in the colour and mark of the person's key. Shapes, colours, marks, the fade and the ring on the floor are as they were: a picture before and after differs only by thin edges.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-24 (`f584eb300`, titles in Rust and far shapes)
-
-`person_look.gd`: both hands come from one mesh, whose thumb the shader puts on the right side, and somebody with five others nearer has a simpler shape with the same outline, colours, bands, crown and visor (ADR-2268, decision 14). Colour and marking still come from the key alone.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`9ab044389`, a full room in 47 calls, and pages in layout messages)
-
-`person_look.gd`: head and body are one mesh, whose body the shader hangs from the neck and turns. Shapes, colours, bands, cuffs and the ring are as they were, compared with main side by side.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Checked 2026-12-26 at `2092e3cfe`, clause by clause
-
-**The code differs from this record in the points below.** 14 clauses hold, 2 differ, 0 cannot be shown from the source, 2 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
-
-9 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
-
-Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+**Checked clause by clause on 2026-12-26 at `2092e3cfe`.** **The code differs from this record in the points below.** 14 clauses hold, 2 differ, 0 cannot be shown from the source, 2 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
 **Differs**
 
@@ -132,3 +74,10 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - The rig is never moved after the user has moved it or while they hold something (`graph_scene.gd`)
 - Nothing on the wire changes for the starting spot (`start_spot.gd`, `xr-client/rust/src/presence.rs`)
 - A settled person who loses the connection and returns is not moved (`start_spot.gd`)
+
+**Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
+
+- **2026-12-24, `ec0f1129d`.** `presence.rs`: a new inbox item, signal and call for what people point at. How people are drawn and where they begin is untouched, and the desktop now gives a key the same colour, held by a fixture both clients' tests read.
+- **2026-12-24, `f584eb300`.** `person_look.gd`: both hands come from one mesh, whose thumb the shader puts on the right side, and somebody with five others nearer has a simpler shape with the same outline, colours, bands, crown and visor (ADR-2268, decision 14). Colour and marking still come from the key alone.
+
+**Earlier wording.** This entry replaced 10 sections on 2026-12-26; 9 of them said that they were not checked clause by clause or against the decision. Their full text, with test counts and moved line numbers, is in `git show 82fceb5d2:docs/adr/ADR-2239-people-are-drawn-from-their-key-and-tracked-pose-and-begin-apart.md`; a pointer elsewhere in this record to a re-verification means that text.

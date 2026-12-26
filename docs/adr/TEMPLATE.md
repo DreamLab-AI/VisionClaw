@@ -34,3 +34,14 @@ acceptance_boundary:             # required with evidence_class: what the eviden
 <!-- How implementation_status above was established: the command, test, grep,
      or artefact inspected, and at which verified_commit. This is the evidence
      that the ADR describes reality rather than intent. -->
+
+## Last check
+<!-- Leave this out until the record is checked again. There is one entry, and a new check
+     REPLACES it; never add a second one or a "Re-verified" section (the index check refuses
+     both). Old wording stays in git.
+     Say when it was checked and at which commit, and whether every clause was looked up or
+     only the cited files that changed were read. List the clauses that differ from the code
+     and those not shown. If only a diff was read, keep the date and commit of the last
+     check of every clause and say so.
+     Carry over each finding and open point that still holds. What changes the decision goes
+     in an "## Amendment — YYYY-MM-DD" section instead. -->

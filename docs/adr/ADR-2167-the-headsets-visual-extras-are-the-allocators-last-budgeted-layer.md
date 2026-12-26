@@ -56,92 +56,9 @@ Re-stamped to `6f5e7ad48` (2026-10-31, this amendment; previous stamp `a4c07caed
 
 The owner accepted a splat account beside the extras allowance. `FrameCaps` gains `splat_tris` and the other splat fields. Splat triangles sit outside `TRI_LIMIT`, `tris_total` and `over_budget`. Splat draw calls (at most 1 per visible splat volume, 2 volumes) are reserved from the 48 before the extras are priced, so extras cannot take them. With no splat demand the allocation is identical: a sweep test asserts every non-splat field matches. The splat tier is stepped with this record's thresholds by its own governor (`splat_governor.rs`), whose frame-time fallback ceiling is tier 2. This also amends PRD-008's 100k-triangle budget for splat scenes; PRD-008 is archived, and the governing text is `docs/XR-client.md`.
 
-## Re-verification — 2026-10-31 (`ca35fd9db`)
+## Last check
 
-The only governed-path change since 6f5e7ad48 is the test module of `xr-client/rust/src/frame_budget.rs` (R12 F3: two pressure sweep tests). Allocator code is unchanged. `cargo test --lib frame_budget` in `xr-client/rust`: 30 passed; removing the route or burst pressure term fails exactly the matching new test. Evidence: `git diff 6f5e7ad48..ca35fd9db -- xr-client/rust/src/frame_budget.rs`.
-
-Re-verified 2026-11-01 at `484d9392f` (xr/grab-client, ADR-2172). The only change to `spatial_environment.gd` since `ca35fd9db` is the focus marker following the first held node in that node's volume frame (ADR-2172). The extras allocator, its budget and its tiers are untouched. The decision holds.
-
-## Re-verification — 2026-10-31 (`f1fa1862c`)
-
-Re-verified 2026-11-01 after merging xr/grab-server (ADR-2169), xr/grab-client (ADR-2172), client/three-0187 and docs/splat-adr, each Opus-reviewed (R15/R16/R17). The governed-path changes are those merges: drag holds and release in the GPU actor and socket handler, the held-only global_speed floor, two-hand grab and the edge breathe in the XR client, and the ADR 2168->2172 comment renames. This record's own claims are unchanged. Evidence on the merged tree: `cargo test --lib` 1768 passed, 0 failed (GPU 1); vitest 142 files / 1468 (installed three 0.183; the 0.187 run is on client/three-0187); XR GUT 522 passing on 4.6.1 and 4.8 at the grab-client head. Re-run: `git diff 2257ee7fa..f1fa1862c -- <governed path>`.
-
-## Re-verification — 2026-11-04 (`5c94c3cbd`)
-
-Re-verified after merging feat/splats (ADR-2170, Gaussian splat scenes). The governed-path changes since `f1fa1862c` are additive: `xr-client/rust/src/frame_budget.rs`: the ADR-2170 splat account (`allocate_with_splats`); `allocate_with_extras` delegates with an empty splat demand and a sweep test asserts identical output; `xr-client/scripts/frame_budget_pass.gd`: `set_splat_applied`, which subtracts applied splat primitives from `other_tris` as extras already are. This record's own claims are unchanged. Evidence on the merged tree: `cargo test --lib` 1823 passed, 1 failed (`nip98_proxy_tests::prod_lan_headset_wss_authenticate_validates_through_nginx`, which reads only `nginx.*.conf` and `auth.rs`, neither touched; it fails identically at `d74b25143`); `xr-client/rust` 699 passed; XR GUT 595 of 598 passing (3 pending pixel tests); vitest 1593 passed. Re-run: `git diff f1fa1862c..5c94c3cbd -- <governed path>`.
-
-## Re-verification — 2026-11-07 (`7bd25427e`)
-
-Governed-path change since `5c94c3cbd`: `xr-client/scripts/spatial_environment.gd` (`75c94eeda`, ADR-2189 review). The comfort pair passed to `set_visual_comfort` (`:128`), and from there to `_eye_candy.set_comfort` (`:165`), is now resolved in this order:
-1. an explicit `XR_REDUCED_MOTION` or `XR_VISUAL_QUALITY`;
-2. otherwise the operator's stored HUD choice (`XrPrefs.KEY_REDUCED_MOTION`, `KEY_LOW_COST`);
-3. otherwise reduced motion on and full visuals (`:76-87`).
-
-HUD toggles persist the choice (`:192-198`). Decision 4 still holds: `XR_VISUAL_QUALITY=low` still turns every extra off, and the defaults are unchanged. A stored low-cost choice now also turns them off when no environment value is set. The allocator, tiers and governor are untouched. **Decision unaffected; status stays `proposed`/`partial`/`staged`.** Re-run: `git diff 5c94c3cbd..7bd25427e -- xr-client/scripts/spatial_environment.gd`. Checked by reading that diff; GUT was not re-run for this stamp.
-
-## Re-verification — 2026-11-10 (`eba81532a`)
-
-Governed-path change since `7bd25427e`: `xr-client/rust/src/frame_budget.rs` changed by `cargo fmt` only (`05a057268`): rustfmt applied to the file at `7bd25427e` reproduces it byte for byte. No budget, layer or allocator logic changed. **Decision unaffected.** Re-run: `git diff 7bd25427e..eba81532a -- <verified_paths>`. Checked by reading that diff; `scripts/xr-gate.sh` passed at `eba81532a` (both XR crates' fmt, clippy and tests; headless Godot 4.8-beta2 parse check and GUT, 676 of 679 passing, 3 pending for want of a GL renderer).
-
-## Re-verification — 2026-12-23 (`3cfb03d1c`)
-
-The XR branch `revamp/xr-legible-hands` changes governed files:
-
-- `xr-client/scripts/spatial_environment.gd`: only the size of the focus bracket, which is not one of the extras.
-
-**Not checked clause by clause** (corrected 2026-12-26). The tiers, the allowance and the motes are untouched. The extras' cost does not depend on the new node radius, which changes no triangle count.
-
-Checked by reading the change against the Decision, with `cargo test` in `xr-client/rust` (724 passed, 3 ignored) and headless GUT (731 of 740 passed; 6 fail on this machine's fonts, as they do without the change). No headset, real GPU or live server was used, so the acceptance boundary is unchanged.
-
-## Re-verification 2026-12-23 (branch `revamp/quest-hands`)
-
-`xr-client/scripts/spatial_environment.gd`: with no environment value and no stored choice, low-cost visuals are on **on Android only**, which turns the extras off there until somebody measures a Quest. The order of the three sources, the allocator, the tiers and the governor are untouched, and so is the default on a desktop.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (627 library tests passed) and headless GUT (796 of 799 passed, 3 pending for want of a GL renderer). No headset was used.
-
-## Re-verified 2026-12-23 (`0c926d02b`, ADR-2246)
-
-`spatial_environment.gd`: while the real room shows, the drawn floor is hidden and links are stronger; otherwise the values are as before. The extras and their budget are untouched.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (792 passed, 3 ignored) and the GUT suite under software GL (827 of 827 passed). No headset was used.
-
-## Re-verified 2026-12-24 (`c0768af8e`, headset tidy)
-
-`eye_candy.gd` lost a signal nobody heard and a variable never read. Tiers, prices and the allowance are unchanged. The scene now counts one more draw call, the batched text, against the 48.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-24 (`116afaf29`, review of the headset tidy)
-
-`spatial_environment.gd`: only the links' breathing changed. `benchmark.gd` follows the hands and rays into their one draw call. Tiers, prices and the allowance are unchanged. Hands and both rays now cost the 48 calls one, not up to four.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-24 (`14e5100e0`, crowd and badges)
-
-`shipping_scene.gd` measures every view again with a crowd, and `benchmark.gd` draws its two people through `crowd_view.gd`. The allocator is told the bodies' draw calls, which it did not count before. Its order and the extras are untouched.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-24 (`b7f975fce`, review of the crowd branch)
-
-`frame_budget.rs`: a far node costs one triangle instead of two, so a gem's step is 289 and not 288, and the caps carry `tris_minimum`. At the production density of 13 164 nodes all 80 gems now fit where the text says 35; the tests that need a full budget use twice the nodes. `frame_budget_pass.gd`: hulls that are asked for are passed on, not only those on show. The allowance and its order are unchanged.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-24 (`d7320614c`, the headset's menus)
-
-`benchmark.gd` opens the panel's pages by their new ids and allows frames for all nineteen. Budgets and layers are untouched.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff. The benchmark was not run.
-
-## Checked 2026-12-26 at `2092e3cfe`, clause by clause
-
-**Holds as far as the source can show.** 21 clauses hold, 0 differ, 2 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
-
-8 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
-
-Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+**Checked clause by clause on 2026-12-26 at `2092e3cfe`.** **Holds as far as the source can show.** 21 clauses hold, 0 differ, 2 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
 **Not shown**
 
@@ -171,3 +88,13 @@ Where an earlier section says, in any wording, that the decision holds or is una
 - The GEM_MIN floor holds in the split unless the volumes' floors together exceed the gem cap (`frame_budget.rs:646`)
 - Splat triangles stay outside the limit; at most 2 splat calls are reserved before extras are priced (`frame_budget.rs:378`)
 - The splat tier has its own governor with the same thresholds and a frame-time ceiling of tier 2 (`xr-client/rust/src/splat_governor.rs`)
+
+**Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
+
+- **2026-11-07, `7bd25427e`.** The comfort pair passed to `set_visual_comfort` (`:128`), and from there to `_eye_candy.set_comfort` (`:165`), is now resolved in this order: an explicit `XR_REDUCED_MOTION` or `XR_VISUAL_QUALITY`; otherwise the operator's stored HUD choice (`XrPrefs.KEY_REDUCED_MOTION`, `KEY_LOW_COST`); otherwise reduced motion on and full visuals (`:76-87`). HUD toggles persist the choice (`:192-198`). Decision 4 still holds: `XR_VISUAL_QUALITY=low` still turns every extra off, and the defaults are unchanged. A stored low-cost choice now also turns them off when no environment value is set. The allocator, tiers and governor are untouched.
+- **2026-12-23, branch `revamp/quest-hands`.** `xr-client/scripts/spatial_environment.gd`: with no environment value and no stored choice, low-cost visuals are on **on Android only**, which turns the extras off there until somebody measures a Quest. The order of the three sources, the allocator, the tiers and the governor are untouched, and so is the default on a desktop.
+- **2026-12-24, `116afaf29`.** `spatial_environment.gd`: only the links' breathing changed. `benchmark.gd` follows the hands and rays into their one draw call. Tiers, prices and the allowance are unchanged. Hands and both rays now cost the 48 calls one, not up to four.
+- **2026-12-24, `b7f975fce`.** `frame_budget.rs`: a far node costs one triangle instead of two, so a gem's step is 289 and not 288, and the caps carry `tris_minimum`. At the production density of 13 164 nodes all 80 gems now fit where the text says 35; the tests that need a full budget use twice the nodes. `frame_budget_pass.gd`: hulls that are asked for are passed on, not only those on show. The allowance and its order are unchanged.
+- **2026-12-24, `d7320614c`.** The benchmark was not run.
+
+**Earlier wording.** This entry replaced 14 sections on 2026-12-26; 8 of them said that they were not checked clause by clause or against the decision. Their full text, with test counts and moved line numbers, is in `git show 82fceb5d2:docs/adr/ADR-2167-the-headsets-visual-extras-are-the-allocators-last-budgeted-layer.md`; a pointer elsewhere in this record to a re-verification means that text.
