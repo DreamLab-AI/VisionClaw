@@ -7,7 +7,7 @@ implementation_status: none
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: 7370677a16fad166ff8fcf98fd4fc964570269c6
 relates: [ADR-2174, ADR-2139, ADR-2157, ADR-2160, ADR-2170, ADR-2022, ADR-2115]
 verified_paths: [crates/relational-field/src/lib.rs, crates/relational-field/src/bin/h1.rs, crates/relational-field/results/h1/summary.json, crates/relational-field/Cargo.toml, crates/relational-field/PREREGISTRATION.md, crates/relational-field/PREREGISTRATION-D2.md, src/services/semantic_type_registry.rs, crates/visionclaw-domain/src/utils/visibility_filter.rs, src/handlers/api_handler/graph/mod.rs, docs/DATA-authority-erasure.md]
 owner: jjohare
@@ -422,3 +422,5 @@ The server may name itself without the port. A pod it does not delete is reporte
 **Holds**
 
 - I5. ADR-2174 corrected to describe the live typed registry (`docs/adr/ADR-2174-layout-forces-are-learned-per-relation-type.md:23`)
+
+Since that check `docs/DATA-authority-erasure.md` alone changed among the cited files (`7370677a1`): a version line and a table of questions for the owner. No clause above rests on either.
