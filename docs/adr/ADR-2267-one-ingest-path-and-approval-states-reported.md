@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: 6de248a30a399cd20df31f06eefca1435799cb38
 verified_paths: [src/services/file_service.rs, src/services/corpus_source/mod.rs, src/services/corpus_source/local.rs, src/handlers/admin_sync_handler.rs, crates/vault-core/src/apply.rs, src/services/proposal_spine.rs, client/src/features/graph/components/NodeDetailPanel.tsx]
 owner: jjohare
 review_trigger: a second way to build the graph from the corpus, or a proposal that a sync refuse or hide pages by their approval state
@@ -145,3 +145,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - 6. A held-back page is not counted; its state is on its node under the node's visibility (`github_sync_service.rs:2540-2543`, `crates/visionclaw-domain/src/utils/visibility_filter.rs:176-185`)
 - Removed table: listed features are gone and readable at BASE b40706b0b (`ontology_mutation_service.rs`, `useAutoBalanceNotifications.ts`)
 - Consequence: a roster change makes the next sync read every page again without clearing the graph; a GitHub corpus supplies no roster (`github_sync_service.rs:696-756`, `src/services/corpus_source/mod.rs:155-157`)
+
+## Small repairs, 2026-12-26 at `6de248a30`
+
+`crates/vault-core/src/apply.rs` gained tests only. The approval states and the one ingest path are unchanged. The clauses hold.

@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2140, ADR-2169]
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: 6de248a30a399cd20df31f06eefca1435799cb38
 verified_paths: [src/actors/gpu/force_compute_actor.rs, src/actors/physics_orchestrator_actor.rs, src/actors/messages/physics_messages.rs]
 owner: jjohare
 review_trigger: node positions being saved across restarts (the seed would then be an arrangement), or a graph on which 2,400 steps are visibly too few
@@ -344,3 +344,7 @@ Where an earlier section says, in any wording, that the decision holds or is una
 - 7. A layout reset with physics off is followed by an initial layout (`force_compute_actor.rs`)
 - 8. Status through existing fields: arranging is physicsRunning true and isSettled false; off is false and true (`force_compute_actor.rs:785-806`, `src/handlers/api_handler/graph/mod.rs:178-222`)
 - Consequence: while frozen the orchestrator retries an unanswered GPU initialisation after 30 s (`physics_orchestrator_actor.rs:490`)
+
+## Small repairs, 2026-12-26 at `6de248a30`
+
+`src/actors/physics_orchestrator_actor.rs` changed in how it counts who holds a node (ADR-2169). The initial layout, its bound and what ends it are other code, unchanged; decision 5 (a hold acts as with physics on, within the same bound) holds as before.

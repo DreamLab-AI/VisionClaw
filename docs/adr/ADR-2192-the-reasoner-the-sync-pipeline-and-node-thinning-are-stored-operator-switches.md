@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: 6de248a30a399cd20df31f06eefca1435799cb38
 verified_paths: [crates/visionclaw-domain/src/types/physics_config.rs, src/actors/gpu/ontology_constraint_actor.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_supervisor.rs, src/actors/messages/physics_messages.rs, src/settings/models.rs, src/settings/api/settings_routes.rs, src/services/github_sync_service.rs, src/handlers/api_handler/ontology_physics/mod.rs, src/actors/client_filter.rs, src/actors/client_coordinator_actor.rs, src/handlers/api_handler/graph/mod.rs, client/src/features/control-center/registry/groups/quality.ts, client/src/features/control-center/registry/groups/motion.ts, client/src/features/ontology/components/OntologyForcesPanel.tsx]
 relates: [ADR-2140, ADR-2183, ADR-2189, ADR-2173, ADR-2071, ADR-098]
 owner: jjohare
@@ -818,3 +818,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - D4: ontologyPhysics/ontologyStrength retired, strength migrated with a write-once archive, thin enable/disable/weights writers, Ontology panel on the same keys, OntologyPipelineService deleted (`src/settings/models.rs:304-367`, `src/actors/gpu/physics_restore.rs:58-118`)
 - D5: the five values are not in the semantic FIELDS table (`crates/visionclaw-domain/src/types/semantic_config.rs:463`)
 - D6: maxNodes cap (0 = none, ceiling 100,000) under enabled && serverRemove, ranked by quality, degree, id; stored document broadcast; counts and errors answered; REST uses the same function; the … (`src/actors/client_filter.rs:28-140`, `src/settings/models.rs:175`)
+
+## Small repairs, 2026-12-26 at `6de248a30`
+
+`src/actors/client_coordinator_actor.rs` changed in one place: a log line at sign-in that claimed the stored node filter was applied is gone. Nothing about the switches or the thinning changed. The clauses hold.

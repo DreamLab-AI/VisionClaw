@@ -9,7 +9,7 @@ supersedes: []
 superseded_by: []
 amends: [ADR-2140]
 relates: [ADR-2141, ADR-2172]
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: 6de248a30a399cd20df31f06eefca1435799cb38
 verified_paths: [src/utils/unified_gpu_compute/hold_overlay.rs, src/utils/unified_gpu_compute/execution.rs, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu, src/actors/gpu/hold_registry.rs, src/actors/gpu/force_compute_actor.rs, src/actors/physics_orchestrator_actor.rs, src/handlers/socket_flow_handler/position_updates.rs, src/handlers/socket_flow_handler/types.rs, src/handlers/layout_handler.rs, scripts/drag-physics-acceptance.mjs]
 owner: jjohare
 review_trigger: the first headset session after the server carrying this change is deployed (does the graph answer the hand, does it rest about two seconds after release), or any change to the FA2 integrator or the stored `globalSpeed`.
@@ -674,3 +674,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - 11. The hand leads: lead share 0.3 fading by 64/links, mask 2 for held and 1 for pinned, stiffness unchanged (`src/utils/unified_gpu_compute/mod.rs:70`, `force_compute_actor.rs:866-874`)
 - 12. With physics off, a held node may still be moved and all others stay still (items 3 to 9 also apply during an initial layout, per ADR-2241) (`src/actors/gpu/force_compute_actor.rs:66`, `src/actors/physics_orchestrator_actor.rs:1272`)
 - 13. A message may name the page: the name decides, page_in_graph refusal, a drag keeps its page, own pins can be released (`src/handlers/socket_flow_handler/position_updates.rs:136-187`, `own_pins.rs`)
+
+## Small repairs, 2026-12-26 at `6de248a30`
+
+`src/actors/physics_orchestrator_actor.rs` changed: `held_nodes` is now a set of holder and node, so a node that two people hold counts as held until both have let go (decision 3: the graph steps while anything is held, by any client). It was a set of nodes, and the first release took the node out, which the external review note of 2026-11-02 above describes. That point is settled. The holds on the device were already kept by owner. A test covers it: `a_node_two_people_hold_is_held_until_both_let_go`. The clauses hold.
