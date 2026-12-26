@@ -67,8 +67,8 @@ use vault_core::history;
 use vault_core::page::Page;
 use vault_core::proposal::PatchProposal;
 use vault_core::verify::{
-    check_before_writing, Backing, EventCheck, NotBacked, PageHistory, Reason, Verdict,
-    KEEPS_OVERTURNED, NO_HUMAN_SIGNER, UNGOVERNED_REVIEW,
+    check_before_writing, dropped_by_whole_page, verify_page, Backing, EventCheck, NotBacked,
+    PageHistory, Reason, Verdict, KEEPS_OVERTURNED, NO_HUMAN_SIGNER, UNGOVERNED_REVIEW,
 };
 
 use crate::actors::case_application::{self, Claimed, PointOfUse};
@@ -620,10 +620,17 @@ impl VaultApplier<'_> {
 
     /// The whole of `vault verify`'s check of `page` (`text`, at `path`)
     /// before case `case_id` turns it into `after`: the new stamp covers the
-    /// whole page, and its signer was shown only the diff. `Some` when the
-    /// page is neither what signed changes made it nor a page nobody has
-    /// reviewed, or when the forum cannot say. A page that has lost a stamp
-    /// this applier's own record, or the git history, holds is not unreviewed.
+    /// whole page. `Some` when
+    ///
+    /// * git cannot say what the page has been, or holds no commit of it as it
+    ///   is: written over, this version could never be found again, and the
+    ///   page never verified;
+    /// * the page is neither what signed changes made it nor a page nobody has
+    ///   reviewed, and `proposal` did not tell its signer so. A page that has
+    ///   lost a stamp this applier's own record, or the git history, holds is
+    ///   not unreviewed;
+    /// * the change would keep one whose decision was overturned;
+    /// * the forum cannot say.
     async fn unproven_beneath(
         &self,
         case_id: &str,
@@ -631,6 +638,7 @@ impl VaultApplier<'_> {
         path: &Path,
         text: &str,
         after: &str,
+        proposal: &PatchProposal,
     ) -> Option<VaultApplyOutcome> {
         let refuse = |code: &'static str, why: String| async move {
             case_application::fail(self.repo, case_id, &why).await;
@@ -642,8 +650,31 @@ impl VaultApplier<'_> {
                 return refuse("BAD_PAGE", format!("the page {page} does not parse: {e}")).await
             }
         };
+        let reviews = match history::reviews_of(path) {
+            Ok(reviews) => reviews,
+            Err(why) => {
+                return refuse(
+                    "HISTORY_UNREADABLE",
+                    format!(
+                        "whether the page {page} was reviewed before cannot be said: its git history could not be read \
+                         ({why}); nothing was written"
+                    ),
+                )
+                .await
+            }
+        };
+        if history::page_with_digest(path, &page_digest(Some(text))).is_none() {
+            return refuse(
+                "PAGE_NOT_COMMITTED",
+                format!(
+                    "no commit holds the page {page} as it is now, and once it is written over nothing could show what \
+                     this change was made to; nothing was written; commit the page and run this case again"
+                ),
+            )
+            .await;
+        }
         let mut history = Known {
-            reviews: history::reviews_of(path),
+            reviews,
             priors: HashMap::new(),
         };
         for case in self.maybe_written().await {
@@ -658,18 +689,35 @@ impl VaultApplier<'_> {
                     .extend(WriteIntent::recorded(&case).and_then(|w| w.stamp));
             }
         }
+        let whole = shows_whole_page(text, proposal);
         // The check is made again with each answer it asked for.
         let mut answers = Answers::default();
-        let verdict = loop {
-            let verdict = check_before_writing(
-                &current,
-                after,
-                &self.corpus_roster,
-                &mut history,
-                &mut answers,
-            );
+        let (verdict, dropped) = loop {
+            let (verdict, dropped) = if whole {
+                match dropped_by_whole_page(&current, after, &mut history, &mut answers) {
+                    Ok(dropped) => (
+                        verify_page(
+                            &current,
+                            &self.corpus_roster,
+                            &mut history,
+                            Some(&mut answers),
+                        ),
+                        dropped,
+                    ),
+                    Err(verdict) => (verdict, Vec::new()),
+                }
+            } else {
+                let verdict = check_before_writing(
+                    &current,
+                    after,
+                    &self.corpus_roster,
+                    &mut history,
+                    &mut answers,
+                );
+                (verdict, Vec::new())
+            };
             if answers.wanted.is_empty() {
-                break verdict;
+                break (verdict, dropped);
             }
             for stamp in std::mem::take(&mut answers.wanted) {
                 let answer = check_stamp(
@@ -688,7 +736,12 @@ impl VaultApplier<'_> {
             .map(|r| format!(" ({})", r.shown(true, false)))
             .unwrap_or_default();
         match &verdict {
-            Verdict::Verified { .. } | Verdict::NotReviewed | Verdict::SignerUnknown { content_proven: true, .. } => None,
+            Verdict::Verified { .. }
+            | Verdict::NotReviewed
+            | Verdict::SignerUnknown {
+                content_proven: true,
+                ..
+            } => None,
             // Reviewed before decisions were signed: no decision says what the
             // page was, and none is claimed to.
             Verdict::Invalid(r) if r.kind == UNGOVERNED_REVIEW => None,
@@ -701,10 +754,51 @@ impl VaultApplier<'_> {
                 case_application::fail(self.repo, case_id, &f.why).await;
                 Some(held(case_id, &f))
             }
+            Verdict::HistoryUnread(_) => {
+                refuse(
+                    "HISTORY_UNREADABLE",
+                    format!("the page {page}{reason}; nothing was written"),
+                )
+                .await
+            }
+            // With the whole page shown, `kind` is about the page as it would
+            // be left; `INVALID` for the page as it is may be taken out by it.
             Verdict::Invalid(r) if r.kind == KEEPS_OVERTURNED => {
                 refuse(
                     "OVERTURNED_BENEATH",
                     format!("the page {page} as this case would leave it{reason}; nothing was written; take that change out first"),
+                )
+                .await
+            }
+            other if whole => {
+                let told = proposal.page_check.as_ref();
+                let verdict_told = told.is_some_and(|c| c.verdict == other.label());
+                let untold: Vec<&String> = dropped
+                    .iter()
+                    .filter(|d| !told.is_some_and(|c| c.decisions_not_on_the_page.contains(d)))
+                    .collect();
+                if verdict_told && untold.is_empty() {
+                    return None;
+                }
+                let lost = match untold.as_slice() {
+                    [] => String::new(),
+                    some => format!(
+                        ", and decisions that stand and are not on it would be left out: {}",
+                        some.iter().map(|d| d.as_str()).collect::<Vec<_>>().join(", ")
+                    ),
+                };
+                refuse(
+                    "NOT_TOLD",
+                    format!(
+                        "the page {page} is {}{reason}{lost}; the diff shows all of it, but the proposal says {}, so its \
+                         signer was not told; nothing was written; commit the page and propose the change again with \
+                         `vault propose --whole-page` and --forum-api or --events",
+                        other.label(),
+                        told.map_or_else(
+                            || "nothing of the page".to_owned(),
+                            |c| format!("the page is {}", c.verdict)
+                        ),
+                    ),
                 )
                 .await
             }
@@ -1030,6 +1124,16 @@ impl VaultApplier<'_> {
             None => None,
         };
         if already.is_none() {
+            let hidden = proposal.find_hidden_characters();
+            if hidden != proposal.hidden_characters {
+                let why = format!(
+                    "the proposal holds characters a reader does not see, and does not name them ({}); nothing was \
+                     written; propose the change again",
+                    hidden.join("; ")
+                );
+                case_application::fail(self.repo, case_id, &why).await;
+                return Ok(refused(case_id, "HIDDEN_CHARACTERS", why));
+            }
             match apply_promotion(
                 &page,
                 current.as_deref(),
@@ -1052,12 +1156,9 @@ impl VaultApplier<'_> {
                     {
                         return Ok(outcome);
                     }
-                    let seen_in_part = current
-                        .as_deref()
-                        .filter(|text| !shows_whole_page(text, &proposal));
-                    if let Some(text) = seen_in_part {
+                    if let Some(text) = current.as_deref() {
                         if let Some(outcome) = self
-                            .unproven_beneath(case_id, &page, &path, text, &applied.text)
+                            .unproven_beneath(case_id, &page, &path, text, &applied.text, &proposal)
                             .await
                         {
                             return Ok(outcome);
@@ -1771,8 +1872,8 @@ impl PageHistory for Known {
         history::is_shallow(&page.path)
     }
 
-    fn reviews(&mut self, _: &Page) -> Vec<DecisionStamp> {
-        self.reviews.clone()
+    fn reviews(&mut self, _: &Page) -> Result<Vec<DecisionStamp>, String> {
+        Ok(self.reviews.clone())
     }
 }
 
@@ -1991,6 +2092,25 @@ mod tests {
         }
     }
 
+    /// The pages under `vault` as a commit.
+    fn commit(vault: &Path) {
+        for args in [
+            &["init", "-q"][..],
+            &["add", "-A"],
+            &["commit", "-q", "-m", "state"],
+        ] {
+            let out = std::process::Command::new("git")
+                .arg("-C")
+                .arg(vault)
+                .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+                .args(["-c", "commit.gpgsign=false"])
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "{args:?}: {out:?}");
+        }
+    }
+
     struct World {
         _dir: tempfile::TempDir,
         journal: PathBuf,
@@ -2013,6 +2133,7 @@ mod tests {
             std::fs::create_dir_all(&journal).unwrap();
             std::fs::create_dir_all(&vault).unwrap();
             std::fs::write(vault.join(format!("{PAGE}.md")), BEFORE).unwrap();
+            commit(&vault);
             let repo = SqliteEnrichmentRepository::open(&dir.path().join("enrichment.sqlite3"))
                 .await
                 .unwrap();

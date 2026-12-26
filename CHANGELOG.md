@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 2026-12-26: `vault apply` checks the whole page, and `vault verify` says when it cannot know
+
+- `vault apply` makes the whole of `vault verify`'s check before it writes, back through every signed change, and writes over
+  a page only when a commit holds it. A signed diff may not write or remove a review.
+- A page put back to an earlier version does not keep that version's verdict. Where git's history is cut short, damaged or
+  missing, `vault verify` answers `HISTORY NOT READ` (exit code 20) instead of `VERIFIED` or `NOT REVIEWED`, and
+  `vault apply` writes nothing.
+- `vault propose --whole-page` is for a page that cannot be verified. The proposal tells its signer what is wrong with the
+  page, which signed corrections are missing and which lines nobody signed; `vault apply` refuses it without that, or if it
+  would keep a rejected change. New options for it: `--forum-api` and `--events`.
+- Characters that are not shown are named in every proposal.
+- New exit codes. `vault verify`: 17 to 20. `vault apply`: 5, the page is written and only the receipt is outstanding.
+
 ### 2026-12-26: credentials in a page's header
 
 - `vault validate` and `vault build` look for credentials in the header of a page too, and there also for a word under a

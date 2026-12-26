@@ -35,7 +35,9 @@
 //! two signed changes is found there, whatever was done to its stamps. Last,
 //! every review git history holds of the page ([`PageHistory::reviews`]) must
 //! be on it, unless its decision was overturned: taking a stamp away, or
-//! putting an earlier version back, does not make a page unreviewed.
+//! putting an earlier version back, does not make a page unreviewed. When that
+//! history cannot be read to its beginning, no page is called verified or
+//! unreviewed ([`Verdict::HistoryUnread`]).
 //!
 //! [`exit_code`] is what the command line says of a whole run. `vault apply`
 //! makes the same check ([`check_before_writing`]) before it writes.
@@ -80,6 +82,10 @@ pub enum Verdict {
         /// That change's decision.
         by: String,
     },
+    /// The git history could not be read, or not to its beginning, so a signed
+    /// change that is missing from the page would not be seen: the page may
+    /// have been put back to an earlier version, or have lost its stamps.
+    HistoryUnread(Reason),
     /// The forum could not be asked, or has not settled: nothing is known.
     /// Ask again.
     NotChecked(Reason),
@@ -149,14 +155,15 @@ impl Reason {
 
 impl Verdict {
     /// The verdict's label: `VERIFIED`, `CONTENT UNPROVEN`, `SUPERSEDED`,
-    /// `NOT CHECKED`, `EVENTS MISSING`, `SIGNER UNKNOWN`, `UNVERIFIABLE
-    /// OFFLINE`, `NOT REVIEWED` or `INVALID`.
+    /// `HISTORY NOT READ`, `NOT CHECKED`, `EVENTS MISSING`, `SIGNER UNKNOWN`,
+    /// `UNVERIFIABLE OFFLINE`, `NOT REVIEWED` or `INVALID`.
     #[must_use]
     pub fn label(&self) -> &'static str {
         match self {
             Self::Verified { .. } => "VERIFIED",
             Self::ContentUnproven { .. } => "CONTENT UNPROVEN",
             Self::Superseded { .. } => "SUPERSEDED",
+            Self::HistoryUnread(_) => "HISTORY NOT READ",
             Self::NotChecked(_) => "NOT CHECKED",
             Self::EventsMissing(_) => "EVENTS MISSING",
             Self::SignerUnknown { .. } => "SIGNER UNKNOWN",
@@ -180,6 +187,7 @@ impl Verdict {
             Self::SignerUnknown { .. } => 17,
             Self::EventsMissing(_) => 18,
             Self::NotReviewed => 19,
+            Self::HistoryUnread(_) => 20,
         }
     }
 
@@ -188,6 +196,7 @@ impl Verdict {
     pub fn reason(&self) -> Option<&Reason> {
         match self {
             Self::Invalid(r)
+            | Self::HistoryUnread(r)
             | Self::NotChecked(r)
             | Self::EventsMissing(r)
             | Self::SignerUnknown { reason: r, .. } => Some(r),
@@ -199,11 +208,11 @@ impl Verdict {
 /// The exit status of `vault verify`: 0 only when at least one page was
 /// checked, every one is `VERIFIED`, and no page is `status: stable` with no
 /// review stamp (`unreviewed`, 15). 16 is nothing to check. Of several, the
-/// first in the order 10, 11, 18, 17, 12, 13, 3, 14, 19, 15, 16. (1 is a run that could not
+/// first in the order 10, 11, 18, 17, 12, 13, 20, 3, 14, 19, 15, 16. (1 is a run that could not
 /// be made and 2 a command refused, as for every subcommand.)
 #[must_use]
 pub fn exit_code(reports: &[PageReport], unreviewed: usize) -> u8 {
-    const WORST_FIRST: [u8; 9] = [10, 11, 18, 17, 12, 13, 3, 14, 19];
+    const WORST_FIRST: [u8; 10] = [10, 11, 18, 17, 12, 13, 20, 3, 14, 19];
     WORST_FIRST
         .into_iter()
         .find(|code| reports.iter().any(|r| r.verdict.exit_code() == *code))
@@ -272,7 +281,11 @@ pub trait PageHistory {
     fn shallow(&mut self, page: &Page) -> bool;
 
     /// Every decision stamp `page` has carried in any version known.
-    fn reviews(&mut self, page: &Page) -> Vec<DecisionStamp>;
+    ///
+    /// # Errors
+    /// Why the versions could not be read, or not all of them: what they held
+    /// is then unknown, which is not the same as none.
+    fn reviews(&mut self, page: &Page) -> Result<Vec<DecisionStamp>, String>;
 }
 
 /// A page file that cannot be read as a page.
@@ -324,14 +337,16 @@ pub fn stable_without_review(
 }
 
 /// Whether `page` is in scope: it carries a stamp citing a decision, the roster
-/// reads it as human-reviewed, or git history holds a review of it.
+/// reads it as human-reviewed, or git history holds a review of it. A history
+/// that cannot be read puts no page in scope; each that is, or that is named,
+/// is then [`Verdict::HistoryUnread`] at best.
 fn in_scope(page: &Page, roster: &Roster, history: &mut dyn PageHistory) -> bool {
     page.okf()
         .verified
         .iter()
         .any(|s| s.extensions.contains_key("decision"))
         || PromotionState::of(&page.okf(), roster) == PromotionState::HumanReviewed
-        || !history.reviews(page).is_empty()
+        || history.reviews(page).is_ok_and(|r| !r.is_empty())
 }
 
 /// The kind of [`Verdict::Invalid`] for a page whose only review stamps cite no
@@ -365,6 +380,99 @@ pub fn check_before_writing(
     events: &mut (dyn EventCheck + '_),
 ) -> Verdict {
     judge(page, Some(after), roster, history, Some(events))
+}
+
+/// What a change whose diff shows the whole of `page` would do to the signed
+/// changes git history or the page holds, when `after` is what it gives. The
+/// signer sees every line, but no line says that a person has rejected it, or
+/// that a signed correction is missing.
+///
+/// `Ok` is the decisions that stand and are not on the page, for the proposal
+/// to name.
+///
+/// # Errors
+/// The verdict that stops the change: it would keep one whose decision was
+/// overturned ([`KEEPS_OVERTURNED`]), or this could not be asked.
+pub fn dropped_by_whole_page(
+    page: &Page,
+    after: &str,
+    history: &mut dyn PageHistory,
+    events: &mut (dyn EventCheck + '_),
+) -> Result<Vec<String>, Verdict> {
+    let own = decision_stamps(&page.source).unwrap_or_default();
+    let known = history.reviews(page).map_err(|why| {
+        Verdict::HistoryUnread(Reason::new("its git history could not be read", why))
+    })?;
+    let gone = known
+        .into_iter()
+        .filter(|r| !own.iter().any(|s| s.case == r.case));
+    let mut dropped = Vec::new();
+    for (stamp, on_page) in own
+        .iter()
+        .cloned()
+        .map(|s| (s, true))
+        .chain(gone.map(|s| (s, false)))
+    {
+        match events.check(&page.id, &stamp) {
+            Ok(_) if !on_page => dropped.push(stamp.decision),
+            Err(NotBacked::Overturned(reason, was)) => {
+                // Lines a later decision put there are that decision's.
+                let later = !on_page && own.iter().any(|s| s.at >= was.citation.decision_signed_at);
+                let kept = |text: &str| change_is_left(text, &was.proposal);
+                if !later && kept(after) && kept(&page.source) {
+                    return Err(Verdict::Invalid(Reason::new(
+                        KEEPS_OVERTURNED,
+                        reason.detail,
+                    )));
+                }
+            }
+            Err(NotBacked::Unanswered(reason)) => return Err(Verdict::NotChecked(reason)),
+            // The page's own verdict says so.
+            Ok(_)
+            | Err(NotBacked::Refuted(_) | NotBacked::Missing(_) | NotBacked::SignerUnknown(_)) => {}
+        }
+    }
+    dropped.sort();
+    dropped.dedup();
+    Ok(dropped)
+}
+
+/// The latest of `versions` (texts `page` has had, each with a stamp it
+/// matches) that is what its signed changes made it: its latest decision, and
+/// the text. One a later signed change is missing from is taken only when there
+/// is no other. Without `events`, the latest by its own stamp.
+pub fn last_proven_version(
+    page: &Page,
+    versions: Vec<String>,
+    roster: &Roster,
+    history: &mut dyn PageHistory,
+    mut events: Option<&mut (dyn EventCheck + '_)>,
+) -> Option<(String, String)> {
+    let mut versions: Vec<(DecisionStamp, String)> = versions
+        .into_iter()
+        .filter_map(|text| Some((decision_stamps(&text).ok()?.pop()?, text)))
+        .collect();
+    versions.sort_by(|a, b| b.0.at.cmp(&a.0.at));
+    let mut superseded = None;
+    for (stamp, text) in versions {
+        let found = Some((stamp.decision, text.clone()));
+        let Some(events) = events.as_deref_mut() else {
+            return found;
+        };
+        let Ok(then) = Page::parse(&page.path, &page.rel_path, &page.id, &text) else {
+            continue;
+        };
+        match verify_page(&then, roster, history, Some(events)) {
+            Verdict::Verified { .. }
+            | Verdict::SignerUnknown {
+                content_proven: true,
+                ..
+            } => return found,
+            Verdict::Superseded { .. } if superseded.is_none() => superseded = found,
+            _ => {}
+        }
+    }
+    superseded
 }
 
 /// What can be said of `stamp`, the latest decision stamp of `text`, without
@@ -421,8 +529,14 @@ fn judge(
         Ok(stamps) => stamps,
         Err(e) => return invalid("its stamps cannot be read", e),
     };
-    let missing: Vec<DecisionStamp> = history
-        .reviews(page)
+    let (reviews, unread) = match history.reviews(page) {
+        Ok(reviews) => (reviews, None),
+        Err(why) => (
+            Vec::new(),
+            Some(Reason::new("its git history could not be read", why)),
+        ),
+    };
+    let missing: Vec<DecisionStamp> = reviews
         .into_iter()
         .filter(|r| !own.iter().any(|s| s.case == r.case))
         .collect();
@@ -441,7 +555,10 @@ fn judge(
                 reason,
                 content_proven: false,
             },
-            None if own.is_empty() && first.is_none() => unreviewed(page, roster),
+            None if own.is_empty() && first.is_none() => match unread {
+                Some(reason) => Verdict::HistoryUnread(reason),
+                None => unreviewed(page, roster),
+            },
             None => Verdict::UnverifiableOffline { missing: first },
         };
     };
@@ -498,10 +615,15 @@ fn judge(
             base => match base.and_then(|b| history.prior(page, b)) {
                 Some(prior) => Some(prior),
                 None => {
-                    return Verdict::ContentUnproven {
-                        source: backing.source,
-                        shallow: history.shallow(page),
-                    }
+                    let shallow = history.shallow(page);
+                    // Not found in a history that cannot be read is not "not there".
+                    return match unread {
+                        Some(reason) if !shallow => Verdict::HistoryUnread(reason),
+                        _ => Verdict::ContentUnproven {
+                            source: backing.source,
+                            shallow,
+                        },
+                    };
                 }
             },
         };
@@ -530,7 +652,11 @@ fn judge(
         latest = false;
     }
 
-    // Every review the history holds is on the page, or was overturned.
+    // Every review the history holds is on the page, or was overturned. When it
+    // cannot be read, a page put back to an earlier version would pass.
+    if let Some(reason) = unread {
+        return Verdict::HistoryUnread(reason);
+    }
     let written = after.unwrap_or(&page.source);
     for stamp in missing {
         if let Err(e) = stamp.well_formed() {
@@ -558,7 +684,10 @@ fn judge(
                 let later = own
                     .iter()
                     .any(|s| s.at >= backing.citation.decision_signed_at);
-                if !later && change_is_left(written, &backing.proposal) {
+                // A change taken out of the page and put to a person again is in
+                // the diff that person signs.
+                let kept = |text: &str| change_is_left(text, &backing.proposal);
+                if !later && kept(written) && kept(&page.source) {
                     return invalid(KEEPS_OVERTURNED, reason.detail);
                 }
             }
@@ -763,8 +892,8 @@ mod tests {
         fn shallow(&mut self, _: &Page) -> bool {
             true
         }
-        fn reviews(&mut self, _: &Page) -> Vec<DecisionStamp> {
-            self.1.clone()
+        fn reviews(&mut self, _: &Page) -> Result<Vec<DecisionStamp>, String> {
+            Ok(self.1.clone())
         }
     }
 
@@ -1015,11 +1144,12 @@ mod tests {
                 fn shallow(&mut self, _: &Page) -> bool {
                     false
                 }
-                fn reviews(&mut self, _: &Page) -> Vec<DecisionStamp> {
-                    self.0
+                fn reviews(&mut self, _: &Page) -> Result<Vec<DecisionStamp>, String> {
+                    Ok(self
+                        .0
                         .iter()
                         .flat_map(|t| decision_stamps(t).unwrap())
-                        .collect()
+                        .collect())
                 }
             }
             struct Events<'a>(&'a [Result<Backing, NotBacked>]);
@@ -1153,6 +1283,7 @@ mod tests {
                 },
                 13,
             ),
+            (Verdict::HistoryUnread(why()), 20),
             (Verdict::NotChecked(why()), 3),
             (Verdict::UnverifiableOffline { missing: None }, 14),
             (Verdict::NotReviewed, 19),

@@ -249,6 +249,78 @@ impl PageChange {
     }
 }
 
+/// What a change whose diff shows the whole of `page` has to tell its signer:
+/// the verdict on the page, the signed changes that are not on it, and the lines
+/// no signed change made. Without `events` the verdict is an offline one, and
+/// `vault apply` takes the change only if the page is in order after all.
+///
+/// # Errors
+/// When the git history cannot be read, or the forum cannot be asked: nothing
+/// could be told.
+pub fn page_check(
+    page: &Page,
+    roster: &vault_core::roster::Roster,
+    mut events: Option<&mut (dyn crate::verify::EventCheck + '_)>,
+) -> Result<vault_core::proposal::PageCheck, String> {
+    use crate::history::{reviews_of, stamped_versions, GitHistory};
+    use crate::verify::{last_proven_version, verify_page, Verdict};
+    let dir = page.path.parent().unwrap_or(std::path::Path::new("."));
+    let mut history = GitHistory::new(dir, false);
+    let own = vault_core::apply::decision_stamps(&page.source).unwrap_or_default();
+    let mut missing: Vec<String> = reviews_of(&page.path)?
+        .into_iter()
+        .filter(|r| !own.iter().any(|s| s.case == r.case))
+        .map(|r| r.decision)
+        .collect();
+    missing.sort();
+    missing.dedup();
+    let versions = stamped_versions(&page.path)?;
+    let verdict = verify_page(
+        page,
+        roster,
+        &mut history,
+        match &mut events {
+            Some(e) => Some(&mut **e),
+            None => None,
+        },
+    );
+    if let Verdict::NotChecked(why) = &verdict {
+        return Err(why.shown(true, false));
+    }
+    let asked = events.is_some();
+    let last = last_proven_version(page, versions, roster, &mut history, events);
+    let (compared_with, changed_since) = match last {
+        None => (
+            "nothing: git history holds no version of this page that signed changes made"
+                .to_owned(),
+            Vec::new(),
+        ),
+        Some((decision, then)) => {
+            let kind = if asked {
+                "the last version that signed changes made"
+            } else {
+                "the last version whose own stamp matches it (its signed events were not asked for)"
+            };
+            let changed = similar::TextDiff::from_lines(then.as_str(), page.source.as_str())
+                .iter_all_changes()
+                .filter(|c| c.tag() != similar::ChangeTag::Equal)
+                .map(|c| format!("{}{}", c.tag(), c.value().trim_end_matches('\n')))
+                .collect();
+            (format!("{kind}, by decision {decision}"), changed)
+        }
+    };
+    Ok(vault_core::proposal::PageCheck {
+        verdict: verdict.label().to_owned(),
+        reason: verdict
+            .reason()
+            .map(|r| r.shown(true, false))
+            .unwrap_or_default(),
+        decisions_not_on_the_page: missing,
+        compared_with,
+        changed_since,
+    })
+}
+
 /// `vault` with every change applied: an amendment substitutes the page of
 /// that id, a creation adds a page at `<root>/<id>.md`. A proposed page whose
 /// frontmatter does not parse cannot be applied; it is returned as a blocker
@@ -675,6 +747,7 @@ pub fn build_with_certificates(
             vault_core::apply::page_digest(vault.get(&proposal.page).map(|p| p.source.as_str()));
         proposal = proposal.with_base(base);
     }
+    proposal = proposal.with_hidden_characters();
     Ok(Built {
         proposal,
         base: before.certificate,

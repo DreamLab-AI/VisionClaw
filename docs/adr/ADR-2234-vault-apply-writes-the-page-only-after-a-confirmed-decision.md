@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 verified_commit: 3efa066353119fb7127f0dad370761e76f9f5788
-verified_paths: [crates/vault-core/src/apply.rs, crates/vault-core/src/proposal.rs, crates/vault-core/src/page.rs, crates/vault-core/src/patch.rs, crates/vault/src/verify.rs, crates/vault/tests/apply_cli.rs, crates/vault/src/propose.rs, src/services/vault_verify.rs, crates/vault/src/nostr.rs, crates/vault/src/main.rs, src/services/vault_apply.rs, src/services/vault_files.rs, crates/vault-core/src/header_edit.rs, crates/vault/src/history.rs, src/adapters/sqlite_enrichment_repository/approval_rule.rs, src/actors/case_application.rs, src/services/acsp/forum_confirmation.rs, src/adapters/sqlite_enrichment_repository/lifecycle.rs]
+verified_paths: [crates/vault-core/src/apply.rs, crates/vault-core/src/proposal.rs, crates/vault-core/src/page.rs, crates/vault-core/src/patch.rs, crates/vault-core/src/verify.rs, crates/vault/tests/apply_cli.rs, crates/vault/src/propose.rs, src/services/vault_verify.rs, crates/vault/src/nostr.rs, crates/vault/src/main.rs, src/services/vault_apply.rs, src/services/vault_files.rs, crates/vault-core/src/header_edit.rs, crates/vault-core/src/history.rs, src/adapters/sqlite_enrichment_repository/approval_rule.rs, src/actors/case_application.rs, src/services/acsp/forum_confirmation.rs, src/adapters/sqlite_enrichment_repository/lifecycle.rs]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; a change to the forum's receipt endpoint (authority or stage ladder); a forum route that lists admins; grouped (multi-page) proposals becoming appliable; a demand that vault cases be applied by the server
 repo: visionclaw
@@ -336,3 +336,41 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 Change of 2026-12-26 (`b4ebfd738`): `page.rs` has a new method, `Page::credentials`. The strict reading of a page's id (`page_rel_path`, note 1 item 6) did not change.
 
 Later on 2026-12-26: The method now reads the header value by value (`3efa06635`). `page_rel_path` was read again: unchanged.
+
+## Note — 2026-12-22 (third): after the third read of the same review — the whole check before writing, and what it cannot prove
+
+**Who decided.** The third read in `r25-review-2026-12-21.md` (findings T1 to T5). Where a finding left a choice, the choice is the coordinator's or the engineer's, under the owner's general instruction of 2026-12-21; the owner may reverse it. The record stays `proposed`.
+
+1. **`vault apply` makes the whole of `vault verify`'s check before it writes (T1).** The digests in a stamp use no key, so matching them (S1 above) shows only that nobody was careless. The check now lives in `vault-core` (`verify`, `history`) and both commands use it. A page that is neither `VERIFIED` nor never reviewed is refused `PAGE_NOT_VERIFIED`. The page as last applied must therefore be committed before the next change to it.
+2. **The check goes back through every signed change, not only the latest (T1).** Each earlier version a change was made to is checked in the same way, back to the page before its first signed change, its creation, or a change whose diff showed the whole page. This replaces "`VERIFIED` is about the latest signed change" under "What remains" above. A page changed over a hidden edit before this rule reads `INVALID`.
+3. **A page counts as never reviewed only when no record of a review is found (T1, T3).** Git history over every ref, and the applier's own record of the stamps it wrote, are read for decision stamps that are not on the page. One whose decision stands makes the page `SUPERSEDED`, whether the stamp was removed, its key renamed, or the page put back to an earlier version or to its draft. This replaces "a stamp taken away is only counted" above. A change on one branch is thus also missing from the page on another.
+4. **A page that cannot be verified is changed by showing all of it.** `vault propose --whole-page` puts every line in the signed diff. Its signer has then seen what the stamp covers, so the check of what lies beneath is not needed, and the line of changes starts again there. Without it, a page whose history or events are lost could never be changed.
+5. **A case killed while writing counts (T2).** `OVERTURNED_BENEATH` and the reports for a person consider every case that noted what it was about to write, whatever state it reached.
+6. **What is missing is told from what is wrong (T4, T5).** `vault verify` adds 17 (`SIGNER UNKNOWN`: a signer who left a roster, or no roster), 18 (`EVENTS MISSING`) and 19 (`NOT REVIEWED`: a page named that nobody reviewed). `vault apply` adds 5: the page is written and only the receipt is outstanding; 3 now always means nothing was written. `status` is read in any letter case. A page that does not parse is `MALFORMED`.
+7. **No diff writes a review (T5).** A signed diff may not add or alter a stamp that cites a decision or may be a person's, nor take away one that cites a decision (`REVIEW_STAMP_CHANGED`), whoever approves it. A process's attestation, and removing an old stamp that cites no decision, stay allowed.
+
+### The trust boundary
+
+An attacker who can write files and commit can forge everything in the checkout, but not the signed events, nor the approvers in the operator's environment. `VERIFIED` rests on those two. The tool does not prove that a page was never reviewed (history can be rewritten, or the review never committed), who wrote what an unreviewed page held before its first signed change, or that a made-up stamp will not hold a page up until a person looks. The full statement is in `crates/vault/README.md`.
+
+### What remains
+
+- The replay is still the present code's: a later change to how `apply_promotion` writes a page can make an honest older page `INVALID`, now for every link of its line.
+- The other items under "What remains" above, except those replaced here.
+
+(This note was written on 22 December on a branch that was not merged then. It joined the main line on 26 December with the note below, which replaces its point 4.)
+
+## Note — 2026-12-26: after the fourth read — the signer is told, and history that cannot be read is no evidence
+
+The fourth read of the same review found three faults in the branch of the note above, which is why it had not been merged. The record stays `proposed`, and `vault apply` stays off any real vault until the supervised trial.
+
+1. **Showing every line is not telling what is wrong with one (replaces point 4 above).** An edit nobody signed is an unmarked line in a diff of the whole page. `vault propose --whole-page` now puts `page_check` in the signed proposal: the verdict of `vault verify` on the page, each decision git history holds that is not on it, and each line changed since the last version that signed changes made. It asks the forum, or a directory of events, for that. `vault apply` makes the whole check for such a change too, and refuses it when the proposal does not say what the check finds (`NOT_TOLD`) or when it would keep a change a person has rejected (`OVERTURNED_BENEATH`).
+2. **A history that cannot be read is not one without a review.** No checkout, no git, a shallow clone, a graft, a lost object, or a version over 8 MiB: `vault verify` answers `HISTORY NOT READ` (20) where it would have said `VERIFIED` or `NOT REVIEWED`, and `vault apply` writes nothing (`HISTORY_UNREADABLE`). So a page put back to an earlier version never keeps that version's verdict because the later one is missing from the clone. Git's own environment variables, as a hook sets them, are not passed on.
+3. **A page is written over only when a commit holds it (`PAGE_NOT_COMMITTED`).** This was advice. Written over, the version between two signed changes was lost, and the page could never be verified again. The same case goes through once the page is committed.
+4. **Characters nobody sees are named.** The proposal lists the zero-width, direction-changing, tag and control characters in its diff and hypothesis, and is refused without (`HIDDEN_CHARACTERS`). HTML comments and long lines are not named.
+5. **A rejected change that was taken out of the page may be put to a person again,** with anything added: the diff shows it.
+6. **A proposal over the relay's 65,536 bytes is refused before it is signed.** A page of about 60 kB cannot be changed with `--whole-page`.
+
+The digest, and so the case, covers `page_check` and the named characters. A proposal with neither hashes as before, so cases already filed keep their ids. One made with `--whole-page` before this note is refused if the page is not in order, and has to be proposed again.
+
+**Not done:** a history rewritten whole cannot be told from an honest one; one made-up stamp on any branch still holds a page until a person looks; a squash merge of two changes, or a renamed vault directory, still makes an honest page unproven; the whole vault's exit code stays at 15 while pages without a recorded review are stable.
