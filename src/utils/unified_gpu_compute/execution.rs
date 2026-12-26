@@ -2295,6 +2295,7 @@ mod grid_gpu_tests {
         let norm = 1.0 / sorted[sorted.len() / 2];
         let dw: Vec<f32> = dw.iter().map(|&x| x * norm).collect();
         gpu.upload_degree_weights(&dw).expect("degree weights");
+        gpu.upload_node_masses(&dw).expect("node masses");
         gpu.upload_repulsion(visionclaw_domain::weighting::RepulsionMode::Uniform)
             .expect("repulsion");
         gpu
