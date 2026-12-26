@@ -29,6 +29,10 @@ https://github.com/user-attachments/assets/ffb75de6-8961-40f7-b73d-847c8ec8bb50
 
 </details>
 
+**Review a change before it reaches the graph.** Inspect the proposed relationships, compare the named conclusions gained or lost and follow the proposal to its review record. Use the spatial view to discuss the affected concepts with colleagues.
+
+With the optional Stratum packages, members can follow backlinks in Rune Notes, edit code in a private browser session or inspect an approved Gaussian splat scene in SuperSplat.
+
 ## Quick start
 
 Use the host deployment path. The default feature set includes GPU and ontology support, so follow the [deployment guide](docs/how-to/deployment.md) for CUDA, container-runtime and corpus requirements.
