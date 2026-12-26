@@ -568,8 +568,8 @@ fn parse_page(page_id: &str, text: &str) -> crate::error::Result<Page> {
 /// Apply a decided proposal to the page.
 ///
 /// `current` is the page text as it stands (`None` when the page does not
-/// exist). In order: a page that already cites the decision is
-/// [`Applied::AlreadyApplied`] and nothing else is checked; the diff is applied
+/// exist). A caller asks [`cites_decision`] first: this function does not look for a
+/// change that is already in the page. In order: the diff is applied
 /// strictly; the result is parsed; and the promotion state machine is driven
 /// through [`promotion::apply`] under `roster`. A page still in `Draft`
 /// first receives the proposer's `Propose` stamp. A content or schema decision
