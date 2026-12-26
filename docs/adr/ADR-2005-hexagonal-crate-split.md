@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 1e686a662b5c89cc3ea84d48b04d7d30fd1b6417
+verified_commit: ab2ade01c714fc370ffdeeafe07b9d878555b4af
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -1364,3 +1364,5 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 ## Small repairs, 2026-12-26 at `6de248a30`
 
 `src/actors`, `src/services/mod.rs` and `src/models` changed: the orchestrator keeps holds by holder, a misleading log line went, two modules are built or left out with the feature that uses them, and an unused settings type is deleted. No crate, dependency or allowed direction changed. The clauses hold; the points under **Differs** stand.
+
+The two notes above met in a merge. Both changes were read together: the hold count is separate from the constraint sets and from the save at the end of the first layout. `verified_commit` names the merge.
