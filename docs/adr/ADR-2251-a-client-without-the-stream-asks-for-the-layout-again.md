@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 3519d59f418a5e4e4a61a6323672902c67d6eeb7
+verified_commit: 793521f42c44143a85343153ad7c4d1c02988466
 verified_paths: [client/src/features/graph/managers/dataManager/layoutFollow.ts, client/src/features/graph/managers/dataManager/restClient.ts, client/src/features/graph/hooks/useCameraAutoFit.ts, src/handlers/api_handler/graph/mod.rs, client/src/features/graph/managers/graphDataManager.ts, client/src/features/graph/managers/graphWorkerProxy.ts, client/src/features/graph/workers/graph.worker.ts]
 relates: [ADR-2141, ADR-2243]
 owner: jjohare
@@ -102,5 +102,12 @@ The two branches read above are joined. The governed files were changed on one s
 ## Re-verified 2026-12-25 (`3519d59f4`, feat(client): Fit frames what a filter leaves)
 
 While a clause of Explore is active the dock's button reads Fit matches and frames the nodes that pass.
+
+**The decision holds.**
+
+## Re-verified 2026-12-26 (`793521f42`, fix(client): Fit matches frames the rows the Explore panel counts)
+
+From the review of 216e4ed8a: the camera followed a changed filter, a shown path or an all-passing clause
+left the button without effect, and the tests did not notice an inverted mask.
 
 **The decision holds.**
