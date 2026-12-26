@@ -25,12 +25,11 @@ VisionClaw client now enforces Nostr authentication before allowing access to th
 - Automatically initializes and subscribes to auth state changes
 - Handles errors gracefully
 
-### 2. **NostrLoginScreen Component** (`/client/src/components/NostrLoginScreen.tsx`)
-- Full-screen authentication UI shown to unauthenticated users
-- Checks for NIP-07 extension (Alby, nos2x)
-- Shows friendly error messages if no extension found
-- Provides extension recommendations with links
-- Beautiful gradient design matching app theme
+### 2. **SignInCard Component** (`/client/src/components/SignInCard.tsx`)
+- Shown to anybody who is not signed in
+- Offers the NIP-07 signing extension where the browser has one, and one's own key (`nsec1…` or 64 hex characters)
+- Keeps an entered key in the memory of the tab only (`nostrAuthService.loginWithPasskey`, which kept its name)
+- There is no passkey sign-in: its server is gone (ADR-2238)
 
 ### 3. **LoadingScreen Component** (`/client/src/components/LoadingScreen.tsx`)
 - Reusable loading screen with spinner
@@ -51,7 +50,7 @@ if (isLoading) {
 
 // Force login if not authenticated
 if (!authenticated) {
-  return <NostrLoginScreen />;
+  return <SignInCard />;
 }
 
 // Sync auth state with settings store
@@ -93,15 +92,15 @@ subprotocol); no token goes into the address. See the
 ## User Flow
 
 1. **User opens app** → Shows LoadingScreen ("Checking your sign-in")
-2. **No auth found** → Shows NostrLoginScreen
-3. **User clicks "Login with Nostr"** → Extension prompts for signature
+2. **No auth found** → Shows the sign-in card
+3. **User clicks "Sign in with your signing extension"** → Extension prompts; or enters a key
 4. **Auth successful** → User info synced, app initializes normally
 5. **All API calls** → Include `Authorization: Bearer {token}` header
 6. **WebSocket connects** → Signs its upgrade
 
 ## Error Handling
 
-- **No NIP-07 Extension**: Shows error with links to install Alby/nos2x
+- **No NIP-07 Extension**: The card says so; install one and reload, or use a key
 - **Login Rejected**: Shows error message, allows retry
 - **Session Expired**: Auth service detects and shows login screen
 - **API 401 Errors**: Will trigger logout and return to login screen
@@ -127,8 +126,8 @@ The backend must:
 
 ### New Files Created
 - `/client/src/hooks/useNostrAuth.ts` - Auth hook
-- `/client/src/components/NostrLoginScreen.tsx` - Login UI
-- `/client/src/components/NostrLoginScreen.css` - Login styles
+- `/client/src/components/SignInCard.tsx` - Login UI
+- `/client/src/components/SignInCard.css` - Login styles
 - `/client/src/components/LoadingScreen.tsx` - Loading UI
 - `/client/src/components/LoadingScreen.css` - Loading styles
 

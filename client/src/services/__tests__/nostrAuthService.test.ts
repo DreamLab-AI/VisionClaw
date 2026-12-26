@@ -289,6 +289,39 @@ describe('NostrAuthService', () => {
       };
       await expect(nostrAuth.login()).rejects.toThrow('rejected');
     });
+
+    describe('an extension that answers late', () => {
+      const [EXTENSION, OWN] = ['a'.repeat(64), 'c'.repeat(64)];
+      const waiting = () => {
+        let approve!: (pubkey: string) => void, refuse!: (e: Error) => void;
+        window.nostr = { getPublicKey: () => new Promise<string>((ok, no) => { approve = ok; refuse = no; }), signEvent: vi.fn() };
+        const login = nostrAuth.login();
+        return { login, approve, refuse };
+      };
+
+      it.each(['approves', 'refuses'])('%s after a key sign-in: that person stays in, and signs', async (answer) => {
+        const { login, approve, refuse } = waiting();
+        await nostrAuth.loginWithPasskey(OWN, new Uint8Array(32).fill(7));
+        const told: unknown[] = [];
+        nostrAuth.onAuthStateChanged((s) => told.push(s.user?.pubkey));
+        if (answer === 'approves') approve(EXTENSION); else refuse(new Error('User rejected'));
+        expect((await login).user?.pubkey).toBe(OWN);
+        expect(nostrAuth.getCurrentUser()?.pubkey).toBe(OWN);
+        expect(nostrAuth.isAuthenticated()).toBe(true);
+        expect(nostrAuth.hasPasskeySession()).toBe(true);
+        expect(told.every((p) => p === OWN)).toBe(true);
+        expect(JSON.parse(mockLocalStorage.nostr_user).pubkey).toBe(OWN);
+      });
+
+      it('does not bring back somebody who has signed out', async () => {
+        const { login, approve } = waiting();
+        await nostrAuth.loginWithPasskey(OWN, new Uint8Array(32).fill(7));
+        await nostrAuth.logout();
+        approve(EXTENSION);
+        expect((await login).authenticated).toBe(false);
+        expect(nostrAuth.getCurrentUser()).toBeNull();
+      });
+    });
   });
 
   // --- logout ---

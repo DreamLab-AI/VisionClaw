@@ -1,0 +1,63 @@
+/* The sign-in card, in the colours of the app (styles/base.css). */
+
+.sign-in-screen {
+  /* The page itself does not scroll, so this does; the auto margins of the card centre it only while it fits. */
+  display: flex;
+  height: 100vh;
+  height: 100dvh;
+  overflow-y: auto;
+  padding: var(--space-4);
+  background: radial-gradient(circle at 50% 35%, hsl(var(--secondary)) 0%, hsl(var(--background)) 65%);
+  color: hsl(var(--foreground));
+}
+
+.sign-in-card {
+  width: 100%;
+  max-width: 420px;
+  margin: auto;
+  padding: var(--space-8);
+  border: 1px solid hsl(var(--border));
+  border-radius: 12px;
+  background: hsl(var(--card));
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.4);
+}
+@media (max-width: 600px) { .sign-in-card { padding: var(--space-5); } }
+
+.sign-in-card h1 { margin: 0; font-family: var(--font-display); font-size: 28px; font-weight: 700; text-align: center; }
+.sign-in-card h1 + p { margin-bottom: var(--space-6); text-align: center; }
+.sign-in-card p { margin-top: var(--space-2); color: hsl(var(--muted-foreground)); font-size: 14px; line-height: 1.5; }
+.sign-in-card p.sign-in-error { margin-top: var(--space-4); color: #f87171; overflow-wrap: anywhere; }
+
+.sign-in-button {
+  width: 100%;
+  padding: var(--space-3) var(--space-5);
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: hsl(var(--primary));
+  color: hsl(var(--background));
+  font-size: 15px;
+  font-weight: 600;
+  transition: filter var(--transition-fast);
+}
+.sign-in-button:hover:not(:disabled, [aria-disabled='true']) { filter: brightness(1.15); }
+.sign-in-button:is(:disabled, [aria-disabled='true']) { opacity: 0.5; cursor: not-allowed; }
+.sign-in-button-second { margin-top: var(--space-4); background: hsl(var(--secondary)); color: hsl(var(--secondary-foreground)); }
+.sign-in-button-dev { margin-top: var(--space-5); border-color: #f59e0b; background: transparent; color: #fbbf24; }
+.sign-in-card :is(button, input, summary):focus-visible { outline: 2px solid hsl(var(--primary)); outline-offset: 2px; }
+
+.sign-in-card details { margin-top: var(--space-5); padding-top: var(--space-4); border-top: 1px solid hsl(var(--border)); }
+.sign-in-card summary { font-size: 14px; cursor: pointer; }
+.sign-in-card label { display: block; margin: var(--space-4) 0 var(--space-2); font-size: 13px; }
+.sign-in-key { display: flex; gap: var(--space-2); }
+.sign-in-key input {
+  flex: 1;
+  min-width: 0;
+  padding: var(--space-3);
+  border: 1px solid hsl(var(--muted-foreground));
+  border-radius: var(--radius);
+  background: hsl(var(--background));
+  font-family: var(--font-mono);
+  font-size: 13px;
+}
+.sign-in-key button { padding: 0 var(--space-3); border-radius: var(--radius); background: hsl(var(--secondary)); font-size: 13px; }
+.sign-in-key button[aria-pressed='true'] { background: hsl(var(--primary)); color: hsl(var(--background)); }

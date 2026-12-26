@@ -53,12 +53,12 @@ const Tile: React.FC<{ tile: KpiTileView }> = ({ tile }) => (
 
 export const KpiPanel: React.FC = () => {
   const { tiles, loading, failed } = useKpiSummary();
-  const { open: expanded, setOpen: setExpanded, toggle } = useCornerPanel('right', 'kpi');
+  const { cornerId, open: expanded, setOpen: setExpanded, toggle } = useCornerPanel('right', 'kpi');
 
   const headline = tiles.find((t) => t.computed && t.valueText);
 
   return (
-    <div className="relative flex flex-col items-end gap-2" data-corner-item="kpi">
+    <div className="relative flex flex-col items-end gap-2" data-corner-item={cornerId}>
       {expanded && (
         <CornerPanel
           side="right"

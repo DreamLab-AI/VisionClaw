@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 793521f42c44143a85343153ad7c4d1c02988466
+verified_commit: 3170d10ce0b498451f6d697150aecc62eae8bbb6
 verified_paths: [client/src/features/control-center/registry/placement.ts, client/src/features/control-center/registry/manifest.ts, client/src/features/control-center/registry/ia.json, xr-client/data/ia.json, client/src/store/settings/retiredPaths.ts, client/src/features/control-center/state/settingWrites.ts, client/src/features/control-center/integrationSlots.ts, client/src/features/control-center/drawer/RightDrawer.tsx, client/src/features/control-center/hooks/useExclusiveSidePanels.ts, client/src/features/control-center/macros/MacroBar.tsx]
 relates: [ADR-2179, ADR-2180, ADR-2181, ADR-2182, ADR-2183, ADR-2184, ADR-2185, ADR-2186, ADR-2187, ADR-2188]
 owner: jjohare
@@ -381,7 +381,7 @@ Desktop built on `feat/gv-menus` (rebased onto the integration branch; final wir
 - Neither `bloom.*` nor `nodes.opacity` appears in either `ia.json`.
 - Removed paths now total 53 (41 dead, 9 replaced, 3 merged; `ADR_2189_REMOVED_PATHS`, `:116`), against 44 before.
 
-**Scope (`7800b213f`).** `maxEdgesCeiling`, `softwareFallback` and `labelLayoutEvery` tune one machine's GPU and CPU, so they have no server bucket. They are scoped "This browser only" and stay in System › Performance. The agent colours stay shared.
+**Scope (`7800b213f`).** `maxEdgesCeiling`, `softwareFallback` and `labelLayoutEvery` tune one machine's GPU and CPU, so they have no server bucket. They are scoped "This browser only" and stay in System › Performance. (`labelLayoutEvery` was removed on 26 December 2026: since ADR-2186 nothing read it.) The agent colours stay shared.
 
 **Unchanged.** `visualisation.graphView.explore.hideFiltered` sits in Explore › Filters (`placement.ts:191`), as recorded above. The seven sections, their hotkeys and the generated-from-registry rule (the Decision) hold.
 
@@ -544,5 +544,11 @@ the open dials kept their place when the window changed.
 
 From the review of 216e4ed8a: the camera followed a changed filter, a shown path or an all-passing clause
 left the button without effect, and the tests did not notice an inverted mask.
+
+**The decision holds.**
+
+## Re-verified 2026-12-26 (`3170d10ce`, fix(client): a setting without a value shows what acts)
+
+Edge memory budget showed 0 while the renderer used 65,536. Label Layout Cadence is removed: nothing has read it since ADR-2186.
 
 **The decision holds.**

@@ -418,8 +418,8 @@ take a signed event only.
 The flag has the same strict parsing in debug and release and is captured when
 the service is constructed. Remove it after migrating remaining MCP/session clients.
 
-The graph browser signs each HTTP GET upgrade URL through its active NIP-07 or
-passkey signer. It offers `visionclaw` and `nostr.<base64url event>` subprotocols;
+The graph browser signs each HTTP GET upgrade URL through its active NIP-07
+signer or the key entered in this tab. It offers `visionclaw` and `nostr.<base64url event>` subprotocols;
 the server verifies the latter before upgrading and negotiates only `visionclaw`
 (or the existing compatibility protocol), never the signed event. Signed events
 include a fresh nonce so requests within one second remain distinct. Missing or

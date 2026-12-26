@@ -19,13 +19,15 @@ const K = 'visualisation.graphs.knowledge.';
 const V = 'visualisation.graphs.visionclaw.';
 const A = 'visualisation.graphTypeVisuals.agent.';
 
-/** The dead paths with no replacement (37 from ADR-2189, 4 from the 2026-11-06 settings audit). */
+/** The dead paths with no replacement (37 from ADR-2189, 4 from the 2026-11-06 settings audit, 1 of 2026-12-26). */
 export const DEAD_PATHS: readonly string[] = [
   // settings audit 2026-11-06 (docs: scratchpad settings-audit/AUDIT.md): no renderer reads node
   // opacity; RuVector Integration gated gnnPhysics.ts, which nothing imports; Auth Enabled /
   // Auth Required were browser-only toggles nothing reads (server auth is server config).
   `${K}nodes.opacity`,
   'qualityGates.ruvectorEnabled',
+  // ADR-2186 replaced the label layout it paced (InstancedLabels), 2026-12-26
+  'visualisation.rendering.labelLayoutEvery',
   'auth.enabled',
   'auth.required',
   `${K}nodes.perNodeGlow`,

@@ -383,7 +383,7 @@ class NostrAuthService {
    */
   public async signHumanEvent(template: EventTemplate): Promise<NostrEvent> {
     if (this.isDevMode()) {
-      throw new Error('Dev mode has no signing key: sign in with a passkey or a NIP-07 extension to decide.');
+      throw new Error('Dev mode has no signing key: sign in with a signing extension or your key to decide.');
     }
     if (this.followOtherTabs()) throw new Error('The person signed in has changed.');
     const expected = this.currentUser?.pubkey; // the prompt can outlast their stay
@@ -394,7 +394,7 @@ class NostrAuthService {
       recordSignature('SIGN', `nostr:kind:${template.kind}`);
       signed = await window.nostr!.signEvent(template);
     } else {
-      throw new Error('No signer available: sign in with a passkey or a NIP-07 extension to decide.');
+      throw new Error('No signer available: sign in with a signing extension or your key to decide.');
     }
     if (expected && signed.pubkey !== expected) {
       throw new Error("The signer's key is not the signed-in user's key.");
@@ -711,8 +711,12 @@ class NostrAuthService {
       throw new Error(errorMsg);
     }
 
+    // The prompt can stay open while somebody signs in another way, or out. Whatever it says then is
+    // about a sign-in nobody waits for: it neither replaces the person who is in nor sends them away.
+    let { stay } = this;
     try {
       const pubkey = await window.nostr!.getPublicKey();
+      if (stay !== this.stay) return this.getCurrentAuthState();
       if (!pubkey) {
         throw new Error('Could not get public key from NIP-07 provider.');
       }
@@ -723,6 +727,7 @@ class NostrAuthService {
         npub: this.hexToNpub(pubkey),
         isPowerUser: false, // Server determines this per-request from power user list
       }, null);
+      stay = this.stay;
 
       this.storeCurrentUser();
       this.shared = true;
@@ -733,6 +738,7 @@ class NostrAuthService {
       this.notifyListeners(newState);
       return newState;
     } catch (error: any) {
+      if (stay !== this.stay) return this.getCurrentAuthState();
       let errorMessage = 'Login failed';
       if (error?.message?.includes('User rejected') || error?.message?.includes('extension rejected')) {
         errorMessage = 'Login request rejected in Nostr extension.';

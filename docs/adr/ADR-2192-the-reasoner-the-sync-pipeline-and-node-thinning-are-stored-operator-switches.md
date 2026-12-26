@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: aff2c40ff47874cb1b32fa73851a9c370cf8175b
+verified_commit: fa21579fec5a9c8de357b3d6d38914b785619f33
 verified_paths: [crates/visionclaw-domain/src/types/physics_config.rs, src/actors/gpu/ontology_constraint_actor.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_supervisor.rs, src/actors/messages/physics_messages.rs, src/settings/models.rs, src/settings/api/settings_routes.rs, src/services/github_sync_service.rs, src/handlers/api_handler/ontology_physics/mod.rs, src/actors/client_filter.rs, src/actors/client_coordinator_actor.rs, src/handlers/api_handler/graph/mod.rs, client/src/features/control-center/registry/groups/quality.ts, client/src/features/control-center/registry/groups/motion.ts, client/src/features/ontology/components/OntologyForcesPanel.tsx]
 relates: [ADR-2140, ADR-2183, ADR-2189, ADR-2173, ADR-2071, ADR-098]
 owner: jjohare
@@ -757,8 +757,32 @@ The one write that touches both rules, as cargo fmt wants it.
 
 **The decision holds.**
 
+## Re-verified 2026-12-26 (`6f05b4b00`, fix(client): Escape closes the corner panel one is in)
+
+And Layout Mode names its choices in words.
+
+**The decision holds.**
+
+## Re-verified 2026-12-26 (`a16131db8`, fix(client): what the review of the sign-in card found)
+
+The key form stays open when an extension is found late, the texts say what is true, and an extension that does not answer no longer blocks the key.
+
+**The decision holds.**
+
+## Re-verified 2026-12-26 (`1f8a1a01c`, fix(client): a late answer of the extension changes nobody's sign-in)
+
+Refused after a sign-in with a key it threw the person out, approved it replaced them. login() now checks the stay, as leave() and the session key do.
+
+**The decision holds.**
+
 ## Re-verified 2026-12-26 (`aff2c40ff`, fix(gpu): the pull of the levels is measured with the masses of the server)
 
 Default 1.0. The most linked nodes are up to five times as heavy as the test had them, so 0.5 was too slow.
+
+**The decision holds.**
+
+## Re-verified 2026-12-26 (`fa21579fe`, docs: small corrections from the review of the levels)
+
+Where a pull of 1.0 cannot overshoot, which commit set which default, and a gate step that fails when its tests are gone.
 
 **The decision holds.**

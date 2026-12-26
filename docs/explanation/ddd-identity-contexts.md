@@ -10,6 +10,9 @@ updated-date: 2026-04-09
 
 **Date**: 2026-02-21 | **Scope**: did:nostr + PodKey + Passkey Integration
 
+> The passkey parts below are a design of February 2026. Their server left with `5b8fc5797`, the browser side on 26 December
+> 2026 (ADR-2238). Signing in today: a signing extension or one's own key.
+
 ---
 
 ## Bounded Contexts

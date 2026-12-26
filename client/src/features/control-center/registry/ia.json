@@ -1870,13 +1870,6 @@
               "scope": "browser"
             },
             {
-              "key": "labelLayoutEvery",
-              "label": "Label Layout Cadence (frames)",
-              "path": "visualisation.rendering.labelLayoutEvery",
-              "control": "slider",
-              "scope": "browser"
-            },
-            {
               "key": "autoAdjust",
               "label": "Auto-Adjust Quality",
               "path": "qualityGates.autoAdjust",

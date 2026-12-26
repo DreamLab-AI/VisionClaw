@@ -3,7 +3,7 @@
  *
  * The chip is there only for somebody who is signed in. Nothing is sent until they press Join.
  */
-import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useId, useMemo, useState } from 'react';
 import { Monitor, RectangleGoggles, Users } from 'lucide-react';
 import { CornerPanel, useCornerPanel } from '../control-center/primitives/CornerPanel';
 import { graphDataManager } from '../graph/managers/graphDataManager';
@@ -179,9 +179,8 @@ export const RoomStrip: React.FC = () => {
   const notice = useRoomStore((s) => s.notice);
   const participants = useRoomStore((s) => s.participants);
   const leave = useRoomStore((s) => s.leave);
-  const { open, setOpen, toggle } = useCornerPanel('right', 'room');
+  const { cornerId, open, setOpen, toggle } = useCornerPanel('right', 'room');
   const draft = useJoinDraft();
-  const chip = useRef<HTMLButtonElement>(null);
   const panelId = useId();
   // Without a key there is no panel, so its place is free.
   useEffect(() => { if (!key) setOpen(false); }, [key, setOpen]);
@@ -199,16 +198,9 @@ export const RoomStrip: React.FC = () => {
   return (
     <div
       className="relative flex flex-col-reverse items-end gap-2"
-      data-corner-item="room"
-      onKeyDown={(e) => {
-        if (e.key !== 'Escape' || !open) return;
-        e.stopPropagation();
-        setOpen(false);
-        chip.current?.focus();
-      }}
+      data-corner-item={cornerId}
     >
       <button
-        ref={chip}
         type="button"
         data-testid="room-chip"
         aria-controls={open ? panelId : undefined}

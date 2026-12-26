@@ -95,7 +95,7 @@ export const SettingRow: React.FC<SettingRowProps> = ({ field: declared, groupId
   }
 
   const isLocal = !!field.localKey;
-  const value = isLocal ? localValues?.[field.localKey as string] : storeValue;
+  const value = isLocal ? localValues?.[field.localKey as string] : storeValue ?? field.default;
   const setValue = isLocal
     ? (v: unknown) => onLocalChange?.(field.localKey as string, v)
     : setStoreValue;

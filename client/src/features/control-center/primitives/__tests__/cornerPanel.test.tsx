@@ -74,6 +74,8 @@ describe('the panels of the corner chips', () => {
     expect(left.style.left).toBe('var(--cc-edge)');
     act(() => useControlCenterUI.setState({ openPanel: true, panelWidth: 412 }));
     expect(left.style.left).toContain('412px');
+    // Never out of a narrow window.
+    for (const edge of [left.style.left, right.style.right]) expect(edge).toMatch(/^min\(.*100vw - var\(--cc-corner-panel-width\)/);
     act(() => useControlCenterUI.setState({ openPanel: false }));
   });
 });

@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 4260f9274ef0251e96b7457d4811b58c4fc3988f
+verified_commit: 3170d10ce0b498451f6d697150aecc62eae8bbb6
 verified_paths: [xr-client/scripts/hud_ia.gd, xr-client/scripts/hud.gd, xr-client/scripts/hud_widgets.gd, xr-client/scripts/hud_state_button.gd, xr-client/scripts/node_menu.gd, xr-client/scripts/radial_menu.gd, xr-client/scripts/back_history.gd, xr-client/scripts/voice_card.gd, xr-client/data/ia.json]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first person to use the panel in a headset; a section added to or taken from ia.json; a control that finds no place
@@ -130,5 +130,11 @@ called Edge Reflection, since it acts on edges alone (ADR-2273).
 From the review of 12d882001: the strength of the glow follows Gem Glow and Gem Pulse alone, the
 brightening by an agent's touch is no longer capped, five controls nothing reads are gone, and
 GemNodes and GlassEdges have tests that catch the reviewer's plants.
+
+**The decision holds.**
+
+## Re-verified 2026-12-26 (`3170d10ce`, fix(client): a setting without a value shows what acts)
+
+Edge memory budget showed 0 while the renderer used 65,536. Label Layout Cadence is removed: nothing has read it since ADR-2186.
 
 **The decision holds.**

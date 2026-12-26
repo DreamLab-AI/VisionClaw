@@ -1,7 +1,7 @@
 {
   "version": "2.0",
   "generatedFrom": "settingsRegistry.ts",
-  "count": 247,
+  "count": 246,
   "groups": [
     {
       "id": "layers",
@@ -50,7 +50,7 @@
       "label": "System",
       "testid": "group-system",
       "hotkey": "7",
-      "fieldCount": 27
+      "fieldCount": 26
     }
   ],
   "panels": [
@@ -3347,22 +3347,6 @@
       "label": "Software WebGL Fallback",
       "clientOnly": true,
       "server": null
-    },
-    {
-      "key": "labelLayoutEvery",
-      "path": "visualisation.rendering.labelLayoutEvery",
-      "testid": "setting-visualisation.rendering.labelLayoutEvery",
-      "control": "slider",
-      "group": "system",
-      "sourceGroup": "labels",
-      "subgroup": "Performance",
-      "scope": "browser",
-      "label": "Label Layout Cadence (frames)",
-      "clientOnly": true,
-      "server": null,
-      "min": 1,
-      "max": 10,
-      "step": 1
     },
     {
       "key": "autoAdjust",

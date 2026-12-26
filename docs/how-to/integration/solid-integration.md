@@ -42,7 +42,7 @@ JSS provides capabilities far beyond basic LDP storage:
 | N3 Patch with `solid:where` | Implemented | Yes — conflict detection |
 | Nostr NIP-98 authentication | Implemented | Yes — primary auth |
 | `did:nostr` → WebID resolution | Implemented | Yes — identity mapping |
-| Schnorr SSO / Passkeys | Implemented | Available |
+| Schnorr SSO / Passkeys | Removed with the JavaScript server | No — extension or own key (ADR-2238) |
 | Git HTTP backend | Implemented | Future — ontology versioning |
 | ActivityPub federation | Implemented | Future — federated KG |
 | HTTP 402 micropayments | Implemented | Future — data marketplace |

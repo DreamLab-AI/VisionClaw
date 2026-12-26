@@ -107,7 +107,11 @@ for smoke in ptx_module_loads_and_kernels_present unified_gpu_compute_new_smoke;
 done
 
 step "hierarchy levels at the live graph size (ADR-2256)"
-cargo test --lib -- --ignored --test-threads=1 every_level_lies_at_its_height a_step_with_and_without_the_hierarchy_levels
+levels_log=$(mktemp)
+cargo test --lib -- --ignored --test-threads=1 every_level_lies_at_its_height a_step_with_and_without_the_hierarchy_levels \
+  2>&1 | tee "$levels_log"
+grep -q '^test result: ok\. 2 passed' "$levels_log" || die "hierarchy levels: the two tests did not both run"
+rm -f "$levels_log"
 
 step "force-kernel golden harness (40 tests; the five intended_law_* are expected failures)"
 harness_log=$(mktemp)

@@ -146,7 +146,7 @@ the grouping changed. Totals are enforced by the registry test above.
 |---|---|---|---|---|
 | 1 | Motion & Forces | 48 | physics | Core forces, simulation, repulsion/spacing, bounds, layout forces, constraints, semantic/layout (`qualityGates.*`), smooth movement (tweening) |
 | 2 | Look & Materials | 29 | graph, effects | Node/edge styling, graph-type visuals, lighting/rendering, selection colour, bloom/glow, gem material |
-| 3 | Labels & Text | 10 | graph | Label visibility, font, colour, outline, distance threshold, layout cadence |
+| 3 | Labels & Text | 10 | graph | Label visibility, font, colour, outline, distance threshold |
 | 4 | Filtering & Quality | 32 | graph, quality, analytics | Node-type visibility, node filtering, GPU quality gates, cluster visualisation, run grouping, cluster hulls |
 | 5 | Effects & Atmosphere | 22 | effects | Scene particles, energy wisps, fog, embedding cloud, node/selection animation |
 | 6 | Immersion (XR) | 5 | xr | XR quality, render scale, hand tracking, haptics (local-only) |

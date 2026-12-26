@@ -22,7 +22,7 @@ vi.mock('../../services/powerUserStatus', () => ({ fetchPowerUserStatus: async (
 vi.mock('../../services/SolidPodService', () => ({ default: { connectWebSocket: vi.fn(), disconnect: vi.fn() } }));
 vi.mock('../../features/bots/hooks/useBotsWebSocketIntegration', () => ({ useBotsWebSocketIntegration: () => ({}) }));
 vi.mock('../../features/bots/contexts/BotsDataContext', () => ({ BotsDataProvider: ({ children }: { children: React.ReactNode }) => children }));
-vi.mock('../../components/OnboardingWizard', () => ({ OnboardingWizard: () => <p>sign in</p> }));
+vi.mock('../../components/SignInCard', () => ({ SignInCard: () => <p>sign in</p> }));
 /** Every text the page has shown, also between two renders. */
 const seen = vi.hoisted(() => ({ names: [] as string[], mounts: 0 }));
 vi.mock('../MainLayout', () => ({ default: () => <Shown /> }));

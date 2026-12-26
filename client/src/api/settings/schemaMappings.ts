@@ -67,7 +67,7 @@ export function transformApiToClientSettings(
   return {
     visualisation: {
       // The server RenderingSettings document wins for the keys it owns; the keys it has no
-      // field for (agentColors, maxEdgesCeiling, softwareFallback, labelLayoutEvery) are kept
+      // field for (agentColors, maxEdgesCeiling, softwareFallback) are kept
       // in the visual bucket under `rendering` (see routeRenderingPath).
       rendering: deepMergeVisual(
         (v.rendering || {}) as Record<string, unknown>,
@@ -152,7 +152,7 @@ export const SERVER_RENDERING_KEYS: ReadonlySet<string> = new Set([
  * a shared server value would let one weak laptop set them for every viewer.
  */
 export const DEVICE_LOCAL_RENDERING_KEYS: ReadonlySet<string> = new Set([
-  'maxEdgesCeiling', 'softwareFallback', 'labelLayoutEvery',
+  'maxEdgesCeiling', 'softwareFallback',
 ]);
 
 const isDeviceLocalRenderingPath = (path: string): boolean =>

@@ -128,8 +128,6 @@ export interface RenderingSettings {
   maxEdgesCeiling?: number;
   /** Phase 6 (ADR-04 D5): software-WebGL fallback policy. Default 'auto'. */
   softwareFallback?: 'auto' | 'force-on' | 'force-off';
-  /** Phase 6 (ADR-04 D6): frames between full label layout rebuilds. Default 3. */
-  labelLayoutEvery?: number;
 }
 
 export interface NodeFilterSettings {

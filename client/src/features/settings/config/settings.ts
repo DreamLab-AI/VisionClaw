@@ -198,12 +198,6 @@ export interface RenderingSettings {
    */
   softwareFallback?: 'auto' | 'force-on' | 'force-off';
   /**
-   * Phase 6 (ADR-04 D6 / bug-flag): cadence (in frames) between full
-   * InstancedLabels layout rebuilds. Position patching still runs every
-   * still frame; only the glyph re-layout pass is throttled. Default 3.
-   */
-  labelLayoutEvery?: number;
-  /**
    * Per-agent-type palette (camelCase wire), sourced on the server from
    * DevConfig.rendering.agent_colors (src/config/dev_config.rs). The Rust DTO
    * that typed it lived in the unmounted settings_handler module, deleted

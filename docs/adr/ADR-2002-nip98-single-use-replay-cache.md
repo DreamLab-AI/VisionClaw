@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: b6c9fcde5742481704bbcfc05cfbd14efd33edf0
+verified_commit: 258f38d20849dc7973245da9d1627d39d8301058
 verified_paths: [src/utils/nip98.rs, docs/SECURITY-profiles.md]
 owner: jjohare
 review_trigger: horizontal scaling of the backend (replicas/load balancer), or any change to TOKEN_MAX_AGE_SECONDS
@@ -518,3 +518,9 @@ An event may answer a challenge; `validate_nip98_token_at` then compares it, and
 Several branches of the headset meet here, each verified on its own above. Where they touch the same files, both changes stand and nothing of this record is altered by their meeting.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-26 (`258f38d20`, fix(client): the sign-in card offers only what works)
+
+Nothing answers /idp since 5b8fc5797, so passkey sign-in and registration always failed. They are removed; ADR-2238 says where they were.
+
+**The decision holds.**

@@ -311,3 +311,11 @@ files. Every commit and path above was resolved with `git cat-file -e`.
 | Transmission, clearcoat, clearcoat roughness and iridescence of gems | `client/src/features/control-center/registry/groups/look.ts`, applied in `GemNodes.tsx` | nothing; no node has a physical material |
 | Bioluminescent Intensity, Nucleus Glow, Breathing Speed and Breathing Amplitude of agents | `registry/groups/agents.ts`, computed in `GemNodes.tsx` | nothing; agents glow by their status |
 | Pulse Strength | `registry/groups/atmosphere.ts`, computed in `GemNodes.tsx` | Gem Pulse |
+
+### Desktop settings, 2026-12-26 (at `633141b24`)
+
+| What it was | Where | Now |
+|---|---|---|
+| Label Layout Cadence (`visualisation.rendering.labelLayoutEvery`) | `registry/groups/labels.ts`; its reader left with the label budget (`bbd3b5e42`) | nothing; the label budget of ADR-2186 paces itself |
+| `NostrLoginScreen.css` | `client/src/components/` | nothing; its screen had already gone, the card is `SignInCard` |
+| Passkeys: registration with a user name, sign-in, the Nostr key derived from the passkey (WebAuthn PRF), the key backup file | `client/src/services/passkeyService.ts`, `client/src/components/OnboardingWizard.tsx`; the server side (`src/idp/`) had left with `5b8fc5797` | nothing answers `/idp`. The signing extension, or one's own key (`SignInCard`). To bring it back, a server for `/idp/passkey/*` comes first. Who registered with a passkey that has PRF was given no copy of the key; it follows from the passkey and the constants in that file |

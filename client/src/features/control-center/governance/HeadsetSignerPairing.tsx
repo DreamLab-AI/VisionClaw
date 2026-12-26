@@ -19,7 +19,7 @@ const INPUT_CLASS =
 export const HeadsetSignerPairing: React.FC = () => {
   const { pairings, loading, loadError, pairing, pair, unpair, codePairing, startCode, cancelCode } =
     useHeadsetSigner();
-  const { open: expanded, setOpen: setExpanded, toggle } = useCornerPanel('left', 'headset-signer');
+  const { cornerId, open: expanded, setOpen: setExpanded, toggle } = useCornerPanel('left', 'headset-signer');
   const [deviceKey, setDeviceKey] = useState('');
   const [bunkerUri, setBunkerUri] = useState('');
   const [deviceCode, setDeviceCode] = useState('');
@@ -85,7 +85,7 @@ export const HeadsetSignerPairing: React.FC = () => {
   };
 
   return (
-    <div className="relative flex flex-col items-start gap-2" data-corner-item="headset-signer">
+    <div className="relative flex flex-col items-start gap-2" data-corner-item={cornerId}>
       {expanded && (
         <CornerPanel
           side="left"

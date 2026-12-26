@@ -25,7 +25,7 @@ import { GraphStaleNotice } from '../components/GraphStaleNotice';
 import { LayoutRefusalNotice } from '../components/LayoutRefusalNotice';
 import ErrorBoundary from '../components/ErrorBoundary';
 import { useNostrAuth } from '../hooks/useNostrAuth';
-import { OnboardingWizard } from '../components/OnboardingWizard';
+import { SignInCard } from '../components/SignInCard';
 import { LoadingScreen, StartupError } from '../components/LoadingScreen';
 import { WorkerErrorModal } from '../components/WorkerErrorModal';
 import solidPodService from '../services/SolidPodService';
@@ -140,10 +140,7 @@ function App() {
 
   // Show login screen if not authenticated (unless testing bypass in dev mode)
   if (!authenticated && !skipAuth) {
-    return <OnboardingWizard onComplete={() => {
-      // Auth state update happens inside the wizard via nostrAuth
-      // React re-renders automatically via useNostrAuth subscription
-    }} />;
+    return <SignInCard />;
   }
 
   const renderContent = () => {

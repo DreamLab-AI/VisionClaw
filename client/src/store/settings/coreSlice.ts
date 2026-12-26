@@ -295,10 +295,10 @@ export const createCoreSlice: StateCreator<SettingsState, [], [], CoreSlice> = (
           // Deep-merge the incoming server subtree OVER the existing client subtree
           // instead of wholesale-replacing it. A wholesale replace (the previous
           // setNestedValue-only path) dropped client-known keys the server's GET
-          // response omits — e.g. touching visualisation.rendering.labelLayoutEvery
+          // response omits — e.g. touching visualisation.rendering.maxEdgesCeiling
           // and then any ensureLoaded() would replace the whole `visualisation`
           // subtree with the server's canonical shape, silently losing
-          // labelLayoutEvery / maxEdgesCeiling / softwareFallback. deepMergeSettings
+          // maxEdgesCeiling / softwareFallback. deepMergeSettings
           // (base = existing client, overlay = server) makes server values win
           // per-key while unknown local keys survive. See defect-4.
           const existing = getValueFromPathLocal(newPartialSettings, path);

@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: f4be208656de0d1ac8cb1c5a944f19d372896a78
+verified_commit: a16131db8ae79399ac08dae6b3099501525e190e
 verified_paths: [src/services/intent_match.rs, src/services/kpi_compute.rs, src/actors/elevation_actor.rs, src/adapters/sqlite_kpi_repository.rs, src/adapters/sqlite_enrichment_repository.rs, src/handlers/broker_inbox_handler.rs, client/src/features/control-center/governance/brokerCaseQueue.ts, client/src/features/control-center/governance/AcspCaseQueue.tsx]
 owner: jjohare
 review_trigger: The forum half of EXP-AC-002/004/006 landing, or the first live case queue with real decided cases
@@ -540,5 +540,11 @@ now share CornerPanel, one is open per side, and the KPIs say when they could no
 
 From the review of 339843958: the reason for a decision was lost, the left panels covered the settings, and
 in a narrow window panel and legend left the screen.
+
+**The decision holds.**
+
+## Re-verified 2026-12-26 (`a16131db8`, fix(client): what the review of the sign-in card found)
+
+The key form stays open when an extension is found late, the texts say what is true, and an extension that does not answer no longer blocks the key.
 
 **The decision holds.**

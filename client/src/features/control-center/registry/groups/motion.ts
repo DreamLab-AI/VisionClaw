@@ -6,7 +6,7 @@
  */
 import type { GroupData, RegistryField } from '../types';
 import { semanticFields } from './semanticForces';
-import { LAYOUT_MODES, PHYSICS_PREFIX, physicsSlider } from '../physicsSettings';
+import { LAYOUT_MODES, LAYOUT_MODE_LABELS, PHYSICS_PREFIX, physicsSlider } from '../physicsSettings';
 import { ADAPTIVE_SPEED_PATH, LIN_LOG_PATH } from '../layoutModes';
 
 const P = PHYSICS_PREFIX;
@@ -67,7 +67,7 @@ const fields: RegistryField[] = [
   physicsSlider({ key: 'clusteringResolution', subgroup: 'Constraints', label: 'Community Resolution', description: 'Resolution of the community detection — higher splits the graph into more, smaller communities; lower merges into fewer, larger ones. Re-runs the detector live; the cohesion force then pulls toward the new centroids.' }),
   physicsSlider({ key: 'temperature', subgroup: 'Constraints', label: 'Temperature', description: 'Simulation temperature (energy) — higher = more movement.', macro: 'motion' }),
   // Layout mode: the stored physics.layoutMode (ADR-2140), in the server's LayoutMode names
-  { key: 'layoutMode', subgroup: 'Layout', label: 'Layout Mode', type: 'select', options: LAYOUT_MODES, path: `${P}layoutMode`, description: 'Graph layout, stored as physics.layoutMode and validated server-side — forceDirected uses spring/repulsion; hierarchical and dagLeftRight apply Sugiyama layering (cycles share a layer; dagLeftRight has no separate orientation); radial arranges rings; typeClustering groups by node type (cluster strength defaults to 0.01 when none is stored); spectral places nodes on Laplacian eigenvectors; clustered packs communities on a Fibonacci sphere. A stored 0 in a mode bias, spacing, centre-gravity, SSSP-strength or cluster-strength field means that mode default.' },
+  { key: 'layoutMode', subgroup: 'Layout', label: 'Layout Mode', type: 'select', options: LAYOUT_MODES, optionLabels: LAYOUT_MODE_LABELS, path: `${P}layoutMode`, description: 'How the graph is laid out. Force directed: links pull, nodes push apart. Hierarchical: layers along the links. Hierarchical (DAG): the same with defaults of its own; it does not run from left to right. Radial: rings. Type clustering: by node type. Spectral: by the overall shape of the links. Temporal: in depth, in the order of the nodes in the graph (it reads no dates). Clustered: communities packed on a sphere. In some modes a 0 in the layer, ring, spacing, centre gravity and cluster strength fields stands for the default of the mode.' },
   // The semantic forces (DAG, clustering, collision, springs, ...) are the physics `semantic` group.
   ...semanticFields,
   // Smooth Movement (client-side tweening)

@@ -111,3 +111,11 @@ describe('a number beyond the slider', () => {
   });
 
 });
+
+it('Layout Mode names every mode in words, and its description explains each', async () => {
+  const { LAYOUT_MODES, LAYOUT_MODE_LABELS, LAYOUT_MODE_PATH } = await import('../physicsSettings');
+  const { ALL_FIELDS } = await import('../settingsRegistry');
+  const field = ALL_FIELDS.find((f) => f.path === LAYOUT_MODE_PATH)!;
+  expect(Object.keys(field.optionLabels ?? {}).sort()).toEqual([...LAYOUT_MODES].sort());
+  for (const name of Object.values(LAYOUT_MODE_LABELS)) expect(field.description).toContain(`${name}:`);
+});

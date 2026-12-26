@@ -65,3 +65,48 @@ describe('Escape scoping with an open popover (defect-2)', () => {
     expect(useControlCenterUI.getState().openPanel).toBe(false);
   });
 });
+
+describe('Escape in a corner panel', () => {
+  const Corner = () => (
+    <div data-corner-item="governance">
+      <div className="cc-corner-panel"><button aria-expanded={false}>A case</button><textarea aria-label="Reason" /></div>
+      <button aria-expanded>Governance</button>
+    </div>
+  );
+  beforeEach(() => useControlCenterUI.setState({ openPanel: true, cornerPanel: { left: 'governance', right: 'kpi' } }));
+  afterEach(() => useControlCenterUI.setState({ openPanel: false, cornerPanel: { left: null, right: null } }));
+
+  it('closes that panel only, and gives the focus back to its chip', () => {
+    const { getByText, getByLabelText } = render(<><Harness /><Corner /></>);
+    act(() => { fireEvent.keyDown(getByLabelText('Reason'), { key: 'Escape' }); });
+    expect(useControlCenterUI.getState().cornerPanel).toEqual({ left: null, right: 'kpi' });
+    expect(useControlCenterUI.getState().openPanel).toBe(true);
+    expect(document.activeElement).toBe(getByText('Governance'));
+  });
+
+  it('leaves an open list in the panel its Escape, and nobody else hears an Escape that closed a panel', () => {
+    const heard = vi.fn();
+    window.addEventListener('keydown', heard);
+    const { getByLabelText } = render(<><Harness /><Corner /></>);
+    const list = document.body.appendChild(document.createElement('div'));
+    list.setAttribute('role', 'listbox');
+    act(() => { fireEvent.keyDown(getByLabelText('Reason'), { key: 'Escape' }); });
+    expect(useControlCenterUI.getState().cornerPanel.left).toBe('governance');
+    expect(heard).toHaveBeenCalledTimes(1);
+    list.remove();
+    const below = vi.fn();
+    document.body.addEventListener('keydown', below);
+    act(() => { fireEvent.keyDown(getByLabelText('Reason'), { key: 'Escape' }); });
+    expect(useControlCenterUI.getState().cornerPanel.left).toBeNull();
+    expect(below).not.toHaveBeenCalled();
+    window.removeEventListener('keydown', heard);
+    document.body.removeEventListener('keydown', below);
+  });
+
+  it('leaves corner panels alone when the focus is elsewhere', () => {
+    render(<Harness />);
+    act(() => { fireEvent.keyDown(window, { key: 'Escape' }); });
+    expect(useControlCenterUI.getState().cornerPanel.left).toBe('governance');
+    expect(useControlCenterUI.getState().openPanel).toBe(false);
+  });
+});
