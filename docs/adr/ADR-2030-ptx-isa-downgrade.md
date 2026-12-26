@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: ef9e23e50d0fb86a6c6d6a8fdeeb9122676f09f6
 verified_paths: [crates/visionclaw-gpu/build.rs, crates/visionclaw-gpu/src/ptx_policy.rs, crates/visionclaw-gpu/src/ptx_loader.rs]
 owner: jjohare
 review_trigger: host driver gains support for a newer PTX ISA, or nvcc changes its .version emission
@@ -328,3 +328,7 @@ The ISA rewrite, the PTX fallback, the validation and the identity check are unc
 
 Test: `crates/visionclaw-gpu/tests/gpu_build_fails_loudly.rs` runs the real `build.rs` and `ptx_loader.rs` with a
 fake `nvcc`.
+
+Checked at `ef9e23e50` by reading the diff of the two changed files (`build.rs`, `ptx_loader.rs`) against the clauses of
+the 2026-12-26 check above. They hold, except that no PTX is compiled at run time any more, so the clause that such PTX
+is not checked for its settings size no longer applies. Both points under **Differs** stand.

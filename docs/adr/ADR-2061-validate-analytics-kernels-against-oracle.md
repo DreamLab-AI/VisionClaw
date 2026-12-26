@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: d40acfde3d141ee112a87db48bd6075e6cb61342
+verified_commit: ef9e23e50d0fb86a6c6d6a8fdeeb9122676f09f6
 verified_paths: [crates/visionclaw-gpu/src/cuda_sources/gpu_clustering_kernels.cu, crates/visionclaw-gpu/tests/analytics_oracle_conformance.rs, docs/GPU-wire-abi.md]
 owner: jjohare
 review_trigger: Before any claim that Louvain, PageRank or DBSCAN output is trustworthy, or before a release that surfaces community/centrality/cluster values to users; activates when a rebuilt running backend serves Louvain/PageRank/DBSCAN output that is checked against the CPU oracle
@@ -567,3 +567,7 @@ The document changed for the force kernels only; no analytics kernel and no row 
 ## Re-verified, 2026-12-26 at `d40acfde3`
 
 Of the cited files only `docs/GPU-wire-abi.md` changed: it describes the global `g_force_settings` and the unread `class_charge`. No analytics kernel, conformance test or row of the trust table changed. The clauses hold; the point under **Differs** (no test of the exact set for LOF) stands.
+
+## Re-verified, 2026-12-26 at `ef9e23e50`
+
+Of the cited files only `docs/GPU-wire-abi.md` changed: it now says that a GPU build stops when `nvcc` cannot compile a linked file, PageRank among them. No kernel, conformance test or row of the trust table changed. The three conformance tests passed on a GPU at this commit.
