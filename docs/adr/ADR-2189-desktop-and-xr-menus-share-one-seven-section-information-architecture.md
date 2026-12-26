@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 70451c019ebd980ff08be3dd6556d7c6267582e4
+verified_commit: c644887f61e9c10dc94bf7dbedf04f327f5034f0
 verified_paths: [client/src/features/control-center/registry/placement.ts, client/src/features/control-center/registry/manifest.ts, client/src/features/control-center/registry/ia.json, xr-client/data/ia.json, client/src/store/settings/retiredPaths.ts, client/src/features/control-center/state/settingWrites.ts, client/src/features/control-center/integrationSlots.ts, client/src/features/control-center/drawer/RightDrawer.tsx, client/src/features/control-center/hooks/useExclusiveSidePanels.ts, client/src/features/control-center/macros/MacroBar.tsx]
 relates: [ADR-2179, ADR-2180, ADR-2181, ADR-2182, ADR-2183, ADR-2184, ADR-2185, ADR-2186, ADR-2187, ADR-2188]
 owner: jjohare
@@ -556,5 +556,11 @@ Edge memory budget showed 0 while the renderer used 65,536. Label Layout Cadence
 ## Re-verified 2026-12-26 (`70451c019`, fix(client): a deletion that runs cannot seem to be cancelled)
 
 Back to results keeps keyboard focus. New data for the node being read moves neither the page nor focus.
+
+**The decision holds.**
+
+## Re-verified 2026-12-26 (`c644887f6`, docs: the guide says whom a dial changes)
+
+Glow, Labels and Atmosphere are saved for every viewer. Buckets, the status chip and the sign-in are described as they are.
 
 **The decision holds.**
