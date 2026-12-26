@@ -106,6 +106,9 @@ for smoke in ptx_module_loads_and_kernels_present unified_gpu_compute_new_smoke;
   cargo test --test ptx_smoke_test -- --exact "$smoke"
 done
 
+step "hierarchy levels at the live graph size (ADR-2256)"
+cargo test --lib -- --ignored --test-threads=1 every_level_lies_at_its_height a_step_with_and_without_the_hierarchy_levels
+
 step "force-kernel golden harness (40 tests; the five intended_law_* are expected failures)"
 harness_log=$(mktemp)
 cargo test -p visionclaw-gpu --test force_kernel_baseline -- --ignored --test-threads=1 --nocapture \

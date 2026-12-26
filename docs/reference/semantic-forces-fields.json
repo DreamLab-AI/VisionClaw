@@ -34,7 +34,7 @@
     },
     {
       "actsWhile": "dag.enabled",
-      "default": 0.5,
+      "default": 1.0,
       "description": "How quickly a node goes to its level. At 0 the other forces decide the height again. Acts while Levels is on",
       "group": "Levels",
       "kind": "slider",

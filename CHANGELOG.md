@@ -11,8 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - With "Levels" on (Layout, called "DAG Layering" before the ninth bundle) every class lies at the height of its
   level (ADR-2256). The links used to draw the levels together and out of order. "Levels: pull" now says how quickly
-  a node goes to its level; its default is 0.5. A server that has the former 0.03 stored keeps it, and is slow: raise
-  it in the panel. With "Levels" off nothing changes.
+  a node goes to its level; its default is 1.0. A server that has the former 0.03 stored keeps it, and then needs
+  tens of thousands of steps: set it to 1.0 in the panel. With "Levels" off nothing changes.
 
 ### 2026-12-25: nodes in their own colour
 

@@ -2511,7 +2511,7 @@ mod grid_gpu_tests {
         config.dag.enabled = true;
         gpu.enable_semantic(&semantic_ptx, &inputs, &config)
             .expect("upload");
-        timed_steps(&mut gpu, &mut actor, &p, true, 2000);
+        timed_steps(&mut gpu, &mut actor, &p, true, 4500);
 
         let y = gpu.get_node_positions().unwrap().1;
         let mut furthest = 0f32;

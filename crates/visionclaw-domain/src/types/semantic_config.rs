@@ -13,7 +13,9 @@
 //! With no scale or cap downstream, the defaults below are the only thing bounding these
 //! forces, so they were measured (`semantic_force_magnitudes_against_the_live_force_field`,
 //! 9.5k nodes, live field median |f| ~36, p95 ~50): each enabled force sits at or below the
-//! live field's median at its p95. The two forces that work by pulling nodes onto horizontal
+//! live field's median at its p95. The exception is `dag.levelAttraction`: a level alone decides the
+//! height of its nodes, so it is no force among others but how quickly they go there (ADR-2256).
+//! The two forces that work by pulling nodes onto horizontal
 //! planes (`dag`, `maturityLayout`) ship OFF: they are meaningful only for hierarchical or
 //! staged corpora, and switching them on is a deliberate act in the control panel.
 //!
@@ -50,7 +52,7 @@ impl Default for DagForce {
         Self {
             vertical_spacing: 100.0,
             horizontal_spacing: 50.0,
-            level_attraction: 0.5,
+            level_attraction: 1.0,
             sibling_repulsion: 0.05,
             enabled: false,
         }

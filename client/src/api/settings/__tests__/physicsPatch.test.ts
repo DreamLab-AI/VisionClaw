@@ -38,7 +38,7 @@ describe('semanticDefaults (client reset values come from the shared Rust-emitte
     // the two forces that impose planes ship off; a level's pull is how quickly a node goes there (ADR-2256)
     expect(d.dag.enabled).toBe(false);
     expect(d.maturityLayout.enabled).toBe(false);
-    expect(d.dag.levelAttraction).toBe(0.5);
+    expect(d.dag.levelAttraction).toBe(1);
     expect(d.collision.collisionStrength).toBe(0.2);
   });
 });

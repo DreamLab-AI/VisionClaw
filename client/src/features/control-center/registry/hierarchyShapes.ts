@@ -1,6 +1,7 @@
 /**
  * Three forces give the hierarchy a shape: spheres around the middle (`dagBiasK`), flat floors
- * (`layerBiasK`), and flat levels (`semantic.dag`). Each is sound by itself; two at once pull the same nodes to different places.
+ * (`layerBiasK`), and flat levels (`semantic.dag`). Each is sound by itself; two at once
+ * give no clear shape: spheres and floors pull against each other, and levels decide the height alone (ADR-2256).
  * This says which are on and what turns the others off. Nothing here is ever done unasked.
  */
 import { LAYOUT_MODE_PATH, PHYSICS_PREFIX, actingValue, physicsField } from './physicsSettings';

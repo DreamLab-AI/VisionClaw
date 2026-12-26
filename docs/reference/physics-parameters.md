@@ -286,7 +286,7 @@ planes (`dag`, `maturityLayout`) ship **off**.
 
 | Force (`physics.semantic.*`) | Enabled | Defaults |
 |---|---|---|
-| `dag` | **off** | `verticalSpacing` 100, `horizontalSpacing` 50, `levelAttraction` 0.5, `siblingRepulsion` 0.05 |
+| `dag` | **off** | `verticalSpacing` 100, `horizontalSpacing` 50, `levelAttraction` 1.0, `siblingRepulsion` 0.05 |
 | `typeCluster` | on | `clusterAttraction` 0.4, `clusterRadius` 150, `interClusterRepulsion` 0.2 |
 | `collision` | on | `minDistance` 5, `collisionStrength` 0.2, `nodeRadius` 10 |
 | `attributeSpring` | on | `baseSpringK` 0.01, `weightMultiplier` 0.5, `restLengthMin` 30, `restLengthMax` 200 |
