@@ -104,7 +104,7 @@ duplicates kept.
 | `semantic_dag` … `semantic_maturity` | each `apply_*_force` in isolation | the law of each semantic kernel; cluster kernels are given known centroids |
 | `semantic_attribute_spring` | `apply_attribute_spring_force` | as implemented: the rest length is unclamped |
 | `semantic_dynamic` | `apply_dynamic_relationship_force` | the relationship table, all four force types, the zero-strength skip and the out-of-range type, as implemented |
-| `semantic_production` | the whole `SemanticGpu::apply` sequence | gather, zero, three centroid tables, eight kernels, scatter-add. Golden only: the centroids are float-atomic sums, which no `f64` reference can match to the tolerance |
+| `semantic_production` | the whole `SemanticGpu::apply` sequence | gather, zero, three centroid tables, eight kernels, scatter-add. Golden, and the height of every node with a level against the rule of ADR-2256. No reference for the rest: the centroids are float-atomic sums, which no `f64` reference can match to the tolerance |
 
 The `semantic_config_reads_back_through_the_device_struct` test reads the uploaded
 configuration back through `sf_config_probe`, so a host/device layout mismatch fails

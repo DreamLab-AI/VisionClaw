@@ -640,6 +640,23 @@ fn run_semantic(name: &str, which: SemanticKernel) {
             let r = reference::semantic(&fx, &cfg, &table, dynamic, &cents, which);
             let ratio = reference::assert_matches(&format!("{name}/{}", fx.name), &got, &r);
             println!("  {name}/{}: reference worst |Δ|/bound {ratio:.3}", fx.name);
+        } else {
+            // Whatever the other forces add, a level alone decides the height of its nodes.
+            let [spacing, _, pull, _] = cfg.dag;
+            for (i, &level) in fx
+                .hierarchy_level
+                .iter()
+                .enumerate()
+                .filter(|(_, l)| **l >= 0)
+            {
+                let target = (fx.middle_level() as f32 - level as f32) * spacing;
+                let want = (target - fx.pos[i][1]) * pull;
+                assert!(
+                    (got[i][1] - want).abs() <= 1e-4 * (1.0 + want.abs()),
+                    "node {i}: {} for {want}",
+                    got[i][1]
+                );
+            }
         }
         golden.add(&fx, &got);
     }
@@ -658,7 +675,7 @@ macro_rules! semantic {
 }
 
 semantic!(
-    /// `apply_dag_force`: level spring on Y plus horizontal sibling repulsion.
+    /// `apply_dag_force`: horizontal repulsion between the nodes of one level.
     semantic_dag,
     SemanticKernel::Dag
 );

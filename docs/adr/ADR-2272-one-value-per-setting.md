@@ -89,8 +89,8 @@ This amends ADR-2140 and extends its first decision to all settings.
    *Levels* whose nodes push each other apart (`semantic.dag`). The words come from the table, so the desktop
    and the headset say the same (the headset has no Floors; its *Rings* are another thing, the radial
    constraint). Each distance names the switch that makes it act and is shown idle while that is off; the
-   layout mode's own pull counts as on. The three use the same ranks and pull against each other; with two on, the
-   panel says so and offers a button for each that keeps it alone. Nothing is switched unasked. None is
+   layout mode's own pull counts as on. The three use the same ranks. Spheres and Floors pull against each other; Levels, where on, decide the
+   height alone (ADR-2256). With two on, the panel says so and offers a button for each that keeps it alone. Nothing is switched unasked. None is
    removed here. **`layerBiasK` should survive `semantic.dag`**: both draw a node to rank x spacing on the
    y axis, but `layerBiasK` is what the hierarchical layout modes set, and it needs no level computation of
    its own. What only `semantic.dag` has is the repulsion between nodes of one level; that would have to

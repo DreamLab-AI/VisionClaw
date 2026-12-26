@@ -16,8 +16,9 @@
 //!    per graph upload.
 //! 2. Each physics step: gather the live SoA positions into float3, zero a scratch force
 //!    array, run the enabled kernels (they only ADD to the scratch forces), then add the
-//!    scratch forces into the live SoA force buffers before integration. The kernels cannot
-//!    overwrite live state, and the sum is applied exactly as computed.
+//!    scratch forces into the live SoA force buffers before integration, exactly as computed. One
+//!    thing is set and not added: the vertical force of a node that has a hierarchy level, while
+//!    the levels are on and pull (ADR-2256).
 //! 3. Configuration is the central settings store's `physics.semantic` group
 //!    ([`SemanticForces`]): no scale, cap or default is added here. It lives in `__constant__`
 //!    memory of THIS module (not the statically linked object's), written from the
@@ -399,7 +400,8 @@ impl SemanticGpu {
     }
 
     /// Compute every enabled semantic force from the live positions and ADD the result,
-    /// unscaled, into the live force buffers. Returns after enqueueing on `stream`.
+    /// unscaled, into the live force buffers. Call it last before the integration: a hierarchy
+    /// level replaces all vertical forces gathered so far on its nodes. Returns after enqueueing on `stream`.
     #[allow(clippy::too_many_arguments)]
     pub fn apply(
         &self,
@@ -440,7 +442,7 @@ impl SemanticGpu {
         unsafe {
             launch!(k_dag<<<grid(self.n), BLOCK, 0, stream>>>(
                 self.levels.as_device_ptr(), self.level_members.as_device_ptr(),
-                self.level_start.as_device_ptr(), self.middle_level, pos, forces, n))?;
+                self.level_start.as_device_ptr(), pos, forces, n))?;
             launch!(k_type<<<grid(self.n), BLOCK, 0, stream>>>(
                 self.node_types.as_device_ptr(), self.type_table.centroids.as_device_ptr(), pos, forces, n,
                 TYPE_SLOTS as i32))?;
@@ -463,7 +465,9 @@ impl SemanticGpu {
                         self.edge_type.as_device_ptr(), self.cross_domain.as_device_ptr(), pos, forces, e))?;
                 }
             }
-            launch!(scatter<<<grid(self.n), BLOCK, 0, stream>>>(forces, force_x, force_y, force_z, n))?;
+            launch!(scatter<<<grid(self.n), BLOCK, 0, stream>>>(
+                forces, force_x, force_y, force_z, n,
+                self.levels.as_device_ptr(), self.middle_level, pos_y))?;
         }
         Ok(())
     }
@@ -691,23 +695,29 @@ mod tests {
         // Far apart on x, so that no sibling pushes; all at height and depth 0.
         let at = |v: [f32; 4]| DeviceBuffer::from_slice(&v).unwrap();
         let (x, y, z) = (at([0.0, 1e4, 2e4, 3e4]), at([0.0; 4]), at([0.0; 4]));
-        let (fx, fy, fz) = (at([0.0; 4]), at([0.0; 4]), at([0.0; 4]));
-        g.apply(
-            &stream,
-            x.as_device_ptr(),
-            y.as_device_ptr(),
-            z.as_device_ptr(),
-            fx.as_device_ptr(),
-            fy.as_device_ptr(),
-            fz.as_device_ptr(),
-        )
-        .expect("apply");
-        stream.synchronize().unwrap();
         let read = |b: &DeviceBuffer<f32>| {
             let mut out = [0f32; 4];
             b.copy_to(&mut out[..]).unwrap();
             out
         };
+        // What the rest of the step put in the height before the semantic forces.
+        let before = [7.0, -7.0, 0.5, 3.0];
+        let forces = |g: &SemanticGpu| {
+            let (fx, fy, fz) = (at([0.0; 4]), at(before), at([0.0; 4]));
+            g.apply(
+                &stream,
+                x.as_device_ptr(),
+                y.as_device_ptr(),
+                z.as_device_ptr(),
+                fx.as_device_ptr(),
+                fy.as_device_ptr(),
+                fz.as_device_ptr(),
+            )
+            .expect("apply");
+            stream.synchronize().unwrap();
+            [read(&fx), read(&fy), read(&fz)]
+        };
+        let [fx, fy, fz] = forces(&g);
         let level = c.dag.vertical_spacing * c.dag.level_attraction;
         let stage = c.maturity_layout.stage_separation * c.maturity_layout.level_attraction;
         let near = |got: [f32; 4], want: [f32; 4], what: &str| {
@@ -715,9 +725,18 @@ mod tests {
                 assert!((g - w).abs() < 1e-3, "{what}: {got:?}, not {want:?}");
             }
         };
-        near(read(&fx), [0.0; 4], "sideways");
-        near(read(&fy), [level, 0.0, -level, 0.0], "height");
-        near(read(&fz), [0.0, -stage, stage, 0.0], "depth");
+        near(fx, [0.0; 4], "sideways");
+        // The level's pull instead of what was there; the last node has no level and keeps it.
+        near(fy, [level, 0.0, -level, before[3]], "height");
+        near(fz, [0.0, -stage, stage, 0.0], "depth");
+
+        // Off, or without a pull, the levels leave the height exactly as it was.
+        for (enabled, pull) in [(false, c.dag.level_attraction), (true, 0.0)] {
+            let mut c = c.clone();
+            (c.dag.enabled, c.dag.level_attraction) = (enabled, pull);
+            let g = SemanticGpu::new(&ptx, &inputs, &c).expect("gpu init");
+            assert_eq!(forces(&g)[1], before, "on: {enabled}, pull: {pull}");
+        }
     }
 
     #[test]
