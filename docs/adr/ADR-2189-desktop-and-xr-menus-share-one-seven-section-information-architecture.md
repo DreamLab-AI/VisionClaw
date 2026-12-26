@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: c644887f61e9c10dc94bf7dbedf04f327f5034f0
+verified_commit: 32872641c0e915828bee564ddf0b3434571a8390
 verified_paths: [client/src/features/control-center/registry/placement.ts, client/src/features/control-center/registry/manifest.ts, client/src/features/control-center/registry/ia.json, xr-client/data/ia.json, client/src/store/settings/retiredPaths.ts, client/src/features/control-center/state/settingWrites.ts, client/src/features/control-center/integrationSlots.ts, client/src/features/control-center/drawer/RightDrawer.tsx, client/src/features/control-center/hooks/useExclusiveSidePanels.ts, client/src/features/control-center/macros/MacroBar.tsx]
 relates: [ADR-2179, ADR-2180, ADR-2181, ADR-2182, ADR-2183, ADR-2184, ADR-2185, ADR-2186, ADR-2187, ADR-2188]
 owner: jjohare
@@ -563,5 +563,11 @@ Back to results keeps keyboard focus. New data for the node being read moves nei
 ## Re-verified 2026-12-26 (`c644887f6`, docs: the guide says whom a dial changes)
 
 Glow, Labels and Atmosphere are saved for every viewer. Buckets, the status chip and the sign-in are described as they are.
+
+**The decision holds.**
+
+## Re-verified 2026-12-26 (`32872641c`, fix(settings): colour rows show the colour drawn; four that did nothing are gone)
+
+A kind of agent without a set colour shows its own colour, not white. "Default / Other" colours every kind without one. The three edge colours per mode and the agents' base colour had no effect.
 
 **The decision holds.**

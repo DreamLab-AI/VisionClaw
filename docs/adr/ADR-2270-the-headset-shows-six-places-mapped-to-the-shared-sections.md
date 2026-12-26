@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 3170d10ce0b498451f6d697150aecc62eae8bbb6
+verified_commit: 32872641c0e915828bee564ddf0b3434571a8390
 verified_paths: [xr-client/scripts/hud_ia.gd, xr-client/scripts/hud.gd, xr-client/scripts/hud_widgets.gd, xr-client/scripts/hud_state_button.gd, xr-client/scripts/node_menu.gd, xr-client/scripts/radial_menu.gd, xr-client/scripts/back_history.gd, xr-client/scripts/voice_card.gd, xr-client/data/ia.json]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first person to use the panel in a headset; a section added to or taken from ia.json; a control that finds no place
@@ -136,5 +136,11 @@ GemNodes and GlassEdges have tests that catch the reviewer's plants.
 ## Re-verified 2026-12-26 (`3170d10ce`, fix(client): a setting without a value shows what acts)
 
 Edge memory budget showed 0 while the renderer used 65,536. Label Layout Cadence is removed: nothing has read it since ADR-2186.
+
+**The decision holds.**
+
+## Re-verified 2026-12-26 (`32872641c`, fix(settings): colour rows show the colour drawn; four that did nothing are gone)
+
+A kind of agent without a set colour shows its own colour, not white. "Default / Other" colours every kind without one. The three edge colours per mode and the agents' base colour had no effect.
 
 **The decision holds.**
