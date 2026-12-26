@@ -71,6 +71,9 @@ vi.mock('../../../../rendering/materials/GemNodeMaterial', async (orig) => {
   return { ...real, applyTslInstanceTransform: async () => false };
 });
 
+const cyclic = vi.hoisted(() => ({ ids: null as Set<string> | null }));
+vi.mock('../../hooks/useCyclicNodeIds', () => ({ useCyclicNodeIds: () => cyclic.ids }));
+
 import { GemNodes, type GemNodesHandle } from '../GemNodes';
 import { nodeAnalyticsStore } from '../../../analytics/store/nodeAnalyticsStore';
 import { useSettingsStore } from '../../../../store/settingsStore';
@@ -186,4 +189,25 @@ it('colours all nodes again when their analysis changes, and not every 30 frames
     for (let i = 0; i < 30; i++) tick();
     expect(painted).toHaveBeenCalledTimes(20);
   } finally { useSettingsStore.setState({ get }); cleanup(); nodeAnalyticsStore.clear(); }
+});
+
+it('colours again when another cycle report names as many other nodes', () => {
+  frameSubs.clear(); scene.clear();
+  const get = useSettingsStore.getState().get;
+  useSettingsStore.setState({ get: ((path: string) => path.endsWith('nodes.colorScheme') ? 'cycles' : get(path as never)) as never });
+  try {
+    const nodes = makeNodes(4);
+    const ref = React.createRef<GemNodesHandle>();
+    const p = props(nodes, { current: new Float32Array(12) });
+    const colourOf = (i: number) => { const c = new THREE.Color(); ref.current!.getMesh()!.getColorAt(i, c); return c.getHexString(); };
+    cyclic.ids = new Set(['0']);
+    const { rerender } = render(<GemNodes ref={ref} {...p} />);
+    tick(); tick();
+    const [on, off] = [colourOf(0), colourOf(1)];
+    expect(on).not.toBe(off);
+    cyclic.ids = new Set(['1']);
+    rerender(<GemNodes ref={ref} {...p} selectedNodeId={null} settings={{} as never} />);
+    tick();
+    expect([colourOf(0), colourOf(1)]).toEqual([off, on]);
+  } finally { cyclic.ids = null; useSettingsStore.setState({ get }); cleanup(); }
 });

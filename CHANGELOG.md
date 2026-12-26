@@ -11,13 +11,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The desktop colours all nodes again only when their analysis values change, no longer twice a second, and measures the
   whole scene only while there are agents.
+- Coloured by cycles, the nodes take the colours of a new report also when it names just as many others.
 
 ### 2026-12-26: older databases opened by two at once
 
 - When two programs open a decisions or KPI database from an earlier version at the same moment, both start. They could both
   try to add the same missing column, and the later one failed with "duplicate column name". If a step fails halfway, none
   of its columns stay.
-- A KPI database from the first version (before 8 July 2026) opens again: an index was made on a column before the column.
+- A KPI database from the first version (of 8 July 2026) opens again: an index was made on a column before the column.
 
 ### 2026-12-26: settings nobody read
 

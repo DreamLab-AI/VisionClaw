@@ -160,18 +160,18 @@ describe('the scene edge', () => {
     const watch = new SceneEdgeWatch();
     let n = 0;
     const measure = () => at(++n);
-    for (let i = 0; i < 100; i++) expect(watch.step(0, measure)).toBeNull();
+    for (let i = 0; i < 100; i++) expect(watch.step(false, measure)).toBeNull();
     expect(n).toBe(0);
-    expect(watch.step(1, measure)!.radius).toBe(1);
-    for (let i = 0; i < 29; i++) expect(watch.step(1, measure)!.radius).toBe(1);
-    expect(watch.step(1, measure)!.radius).toBe(2);
-    expect(watch.step(0, measure)).toBeNull();
-    expect(watch.step(1, measure)!.radius, 'the next agent finds the edge of now').toBe(3);
+    expect(watch.step(true, measure)!.radius).toBe(1);
+    for (let i = 0; i < 29; i++) expect(watch.step(true, measure)!.radius).toBe(1);
+    expect(watch.step(true, measure)!.radius).toBe(2);
+    expect(watch.step(false, measure)).toBeNull();
+    expect(watch.step(true, measure)!.radius, 'the next agent finds the edge of now').toBe(3);
   });
 
   it('keeps the last one while the scene cannot be measured', () => {
     const watch = new SceneEdgeWatch();
-    watch.step(1, () => at(5));
-    for (let i = 0; i < 40; i++) expect(watch.step(1, () => null)!.radius).toBe(5);
+    watch.step(true, () => at(5));
+    for (let i = 0; i < 40; i++) expect(watch.step(true, () => null)!.radius).toBe(5);
   });
 });

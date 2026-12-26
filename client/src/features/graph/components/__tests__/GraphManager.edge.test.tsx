@@ -58,6 +58,7 @@ vi.mock('../../hooks/useGraphFiltering', () => ({
 }));
 
 import GraphManager from '../GraphManager';
+import { VIRTUAL_AGENT_TTL_MS } from '../../../bots/virtualAgents';
 import { agentMarkers } from '../../../bots/agentMarkerPass';
 import { useAgentTargetStore } from '../../../../store/agentTargetStore';
 
@@ -80,4 +81,10 @@ it('measures the scene only while there are agents, and hands the edge to their 
   expect(markers.mock.lastCall![0].edge).toMatchObject({ centre: [0, 0, 0], radius: 10 });
   frames(30);
   expect(seen.measure).toHaveBeenCalledTimes(2);
+
+  // Silent for longer than an agent is taken to be there, and still on the list.
+  useAgentTargetStore.setState({ seenAt: new Map([[7, Date.now() - VIRTUAL_AGENT_TTL_MS]]) });
+  frames(60);
+  expect(seen.measure).toHaveBeenCalledTimes(2);
+  expect(markers.mock.lastCall![0].edge).toBeNull();
 });
