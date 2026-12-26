@@ -392,19 +392,41 @@ fn nginx_never_drops_the_dialled_port() {
         include_str!("../nginx.production.conf"),
         include_str!("../nginx.dev.conf"),
     ] {
-        let lines = conf.lines().map(str::trim);
-        let hosts: Vec<&str> = lines
-            .filter(|l| l.starts_with("proxy_set_header X-Forwarded-Host "))
-            .collect();
-        assert!(hosts.len() >= 5, "{hosts:?}");
-        for line in hosts {
-            assert!(line.contains(" $http_host;"), "{line}");
+        let mut passed = 0;
+        // Each `location`, up to the brace that closes it; nothing in a comment.
+        for block in conf.split("\n        location ").skip(1) {
+            let block = block.split("\n        }").next().unwrap_or_default();
+            let mut lines = block
+                .lines()
+                .map(|l| l.split('#').next().unwrap_or("").trim());
+            let route = lines.next().unwrap_or_default();
+            let lines: Vec<&str> = lines.collect();
+            if !lines
+                .iter()
+                .any(|l| l.starts_with("proxy_pass http://rust_backend"))
+            {
+                continue;
+            }
+            // Asked by machines, with no signature.
+            if ["/healthz", "/readyz", "/.well-known/"]
+                .iter()
+                .any(|r| route.contains(r))
+            {
+                continue;
+            }
+            let hosts: Vec<&&str> = lines
+                .iter()
+                .filter(|l| l.starts_with("proxy_set_header X-Forwarded-Host "))
+                .collect();
+            assert_eq!(
+                hosts,
+                [&"proxy_set_header X-Forwarded-Host $http_host;"],
+                "{route}"
+            );
+            passed += 1;
         }
-        for route in ["/solid/ {", "/solid/.notifications {", "/pods/ {"] {
-            let from = conf.find(&format!("location ^~ {route}")).expect(route);
-            let block = &conf[from..from + conf[from..].find("\n        }").unwrap()];
-            assert!(block.contains("X-Forwarded-Host $http_host;"), "{route}");
-        }
+        // /api/, the three pod routes and the sockets.
+        assert!(passed >= 5, "{passed} routes were read");
     }
 }
 

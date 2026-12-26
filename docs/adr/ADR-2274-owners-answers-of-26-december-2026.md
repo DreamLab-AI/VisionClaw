@@ -48,7 +48,8 @@ recommendation stay open, and direct ontology queries stay on hold.
   (`VISIONCLAW_ALLOW_UNSIGNED_DECISION_WRITES`). An installation that switched it on refuses unsigned
   decisions from its next start until its callers sign or the setting says no.
 - An `.env` line that cannot be read now leaves signatures required, not optional.
-- A new proxied route that passes `$host` as the forwarded host fails a test.
+- A new route to the server that does not pass the dialled host fails a test, unless it is a health
+  check or the certificate challenge, which nobody signs.
 
 ## Verification
 

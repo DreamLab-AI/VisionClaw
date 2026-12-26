@@ -433,14 +433,12 @@ fn reads_as(value: &str) -> (bool, bool) {
     }
 }
 
-/// Say once, at the start of the server, whether proposals and decisions must be signed.
+/// Say once, at the start of the server, whether recorded decisions must be signed.
 pub fn log_signature_setting() {
     let value = std::env::var_os(SIGNED_ENVELOPE_SETTING).unwrap_or_default();
     let (required, usual) = reads_as(&value.to_string_lossy());
     let word = if required { "required" } else { "optional" };
-    log::info!(
-        "Signatures on ontology proposals and decisions are {word} ({SIGNED_ENVELOPE_SETTING})"
-    );
+    log::info!("Signatures on recorded decisions are {word} ({SIGNED_ENVELOPE_SETTING})");
     if !usual {
         log::warn!(
             "{SIGNED_ENVELOPE_SETTING} is neither yes (1, true, yes, on, empty) nor no (0, false, \
@@ -463,8 +461,8 @@ pub fn log_signature_setting() {
 /// `message`; the x-only pubkey is `pubkey_hex` (the authenticated principal,
 /// 32-byte / 64-char hex); the envelope is the 64-byte Schnorr signature.
 ///
-/// This is the ONE fail-closed signature-envelope seam shared by every governed
-/// write door (ontology propose + decision record). Policy:
+/// This is the ONE fail-closed signature-envelope seam. The decision record is the one write door
+/// that uses it: proposals are signed events on the forum (ADR-2116). Policy:
 ///
 /// | `ONTOLOGY_REQUIRE_SIGNED_ENVELOPE` | envelope | outcome                          |
 /// |------------------------------------|----------|----------------------------------|
@@ -475,7 +473,7 @@ pub fn log_signature_setting() {
 ///
 /// A *present* signature is ALWAYS verified regardless of the requirement flag —
 /// an invalid-but-present envelope is never silently accepted. Keeping the policy
-/// here means the two write doors can never drift apart (reuse, not clone). The caller gives the
+/// here means that a second write door could not drift from the first. The caller gives the
 /// requirement ([`envelope_required`]), so that tests need not change the environment of the whole
 /// process.
 pub(crate) fn check_envelope(

@@ -254,7 +254,7 @@ fn the_server_says_whether_signatures_are_required() {
         (&[(SIGNED, b"\xff")], "required", true),
     ] {
         let out = first_words(b"", set);
-        let said = format!("Signatures on ontology proposals and decisions are {word}");
+        let said = format!("Signatures on recorded decisions are {word}");
         assert!(out.contains(&said), "{set:?}: {out}");
         let warning = "neither yes (1, true, yes, on, empty) nor no (0, false, no, off)";
         assert_eq!(out.contains(warning), warned, "{set:?}: {out}");

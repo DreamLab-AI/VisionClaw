@@ -104,4 +104,4 @@ Where an earlier section says, in any wording, that the decision holds or is una
 
 ## The owner's answers, 2026-12-26 at `9ec74c381`
 
-`tests/presence_sign_in.rs` gained one test, `nginx_never_drops_the_dialled_port`: every proxied route of both nginx files passes the host as it was dialled, the pod routes included (ADR-2274). The tests of this record's clauses are unchanged and pass. They hold.
+`tests/presence_sign_in.rs` gained one test, `nginx_never_drops_the_dialled_port`: every route of both nginx files that leads to the server passes the host as it was dialled, the pod routes and the sockets included; only the health checks and the certificate challenge, which nobody signs, are left out (ADR-2274). The tests of this record's clauses are unchanged and pass. They hold.

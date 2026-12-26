@@ -943,6 +943,8 @@ mod tests {
             Arc::new(InMemoryIdempotencyStore::new()),
             Arc::new(InMemoryIntentLog::new()),
         );
+        // The setting is what the service goes by.
+        assert_eq!(svc.signature_required, envelope_required());
         svc.signature_required = true;
         let refused = svc
             .record_decision(PK, record_input("unsigned"), None, None)
