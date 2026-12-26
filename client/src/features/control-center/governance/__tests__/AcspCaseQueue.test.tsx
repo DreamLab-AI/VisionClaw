@@ -119,7 +119,7 @@ describe('AcspCaseQueue (D3)', () => {
       cases: [{ id: 'case-9', status: 'pending', metadata: { request_event_id: REQUEST_ID } }],
       total: 1,
     });
-    signSpy.mockRejectedValue(new Error('No signer available: sign in with a passkey or a NIP-07 extension to decide.'));
+    signSpy.mockRejectedValue(new Error('No signer available: sign in with a signing extension or your key to decide.'));
     render(<AcspCaseQueue />);
     fireEvent.click(await screen.findByTestId('acsp-indicator'));
     fireEvent.click(await screen.findByTestId('acsp-reject'));

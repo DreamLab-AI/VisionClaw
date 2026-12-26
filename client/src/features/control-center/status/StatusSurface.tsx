@@ -37,7 +37,7 @@ export const StatusSurface: React.FC = () => {
   // handler would fight the button's own click — focus fires first on click,
   // toggling open, then the click toggles it straight back shut. The chip is a
   // real <button>, so Enter/Space activate it and keyboard operation is intact.
-  const { open: expanded, setOpen: setExpanded, toggle } = useCornerPanel('right', 'status');
+  const { cornerId, open: expanded, setOpen: setExpanded, toggle } = useCornerPanel('right', 'status');
 
   const websocketStatus = useWebSocketStatus();
   const spacePilot = useSpacePilot();
@@ -54,7 +54,7 @@ export const StatusSurface: React.FC = () => {
   ].filter(Boolean).join('; ');
 
   return (
-    <div className="relative flex flex-col items-end gap-2" data-corner-item="status">
+    <div className="relative flex flex-col items-end gap-2" data-corner-item={cornerId}>
       {expanded && (
         <StatusFlyout
           websocketStatus={websocketStatus}

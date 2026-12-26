@@ -16,28 +16,42 @@ export function readSecretKey(text: string): { key: Uint8Array } | { problem: st
     } catch { /* a wrong checksum: said below */ }
     return { problem: 'This nsec key is not valid. Check it for a typing mistake.' };
   }
-  if (/^[0-9a-f]{64}$/i.test(typed)) return { key: hexToBytes(typed.toLowerCase()) };
+  if (/^[0-9a-f]{64}$/i.test(typed)) {
+    const key = hexToBytes(typed.toLowerCase());
+    try {
+      getPublicKey(key);
+      return { key };
+    } catch {
+      return { problem: 'This number is not a possible key.' };
+    }
+  }
   if (/^[0-9a-f]*$/i.test(typed)) return { problem: `A hex key has 64 characters, this has ${typed.length}.` };
   return { problem: 'Enter a key that starts with nsec1, or one of 64 hex characters.' };
 }
 
+type Way = 'extension' | 'key' | 'dev';
+
 /** Sign in with a Nostr signing extension or one's own key. App shows it until the auth service reports a user. */
 export const SignInCard: React.FC = () => {
   const { isDevLoginAvailable, devLogin, hasNip07, login } = useNostrAuth();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  // An extension that never answers holds up its own button only.
+  const [busy, setBusy] = useState<Way | null>(null);
+  const [error, setError] = useState<{ way: Way; text: string } | null>(null);
+  // Its own state: an extension found while a key is typed must not close the form.
+  const [keyOpen, setKeyOpen] = useState(!hasNip07);
   const [text, setText] = useState('');
   const [shown, setShown] = useState(false);
 
-  const signIn = async (how: () => Promise<unknown>) => {
-    setBusy(true);
-    setError('');
+  const signIn = async (way: Way, how: () => Promise<unknown>) => {
+    if (busy === way) return;
+    setBusy(way);
+    setError(null);
     try {
       await how();
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Signing in failed');
+      setError({ way, text: e instanceof Error ? e.message : 'Signing in failed' });
     } finally {
-      setBusy(false);
+      setBusy((now) => (now === way ? null : now));
     }
   };
 
@@ -45,10 +59,10 @@ export const SignInCard: React.FC = () => {
     event.preventDefault();
     const read = readSecretKey(text);
     if ('problem' in read) {
-      setError(read.problem);
+      setError({ way: 'key', text: read.problem });
       return;
     }
-    void signIn(async () => {
+    void signIn('key', async () => {
       await nostrAuth.loginWithPasskey(getPublicKey(read.key), read.key);
       setText('');
     });
@@ -60,17 +74,17 @@ export const SignInCard: React.FC = () => {
         <h1>VisionClaw</h1>
         <p>See your knowledge in three dimensions.</p>
         {hasNip07 ? (
-          <button className="sign-in-button" disabled={busy} onClick={() => void signIn(login)}>
-            {busy ? 'Waiting for the extension…' : 'Sign in with your signing extension'}
+          <button className="sign-in-button" aria-disabled={busy === 'extension'} onClick={() => void signIn('extension', login)}>
+            {busy === 'extension' ? 'Waiting for the extension…' : 'Sign in with your signing extension'}
           </button>
         ) : (
           <p className="sign-in-note">
             You sign in with a Nostr key. The safest place for it is a signing extension in this browser, and none was
-            found. Once one is installed, a button for it appears here.
+            found. Install one and reload this page.
           </p>
         )}
-        {error && <p className="sign-in-error" role="alert">{error}</p>}
-        <details open={!hasNip07 || undefined}>
+        {error && <p id="sign-in-error" className="sign-in-error" role="alert">{error.text}</p>}
+        <details open={keyOpen} onToggle={(e) => setKeyOpen(e.currentTarget.open)}>
           <summary>Use a private key</summary>
           <form onSubmit={signInWithKey}>
             <label htmlFor="sign-in-key">Private key</label>
@@ -80,18 +94,20 @@ export const SignInCard: React.FC = () => {
                 type={shown ? 'text' : 'password'}
                 placeholder="nsec1… or 64 hex characters"
                 value={text}
-                onChange={(e) => { setText(e.target.value); setError(''); }}
+                onChange={(e) => { setText(e.target.value); setError(null); }}
+                aria-invalid={error?.way === 'key'}
+                aria-describedby={error?.way === 'key' ? 'sign-in-error' : undefined}
                 autoComplete="off"
                 spellCheck={false}
               />
-              <button type="button" aria-pressed={shown} onClick={() => setShown(!shown)}>Show</button>
+              <button type="button" aria-label="Show the key" aria-pressed={shown} onClick={() => setShown(!shown)}>Show</button>
             </div>
-            <p>Only on a device you trust. The key stays in this tab&apos;s memory; after a reload you enter it again.</p>
-            <button className="sign-in-button sign-in-button-second" disabled={busy || !text.trim()}>Sign in with this key</button>
+            <p>Only on a device you trust. The key is kept in this tab&apos;s memory only, and a reload forgets it.</p>
+            <button className="sign-in-button sign-in-button-second" disabled={!text.trim()} aria-disabled={busy === 'key'}>Sign in with this key</button>
           </form>
         </details>
         {isDevLoginAvailable && (
-          <button className="sign-in-button sign-in-button-dev" disabled={busy} onClick={() => void signIn(devLogin)}>
+          <button className="sign-in-button sign-in-button-dev" onClick={() => void signIn('dev', devLogin)}>
             Development sign-in
           </button>
         )}

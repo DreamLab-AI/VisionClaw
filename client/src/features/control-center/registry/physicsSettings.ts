@@ -57,7 +57,7 @@ export const LAYOUT_MODE_LABELS: Record<string, string> = {
   forceDirected: 'Force directed',
   hierarchical: 'Hierarchical',
   radial: 'Radial',
-  dagLeftRight: 'Hierarchical, left to right',
+  dagLeftRight: 'Hierarchical (DAG)',
   typeClustering: 'Type clustering',
   spectral: 'Spectral',
   clustered: 'Clustered',

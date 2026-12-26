@@ -7,7 +7,7 @@
  * | 1–7            | open SettingsPanel to that section (ADR-2189, registry order) |
  * | /              | Explore: the explore panel (or Settings › Explore) + search |
  * | Cmd/Ctrl+.     | toggle dock (hero mode)                                   |
- * | Esc            | close the SettingsPanel, else the explore drawer          |
+ * | Esc            | close the corner panel with the focus, else the SettingsPanel, else the explore drawer |
  * | ?              | open the generated shortcut sheet                         |
  * | ←/→ ↑/↓        | (native to the focused dial/slider — not intercepted)     |
  *

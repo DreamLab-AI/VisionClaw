@@ -34,7 +34,7 @@ export const AgentOpsSurface: React.FC = () => {
   const bots = useBotsDataOptional();
   const botsData = bots?.botsData ?? null;
   const notice = rosterNotice(bots?.pollingStatus);
-  const { open, setOpen, toggle, offer } = useCornerPanel('left', 'agents');
+  const { cornerId, open, setOpen, toggle, offer } = useCornerPanel('left', 'agents');
   const [selectedKey, setSelectedKey] = useState<string | undefined>(undefined);
   const agents = botsData?.agents;
   const rows = useAgentRows();
@@ -80,7 +80,7 @@ export const AgentOpsSurface: React.FC = () => {
   );
 
   return (
-    <div className="relative flex flex-col items-start gap-2" data-corner-item="agents">
+    <div className="relative flex flex-col items-start gap-2" data-corner-item={cornerId}>
       {open && (
         <CornerPanel
           side="left"

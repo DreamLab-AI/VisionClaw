@@ -786,7 +786,7 @@ const CaseCard: React.FC<CaseCardProps> = ({ view, busy, now, error, rationale, 
 
 export const AcspCaseQueue: React.FC = () => {
   const { cases, openCount, loading, decide } = useBrokerCaseQueue();
-  const { open: expanded, setOpen: setExpanded, toggle } = useCornerPanel('left', 'governance');
+  const { cornerId, open: expanded, setOpen: setExpanded, toggle } = useCornerPanel('left', 'governance');
   const [busyId, setBusyId] = useState<string | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   // Kept here, by case: the cards go when another view or another panel takes their place.
@@ -824,7 +824,7 @@ export const AcspCaseQueue: React.FC = () => {
   };
 
   return (
-    <div className="relative flex flex-col items-start gap-2" data-corner-item="governance">
+    <div className="relative flex flex-col items-start gap-2" data-corner-item={cornerId}>
       {expanded && (
         <CornerPanel
           side="left"

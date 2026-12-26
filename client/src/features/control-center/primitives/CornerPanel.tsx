@@ -9,6 +9,8 @@ import { useControlCenterUI, type CornerSide } from '../state/useControlCenterUI
 import { GlassPanel, type GlassPanelProps } from './GlassPanel';
 
 export interface CornerPanelState {
+  /** Goes on the element around chip and panel as `data-corner-item`: Escape finds the panel by it. */
+  cornerId: string;
   open: boolean;
   /** Opening one closes the other of its side. */
   setOpen: (open: boolean) => void;
@@ -30,7 +32,7 @@ export function useCornerPanel(side: CornerSide, id: string): CornerPanelState {
     if (useControlCenterUI.getState().cornerPanel[side] === null) setOpen(true);
   }, [side, setOpen]);
   useEffect(() => () => setOpen(false), [setOpen]);
-  return { open, setOpen, toggle, offer };
+  return { cornerId: id, open, setOpen, toggle, offer };
 }
 
 export interface CornerPanelProps extends GlassPanelProps {

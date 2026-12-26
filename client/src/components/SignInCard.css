@@ -39,8 +39,8 @@
   font-weight: 600;
   transition: filter var(--transition-fast);
 }
-.sign-in-button:hover:not(:disabled) { filter: brightness(1.15); }
-.sign-in-button:disabled { opacity: 0.5; cursor: not-allowed; }
+.sign-in-button:hover:not(:disabled, [aria-disabled='true']) { filter: brightness(1.15); }
+.sign-in-button:is(:disabled, [aria-disabled='true']) { opacity: 0.5; cursor: not-allowed; }
 .sign-in-button-second { margin-top: var(--space-4); background: hsl(var(--secondary)); color: hsl(var(--secondary-foreground)); }
 .sign-in-button-dev { margin-top: var(--space-5); border-color: #f59e0b; background: transparent; color: #fbbf24; }
 .sign-in-card :is(button, input, summary):focus-visible { outline: 2px solid hsl(var(--primary)); outline-offset: 2px; }

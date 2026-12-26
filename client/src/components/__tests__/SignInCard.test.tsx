@@ -35,13 +35,50 @@ it.each([['0707', /has 4/], [nip19.nsecEncode(KEY).slice(0, -1) + 'x', /not vali
   expect(auth.withKey).not.toHaveBeenCalled();
 });
 
-it('refuses a hex number that is no key', async () => {
-  expect(readSecretKey('0'.repeat(64))).toHaveProperty('key');
+it('refuses a hex number that is no key, in plain words', () => {
+  for (const no of ['0'.repeat(64), 'f'.repeat(64)]) expect(readSecretKey(no)).toEqual({ problem: 'This number is not a possible key.' });
+});
+
+it('keeps the key out of logs, storage, the address and what is said', async () => {
+  const written: unknown[] = [];
+  const spies = (['log', 'info', 'warn', 'error', 'debug'] as const).map((m) => vi.spyOn(console, m).mockImplementation((...a) => { written.push(...a); }));
+  spies.push(vi.spyOn(Storage.prototype, 'setItem').mockImplementation((...a) => { written.push(...a); }) as never);
+  auth.withKey.mockRejectedValueOnce(new Error('no room to store the person'));
   render(<SignInCard />);
-  type('0'.repeat(64));
+  const field = screen.getByLabelText<HTMLInputElement>('Private key');
+  expect([field.type, field.autocomplete, field.name]).toEqual(['password', 'off', '']);
+  type(HEX);
+  const sent = fireEvent.submit(field.form!);
+  expect(sent, 'the browser must not submit the form').toBe(false);
+  expect((await screen.findByRole('alert')).textContent).toBe('no room to store the person');
+  type(`${HEX}ab`);
   press('Sign in with this key');
-  await screen.findByRole('alert');
-  expect(auth.withKey).not.toHaveBeenCalled();
+  expect(screen.getByRole('alert').textContent).not.toContain('0707');
+  expect(field.getAttribute('aria-describedby')).toBe(screen.getByRole('alert').id);
+  expect(JSON.stringify(written) + window.location.href).not.toContain('0707');
+  spies.forEach((s) => s.mockRestore());
+});
+
+it('keeps the form open, with what was typed, when an extension is found meanwhile', () => {
+  const { rerender } = render(<SignInCard />);
+  type('nsec1half');
+  auth.hasNip07 = true;
+  rerender(<SignInCard />);
+  expect(screen.getByRole('button', { name: /signing extension/ })).toBeTruthy();
+  expect(screen.getByLabelText('Private key').closest('details')!.open).toBe(true);
+  expect(screen.getByLabelText<HTMLInputElement>('Private key').value).toBe('nsec1half');
+});
+
+it('lets one use a key while the extension does not answer', async () => {
+  auth.hasNip07 = true;
+  auth.login.mockReturnValueOnce(new Promise(() => {}));
+  render(<SignInCard />);
+  expect(screen.getByLabelText('Private key').closest('details')!.open).toBe(false);
+  press('Sign in with your signing extension');
+  await screen.findByText('Waiting for the extension…');
+  type(HEX);
+  press('Sign in with this key');
+  await waitFor(() => expect(auth.withKey).toHaveBeenCalledOnce());
 });
 
 it('offers the extension only where there is one, and says when it refuses', async () => {
@@ -54,6 +91,8 @@ it('offers the extension only where there is one, and says when it refuses', asy
   render(<SignInCard />);
   press('Sign in with your signing extension');
   expect((await screen.findByRole('alert')).textContent).toBe('declined');
+  press('Sign in with your signing extension');
+  await waitFor(() => expect(auth.login).toHaveBeenCalledTimes(2));
 });
 
 it('offers the development sign-in where the build has it', async () => {

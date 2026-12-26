@@ -179,7 +179,7 @@ export const RoomStrip: React.FC = () => {
   const notice = useRoomStore((s) => s.notice);
   const participants = useRoomStore((s) => s.participants);
   const leave = useRoomStore((s) => s.leave);
-  const { open, setOpen, toggle } = useCornerPanel('right', 'room');
+  const { cornerId, open, setOpen, toggle } = useCornerPanel('right', 'room');
   const draft = useJoinDraft();
   const panelId = useId();
   // Without a key there is no panel, so its place is free.
@@ -198,7 +198,7 @@ export const RoomStrip: React.FC = () => {
   return (
     <div
       className="relative flex flex-col-reverse items-end gap-2"
-      data-corner-item="room"
+      data-corner-item={cornerId}
     >
       <button
         type="button"
