@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 530709ae76e8990342f58e0067a5c5d7692399cc
+verified_commit: bfd5442bae9c3f0e691d832591c9c0bf4cabed71
 verified_paths: [src/services/acsp/forum_confirmation.rs, src/services/signed_decision.rs, src/services/headset_signer.rs, src/handlers/headset_signer_handler.rs, src/handlers/enrichment_proposals_handler.rs, src/adapters/sqlite_enrichment_repository.rs, migrations/sqlite/0008_decision_approver_label.sql, migrations/sqlite/0009_decision_supersessions.sql, migrations/sqlite/0010_case_lifecycle.sql, src/adapters/sqlite_enrichment_repository/lifecycle.rs, src/actors/case_application.rs, src/services/acsp/client.rs, src/actors/elevation_actor.rs, src/actors/decision_elevation_actor.rs, src/services/github_pr_service.rs, src/adapters/sqlite_enrichment_repository/lifecycle_properties.rs, src/adapters/sqlite_enrichment_repository/writer_scan.rs, src/config/security_profile.rs, xr-client/scripts/hud.gd, xr-client/scripts/hud_decisions.gd, client/src/features/control-center/governance/decisionHistory.ts, client/src/features/control-center/governance/AcspCaseQueue.tsx]
 owner: jjohare
 review_trigger: a change to VISIONCLAW_DECISION_APPROVERS labels or to the agent-only sign-off default; leaving development (see the checklist); a `nostr` or `nostr-sdk` version change (NIP-44 properties below); a headset that can hold a signer itself; a request to offer nostrconnect:// pairing
@@ -1082,8 +1082,8 @@ The human's own signer (D5) now also signs the card and the intent of a spoken t
 
 The person's signer now also signs the card and intent of a spoken task and the decision on an agent's result, each compared with what was asked for (`forum_task.rs`, `forum_result.rs`), and every decision in `hud_decisions.gd` takes the shared second press and signs the hash of its body. In `elevation_actor.rs` an approved case waits or closes if not everybody may see its text; it is still claimed from the store and confirmed with the forum directly before the pull request. The clauses hold.
 
-## Re-verified, 2026-12-26 at `530709ae7`
+## Re-verified, 2026-12-26 at `bfd5442ba`
 
-`elevation_actor.rs` changes the reason stored for a request that is not sent again, and no longer logs the reasoning of a decision. This makes the note "an elevation applies exactly what was signed" true for such a request too. D2 holds: the line in the log still has the approver's label. How a decision is signed, admitted and applied did not change.
+`elevation_actor.rs` changes the reason stored for a request that is not sent again, and no longer logs the reasoning of a decision. This makes the note "an elevation applies exactly what was signed" true for such a request too. D2 holds: the line in the log still has the approver's label. How a decision is signed, admitted and applied did not change. A decision is printed without the words of its reasoning (`RecordedDecision`'s `Debug`).
 
 **Not checked clause by clause.** Checked by reading the diff against the decision.

@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 530709ae76e8990342f58e0067a5c5d7692399cc
+verified_commit: bfd5442bae9c3f0e691d832591c9c0bf4cabed71
 verified_paths: [crates/vault-core/src/consistency.rs, crates/vault-core/src/lib.rs, crates/vault/src/model.rs, crates/vault/src/build/turtle.rs, crates/vault/src/whelk.rs, crates/vault/src/validate.rs, crates/vault/src/build/mod.rs, crates/vault/src/propose.rs, crates/vault/tests/probe_consistency.rs, src/actors/elevation_actor.rs]
 owner: jjohare
 review_trigger: the `disjoint-with` key entering ontology/vocabulary.yaml; any proposal to re-enable domain-root disjointness; a WHELK_INCONSISTENT blocker firing on a real proposal
@@ -313,8 +313,8 @@ The gate runs at the same place and on the text that was signed. It still blocks
 
 `src/actors/elevation_actor.rs`: applying a case moved into a method, and `run_consistency_gate` is still called on the signed draft before the pull request, with a block ending the case as failed (line 1998). A case whose text not everybody may see now ends or waits before it reaches the gate. The gate, its codes, the sibling rule and its probes did not change. The two differences recorded on 2026-12-26 stand. The other clauses hold.
 
-## Re-verified, 2026-12-26 at `530709ae7`
+## Re-verified, 2026-12-26 at `bfd5442ba`
 
-`elevation_actor.rs` changes the reason stored for a request that is not sent again, and no longer logs the reasoning of a decision. The consistency gate and its probes did not change.
+`elevation_actor.rs` changes the reason stored for a request that is not sent again, and no longer logs the reasoning of a decision. The consistency gate and its probes did not change. The gate's own warning gives the number of classes that were already unsatisfiable, not their names; what it refuses did not change.
 
 **Not checked clause by clause.** Checked by reading the diff against the decision.
