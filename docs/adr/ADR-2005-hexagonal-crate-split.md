@@ -174,7 +174,6 @@ crates/visionclaw-actors/src`; `git diff --stat` on the same;
 
 Governed paths changed in the Wave 3 landing commit: crates/visionclaw-actors messages: the never-sent `RefreshMetadata` message and its re-exports deleted (ADR-2097), plus `SupervisorActor` now the sole home of that type (ADR-2045 complete); the crate split and dependency direction are unchanged — ADR-2095 in fact relied on it, placing the typed ngm constructor in visionclaw-domain because adapters cannot depend on the server. Decision unaffected; `verified_commit` moved to the landing commit. Gates at that commit: cargo check --workspace --all-targets exit 0, 827 crate + 1600 root + 309 xr-client tests, vitest 809, fmt and lint clean.
 
-
 ## EA-04 source qualification — 2026-09-07
 
 At `e299114056c0bf3ff7ccc22f7a68efe65068e183`, request journalling remains in `src/services/acsp/client.rs`; the decision actor delegates its conditional application claim through `DecisionElevationStore` to `SqliteEnrichmentRepository`. No actor was moved into a crate, no workspace member or Cargo dependency changed, and no dependency-boundary enforcement was introduced. The extraction decision and partial status remain unchanged. The new persistence does not prove independent responsibility or incremental build improvement. Validation: the shared root library suite with `--no-default-features --features solid-pod-embed` passed1,369 tests with six ignored; no release-profile or build-timing claim follows.
@@ -418,11 +417,9 @@ Governed-path changes since `809a859aa`:
 
 No actor moved between crates. **Decision and `partial` status hold.** Re-run: `git diff 809a859aa..7bd25427e -- <verified_paths>`. Checked by reading that diff; `layer_direction` was not re-run for this stamp.
 
-
 ## Scoped source review — 2026-11-14
 
 Reviewed the governed-path delta through `a6d05ed1a8d090e290944ebb8a9c122c7f59ef8c`. The actor changes implement ADR-2192 inside the existing root tree: per-client filter counts and deterministic caps; separate ontology/user constraint caches with one device writer; stored constraint policy routed through the GPU manager and physics supervisor; and archive-before-persist migration of the retired strength setting. The message types change accordingly. No actor is extracted into the actor crate, the crate membership and layer-direction test are unchanged, and the extraction remains partial. Cargo dependency versions move, while CI removes its push trigger and retains pull-request/on-demand definitions. Source review does not repeat the earlier compilation or runtime receipts.
-
 
 ## Scoped source review — 2026-11-15
 
@@ -504,7 +501,6 @@ Governed change in `ed5a5dcea..1c2640eda` (branch `fix/golden-thread-2026-12-20`
 - `src/actors/case_application.rs`, `src/actors/elevation_actor.rs`, `src/actors/decision_elevation_actor.rs` (`d3c1d94e5`, `1c2640eda`): the re-check of unconfirmed requests, the expiry shared by boot and the cycle, and the drive gate's back-off stay in the root crate's actor layer, reading the store through the existing adapter. The class-elevation actor's boot-only reconciliation planner is deleted. No crate boundary, dependency or `Cargo.toml` changes (`crates/` untouched).
 
 **Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
 
 ## Re-verification — 2026-12-21 (`937e89d51`)
 
@@ -1400,3 +1396,21 @@ Two changes met in a merge: the risk tier of the elevation cases, and the librar
 ## One writer for the constraints on the card, 2026-12-26 at `d244bb982`
 
 `src/actors/gpu/`: `ConstraintActor` is gone, with its messages through the GPU manager and the physics supervisor. No dependency or direction changed. The clauses hold; the points under **Differs** stand.
+
+## Re-verified 2026-12-25 (`103423c7e`, the sight of the elevation actor)
+
+The elevation actor's view of the graph is a module of its own beside it. No crate boundary moved.
+
+**Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`2b18d556c`, an approved case can wait)
+
+What everybody may see is looked at in the actor's own files in `src/actors/`, and the domain crate gained one read of the names it holds; no crate boundary moved.
+
+**Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`659a2720a`, an elevation applies exactly what was signed)
+
+The changes are inside `src/actors/` and the store module; no crate boundary moved.
+
+**Not checked clause by clause.** Checked by reading the diff.

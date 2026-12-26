@@ -1039,3 +1039,32 @@ The first form of the shared poll read the list of approvers and the time once f
 `hud_decisions.gd`: Approve and Deny still take two presses, and the second now counts from when its question has been drawn. What is signed and sent is untouched.
 
 **Not checked clause by clause.** Checked by reading the diff.
+
+## Note — 2026-12-25: an elevation applies exactly what was signed
+
+The elevation actor publishes the draft an approval was signed for, byte for byte, or nothing. The commit carries the digest of that draft.
+
+- If the draft may not be published as it stands, the case ends as `failed` and is not retried. The approval stays on record. The class is proposed again as a new case, which names the old one (`replaces`) and needs a decision of its own (`close_to_propose_anew`).
+- An open case whose text is from an earlier version is closed (`expired`) at boot, before the relay intake starts, and makes room for a new case in the same way.
+- While the server cannot judge a draft, the approved case waits: it stays `approved`, or goes back there from `applying`, under the cause `waiting` (`hold_application`), and is tried again once a cycle. As long as it goes on waiting its log does not grow. A supersession stops it as before, and a claim needs the outcome in force as before (I1, I2).
+- The case history and the lifecycle view give one general phrase as the reason (`NOT_NOW` in `src/actors/elevation_sight.rs`), and the view says in `nothing_proposed` when no cases are opened at all. `exact_reason` is added for a person who may see everything the draft names.
+
+A case that closed only because its request may not be sent again does not keep its class from being proposed again, as a new case.
+
+## Re-verified 2026-12-25 (`103423c7e`, the sight of the elevation actor)
+
+A request that not everybody may see is only looked up at the relay and not sent again. How a decision is signed and admitted did not change.
+
+**Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`2b18d556c`, an approved case can wait)
+
+The new transitions and the text made anew are described in the note of this day; how a decision is signed and admitted did not change.
+
+**Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`659a2720a`, an elevation applies exactly what was signed)
+
+The state table in `lifecycle.rs` has the same twenty moves; closing a case to propose it anew uses two of them. The note on applying exactly what was signed describes the code. Admission, approver labels and headset signing are unchanged.
+
+**Not checked clause by clause.** Checked by reading the diff.

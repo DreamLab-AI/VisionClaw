@@ -405,3 +405,15 @@ Two points the reviewer left open after the fifth read. A page whose earlier sig
 ## A helper for tests, 2026-12-26 at `5c07a8e91`
 
 `lifecycle.rs` gained a helper compiled for tests only. What `vault apply` records, and when, is unchanged. The points of the record hold.
+
+## Re-verified 2026-12-25 (`2b18d556c`, an approved case can wait)
+
+The state table gained the wait of an approved application; `vault apply` still writes only after a confirmed decision.
+
+**Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`659a2720a`, an elevation applies exactly what was signed)
+
+`vault apply` uses neither the wait nor the closing. The claim, the outcome in force and the refusal of a retry are the same for its cases.
+
+**Not checked clause by clause.** Checked by reading the diff.

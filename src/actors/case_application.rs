@@ -144,6 +144,16 @@ pub(crate) async fn fail(repo: &SqliteEnrichmentRepository, case_id: &str, reaso
     }
 }
 
+/// The application waits and keeps its approval
+/// ([`SqliteEnrichmentRepository::hold_application`]), logged once per reason.
+pub(crate) async fn wait(repo: &SqliteEnrichmentRepository, case_id: &str, reason: &str) {
+    match repo.hold_application(case_id, reason).await {
+        Ok(true) => info!("[Application] case {case_id} waits: {reason}"),
+        Ok(false) => {}
+        Err(e) => warn!("[Application] wait of {case_id} not recorded: {e}"),
+    }
+}
+
 /// The ids of every case under `prefix` in `state`.
 pub(crate) async fn cases_in(
     repo: &SqliteEnrichmentRepository,
@@ -654,7 +664,7 @@ struct Streak {
     first_waiting: Option<i64>,
 }
 
-/// The [`Streak`] of `log`. A claim, or an automatic
+/// The [`Streak`] of `log`. A claim, a wait, or an automatic
 /// retry, between them does not break the run; anything else (a decision, a
 /// deliberate retry by a person, any other failure) does.
 fn unconfirmed_streak(
@@ -680,6 +690,7 @@ fn unconfirmed_streak(
                 _ => {}
             }
         } else if t.cause == Cause::Claim.as_str()
+            || t.cause == Cause::Waiting.as_str()
             || (t.cause == Cause::Retry.as_str() && t.reason.as_deref() == Some(automatic.as_str()))
         {
             continue;

@@ -166,7 +166,6 @@ Governed change in `ed5a5dcea..1c2640eda` (branch `fix/golden-thread-2026-12-20`
 
 **Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
-
 ## Re-verification — 2026-12-21 (`937e89d51`)
 
 Governed change in `1c2640eda..937e89d51` to `src/actors/elevation_actor.rs` (branch `fix/golden-thread-2026-12-20`, an independent review; ADR-2233 note of the same date): the open-case budget, the unconfirmed-request bound and its receipt, and when the decision subscription starts. `run_consistency_gate`, the `WHELK_INCONSISTENT` blocker and the probes are untouched. The decision holds.
@@ -291,3 +290,21 @@ Change of 2026-12-26 (`b4ebfd738`): the credential loop of `validate.rs` now ask
 ## One poll, and two points of the vault review, 2026-12-26 at `3014b05ef`
 
 `elevation_actor.rs` lost its copy of the pull-request poll. The consistency gate and its probe are untouched. The clauses hold.
+
+## Re-verified 2026-12-25 (`103423c7e`, the sight of the elevation actor)
+
+The consistency gate itself did not change. A draft that not everybody may see fails before it reaches the gate.
+
+**Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`2b18d556c`, an approved case can wait)
+
+The gate runs on the page that goes out, also where its references were brought up to date; it still fails closed.
+
+**Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`659a2720a`, an elevation applies exactly what was signed)
+
+The gate runs at the same place and on the text that was signed. It still blocks, and a blocked case still fails with its reason.
+
+**Not checked clause by clause.** Checked by reading the diff.

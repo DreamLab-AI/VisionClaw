@@ -172,3 +172,9 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 `visibility_filter.rs` changes how the slug of a class IRI is judged, which only the ontology reads ask. What a share shows is as before.
 
 **Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`2b18d556c`, an approved case can wait)
+
+The filter gained a list of hidden names in a given spelling; what a share shows did not change.
+
+**Not checked clause by clause.** Checked by reading the diff.

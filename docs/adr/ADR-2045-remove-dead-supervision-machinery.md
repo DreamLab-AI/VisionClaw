@@ -416,3 +416,15 @@ Where an earlier section says, in any wording, that the decision holds or is una
 ## One poll, and two points of the vault review, 2026-12-26 at `3014b05ef`
 
 `src/actors/mod.rs` gained one line, the module of the shared poll. Neither of the two mechanisms came back. The clauses hold.
+
+## Re-verified 2026-12-25 (`103423c7e`, the sight of the elevation actor)
+
+One module was added to the list. No supervision came back.
+
+**Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`2b18d556c`, an approved case can wait)
+
+The actor module list has the elevation actor's view and otherwise main's; no supervisor came back.
+
+**Not checked clause by clause.** Checked by reading the diff.

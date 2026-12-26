@@ -175,6 +175,7 @@ fn encode_path(path: &str) -> String {
         .join("/")
 }
 
+#[derive(Clone)]
 pub struct GitHubPRService {
     token: String,
     owner: String,
@@ -868,7 +869,7 @@ impl Default for GitHubPRService {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     #[test]
@@ -935,6 +936,8 @@ mod tests {
         commits: HashMap<String, String>,
         prs: Vec<FakePr>,
         log: Vec<String>,
+        /// The body of every request that had one.
+        sent: Vec<Value>,
         counter: u64,
         /// `Some(true)`: the next `POST pulls` registers a PR on the right head
         /// commit and answers 422; `Some(false)`: the same on a different commit.
@@ -985,6 +988,9 @@ mod tests {
         };
         st.log.push(line);
         let payload: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
+        if !payload.is_null() {
+            st.sent.push(payload.clone());
+        }
 
         if method == "GET" {
             if let Some(branch) = rest.strip_prefix("git/ref/heads/") {
@@ -1125,6 +1131,12 @@ mod tests {
         let svc = GitHubPRService::with_config("tok".into(), "o".into(), "r".into(), "main".into())
             .with_api_base(format!("http://{addr}"));
         (svc, state)
+    }
+
+    /// [`start_fake`] for the actors' tests: the service, and what it was sent.
+    pub(crate) fn fake() -> (GitHubPRService, impl Fn() -> Vec<Value>) {
+        let (service, state) = start_fake();
+        (service, move || state.lock().unwrap().sent.clone())
     }
 
     fn log_of(state: &Shared) -> Vec<String> {

@@ -435,3 +435,9 @@ Since that check `docs/DATA-authority-erasure.md` alone changed among the cited 
 `visibility_filter.rs` judges the slug of a class IRI by the link on record, and without one by names behind folders. Who sees which node is as before.
 
 **Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`2b18d556c`, an approved case can wait)
+
+The filter gained a list of hidden names in a given spelling; relation laws are not touched.
+
+**Not checked clause by clause.** Checked by reading the diff.

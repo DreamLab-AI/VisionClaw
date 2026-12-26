@@ -442,7 +442,6 @@ Governed change in `ed5a5dcea..1c2640eda` (branch `fix/golden-thread-2026-12-20`
 
 The decision holds; the expiry commitment is now met while the server runs, not only at boot. Not run: the probe itself (it needs the dev container and a live server).
 
-
 ## Re-verification — 2026-12-21 (`937e89d51`)
 
 Governed change in `1c2640eda..937e89d51` (branch `fix/golden-thread-2026-12-20`, an independent review; ADR-2233 note of the same date):
@@ -611,3 +610,21 @@ A page drafted for a concept names the server's own `did:nostr` key as the one a
 ## One poll, and two points of the vault review, 2026-12-26 at `3014b05ef`
 
 The poll for merged and closed pull requests moved from `elevation_actor.rs` to `pull_request_poll.rs`, shared with the decision elevations. The words of the receipts, the statuses in the store and the skipping of an overlapping run are the same. The clauses hold.
+
+## Re-verified 2026-12-25 (`103423c7e`, the sight of the elevation actor)
+
+What the elevation actor proposes comes from public pages only. What this record counts and joins is as before.
+
+**Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`2b18d556c`, an approved case can wait)
+
+An elevation case can wait with its approval; the conditions of this record are checked as before.
+
+**Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified 2026-12-25 (`659a2720a`, an elevation applies exactly what was signed)
+
+An elevation case whose text is not published ends as failed. Its recorded decision is unchanged, so the KPIs of this record count it as before, and no system actor decides anything.
+
+**Not checked clause by clause.** Checked by reading the diff.
