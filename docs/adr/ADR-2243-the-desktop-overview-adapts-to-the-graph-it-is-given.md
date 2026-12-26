@@ -40,72 +40,15 @@ Nineteen hues cannot all stay apart for every colour-vision type. In normal, pro
 ## Verification
 `npx vitest run` (edgeDensity, litEdges, edgeStyle, highlightMask, sceneFitBounds, useCameraAutoFit, useGraphSelection, labelBudget, GraphLegend, RightDrawer, domainColors); `cargo test --test domain_palette_parity` in `xr-client/rust`.
 
-## Re-verified 2026-12-23 (`a034ffa42`, the revamp branches on main)
-
-Main's shown path (`HIGHLIGHT_PATH`) and this record's receding nodes had both taken bit 5 of the highlight mask; receding now uses bit 6. A node on a shown path is emphasised like a neighbour: it never recedes, keeps its name, and glows even past forty emphasised nodes. It has no ring.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the merged tree; the client suite passed (2,490 tests).
-
-## Re-verified 2026-12-24 (`ba67ad362`, positions-only repeats)
-
-`useCameraAutoFit.ts`: point 5 gains one case (ADR-2251). When nodes are moved to a later snapshot and the camera is still where the last fit left it, with no press or wheel since, it is framed again and follows for another twenty seconds. A press, the wheel or any other camera move still ends it. Checked by `useCameraAutoFit.test.ts`; the `xr-client` palette parity test was not run again, as no colour changed.
-
 ## Amended 2026-12-24 (`a53af14d4`, the ring always finds the selection)
 
 Point 2 said the selected node has a ring in front of everything. It had none with glow switched off, nor when it was in a population drawn as gems (ontology or agents beside a larger knowledge body), because the ring rode on the sprite population's glow. The ring is now planned apart from the glow (`haloPlan.ts`): the selected and the hovered node have it in every population and under every `nodes.bloomScope`. `off` still removes every glow. A node no population draws has no ring. Checked by `haloPlan.test.ts` and software-rendered captures; not on a real GPU.
 
 Point 6 also covers the Agents and shared-room panels: they are marked as covering the canvas, so labels and a framed selection stay out from under them.
 
-## Re-verified 2026-12-24 (`628f51b63`)
+## Last check
 
-`OverviewNodes.tsx`: the ring and glow are also planned again when the members of a population change at the same count (before, only a new count was seen), and nothing is allocated per frame to find that out. What has a ring or a glow is unchanged. **The decision holds.** Checked by reading the diff; the client suite passed.
-
-## Re-verified 2026-12-24 (`b00727da4`, the desktop after a reconnect)
-
-`useGraphSelection.ts`: the selection follows its page when a new graph numbers it differently, without moving the camera; if the page has gone and another has its number, nothing is selected. What a selection looks like and how it is framed are unchanged.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the client suite passed.
-
-## Re-verified 2026-12-24 (`3ad9e187a`, sign-out and withdrawn pages)
-
-`useGraphSelection.ts`: a page that the server no longer gives is deselected, one that a filter may hide stays chosen without its name, and search hits are found again in a new graph. What the overview draws and how it fits is the same.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the client suite passed.
-
-## Re-verified 2026-12-25 (`9fa6e55b4`, one value per setting)
-
-The overview lines have an opacity of their own (`graphView.overviewEdges.opacity`, 0 to 1), filled from the old curve; the density rule is worked out for its shipped value, as before. The fit reads the cloud's `radiusInGraphs`.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`2175efee9`, feat(client): page and ontology nodes shine in their own colour)
-
-The glow was a fixed blue or violet, dimmed by quality, age and authority; it hid the colour
-scale. Gem Glow and Gem Pulse act now, four controls without effect are gone, and Gem IOR is
-called Edge Reflection, since it acts on edges alone (ADR-2273).
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-25 (`3519d59f4`, feat(client): Fit frames what a filter leaves)
-
-While a clause of Explore is active the dock's button reads Fit matches and frames the nodes that pass.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-26 (`793521f42`, fix(client): Fit matches frames the rows the Explore panel counts)
-
-From the review of 216e4ed8a: the camera followed a changed filter, a shown path or an all-passing clause
-left the button without effect, and the tests did not notice an inverted mask.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Checked 2026-12-26 at `2092e3cfe`, clause by clause
-
-**Every clause in force holds in the source.** 17 clauses hold, 0 differ, 0 cannot be shown from the source, 1 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
-
-7 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
-
-Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+**Checked clause by clause on 2026-12-26 at `2092e3cfe`.** **Every clause in force holds in the source.** 17 clauses hold, 0 differ, 0 cannot be shown from the source, 1 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
 **Holds**
 
@@ -126,3 +69,14 @@ Where an earlier section says, in any wording, that the decision holds or is una
 - 7: every corpus domain has its own colour on desktop and XR (`client/src/features/graph/utils/domainColors.ts:4-24`, `xr-client/rust/src/domain_palette.rs`)
 - 7: long legend lists fold behind a button showing the remaining colours and naming them (`client/src/features/graph/explore/GraphLegend.tsx`)
 - Consequence: added colours keep CIEDE2000 7.5 or more in normal, protan and deutan; tritan minimum 5.4 (supply chains and finance); robotics and infrastructure 4.5 in deutan (`domainColors.ts`, `colourScience.ts`)
+
+**Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
+
+- **2026-12-23, `a034ffa42`.** Main's shown path (`HIGHLIGHT_PATH`) and this record's receding nodes had both taken bit 5 of the highlight mask; receding now uses bit 6. A node on a shown path is emphasised like a neighbour: it never recedes, keeps its name, and glows even past forty emphasised nodes. It has no ring.
+- **2026-12-24, `ba67ad362`.** `useCameraAutoFit.ts`: point 5 gains one case (ADR-2251). When nodes are moved to a later snapshot and the camera is still where the last fit left it, with no press or wheel since, it is framed again and follows for another twenty seconds. A press, the wheel or any other camera move still ends it. Checked by `useCameraAutoFit.test.ts`; the `xr-client` palette parity test was not run again, as no colour changed.
+- **2026-12-24, `b00727da4`.** `useGraphSelection.ts`: the selection follows its page when a new graph numbers it differently, without moving the camera; if the page has gone and another has its number, nothing is selected. What a selection looks like and how it is framed are unchanged.
+- **2026-12-24, `3ad9e187a`.** `useGraphSelection.ts`: a page that the server no longer gives is deselected, one that a filter may hide stays chosen without its name, and search hits are found again in a new graph. What the overview draws and how it fits is the same.
+- **2026-12-25, `9fa6e55b4`.** The overview lines have an opacity of their own (`graphView.overviewEdges.opacity`, 0 to 1), filled from the old curve; the density rule is worked out for its shipped value, as before. The fit reads the cloud's `radiusInGraphs`.
+- **2026-12-25, `2175efee9`.** The glow was a fixed blue or violet, dimmed by quality, age and authority; it hid the colour scale. Gem Glow and Gem Pulse act now, four controls without effect are gone, and Gem IOR is called Edge Reflection, since it acts on edges alone (ADR-2273).
+
+**Earlier wording.** This entry replaced 10 sections on 2026-12-26; 7 of them said that they were not checked clause by clause or against the decision. Their full text, with test counts and moved line numbers, is in `git show 82fceb5d2:docs/adr/ADR-2243-the-desktop-overview-adapts-to-the-graph-it-is-given.md`; a pointer elsewhere in this record to a re-verification means that text.

@@ -50,91 +50,9 @@ relates: [ADR-2076, ADR-2236, ADR-2242]
 ## Verification
 `xr-client/rust/tests/secure_connections.rs` drives the real pumps against a local TLS server: valid, first use, confirmed, changed, stolen certificate without its key, public then self-signed, expired, not yet valid, wrong host, unknown issuer, plain server on a TLS address and the reverse, reconnection. `tests/unit/test_connection_guide.gd` does it through the production scene and panel, HTTP included; `test_stick_travel.gd`, `test_passthrough.gd`. Reviewed by separate agents and by mutation on 2026-12-23. Images: `tests/visual/connection_capture.gd`. The arm64 library was built. **Partial**: no headset has run this, there is no APK, and passthrough has not been seen on a Quest.
 
-## Re-verified 2026-12-24 (`07010ff1c`, fault testing finished)
+## Last check
 
-`secure.rs` gains tests and one stand-in for the peer address that exists only in test builds; the line that reads the address is split in two and decides as before. All 14 faults planted in `transport.rs`, and 67 of the 69 outstanding ones, are now caught. The other two fail closed: another check still rejects the address, or a padded fingerprint is refused.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; before the merge of main, which touches no headset file, the headset's Rust tests passed and the GUT suite gave 862 of 865 passed, 3 pending for want of a GL renderer. No headset was used.
-
-## Re-verified 2026-12-24 (`ec0f1129d`, ADR-2260)
-
-`transport.rs`: the room's connection can also send a text saying what the user points at, once the server has shown that it takes one. How a server is judged, and the sign-in with the weakness recorded above, are untouched.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (804 passed, 3 ignored) and the GUT suite headless (870 passed, 3 pending, of 873). No headset was used.
-
-## Re-verified 2026-12-24 (`1de00147b`, ADR-2262)
-
-The review trigger applies: hold to talk is a new kind of connection. It opens `/ws/speech` through `secure.rs` and the same `connect_ws` as the graph socket, so a server is judged and pinned alike, and it signs its upgrade with the same key and no prompt. It is stricter in one way: voice is refused on an unencrypted connection to another machine. In `transport.rs` one function is renamed and three are opened to the crate.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (818 passed, 3 ignored) and the GUT suite headless (900 passed, 3 pending, of 903). No headset was used.
-
-## Re-verified 2026-12-24 (`1c09c7041`, review of ADR-2263)
-
-`connection_panel.gd`: the second of two presses counts from 0.6 s, not 0.4 s, and an early one starts the wait again. Trust, pins and the addresses accepted are untouched.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (805 passed, 3 ignored) and the GUT suite headless (933 passed, 3 pending, of 936). No headset was used.
-
-## Re-verified 2026-12-24 (`dfe091728`, ADR-2264)
-
-The weakness recorded above is closed: the room sign-in names the address dialled. `transport.rs` builds that address, for the graph socket as well, from the host and port it connects to. `secure.rs` gains two kinds of problem, a server that is too old and a refused sign-in; `connection_guide.gd` has words for them and `net_trust.gd` retries them once a minute. How a server's certificate is judged is untouched.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the headset's Rust tests (808 passed, 3 ignored) and the GUT suite headless (934 passed, 3 pending, of 937) pass. No headset was used.
-
-## Re-verified 2026-12-24 (`b1228a888`, merge of ADR-2262 with ADR-2263)
-
-Each side was verified on its own above. In the scripts both changed, the one function touched by both is `_apply_hands_focus`: losing focus now lets go of a held node and stops a recording. The merge adds one rule: no decision counts while the voice card shows.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by comparing what each side changed since `df7996110`, and by the full headset suite on the merge.
-
-## Re-verified 2026-12-24 (`5f78b4651`, review of ADR-2264 and main taken in)
-
-`transport.rs`: a server that is busy or saw the answer too late is retried like a lost connection; other refusals are still retried once a minute. The signed upgrade is shared with the voice socket, from main. `connection_guide.gd`: the room's refusal stays on the notice line when the graph connects. How a certificate is judged is untouched.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the headset's Rust tests (828 passed, 3 ignored) and the GUT suite headless (979 passed, 3 pending, of 982) pass. No headset was used.
-
-## Re-verified 2026-12-24 (`c0768af8e`, headset tidy)
-
-`transport.rs` calls the shared room-frame reader under its new name. Encryption, pinning and the connection are untouched.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-24 (`d7320614c`, the headset's menus)
-
-`connection_guide.gd` changes a comment. The connection panel is opened from Settings › Server. While a certificate waits for the wearer's word, or the connection is down, `graph_parity.gd` no longer asks the server for physics, settlement or the demonstration.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`d65fb03f0`, small truths in the headset)
-
-`connection_guide.gd`: choosing the server already in use, however it is written, no longer goes through `use_server()`: nothing is forgotten, and only what is down is dialled. The comparison takes in the HTTP and Codescape addresses. Certificates, pins and the questions about them are untouched.
-
-## Re-verified 2026-12-25 (`3f1100cc0`, the size of a room is a setting)
-
-`stick_travel.gd` and `passthrough.gd` take the reach of a teleport and of the veil from the size of the room (ADR-2271). Connections, trust and the address panel are untouched.
-
-## Re-verified 2026-12-25 (`1a1d93ddc`, the headset signs its body)
-
-`transport.rs` passes an empty body to the signer for the upgrade, a `GET`, whose event is as before. Encryption and pins are untouched.
-
-## Re-verified 2026-12-25 (`54dd290d3`, voice on a local network)
-
-Rule 5 as amended above: `secure.rs` refuses an unencrypted connection for voice unless the address reached is on a home network (`is_home_network`); `is_local_network` for rule 2 is the same list as before. Certificates and pins are untouched. For voice `localhost` must have reached this device. The server page, the notice and the address screen say one sentence of an unencrypted server.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`b6c9fcde5`, the headset's pieces together)
-
-Several branches of the headset meet here, each verified on its own above. Where they touch the same files, both changes stand and nothing of this record is altered by their meeting.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Checked 2026-12-26 at `2092e3cfe`, clause by clause
-
-**Holds as far as the source can show.** 20 clauses hold, 0 differ, 1 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
-
-11 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
-
-Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+**Checked clause by clause on 2026-12-26 at `2092e3cfe`.** **Holds as far as the source can show.** 20 clauses hold, 0 differ, 1 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
 **Not shown**
 
@@ -163,18 +81,19 @@ Where an earlier section says, in any wording, that the decision holds or is una
 - 9: on thumbstick controllers the right stick turns 30 degrees and teleports and the left flies; trackpads fly as before (`xr-client/scripts/graph_scene.gd:102`, `stick_travel.gd`)
 - 9: no turn or teleport while pointing at the panel or menu, or holding something (`xr-client/scripts/graph_scene.gd:4095-4103`)
 
-## Re-verified 2026-12-25 (`d238bd563`, one second press)
+**Read since, on 2026-12-26 unless a line says otherwise.** Only what had changed in the cited files was read, not every clause again. What a line says of a commit holds for that commit.
 
-`connection_panel.gd`: its two presses go by the script all four places share. `stick_travel.gd`: a teleport reaches as far as the room, and how flat its ray may be follows. Connections, trust and the addresses accepted are untouched.
+- **`d40acfde3`.** `connection_panel.gd` takes the shared second press and keeps its 0.8 s, and `transport.rs` gives the address to sign; encryption and pinning are untouched. Between the merge and `b3c7a4f9d` rule 5 failed on a server with a task board: over an unencrypted home network the headset asked about its last task, the server refused, and Voice went off. Tasks are no longer offered or asked for there. The clauses hold.
 
-**Not checked clause by clause.** Checked by reading the diff.
+**Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 
-## Re-verified 2026-12-25 (`6d39237a8`, tasks and results by headset)
+- **2026-12-24, `07010ff1c`.** `secure.rs` gains tests and one stand-in for the peer address that exists only in test builds; the line that reads the address is split in two and decides as before. All 14 faults planted in `transport.rs`, and 67 of the 69 outstanding ones, are now caught. The other two fail closed: another check still rejects the address, or a padded fingerprint is refused.
+- **2026-12-24, `1de00147b`.** The review trigger applies: hold to talk is a new kind of connection. It opens `/ws/speech` through `secure.rs` and the same `connect_ws` as the graph socket, so a server is judged and pinned alike, and it signs its upgrade with the same key and no prompt. It is stricter in one way: voice is refused on an unencrypted connection to another machine.
+- **2026-12-24, `dfe091728`.** The weakness recorded above is closed: the room sign-in names the address dialled. `transport.rs` builds that address, for the graph socket as well, from the host and port it connects to. `secure.rs` gains two kinds of problem, a server that is too old and a refused sign-in; `connection_guide.gd` has words for them and `net_trust.gd` retries them once a minute. How a server's certificate is judged is untouched.
+- **2026-12-24, `5f78b4651`.** `transport.rs`: a server that is busy or saw the answer too late is retried like a lost connection; other refusals are still retried once a minute. The signed upgrade is shared with the voice socket, from main. `connection_guide.gd`: the room's refusal stays on the notice line when the graph connects. How a certificate is judged is untouched.
+- **2026-12-24, `d7320614c`.** `connection_guide.gd` changes a comment. The connection panel is opened from Settings › Server. While a certificate waits for the wearer's word, or the connection is down, `graph_parity.gd` no longer asks the server for physics, settlement or the demonstration.
+- **2026-12-25, `d65fb03f0`.** `connection_guide.gd`: choosing the server already in use, however it is written, no longer goes through `use_server()`: nothing is forgotten, and only what is down is dialled. The comparison takes in the HTTP and Codescape addresses. Certificates, pins and the questions about them are untouched.
+- **2026-12-25, `54dd290d3`.** Rule 5 as amended above: `secure.rs` refuses an unencrypted connection for voice unless the address reached is on a home network (`is_home_network`); `is_local_network` for rule 2 is the same list as before. Certificates and pins are untouched. For voice `localhost` must have reached this device. The server page, the notice and the address screen say one sentence of an unencrypted server.
+- **2026-12-25, `6d39237a8`.** `transport.rs` gives the address of a socket to whoever signs for it. Encryption and pinning are untouched; without them a result is not decided on, and over a network no task is taken (ADR-2262).
 
-`transport.rs` gives the address of a socket to whoever signs for it. Encryption and pinning are untouched; without them a result is not decided on, and over a network no task is taken (ADR-2262).
-
-**Not checked clause by clause.** Checked by reading the diff.
-
-## Re-verified, 2026-12-26 at `d40acfde3`
-
-`connection_panel.gd` takes the shared second press and keeps its 0.8 s, and `transport.rs` gives the address to sign; encryption and pinning are untouched. Between the merge and `b3c7a4f9d` rule 5 failed on a server with a task board: over an unencrypted home network the headset asked about its last task, the server refused, and Voice went off. Tasks are no longer offered or asked for there. The clauses hold.
+**Earlier wording.** This entry replaced 18 sections on 2026-12-26; 13 of them said that they were not checked clause by clause or against the decision. Their full text, with test counts and moved line numbers, is in `git show 82fceb5d2:docs/adr/ADR-2246-the-headset-encrypts-every-connection-and-pins-a-self-signed-server.md`; a pointer elsewhere in this record to a re-verification means that text.

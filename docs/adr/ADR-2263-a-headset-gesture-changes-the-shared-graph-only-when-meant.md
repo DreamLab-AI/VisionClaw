@@ -49,161 +49,9 @@ acceptance_boundary: headless GUT drives the real scene with scripted controller
 ## Verification
 `xr-client/tests/unit/test_hand_safety.gd` and `test_press_ownership.gd`, headless GUT on Godot 4.8 beta 2; 21 faults planted in the guards: 20 were caught at once, and the one that was not has its own test now. A second review drove `test_decisions.gd`, `test_one_aim.gd` and `test_panel_order.gd` too and planted 30 more: 23 were caught, and the seven that were not have tests now that catch them. Before and after pictures of item 6 were rendered in software GL. No headset and no live server.
 
-## Re-verified 2026-12-24 (`b1228a888`, merge of ADR-2262 with ADR-2263)
+## Last check
 
-Each side was verified on its own above. In the scripts both changed, the one function touched by both is `_apply_hands_focus`: losing focus now lets go of a held node and stops a recording. The merge adds one rule: no decision counts while the voice card shows.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by comparing what each side changed since `df7996110`, and by the full headset suite on the merge.
-
-## Re-verified 2026-12-24 (`c0768af8e`, headset tidy)
-
-`graph_scene.gd` lost a signal, a constant and a handler nothing used, charges the batched text's one draw call to the frame budget, and has two corrected comments. `hud.gd` lost two variables that were written and never read. No gesture, hold or guard changes.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-24 (`ed69d89ac`, Mute and text near the wearer)
-
-`graph_scene.gd` hands Mute to the beat, voice and the panel, keeps it, and puts the selected node's name under the limit on a text's size near the wearer. `hud.gd`: the Mute button works and names what it covers, and the header's microphone badge says when it is on. No gesture and no second press changed.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-24 (`116afaf29`, review of the headset tidy)
-
-`graph_scene.gd` hands the aim rays to `held_view.gd`, counts selection marks and room marks in the frame budget, starts muted when the settings file is damaged, and looks for the camera in its own tree. `hud.gd`: the Key says "No community" for community 0, and that links lose a little strength as they breathe. Hands and rays are still drawn after the panels with the depth test on. No gesture, hold or guard changes.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-24 (`f0e9e1c2c`, silent agents)
-
-`graph_scene.gd` shows an agent that has been silent for a minute as silent (ADR-2266). `hud.gd`: the Key and the Swarm tab have a row and a colour for "No word". No gesture, hold or guard changes.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-24 (`14e5100e0`, crowd and badges)
-
-`graph_scene.gd` adds `crowd_view.gd`, which draws the people's and agents' bodies, and gives the agents' badges room (ADR-2268). `hud.gd`: one more row in the Key. The guards are untouched; what a ray must hit gets smaller with a body near the wearer.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-24 (`b7f975fce`, review of the crowd branch)
-
-`graph_scene.gd`: a blocked agent is amber, its badge and its Swarm row come first; the line in the view and hulls that are asked for count in the frame budget. What a gesture may change is untouched.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-24 (`396be81c4`, script time and main with the desktop)
-
-`graph_scene.gd`: the badges' places are looked for eight times a second instead of fifteen. The guards are untouched.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-24 (`935a0726a`, hulls come back after a partial cut)
-
-`graph_scene.gd` hands the budget's answer about hulls to `graph_parity.gd`, which follows it after a pause (ADR-2268, decision 13). The guards are untouched.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-24 (`d7320614c`, the headset's menus)
-
-The two presses, the 0.8 seconds, the shield under a card, drawing order and claims are as decided; Approve and Deny are in `hud_decisions.gd` now, and Later beside them takes one press because it decides nothing. Unpin All is gone. The demonstration and arranging the graph round a node now take the two presses too, unless the room has said that nobody else is in it. The node menu stands on the way to the node, at most 2 m off, and still takes every press aimed at it. A line to be read beside the panel stands above it.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; `test_decisions.gd`, `test_hand_safety.gd`, `test_press_ownership.gd`, `test_one_aim.gd` and `test_panel_order.gd` pass. No headset.
-
-## Re-verified 2026-12-24 (`f584eb300`, titles in Rust and far shapes)
-
-`graph_scene.gd`: titles are chosen in Rust, and the 4 Hz chores take turns. No gesture and no guard is touched.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-24 (`cc4cb2e7d`, the headset names the page)
-
-A refused or ended drag is one more way in which a hold ends, and it too sends one end and nothing after. The two presses and the shields are untouched.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; `test_hand_safety.gd` passes. No headset.
-
-## Re-verified 2026-12-25 (`9ab044389`, a full room in 47 calls, and pages in layout messages)
-
-A refused or ended drag opens the hand, and messages name the page. What a gesture must be to change the graph is untouched.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`2a69fcffa`, pointers with the frames, a route in two calls)
-
-`graph_scene.gd`: one line, which tells the texts when a memory route is shown. No gesture changes.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`c149ba9b8`, both grips in a room again)
-
-`graph_scene.gd`: both grips take the room one is in again (ADR-2166, item 5), and Fit view puts it back in the dark. That is the wearer's own view: nothing is sent, and the shared graph is not changed by it. `hud.gd`: the words of a hint.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`21ba01c35`, both grips turn about the boxes)
-
-`graph_scene.gd`: both grips turn and scale about the middle of the boxes at any size, and end when the space changes, the view goes dark, the server changes or the headset is taken off or loses focus; one must open before they start again. That is the wearer's own view: nothing is sent, and the shared graph is not changed by it.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`9f5b4b73c`, spoken replies)
-
-`graph_scene.gd`: the new Spoken replies switch reaches the voice control. `hud.gd`: one line that passes the state of the new Spoken replies switch to its page. Nothing is sent to the shared graph by it.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`2f195c030`, fixes to spoken replies)
-
-The merge joins two changes checked before, each above. The scripts now differ from main only by the Spoken replies switch and its key.
-
-## Re-verified 2026-12-25 (`d65fb03f0`, small truths in the headset)
-
-`graph_scene.gd`: a sensor that says "not worn" and never takes it back no longer keeps both grips off; both opened and closed again, seen and in focus, count as wearing it. That is the wearer's own view: nothing is sent. `hud.gd`: two small doors for the Agents page, a line of text under its list and whether that list is open.
-
-## Re-verified 2026-12-25 (`3f1100cc0`, the size of a room is a setting)
-
-The range of a ray is given to the picking instead of fixed at 30 m, and the grips' ends are metres of the room. What changes the shared graph, and when, is untouched; both grips still change the wearer's own view only. Names and flight follow the size of the room; both change only what the wearer sees.
-
-## Re-verified 2026-12-25 (`1a1d93ddc`, the headset signs its body)
-
-`graph_scene.gd` and `hud_decisions.gd` sign a write for the text of its body and send that text. When something is written is untouched.
-
-## Re-verified 2026-12-25 (`b6c9fcde5`, the headset's pieces together)
-
-Several branches of the headset meet here, each verified on its own above. Where they touch the same files, both changes stand and nothing of this record is altered by their meeting.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`9fa6e55b4`, one value per setting)
-
-`graph_scene.gd`: the Spread, Spheres and distance buttons take step, range and default from the server's table; with LinLog on, Spread writes the scaling ratio. `hud.gd` passes on whether the hierarchy's spheres act. Which gesture writes is unchanged.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`cf2fbcf26`, one value per setting, second part)
-
-`graph_scene.gd`: a press on Spread moves the stored numbers by a ratio and the opposite press restores them; Spheres writes nothing in a layout mode that brings its own. Which gesture writes is unchanged.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`e280a0d99`, merge with candidate-8)
-
-The two branches read above are joined. `hud.gd`: one side passes on whether Spheres act, the other the switch for spoken replies. `graph_scene.gd`: one side reads step and range of the layout buttons from the server's table, the other passes on the switch for spoken replies.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`2d095f242`, Ninth bundle: formatting of the joined write test, records stamped)
-
-The one write that touches both rules, as cargo fmt wants it.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Checked 2026-12-26 at `2092e3cfe`, clause by clause
-
-**The code differs from this record in the points below.** 13 clauses hold, 2 differ, 0 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
-
-22 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
-
-Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+**Checked clause by clause on 2026-12-26 at `2092e3cfe`.** **The code differs from this record in the points below.** 13 clauses hold, 2 differ, 0 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
 **Differs**
 
@@ -228,18 +76,16 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - 7c. A panel takes no press from behind; reasoning belongs to its case (`graph_scene.gd:4450`)
 - 8. Hover, select, node menu and drag use one rule, reach: own radius plus 2 cm, or 1.5 degrees (`xr-client/rust/src/interaction.rs:81`, `graph_scene.gd:5032`)
 
-## Re-verified 2026-12-25 (`d238bd563`, one second press)
+**Read since, on 2026-12-26 unless a line says otherwise.** Only what had changed in the cited files was read, not every clause again. What a line says of a commit holds for that commit.
 
-Decision 5 is refined as written there: the gap counts from when the question has been drawn. What takes two presses, and what forgets the first, is as before.
+- **`d40acfde3`.** The second press moved to `second_press.gd`, used for every decision: it counts after three drawn frames and 0.6 s, lapses after 6 s, and an early press starts the wait again. The 0.8 s before a case can be decided and the reasons that block a decision are kept in `hud_decisions.gd`. The clauses hold, with the differences listed earlier.
 
-**Not checked clause by clause.** Checked by reading the diff.
+**Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 
-## Re-verified 2026-12-25 (`6d39237a8`, tasks and results by headset)
+- **2026-12-24, `d7320614c`.** The two presses, the 0.8 seconds, the shield under a card, drawing order and claims are as decided; Approve and Deny are in `hud_decisions.gd` now, and Later beside them takes one press because it decides nothing. Unpin All is gone. The demonstration and arranging the graph round a node now take the two presses too, unless the room has said that nobody else is in it. The node menu stands on the way to the node, at most 2 m off, and still takes every press aimed at it. A line to be read beside the panel stands above it.
+- **2026-12-24, `cc4cb2e7d`.** A refused or ended drag is one more way in which a hold ends, and it too sends one end and nothing after. The two presses and the shields are untouched.
+- **2026-12-25, `3f1100cc0`.** The range of a ray is given to the picking instead of fixed at 30 m, and the grips' ends are metres of the room. What changes the shared graph, and when, is untouched; both grips still change the wearer's own view only. Names and flight follow the size of the room; both change only what the wearer sees.
+- **2026-12-25, `d238bd563`.** Decision 5 is refined as written there: the gap counts from when the question has been drawn. What takes two presses, and what forgets the first, is as before.
+- **2026-12-25, `6d39237a8`.** `graph_scene.gd`: two readers give the voice control the agents that this wearer was sent, and the one selected. `hud.gd`: the card of a spoken task is an overlay of the panel, and results from the forum join the list of cases. A result is decided by the same two presses as a case, and nothing is sent to the shared graph.
 
-`graph_scene.gd`: two readers give the voice control the agents that this wearer was sent, and the one selected. `hud.gd`: the card of a spoken task is an overlay of the panel, and results from the forum join the list of cases. A result is decided by the same two presses as a case, and nothing is sent to the shared graph.
-
-**Not checked clause by clause.** Checked by reading the diff.
-
-## Re-verified, 2026-12-26 at `d40acfde3`
-
-The second press moved to `second_press.gd`, used for every decision: it counts after three drawn frames and 0.6 s, lapses after 6 s, and an early press starts the wait again. The 0.8 s before a case can be decided and the reasons that block a decision are kept in `hud_decisions.gd`. The clauses hold, with the differences listed earlier.
+**Earlier wording.** This entry replaced 30 sections on 2026-12-26; 24 of them said that they were not checked clause by clause or against the decision. Their full text, with test counts and moved line numbers, is in `git show 82fceb5d2:docs/adr/ADR-2263-a-headset-gesture-changes-the-shared-graph-only-when-meant.md`; a pointer elsewhere in this record to a re-verification means that text.

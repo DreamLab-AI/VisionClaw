@@ -50,19 +50,6 @@ Not implemented. Evidence of the current state at `c4570c081`: `ontology_tools.r
 - Defect fix 7 (2026-10-05): fixed `clippy::redundant_closure` at `open_world.rs:478` (`.and_then(expand)`). `cargo clippy -p visionclaw-ontology --no-deps --all-targets -- -D warnings 2>&1 | grep -c open_world` now prints 0. The remaining errors are pre-existing debt in other modules. `cargo test -p visionclaw-ontology --lib`: 148 passed.
 - Defect fix 8, a cheap cache check (2026-10-05): the repository exposes no sound store revision. The Oxigraph `Store` is shared through `store()` with direct writers (GitHub sync, the decision handler, the mutation service), so a repository-side counter would serve a stale generation. `loaded()` therefore still reads the axioms, but it no longer materialises every class. The new `OntologyRepository::class_iris` (a default method, overridden in Oxigraph with a `SELECT DISTINCT ?s` probe) supplies the class set. The Whelk closure is keyed on the new `WhelkInferenceEngine::generation` counter, which is bumped on every write to the cached closure, instead of being cloned and hashed. The hierarchy is read only on a rebuild, under the same guard as the generation it is keyed by. In place, `cargo test -p visionclaw-adapters --lib` gives 78 passed (the 2 new tests were red first). The root service was checked in a /dev/shm scratch harness compiling `loaded`, `fingerprint_of`, `loaded_from` and `loaded_for` verbatim over an in-memory Oxigraph store. It shows no rebuild when nothing changed (`Arc::ptr_eq`), and a rebuild on a new axiom, a new class or a Whelk reload, with the answers following the change. On 9,000 classes with 2 KB bodies, the cache check per request fell from 378–413 ms to 135 ms. Host run still owed: `cargo test --test ontology_agent_integration_test`.
 
-## Re-verification — 2026-10-07 (clippy sweep)
-
-At f6a502e47, the `chore/clippy-sweep` branch (194ea20f0..f6a502e47) changes the governed paths for lint only: `crates/visionclaw-ontology/src/lib.rs`: crate-doc list indentation; `src/handlers/ontology_agent_handler.rs`: `split(..).last()` becomes `next_back()` (same element); `src/services/ontology_query_service.rs`: Levenshtein matrix initialised with iterator loops (same cells); `tests/ontology_agent_integration_test.rs`: rustfmt only. No decision-relevant behaviour changed. `cargo test --workspace --tests`: 3239 passed, 0 failed, 83 ignored (3260 at 194ea20f0; the 21 removed tests covered deleted dead modules outside this record). **Still holds.**
-
-## Re-verification — 2026-10-07 at 3b3ee7779 (clippy sweep, round 2)
-
-`chore/clippy-sweep` (merged with main at c025c1694) changes this record's governed paths only as follows:
-
-- `src/services/ontology_query_service.rs`: drops the never-read `graph_repo` field and its constructor parameter.
-- `tests/ontology_agent_integration_test.rs`: constructor calls updated; the now-unused `EmptyKGRepo` stub is removed.
-
-None of these changes touches the decision this record makes. Every deletion had no caller in any build (debug, release, `--features redis`). `cargo clippy --workspace --all-targets -- -D warnings` is clean in debug and release; `cargo test --workspace --tests` on the merged tree: 3242 passed, 0 failed, 83 ignored. **Still holds.**
-
 ## Close-out 2026-10-31 — decision 4 (generated types)
 
 **Gap verified at `1c1ac674b`:** `src/bin/generate_types.rs` emitted only `client/src/types/generated/settings.ts`; `grep -n ontology src/bin/generate_types.rs` was empty. The gap was real. No client code consumes these types, so nothing else moved.
@@ -79,26 +66,9 @@ None of these changes touches the decision this record makes. Every deletion had
 
 **Re-verification 2026-10-31:** review fixes applied; re-run `git diff 1c1ac674b..685bc974ce4b4f813ffa247be0f866ebe27328bd -- src/bin/generate_types.rs`.
 
-## Re-verification — 2026-10-31 (`2a8b795dc`)
-
-Re-verified at the W3/W4 integration merge. The only governed-path delta since `685bc974c` is one line in the settings emitter of `src/bin/generate_types.rs`, `sssp_enabled: boolean;` (ADR-2140, `PhysicsSettings.sssp_enabled`). It does not touch the ontology-agent emitter, its variant tables or its parity tests, so this record's claims and status axes are unchanged. Re-run: `git diff 685bc974c..2a8b795dc -- src/bin/generate_types.rs` (1 file changed, 1 insertion).
-
 ## Re-stamp — 2026-10-31 (ADR-2140 item 1)
 
 **Governed change:** `generate_types.rs` gains one `layout_mode` line in the hand-written settings interface (ADR-2140 item 1). It still emits only the settings interfaces and the ontology-agent types it emitted; nothing this record decides changed. **Decision unaffected.** Re-run: `git diff --stat 75b72416b 93302275e -- src/bin/generate_types.rs`. Checked by reading that diff against this record's claims; server `cargo test --lib` 1721 passed, 0 failed, 9 ignored, `cargo test -p visionclaw-domain` 317 passed at `93302275e`.
-
-## Re-verification — 2026-11-07 (`7bd25427e`)
-
-Governed-path changes since `93302275e`:
-- **Decision 3 is extended, not changed** (`e913673e7`). `AnswerScope` gains `inference_loaded: bool` (`crates/visionclaw-ontology/src/types/ontology_tools.rs:85`, serde default `false`; `with_inference_loaded` `:99`). The query service fills it from the engine it reasons with (`src/services/ontology_query_service.rs:67`). A `not_asserted` answer computed before any Whelk closure is loaded can therefore be told apart from one computed with the closure loaded. `closure: "open"` and `generation` are unchanged. Decision 4 holds: the generator emits the field (`src/bin/generate_types.rs:642`, into `client/src/types/generated/ontology-agent.ts`, `:769`), and `PROTOCOL-registry.md` 0.1.23 records it.
-- **Per-caller answers** (`3d1539ef7`, `57ba04beb`, `1a6dd031f`). A class hidden from the caller is answered as one never stored. For a caller whose view hides classes, inferred facts are re-derived over that view (`with_view_reasoner`, `ontology_query_service.rs:115`). If that is not possible the handler answers 503 rather than serving the whole-store closure (see ADR-2116's 2026-11-07 note). A hidden class therefore reads `not_asserted`, never `entailed_false`, which is consistent with Decision 2.
-- `2dc83e43a`, `abf32e984`, `dffbeceba`: deterministic discover ranking, canonicalised golden comparison, a release-timed load test; `ontology_agent_integration_test.rs` follows. `f93b560dd` touches `generate_types.rs` for a settings field only.
-
-**Decision unaffected.** Re-run: `git diff 93302275e..7bd25427e -- <verified_paths>`. Checked by reading that diff; the integration tests were not re-run for this stamp.
-
-## Re-verification — 2026-11-10 (`7a6adcc83`, ADR-2192)
-
-Governed-path change: `crates/visionclaw-ontology/src/lib.rs` changes one doc line (the deleted `ontology_pipeline_service` is no longer listed). With `qualityGates.ontologyReasoning` off (default on), the shared engine holds no inferred closure, so answers come from asserted axioms only; the not-asserted versus false distinction is unchanged. **Decision unaffected.**
 
 ## 2026-12-13 amendment — inspect a private analytical answer
 
@@ -120,68 +90,9 @@ The React component and tests live under
 `client/src/features/ontology/components/TaskInspector.tsx` and
 `__tests__/TaskInspector.test.tsx`. No ontology REST response changes.
 
-## Re-verification — 2026-12-21 (`ed35652a5`)
+## Last check
 
-Governed change in `7a6adcc83..ed35652a5`, branch `feat/adr-followups-c-2026-12-21`. `ontology_agent_handler.rs`: the text of the retired route now names `vault apply <case>` (ADR-2234) in place of the Agentbox handler.
-
-The three-valued answers are untouched. The decision holds.
-
-## Re-verification — 2026-12-23 (`2a820b9ce`)
-
-Governed changes in `c108c4b97..2a820b9ce`, branch `revamp/server-truth`:
-
-- `crates/visionclaw-ontology/src/lib.rs`: the uncalled `inference`, `reasoning`, `ontology` and `utils` modules go (ADR-2065). `types::ontology_tools`, which carries the three-valued answers, is unchanged.
-- `tests/ontology_agent_integration_test.rs`: the graph supervisor's constructor takes one more argument.
-
-**Not checked clause by clause** (corrected 2026-12-26).
-
-## Re-verified 2026-12-25 (`61d9caeb2`, links in every text a reader gets)
-
-`src/services/ontology_query_service.rs` leaves links to pages the reader may not see out of page texts and summaries. Basis, scope and the three answers are as before. The same holds for class IRIs made of a hidden page's name.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-24 (`4c186ac6e`, The ontology routes wait for the pages)
-
-They answer 503 while no page is loaded; no decision changed.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`f8e2f39f7`, The fourth candidate)
-
-Its parts together; no decision changed.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`fcd363ca7`, The fourth candidate)
-
-Its parts together; no decision changed.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-25 (`52907d530`, class IRIs made of a page's name)
-
-A membership check still has three answers, with basis and generation. A reader from whom only the IRI of a hidden page's name is hidden gets the answer of their own view, as with a hidden class.
-
-## Re-verified 2026-12-24 (`7b935acf5`, ADR-2267)
-
-The proposal types leave `ontology_tools.rs` with the service that used them (ADR-2267), and the integration test loses the cases that built them. The open-world answers and their tests are unchanged.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`790974b74`, server-tidy with the fifth candidate)
-
-The proposal types and the tests that built them are gone (ADR-2267). The answers are as before.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff to main.
-
-## Checked 2026-12-26 at `2092e3cfe`, clause by clause
-
-**The code differs from this record in the points below.** 4 clauses hold, 2 differ, 1 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
-
-7 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
-
-Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+**Checked clause by clause on 2026-12-26 at `2092e3cfe`.** **The code differs from this record in the points below.** 4 clauses hold, 2 differ, 1 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
 **Differs**
 
@@ -200,3 +111,11 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - D4a: TypeScript types for the new fields are generated from Rust (`src/bin/generate_types.rs:57`, `client/package.json`)
 - Amendment 2026-12-13: a local task inspector shows a task's report without network or storage, with bounded input (`client/src/features/ontology/components/TaskInspector.tsx`, `OntologyTabContent.tsx:79-82`)
 - Consequence: the integration test asserts the new shapes (`tests/ontology_agent_integration_test.rs:226-519`)
+
+**Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
+
+- **2026-11-07, `7bd25427e`.** **Decision 3 is extended, not changed** (`e913673e7`). `AnswerScope` gains `inference_loaded: bool` (`crates/visionclaw-ontology/src/types/ontology_tools.rs:85`, serde default `false`; `with_inference_loaded` `:99`). The query service fills it from the engine it reasons with (`src/services/ontology_query_service.rs:67`). A `not_asserted` answer computed before any Whelk closure is loaded can therefore be told apart from one computed with the closure loaded. `closure: "open"` and `generation` are unchanged. **Per-caller answers** (`3d1539ef7`, `57ba04beb`, `1a6dd031f`). A class hidden from the caller is answered as one never stored. For a caller whose view hides classes, inferred facts are re-derived over that view (`with_view_reasoner`, `ontology_query_service.rs:115`). If that is not possible the handler answers 503 rather than serving the whole-store closure (see ADR-2116's 2026-11-07 note).
+- **2026-11-10, `7a6adcc83`.** Governed-path change: `crates/visionclaw-ontology/src/lib.rs` changes one doc line (the deleted `ontology_pipeline_service` is no longer listed). With `qualityGates.ontologyReasoning` off (default on), the shared engine holds no inferred closure, so answers come from asserted axioms only; the not-asserted versus false distinction is unchanged.
+- **2026-12-21, `ed35652a5`.** Governed change in `7a6adcc83..ed35652a5`, branch `feat/adr-followups-c-2026-12-21`. `ontology_agent_handler.rs`: the text of the retired route now names `vault apply <case>` (ADR-2234) in place of the Agentbox handler.
+
+**Earlier wording.** This entry replaced 15 sections on 2026-12-26; 7 of them said that they were not checked clause by clause or against the decision. Their full text, with test counts and moved line numbers, is in `git show 82fceb5d2:docs/adr/ADR-2127-ontology-agent-answers-distinguish-not-asserted-from-false.md`; a pointer elsewhere in this record to a re-verification means that text.

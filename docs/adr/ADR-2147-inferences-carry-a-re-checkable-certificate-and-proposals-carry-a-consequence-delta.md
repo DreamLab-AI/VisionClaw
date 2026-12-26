@@ -47,70 +47,9 @@ At `9717f9d071c811cbfc78228c05e6d225d5cfd7ff`, `CARGO_TARGET_DIR=/home/devuser/w
 
 Re-verified 2026-10-30 at c75004696: the `rdfs-certificate` crate extraction (b7d2a23da) is already recorded in Decision 1's 2026-10-20 amendment and the code matches it: `crates/vault/src/certificate.rs` is the adapter over `rdfs_certificate` (`pub use rdfs_certificate::{consequence_delta, Certificate, ConsequenceDelta, ..}`), `crates/vault-core/src/proposal.rs` re-exports `ConsequenceDelta`, and `crates/vault/licenses/open-ontologies.MIT.txt` moved into the crate with `NOTICE` pointing there. `ontology-publish.yml` still runs `vault certify` and the pinned `oo-cert` v2.0.1 checker. `crates/vault` also gains the feature-gated, off-by-default `vault rank` subcommand (`jev` feature, `main.rs`, `jev_rank.rs`), advisory only with no write path. The decision holds.
 
-## Scoped re-verification — 2026-11-01, ADR-2168
-
-The vault manifest adds only the shared layout feature/dependency, and CLI edits affect discovery/refusal plus formatting of one certificate-building call. Certificate adapters, consequence delta, SHACL and proposal code are unchanged. The package suite passes; external Lean checking and real-corpus parity remain their dated receipts, not new evidence here.
-
-All governed paths were byte-identical between the previous verification pin and
-the pre-change baseline `5e1bd90a4`. The reviewed delta is the shared-layout change
-through `974daf5d22d2d0ea709140777eae58d60ddb2c36`. Existing activation and acceptance limits
-remain in force; this stamp does not repeat historical runtime measurements.
-
-## Scoped patch re-verification — 2026-11-01
-
-Only the Ontomark compiler minimum and registry lock move from 0.6.2 to 0.6.3
-in this record's governed paths through `efbd7f6f080df06ecb580254bddabcee59d4fbf8`.
-The manifest feature graph and consumer implementation are unchanged. Registry
-vault/core tests, strict Clippy, the actual local-module tests and the server
-library compile check pass; prior runtime and activation limits remain.
-
-## Re-verification — 2026-11-05 (`81e711267`)
-
-Governed-path change since the last stamp: `crates/vault/src/propose.rs` (`6b811f7a1`): a `RESOURCE_IMMUTABLE` blocker and a line wrap on the `consequence_delta` call. The certificate and consequence-delta construction is unchanged. **Decision unaffected.**
-
-Re-run: `git diff efbd7f6f0..81e711267 -- crates/vault/Cargo.toml crates/vault-core/Cargo.toml crates/vault/src/certificate.rs crates/vault/src/propose.rs crates/vault/src/main.rs crates/vault-core/src/proposal.rs crates/vault/tests/certificate_oo_cert.rs crates/visionclaw-ontology/shapes/ontology-class.shacl.ttl crates/visionclaw-ontology/src/services/jsonld_validator/shacl.rs`. Read from the diff and the repair record; the repair's own test results are in that record and were not repeated here.
-
-Governed-path change since the last stamp (server consolidation, 2026-11-06, `923feef34..b5200feb4`): `crates/vault/src/propose.rs` names the `RESOURCE_IMMUTABLE` blocker through a constant; the emitted code is byte-identical. Certificate and consequence-delta construction are untouched. **Decision unaffected.** Re-run: `git diff 923feef34..b5200feb4 -- <verified_paths>`.
-
-## Re-verification — 2026-11-07 (`7bd25427e`)
-
-Governed-path changes since `b5200feb4`:
-- `crates/vault/src/certificate.rs` (`bd170e81a`, `cargo fmt --all`): import order, and one expression in a test rewrapped. No logic change.
-- `crates/vault/src/main.rs` (`a5a265dd4`): a grouped `vault propose --dry-run` emits the unsigned group with no key (`:520-533`). Certificates and `consequences` are still built (`propose::build_with_certificates`, `:486`) before that early return. A grouped dry run therefore still carries its consequence delta and still writes `--certificate-dir`. The single-page dry-run example under Verification still needs `--secret` or `VAULT_NOSTR_SECRET` (`:535`).
-
-**Decision and `complete`/`staged` status unaffected.** Re-run: `git diff b5200feb4..7bd25427e -- <verified_paths>`. Checked by reading that diff; the vault tests were not re-run for this stamp.
-
 ## Scoped source review — 2026-11-14
 
 Reviewed the governed-path delta through `a6d05ed1a8d090e290944ebb8a9c122c7f59ef8c`. The only governed delta is nostr-bbs-core beta.16 to beta.19 in the vault manifest. Certificate generation, consequence comparison, SHACL implementation and their tests are byte-identical to the previous stamp. The certificate and proposal decision is unchanged. This is source verification only; the independent checker, full corpus and published-generation activation receipt were not rerun.
-
-## Re-verification — 2026-11-15
-
-The new portable-parser dependency assesses review bindings. Derivation certificates and proposal consequence deltas are unchanged; the existing certificate tests pass.
-
-Evidence: `cargo test -p vault-core -p vault --tests` against published
-ontomark-parse 0.1.4: 520 passed, 5 existing diagnostics ignored. The source
-review contract is recorded in VisionFlow ADR-2024 and Ontomark ADR-OM-013.
-
-## Re-verification — 2026-11-25 (vocabulary 3 readers, review fixes)
-
-Re-verified at `7da4c1798` (`git diff 91fac7731..7da4c1798` over the governed paths). `vault/src/main.rs` (the roster argument to `validate`) and `vault-core/Cargo.toml` (`bech32`). The certificate module, `propose.rs` and the proposal delta are untouched. `cargo test -p vault-core -p visionclaw-domain -p vault` passes at `bb686f270` (1,027 passed, 0 failed, 22 ignored; every `vault` test target, including `golden_parity`, `el_profile`, `defined_classes`, `probe_consistency`, `propose_cli`, `certificate_oo_cert` and `publish_gate`), and a read-only run over the 11,649 real pages with the real (vocabulary 2) vocabulary gives the same publication answer as the code before the branch for every page.
-
-## Re-verification — 2026-11-25 (roster, stamps, second pass)
-
-Re-verified at `37a08cf11` (`git diff 7da4c1798..37a08cf11` over the governed paths). `crates/vault/src/main.rs`: roster loading as for ADR-2116; the certificate and proposal delta are untouched. `cargo test -p vault-core -p visionclaw-domain -p vault` passes at `37a08cf11` (1,034 passed, 0 failed, 22 ignored).
-
-## Re-verification — 2026-12-20 (`94038d579`)
-
-Governed change in `a33927b16..94038d579` is the golden-thread branch `fix/golden-thread-2026-12-20` (2026-12-20): `crates/vault/Cargo.toml` bumps `nostr-bbs-core` to 1.0.0-beta.23. The certificate and consequence-delta code is untouched; `cargo test -p vault` passes. The decision holds.
-
-## Re-verification — 2026-12-21 (`1d2f92230`)
-
-Governed-path change on branch `fix/golden-thread-2026-12-20` (`23f4bb47a`, `710c29e15`, `1d2f92230`): `crates/vault/Cargo.toml` gains an optional `apply` feature and dependency; `crates/vault/src/main.rs` gains the `apply` subcommand and prints the case id on `propose`. Certificates and the consequence delta a proposal carries are untouched; Whelk stays the blocker. **The decision holds.** Checked by reading the diff; the library tests were run at `710c29e15` and `cargo test -p vault-core -p vault -p visionclaw-domain` at `1d2f92230` (which changes only the `vault` binary and a `vault-core` test, outside the library) (ADR-2233 and ADR-2234 notes of the same date).
-
-## Re-verification — 2026-12-21 (`90bac7b14`)
-
-Governed-path change on branch `fix/golden-thread-2026-12-20` (`9d077bfd0` … `90bac7b14`; an independent review's conditions): `crates/vault-core/src/proposal.rs` adds the field `base` (the prior page's digest), which is inside the digest; the consequence delta stays outside it and informational, and `crates/vault/src/propose.rs` still attaches it. **The decision holds.** Checked by reading the diff; `cargo test --no-fail-fast -p vault-core -p vault -p visionclaw-domain` (1092 passed, 0 failed) and `cargo test -p vault --features apply` (all passed) at `90bac7b14`, and the library tests (2174 passed; the 35 failures are the GPU modules', the same set by name as at `23a0e07b2`).
 
 ## Note — 2026-12-21 (one fixture certified by both producers, in ontomark)
 
@@ -132,78 +71,13 @@ workflow already checks each generation with the same `oo-cert` release and dige
 skips, saying so, without `OO_CERT_BIN`. Status and decision are unchanged. Checked by reading
 the commit; ontomark's tests were not run here.
 
-## Re-verification — 2026-12-22 (`5b27585e1`)
-
-Governed changes in `90bac7b14..5b27585e1`, where the finished branches of 2026-12-21 are merged:
-
-- `crates/vault-core/Cargo.toml`: `ontomark-parse` 0.1.5; `bech32` dropped, since no reader converts an npub.
-- `crates/vault/src/main.rs`: the read-only `vault gaps` command, and the visibility rules take the vocabulary itself. `certify`, `propose` and `apply` are unchanged.
-- `crates/vault/src/propose.rs`: test fixtures declare vocabulary 3.
-
-**Not checked clause by clause** (corrected 2026-12-26). Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).
-
-## Re-verification — 2026-12-22 (`3c649bac5`)
-
-Governed-path change on branch `fix/vault-apply-fitness-2026-12-21` (`57e2960d6` … `3c649bac5`): `crates/vault/Cargo.toml` adds `ontomark-parse` as a development dependency; `crates/vault/src/propose.rs` diffs the page's own bytes and adds the blocker `HEADER_NOT_EDITABLE`; `crates/vault/src/main.rs` changes only `vault verify`. The certificate and the consequence delta are untouched, and the delta is still no blocker. **The decision holds.** Checked by reading the diff; `cargo test -p vault -p vault-core` (default features: every unit and integration test, and the 42 doc tests, passed), `cargo test -p vault --features apply` (all passed, 21 of 21 against the built binary) and the server library tests (2180 passed; the 35 failures are the GPU modules': 32 in `utils::unified_gpu_compute`, 3 in `actors::gpu`).
-
-## Re-verification — 2026-12-22 (`94ec690d8`)
-
-Governed changes in `5b27585e1..94ec690d8`:
-
-- `crates/vault/Cargo.toml`: `ontomark-parse` as a development dependency.
-- `crates/vault/src/main.rs`: `vault verify` loads its own pages and reports `CONTENT UNPROVEN`; after the merge it takes the publication rule from the vocabulary itself. `vault gaps` stands beside it.
-- `crates/vault/src/propose.rs`: a proposal is diffed against the page's own bytes, and one that `vault apply` could not write exactly is blocked before anyone signs it.
-
-**Not checked clause by clause** (corrected 2026-12-26). At the merge `0a25cc90a` the workspace's tests gave 4474 passed and 36 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), and the list of process spawns, which lacked `crates/vault/src/history.rs` and passes at `94ec690d8`. `vault` passes with `apply` (438), with default features, and with none (415).
-
-## Re-verification — 2026-12-22 (`527657593`)
-
-Governed-path change on branch `fix/vault-apply-followups-2026-12-22` (`2bec30bbf` … `527657593`): `crates/vault/src/propose.rs` adds one blocker (`EDITED_AFTER_REVIEW`), and `main.rs` changes `vault verify` and one line `vault apply` prints. Certificates and the consequence delta are untouched. **The decision holds.** Checked by reading the diff; `cargo test -p vault -p vault-core` (default features, doc tests included: 694 passed, 0 failed), `cargo test -p vault --features apply` (all passed, 32 of 32 against the built binary) and the server library tests (the failures are the 35 device tests in `utils::unified_gpu_compute` and `actors::gpu`).
-
-## Re-verification — 2026-12-22 (`0d568ff0b`)
-
-The vault follow-ups are merged. Governed changes in `94ec690d8..0d568ff0b`:
-
-- `crates/vault/src/main.rs`: the change this record's note for `527657593` describes; the merge altered nothing in it.
-- `crates/vault/src/propose.rs`: the change this record's note for `527657593` describes; the merge altered nothing in it.
-
-**Not checked clause by clause** (corrected 2026-12-26). At the merge `a6ef16f33` the workspace's tests gave 4481 passed and 35 failed, the library tests that fail by the same name at `57e2960d6` (no GPU here). `vault` passes with `apply` (450) and with no default features (416), and `vault` with `vault-core` by default (698).
-
-## Re-verification — 2026-12-22 (`bf02b0977`)
-
-`crates/vault/src/main.rs` gains the read-only `vault gaps` command (`d048a030b`); nothing this record governs is altered. The decision holds.
-
 ## Note — 2026-12-22: the ontomark commits are published
 
 The commit cited above as `4bc0f22` is part of `8761388` on ontomark's `main`. The text above is unchanged.
 
-## Re-verification — 2026-12-22 (`fc5075037`)
+## Last check
 
-The socket sign-in branch and its later tests are merged; comments, some test names and formatting followed. Governed changes in `0d568ff0b..fc5075037`:
-
-- `crates/vault-core/src/proposal.rs`: comments only.
-- `crates/vault/src/main.rs`: formatting only; comments only.
-- `crates/vault/src/propose.rs`: formatting only; comments only.
-
-**Not checked clause by clause** (corrected 2026-12-26). At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
-
-## Re-verification — 2026-12-23 (`2a820b9ce`)
-
-Governed changes in `c108c4b97..2a820b9ce`, branch `revamp/server-truth`: `crates/vault/Cargo.toml` drops `serde_yaml`, `rayon` and `oxrdf`, which `vault` did not use. `rdfs-certificate`, `whelk` and `oxttl` stay. **The decision holds.**
-
-## Re-verified 2026-12-24 (`bafa13cc0`, unreadable settings are named by their place)
-
-The .env reader, two argument checks and the help of the vault commands changed; no setting has another meaning.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Checked 2026-12-26 at `2092e3cfe`, clause by clause
-
-**The code differs from this record in the points below.** 15 clauses hold, 2 differ, 2 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
-
-5 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
-
-Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+**Checked clause by clause on 2026-12-26 at `2092e3cfe`.** **The code differs from this record in the points below.** 15 clauses hold, 2 differ, 2 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
 **Differs**
 
@@ -235,28 +109,25 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - 5. Open Ontologies' lifecycle, store, SHACL and tableaux engines and MCP server are not adopted; ADR-2116 stands with `vault propose` as the write path (`Cargo.toml`, `src/handlers/ontology_agent_handler.rs:9`)
 - The publish job runs `vault certify`, re-checks with oo-cert and uploads the reports and the certificate **But:** the workflow is started by hand only, not on each push. (`.github/workflows/ontology-publish.yml:181-227`)
 
-## Vault follow-ups, 2026-12-26 at `e3a1adb8e`
+**Read since, on 2026-12-26 unless a line says otherwise.** Only what had changed in the cited files was read, not every clause again. What a line says of a commit holds for that commit.
 
-`PatchProposal` gained two optional fields, `page_check` and `hidden_characters`. `consequences` is computed, carried and shown as before, stays outside the digest, and is never a blocker. The clauses hold.
+- **`e3a1adb8e`, vault follow-ups.** `PatchProposal` gained two optional fields, `page_check` and `hidden_characters`. `consequences` is computed, carried and shown as before, stays outside the digest, and is never a blocker. The clauses hold.
 
-## The fifth read, 2026-12-26 at `38d8389ec`
+- **`38d8389ec`, the fifth read.** `crates/vault-core/src/proposal.rs`: more characters count as not shown. `crates/vault/src/propose.rs`: the listing of the lines nobody signed moved to `vault-core`, which names `similar` for it. `consequences` (clause 3) is computed, carried and shown as before, and is never a blocker. The clauses hold.
 
-`crates/vault-core/src/proposal.rs`: more characters count as not shown. `crates/vault/src/propose.rs`: the listing of the lines nobody signed moved to `vault-core`, which names `similar` for it. `consequences` (clause 3) is computed, carried and shown as before, and is never a blocker. The clauses hold.
+- **`868a4db1a`, the estate's libraries.** `crates/vault/Cargo.toml` moves `nostr-bbs-core` to 1.0.0-beta.27. The certificate engine and its version are untouched, and `vault propose` signs and carries `consequences` as before: its tests pass. The clauses hold.
 
-## The estate's libraries, 2026-12-26 at `868a4db1a`
+- **`36170d76e`, merged with the vault follow-ups.** The library versions met the checks of `vault apply` in a merge. The two libraries are used there for verifying events and for the request a proposal is signed into, and both do what they did except for refusing upper-case keys and signatures (read by the reviewer in the published sources too). The certificate and the consequence delta use neither. The clauses hold.
 
-`crates/vault/Cargo.toml` moves `nostr-bbs-core` to 1.0.0-beta.27. The certificate engine and its version are untouched, and `vault propose` signs and carries `consequences` as before: its tests pass. The clauses hold.
+- **`a9a594029`, merged with the fifth read.** The library versions met the repairs after the fifth read. `git diff` against that branch shows only the versions, the lock file and notes. What was read for each holds for both: the listing of the lines nobody signed uses `similar`, neither library. The clauses hold.
 
-## Merged with the vault follow-ups, 2026-12-26 at `36170d76e`
+- **`6d39237a8`, tasks and results by headset (2026-12-25).** `nostr-bbs-core` goes from 1.0.0-beta.23 to beta.27, for the forum's own check of a card. Certificates are untouched.
 
-The library versions met the checks of `vault apply` in a merge. The two libraries are used there for verifying events and for the request a proposal is signed into, and both do what they did except for refusing upper-case keys and signatures (read by the reviewer in the published sources too). The certificate and the consequence delta use neither. The clauses hold.
+  **Not checked clause by clause.** Checked by reading the diff.
 
-## Merged with the fifth read, 2026-12-26 at `a9a594029`
+**Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 
-The library versions met the repairs after the fifth read. `git diff` against that branch shows only the versions, the lock file and notes. What was read for each holds for both: the listing of the lines nobody signed uses `similar`, neither library. The clauses hold.
+- **2026-11-01.** The vault manifest adds only the shared layout feature/dependency, and CLI edits affect discovery/refusal plus formatting of one certificate-building call. Certificate adapters, consequence delta, SHACL and proposal code are unchanged. The package suite passes; external Lean checking and real-corpus parity remain their dated receipts, not new evidence here.
+- **2026-11-07, `7bd25427e`.** `crates/vault/src/main.rs` (`a5a265dd4`): a grouped `vault propose --dry-run` emits the unsigned group with no key (`:520-533`). Certificates and `consequences` are still built (`propose::build_with_certificates`, `:486`) before that early return. A grouped dry run therefore still carries its consequence delta and still writes `--certificate-dir`. The single-page dry-run example under Verification still needs `--secret` or `VAULT_NOSTR_SECRET` (`:535`).
 
-## Re-verified 2026-12-25 (`6d39237a8`, tasks and results by headset)
-
-`nostr-bbs-core` goes from 1.0.0-beta.23 to beta.27, for the forum's own check of a card. Certificates are untouched.
-
-**Not checked clause by clause.** Checked by reading the diff.
+**Earlier wording.** This entry replaced 26 sections on 2026-12-26; 6 of them said that they were not checked clause by clause or against the decision. Their full text, with test counts and moved line numbers, is in `git show 82fceb5d2:docs/adr/ADR-2147-inferences-carry-a-re-checkable-certificate-and-proposals-carry-a-consequence-delta.md`; a pointer elsewhere in this record to a re-verification means that text.

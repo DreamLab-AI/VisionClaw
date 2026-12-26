@@ -46,125 +46,9 @@ recogniser, since the one the server expects is not started by anything here.
 `retired_handler.rs` tests the old workspace, physics and stress-layout addresses. `tests/speech_socket_auth.rs` tests the refused
 commands over a real socket and that a command to a named agent still goes through.
 
-## Re-verified 2026-12-24 (`ec0f1129d`, ADR-2260)
+## Last check
 
-`speech_socket_auth.rs` gains a test that seats a desk over `/wss`. The withdrawn addresses and their tests are untouched.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the server's library tests gave 2,293 passed, 0 failed, 43 ignored, with `desk_presence` (11), `speech_socket_auth` (58) and `xr_room_admission` (14) all passing.
-
-## Re-verified 2026-12-24 (`72e9c4578`, review of ADR-2260)
-
-`tests/speech_socket_auth.rs` gains one test, that a graph socket which switches to an asserted identity is not seated in a room. No existing test changes, and nothing this record withdraws returns.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the file's 59 tests pass.
-
-## Re-verified 2026-12-24 (`dfe091728`, ADR-2264)
-
-`tests/speech_socket_auth.rs` loses the test of the time in the old room sign-in, which is gone. `tests/presence_sign_in.rs` tests the time in the new one. Nothing this record withdraws returns.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the file's 58 tests pass.
-
-## Re-verified 2026-12-24 (`1de00147b`, ADR-2262)
-
-`speech_socket_handler.rs` gains held speech for the headset (ADR-2262), and the tests of it. Nothing this record withdraws returns: the browser has no voice control.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the server crate's tests gave 2,735 passed, 0 failed, 90 ignored.
-
-## Re-verified 2026-12-24 (`1cec30460`, review of ADR-2262)
-
-`speech_socket_handler.rs`: a socket that has sent any utterance frame is a held-speech socket, so its audio is never taken for a recording; with tests. Nothing this record withdraws returns.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the server crate's tests gave 2,740 passed, 0 failed, 90 ignored.
-
-## Re-verified 2026-12-24 (`5f78b4651`, review of ADR-2264 and main taken in)
-
-The speech handler and its tests are as main left them, apart from what ADR-2264 had already changed in `tests/speech_socket_auth.rs`. Nothing this record withdraws returns.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the file's 69 tests pass.
-
-## Re-verified 2026-12-24 (`95f22d017`, outliers and their graph)
-
-Only when a caller's view is taken changed; the cited code holds.
-
-## Re-verified 2026-12-24 (`fbe0625bc`, server tests hide the card)
-
-The cited tests hide the card unless the run asks for it; the cited code is unchanged.
-
-## Re-verified 2026-12-24 (`65870c13f`, ended grabs and own pins)
-
-A grab the server ended keeps its page; own pins can be taken off when the page is hidden.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`995512eea`, the room test)
-
-Only a test cited here changed: missing and hidden pages are not announced, visible ones are.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`be4e7904d`, results judged after the run)
-
-Point 16 names every route; the cited code holds.
-
-## Re-verified 2026-12-24 (`4cccd2b95`, with #132 and main)
-
-The cited code holds.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`b93a5041b`, every whole-graph route has its test)
-
-The cited code holds.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`37132a939`, answers to a restricted caller)
-
-The cited code holds.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`fcd363ca7`, The fourth candidate)
-
-Its parts together; no decision changed.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-25 (`9f5b4b73c`, spoken replies)
-
-`speech_socket_handler.rs`: a sentence can be spoken to the socket that asked for it (ADR-2262, decision 10). This is the headset's; nothing that was withdrawn from the browser comes back.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`2f195c030`, fixes to spoken replies)
-
-`speech_socket_handler.rs` bounds the sound kept for one socket, the older `tts` sound included. Nothing that was withdrawn comes back.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`e75449faa`, speech without a proxy)
-
-`speech_socket_auth.rs` gains a test of the older speech; what was withdrawn stays withdrawn.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`c80f147ae`, voice on a local network)
-
-`speech_socket_handler.rs` takes one more frame before the sign-in, `challenge`. Nothing withdrawn comes back. A socket signed in with one takes held speech only.
-
-## Re-verified 2026-12-25 (`b6c9fcde5`, the headset's pieces together)
-
-Several branches of the headset meet here, each verified on its own above. Where they touch the same files, both changes stand and nothing of this record is altered by their meeting.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Checked 2026-12-26 at `2092e3cfe`, clause by clause
-
-**Every clause in force holds in the source.** 8 clauses hold, 0 differ, 0 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
-
-16 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
-
-Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+**Checked clause by clause on 2026-12-26 at `2092e3cfe`.** **Every clause in force holds in the source.** 8 clauses hold, 0 differ, 0 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
 **Holds**
 
@@ -177,40 +61,19 @@ Where an earlier section says, in any wording, that the decision holds or is una
 - 7. Raw research output and duplicate media are removed (by search)
 - Consequence: the page loads no face-tracking code (by search)
 
+**Read since, on 2026-12-26 unless a line says otherwise.** Only what had changed in the cited files was read, not every clause again. What a line says of a commit holds for that commit.
+
+- **`d40acfde3`.** `src/handlers/speech_socket_handler.rs` takes frames for spoken tasks, and the older voice ways are gone. A typed command that names no agent, or names one badly, is still refused with that reason; one that names an agent well is now refused too, because it needs a confirmation. No route was removed, and no caller of the deleted voice modules is left in the source. The clauses hold.
+
+**Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
+
+- **2026-12-25, `9f5b4b73c`.** `speech_socket_handler.rs`: a sentence can be spoken to the socket that asked for it (ADR-2262, decision 10). This is the headset's; nothing that was withdrawn from the browser comes back.
+- **2026-12-25, `c80f147ae`.** `speech_socket_handler.rs` takes one more frame before the sign-in, `challenge`. Nothing withdrawn comes back. A socket signed in with one takes held speech only.
+- **2026-12-25, `912707256`.** Decision 5 stands: `/ws/speech` stays, and a command that names no agent, or names one badly, is refused with that reason. One that names an agent well is now refused too, for want of a confirmation (ADR-2262, decision 15).
+- **2026-12-25, `e735fb4ac`.** Three unused voice modules are deleted (ADR-2238). `/ws/speech` answers as before. `set_ptt` ignores an `actorDid`, which only they read.
+
+**Earlier wording.** This entry replaced 27 sections on 2026-12-26; 21 of them said that they were not checked clause by clause or against the decision. Their full text, with test counts and moved line numbers, is in `git show 82fceb5d2:docs/adr/ADR-2247-withdraw-features-no-screen-offers.md`; a pointer elsewhere in this record to a re-verification means that text.
+
 ## One route for shortest paths, 2026-12-26 at `977f325bd`
 
 One address more is withdrawn by the rule of decision 2: `/api/analytics/sssp/compute`, which answered no distances. It answers 410 and names the route that does. A write is still asked to sign in first. `every_withdrawn_address_says_it_is_gone` covers it.
-
-## Re-verified 2026-12-25 (`4e20c07e2`, one second press)
-
-`tests/speech_socket_auth.rs`: one test more, of a spoken reply to a socket signed in by a challenge. What this record withdraws stays withdrawn.
-
-**Not checked clause by clause.** Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`6d39237a8`, tasks and results by headset)
-
-The frames for a spoken task are the headset's (ADR-2262). Nothing that was withdrawn comes back.
-
-**Not checked clause by clause.** Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`912707256`, spoken work needs a confirmation)
-
-Decision 5 stands: `/ws/speech` stays, and a command that names no agent, or names one badly, is refused with that reason. One that names an agent well is now refused too, for want of a confirmation (ADR-2262, decision 15).
-
-**Not checked clause by clause.** Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`26c2dd004`, what became of a spoken task)
-
-`/ws/speech` answers `task_propose` with what is odd about an agent's name, and `task_cancel` more exactly (ADR-2262). Browser voice stays withdrawn.
-
-**Not checked clause by clause.** Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`e735fb4ac`, unused voice modules deleted)
-
-Three unused voice modules are deleted (ADR-2238). `/ws/speech` answers as before. `set_ptt` ignores an `actorDid`, which only they read.
-
-**Not checked clause by clause.** Checked by reading the diff.
-
-## Re-verified, 2026-12-26 at `d40acfde3`
-
-`src/handlers/speech_socket_handler.rs` takes frames for spoken tasks, and the older voice ways are gone. A typed command that names no agent, or names one badly, is still refused with that reason; one that names an agent well is now refused too, because it needs a confirmation. No route was removed, and no caller of the deleted voice modules is left in the source. The clauses hold.

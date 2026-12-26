@@ -185,11 +185,9 @@ $ grep -rn "FastWebSocketServer\|SetNodeSSSP\|ProtectedSettingsActor\|get_api_ke
 
 The notification socket this record describes as only tracking subscriptions now delivers: `src/handlers/pod_notifications.rs` replaces it, and `PublishedStorage` announces each write and delete made through it. The unused `storage_rx` field stays removed. The decision holds.
 
-## Checked 2026-12-26 at `2092e3cfe`, clause by clause
+## Last check
 
-**Every clause in force holds in the source.** 10 clauses hold, 0 differ, 0 cannot be shown from the source, 2 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
-
-Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+**Checked clause by clause on 2026-12-26 at `2092e3cfe`.** **Every clause in force holds in the source.** 10 clauses hold, 0 differ, 0 cannot be shown from the source, 2 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
 **Holds**
 

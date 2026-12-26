@@ -45,80 +45,9 @@ On a page without shared memory (not cross-origin isolated) even that answer was
 ## Verification
 `npx vitest run src/features/graph src/components` in `client/` and `cargo test -p visionclaw-server --lib -- positions_only` at `verified_commit`. Captures with the recorded graph and layout steps against a stub server, `/wss` refused, with and without shared memory: the client asked with `positions_only` and ended on the gathered layout.
 
-## Re-verified 2026-12-24 (`c7a4b36ae`, pins follow their node, and the first graph waits for the engine)
+## Last check
 
-Pins and holds follow their node through a renumbering, and the graph is served once the engine has placed it (ADR-2252, points 13 and 14). Nothing else this record describes has changed.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`b00727da4`, the desktop after a reconnect)
-
-`graphDataManager.ts`: a successful REST load also settles the doubt that a reconnect or `graphUpdated` raises. A later drop of the stream still starts no follow; after the reconnect the desktop loads the graph once if it does not hold the server's, spread over 0.5 to 3 s.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the client suite passed.
-
-## Re-verified 2026-12-24 (`3ad9e187a`, sign-out and withdrawn pages)
-
-`graphDataManager.ts`, `restClient.ts`: loads are numbered and an older answer is left out; a 401 or 403 ends the stay and every follow with it; polls and retries ask first whether the signer would open its window, as the follow already did.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the client suite passed.
-
-## Re-verified 2026-12-24 (`da419449e`, what waits when the person changes)
-
-`graphDataManager.ts`: the load for unknown nodes asks first whether the signer would open its window, and looks again after its pause if so. The follow is unchanged.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-24 (`fcd363ca7`, The fourth candidate)
-
-Its parts together; no decision changed.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-25 (`8325de27e`, Try for an engine ever more rarely)
-
-Without a card the attempts have a growing pause, the log stays quiet and the desktop says that the layout stands still. What these records decide is unchanged.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-25 (`14608fccb`, An engine that stops is told, and a changed force starts it again)
-
-After five failed steps in a row, or a layout that ran away, the settlement answer has engineFailed and the desktop says Layout stopped. A changed force now clears the failed mark; before, it gave one step and the layout stood still for good.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-25 (`9fa6e55b4`, one value per setting)
-
-`useCameraAutoFit.ts` reads the cloud's `radiusInGraphs` in place of `cloudScale`. When the layout is asked for is unchanged.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`e280a0d99`, merge with candidate-8)
-
-The two branches read above are joined. The governed files were changed on one side only.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`3519d59f4`, feat(client): Fit frames what a filter leaves)
-
-While a clause of Explore is active the dock's button reads Fit matches and frames the nodes that pass.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-26 (`793521f42`, fix(client): Fit matches frames the rows the Explore panel counts)
-
-From the review of 216e4ed8a: the camera followed a changed filter, a shown path or an all-passing clause
-left the button without effect, and the tests did not notice an inverted mask.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Checked 2026-12-26 at `2092e3cfe`, clause by clause
-
-**The code differs from this record in the points below.** 11 clauses hold, 2 differ, 1 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
-
-11 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
-
-Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+**Checked clause by clause on 2026-12-26 at `2092e3cfe`.** **The code differs from this record in the points below.** 11 clauses hold, 2 differ, 1 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
 **Differs**
 
@@ -145,6 +74,14 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - The topology load gives the renderer positions with or without shared memory (`graphWorkerProxy.ts`)
 - /wss stays closed to signed-out visitors **But:** except a development build with insecure defaults allowed. (`src/handlers/socket_flow_handler/ws_upgrade.rs`)
 
-## Small repairs, 2026-12-26 at `6de248a30`
+**Read since, on 2026-12-26 unless a line says otherwise.** Only what had changed in the cited files was read, not every clause again. What a line says of a commit holds for that commit.
 
-`graphWorkerProxy.ts` and `graph.worker.ts` lost the worker's own pins, which nothing called. The follow of the layout, its times and its rules for moving held nodes do not use them. The clauses hold.
+- **`6de248a30`, small repairs.** `graphWorkerProxy.ts` and `graph.worker.ts` lost the worker's own pins, which nothing called. The follow of the layout, its times and its rules for moving held nodes do not use them. The clauses hold.
+
+**Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
+
+- **2026-12-24, `b00727da4`.** `graphDataManager.ts`: a successful REST load also settles the doubt that a reconnect or `graphUpdated` raises. A later drop of the stream still starts no follow; after the reconnect the desktop loads the graph once if it does not hold the server's, spread over 0.5 to 3 s.
+- **2026-12-24, `3ad9e187a`.** `graphDataManager.ts`, `restClient.ts`: loads are numbered and an older answer is left out; a 401 or 403 ends the stay and every follow with it; polls and retries ask first whether the signer would open its window, as the follow already did.
+- **2026-12-24, `da419449e`.** `graphDataManager.ts`: the load for unknown nodes asks first whether the signer would open its window, and looks again after its pause if so. The follow is unchanged.
+
+**Earlier wording.** This entry replaced 13 sections on 2026-12-26; 11 of them said that they were not checked clause by clause or against the decision. Their full text, with test counts and moved line numbers, is in `git show 82fceb5d2:docs/adr/ADR-2251-a-client-without-the-stream-asks-for-the-layout-again.md`; a pointer elsewhere in this record to a re-verification means that text.

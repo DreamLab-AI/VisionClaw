@@ -83,69 +83,15 @@ that records every call, so nothing is launched:
 `visionclaw-production` alone for `--profile prod`, and adds `cloudflared` only with
 `--profile tunnel`. Activation is staged: no Trust host has started yet.
 
-## Re-verification — 2026-10-07 at ed5644d03 (live memory cloud, ADR-2133)
-
-**Governed change:** `docker-compose.unified.yml` adds `RUVECTOR_PG_CONNINFO` (empty default) and five `MEMORY_CLOUD_*` variables to the `visionclaw` and `visionclaw-production` environment blocks, after `FORUM_RELAY_URL`; no other key, profile, port, volume or build argument changes. **Decision unaffected.** Ingress (LAN or tunnel) is untouched; the sidecar is reached over the internal `visionclaw_network`. `verified_commit` moved to `ed5644d03`. Source reading of the diff (`git diff 20499efc6..ed5644d03` on the governed paths) plus `cargo check --lib --bins` and `cargo test --lib -- auth rbac memory_cloud` (62 + 5 pass) at the landing commit.
-
-## Re-verification — 2026-10-07 at b43a2a1e6 (memory-cloud security review)
-
-**Governed change:** `docker-compose.unified.yml` adds `MEMORY_CLOUD_QUERY_PER_MINUTE: ${MEMORY_CLOUD_QUERY_PER_MINUTE:-30}` to the visionclaw (after line 135) and visionclaw-production (after line 253) environment blocks; nothing else changes. Ingress declaration and ports are unchanged. The decision holds.
-
-## Re-verification — 2026-10-07 at a9d587976 (dev inputs, compose-hash label)
-
-**Governed change (a9d587976, ADR-2008 amendment):** `docker-compose.unified.yml`: the dev `visionclaw` service's six single-file bind mounts (`Cargo.toml`, `Cargo.lock`, `build.rs`, `client/index.html`, `client/vite.config.ts`, `client/tsconfig.json`) are replaced by one read-only directory bind of the gitignored `.dev-inputs/` at `/app/.dev-inputs` (`create_host_path: false`), and both `visionclaw` and `visionclaw-production` gain the label `visionclaw.compose-hash: ${VISIONCLAW_COMPOSE_HASH:-}`. No environment key, profile, port, network or build argument changes. `scripts/launch.sh`: `start_environment` hashes the app service's resolved config and recreates a running container whose `visionclaw.compose-hash` differs (prod too); new dev-only `redeploy`; dev-only `.dev-inputs/` publishing; `detect_dind` no longer dies silently under `pipefail` when a container vanishes between `ps` and `inspect`. Ingress resolution, profiles, the tunnel/LAN split and the prod pre-flight are unchanged; `cargo test -p visionclaw-integration-tests --test prod_ingress` passes 9/9. **Still holds.**
-
-## Re-verification — 2026-10-08 at 67086c29e
-
-`docker-compose.unified.yml` changed only in the memory-cloud sample default
-(`MEMORY_CLOUD_SAMPLE` 6000 → 30000, ADR-2133 amendment; `docker-compose.unified.yml:136`, `:275`). Nothing
-this decision governs moved, so it holds as written.
-
-## Re-checked at b4a175412 (2026-10-19)
-
-**Holds.** Since 67086c29e the governed files changed only by the Codescape sidecar (ADR-2143): `scripts/launch.sh` adds a dev-only `CODESCAPE=1` branch inside the dev case of `set_environment_vars` (`COMPOSE_PROFILES="dev,codescape"`), and `docker-compose.unified.yml` adds `codescape*` services, volumes and an ingest-token secret under the `codescape` profile. Neither touches prod ingress. Opened at HEAD:
-- **D1:** `PROD_INGRESS` defaults to `tunnel` (`launch.sh:25`); `resolve_prod_ingress` accepts `lan`/`tunnel` and refuses anything else (`:172-179`).
-- **D2:** `cloudflared` is under `profiles: [tunnel]` only (`docker-compose.unified.yml:337-338`); tunnel ingress sets `COMPOSE_PROFILES="prod,tunnel"` (`launch.sh:287-288`); LAN `up` removes a stray container (`:874-876`); `down` and `clean` include `tunnel` (`:896-898`).
-- **D3:** required secrets `MANAGEMENT_API_KEY VISIONCLAW_AGENT_KEY SOLID_PROXY_SECRET_KEY`, plus the tunnel token for tunnel and `CORS_ALLOWED_ORIGINS` for LAN (`:208-222`).
-- **D4:** the four refused variables (`:198`) equal `FORBIDDEN_DEV_VARS` (`src/config/security_profile.rs:59-64`).
-- **Test wiring:** `prod_ingress.rs` still holds the nine named cases and CI runs it (`.github/workflows/ci.yml:120`). Not re-run here: no build was permitted.
-
-Re-verified 2026-10-30 at c75004696: `docker-compose.unified.yml` gains the shared System One block and Codescape estate mounts; `scripts/launch.sh` gains sidecar selection (dev `up`/`restart` only). The ingress decision is untouched. Anchors at HEAD: `PROD_INGRESS` default `launch.sh:25`, `resolve_prod_ingress` `:177`, required secrets `:215`, tunnel `COMPOSE_PROFILES="prod,tunnel"` `:297`, LAN stray-cloudflared removal `:885`, `down` `:907`; `cloudflared` service `docker-compose.unified.yml:339` with its profile at `:358`. Sidecar selection is dev-only (`main`: `ENVIRONMENT == dev`), so no prod path changed. The decision holds.
-
-Re-verified 2026-11-16 at 9450923f9: the only change to this record's governed paths since its previous stamp is the cloud-judge default (`*_JEV_ALLOW_CLOUD` 1 to 0, ADR-2148 owner ruling) in `docker-compose.unified.yml` and `env.example`. This record makes no claim about that setting, so its decision and evidence are unaffected.
-
-
 ## Scoped source review — 2026-11-16 (local ontology feed)
 
 Reviewed the governed-path delta through `a45077526e9bad84163ccd0883c2fd1ff8a9378a`. `docker-compose.unified.yml` gains one environment default on the dev service, `ONTOLOGY_PULL_URL: "${ONTOLOGY_PULL_URL:-file:///vault/.ontology-release/current}"` (`:134`), with its comment (ADR-2106 amendment 2026-11-16). No service, profile, port, mount, build target or image changes. Ingress is untouched; `cloudflared` stays under `profiles: [tunnel]` (`:350`). Decision intact.
 
 Re-verified 2026-11-17 at c143ef890: `docker-compose.unified.yml` dev service: `VISIONCLAW_DEV_MODE` default `:-0` and dev ports bound to `${VISIONCLAW_BIND:-127.0.0.1}`; the prod service, the `tunnel` profile and the launcher are untouched; this record makes no claim about it.
 
-## Re-verification — 2026-12-20 (`94038d579`)
+## Last check
 
-**Re-verified 2026-12-20 at `94038d579`.** `git diff c143ef890..a33927b16 -- docker-compose.unified.yml scripts/launch.sh` (commits `fbb46da25`, `e067fac18` and the workspace/speech launcher work). Governed changes: `launch.sh` retires the agent-container commands (`--with-agent` now exits 64), adds `--with-workspace`, `start_speech_engines`, `check_decision_route` and `start_optional_sessions` (all no-ops under their `external` defaults; `start_optional_sessions` now also runs after a prod `up`, `:983`), and wraps compose in `docker_compose`, which adds an overlay file only for `STRATUM_DECISIONS=local|openjev`. `docker-compose.unified.yml` drops the dev service's `agentbox/schema` mount, binds `loom` to `${LOOM_BIND:-127.0.0.1}` and repoints the `codescape` scene; the prod service, `cloudflared` and its profile are untouched. The ingress decision holds. Anchors at `a33927b16`: D1 `PROD_INGRESS="tunnel"` default `scripts/launch.sh:22`; `resolve_prod_ingress` `:177-190` accepts `lan`/`tunnel` and exits 1 otherwise. D2 `cloudflared` under `profiles: [tunnel]` (`docker-compose.unified.yml:352`, `:371-372`); tunnel ingress sets `COMPOSE_PROFILES="prod,tunnel"` (`launch.sh:300-301`); LAN `up` removes a stray container (`:972`); prod `down` and `clean` include `tunnel` (`:995`, `:1095`). D3 `required_settings` `MANAGEMENT_API_KEY VISIONCLAW_AGENT_KEY SOLID_PROXY_SECRET_KEY` plus `CLOUDFLARE_TUNNEL_TOKEN` (tunnel) or `CORS_ALLOWED_ORIGINS` (LAN) at `:213-231`. D4 the four refused variables at `:205` still equal `FORBIDDEN_DEV_VARS`. `crates/visionclaw-integration-tests/tests/prod_ingress.rs` is unchanged in the range. Not run: `cargo test -p visionclaw-integration-tests --test prod_ingress` was not executed, so the record's 9-case evidence is not renewed here; by reading, its prod path (no `STRATUM_*` set) goes through the `external` no-op branches. The new launcher paths call `stratum/...` scripts that are not tracked at `a33927b16`; they are opt-in and not on the prod ingress path. Nothing in `a33927b16..94038d579` is the golden-thread branch `fix/golden-thread-2026-12-20` (2026-12-20) touches these governed paths.
-
-## Re-verification — 2026-12-22 (`fc5075037`)
-
-The socket sign-in branch and its later tests are merged; comments, some test names and formatting followed. Governed changes in `94038d579..fc5075037`:
-
-- `crates/visionclaw-integration-tests/tests/prod_ingress.rs`: test harness only: a stand-in that cannot run ends the test.
-
-**Not checked clause by clause** (corrected 2026-12-26). At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
-
-## Re-verified 2026-12-23 (`753963027`, access follows the stored role)
-
-Compose now gives a signed-in key with no stored role the Viewer role by default (ADR-2245). Nothing this record governs changed. Checked by reading the diff.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Checked 2026-12-26 at `2092e3cfe`, clause by clause
-
-**Every clause in force holds in the source.** 7 clauses hold, 0 differ, 0 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
-
-2 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
-
-Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+**Checked clause by clause on 2026-12-26 at `2092e3cfe`.** **Every clause in force holds in the source.** 7 clauses hold, 0 differ, 0 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
 **Holds**
 
@@ -156,3 +102,9 @@ Where an earlier section says, in any wording, that the decision holds or is una
 - 2d. Prod down and clean always include the tunnel profile (`scripts/launch.sh:992-995`)
 - 3. The up/restart pre-flight requires three secrets in both modes, plus the tunnel token (tunnel) or CORS_ALLOWED_ORIGINS (LAN) (`scripts/launch.sh:215-232`, `docker-compose.unified.yml:293`)
 - 4. Both modes refuse SETTINGS_AUTH_BYPASS, ALLOW_INSECURE_DEFAULTS, VISIONCLAW_DEV_MODE and DEV_AUTH_LOOPBACK in .env.prod, even as false; the list matches FORBIDDEN_DEV_VARS **But:** a line written `export NAME=` is not seen. (`scripts/launch.sh:204-210`, `src/config/security_profile.rs:60-65`)
+
+**Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
+
+- **2026-12-20, `94038d579`.** Not run: `cargo test -p visionclaw-integration-tests --test prod_ingress` was not executed, so the record's 9-case evidence is not renewed here; by reading, its prod path (no `STRATUM_*` set) goes through the `external` no-op branches. The new launcher paths call `stratum/...` scripts that are not tracked at `a33927b16`; they are opt-in and not on the prod ingress path.
+
+**Earlier wording.** This entry replaced 9 sections on 2026-12-26; 2 of them said that they were not checked clause by clause or against the decision. Their full text, with test counts and moved line numbers, is in `git show 82fceb5d2:docs/adr/ADR-2119-prod-ingress-is-declared-lan-or-tunnel.md`; a pointer elsewhere in this record to a re-verification means that text.

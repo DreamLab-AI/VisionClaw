@@ -177,45 +177,9 @@ Evidence for the Context (2026-11-01, before implementation):
 
 Re-verified 2026-11-05 at `858cf136f` for ADR-2178: Governed paths changed only by ADR-2178: the manifest and listing gain an optional `stage`, the loader plan carries it, and `SplatVolume.stage()` exposes it. Decision 2 is amended for the merged space only (a graph box inside the splat box; the backdrop overdraw is named there). Crate 33 pass, gdext splat_loader 26 pass, GUT 609/609 on the HP rig.
 
-## Re-verification — 2026-11-07 (`7bd25427e`)
+## Last check
 
-Governed-path change since `5d1b2d04d`: `bd170e81a` only (`cargo fmt --all`) in `crates/visionclaw-splat/src/{bin/splat_admit.rs,licence.rs,manifest.rs,spz.rs,store.rs}`, `crates/visionclaw-splat/tests/real_file.rs` and `src/handlers/splat_handler.rs`. I re-ran `rustfmt --edition 2021` on each Rust file as of `bd170e81a^` and got byte-for-byte what `bd170e81a` committed, so no Rust token changed. **Decision unaffected.** Re-run: `git diff 5d1b2d04d..7bd25427e -- <verified_paths>`. Checked by reading that diff and re-running rustfmt; no test was re-run for this stamp.
-
-## Re-verification — 2026-11-10 (`eba81532a`)
-
-Governed-path changes since `7bd25427e`: `frame_budget.rs`, `splat_governor.rs` and `splat_sort.rs` changed by `cargo fmt` only (`05a057268`; rustfmt applied to each file at `7bd25427e` reproduces it byte for byte), and `splat_loader.rs` by that reflow plus one test's `vec!` turned into an array (`f3d5acc43`). No splat manifest, loader, governor or sort logic changed. **Decision unaffected.** Re-run: `git diff 7bd25427e..eba81532a -- <verified_paths>`. Checked by reading that diff; `scripts/xr-gate.sh` passed at `eba81532a` (both XR crates' fmt, clippy and tests; headless Godot 4.8-beta2 parse check and GUT, 676 of 679 passing, 3 pending for want of a GL renderer).
-
-## Re-verified 2026-12-24 (`c0768af8e`, headset tidy)
-
-`splat_volume.gd` lost one variable that was written and never read. Tiers, sorting and the splat account are unchanged.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-24 (`b7f975fce`, review of the crowd branch)
-
-`frame_budget.rs`: a far node costs one triangle and the caps carry `tris_minimum`. The splat account is untouched.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`d63370f06`, the size of a room is a setting)
-
-`splat_volume.gd` states its own room of 6 × 3 × 6 m, which used to be everybody's. How a scene is loaded and drawn is untouched.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`b6c9fcde5`, the headset's pieces together)
-
-Several branches of the headset meet here, each verified on its own above. Where they touch the same files, both changes stand and nothing of this record is altered by their meeting.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Checked 2026-12-26 at `2092e3cfe`, clause by clause
-
-**The code differs from this record in the points below.** 24 clauses hold, 7 differ, 2 cannot be shown from the source, 3 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
-
-4 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
-
-Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+**Checked clause by clause on 2026-12-26 at `2092e3cfe`.** **The code differs from this record in the points below.** 24 clauses hold, 7 differ, 2 cannot be shown from the source, 3 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
 **Differs**
 
@@ -260,3 +224,5 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - D10: ND, NC and unlicensed assets are refused, except by explicit grant or in a private dev cache (`crates/visionclaw-splat/src/licence.rs`)
 - D10: both clients show the credit, licence and modification notice (`client/src/features/splats/SplatInfoPanel.tsx`, `credits.ts`)
 - HUD amendment: the scene is off by default and the stored preference outranks XR_SPLATS (`xr-client/scripts/xr_prefs.gd:142-157`, `graph_scene.gd:1747`)
+
+**Earlier wording.** This entry replaced 7 sections on 2026-12-26; 4 of them said that they were not checked clause by clause or against the decision. Their full text, with test counts and moved line numbers, is in `git show 82fceb5d2:docs/adr/ADR-2170-gaussian-splat-scenes-are-their-own-volume-on-both-clients.md`; a pointer elsewhere in this record to a re-verification means that text.

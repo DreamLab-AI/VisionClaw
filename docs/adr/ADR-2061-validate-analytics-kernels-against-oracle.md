@@ -267,19 +267,6 @@ coverage/performance qualification; this result is not an unrestricted LOF claim
 See the [execution report](https://github.com/DreamLab-AI/VisionFlow/blob/main/docs/estate-review/closeout/2026-09-07-execution-visionclaw.md)
 and `vc-analytics-green2.log` in its evidence directory.
 
-## Re-verification — 2026-10-31
-
-`docs/GPU-wire-abi.md` (a governed path) gained additive text at 0.1.6 for the ADR-2029 GPU test and the ADR-2030
-runtime PTX identity check. Nothing this decision rests on changed: the diff of that document was read and touches
-only the PTX-loading paragraph, invariant 5 and the changelog. `verified_commit` bumped to the commit carrying that
-edit. **Still holds.**
-
-## Re-verification — 2026-10-31 (`2f8a74118`)
-
-Governed-path delta since `f68ad414f`: `docs/GPU-wire-abi.md` wording only. The build-fallback sentence now says both a failure to launch `nvcc` and a non-zero exit reach the pre-compiled fallback (`ptx_policy::NvccOutcome::needs_fallback`), replacing stale `build.rs` line citations, and the ADR-2030 runtime-identity paragraph now states the check is inert in the runtime images. Nothing this record decides is changed; status axes unchanged. Re-run: `git diff f68ad414f..2f8a74118 -- docs/GPU-wire-abi.md`.
-
-Re-verified at `d184e89fb` after ADR-2173 added a section and an invariant to `docs/GPU-wire-abi.md` (the analytics-trust table is untouched): `cargo test -p visionclaw-gpu --test analytics_oracle_conformance -- --ignored` on an RTX 6000 Ada (sm_89), 4 passed (LOF, DBSCAN, Louvain, PageRank).
-
 ## Re-stamp — 2026-11-01 (ADR-2169 item 9, `phys/hold-springs`)
 
 **Governed change:** `GPU-wire-abi.md` gains documentation of the overlay kernel parameter; no analytics kernel or oracle changes. Re-stamped from `2f8a74118` to `bfaf6e77c`. Re-run: `git diff --stat 531df5ef7 bfaf6e77c -- docs/GPU-wire-abi.md` → `1 file changed, 12 insertions(+), 1 deletion(-)`.
@@ -287,26 +274,6 @@ Re-verified at `d184e89fb` after ADR-2173 added a section and an invariant to `d
 ## Re-stamp — 2026-11-01 (integration of `phys/tick-rate` and `phys/hold-springs`, `8f796ad86`)
 
 `GPU-wire-abi.md` gained the constraint-index and hold-overlay documentation; the analytics-trust table this record cites is untouched. `cargo test -p visionclaw-gpu --test analytics_oracle_conformance -- --ignored` on an RTX 6000 Ada (sm_89, GPU 1): 4 passed (LOF, DBSCAN, Louvain, PageRank). Re-run: `git diff --stat 531df5ef7 8f796ad86 -- crates/visionclaw-gpu/src/cuda_sources/gpu_clustering_kernels.cu crates/visionclaw-gpu/tests/analytics_oracle_conformance.rs docs/GPU-wire-abi.md` → `1 file changed, 32 insertions(+), 1 deletion(-)`.
-
-## Re-verification — 2026-11-07 (`7bd25427e`)
-
-Governed-path change since `8f796ad86`: `docs/GPU-wire-abi.md` gains two preamble paragraphs (`:35-40`; `221d8b559`, `8c6b9541c`). The 2026-11-02 external-review reconciliation qualifies the numerical oracle results as **fixture conformance**, and a 2026-11-05 line records hold ownership at the orchestrator. Neither repeats a GPU test. That qualification matches this record: a kernel counts as trusted only on its fixture conformance test. The "Analytics kernel trust status" table (`:196` on), the kernels and `analytics_oracle_conformance.rs` are unchanged. **Decision unaffected.** Re-run: `git diff 8f796ad86..7bd25427e -- <verified_paths>`. Checked by reading that diff; the GPU suite was not re-run for this stamp (last run: the 2026-11-01 stamp above).
-
-## Re-verification — 2026-11-10 (ADR-2191, `83b405941`)
-
-**Decision unaffected.** Governed change: `docs/GPU-wire-abi.md` gained an SSSP row in the trust table. It is marked **output-checked, not yet in the ADR-2061 suite**: the check (`lifecycle_gpu_tests::f1_sssp_matches_dijkstra`) compares against a Dijkstra in that test module, not the `visionclaw-analytics-oracle` crate, so under this record's decision it is not "trusted". The PageRank, DBSCAN, Louvain and LOF rows are unchanged, as are `gpu_clustering_kernels.cu` and `analytics_oracle_conformance.rs`. Re-run at `83b405941` on the RTX 6000 Ada (bus 0xAF): `cargo test -p visionclaw-gpu --test analytics_oracle_conformance -- --ignored --test-threads=1` → 4 passed. Follow-on: move the Dijkstra into the oracle crate and add an `adr_2061_sssp_matches_oracle` test to make the row trusted.
-
-Re-stamped 2026-11-10 at `6b4caafdc`: the only change to the governed docs since the previous stamp is renumbering ADR-2190 to ADR-2191 (number collision with agentbox); checked with `git diff` of the governed paths, no content change, no test re-run.
-
-Re-stamped 2026-11-10 at `fd7525907`: `docs/GPU-wire-abi.md` 0.1.10 widens invariant 9 and adds the SSSP `delta` policy to the trust-table row (ADR-2191 review round 1). This record's claims are unaffected; checked by reading the diff, no test re-run for this stamp.
-
-## Re-verification — 2026-12-23 (`2a820b9ce`)
-
-Governed changes in `c108c4b97..2a820b9ce`, branch `revamp/server-truth`: `docs/GPU-wire-abi.md` no longer names embedded PTX copies, because there are none. The trust table and the conformance tests are unchanged. **The decision holds.** Checked by reading the change; the GPU tests were not run for this stamp.
-
-## Re-verification — 2026-12-23 (`f6ab36f32`)
-
-`docs/GPU-wire-abi.md`: the quoted comment on stress majorisation names `StressMajorizationActor` where it named the deleted `SemanticProcessorActor`. The trust table is unchanged. **The decision holds.** Checked by reading the change; no test was run for this stamp.
 
 ## Amendment — 2026-12-23: the server's outlier analysis is a second, staged version with its own oracle test (re-verified at `79ce9dde5`)
 
@@ -319,38 +286,6 @@ Governed changes since `f6ab36f32`:
 So the limits recorded for LOF here (the grid's extent, a 32-entry neighbourhood) are those of the older kernel. The staged one takes `k` up to 32 and keeps 64 neighbours, ties included.
 
 **The decision holds:** the kernel the server runs has an oracle test. Checked by reading the diff; the GPU tests were not run for this stamp.
-
-## Re-verified 2026-12-23 (`1eb37f599`, unused kernels removed)
-
-The single-pass LOF kernel is deleted; the staged LOF kernels the server runs keep their oracle test. K-means and PageRank sums gain barriers. No tolerance or fixture changes.
-
-**Not checked clause by clause** (corrected 2026-12-26). The GPU crate's accuracy tests passed on an RTX A6000 with the change.
-
-## Re-verified 2026-12-23 (`65727989b`, neighbours follow a held node)
-
-`docs/GPU-wire-abi.md` gains a paragraph on `ForceExtras`. The analytics kernels and the trust table are unchanged.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-23 (`19e100494`, the revamp branches together)
-
-The unused-kernel removal (`1eb37f599`) and the held-node change (`65727989b`) were each checked against this record on their own branches; the notes above say how.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-23 (`6581f3852`, withdrawn features)
-
-The two stress kernels, which no code could reach, left `gpu_clustering_kernels.cu` (ADR-2247). The kernels checked against the oracle are unchanged, and the GPU suites pass.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the server, GPU and client suites pass.
-
-## Re-verified 2026-12-24 (`4522892bd`, one copy of each GPU kernel)
-
-Since the last stamp, the conformance suite changed in a comment only and `GPU-wire-abi.md` in its preamble and path list. The four conformance tests were run before and after on an RTX A6000 (sm_86) and printed identical results. Decision unaffected.
-
-## Re-verified 2026-12-24 (`e7ffc80ad`, GPU wire ABI record)
-
-Since the last stamp, `GPU-wire-abi.md` gained one source entry. Decision unaffected.
 
 ## Amendment — 2026-12-24: a Louvain pass is linear in the links
 
@@ -397,30 +332,6 @@ the same.
 links other weights and kept the old groups for up to 3,600 steps. The engine now compares links and
 weights with those it has (`links_fingerprint`); the same graph uploaded again keeps its groups.
 
-## Re-verified 2026-12-24 (`ca540a85d`, linear Louvain pass)
-
-Community detection reads each link once and is otherwise unchanged (ADR-2061, amendment of 2026-12-24). Nothing this record describes has changed.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`191e3d227`, a kernel without a caller removed)
-
-init_communities_kernel, which only a test called, is removed. Nothing this record describes has changed.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`35c228cfa`, community weights added up on the host)
-
-The host adds up community weights between Louvain passes, in node order (ADR-2061). Nothing this record describes has changed.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`eaf3fd247`, communities contracted on the host, main taken in)
-
-Communities are contracted on the host in node order, and two clustering kernels are gone (ADR-2061, ADR-2238). Main with pins that follow their page (#117) is in. What this record describes has not changed.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
 ## Amendment — 2026-12-24: Louvain and Leiden run on the host
 
 `src/utils/communities.rs` replaces the GPU kernel and its two drivers. It serves the engine (cohesion force
@@ -461,12 +372,6 @@ million directed links. The real graph of 9,909 nodes, with its weights, went fr
 **Consequences.** Community ids change once after the update; colours follow the usual matching. The run's
 `executionPath` says `cpu`. The bars of this record for Louvain are checked without a GPU
 (`matches_the_oracle`); what the *Decision* says of Louvain as a stochastic kernel no longer applies. The engine stays locked while a detection runs, as before.
-
-## Re-verified 2026-12-24 (`b7daef001`, communities found on the host)
-
-Louvain and Leiden run on the host (ADR-2061, amendment of 2026-12-24); their kernel and its buffer are gone. Nothing else this record describes has changed.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Amendment — 2026-12-24: the layout does not wait for a community search
 
@@ -525,19 +430,9 @@ nothing on the real graph takes 89 ms instead of 61 (Leiden, best of five on a b
 - **On the wire** `community_id` is the community's stable id (ADR-2206), no longer its rank by size.
 - A weight that is not finite counts as 0. Telemetry counts runs on the host as `cpu_runs`.
 
-## Re-verified 2026-12-24 (`2479c8201`, GPU tests do not skip unseen)
+## Last check
 
-Tests only: a GPU test fails when a card is required and says so when it skips.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Checked 2026-12-26 at `2092e3cfe`, clause by clause
-
-**The code differs from this record in the points below.** 10 clauses hold, 1 differ, 0 cannot be shown from the source, 1 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
-
-10 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
-
-Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+**Checked clause by clause on 2026-12-26 at `2092e3cfe`.** **The code differs from this record in the points below.** 10 clauses hold, 1 differ, 0 cannot be shown from the source, 1 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
 **Differs**
 
@@ -558,12 +453,13 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - Detection route: engine released after copying links and ids, runs take turns, up to three runs if the graph changes, starts from wire groups for the same method and resolution, community_id is the … (`src/actors/gpu/clustering_actor.rs`)
 - The trust table records a kernel as trusted only once its test passes (`docs/GPU-wire-abi.md:233-250`)
 
-## Re-verified 2026-12-25 (`0c1ec6d03`, repulsion by domain as stored numbers)
+**Read since, on 2026-12-26 unless a line says otherwise.** Only what had changed in the cited files was read, not every clause again. What a line says of a commit holds for that commit.
 
-The document changed for the force kernels only; no analytics kernel and no row of the trust table did.
+- **`d40acfde3`.** Of the cited files only `docs/GPU-wire-abi.md` changed: it describes the global `g_force_settings` and the unread `class_charge`. No analytics kernel, conformance test or row of the trust table changed. The clauses hold; the point under **Differs** (no test of the exact set for LOF) stands.
 
-**Not checked clause by clause.** Checked by reading the diff.
+**Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 
-## Re-verified, 2026-12-26 at `d40acfde3`
+- **2026-11-07, `7bd25427e`.** The 2026-11-02 external-review reconciliation qualifies the numerical oracle results as **fixture conformance**, and a 2026-11-05 line records hold ownership at the orchestrator. That qualification matches this record: a kernel counts as trusted only on its fixture conformance test.
+- **2026-11-10, `83b405941`.** It is marked **output-checked, not yet in the ADR-2061 suite**: the check (`lifecycle_gpu_tests::f1_sssp_matches_dijkstra`) compares against a Dijkstra in that test module, not the `visionclaw-analytics-oracle` crate, so under this record's decision it is not "trusted". Follow-on: move the Dijkstra into the oracle crate and add an `adr_2061_sssp_matches_oracle` test to make the row trusted.
 
-Of the cited files only `docs/GPU-wire-abi.md` changed: it describes the global `g_force_settings` and the unread `class_charge`. No analytics kernel, conformance test or row of the trust table changed. The clauses hold; the point under **Differs** (no test of the exact set for LOF) stands.
+**Earlier wording.** This entry replaced 21 sections on 2026-12-26; 11 of them said that they were not checked clause by clause or against the decision. Their full text, with test counts and moved line numbers, is in `git show 82fceb5d2:docs/adr/ADR-2061-validate-analytics-kernels-against-oracle.md`; a pointer elsewhere in this record to a re-verification means that text.

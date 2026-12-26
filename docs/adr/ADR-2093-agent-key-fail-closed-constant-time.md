@@ -119,140 +119,9 @@ $ cargo test -p visionclaw-server --lib liveness_harness_handler::auth_tests
 
 The decision (fail closed, constant-time) holds; only the implementation of the comparison moved.
 
-## Re-verification — 2026-10-19
+## Last check
 
-Governed path `src/handlers/enrichment_proposals_handler.rs` changed since the stamp: the ER-7 commits added
-`effective_tier` to `BrokerDecisionRequest` and `gate_tier` (the stricter of the declared and the forum's
-effective tier) in front of the rationale gate. Neither touches the agent-key check: `require_agent_key`
-(`:141`) still authorises only a non-empty configured key matched exactly, with no default and no bypass on
-the decision route, and `agent_key_tests` still run in the root `cargo test` of this branch. Stamp moved to
-`4024ac777`.
-
-Re-verified 2026-10-30 at c75004696: `src/handlers/liveness_harness_handler.rs` gains the opt-in Jev health triage on `GET /api/canary/status` (`status_body`, `jev_triage` key only when degraded and accepted). The key check is untouched: `check_agent_key` still delegates to `crate::utils::agent_key::check_agent_key` (`:44`), fail-closed and constant-time, and `register`/`observe` keep it. The decision holds.
-
-## Re-verification — 2026-11-07 (`7bd25427e`)
-
-Governed-path change since `c75004696`: `src/handlers/liveness_harness_handler.rs`, `bd170e81a` only (`cargo fmt --all`). `git diff -w` shows import reordering and rewrapped expressions; no token changes. `canary_write_authorised` (release `:40`, dev stub `:54`) and `unauthorised_body` (`:58`) are unchanged. **Decision unaffected.** Re-run: `git diff -w c75004696..7bd25427e -- src/handlers/liveness_harness_handler.rs`. Checked by reading that diff; no test was re-run for this stamp.
-
-Re-verified 2026-11-17 at c143ef890: `enrichment_proposals_handler.rs`: a shared `summary_triples` helper and a production-without-forum-client 503 gate (`forum_gate`, `apply_decision`); the `X-Agent-Key` check and the no-bypass rule for the decision route are untouched; this record makes no claim about it.
-
-## Re-verification — 2026-12-20 (`94038d579`)
-
-Governed change in `a33927b16..94038d579` is the golden-thread branch `fix/golden-thread-2026-12-20` (2026-12-20): `src/handlers/enrichment_proposals_handler.rs` keeps `require_agent_key` as the gate of `POST /api/enrichment-proposals/{id}/decide` (constant-time, fail-closed, unchanged) but the key no longer attributes anything: a decision is attributed only from a verified, bound, roster-signed kind-31403, and a body `broker_pubkey` is discarded. The decision this record makes (the key fails closed and is compared in constant time) holds; `agent_key_tests` pass.
-
-## Re-verification — 2026-12-20 (`6a498d9a7`)
-
-`src/handlers/enrichment_proposals_handler.rs` changed in the decide path (signed client decisions, unattributed decisions left open, no service-signed kind-31403: `4b8695cb7`, `c908096d5`, `aeea8cfa5`). `require_agent_key` and its constant-time comparison are untouched. **Decision unaffected.**
-
-## Re-verification — 2026-12-20 (`aafb185d2`)
-
-Governed change in `4c772288d..aafb185d2` (branch `fix/golden-thread-2026-12-20`, ADR-2233): `src/handlers/enrichment_proposals_handler.rs` gains the labelled-roster authority, the custodial guard, label fields on the record and response, and two read handlers (case history, agent-only list). `require_agent_key` and `check_agent_key` are untouched. The decision holds.
-
-## Re-verification — 2026-12-21 (`c7a362f84`)
-
-Governed change in `83aed36f9..c7a362f84` (branch `fix/golden-thread-2026-12-20`, fixes after an independent review):
-
-- `src/handlers/enrichment_proposals_handler.rs` (`d46365b1a`, `eec89ba15`, `6913b069b`, `c7a362f84`): admission, attribution and the decision store changed after an independent review (ADR-2233 note of 2026-12-21); the `X-Agent-Key` check (`require_agent_key`, constant-time, fail-closed) is unchanged.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verification — 2026-12-21 (`2d60c56ee`)
-
-Governed change in `628fd90ac..2d60c56ee` (branch `fix/golden-thread-2026-12-20`, fixes after an independent review; ADR-2233 note of the same date):
-
-- `src/handlers/enrichment_proposals_handler.rs` (`df0b05275`, `75ff68f60`): the signed-decision admission is shared with the relay intake, and the production determination moves to `security_profile`; `require_agent_key` and its constant-time comparison are untouched.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verification — 2026-12-21 (`54c63b4d7`)
-
-Governed change in `7a5624582..54c63b4d7` (branch `fix/golden-thread-2026-12-20`, one state machine for an elevation case after an independent review; ADR-2233 note of the same date):
-
-- `src/handlers/enrichment_proposals_handler.rs`: the decide core records through the case state machine and two power-user broker routes are added (`/cases/lifecycle`, `/cases/{id}/retry`); `require_agent_key` and its constant-time, fail-closed comparison are unchanged.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verification — 2026-12-21 (`7f7a147de`)
-
-Governed change in `723b5d747..7f7a147de` (branch `fix/golden-thread-2026-12-20`, an independent review; ADR-2233 note of the same date):
-
-- `src/handlers/enrichment_proposals_handler.rs` (`e673cf23c`): the retry route answers from the case's outcome in force, the case history and lifecycle bodies gain fields, and a missing journal entry has its own code (independent review, H1, L6). `require_agent_key` and its constant-time comparison are untouched, and the `X-Agent-Key` route still fails closed.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verification — 2026-12-21 (`937e89d51`)
-
-Governed change in `7f7a147de..937e89d51` to `src/handlers/enrichment_proposals_handler.rs` (branch `fix/golden-thread-2026-12-20`; ADR-2233 notes after two independent reviews): the case history gains `request_unconfirmed` and the lifecycle view `pending_unconfirmed` and `unreadable_cases`, plus their tests; earlier commits in the range changed the decision admission, the lifecycle views and the retry route, each recorded in ADR-2233's notes. The agent-key check this record governs (`src/utils/agent_key.rs`, the fail-closed, constant-time comparison, and the enrichment decision route with no bypass in any profile) is untouched. The decision holds.
-
-## Re-verification — 2026-12-21 (`9c55d0fc4`)
-
-Governed change in `937e89d51..9c55d0fc4` to `src/handlers/enrichment_proposals_handler.rs` (an independent review; ADR-2233 note of the same date): the lifecycle view's failed cases gain `forum_unconfirmed`. The agent-key check this record governs is untouched. The decision holds.
-
-## Re-verification — 2026-12-21 (`1d2f92230`)
-
-Governed-path change on branch `fix/golden-thread-2026-12-20` (`23f4bb47a`, `710c29e15`, `1d2f92230`): `src/handlers/enrichment_proposals_handler.rs` changes only the lifecycle view (`lifecycle_status_body_with`, a top-level `forum_confirmation` block and per-case failure classes). The agent-key check, its fail-closed default and its constant-time comparison are untouched. **The decision holds.** Checked by reading the diff; the library tests were run at `710c29e15` and `cargo test -p vault-core -p vault -p visionclaw-domain` at `1d2f92230` (which changes only the `vault` binary and a `vault-core` test, outside the library) (ADR-2233 and ADR-2234 notes of the same date).
-
-## Re-verification — 2026-12-21 (`ed35652a5`)
-
-Governed change in `1d2f92230..ed35652a5`, branch `feat/adr-followups-c-2026-12-21`. `enrichment_proposals_handler.rs`: the decision broadcast names its audience (ADR-2136); two tests were added.
-
-The service agent key and its comparison are untouched. The decision holds.
-
-## Re-verification — 2026-12-22 (`2eceab354`)
-
-Governed change in `f812a8301..2eceab354` (branch `feat/visibility-conformance-2026-12-21`): `src/handlers/image_gen_handler.rs`: `GET /image-gen/status/{job_id}` answers 400 for an id that is not a UUID, instead of putting it into the path asked of ComfyUI. The agent-key comparison is unchanged. **The decision holds.**
-
-## Re-verification — 2026-12-22 (`5b27585e1`)
-
-Governed changes in `ed35652a5..5b27585e1`, where the finished branches of 2026-12-21 are merged:
-
-- `src/handlers/image_gen_handler.rs`: a job id that is not a UUID is refused, so it cannot change the path that is asked for; the agent-key check is unchanged.
-
-**Not checked clause by clause** (corrected 2026-12-26). Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).
-
-## Re-verification — 2026-12-22 (`3c649bac5`)
-
-Governed-path change on branch `fix/vault-apply-fitness-2026-12-21` (`57e2960d6` … `3c649bac5`): `src/handlers/enrichment_proposals_handler.rs` checks the signed subject of a vault case and passes the clock to the lifecycle view. The agent-key check, its fail-closed default and its constant-time comparison are untouched. **The decision holds.** Checked by reading the diff; `cargo test -p vault -p vault-core` (default features: every unit and integration test, and the 42 doc tests, passed), `cargo test -p vault --features apply` (all passed, 21 of 21 against the built binary) and the server library tests (2180 passed; the 35 failures are the GPU modules': 32 in `utils::unified_gpu_compute`, 3 in `actors::gpu`).
-
-## Re-verification — 2026-12-22 (`94ec690d8`)
-
-Governed changes in `5b27585e1..94ec690d8`:
-
-- `src/handlers/enrichment_proposals_handler.rs`: the change that branch's own note (`3c649bac5`) describes; the merge altered nothing in it.
-
-**Not checked clause by clause** (corrected 2026-12-26). At the merge `0a25cc90a` the workspace's tests gave 4474 passed and 36 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), and the list of process spawns, which lacked `crates/vault/src/history.rs` and passes at `94ec690d8`. `vault` passes with `apply` (438), with default features, and with none (415).
-
-## Re-verification — 2026-12-22 (`527657593`)
-
-Governed-path change on branch `fix/vault-apply-followups-2026-12-22` (`2bec30bbf` … `527657593`): `src/handlers/enrichment_proposals_handler.rs` reads the verb and subject of a decision on a vault case as the forum contract types them, and refuses a duplicate key. The agent-key check is untouched. **The decision holds.** Checked by reading the diff; `cargo test -p vault -p vault-core` (default features, doc tests included: 694 passed, 0 failed), `cargo test -p vault --features apply` (all passed, 32 of 32 against the built binary) and the server library tests (the failures are the 35 device tests in `utils::unified_gpu_compute` and `actors::gpu`).
-
-## Re-verification — 2026-12-22 (`0d568ff0b`)
-
-The vault follow-ups are merged. Governed changes in `94ec690d8..0d568ff0b`:
-
-- `src/handlers/enrichment_proposals_handler.rs`: the change this record's note for `527657593` describes; the merge altered nothing in it.
-
-**Not checked clause by clause** (corrected 2026-12-26). At the merge `a6ef16f33` the workspace's tests gave 4481 passed and 35 failed, the library tests that fail by the same name at `57e2960d6` (no GPU here). `vault` passes with `apply` (450) and with no default features (416), and `vault` with `vault-core` by default (698).
-
-## Re-verification — 2026-12-22 (`fc5075037`)
-
-The socket sign-in branch and its later tests are merged; comments, some test names and formatting followed. Governed changes in `0d568ff0b..fc5075037`:
-
-- `src/handlers/enrichment_proposals_handler.rs`: formatting only; a test message only; comments only.
-
-**Not checked clause by clause** (corrected 2026-12-26). At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
-
-## Re-verification — 2026-12-23 (`8c2dfb76c`)
-
-`src/handlers/enrichment_proposals_handler.rs`: a write-back holds a lock from its append until its commit mark, so a regeneration cannot erase it. The agent-key check is unchanged. The decision holds. Checked by reading the diff.
-
-## Checked 2026-12-26 at `2092e3cfe`, clause by clause
-
-**Every clause in force holds in the source.** 8 clauses hold, 0 differ, 0 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
-
-8 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
-
-Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+**Checked clause by clause on 2026-12-26 at `2092e3cfe`.** **Every clause in force holds in the source.** 8 clauses hold, 0 differ, 0 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
 **Holds**
 
@@ -265,22 +134,13 @@ Where an earlier section says, in any wording, that the decision holds or is una
 - The enrichment decide route requires the key in every build profile, with no bypass (`src/handlers/enrichment_proposals_handler.rs:226-243`)
 - The check is a pure function of (expected, provided), testable without a request (`src/utils/agent_key.rs:13`, `image_gen_handler.rs:926-977`)
 
-## Decisions and backups, 2026-12-26 at `3adb41e66`
+**Read since, on 2026-12-26 unless a line says otherwise.** Only what had changed in the cited files was read, not every clause again. What a line says of a commit holds for that commit.
 
-`src/handlers/enrichment_proposals_handler.rs` changed in `is_human_outcome` (the rationale rule) and its tests only. The clause that rests on this file, that the decide route needs the key in every build, was read again: `check_agent_key` and its call are untouched. It holds.
+- **`3adb41e66`, decisions and backups.** `src/handlers/enrichment_proposals_handler.rs` changed in `is_human_outcome` (the rationale rule) and its tests only. The clause that rests on this file, that the decide route needs the key in every build, was read again: `check_agent_key` and its call are untouched. It holds.
+- **`d40acfde3`.** `src/handlers/enrichment_proposals_handler.rs`: the lifecycle view and the case history say why a case waits, and give the exact reason only to a signed-in reader who may see what the text names. Both stay in the scope for power users. The decide route still calls `check_agent_key` in every build (line 231), and that function did not change. The clauses hold.
 
-## Re-verified 2026-12-25 (`2b18d556c`, an approved case can wait)
+**Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 
-The lifecycle view gives the reason an approved case waits; the comparison of the agent key did not change.
+- **2026-12-20, `94038d579`.** Governed change in `a33927b16..94038d579` is the golden-thread branch `fix/golden-thread-2026-12-20` (2026-12-20): `src/handlers/enrichment_proposals_handler.rs` keeps `require_agent_key` as the gate of `POST /api/enrichment-proposals/{id}/decide` (constant-time, fail-closed, unchanged) but the key no longer attributes anything: a decision is attributed only from a verified, bound, roster-signed kind-31403, and a body `broker_pubkey` is discarded. The decision this record makes (the key fails closed and is compared in constant time) holds; `agent_key_tests` pass.
 
-**Not checked clause by clause.** Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`659a2720a`, an elevation applies exactly what was signed)
-
-Two reads, the lifecycle view and the case history, got an additional field. The code that compares the agent key and the routes behind it are unchanged.
-
-**Not checked clause by clause.** Checked by reading the diff.
-
-## Re-verified, 2026-12-26 at `d40acfde3`
-
-`src/handlers/enrichment_proposals_handler.rs`: the lifecycle view and the case history say why a case waits, and give the exact reason only to a signed-in reader who may see what the text names. Both stay in the scope for power users. The decide route still calls `check_agent_key` in every build (line 231), and that function did not change. The clauses hold.
+**Earlier wording.** This entry replaced 26 sections on 2026-12-26; 10 of them said that they were not checked clause by clause or against the decision. Their full text, with test counts and moved line numbers, is in `git show 82fceb5d2:docs/adr/ADR-2093-agent-key-fail-closed-constant-time.md`; a pointer elsewhere in this record to a re-verification means that text.

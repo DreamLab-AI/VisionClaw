@@ -43,16 +43,6 @@ At `verified_commit`:
 
 Still unverified: a desktop and headset filmed side by side (phase error < 30 ms target), so `activation_status` stays `staged`.
 
-## Re-verification — 2026-10-07 at 944cba88c (xr-graph halo quads and edge LOD merged)
-
-The merge of `feat/xr-graph` (944cba88c) brings in xr-graph's halo quad layer (`NodesHaloMulti`, `node_halo_quad.gdshader`), its edge LOD (near cylinders plus far camera-facing ribbons sharing `edge_flow_common.gdshaderinc`) and the avatar quaternion slerp. Suite on the merged tree: `cargo test -p visionclaw-xr-gdext` passes 344 library + 111 integration tests; GUT on HP Godot 4.6.1 (`--xr-mode off`) runs 161 tests, 158 passing and 3 GL-only tests pending headless.
-
-`beat_pulse.gd` now writes `beat_pulse` to the live `NodesHaloMulti`, `EdgesMulti` and `EdgesRibbonMulti` materials, plus any remaining sphere-shell `next_pass`. The GUT test asserts that each live layer declares the uniform and carries the pulse, and it was red before this change. **Decision unaffected.**
-
-## Re-verification — 2026-10-07 (089f196d6)
-
-The position-stream fix reformatted `relay_text_to_pubkey` with rustfmt only: its behaviour, its pubkey scoping, the sender exclusion and `relay_reaches_only_the_same_pubkeys_other_sessions` are unchanged. The decision holds.
-
 ## Amendment — 2026-10-07 (35bd7c6bc): optional sidecar agreement counts on `memoryRoute`
 
 The merge of `feat/xr-cloud-parity` (48e1bf327) widens the `memoryRoute` wire contract. The Decision's field list above is left as accepted; this amendment adds to it.
@@ -76,36 +66,6 @@ No frame that was valid before is rejected now. `memory_route::WIRE_FIELDS` (`me
 
 Same-pubkey scoping, the throttle, rebasing and the frame cap are unchanged. `activation_status` stays `staged`.
 
-## Re-verification — 2026-10-07 (clippy sweep)
-
-At f6a502e47, the `chore/clippy-sweep` branch (194ea20f0..f6a502e47) changes the governed paths for lint only: `crates/visionclaw-protocol/src/socket_flow_messages.rs`: rustfmt only; `src/actors/client_coordinator_actor.rs`: the V3 encoder call passes its five class-id sets as one `NodeClassIds` (same sets, same bytes); struct-literal `ClientFilter` in tests; `src/handlers/socket_flow_handler/session_relay.rs`: rustfmt only; `xr-client/rust/src/beat.rs`: the NaN-rejecting `!(x > 0.0)` guards are written as explicit `is_nan() ||` checks (same truth table); `xr-client/rust/src/pulse.rs`: a module-level allow for gdext's generated `CallError` closures. No decision-relevant behaviour changed. `cargo test --workspace --tests`: 3239 passed, 0 failed, 83 ignored (3260 at 194ea20f0; the 21 removed tests covered deleted dead modules outside this record); `cargo test --workspace` in `xr-client/rust`: 495 passed, 0 failed, before and after. **Still holds.**
-
-## Re-verification — 2026-10-07 (aa01c5536)
-
-This stamp covers the merge of `chore/clippy-sweep` (299aa35bc) with `feat/xr-cloud-parity`, and the lint follow-up aa01c5536. Each branch re-verified this record against its own changes (sections above). The merge itself kept both sides; the only code it combined was test code in `client_coordinator_actor.rs`. aa01c5536 is mechanical: rustfmt, an `async-trait` patch bump, `as_chunks`, and test checks made `const`. No wire format, tag byte, settings key, pose owner, crate boundary or relay rule changed. Decision holds. Verified with `cargo test --workspace --tests` (3,244 passed), xr-client `cargo test --workspace` (516 passed) and clippy `-D warnings` clean in both.
-
-## Re-verification — 2026-10-07 at 6e89f6adb (fix/broadcast-timer merge)
-
-`client_coordinator_actor.rs` adds congestion tracking and stall eviction (`record_congestion` `:315`, `evict_stalled` `:329`, called per broadcast at `:639`, plus a 1 s sweep at `:1232`). A client congested past its heartbeat timeout is unregistered, sent `CloseClientSession`, and has its transport shut. `relay_text_to_pubkey` (`:521`) is unchanged, so the same-pubkey routing, validation and 4 Hz limit hold. An evicted session simply stops receiving relays, as a disconnected one already did. **Still holds.** Checked by reading `git diff <previous verified_commit> 6e89f6adb` over this record's governed paths; the test suites were not re-run for this stamp.
-
-## Re-verification — 2026-10-07 at d38d430e6
-`client_coordinator_actor.rs` gains `SetGpuComputeAddress` so backpressure acks follow the live physics actor. Same-pubkey relay routing is unchanged. Decision holds.
-
-## Re-verification — 2026-10-07 (ADR-2135: f275173a3, 08a3e2a41, 96d9c426d)
-
-ADR-2135 makes two changes here. `MemoryFlashCodec.parse` (`pulse.rs`) adds `agent_id` to each burst descriptor, taken from the frame's optional `agentId`. `beat_pulse.gd` `on_memory_flash` hands each flash to `record_memory_flash` for the separated-layout agent drift before the burst gating. The beat clock, the `memoryRoute` relay, tap tempo and microphone rules are untouched, and bursts render as before. Decision holds. The GUT test `test_memory_flashes_feed_the_agent_drift_even_with_bursts_off` was not run (no Godot). Verified at 96d9c426d on f95dc554f: server `cargo test --lib` 1,565 passed, 0 failed, 6 ignored; `cargo test -p visionclaw-tri-layout` 22 + 2 doc; xr-client `cargo test --workspace` 527 passed; client vitest 1,264; clippy `-D warnings` and fmt clean on the server lib, the new crate and the xr-client workspace.
-
-## Re-verification — 2026-10-07 at 67ba41c98
-Merge of feat/tri-separation (ground-plane triangle layout, ADR-2135) with main's restart re-wiring (d38d430e6). Both sides' notes above apply unchanged; the merge combines independent hunks. Decision holds.
-
-## Re-checked at b4a175412 (2026-10-19)
-
-**Holds.** `decision_status` still reads `proposed` although the relay is implemented and has been re-verified a dozen times; that is a ledger housekeeping item for the owner, not drift. Governed changes since 67ba41c98:
-- `client_coordinator_actor.rs` was rewritten by ADR-2141 (per-client acknowledged position streaming). `message_routing.rs` dropped the legacy position-request text messages (`update_physics_params`, `request_full_snapshot`, `subscribe_position_updates`, ...). Neither touches the relay: `beatClock` and `memoryRoute` are still dispatched to `session_relay::handle_relay` (`message_routing.rs:64-68`), `relay_text_to_pubkey` is unchanged in behaviour (`client_coordinator_actor.rs:584-606`: empty pubkey delivers to nobody, the sender and other pubkeys are skipped), `AuthenticateClient` is still forwarded from `SetClientId` (`actor_messages.rs:23-24`), and `relay_reaches_only_the_same_pubkeys_other_sessions` is at `:1711`.
-- `xr-client/rust/src/beat.rs` adds a provisional one-way offset (`ClockOffset::seed_provisional`, `:326`) that answers only until the first real ping lands and is then discarded (estate ER-26). The decision's rule is intact: the offset in use is still `serverTime − (sent + rtt/2)` from the minimum-RTT sample of the last eight (`WINDOW` 8, `:299`); the seed only stops a relayed frame with `rtt 0` from outranking every real ping.
-- Constants at HEAD match the text: `RELAY_MIN_INTERVAL_MS` 250, `MAX_RELAY_FRAME_BYTES` 16 KiB, path/sidecar 64, query 120 chars, id 128, bpm 40..220, sources off/file/tap/spotify (`session_relay.rs:30-45`); the pong and relayed frames carry `serverTime` (`:144`, `:223`); an unauthenticated sender gets one `error` frame (`handle_relay`, `:331-350`); the headset drops a relayed clock after 6.5 s (`beat.rs:368`).
-Not re-run: no build was permitted.
-
 ## Close-out 2026-10-30
 
 Proposed for `accepted` under close-out rule 3a: the code has landed on main and has been
@@ -125,175 +85,9 @@ owner, and the close-out does not take owner decisions on the owner's behalf. Th
 evidence above stands; ratification is a one-line owner action, listed in VisionFlow
 `docs/registers/park-2026-10-30.md`.
 
-## Re-verification — 2026-11-01 at 15acb92192ebb2cd2539ee227d2c6545b244ff56
+## Last check
 
-`15acb9219` removes the `requestSwarmTelemetry` arm from `socket_flow_handler/message_routing.rs`. The memory explorer's beat-clock and route relay is untouched. The decision holds unchanged.
-
-## Re-verification — 2026-11-07 (`7bd25427e`)
-
-Governed-path changes since `15acb9219`:
-- `src/actors/client_coordinator_actor.rs` (`923feef34`, `30b1e8de2`, `ab05ee9d6`). The `filter_update` reply goes through the visibility gate; `ClientFilter` gains the neutral predicates and `server_remove`; `0x23` agent-action frames are encoded per client from the actions that client may see (`broadcast_agent_actions`, `:465`). No hunk touches the same-user relay. `relay_text_to_pubkey` (`:687-690` on, cited `:584-606` at the 2026-11-01 stamp; it moved down by the 106 lines added above it) and its test `relay_reaches_only_the_same_pubkeys_other_sessions` (`:1848`) are unchanged.
-- `xr-client/scripts/beat_pulse.gd` (`75c94eeda`): the beat's haptic tick honours the System › Headset haptics switch (`_scene._haptics_on`). The beat clock's visual pulse and its clock handling are unchanged.
-
-**Decision unaffected.** Re-run: `git diff 15acb9219..7bd25427e -- <verified_paths>`. Checked by reading that diff; no test was re-run for this stamp.
-
-## Re-verification — 2026-11-10 (`7a6adcc83`, ADR-2192)
-
-Governed-path change: `src/actors/client_coordinator_actor.rs` applies the parsed `max_nodes`, records `considered_nodes`, and sends `filter_update_success` with counts after a filter recompute. Same-user relay is untouched. **Decision unaffected.**
-
-## Re-verification — 2026-11-10 (`01196ca74`, ADR-2192 review round)
-
-`client_coordinator_actor.rs` recomputes every client's filter and sends its counts on each graph change, sends `filter_update_error` when the graph cannot be read, and maps `filter_update` through `apply_filter_update`. Same-user relay is untouched. **Decision unaffected.**
-
-**Owner ruling (2026-11-16).** Accepted. The owner ratified this record in session on 16 November 2026; `decision_status` is `accepted`. Implementation and activation are unchanged by the ruling: activation stays `staged` until the run its review trigger names.
-
-## Re-verification — 2026-12-21 (`ed35652a5`)
-
-Governed change in `01196ca74..ed35652a5`, branch `feat/adr-followups-c-2026-12-21`. `client_coordinator_actor.rs`: each broadcast names its audience, and four text frames now go only to sessions that may read their source (ADR-2136).
-
-The relay to the same user's other sessions is untouched, and its test passes. The decision holds.
-
-## Re-verification — 2026-12-22 (`a12e720ee`)
-
-Governed change on branch `feat/adr-followups-b-2026-12-21`, from `57e2960d6`: `src/handlers/socket_flow_handler/message_routing.rs` (`33aeaec2a`): the five drag and pin arms became one. The `beatClock` and `memoryRoute` relay arm is untouched.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.
-
-## Re-verification — 2026-12-22 (`5b27585e1`)
-
-Governed changes in `ed35652a5..5b27585e1`, where the finished branches of 2026-12-21 are merged:
-
-- `src/handlers/socket_flow_handler/message_routing.rs`: drag and pin messages go through the same role check; the clock relay is unchanged.
-
-**Not checked clause by clause** (corrected 2026-12-26). Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).
-
-## Re-verification — 2026-12-22 (`bf02b0977`)
-
-`src/handlers/socket_flow_handler/message_routing.rs`: two log lines record a size or a type instead of the frame. The relay is unchanged. The decision holds.
-
-## Re-verification — 2026-12-22 (`fc5075037`)
-
-The socket sign-in branch and its later tests are merged; comments, some test names and formatting followed. Governed changes in `5b27585e1..fc5075037`:
-
-- `src/handlers/socket_flow_handler/message_routing.rs`: the socket branch's change, which its own note in this record describes; the merge altered nothing in it.
-
-**Not checked clause by clause** (corrected 2026-12-26). At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
-
-## Re-verification — 2026-12-23 (`1b3873f23`)
-
-Branch `revamp/stream-delivery`. Governed changes since `fc5075037`:
-
-- `src/actors/client_coordinator_actor.rs`: node sets, eviction, the `filter_update` answer, and the removal of the disconnected-client queue and voice relay. `relay_text_to_pubkey` is identical (compared with `origin/main` by diff) and `relay_reaches_only_the_same_pubkeys_other_sessions` passes. A client that stops reading is now closed after its stall timeout in more cases; like any closed session it then gets no relays.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff of the governed paths. At this commit the server library's tests gave 2322 passed, 0 failed, 30 ignored.
-
-## Re-verification — 2026-12-23 (`79ce9dde5`)
-
-The merged tree of the revamp branches. `src/actors/client_coordinator_actor.rs`: the per-client node sets, now computed off the actor's thread, and the graph sent before its counts. `relay_text_to_pubkey` is untouched.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; no test was run for this stamp.
-
-## Re-verified 2026-12-23 (`77358b7fc`, unused headset functions removed)
-
-`pulse.rs` loses the unused `mic_enabled` getter. The beat clock and the route relay are untouched.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verification 2026-12-23 (branch `revamp/quest-hands`)
-
-`xr-client/rust/src/pulse.rs`: `77358b7fc` removes functions and signals that nothing called, here `mic_enabled`. The beat clock, the microphone gate and the relay are untouched.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (627 library tests passed) and headless GUT (796 of 799 passed, 3 pending for want of a GL renderer). No headset was used.
-
-## Re-verified 2026-12-24 (`ec0f1129d`, ADR-2260)
-
-`message_routing.rs`: frames that no earlier arm takes are offered to the user's room seat before they are logged as unknown. The two relays and their arms are untouched.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the server's library tests gave 2,293 passed, 0 failed, 43 ignored, with `desk_presence` (11), `speech_socket_auth` (58) and `xr_room_admission` (14) all passing.
-
-## Re-verified 2026-12-24 (`1de00147b`, ADR-2262)
-
-`beat_pulse.gd`: the beat's microphone pauses while the wearer holds the voice control, and starts again after. The relay, its clock and its limits are untouched. Beat audio still never leaves the headset; held speech does, under ADR-2262.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (818 passed, 3 ignored) and the GUT suite headless (900 passed, 3 pending, of 903). No headset was used.
-
-## Re-verified 2026-12-24 (`1cec30460`, review of ADR-2262)
-
-`beat_pulse.gd`: while the voice control has the microphone, turning the beat's on does not open it, and the beat takes the device back afterwards. The relay, its clock and its limits are untouched. Beat audio still never leaves the headset.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (820 passed, 3 ignored) and the GUT suite headless (921 tests, 3 pending; see ADR-2262 on failures under load). No headset was used.
-
-## Re-verified 2026-12-24 (`26581b016`, one community search at a time)
-
-A community search keeps its place until its thread ends, an unchanged graph is not searched again, and detection runs take turns (ADR-2061, amendment of 2026-12-24). What this record describes is as it was.
-
-## Re-verified 2026-12-24 (`ed69d89ac`, Mute and text near the wearer)
-
-`beat_pulse.gd`: Mute turns the beat's microphone off and keeps it off; unmuting does not turn it on. The relay, its clock and its limits are untouched. Beat audio still never leaves the headset.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-24 (`116afaf29`, review of the headset tidy)
-
-`beat_pulse.gd`: when the beat's microphone stops, the device is switched off at once, unless hold to talk has it. The relay, its clock and its limits are untouched. Beat audio still never leaves the headset.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-24 (`a132c701d`, main taken in, tests wait for their reply)
-
-Main with pins that follow their page (#117) is in, and two tests of the client coordinator wait for their reply. What this record describes has not changed.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`eec9d8291`, main taken in: numbers that stay, one search on the host)
-
-Main with #120 and #121 is in. What this record describes has not changed.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`7427bc7c9`, merge of the headset tidy-up with main)
-
-The merge joins two sides that were each verified above. The only file outside the records that both changed is `docs/PROTOCOL-registry.md`, in separate rows; both sides' text is kept.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by comparing the files each side changed since `b40706b0b`.
-
-## Re-verified 2026-12-24 (`34ec1e7d4`, re-verified after #125)
-
-Main taken in after #125, which changes the headset client only.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`b922d77ed`, analytics follow their page)
-
-Results carry the numbering they were worked out for; values move with their pages at a renumbering (ADR-2252, point 16).
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`d7320614c`, the headset's menus)
-
-`beat_pulse.gd`: tells the panel in two arguments what it told in three, and comments name the new place. What is relayed, and to whom, is untouched.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-24 (`fcd363ca7`, The fourth candidate)
-
-Its parts together; no decision changed.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`08b332c60`, Retries for node sets)
-
-Pauses and counts only; no decision changed.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Checked 2026-12-26 at `2092e3cfe`, clause by clause
-
-**Every clause in force holds in the source.** 15 clauses hold, 0 differ, 0 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
-
-20 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
-
-Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+**Checked clause by clause on 2026-12-26 at `2092e3cfe`.** **Every clause in force holds in the source.** 15 clauses hold, 0 differ, 0 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
 **Holds**
 
@@ -313,6 +107,15 @@ Where an earlier section says, in any wording, that the decision holds or is una
 - Amendment 2026-10-07: optional sidecarTotal and sidecarAgree, sent only when they describe the rows sent, relayed only as a consistent pair, never deciding whether the frame relays (`xrRelay.ts`, `session_relay.rs:206-214`)
 - Consequences: under reduced motion nothing pulses; beat microphone audio is opt-in and never sent (`beat.rs:543-546`, `beat_pulse.gd:52`)
 
-## Small repairs, 2026-12-26 at `6de248a30`
+**Read since, on 2026-12-26 unless a line says otherwise.** Only what had changed in the cited files was read, not every clause again. What a line says of a commit holds for that commit.
 
-`src/actors/client_coordinator_actor.rs` changed in one place: at sign-in a log line said that the stored node filter was applied, which it is not and is not meant to be, because each client states its own. A comment says so now. The relay of `beatClock` and `memoryRoute`, its rate and its same-user rule are other code, unchanged. The clauses hold.
+- **`6de248a30`, small repairs.** `src/actors/client_coordinator_actor.rs` changed in one place: at sign-in a log line said that the stored node filter was applied, which it is not and is not meant to be, because each client states its own. A comment says so now. The relay of `beatClock` and `memoryRoute`, its rate and its same-user rule are other code, unchanged. The clauses hold.
+
+**Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
+
+- **2026-10-19, `b4a175412`.** `xr-client/rust/src/beat.rs` adds a provisional one-way offset (`ClockOffset::seed_provisional`, `:326`) that answers only until the first real ping lands and is then discarded (estate ER-26). The decision's rule is intact: the offset in use is still `serverTime − (sent + rtt/2)` from the minimum-RTT sample of the last eight (`WINDOW` 8, `:299`); the seed only stops a relayed frame with `rtt 0` from outranking every real ping.
+- **2026-11-10, `01196ca74`.** **Owner ruling (2026-11-16).** Accepted. The owner ratified this record in session on 16 November 2026; `decision_status` is `accepted`. Implementation and activation are unchanged by the ruling: activation stays `staged` until the run its review trigger names.
+- **2026-12-23, `1b3873f23`.** A client that stops reading is now closed after its stall timeout in more cases; like any closed session it then gets no relays.
+- **2026-12-24, `1de00147b`.** `beat_pulse.gd`: the beat's microphone pauses while the wearer holds the voice control, and starts again after. The relay, its clock and its limits are untouched. Beat audio still never leaves the headset; held speech does, under ADR-2262.
+
+**Earlier wording.** This entry replaced 38 sections on 2026-12-26; 20 of them said that they were not checked clause by clause or against the decision. Their full text, with test counts and moved line numbers, is in `git show 82fceb5d2:docs/adr/ADR-2134-relay-the-memory-explorer-beat-clock-and-route-to-the-same-users-sessions.md`; a pointer elsewhere in this record to a re-verification means that text.

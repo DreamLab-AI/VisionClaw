@@ -96,37 +96,9 @@ were checked only by the `vault verify` command.
   115, 83 and 93 s; this change 91, 88 and 88 s. The check alone takes 0.6 to 0.7 s for the
   10,000 pages.
 
-## Re-verified 2026-12-25 (`790974b74`, server-tidy with the fifth candidate)
+## Last check
 
-Main changed some of these files as well: how the setting for signed proposals is read, how the panel follows a page to its new number, and what a withdrawn page leaves in the mirror. None of it adds a second way to build the graph or acts on an approval state.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff to main.
-
-## Re-verified 2026-12-25 (`24242e0bd`, an emptied graph store is filled again)
-
-The answer of a sync also says whether the store was built anew and why every page was read. It is still the one ingest path, and approval states are reported and not enforced.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-26 (`f51dc8a0d`, fix(client): the keyboard goes on from the node a link led to)
-
-The delete dialog stays in place while the server is asked, so its message is read out.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-26 (`70451c019`, fix(client): a deletion that runs cannot seem to be cancelled)
-
-Back to results keeps keyboard focus. New data for the node being read moves neither the page nor focus.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Checked 2026-12-26 at `2092e3cfe`, clause by clause
-
-**The code differs from this record in the points below.** 9 clauses hold, 1 differ, 0 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
-
-4 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
-
-Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+**Checked clause by clause on 2026-12-26 at `2092e3cfe`.** **The code differs from this record in the points below.** 9 clauses hold, 1 differ, 0 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
 **Differs**
 
@@ -146,24 +118,18 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - Removed table: listed features are gone and readable at BASE b40706b0b (`ontology_mutation_service.rs`, `useAutoBalanceNotifications.ts`)
 - Consequence: a roster change makes the next sync read every page again without clearing the graph; a GitHub corpus supplies no roster (`github_sync_service.rs:696-756`, `src/services/corpus_source/mod.rs:155-157`)
 
-## The owner's answers, 2026-12-26 at `9ec74c381`
+**Read since, on 2026-12-26 unless a line says otherwise.** Only what had changed in the cited files was read, not every clause again. What a line says of a commit holds for that commit.
 
-`src/services/proposal_spine.rs` changed in the signature setting only: missing, empty or misspelt now means required (ADR-2274). Clause 2, that no unsigned proposal writer is kept in reserve, was read again: there is still none, and the change points the same way. It holds.
+- **`9ec74c381`, the owner's answers.** `src/services/proposal_spine.rs` changed in the signature setting only: missing, empty or misspelt now means required (ADR-2274). Clause 2, that no unsigned proposal writer is kept in reserve, was read again: there is still none, and the change points the same way. It holds.
 
-## After the review, 2026-12-26 at `c72761509`
+- **`c72761509`, after the review.** `src/services/proposal_spine.rs`: two comments and the line logged at the start speak of recorded decisions only, since proposals do not pass through this check. No code changed. The clauses hold.
 
-`src/services/proposal_spine.rs`: two comments and the line logged at the start speak of recorded decisions only, since proposals do not pass through this check. No code changed. The clauses hold.
+- **`6de248a30`, small repairs.** `crates/vault-core/src/apply.rs` gained tests only. The approval states and the one ingest path are unchanged. The clauses hold.
 
-## Small repairs, 2026-12-26 at `6de248a30`
+  The two changes of this day, comments in `proposal_spine.rs` and tests in `apply.rs`, met in a merge. Neither touches the other; `verified_commit` names the merge.
 
-`crates/vault-core/src/apply.rs` gained tests only. The approval states and the one ingest path are unchanged. The clauses hold.
+- **`e3a1adb8e`, vault follow-ups.** `crates/vault-core/src/apply.rs`: a diff may not add or take away a review (`check_review_entries`), and one that shows the whole page may be made to a page edited by hand, after the check of ADR-2234. `check_latest_stamp` and the approval states reported by the sync are unchanged: they read no history and claim no verification. The clauses hold.
 
-The two changes of this day, comments in `proposal_spine.rs` and tests in `apply.rs`, met in a merge. Neither touches the other; `verified_commit` names the merge.
+- **`4f0f2d92a`, merged with the small repairs.** The tests of the small repairs and the check of a diff's reviews met in a merge of `apply.rs`. Neither touches the approval states or the ingest path. The clauses hold.
 
-## Vault follow-ups, 2026-12-26 at `e3a1adb8e`
-
-`crates/vault-core/src/apply.rs`: a diff may not add or take away a review (`check_review_entries`), and one that shows the whole page may be made to a page edited by hand, after the check of ADR-2234. `check_latest_stamp` and the approval states reported by the sync are unchanged: they read no history and claim no verification. The clauses hold.
-
-## Merged with the small repairs, 2026-12-26 at `4f0f2d92a`
-
-The tests of the small repairs and the check of a diff's reviews met in a merge of `apply.rs`. Neither touches the approval states or the ingest path. The clauses hold.
+**Earlier wording.** This entry replaced 10 sections on 2026-12-26; 4 of them said that they were not checked clause by clause or against the decision. Their full text, with test counts and moved line numbers, is in `git show 82fceb5d2:docs/adr/ADR-2267-one-ingest-path-and-approval-states-reported.md`; a pointer elsewhere in this record to a re-verification means that text.

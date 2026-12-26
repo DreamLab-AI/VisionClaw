@@ -76,35 +76,6 @@ The fixture is re-vendored from ontomark tag `v0.10.0` (`fa173a183e65a29944becb6
 
 **Evidence (source and test only; nothing deployed).** `40001e84d` pinned the old rule's three gaps against a transcription of ontomark's (84 held-back cells, 44 where `visibility` was ignored, 8 where an unreadable `public` was ignored, all in the publishing direction). After the change `tests/visibility_rule.rs` requires all 900 cells to equal ontomark's answer, and `tests/ontomark_adversarial.rs` requires VisionClaw's public set to equal `expected/inclusion.json` exactly under vocabulary 3, 2 and none, with no named differences ("Held Scratch" under 3 failed before the fix). `cargo test -p vault-core -p vault -p visionclaw-domain`: every target passes. The root crate's sources changed only in comments and were not built. On visionGraph `origin/main` (`29d6a86dc`, 11,981 pages under `knowledge/` and `working/`, vocabulary 3) the old and new readers agree on every page: 10,071 public under both, 0 changed, no page in a held-back folder, no new problem; VisionClaw tracks no vault of its own beyond test fixtures.
 
-## Re-verification — 2026-12-21 (`4c284ab5f`)
-
-Governed change in `11043e11f..4c284ab5f` (branch `fix/golden-thread-2026-12-20`):
-
-- `crates/vault-core/tests/ontomark_v3_parity.rs` (`3e83d820f`): a test names the ontomark release (`v0.10.0`, `fa173a1`) and the SHA-256 of `golden.json`, matching a new line in the fixture's upstream record, so a regeneration is a visible diff. `82b82f2bb` moved `vault_core::frontmatter::split` onto ontomark-parse (same rule; the only difference, the body line of an empty body after a closing fence with no newline, now follows ontomark).
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verification — 2026-12-21 (`1d2f92230`)
-
-Governed-path change on branch `fix/golden-thread-2026-12-20` (`1d2f92230`): `crates/vault-core/tests/ontomark_adversarial.rs` gains one test, `a_promotion_does_not_change_what_is_published`: every page of the vendored bundle, promoted by a governed `vault apply` (ADR-2234), is public exactly when the bundle's contract says, under vocabularies 3, 2 and none. The bundle and the existing comparison are unchanged. **The decision holds.** `cargo test -p vault-core --test ontomark_adversarial`: 3 passed.
-
-## Re-verification — 2026-12-21 (`90bac7b14`)
-
-Governed-path change on branch `fix/golden-thread-2026-12-20` (`9d077bfd0` … `90bac7b14`; an independent review's conditions): `crates/vault-core/src/page.rs` adds `page_rel_path` and `is_valid_page_filename` (names only; reading pages is unchanged), and `crates/vault-core/tests/ontomark_adversarial.rs` binds its proposal to its base page for the new `vault apply` rule. Vocabulary-2 and vocabulary-3 headers are read as before. **The decision holds.** Checked by reading the diff; `cargo test --no-fail-fast -p vault-core -p vault -p visionclaw-domain` (1092 passed, 0 failed) and `cargo test -p vault --features apply` (all passed) at `90bac7b14`, and the library tests (2174 passed; the 35 failures are the GPU modules', the same set by name as at `23a0e07b2`).
-
-## Re-verification — 2026-12-22 (`9f92ab6b5`)
-
-Governed change in `57e2960d6..9f92ab6b5` (branch `feat/visibility-conformance-2026-12-21`): `vault-core`'s visibility rule is held to ontomark's own table, `conformance/visibility/cases.json`, vendored by hash (`crates/vault-core/tests/fixtures/ontomark-visibility`).
-
-At `57e2960d6`, 7 of its 38 cases read public here and are held back by ontomark. All seven were wrong here:
-
-- a tagged value (`public: !!bool true`, `visibility: !!str public`): the YAML mapping no longer shows the tag. `visibility::source_is_public` now asks ontomark-parse's reading of the text too, and both must say public;
-- a page under `journals/`, `templates/`, `assets/` or `bases/` at the vault root, or in a dot folder: only `misc` and `_misc` were checked. `page::is_publishable_path` is the whole path rule.
-
-Beyond the table, 200,000 generated pages were compared with ontomark's compiler under vocabularies 3, 2 and none (600,000 answers per reader): the page build published what ontomark holds back 44,826 times before and 0 times after; the domain reader 50,894 times before and 0 after. The domain reader still holds back a public page that begins with a byte-order mark (6,312 answers), because it sees no header there. 600 of the pages are committed with ontomark's answers and the recipe (`ORACLE.md`).
-
-**The decision holds**; decision 2 (which key publishes a page) is unchanged.
-
 ## Note — 2026-12-22: the byte-order-mark difference
 
 **Known difference, accepted.** The domain reader (`visionclaw-domain`) holds back a page that begins with a byte-order mark even when ontomark publishes it, because it sees no header there. The page build agrees with ontomark. The difference is in the safe direction: a public page can be missing from the graph, and no held-back page is shown. It stays as it is; saving the page without the mark removes it. It is recorded with the generated pages too (`crates/vault-core/tests/fixtures/ontomark-visibility/ORACLE.md`).
@@ -130,51 +101,17 @@ Beyond the table, 200,000 generated pages were compared with ontomark's compiler
 
 **Evidence (source and test only; nothing deployed).** `crates/vault/tests/vocabulary_2_refused.rs` failed on the code before (`vault validate` accepted a version 1 vocabulary) and passes now. Library tests at the code tip, with 8 test threads: 2174 passed, 36 failed, each of which also fails by name on `57e2960d6` (35 need a CUDA device; `a_directory_that_is_not_a_repository_is_an_error_not_a_guess` fails only where the temporary directory is inside a git tree). The five two-process tests were run alone in the library's own binary three times: 5 passed each time. `cargo test -p vault-core -p vault -p visionclaw-domain`: 1084 passed, 0 failed, 22 ignored (1092 before the vocabulary 2 tests went); `cargo test -p vault --features apply`: 418 passed. `rbac_audit_http_test`, `rbac_concurrent_mutation_http_test`, `unsigned_write_paths_auth`, `adr142_rbac_gate`, `corpus_local_sync`, `relation_edges_golden`, `vault_gate_test` and `wss_layout_write_roles`: all pass. Clippy reports nothing in the lines changed.
 
-## Re-verification — 2026-12-22 (`5b27585e1`)
-
-Governed changes in `a12e720ee..5b27585e1`, where the finished branches of 2026-12-21 are merged:
-
-- `crates/vault-core/src/page.rs`: the whole path rule for publication (`is_publishable_path`), and review counts that follow the roster.
-- `crates/vault-core/src/visibility.rs`: the tag-aware reading and the whole path rule of one branch, joined to the vocabulary-3-only rules of the other. `Rules::strictest_for_path` serves the mirror, which has no vocabulary. The answers on ontomark's 600 generated pages are the same before and after the join.
-- `crates/vault-core/tests/visibility_rule.rs`: the matrix covers vocabulary 3 and no vocabulary.
-- `crates/vault/src/projection.rs`: the census counts a page as public only when both readings do, as the build does.
-
-**Not checked clause by clause** (corrected 2026-12-26). Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).
-
 ## Note — 2026-12-22: the ontomark commits are published
 
 The commits cited above as `2ed9446` and `36f75d8` are part of `8761388` and `86196d8` on ontomark's `main`. The text above is unchanged.
 
-## Re-verification — 2026-12-22 (`fc5075037`)
+## Last check
 
-The socket sign-in branch and its later tests are merged; comments, some test names and formatting followed. Governed changes in `5b27585e1..fc5075037`:
-
-- `crates/vault-core/src/page.rs`: formatting only; comments only.
-- `crates/vault-core/tests/ontomark_adversarial.rs`: formatting only.
-- `crates/vault-core/tests/ontomark_v3_parity.rs`: a citation only.
-- `crates/vault-core/tests/visibility_rule.rs`: a citation only.
-- `crates/vault/src/build/publish.rs`: formatting only; example names only: one folder and one page now have invented names.
-- `crates/visionclaw-domain/tests/ontomark_v3_parity.rs`: a citation only.
-
-**Not checked clause by clause** (corrected 2026-12-26). At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
-
-## Re-verified 2026-12-24 (`86e89e892`, ADR-2267 merged with main)
-
-`crates/vault-core/src/roster.rs` gains a digest of the loaded roster. How a roster or a header is read has not changed.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Checked 2026-12-26 at `2092e3cfe`, clause by clause
-
-**The code differs from this record in the points below.** 19 clauses hold, 2 differ, 0 cannot be shown from the source, 2 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
-
-4 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
-
-Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+**Checked clause by clause on 2026-12-26 at `2092e3cfe`.** **The code differs from this record in the points below.** 19 clauses hold, 2 differ, 0 cannot be shown from the source, 2 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
 **Differs**
 
-- A generator filed under nobody is human if the roster says so (`roster.rs:251`), although a generator is never to be. (VC-ROSTER-GENERATOR-KIND)
+- A generator filed under nobody is human if the roster says so (`roster.rs:251`), although a generator is never to be. (VC-ROSTER-GENERATOR-KIND) *(Settled at `3adb41e66`; see "Read since".)*
 - `vault apply` also asks a separate list of approvers, beside `Roster::is_human`. (VC-ROSTER-GENERATOR-KIND)
 
 The decision is not changed by this note. The ids are rows of the open-work register.
@@ -205,16 +142,19 @@ Change of 2026-12-26 (`b4ebfd738`): `page.rs` has a new method, `Page::credentia
 
 Later on 2026-12-26: The same method now reads the header value by value instead of as re-rendered text (`3efa06635`), so an escaped tab hides nothing. Which pages are public and how reviews are counted were read again: unchanged.
 
-## Decisions and backups, 2026-12-26 at `3adb41e66`
+**Read since, on 2026-12-26 unless a line says otherwise.** Only what had changed in the cited files was read, not every clause again. What a line says of a commit holds for that commit.
 
-The first point under **Differs** is settled: a generator is never human, filed under nobody included (`Roster::resolve_did`). The rule for one filed under a principal is the same line of code now. The corpus has no such entry today (its one generator that states `human` is filed under a principal), so no page changes. The clauses that rest on `roster.rs` were read again: a principal's own and `also` keys resolve as before, and a broken roster is still an error. They hold. The second point, the separate list of approvers of `vault apply`, stands (VC-ROSTER-GENERATOR-KIND).
+- **`3adb41e66`, decisions and backups.** The first point under **Differs** is settled: a generator is never human, filed under nobody included (`Roster::resolve_did`). The rule for one filed under a principal is the same line of code now. The corpus has no such entry today (its one generator that states `human` is filed under a principal), so no page changes. The clauses that rest on `roster.rs` were read again: a principal's own and `also` keys resolve as before, and a broken roster is still an error. They hold. The second point, the separate list of approvers of `vault apply`, stands (VC-ROSTER-GENERATOR-KIND).
 
-The two changes of this day, to `page.rs` and to `roster.rs`, met in a merge. Neither touches the other; `verified_commit` names the merge.
+  The two changes of this day, to `page.rs` and to `roster.rs`, met in a merge. Neither touches the other; `verified_commit` names the merge.
 
-## Vault follow-ups, 2026-12-26 at `e3a1adb8e`
+- **`e3a1adb8e`, vault follow-ups.** `crates/vault-core/src/roster.rs` gained `Roster::with_human`: a signed change is made again under the roster as it was when a signer has since left it. How a header's actors are read and who counts as human for a new review did not change. The clauses hold, with the points under **Differs**.
 
-`crates/vault-core/src/roster.rs` gained `Roster::with_human`: a signed change is made again under the roster as it was when a signer has since left it. How a header's actors are read and who counts as human for a new review did not change. The clauses hold, with the points under **Differs**.
+- **`4f0f2d92a`, merged with the small repairs.** The rule that a generator is never human (`resolve_did`) and `Roster::with_human` met in a merge. A principal's own key is matched before a generator's, so a past signer counted as human stays so while a signed change is made again, also if the roster files that key as a process today. Read in `roster.rs` and in its two callers in `verify.rs`. The clauses hold, with the points under **Differs**.
 
-## Merged with the small repairs, 2026-12-26 at `4f0f2d92a`
+**Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 
-The rule that a generator is never human (`resolve_did`) and `Roster::with_human` met in a merge. A principal's own key is matched before a generator's, so a past signer counted as human stays so while a signed change is made again, also if the roster files that key as a process today. Read in `roster.rs` and in its two callers in `verify.rs`. The clauses hold, with the points under **Differs**.
+- **2026-12-21, `4c284ab5f`.** `82b82f2bb` moved `vault_core::frontmatter::split` onto ontomark-parse (same rule; the only difference, the body line of an empty body after a closing fence with no newline, now follows ontomark).
+- **2026-12-22, `9f92ab6b5`.** At `57e2960d6`, 7 of its 38 cases read public here and are held back by ontomark. All seven were wrong here: a tagged value (`public: !!bool true`, `visibility: !!str public`): the YAML mapping no longer shows the tag. `visibility::source_is_public` now asks ontomark-parse's reading of the text too, and both must say public; a page under `journals/`, `templates/`, `assets/` or `bases/` at the vault root, or in a dot folder: only `misc` and `_misc` were checked. `page::is_publishable_path` is the whole path rule. Beyond the table, 200,000 generated pages were compared with ontomark's compiler under vocabularies 3, 2 and none (600,000 answers per reader): the page build published what ontomark holds back 44,826 times before and 0 times after; the domain reader 50,894 times before and 0 after. The domain reader still holds back a public page that begins with a byte-order mark (6,312 answers), because it sees no header there. 600 of the pages are committed with ontomark's answers and the recipe (`ORACLE.md`).
+
+**Earlier wording.** This entry replaced 11 sections on 2026-12-26; 4 of them said that they were not checked clause by clause or against the decision. Their full text, with test counts and moved line numbers, is in `git show 82fceb5d2:docs/adr/ADR-2221-vault-readers-accept-vocabulary-3-headers-beside-vocabulary-2.md`; a pointer elsewhere in this record to a re-verification means that text.

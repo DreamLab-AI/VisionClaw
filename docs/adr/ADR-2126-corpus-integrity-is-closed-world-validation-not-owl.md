@@ -50,29 +50,9 @@ Commands (`CARGO_TARGET_DIR=/home/devuser/workspace/.cargo-target-prd029`):
 
 - Defect fix 5 (2026-10-05): the `el_profile.rs` deny-list now includes `owl:oneOf` and `owl:propertyDisjointWith`. The real-corpus test reads `VAULT_CORPUS_DIR` (default `/home/devuser/workspace/visionGraph`) and, when that path is absent, prints `SKIP the_real_corpus_graph_contains_no_non_el_construct: no corpus at …` to stderr and still passes. Both paths were exercised: `VAULT_CORPUS_DIR=/nonexistent` printed the SKIP line and the default corpus path ran the check, 2 passed each time.
 
-## Re-verification — 2026-10-07 (clippy sweep)
+## Last check
 
-At f6a502e47, the `chore/clippy-sweep` branch (194ea20f0..f6a502e47) changes the governed paths for lint only: `crates/vault-core/src/vocabulary.rs`: two test asserts become `assert_eq!(.., [])`. No decision-relevant behaviour changed. `cargo test --workspace --tests`: 3239 passed, 0 failed, 83 ignored (3260 at 194ea20f0; the 21 removed tests covered deleted dead modules outside this record). **Still holds.**
-
-Governed-path change since the last stamp (server consolidation, 2026-11-06, `923feef34..b5200feb4`): `crates/vault-core/src/vocabulary.rs` reads `validation.blockers` through `canonical_blocker_code` (the `RESOURCE_MUTATED` alias). The EL-profile check is untouched. **Decision unaffected.** Re-run: `git diff 923feef34..b5200feb4 -- <verified_paths>`.
-
-## Re-verification — 2026-11-25 (vocabulary 3 readers, review fixes)
-
-Re-verified at `7da4c1798` (`git diff b5200feb4..7da4c1798` over the governed paths). `vocabulary.rs`: the vocabulary 3 `working_types` map form and per-type rules; the closed-world validation rules and `el_profile` are untouched. `cargo test -p vault-core -p visionclaw-domain -p vault` passes at `bb686f270` (1,027 passed, 0 failed, 22 ignored; every `vault` test target, including `golden_parity`, `el_profile`, `defined_classes`, `probe_consistency`, `propose_cli`, `certificate_oo_cert` and `publish_gate`), and a read-only run over the 11,649 real pages with the real (vocabulary 2) vocabulary gives the same publication answer as the code before the branch for every page.
-
-## Re-verification — 2026-12-22 (`a12e720ee`)
-
-Governed change on branch `feat/adr-followups-b-2026-12-21`, from `57e2960d6`: `crates/vault-core/src/vocabulary.rs` (`6cca64519`): versions below 3 are refused and the list form of `working_types` is gone. The closed-world rules are untouched.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.
-
-## Checked 2026-12-26 at `2092e3cfe`, clause by clause
-
-**The code differs from this record in the points below.** 6 clauses hold, 5 differ, 1 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
-
-1 earlier section above said that the decision holds without recording a check of each clause; it says so now, and what it tells of diffs and test runs stands.
-
-Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+**Checked clause by clause on 2026-12-26 at `2092e3cfe`.** **The code differs from this record in the points below.** 6 clauses hold, 5 differ, 1 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
 **Differs**
 
@@ -96,3 +76,5 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - Full SHACL validation over the store is not done (`oxigraph_ontology_repository.rs`)
 - A validation rule never adds a triple (`crates/vault/src/validate.rs:346`)
 - vault build reports validation and inference as separate outputs (`crates/vault/src/build/mod.rs:384-385`)
+
+**Earlier wording.** This entry replaced 4 sections on 2026-12-26; 1 of them said that they were not checked clause by clause or against the decision. Their full text, with test counts and moved line numbers, is in `git show 82fceb5d2:docs/adr/ADR-2126-corpus-integrity-is-closed-world-validation-not-owl.md`; a pointer elsewhere in this record to a re-verification means that text.

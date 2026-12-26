@@ -76,25 +76,9 @@ acceptance_boundary: headless tests and software-GL pictures of layout, sizes, d
 - One difference from the picture made by hand: there the grips leave the wearer some 11 m off the middle, and here Enter puts them in it, as it always has, so more links pass close by.
 - **Not tried:** a headset. Frame rate in the lenses, how the dark feels, half of the graph below the floor, portals of that size in stereo and pointing over 50 m are unproven.
 
-## Re-verified 2026-12-25 (`1f4fa7b12`, Ninth bundle: reviewed parts together)
+## Last check
 
-names-in-every-spelling c1857c582, headset-eight 5b63fba11
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-25 (`2d095f242`, Ninth bundle: formatting of the joined write test, records stamped)
-
-The one write that touches both rules, as cargo fmt wants it.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Checked 2026-12-26 at `2092e3cfe`, clause by clause
-
-**The code differs from this record in the points below.** 19 clauses hold, 1 differ, 1 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
-
-2 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
-
-Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+**Checked clause by clause on 2026-12-26 at `2092e3cfe`.** **The code differs from this record in the points below.** 19 clauses hold, 1 differ, 1 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
 **Differs**
 
@@ -128,16 +112,13 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - 6. The scanned scene keeps its 6 m as a room of its own; the ring keeps its boxes; outside a room names, flight and teleports are as they were (`xr-client/scripts/splat_volume.gd:56`, `space_portals.gd`)
 - 7. xr.room_scale stays readable and unused (`crates/visionclaw-domain/src/config/xr.rs:26-29`, `src/config/path_accessible_impls.rs:393`)
 
-## One writer for the constraints on the card, 2026-12-26 at `d244bb982`
+**Read since, on 2026-12-26 unless a line says otherwise.** Only what had changed in the cited files was read, not every clause again. What a line says of a commit holds for that commit.
 
-`settings_routes.rs`: only the constraint settings changed. The size of the room is stored and checked as before. The clauses hold.
+- **`d244bb982`, one writer for the constraints on the card.** `settings_routes.rs`: only the constraint settings changed. The size of the room is stored and checked as before. The clauses hold.
+- **`d40acfde3`.** A teleport by stick or hand now lands within the walls of an entered room (`_landing` in `graph_scene.gd`), and the least angle for aiming shrinks with the reach in both `stick_travel.gd` and `hand_gesture.rs`. In `settings_routes.rs` only the names of physics fields are handled differently; the check of the room's size is untouched. The clauses hold, with the difference listed earlier; how well one can aim cannot be judged from source.
 
-## Re-verified 2026-12-25 (`61caeab54`, one second press)
+**Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 
-Decision 5's teleport reaches from wall to wall, and two known limits are gone, as written above. The setting, its range, its default and who sets it are untouched.
+- **2026-12-25, `61caeab54`.** Decision 5's teleport reaches from wall to wall, and two known limits are gone, as written above. The setting, its range, its default and who sets it are untouched.
 
-**Not checked clause by clause.** Checked by reading the diff.
-
-## Re-verified, 2026-12-26 at `d40acfde3`
-
-A teleport by stick or hand now lands within the walls of an entered room (`_landing` in `graph_scene.gd`), and the least angle for aiming shrinks with the reach in both `stick_travel.gd` and `hand_gesture.rs`. In `settings_routes.rs` only the names of physics fields are handled differently; the check of the room's size is untouched. The clauses hold, with the difference listed earlier; how well one can aim cannot be judged from source.
+**Earlier wording.** This entry replaced 6 sections on 2026-12-26; 3 of them said that they were not checked clause by clause or against the decision. Their full text, with test counts and moved line numbers, is in `git show 82fceb5d2:docs/adr/ADR-2271-the-size-of-the-room-one-enters-is-a-setting-in-metres.md`; a pointer elsewhere in this record to a re-verification means that text.
