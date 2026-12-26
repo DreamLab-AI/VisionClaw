@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: d40acfde3d141ee112a87db48bd6075e6cb61342
+verified_commit: bfd5442bae9c3f0e691d832591c9c0bf4cabed71
 verified_paths: [src/utils/agent_key.rs, src/handlers/image_gen_handler.rs, src/handlers/liveness_harness_handler.rs, src/handlers/enrichment_proposals_handler.rs]
 owner: jjohare
 review_trigger: any new route that authenticates with VISIONCLAW_AGENT_KEY, or a change to the dev-auth build profile
@@ -284,3 +284,9 @@ Two reads, the lifecycle view and the case history, got an additional field. The
 ## Re-verified, 2026-12-26 at `d40acfde3`
 
 `src/handlers/enrichment_proposals_handler.rs`: the lifecycle view and the case history say why a case waits, and give the exact reason only to a signed-in reader who may see what the text names. Both stay in the scope for power users. The decide route still calls `check_agent_key` in every build (line 231), and that function did not change. The clauses hold.
+
+## Re-verified, 2026-12-26 at `bfd5442ba`
+
+`enrichment_proposals_handler.rs` changes how a recorded decision is printed, and a test. The key check of the decide route and its call are untouched.
+
+**Not checked clause by clause.** Checked by reading the diff against the decision.

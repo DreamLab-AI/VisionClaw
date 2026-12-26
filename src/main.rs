@@ -239,7 +239,14 @@ async fn main() -> std::io::Result<()> {
         .with(visionclaw_server::utils::log_filter::without_messages(
             &std::env::var("RUST_LOG").unwrap_or_default(),
         ))
-        .with(fmt::layer().with_target(true).with_thread_ids(true))
+        .with(
+            fmt::layer()
+                .with_target(true)
+                .with_thread_ids(true)
+                .with_writer(visionclaw_server::utils::log_filter::without_case_names(
+                    std::io::stdout,
+                )),
+        )
         .init();
 
     // Validate required environment variables (after tracing init so log macros work)

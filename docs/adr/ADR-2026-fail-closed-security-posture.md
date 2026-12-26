@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: d40acfde3d141ee112a87db48bd6075e6cb61342
+verified_commit: 530709ae76e8990342f58e0067a5c5d7692399cc
 verified_paths: [src/middleware/rbac_gate.rs, src/main.rs, src/services/role_store.rs]
 owner: jjohare
 review_trigger: any new security-relevant env flag, or a request to soften the release boot-abort to a warning
@@ -506,3 +506,9 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 ## Re-verified, 2026-12-26 at `d40acfde3`
 
 `src/main.rs` adds one filter to the log (`src/utils/log_filter.rs`), which keeps debug and trace lines of two libraries out unless `RUST_LOG` names them. The defaults of the flags, the refusal of a store without an owner and the check of the release environment did not change, and no variable left the startup checks. The difference recorded on 2026-12-26 stands. The other clauses hold.
+
+## Re-verified, 2026-12-26 at `530709ae7`
+
+`main.rs` gives the log's writer one more step (`log_filter::without_case_names`), which replaces the class in the id of an elevation case. The check of the release environment still runs before it and writes to stderr. No flag, default or exit code changed.
+
+**Not checked clause by clause.** Checked by reading the diff against the decision.

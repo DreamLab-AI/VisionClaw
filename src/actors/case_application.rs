@@ -134,6 +134,19 @@ async fn readmit(
     Ok((case, decision))
 }
 
+/// Log a decision for `actor`, without its reasoning: that can name pages that not everybody may
+/// see, and nobody has judged it. The log's writer takes the name out of the case id
+/// ([`crate::utils::log_filter::without_case_names`]).
+pub(crate) fn log_decision(actor: &str, v: &crate::services::signed_decision::VerifiedDecision) {
+    info!(
+        "[{actor}] case {} decided '{}' by {} ({})",
+        v.case_id,
+        v.action,
+        v.signer,
+        v.approver_label.as_str()
+    );
+}
+
 /// `applying → failed` with the reason, logged.
 pub(crate) async fn fail(repo: &SqliteEnrichmentRepository, case_id: &str, reason: &str) {
     warn!("[Application] case {case_id} FAILED: {reason}; retry (POST /api/broker/cases/{case_id}/retry) or re-propose");

@@ -142,7 +142,7 @@ impl AttributionKind {
 }
 
 /// A recorded governance decision (the durable audit record).
-#[derive(Debug, Clone, Serialize, PartialEq)]
+#[derive(Clone, Serialize, PartialEq)]
 pub struct RecordedDecision {
     pub case_id: String,
     pub outcome: String,
@@ -172,6 +172,18 @@ pub struct RecordedDecision {
     /// Hex public key that signed the proposal (kind 31402) the decision
     /// answers, when it arrived signed.
     pub request_signer: Option<String>,
+}
+
+/// Every field but the words of the reasoning, which can name pages that not everybody may see:
+/// this is what the log prints.
+impl std::fmt::Debug for RecordedDecision {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut shown = serde_json::to_value(self).map_err(|_| std::fmt::Error)?;
+        if let Some(words) = &self.reasoning {
+            shown["reasoning"] = format!("{} characters", words.chars().count()).into();
+        }
+        write!(f, "RecordedDecision {shown}")
+    }
 }
 
 /// JSON response — mirrors the shape the agentbox broker-bridge expects, now
@@ -4398,6 +4410,28 @@ mod signed_decision_tests {
         let resp = decide_core(CASE, admin, &enrich, &onto).await.unwrap_err();
         assert_eq!(resp.status(), StatusCode::CONFLICT);
         assert_eq!(enrich.get(CASE).await.unwrap().unwrap().status, "applying");
+    }
+
+    /// A finished decision is logged whole at debug, without what the person wrote.
+    #[test]
+    fn a_printed_decision_does_not_have_its_reasoning() {
+        let body = BrokerDecisionRequest {
+            outcome: "approve".into(),
+            reasoning: Some("Fits what Qzsecret says.".into()),
+            ..Default::default()
+        };
+        let record = record_decision(CASE, &body).unwrap();
+        assert_eq!(
+            record.reasoning.as_deref(),
+            Some("Fits what Qzsecret says.")
+        );
+        for shown in [format!("{record:?}"), format!("{record:#?}")] {
+            assert!(!shown.contains("Qzsecret"), "{shown}");
+            assert!(shown.contains("24 characters"), "{shown}");
+            for kept in [CASE, "approve", record.activity_urn.as_str()] {
+                assert!(shown.contains(kept), "{kept} not in {shown}");
+            }
+        }
     }
 
     #[tokio::test]

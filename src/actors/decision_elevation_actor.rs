@@ -649,14 +649,7 @@ impl Handler<Decision> for DecisionElevationActor {
     /// it: a wake-up. An approval is applied by [`Drive`] from the store.
     fn handle(&mut self, Decision(d): Decision, ctx: &mut Self::Context) {
         let v = d.verified();
-        info!(
-            "[DecisionElevation] case {} decided '{}' by {} ({}) — {}",
-            v.case_id,
-            v.action,
-            v.signer,
-            v.approver_label.as_str(),
-            v.reasoning
-        );
+        case_application::log_decision("DecisionElevation", v);
         if crate::adapters::sqlite_enrichment_repository::status_for_outcome(&v.action)
             == "approved"
         {

@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: d40acfde3d141ee112a87db48bd6075e6cb61342
+verified_commit: 530709ae76e8990342f58e0067a5c5d7692399cc
 verified_paths: [src/config/security_profile.rs, src/main.rs]
 owner: jjohare
 review_trigger: adoption of a production deployment, or any change to the profile env vars (RBAC_PUBLIC_READS, PUBKEY_VISIBILITY_FILTER, RBAC_DEFAULT_ROLE)
@@ -585,3 +585,9 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 ## Re-verified, 2026-12-26 at `d40acfde3`
 
 `src/main.rs` adds one filter to the log, before the profile is checked. The check, its place before the listener opens and the variables it reads did not change. The five differences recorded on 2026-12-26 stand. The other clauses hold.
+
+## Re-verified, 2026-12-26 at `530709ae7`
+
+`main.rs` gives the log's writer one more step (`log_filter::without_case_names`), which replaces the class in the id of an elevation case. The profile and its flags are logged as before, and the assertion still comes before the server listens.
+
+**Not checked clause by clause.** Checked by reading the diff against the decision.

@@ -188,7 +188,8 @@ fn ended_unsent(p: &StoredProposal) -> bool {
 }
 
 /// Why a request the relay may not have is only looked up there.
-const NOT_SENT_AGAIN: &str = "the request is not known to be for everybody and is not sent again";
+/// The lifecycle view and the case history show it, so it is the general phrase.
+const NOT_SENT_AGAIN: &str = NOT_NOW;
 
 /// The case that a new one for `label` takes the place of: the latest, if its
 /// text is not published.
@@ -1303,15 +1304,11 @@ async fn run_consistency_gate(
         .iter()
         .partition(|c| !before.unsatisfiable_classes.contains(c));
     if !preexisting.is_empty() {
+        // Their number only: the base has classes of pages that not everybody may see.
         warn!(
             "[Elevation] consistency gate: {} class(es) were already unsatisfiable in the base \
-             and are not blamed on this draft: {}",
-            preexisting.len(),
-            preexisting
-                .iter()
-                .map(|c| c.as_str())
-                .collect::<Vec<_>>()
-                .join(", ")
+             and are not blamed on this draft",
+            preexisting.len()
         );
     }
     if introduced.is_empty() {
@@ -1786,14 +1783,7 @@ impl Handler<Decision> for ElevationActor {
     /// [`Drive`] from the store, like one from any other path.
     fn handle(&mut self, Decision(d): Decision, ctx: &mut Self::Context) {
         let v = d.verified();
-        info!(
-            "[Elevation] case {} decided '{}' by {} ({}) — {}",
-            v.case_id,
-            v.action,
-            v.signer,
-            v.approver_label.as_str(),
-            v.reasoning
-        );
+        case_application::log_decision("Elevation", v);
         if crate::adapters::sqlite_enrichment_repository::status_for_outcome(&v.action)
             == "approved"
         {
@@ -2118,8 +2108,7 @@ impl<F: ForumReader> Applying<'_, F> {
     }
 
     /// The text is not published. The approval stays on record, and the cycle
-    /// proposes the class as a new case. The id of a case is made of the name of
-    /// its class, which may be the one not everybody may see: the log leaves it out.
+    /// proposes the class as a new case.
     async fn refuse(&self, case_id: &str) -> ApplyOutcome {
         match self.repo.close_to_propose_anew(case_id, NOT_NOW).await {
             Ok(_) => info!("[Elevation] an approved case is not published: {NOT_NOW}"),
@@ -2464,8 +2453,17 @@ mod tests {
 
             /// A person approves `request`. Whether the approval was taken.
             async fn sign(&self, id: &str, request: &Event) -> bool {
-                let approval =
-                    json!({"action": "approve", "reasoning": "Checked against the source."});
+                let reasoning = "Checked against the source.";
+                self.decide(id, request, reasoning).await.is_some()
+            }
+
+            async fn decide(
+                &self,
+                id: &str,
+                request: &Event,
+                reasoning: &str,
+            ) -> Option<CaseDecision> {
+                let approval = json!({"action": "approve", "reasoning": reasoning});
                 let approval = EventBuilder::new(Kind::Custom(31403), approval.to_string())
                     .tags([Tag::identifier(id), Tag::event(request.id)])
                     .custom_created_at(Timestamp::from(NOW - 50))
@@ -2482,7 +2480,7 @@ mod tests {
                     AgentOnlyPolicy::refused(),
                     NOW,
                 );
-                intake.accept_for_test(&approval).await.is_some()
+                intake.accept_for_test(&approval).await
             }
 
             fn roster(&self) -> ApproverRoster {
@@ -3012,6 +3010,112 @@ mod tests {
             assert_eq!(opened, ["vc-elev-tide-table--2"]);
             let stored = world.repo.cases_with_prefix(CASE_PREFIX).await.unwrap();
             assert!(proposed_bases(&stored).contains("vc-elev-tide-table"));
+        }
+
+        /// The id of a case names its class. So neither the lifecycle view nor the case history
+        /// says beside it that this name is not for everybody, before the case closes or after.
+        #[actix_rt::test]
+        async fn the_view_does_not_say_that_a_name_is_not_for_everybody() {
+            use crate::handlers::enrichment_proposals_handler::lifecycle_status_body;
+            let world = World::new().await;
+            let mut case = stored_pending("vc-elev-qzplan", now_ms() / 1000, "pending");
+            case.source_iri = None;
+            case.proposal_json["label"] = json!("Qzplan");
+            case.proposal_json["request_event_id"] = json!("2".repeat(64));
+            case.proposal_json[case_lifecycle::REQUEST_UNCONFIRMED] = json!({
+                "reason": "no answer", "since_ms": 0,
+                "checks": case_application::UNCONFIRMED_CHECK_LIMIT - 2,
+            });
+            world.repo.create_or_update(&case).await.unwrap();
+            let look = Views::of([view(&[])]);
+            for list in ["pending_unconfirmed", "publish_failed"] {
+                let now_s = now_ms() / 1000;
+                maintain_pending(&world.repo, &world.acsp, now_s, Some(&look))
+                    .await
+                    .unwrap();
+                let view = lifecycle_status_body(&world.repo).await.unwrap();
+                let shown = &view[list][0];
+                assert_eq!(shown["case_id"], "vc-elev-qzplan", "{list}: {view}");
+                let reason = shown["reason"].as_str().unwrap();
+                assert!(reason.contains(NOT_NOW), "{list}: {reason}");
+                let history = world.repo.transitions_for("vc-elev-qzplan").await.unwrap();
+                let told = history.iter().filter_map(|t| t.reason.clone());
+                for text in told.chain([reason.to_string()]) {
+                    assert!(!text.contains("everybody"), "{list}: {text}");
+                }
+            }
+        }
+
+        /// What happens to a case whose class has the name of a page that not everybody may see is
+        /// logged without that name. Without the filter the same lines have it, so they are the
+        /// right ones to look at.
+        #[actix_rt::test]
+        async fn the_log_does_not_name_a_class_that_is_not_for_everybody() {
+            use crate::services::acsp::client::RequestCheck;
+            use crate::utils::log_filter::tests::{lines, Lines};
+            for filtered in [false, true] {
+                let log = Lines::default();
+                let guard = lines(&log, filtered);
+                let world = World::new().await;
+
+                // A decision comes in, and the case cannot be judged.
+                let class = FrontierCandidate {
+                    label: "Qzplan".into(),
+                    ..tide_table()
+                };
+                let (case, request) = world.open(false, class).await;
+                let (id, request_id) = (case.case_id.as_str(), request.id.to_hex());
+                assert_eq!(id, "vc-elev-qzplan");
+                assert!(world.repo.stamp_request(id, &request_id).await.unwrap());
+                let decided = world.decide(id, &request, "Fits what Qzsecret says.").await;
+                let decided = decided.unwrap();
+                for actor in ["Elevation", "DecisionElevation"] {
+                    case_application::log_decision(actor, decided.verified());
+                }
+                let unknown = Views::of([None::<Everybody>]);
+                let (status, _, _) = world.apply(&world.case(id).await, &unknown).await;
+                assert_eq!(status, "approved");
+
+                // Requests the relay does not confirm, in every way that ends.
+                let limit = case_application::UNCONFIRMED_CHECK_LIMIT;
+                for (n, checks, answer) in [
+                    (2, 0, RequestCheck::NotResendable(NOT_NOW.into())),
+                    (3, limit - 1, RequestCheck::NotResendable(NOT_NOW.into())),
+                    (4, 0, RequestCheck::Refused("no".into())),
+                    (5, 0, RequestCheck::Held),
+                ] {
+                    let id = format!("vc-elev-qzplan--{n}");
+                    let mut case = stored_pending(&id, now_ms() / 1000, "pending");
+                    case.proposal_json["request_event_id"] = json!(n.to_string().repeat(64));
+                    case.proposal_json[case_lifecycle::REQUEST_UNCONFIRMED] =
+                        json!({ "reason": "no answer", "since_ms": 0, "checks": checks });
+                    world.repo.create_or_update(&case).await.unwrap();
+                    let prefix = id.as_str();
+                    case_application::recheck_unconfirmed(&world.repo, prefix, |_| {
+                        let answer = answer.clone();
+                        async move { answer }
+                    })
+                    .await
+                    .unwrap();
+                }
+                case_application::fail(&world.repo, "vc-elev-qzplan--2", "a test").await;
+                drop(guard);
+
+                let log = log.text();
+                for expected in [
+                    "decided 'approve'",
+                    " waits: ",
+                    "still unconfirmed",
+                    "closed as publish_failed: the signed request",
+                    "closed as publish_failed: this server",
+                    "it is an open case",
+                    " FAILED: a test",
+                ] {
+                    assert!(log.contains(expected), "{expected} not in {log}");
+                }
+                assert!(!log.to_lowercase().contains("qzsecret"), "{log}");
+                assert_eq!(log.to_lowercase().contains("qzplan"), !filtered, "{log}");
+            }
         }
 
         /// Any other end of a case still answers for its class.
@@ -4610,7 +4714,13 @@ mod tests {
         .expect("the mock repository accepts the base");
         let base: Arc<dyn OntologyRepository> = Arc::new(repo);
         let draft = &draft_with(&["urn:test:A"], &[]);
+        let log = crate::utils::log_filter::tests::Lines::default();
+        let guard = crate::utils::log_filter::tests::lines(&log, true);
         let res = run_consistency_gate(Some(base), draft).await;
+        drop(guard);
         assert!(res.is_ok(), "X was unsatisfiable before the draft: {res:?}");
+        let log = log.text();
+        assert!(log.contains("1 class(es) were already"), "{log}");
+        assert!(!log.contains("urn:test:X"), "{log}");
     }
 }
