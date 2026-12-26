@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: a98a849c0b0ac6eb3e8262b08834c559893027e2
+verified_commit: 1492ab7f713ecefeb12e60bba45556ed425b3007
 verified_paths: [xr-client/rust/src/memory_route.rs, crates/visionclaw-tri-layout/src, crates/visionclaw-tri-layout/fixtures, src/actors/gpu/display_projection.rs, src/handlers/memory_flash_handler.rs, client/src/features/graph/triLayout.ts, client/src/features/graph/agentDrift.ts, client/src/features/bots/agentDriftFeed.ts, client/src/features/graph/utils/agentNudge.ts, client/src/features/graph/utils/drawnPositions.ts, client/src/features/bots/agentMarkerPass.ts, client/src/features/visualisation/memoryCloud/cloudFrame.ts, client/src/features/graph/utils/sceneFitBounds.ts, client/src/features/visualisation/memoryCloud/cloudSprites.ts, xr-client/rust/src/cloud_frame.rs, xr-client/scripts/spatial_volume.gd]
 owner: jjohare
 review_trigger: "Activation (staged → live): the operator seeing the triangle live on a backend built from main. Review: a change of the default camera direction; a fourth body joining the separated layout; agent nodes leaving the GPU graph; the XR work-layer pose rules (ADR-2109) changing; the live graph's p99 radius passing LIVE_GRAPH_RADIUS (152)"
@@ -437,5 +437,11 @@ left the button without effect, and the tests did not notice an inverted mask.
 ## Re-verified 2026-12-26 (`a98a849c0`, perf(client): no needless recolouring and measuring twice a second)
 
 The analysis store makes a new version only when a value changes, the gems are coloured again only then, and the scene's edge is measured only while there are agents.
+
+**The decision holds.**
+
+## Re-verified 2026-12-26 (`1492ab7f7`, fix(client): cycle colours follow each report; silent agents no longer count)
+
+From the reviews of #182 and #183: a new cycle report of the same size is painted, the scene is not measured for agents that are only still listed, and a test for a change that an unchanged node follows.
 
 **The decision holds.**
