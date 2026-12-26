@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 38d8389ec93f140f6acb8901cbc919ae7bedd210
+verified_commit: f14d41e594419578feb7563ecc32cf228dac3e1b
 verified_paths: [crates/vault-core/src/consistency.rs, crates/vault-core/src/lib.rs, crates/vault/src/model.rs, crates/vault/src/build/turtle.rs, crates/vault/src/whelk.rs, crates/vault/src/validate.rs, crates/vault/src/build/mod.rs, crates/vault/src/propose.rs, crates/vault/tests/probe_consistency.rs, src/actors/elevation_actor.rs]
 owner: jjohare
 review_trigger: the `disjoint-with` key entering ontology/vocabulary.yaml; any proposal to re-enable domain-root disjointness; a WHELK_INCONSISTENT blocker firing on a real proposal
@@ -283,3 +283,7 @@ Change of 2026-12-26 (`b4ebfd738`): the credential loop of `validate.rs` now ask
 ## Elevations declare a risk tier, 2026-12-26 at `163c0f5f8`
 
 `elevation_actor.rs` changed in one field of the request and of the case row (`risk_tier`, ADR-2110). Nothing this record decides rests on it. The clauses hold.
+
+## Who is answerable for a draft, 2026-12-26 at `f14d41e59`
+
+`elevation_actor.rs`: a drafted page names the server's key and the program apart. The draft still goes through `run_consistency_gate` with the same axioms, and the probe is unchanged (clauses 3 and 5). The clauses hold.
