@@ -1,7 +1,7 @@
 {
   "version": "2.0",
   "generatedFrom": "settingsRegistry.ts",
-  "count": 246,
+  "count": 242,
   "groups": [
     {
       "id": "layers",
@@ -36,14 +36,14 @@
       "label": "Look",
       "testid": "group-look",
       "hotkey": "5",
-      "fieldCount": 49
+      "fieldCount": 46
     },
     {
       "id": "agents",
       "label": "Agents & Governance",
       "testid": "group-agents",
       "hotkey": "6",
-      "fieldCount": 26
+      "fieldCount": 25
     },
     {
       "id": "system",
@@ -2338,45 +2338,6 @@
       "step": 0.01
     },
     {
-      "key": "kgEdgeColor",
-      "path": "visualisation.graphTypeVisuals.knowledgeGraph.edgeColor",
-      "testid": "setting-visualisation.graphTypeVisuals.knowledgeGraph.edgeColor",
-      "control": "color",
-      "group": "look",
-      "sourceGroup": "look",
-      "subgroup": "Edges",
-      "scope": "server",
-      "label": "Edge colour: knowledge graph mode",
-      "clientOnly": false,
-      "server": "visual"
-    },
-    {
-      "key": "ontologyEdgeColor",
-      "path": "visualisation.graphTypeVisuals.ontology.edgeColor",
-      "testid": "setting-visualisation.graphTypeVisuals.ontology.edgeColor",
-      "control": "color",
-      "group": "look",
-      "sourceGroup": "look",
-      "subgroup": "Edges",
-      "scope": "server",
-      "label": "Edge colour: ontology mode",
-      "clientOnly": false,
-      "server": "visual"
-    },
-    {
-      "key": "agentEdgeColor",
-      "path": "visualisation.graphTypeVisuals.agent.edgeColor",
-      "testid": "setting-visualisation.graphTypeVisuals.agent.edgeColor",
-      "control": "color",
-      "group": "look",
-      "sourceGroup": "look",
-      "subgroup": "Edges",
-      "scope": "server",
-      "label": "Edge colour: agent mode",
-      "clientOnly": false,
-      "server": "visual"
-    },
-    {
       "key": "edgeIor",
       "path": "visualisation.gemMaterial.ior",
       "testid": "setting-visualisation.gemMaterial.ior",
@@ -2977,19 +2938,6 @@
       "clientOnly": true,
       "server": null,
       "action": "toggle-demo"
-    },
-    {
-      "key": "agentBaseColor",
-      "path": "visualisation.graphs.visionclaw.nodes.baseColor",
-      "testid": "setting-visualisation.graphs.visionclaw.nodes.baseColor",
-      "control": "color",
-      "group": "agents",
-      "sourceGroup": "agents",
-      "subgroup": "Agent appearance",
-      "scope": "server",
-      "label": "Node Color",
-      "clientOnly": false,
-      "server": "visual"
     },
     {
       "key": "agentShowTrails",

@@ -1292,27 +1292,6 @@
               "scope": "server"
             },
             {
-              "key": "kgEdgeColor",
-              "label": "Edge colour: knowledge graph mode",
-              "path": "visualisation.graphTypeVisuals.knowledgeGraph.edgeColor",
-              "control": "color",
-              "scope": "server"
-            },
-            {
-              "key": "ontologyEdgeColor",
-              "label": "Edge colour: ontology mode",
-              "path": "visualisation.graphTypeVisuals.ontology.edgeColor",
-              "control": "color",
-              "scope": "server"
-            },
-            {
-              "key": "agentEdgeColor",
-              "label": "Edge colour: agent mode",
-              "path": "visualisation.graphTypeVisuals.agent.edgeColor",
-              "control": "color",
-              "scope": "server"
-            },
-            {
               "key": "edgeIor",
               "label": "Edge Reflection (close-up tubes)",
               "path": "visualisation.gemMaterial.ior",
@@ -1648,13 +1627,6 @@
         {
           "label": "Agent appearance",
           "fields": [
-            {
-              "key": "agentBaseColor",
-              "label": "Node Color",
-              "path": "visualisation.graphs.visionclaw.nodes.baseColor",
-              "control": "color",
-              "scope": "server"
-            },
             {
               "key": "agentShowTrails",
               "label": "Motion Trails",

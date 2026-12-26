@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: c644887f61e9c10dc94bf7dbedf04f327f5034f0
+verified_commit: 32872641c0e915828bee564ddf0b3434571a8390
 verified_paths: [client/src/features/control-center/registry/placement.ts, client/src/features/control-center/registry/manifest.ts, client/src/features/control-center/registry/ia.json, xr-client/data/ia.json, client/src/store/settings/retiredPaths.ts, client/src/features/control-center/state/settingWrites.ts, client/src/features/control-center/integrationSlots.ts, client/src/features/control-center/drawer/RightDrawer.tsx, client/src/features/control-center/hooks/useExclusiveSidePanels.ts, client/src/features/control-center/macros/MacroBar.tsx]
 relates: [ADR-2179, ADR-2180, ADR-2181, ADR-2182, ADR-2183, ADR-2184, ADR-2185, ADR-2186, ADR-2187, ADR-2188]
 owner: jjohare
@@ -342,6 +342,7 @@ Desktop built on `feat/gv-menus` (rebased onto the integration branch; final wir
 - The timeline Diff checkbox writes `provenance.diffMode`, and the timeline store follows the setting from either surface. Both surfaces are labelled "Timeline diff".
 - Merges (`store/settings/retiredPaths.ts` `MERGED_PATHS`; 44 removed paths in all):
   - One edge colour per graph mode: `graphTypeVisuals.{knowledgeGraph,ontology,agent}.edgeColor`. The generic `graphs.knowledge.edges.color` only ever showed in agent mode. It is retired and its stored value moves to `agent.edgeColor` (`RENAMED_PATHS`), without overwriting an existing value.
+    Since 2026-12-26 the three per-mode colours are retired as well, and `RENAMED_PATHS` with them: every edge is written the colour of its relationship type, so none of them was ever seen (ADR-2238).
   - `qualityGates.showClusters` and `showCommunities` coloured nothing. They are retired, and Encode › Colour by = Cluster / Community (`graphView.explore.colorBy`, ADR-2184) is the control. The Ask box's "show clusters" now sets Colour by = Cluster. The colour scheme keeps its own Cluster and Community options, but GemNodes skips knowledge nodes for them (`GemNodes.tsx:576,582`), so Colour by is the one that works on the whole graph.
   - `showClusters` defaulted to on, which alone kept analytics ingestion running. The ingestion gate in `nodeAnalyticsStore.ts` now names the real consumers (the ADR-2186 label budget and ADR-2184 explore columns), with a test.
   - The renderer reads to delete went to gv-render as file:line lists: GemNodes.tsx:707-708 and :950, ClusterHulls.tsx:222-226, GraphManager.tsx:713-719 (agent branch), GlassEdges.tsx:349/389/396/415/449/459, GlassEdgeMaterial.ts:127.
@@ -562,5 +563,11 @@ Back to results keeps keyboard focus. New data for the node being read moves nei
 ## Re-verified 2026-12-26 (`c644887f6`, docs: the guide says whom a dial changes)
 
 Glow, Labels and Atmosphere are saved for every viewer. Buckets, the status chip and the sign-in are described as they are.
+
+**The decision holds.**
+
+## Re-verified 2026-12-26 (`32872641c`, fix(settings): colour rows show the colour drawn; four that did nothing are gone)
+
+A kind of agent without a set colour shows its own colour, not white. "Default / Other" colours every kind without one. The three edge colours per mode and the agents' base colour had no effect.
 
 **The decision holds.**

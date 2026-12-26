@@ -58,10 +58,7 @@ export function transformApiToClientSettings(
   const v = structuredClone(apiResponse.visual || {}) as Record<string, Record<string, unknown>>;
   fillNewKeys(v);
   const vGraphs = (v.graphs || {}) as Record<string, Record<string, unknown> | undefined>;
-  // Paths under visual.graphs the client writes (toVisualKey keeps the graph segment for
-  // anything outside nodes/edges/labels). The stale `logseq` subtree is not read.
-  const extraGraphs: Record<string, unknown> = {};
-  if (vGraphs.visionclaw && typeof vGraphs.visionclaw === 'object') extraGraphs.visionclaw = vGraphs.visionclaw;
+  // The stale `logseq` subtree of visual.graphs is not read.
   const knowledgeTweening = vGraphs.knowledge?.tweening;
   return {
     visualisation: {
@@ -83,7 +80,6 @@ export function transformApiToClientSettings(
       animations: deepMergeVisual(DEFAULT_ANIMATION_SETTINGS, v.animations || {}),
       interaction: deepMergeVisual(DEFAULT_INTERACTION_SETTINGS, v.interaction || {}),
       graphs: {
-        ...extraGraphs,
         knowledge: {
           ...(knowledgeTweening && typeof knowledgeTweening === 'object' ? { tweening: knowledgeTweening } : {}),
           physics: apiResponse.physics || {},

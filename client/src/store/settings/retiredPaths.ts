@@ -19,7 +19,7 @@ const K = 'visualisation.graphs.knowledge.';
 const V = 'visualisation.graphs.visionclaw.';
 const A = 'visualisation.graphTypeVisuals.agent.';
 
-/** The dead paths with no replacement (37 from ADR-2189, 4 from the 2026-11-06 settings audit, 1 of 2026-12-26). */
+/** The dead paths with no replacement (37 from ADR-2189, 4 from the 2026-11-06 settings audit, 5 of 2026-12-26). */
 export const DEAD_PATHS: readonly string[] = [
   // settings audit 2026-11-06 (docs: scratchpad settings-audit/AUDIT.md): no renderer reads node
   // opacity; RuVector Integration gated gnnPhysics.ts, which nothing imports; Auth Enabled /
@@ -28,6 +28,12 @@ export const DEAD_PATHS: readonly string[] = [
   'qualityGates.ruvectorEnabled',
   // ADR-2186 replaced the label layout it paced (InstancedLabels), 2026-12-26
   'visualisation.rendering.labelLayoutEvery',
+  // edges always take the colour of their relationship type (useEdgeBufferComputation.ts), agents
+  // that of their kind (bots/agentColours.ts), 2026-12-26
+  'visualisation.graphTypeVisuals.knowledgeGraph.edgeColor',
+  'visualisation.graphTypeVisuals.ontology.edgeColor',
+  `${A}edgeColor`,
+  `${V}nodes.baseColor`,
   'auth.enabled',
   'auth.required',
   `${K}nodes.perNodeGlow`,
@@ -96,10 +102,8 @@ export const REPLACED_PATHS: readonly string[] = [
 
 /**
  * Paths merged into another control (ADR-2189 §6 "Merge", closed 2026-11-06):
- *  - the generic knowledge edge colour was only visible outside knowledge-graph
- *    and ontology modes, which each have their own colour; it becomes the agent
- *    mode's colour, so every graph mode has exactly one (RENAMED_PATHS moves a
- *    stored value across);
+ *  - the generic knowledge edge colour went to one per graph mode, and those are
+ *    dead as well (above);
  *  - Show Clusters / Show Communities coloured nothing; Colour by = Cluster /
  *    Community (graphView.explore.colorBy, ADR-2184) is the control. The colour
  *    scheme's cluster/community options still exist but skip knowledge nodes.
@@ -109,15 +113,6 @@ export const MERGED_PATHS: readonly string[] = [
   'qualityGates.showClusters',
   'qualityGates.showCommunities',
 ];
-
-/**
- * Old path → new path. stripRemovedPaths copies a stored value to the new path
- * (when the new path has no value yet) before deleting the old one, so a
- * customised colour survives the merge.
- */
-export const RENAMED_PATHS: Readonly<Record<string, string>> = {
-  [`${K}edges.color`]: `${A}edgeColor`,
-};
 
 /** Every path ADR-2189 removed from the menus and from persisted settings. */
 export const ADR_2189_REMOVED_PATHS: readonly string[] = [...DEAD_PATHS, ...REPLACED_PATHS, ...MERGED_PATHS];
@@ -139,14 +134,6 @@ export function stripRemovedPaths<T>(settings: T, paths: readonly string[] = ALL
   const root = structuredCloneSafe(settings);
   // A value whose unit changed goes to its new key, converted, before the old key is dropped.
   fillNewKeys(root as Record<string, unknown>, storePath);
-  // Renames first: carry a stored value to its new home.
-  for (const path of paths) {
-    const to = RENAMED_PATHS[path];
-    if (!to) continue;
-    const value = readPath(root, path);
-    if (value === undefined || readPath(root, to) !== undefined) continue;
-    writePath(root, to, value);
-  }
   for (const path of paths) {
     const keys = path.split('.');
     const trail: Array<[Record<string, unknown>, string]> = [];
@@ -169,29 +156,6 @@ export function stripRemovedPaths<T>(settings: T, paths: readonly string[] = ALL
     }
   }
   return root as T;
-}
-
-function readPath(root: Record<string, unknown>, path: string): unknown {
-  let cur: unknown = root;
-  for (const key of path.split('.')) {
-    if (!isRecord(cur)) return undefined;
-    cur = cur[key];
-  }
-  return cur;
-}
-
-function writePath(root: Record<string, unknown>, path: string, value: unknown): void {
-  const keys = path.split('.');
-  let cur: Record<string, unknown> = root;
-  for (const key of keys.slice(0, -1)) {
-    const next = cur[key];
-    if (!isRecord(next)) {
-      if (next !== undefined) return; // a non-object is in the way: leave it alone
-      cur[key] = {};
-    }
-    cur = cur[key] as Record<string, unknown>;
-  }
-  cur[keys[keys.length - 1]] = value;
 }
 
 function structuredCloneSafe<T>(v: T): T {

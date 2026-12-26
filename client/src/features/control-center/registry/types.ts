@@ -40,6 +40,8 @@ export interface RegistryField {
   localKey?: string;
   /** seed value for a transient localKey field; for a stored one, what acts while nothing is stored (the row shows it) */
   default?: string | number | boolean;
+  /** the setting whose stored value acts, ahead of `default`, while nothing is stored here */
+  elseFrom?: string;
   min?: number;
   max?: number;
   step?: number;

@@ -108,9 +108,10 @@ const OLD_BLOB = {
           },
         },
         graphTypeVisuals: {
-          ontology: { ringTintByClass: true, glowStrength: 1.8 },
+          knowledgeGraph: { edgeColor: '#111111' },
+          ontology: { ringTintByClass: true, glowStrength: 1.8, edgeColor: '#222222' },
           agent: {
-            swarmTint: true, membraneOpacity: 0.7, showHealthBar: true, beamRadius: 0.35,
+            edgeColor: '#333333', swarmTint: true, membraneOpacity: 0.7, showHealthBar: true, beamRadius: 0.35,
             healthColors: { excellent: '#0f0', good: '#2c7', warning: '#f90', critical: '#e00' },
           },
         },
@@ -142,12 +143,16 @@ describe('ADR-2189: an old persisted settings blob still loads', () => {
       expect(get(partialSettings, p), p).toBeUndefined();
       expect(loadedPaths.has(p), p).toBe(false);
     }
+    // colours that changed nothing (2026-12-26), by name: the list above would not miss one taken off it
+    for (const p of ['graphTypeVisuals.knowledgeGraph.edgeColor', 'graphTypeVisuals.ontology.edgeColor', 'graphTypeVisuals.agent.edgeColor', 'graphs.visionclaw.nodes.baseColor']) {
+      expect(get(settings, `visualisation.${p}`), p).toBeUndefined();
+      expect(get(partialSettings, `visualisation.${p}`), p).toBeUndefined();
+    }
     // live values survive untouched
     expect(get(settings, 'visualisation.graphs.knowledge.nodes.baseColor')).toBe('#c25b5b');
     expect(get(settings, 'visualisation.graphs.knowledge.nodes.colorScheme')).toBe('sssp');
     expect(get(settings, 'visualisation.graphs.knowledge.edges.opacity')).toBe(0.3);
     expect(get(settings, 'visualisation.graphs.knowledge.labels.maxWidthEm')).toBe(17.5);
-    expect(get(settings, 'visualisation.graphs.visionclaw.nodes.baseColor')).toBe('#3498DB');
     expect(get(settings, 'visualisation.graphTypeVisuals.ontology.glowStrength')).toBe(1.8);
     expect(get(settings, 'visualisation.graphTypeVisuals.agent.beamRadius')).toBe(0.35);
     expect(get(settings, 'visualisation.embeddingCloud.enabled')).toBe(false);
@@ -155,8 +160,6 @@ describe('ADR-2189: an old persisted settings blob still loads', () => {
     // the unit changed (ADR-2272): the new key is filled from the old value
     expect(get(settings, 'visualisation.graphView.overviewEdges.opacity')).toBe(1);
     expect(get(settings, 'visualisation.graphTypeVisuals.knowledgeGraph.nodeSize')).toBe(0.625);
-    // merged: the generic knowledge edge colour moved to agent mode's own colour
-    expect(get(settings, 'visualisation.graphTypeVisuals.agent.edgeColor')).toBe('#a30000');
     expect(get(settings, 'pocketTts.defaultVoice')).toBe('alba');
     expect(get(settings, 'provenance.showAttribution')).toBe(true);
     // branches the removal emptied are pruned, not left as {}
@@ -192,21 +195,5 @@ describe('stripRemovedPaths is tolerant of any shape', () => {
     const out = stripRemovedPaths(input);
     expect(input.qualityGates.gnnPhysics).toBe(true);
     expect(out).toEqual({ qualityGates: { autoAdjust: true } });
-  });
-
-  it('a rename never overwrites a value already stored at the new path', async () => {
-    const { stripRemovedPaths } = await import('../settings/retiredPaths');
-    const blob = {
-      visualisation: {
-        graphs: { knowledge: { edges: { color: '#a30000', opacity: 0.3 } } },
-        graphTypeVisuals: { agent: { edgeColor: '#00ff00' } },
-      },
-    };
-    const out = stripRemovedPaths(blob);
-    expect(get(out, 'visualisation.graphTypeVisuals.agent.edgeColor')).toBe('#00ff00');
-    expect(get(out, 'visualisation.graphs.knowledge.edges.color')).toBeUndefined();
-    expect(get(out, 'visualisation.graphs.knowledge.edges.opacity')).toBe(0.3);
-    // the input is not mutated
-    expect(blob.visualisation.graphs.knowledge.edges.color).toBe('#a30000');
   });
 });

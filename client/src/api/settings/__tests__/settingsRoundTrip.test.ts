@@ -87,19 +87,17 @@ describe('rendering paths the server RenderingSettings struct does not have', ()
 });
 
 describe('visual-bucket paths outside the categories the loader reads', () => {
-  it('tweening and the agent node colour are read back', () => {
+  it('tweening is read back', () => {
     const client = transformApiToClientSettings({
       visual: {
         graphs: {
           knowledge: { tweening: { enabled: false, responseMs: 190 } },
-          visionclaw: { nodes: { baseColor: '#13579b' } },
           logseq: { tweening: { lerpBase: 0.0001 } },
         },
       },
     } as unknown as AllSettings);
     expect(getNestedValue(client, 'visualisation.graphs.knowledge.tweening.responseMs')).toBe(190);
     expect(getNestedValue(client, 'visualisation.graphs.knowledge.tweening.enabled')).toBe(false);
-    expect(getNestedValue(client, 'visualisation.graphs.visionclaw.nodes.baseColor')).toBe('#13579b');
     // the stale `logseq` subtree on the server is not resurrected
     expect(getNestedValue(client, 'visualisation.graphs.logseq')).toBeUndefined();
   });

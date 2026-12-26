@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { REGISTRY, ALL_FIELDS, ALL_PATHS, SOURCE_GROUPS, testIdFor } from '../settingsRegistry';
 import { buildManifest, buildIa, serverBucketFor, scopeFor, scopeForField, PANELS } from '../manifest';
 import { SECTION_DEFS, placeField } from '../placement';
-import { ADR_2189_REMOVED_PATHS, ALL_REMOVED_PATHS, DEAD_PATHS, REPLACED_PATHS, MERGED_PATHS, RENAMED_PATHS } from '../../../../store/settings/retiredPaths';
+import { ADR_2189_REMOVED_PATHS, ALL_REMOVED_PATHS, DEAD_PATHS, REPLACED_PATHS, MERGED_PATHS } from '../../../../store/settings/retiredPaths';
 import { MACRO_PATHS, MACROS } from '../macros';
 import manifestJson from '../settings-manifest.json';
 // The SOURCE OF TRUTH for the frozen backend contract. Captured from the legacy
@@ -21,13 +21,13 @@ const { resolve } = getBuiltin('path') as typeof import('path');
 /** Fields per SOURCE group (the files that declare them), after the ADR-2189 deletions. */
 const EXPECTED_GROUP_COUNTS: Record<string, number> = {
   motion: 84, // + the two stored ontology-constraint keys (ADR-2192); - Iterations and the maturity spacing, which nothing reads (ADR-2272)
-  look: 21, // + knowledge node size, Gem Glow and Gem Pulse; - five gem controls nothing drawn reads (ADR-2272, ADR-2273)
+  look: 18, // + knowledge node size, Gem Glow and Gem Pulse; - five gem controls nothing drawn reads (ADR-2272, ADR-2273)
   labels: 5, // - Label Layout Cadence (nothing read it); Label Draw Distance retired (ADR-2186: no distance cull)
   quality: 36, // + Hull Outline (ADR-2272); // RuVector Integration removed (dead, settings audit 2026-11-06); + Max Nodes, Nodes Shown and the three Ontology Pipeline switches (ADR-2192)
   atmosphere: 31, // - Pulse Strength (ADR-2273)
   ai: 2,
   system: 17, // Auth Enabled / Auth Required removed (dead)
-  agents: 22, // - four glow and breathing sliders the agents' material never read (ADR-2273)
+  agents: 21, // - four glow and breathing sliders (ADR-2273) and the base colour, which nothing read
   provenance: 4,
   graphView: 23,
   headset: 1,
@@ -39,8 +39,8 @@ const EXPECTED_SECTION_COUNTS: Record<string, number> = {
   explore: 30, // + Max Nodes and Nodes Shown (ADR-2192)
   encode: 18, // Label Draw Distance retired (ADR-2186); edge width, opacity and the three mode colours moved to Look › Edges
   layout: 80, // + Reasoner Constraints and their strength (ADR-2192)
-  look: 49, // + Room Size of the headset (ADR-2271); - Pulse Strength (ADR-2273)
-  agents: 26,
+  look: 46, // + Room Size of the headset (ADR-2271); - Pulse Strength (ADR-2273)
+  agents: 25,
   system: 26, // - Label Layout Cadence; + the three Ontology Pipeline switches in Services (ADR-2192)
 };
 
@@ -185,11 +185,6 @@ const LEGACY_REMOVED = ADR_2189_REMOVED_PATHS.filter((p) =>
     .includes(p),
 );
 
-/**
- * Paths a merge added (ADR-2189 §6 "Merge"): the generic knowledge edge colour
- * became agent mode's own edge colour, so every graph mode has exactly one.
- */
-const MERGE_ADDED_PATHS: string[] = ['visualisation.graphTypeVisuals.agent.edgeColor'];
 /** ADR-2206: community labels and bridge highlighting (post-baseline, not in the frozen legacy contract). */
 const ADR_2206_PATHS: string[] = [
   'visualisation.clusterHulls.labelsEnabled',
@@ -219,7 +214,7 @@ const LEGACY_KNOWLEDGE_PATHS = (legacyFixture as { paths: string[] }).paths
 const TOTAL_FIELDS =
   168 + ADR_2272_PATHS.length - RETIRED_UNIT_PATHS.filter((p) => LEGACY_KNOWLEDGE_PATHS.includes(p)).length - RETIRED_PATHS.length - LEGACY_REMOVED.length + EXPECTED_GROUP_COUNTS.agents + EXPECTED_GROUP_COUNTS.provenance
   + WAVE1_LAYOUT_PATHS.length + MEMORY_EXPLORER_PATHS.length + NETWORK_PATHS.length + SEMANTIC_PATHS.length + TWEENING_PATHS.length
-  + LAYOUT_MODE_PATHS.length + GRAPH_VIEW_PATHS.length + 1 /* the headset's room size, ADR-2271 */ + MERGE_ADDED_PATHS.length + ADR_2206_PATHS.length + NODE_FILTER_PATHS.length
+  + LAYOUT_MODE_PATHS.length + GRAPH_VIEW_PATHS.length + 1 /* the headset's room size, ADR-2271 */ + ADR_2206_PATHS.length + NODE_FILTER_PATHS.length
   + ONTOLOGY_PHYSICS_PATHS.length + ONTOLOGY_PIPELINE_PATHS.length + READOUT_FIELDS.length;
 
 /**
@@ -240,12 +235,9 @@ const WG_GROUP_PATHS: string[] = [
  * Frozen backend paths introduced by the Agents group (hotkey 9). They post-date
  * the WP5 legacy baseline, so the zero-drift test (c) compares only the migrated
  * groups against the fixture and asserts these separately in (c2). Every path
- * exists in the client typed settings tree; visionclaw.* also exist on Rust
- * GraphSettings and rendering.agentColors.* on the server AgentColorsDTO, while
- * graphTypeVisuals.agent.* are client-typed (localStorage).
+ * exists in the client typed settings tree.
  */
 const AGENT_GROUP_PATHS: string[] = [
-  'visualisation.graphs.visionclaw.nodes.baseColor',
   'visualisation.rendering.agentColors.coordinator',
   'visualisation.rendering.agentColors.coder',
   'visualisation.rendering.agentColors.architect',
@@ -338,20 +330,17 @@ describe('control-center settings registry', () => {
 
   it('(b3) ADR-2189 deleted every dead path: none is still a control', () => {
     // 37 from ADR-2189 + 4 from the 2026-11-06 settings audit (node opacity, RuVector, Auth x2)
-    expect(DEAD_PATHS).toHaveLength(42);
+    // + 5 of 2026-12-26 (label pacing, three edge colours, the agents' base colour)
+    expect(DEAD_PATHS).toHaveLength(46);
     // sizeScheme, edges.colorByType, edges.widthByWeight, and labels.desktopFontSize
     // (replaced by graphView.labels.fontPx when the render lane landed ADR-2186)
     // + the five legacy visualisation.bloom.* paths (replaced by visualisation.glow.*, settings audit 2026-11-06)
     // + labels.labelDistanceThreshold (replaced by the ADR-2186 label budget; no distance cull)
     expect(REPLACED_PATHS).toHaveLength(10);
-    // generic knowledge edges.color (→ agent mode's edge colour), Show Clusters,
+    // generic knowledge edges.color, Show Clusters,
     // Show Communities (→ colour scheme = Cluster / Community)
     expect(MERGED_PATHS).toHaveLength(3);
-    expect(new Set(ADR_2189_REMOVED_PATHS).size).toBe(55);
-    for (const [from, to] of Object.entries(RENAMED_PATHS)) {
-      expect(ADR_2189_REMOVED_PATHS).toContain(from);
-      expect(ALL_PATHS, to).toContain(to);
-    }
+    expect(new Set(ADR_2189_REMOVED_PATHS).size).toBe(59);
     for (const p of ALL_REMOVED_PATHS) expect(ALL_PATHS, p).not.toContain(p);
     // the empty groups went with them
     expect(SOURCE_GROUPS.map((g) => g.id)).not.toContain('xr');
@@ -415,7 +404,7 @@ describe('control-center settings registry', () => {
     // post-date WP5 and are asserted independently.
     const migratedPaths = ALL_PATHS.filter(
       (p) =>
-        !agentSet.has(p) && !wgSet.has(p) && !wave1Set.has(p) && !memorySet.has(p) && !networkSet.has(p) && !semanticSet.has(p) && !tweeningSet.has(p) && !layoutModeSet.has(p) && !graphViewSet.has(p) && !p.startsWith('visualisation.headset.') && !MERGE_ADDED_PATHS.includes(p) && !ADR_2206_PATHS.includes(p) && !NODE_FILTER_PATHS.includes(p) && !ONTOLOGY_PHYSICS_PATHS.includes(p) && !ONTOLOGY_PIPELINE_PATHS.includes(p) && !ADR_2272_PATHS.includes(p),
+        !agentSet.has(p) && !wgSet.has(p) && !wave1Set.has(p) && !memorySet.has(p) && !networkSet.has(p) && !semanticSet.has(p) && !tweeningSet.has(p) && !layoutModeSet.has(p) && !graphViewSet.has(p) && !p.startsWith('visualisation.headset.') && !ADR_2206_PATHS.includes(p) && !NODE_FILTER_PATHS.includes(p) && !ONTOLOGY_PHYSICS_PATHS.includes(p) && !ONTOLOGY_PIPELINE_PATHS.includes(p) && !ADR_2272_PATHS.includes(p),
     );
     const migratedSet = new Set(migratedPaths);
 
@@ -709,13 +698,13 @@ describe('settings audit 2026-11-06: opacity, misfiled controls and dead control
     expect(where(LONG_EDGE)!.label).toMatch(/fade/i);
   });
 
-  it('edge width and colour are Look concerns too (Encode keeps what edges mean)', () => {
+  it('edge width is a Look concern too (Encode keeps what edges mean); a colour nothing draws is no row', () => {
+    expect(where('visualisation.graphs.knowledge.edges.baseWidth')?.section).toBe('look');
     for (const p of [
-      'visualisation.graphs.knowledge.edges.baseWidth',
       'visualisation.graphTypeVisuals.knowledgeGraph.edgeColor',
       'visualisation.graphTypeVisuals.ontology.edgeColor',
       'visualisation.graphTypeVisuals.agent.edgeColor',
-    ]) expect(where(p)?.section, p).toBe('look');
+    ]) expect(where(p), p).toBeNull();
   });
 
   it('dead controls are gone: RuVector Integration, Auth Enabled, Auth Required', () => {

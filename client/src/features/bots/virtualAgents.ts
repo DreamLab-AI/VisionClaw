@@ -10,7 +10,7 @@
  * The six shared-demo agents keep their reserved ids (agent flag | 0xD001..0xD006) and their role colours;
  * real agents live in 0x8200_0000..=0x83FF_FFFF. Nothing else distinguishes them.
  */
-import { generateAgentTypeColor } from './components/BotsShared';
+import { generateAgentTypeColor } from './agentColours';
 
 /** How long an agent stays without a frame, as in the headset (ADR-2266). A resting demo agent is silent
  *  for up to 31 s (a rest of 26 s, begun up to 5 s after its last frame); the remainder bears lost frames. */

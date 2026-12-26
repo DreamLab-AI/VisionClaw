@@ -680,16 +680,6 @@ const GraphManager: React.FC<GraphManagerProps> = ({ onDragStateChange }) => {
         pointsRef={edgePointsRef}
         pointsVersion={edgePointsVersion}
         settings={settings?.visualisation?.graphs?.knowledge?.edges || settings?.visualisation?.edges || DEFAULT_EDGES_SETTINGS}
-        colorOverride={
-          graphMode === 'knowledge_graph'
-            ? settings?.visualisation?.graphTypeVisuals?.knowledgeGraph?.edgeColor
-            : graphMode === 'ontology'
-            ? settings?.visualisation?.graphTypeVisuals?.ontology?.edgeColor
-            : graphMode === 'agent'
-            // ADR-2189 merge B: one edge colour per graph mode.
-            ? settings?.visualisation?.graphTypeVisuals?.agent?.edgeColor
-            : undefined
-        }
       />
 
       <GlassEdges
