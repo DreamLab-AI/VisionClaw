@@ -73,6 +73,7 @@ pub mod error;
 pub mod frontmatter;
 pub mod graph;
 pub mod header_edit;
+pub mod history;
 pub mod json;
 pub mod lifecycle;
 pub mod okf;
@@ -84,6 +85,7 @@ pub mod proposal;
 pub mod roster;
 pub mod secrets;
 pub mod slug;
+pub mod verify;
 pub mod visibility;
 pub mod vocabulary;
 

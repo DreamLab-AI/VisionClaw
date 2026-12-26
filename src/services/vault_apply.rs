@@ -31,6 +31,8 @@
 //! 3. The claim (`approved → applying`) and the re-admission.
 //! 4. The page is read and the change computed against it (binding the
 //!    request to the bytes about to be written).
+//!    Unless its diff shows the whole page, the page must also pass `vault
+//!    verify`'s whole check: be what signed changes made it, or never reviewed.
 //! 5. The confirmation with the forum, immediately before the write.
 //! 6. The page is written atomically ([`crate::services::vault_files`]): the
 //!    page that was there is compared as it is replaced, and put back when it
@@ -52,15 +54,23 @@
 //! decision was overturned is reported on every run until a person takes the
 //! change out.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use log::{info, warn};
 use nostr_bbs_core::event::NostrEvent;
 use vault_core::apply::{
     apply_promotion, bind_request, carries_change, change_is_left, cites_decision, decision_stamps,
-    digest_of_case_id, page_digest, Citation,
+    digest_of_case_id, page_digest, shows_whole_page, Citation, DecisionStamp,
 };
+use vault_core::history;
+use vault_core::page::Page;
 use vault_core::proposal::PatchProposal;
+use vault_core::verify::{
+    changed_since, check_before_writing, dropped_by_whole_page, last_proven_version, verify_page,
+    Backing, EventCheck, NotBacked, PageHistory, Reason, Verdict, KEEPS_OVERTURNED,
+    NO_HUMAN_SIGNER, UNGOVERNED_REVIEW, VERIFIED,
+};
 
 use crate::actors::case_application::{self, Claimed, PointOfUse};
 use crate::adapters::sqlite_enrichment_repository::lifecycle::{
@@ -79,6 +89,7 @@ use crate::services::signed_decision::{
 use crate::services::vault_files::{
     fault_point, sweep_temporary_files, write_page, Swept, VaultLock,
 };
+use crate::services::vault_verify::check_stamp;
 
 /// The category a vault case is stored under.
 pub const VAULT_CASE_CATEGORY: &str = "vault_promotion";
@@ -105,6 +116,10 @@ pub struct WriteIntent {
     pub written: String,
     /// The decision the page cites.
     pub decision: String,
+    /// The stamp written, for as long as the page must carry it (absent from a
+    /// record made before it was kept).
+    #[serde(default)]
+    pub stamp: Option<DecisionStamp>,
 }
 
 impl WriteIntent {
@@ -113,6 +128,9 @@ impl WriteIntent {
             attested: applied.page_digest.clone(),
             written: page_digest(Some(&applied.text)),
             decision: citation.decision_event_id.clone(),
+            stamp: decision_stamps(&applied.text)
+                .ok()
+                .and_then(|mut s| s.pop()),
         }
     }
 
@@ -208,10 +226,12 @@ pub enum VaultApplyOutcome {
     },
     /// Not applied (or written but not yet receipted) for a reason that can
     /// clear: the forum unreachable, misconfigured, or disagreeing for now.
+    /// `written` says which.
     Held {
         case_id: String,
         class: String,
         reason: String,
+        written: bool,
     },
 }
 
@@ -252,15 +272,17 @@ impl VaultApplyReport {
 }
 
 impl VaultApplyOutcome {
-    /// The command line's exit status: 0 applied, 2 refused, 3 held (the
-    /// forum could not be asked, or has not settled: run again later), 4
-    /// applied, but the forum's receipt is in a state running again does not
-    /// change.
+    /// The command line's exit status: 0 applied, 2 refused, 3 held with
+    /// nothing written (the forum could not be asked, or has not settled: run
+    /// again later), 4 applied, but the forum's receipt is in a state running
+    /// again does not change, 5 the page is written and only the forum's
+    /// receipt is outstanding (run again later).
     pub fn exit_code(&self) -> u8 {
         match self {
             Self::Applied { .. } | Self::AlreadyApplied { .. } => 0,
             Self::Refused { .. } => 2,
             Self::Held { class, .. } if class == RECEIPT_UNKNOWN => 4,
+            Self::Held { written: true, .. } => 5,
             Self::Held { .. } => 3,
         }
     }
@@ -275,10 +297,16 @@ fn refused(case_id: &str, code: &str, reason: impl Into<String>) -> VaultApplyOu
 }
 
 fn held(case_id: &str, f: &ForumFailure) -> VaultApplyOutcome {
+    held_at(case_id, f, false)
+}
+
+/// Held for `f`, the page `written` already or not.
+fn held_at(case_id: &str, f: &ForumFailure, written: bool) -> VaultApplyOutcome {
     VaultApplyOutcome::Held {
         case_id: case_id.to_string(),
         class: f.class.as_str().to_string(),
         reason: f.why.clone(),
+        written,
     }
 }
 
@@ -431,19 +459,21 @@ impl VaultApplier<'_> {
     /// Every vault case whose page this applier wrote and whose decision is
     /// no longer in force while the page keeps the change, for a person:
     /// each `elevating` case (written, not yet
-    /// receipted), asked of the forum again, read only; and each case a run
+    /// receipted) and each a run stopped on after noting what it was about to
+    /// write, asked of the forum again, read only; and each case a run
     /// closed as superseded after finding its page written. Reported on every
     /// run until the change is out of the page. A forum
     /// that cannot be read now is logged, not reported.
     async fn recheck_written(&self) -> Vec<NeedsPerson> {
         let mut out = Vec::new();
-        for case in case_application::cases_in(
-            self.repo,
-            vault_core::apply::VAULT_CASE_PREFIX,
-            CaseState::Elevating,
-        )
-        .await
-        {
+        for case in self.maybe_written().await {
+            // A receipted case is asked about when it is run again.
+            if matches!(
+                CaseState::parse(&case.status),
+                Some(CaseState::Elevated | CaseState::Superseded)
+            ) {
+                continue;
+            }
             match self.recheck(&case).await {
                 Recheck::InForce | Recheck::TakenOut => {}
                 Recheck::Overturned(reason) => out.push(NeedsPerson {
@@ -489,6 +519,26 @@ impl VaultApplier<'_> {
         }
     }
 
+    /// Every vault case this applier wrote a page for, or may have: each
+    /// recorded as written, and each that noted what it was about to write
+    /// (a run may stop between the write and its record), whatever became of
+    /// it since.
+    async fn maybe_written(&self) -> Vec<EnrichmentProposal> {
+        let mut out = Vec::new();
+        for state in CaseState::ALL {
+            let cases =
+                case_application::cases_in(self.repo, vault_core::apply::VAULT_CASE_PREFIX, state)
+                    .await;
+            let recorded = matches!(state, CaseState::Elevated | CaseState::Elevating);
+            out.extend(
+                cases
+                    .into_iter()
+                    .filter(|c| recorded || WriteIntent::recorded(c).is_some()),
+            );
+        }
+        out
+    }
+
     /// Whether the page still carries `case`'s change
     /// ([`carries_change`]). A page or proposal that cannot be read counts as
     /// carrying it.
@@ -530,53 +580,291 @@ impl VaultApplier<'_> {
         page: &str,
         text: &str,
     ) -> Option<VaultApplyOutcome> {
-        for state in [
-            CaseState::Elevated,
-            CaseState::Elevating,
-            CaseState::Superseded,
-        ] {
-            for other in
-                case_application::cases_in(self.repo, vault_core::apply::VAULT_CASE_PREFIX, state)
-                    .await
-            {
-                let same_page =
-                    other.proposal_json.get("page").and_then(|v| v.as_str()) == Some(page);
-                let kept = || proposal_of(&other).is_none_or(|p| change_is_left(text, &p));
-                if other.case_id == case_id || !same_page || !kept() {
-                    continue;
-                }
-                let why = if state == CaseState::Superseded {
-                    self.written_and_superseded(&other).await
-                } else {
-                    match self.recheck(&other).await {
-                        Recheck::InForce | Recheck::TakenOut => None,
-                        Recheck::Overturned(why) => Some(why),
-                        Recheck::Unknown(f) => {
-                            let f = ForumFailure::new(
-                                f.class,
-                                format!(
-                                    "this page also carries the change of case {}, and whether that still stands could not \
-                                     be asked: {}; nothing was written",
-                                    other.case_id, f.why
-                                ),
-                            );
-                            case_application::fail(self.repo, case_id, &f.why).await;
-                            return Some(held(case_id, &f));
-                        }
+        for other in self.maybe_written().await {
+            let same_page = other.proposal_json.get("page").and_then(|v| v.as_str()) == Some(page);
+            let kept = || proposal_of(&other).is_none_or(|p| change_is_left(text, &p));
+            if other.case_id == case_id || !same_page || !kept() {
+                continue;
+            }
+            let why = if CaseState::parse(&other.status) == Some(CaseState::Superseded) {
+                self.written_and_superseded(&other).await
+            } else {
+                match self.recheck(&other).await {
+                    Recheck::InForce | Recheck::TakenOut => None,
+                    Recheck::Overturned(why) => Some(why),
+                    Recheck::Unknown(f) => {
+                        let f = ForumFailure::new(
+                            f.class,
+                            format!(
+                                "this page also carries the change of case {}, and whether that still stands could not \
+                                 be asked: {}; nothing was written",
+                                other.case_id, f.why
+                            ),
+                        );
+                        case_application::fail(self.repo, case_id, &f.why).await;
+                        return Some(held(case_id, &f));
                     }
-                };
-                if let Some(why) = why {
-                    let why = format!(
-                        "the page as this case would leave it keeps the change of case {}, which was overturned: {why}; \
-                         nothing was written; take that change out first",
-                        other.case_id
-                    );
-                    case_application::fail(self.repo, case_id, &why).await;
-                    return Some(refused(case_id, "OVERTURNED_BENEATH", why));
                 }
+            };
+            if let Some(why) = why {
+                let why = format!(
+                    "the page as this case would leave it keeps the change of case {}, which was overturned: {why}; \
+                     nothing was written; take that change out first",
+                    other.case_id
+                );
+                case_application::fail(self.repo, case_id, &why).await;
+                return Some(refused(case_id, "OVERTURNED_BENEATH", why));
             }
         }
         None
+    }
+
+    /// Ask the forum for every signed event `answers` wants.
+    async fn ask(&self, page: &str, answers: &mut Answers) {
+        for stamp in std::mem::take(&mut answers.wanted) {
+            let answer = check_stamp(
+                self.forum,
+                &self.authority.roster,
+                "the forum",
+                page,
+                &stamp,
+            )
+            .await;
+            answers.known.push((stamp, answer));
+        }
+    }
+
+    /// The whole of `vault verify`'s check of `page` (`text`, at `path`)
+    /// before case `case_id` turns it into `after`: the new stamp covers the
+    /// whole page. `Some` when
+    ///
+    /// * git cannot say what the page has been, or holds no commit of it as it
+    ///   is: written over, this version could never be found again, and the
+    ///   page never verified;
+    /// * the page is neither what signed changes made it nor a page nobody has
+    ///   reviewed, and `proposal` did not tell its signer so. A page that has
+    ///   lost a stamp this applier's own record, or the git history, holds is
+    ///   not unreviewed;
+    /// * the change would keep one whose decision was overturned;
+    /// * the forum cannot say.
+    async fn unproven_beneath(
+        &self,
+        case_id: &str,
+        page: &str,
+        path: &Path,
+        text: &str,
+        after: &str,
+        proposal: &PatchProposal,
+    ) -> Option<VaultApplyOutcome> {
+        let refuse = |code: &'static str, why: String| async move {
+            case_application::fail(self.repo, case_id, &why).await;
+            Some(refused(case_id, code, why))
+        };
+        let current = match Page::parse(path, format!("{page}.md"), page, text) {
+            Ok(p) => p,
+            Err(e) => {
+                return refuse("BAD_PAGE", format!("the page {page} does not parse: {e}")).await
+            }
+        };
+        let reviews = match history::reviews_of(path) {
+            Ok(reviews) => reviews,
+            Err(why) => {
+                return refuse(
+                    "HISTORY_UNREADABLE",
+                    format!(
+                        "whether the page {page} was reviewed before cannot be said: its git history could not be read \
+                         ({why}); nothing was written"
+                    ),
+                )
+                .await
+            }
+        };
+        if history::page_with_digest(path, &page_digest(Some(text))).is_none() {
+            return refuse(
+                "PAGE_NOT_COMMITTED",
+                format!(
+                    "no commit holds the page {page} as it is now, and once it is written over nothing could show what \
+                     this change was made to; nothing was written; commit the page and run this case again"
+                ),
+            )
+            .await;
+        }
+        let mut history = Known {
+            reviews,
+            priors: HashMap::new(),
+        };
+        for case in self.maybe_written().await {
+            let recorded = matches!(
+                CaseState::parse(&case.status),
+                Some(CaseState::Elevated | CaseState::Elevating)
+            );
+            let same_page = case.proposal_json.get("page").and_then(|v| v.as_str()) == Some(page);
+            if recorded && same_page {
+                history
+                    .reviews
+                    .extend(WriteIntent::recorded(&case).and_then(|w| w.stamp));
+            }
+        }
+        let whole = shows_whole_page(text, proposal);
+        // The check is made again with each answer it asked for.
+        let mut answers = Answers::default();
+        let (verdict, dropped) = loop {
+            let (verdict, dropped) = if whole {
+                match dropped_by_whole_page(&current, after, &mut history, &mut answers) {
+                    Ok(dropped) => (
+                        verify_page(
+                            &current,
+                            &self.corpus_roster,
+                            &mut history,
+                            Some(&mut answers),
+                        ),
+                        dropped,
+                    ),
+                    Err(verdict) => (verdict, Vec::new()),
+                }
+            } else {
+                let verdict = check_before_writing(
+                    &current,
+                    after,
+                    &self.corpus_roster,
+                    &mut history,
+                    &mut answers,
+                );
+                (verdict, Vec::new())
+            };
+            if answers.wanted.is_empty() {
+                break (verdict, dropped);
+            }
+            self.ask(page, &mut answers).await;
+        };
+        let reason = verdict
+            .reason()
+            .map(|r| format!(" ({})", r.shown(true, false)))
+            .unwrap_or_default();
+        let told = proposal.page_check.as_ref();
+        // A page nobody reviewed may be written over, but not as a verified one.
+        let flattered = whole && told.is_some_and(|c| c.verdict == VERIFIED);
+        match &verdict {
+            Verdict::Verified { .. }
+            | Verdict::SignerUnknown {
+                content_proven: true,
+                ..
+            } => None,
+            Verdict::NotReviewed if !flattered => None,
+            // Reviewed before decisions were signed: no decision says what the
+            // page was, and none is claimed to.
+            Verdict::Invalid(r) if r.kind == UNGOVERNED_REVIEW && !flattered => None,
+            Verdict::Invalid(r)
+                if r.kind == NO_HUMAN_SIGNER && self.allow_no_human_signer && !flattered =>
+            {
+                None
+            }
+            Verdict::NotChecked(_) => {
+                let f = ForumFailure::unreachable(format!(
+                    "whether the page {page} is what its signed changes made it could not be asked{reason}; nothing was \
+                     written"
+                ));
+                case_application::fail(self.repo, case_id, &f.why).await;
+                Some(held(case_id, &f))
+            }
+            Verdict::HistoryUnread(_) => {
+                refuse(
+                    "HISTORY_UNREADABLE",
+                    format!("the page {page}{reason}; nothing was written"),
+                )
+                .await
+            }
+            // With the whole page shown, `kind` is about the page as it would
+            // be left; `INVALID` for the page as it is may be taken out by it.
+            Verdict::Invalid(r) if r.kind == KEEPS_OVERTURNED => {
+                refuse(
+                    "OVERTURNED_BENEATH",
+                    format!("the page {page} as this case would leave it{reason}; nothing was written; take that change out first"),
+                )
+                .await
+            }
+            other if whole => {
+                let versions = match history::stamped_versions(path) {
+                    Ok(versions) => versions,
+                    Err(why) => {
+                        return refuse(
+                            "HISTORY_UNREADABLE",
+                            format!("the git history of the page {page} could not be read ({why}); nothing was written"),
+                        )
+                        .await
+                    }
+                };
+                let last = loop {
+                    let last = last_proven_version(
+                        &current,
+                        versions.clone(),
+                        &self.corpus_roster,
+                        &mut history,
+                        Some(&mut answers),
+                    );
+                    if answers.wanted.is_empty() {
+                        break last;
+                    }
+                    self.ask(page, &mut answers).await;
+                };
+                let (compared_with, changed) = changed_since(last.as_ref(), text, true);
+                let lines_told = told
+                    .is_some_and(|c| c.compared_with == compared_with && c.changed_since == changed);
+                let verdict_told = told.is_some_and(|c| c.verdict == other.label());
+                let untold: Vec<&String> = dropped
+                    .iter()
+                    .filter(|d| !told.is_some_and(|c| c.decisions_not_on_the_page.contains(d)))
+                    .collect();
+                if verdict_told && lines_told && untold.is_empty() {
+                    return None;
+                }
+                let lost = match untold.as_slice() {
+                    [] => String::new(),
+                    some => format!(
+                        ", and decisions that stand and are not on it would be left out: {}",
+                        some.iter().map(|d| d.as_str()).collect::<Vec<_>>().join(", ")
+                    ),
+                };
+                let lines = if verdict_told && !lines_told {
+                    format!(
+                        ", and the proposal does not list the {} lines that no signed change made, against {compared_with}",
+                        changed.len()
+                    )
+                } else {
+                    String::new()
+                };
+                refuse(
+                    "NOT_TOLD",
+                    format!(
+                        "the page {page} is {}{reason}{lost}{lines}; the diff shows all of it, but the proposal says {}, so its \
+                         signer was not told; nothing was written; commit the page and propose the change again with \
+                         `vault propose --whole-page` and --forum-api or --events",
+                        other.label(),
+                        told.map_or_else(
+                            || "nothing of the page".to_owned(),
+                            |c| format!("the page is {}", c.verdict)
+                        ),
+                    ),
+                )
+                .await
+            }
+            other => {
+                let by = match other {
+                    Verdict::Superseded { by } => format!(" (decision {by} stands and is not on the page)"),
+                    _ => reason,
+                };
+                refuse(
+                    "PAGE_NOT_VERIFIED",
+                    format!(
+                        "the page {page} is {}{by}, and the signed diff does not show the whole of it, so nobody would \
+                         have been shown what is wrong; nothing was written; run `vault verify`, put the page back as it \
+                         was reviewed and commit it, or propose the change with `vault propose --whole-page`",
+                        other.label()
+                    ),
+                )
+                .await
+            }
+        }
     }
 
     /// A written case asked of the forum again, read only.
@@ -724,7 +1012,7 @@ impl VaultApplier<'_> {
                 // have been overturned since the page was written.
                 Some(CaseState::Elevating) => match self.recheck(&case).await {
                     Recheck::InForce => return self.receipts(case_id, &proposal, None).await,
-                    Recheck::Unknown(f) => return Ok(held(case_id, &f)),
+                    Recheck::Unknown(f) => return Ok(held_at(case_id, &f, true)),
                     Recheck::Overturned(why) => {
                         return Ok(refused(case_id, "WRITTEN_NOT_IN_FORCE", why))
                     }
@@ -882,6 +1170,16 @@ impl VaultApplier<'_> {
             None => None,
         };
         if already.is_none() {
+            let hidden = proposal.find_hidden_characters();
+            if hidden != proposal.hidden_characters {
+                let why = format!(
+                    "the proposal holds characters a reader does not see, and does not name them ({}); nothing was \
+                     written; propose the change again",
+                    hidden.join("; ")
+                );
+                case_application::fail(self.repo, case_id, &why).await;
+                return Ok(refused(case_id, "HIDDEN_CHARACTERS", why));
+            }
             match apply_promotion(
                 &page,
                 current.as_deref(),
@@ -903,6 +1201,14 @@ impl VaultApplier<'_> {
                         self.overturned_beneath(case_id, &page, &applied.text).await
                     {
                         return Ok(outcome);
+                    }
+                    if let Some(text) = current.as_deref() {
+                        if let Some(outcome) = self
+                            .unproven_beneath(case_id, &page, &path, text, &applied.text, &proposal)
+                            .await
+                        {
+                            return Ok(outcome);
+                        }
                     }
                 }
             }
@@ -935,7 +1241,7 @@ impl VaultApplier<'_> {
                     self.last_reason(case_id).await,
                 ))
             }
-            PointOfUse::Held(f) => return Ok(held(case_id, &f)),
+            PointOfUse::Held(f) => return Ok(held_at(case_id, &f, already.is_some())),
             PointOfUse::Failed => return Err(self.last_reason(case_id).await),
             proceed => proceed.note().map(str::to_string),
         };
@@ -1535,6 +1841,7 @@ impl VaultApplier<'_> {
                              for it, which may be this key's own earlier 'applied' or another party's 'not-applied' or \
                              'applied-manually', and no forum route lets this tool read which: {answer})"
                         ),
+                        written: true,
                     });
                 }
                 Err(f) => {
@@ -1547,6 +1854,7 @@ impl VaultApplier<'_> {
                              vault apply again to post it",
                             f.why
                         ),
+                        written: true,
                     });
                 }
             }
@@ -1568,6 +1876,50 @@ impl VaultApplier<'_> {
             state,
             note,
         })
+    }
+}
+
+/// The signed events asked for so far; one not asked for yet is noted.
+#[derive(Default)]
+struct Answers {
+    known: Vec<(DecisionStamp, Result<Backing, NotBacked>)>,
+    wanted: Vec<DecisionStamp>,
+}
+
+impl EventCheck for Answers {
+    fn check(&mut self, _: &str, stamp: &DecisionStamp) -> Result<Backing, NotBacked> {
+        if let Some((_, answer)) = self.known.iter().find(|(s, _)| s == stamp) {
+            return answer.clone();
+        }
+        self.wanted.push(stamp.clone());
+        Err(NotBacked::Unanswered(Reason::new(
+            "not asked yet",
+            String::new(),
+        )))
+    }
+}
+
+/// One page's history: the stamps it has carried, and the earlier versions
+/// looked up in git so far.
+struct Known {
+    reviews: Vec<DecisionStamp>,
+    priors: HashMap<String, Option<String>>,
+}
+
+impl PageHistory for Known {
+    fn prior(&mut self, page: &Page, base: &str) -> Option<String> {
+        self.priors
+            .entry(base.to_string())
+            .or_insert_with(|| history::page_with_digest(&page.path, base))
+            .clone()
+    }
+
+    fn shallow(&mut self, page: &Page) -> bool {
+        history::is_shallow(&page.path)
+    }
+
+    fn reviews(&mut self, _: &Page) -> Result<Vec<DecisionStamp>, String> {
+        Ok(self.reviews.clone())
     }
 }
 
@@ -1786,6 +2138,25 @@ mod tests {
         }
     }
 
+    /// The pages under `vault` as a commit.
+    fn commit(vault: &Path) {
+        for args in [
+            &["init", "-q"][..],
+            &["add", "-A"],
+            &["commit", "-q", "-m", "state"],
+        ] {
+            let out = std::process::Command::new("git")
+                .arg("-C")
+                .arg(vault)
+                .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+                .args(["-c", "commit.gpgsign=false"])
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "{args:?}: {out:?}");
+        }
+    }
+
     struct World {
         _dir: tempfile::TempDir,
         journal: PathBuf,
@@ -1808,6 +2179,7 @@ mod tests {
             std::fs::create_dir_all(&journal).unwrap();
             std::fs::create_dir_all(&vault).unwrap();
             std::fs::write(vault.join(format!("{PAGE}.md")), BEFORE).unwrap();
+            commit(&vault);
             let repo = SqliteEnrichmentRepository::open(&dir.path().join("enrichment.sqlite3"))
                 .await
                 .unwrap();

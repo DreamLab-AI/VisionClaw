@@ -28,6 +28,8 @@ thiserror = "2"
 walkdir = "2"
 time = { version = "0.3", features = ["formatting", "parsing", "macros", "serde"] }
 sha2 = "0.10"
+# The lines nobody signed, which `vault propose` tells a signer and `vault apply` checks.
+similar = "2"
 hex = "0.4"
 
 [dev-dependencies]

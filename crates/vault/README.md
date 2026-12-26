@@ -211,28 +211,39 @@ vault verify --events ./saved-events "Knowledge Graph"
 | 0 | the case is applied (now or by an earlier run) | at least one page was checked and every one is `VERIFIED` |
 | 1 | the run could not be made (no key, store, lock, roster …) | the same |
 | 2 | refused: the case, or the command line | refused: the command line, or a page that is not in the vault |
-| 3 | held: the forum could not be asked, or its API is behind its relay; run it again later | `NOT CHECKED`, for the same reasons |
+| 3 | held with **nothing written**: the forum could not be asked, or its API is behind its relay; run it again later | `NOT CHECKED`, for the same reasons |
 | 4 | applied, but a person must look: another written case was overturned, a save was kept, or the forum's receipt is in a state running again does not change | – |
+| 5 | **the page is written** and only the forum's receipt is outstanding; run it again later | – |
 | 10 | – | `INVALID` |
-| 11 | – | `SUPERSEDED`: the page was put back to an earlier applied version, and a later signed change to it still stands |
+| 11 | – | `SUPERSEDED`: git history holds a signed change to the page that still stands and is not on it: the page was put back to an earlier version (its unreviewed draft included), or a stamp was taken away |
 | 12 | – | `CONTENT UNPROVEN`: git history does not hold the page the change was made to |
 | 13 | – | `CONTENT UNPROVEN` in a shallow clone: run `git fetch --unshallow` first |
 | 14 | – | `UNVERIFIABLE OFFLINE`: the signed events were not asked for |
-| 15 | – | a page says `status: stable` with no review stamp |
+| 15 | – | a page is stable (`status`, in any letter case) and nobody's review of it is recorded, on it or in git history |
 | 16 | – | nothing to check |
+| 17 | – | `SIGNER UNKNOWN`: a signer is not on the corpus roster or the list of approvers (somebody who has left), or the roster is missing. An edit is still `INVALID` |
+| 18 | – | `EVENTS MISSING`: the forum, or the `--events` directory, was read and does not hold the signed events a stamp cites |
+| 19 | – | `NOT REVIEWED`: a page you named that nobody has reviewed |
+| 20 | – | `HISTORY NOT READ`: git could not read the page's history, or not to its beginning (no checkout, a shallow clone, a lost object, a graft, a version over 8 MiB). A page put back to an earlier version could not be told from an honest one, so nothing is claimed |
 
-When several hold, `vault verify` gives the first of 10, 11, 12, 13, 3, 14, 15,
-16. A script should act on 0 alone as "verified"; a `Held` case whose reason is
-the configuration stays at 3 until that is corrected.
+When several hold, `vault verify` gives the first of 10, 11, 18, 17, 12, 13, 20,
+3, 14, 19, 15, 16. A script should act on 0 alone as "verified"; a `Held` case
+whose reason is the configuration stays at 3 or 5 until that is corrected.
 
 **First trial on a real vault.**
 
-1. Commit the page before proposing, in a full clone without `core.autocrlf`.
-   If the page already has a decision stamp, run `vault verify` on it first.
+1. Work in a full clone without `core.autocrlf`. Before proposing, commit the
+   page and run `vault verify` on it, against the forum. If the page was ever
+   reviewed, go on only on the word `VERIFIED`. 15 or 16 for the whole vault,
+   or 19 for the page, on a page you know was reviewed means that its stamp was
+   removed and no commit here holds it. 20 means that git could not be read.
 2. Compare the page with the signed diff before and after: only that diff,
    `status` and `verified` may change.
-3. Afterwards accept only the word `VERIFIED` for that page, not exit 0 alone.
-4. One page, one case, one operator, and nobody editing the vault during the
+3. Afterwards accept only the word `VERIFIED` for that page, not exit 0 alone,
+   and **commit the page again**, before anything else touches it: a review
+   that no commit holds can be taken away without a trace in the history.
+4. If a run is killed, run the same case again before anything else.
+5. One page, one case, one operator, and nobody editing the vault during the
    run.
 
 **What is written is what was signed.** The signed diff is of the page's own
@@ -247,7 +258,38 @@ refused: every reader of the vault takes such a page to have no header.
 **A page edited by hand after its last reviewed change** is blocked
 (`EDITED_AFTER_REVIEW`), by `vault propose` and again by `vault apply`: the
 signed diff would not show that edit, and the new stamp would cover it. Put the
-page back as it was reviewed, then propose the edit.
+page back as it was reviewed, then propose the edit. The digests in a stamp use
+no key, so an editor can make them match again; `vault apply` therefore also
+makes the whole of `vault verify`'s check before it writes, and refuses
+(`PAGE_NOT_VERIFIED`) any page that is neither `VERIFIED` nor a page nobody has
+reviewed. A page counts as never reviewed only when neither git history nor
+this data directory's record of what it wrote holds a review of it that stands;
+when that history cannot be read, the change is refused (`HISTORY_UNREADABLE`).
+The page as it was last applied must be **committed** before the next change to
+it, and `vault apply` refuses one that no commit holds (`PAGE_NOT_COMMITTED`):
+written over, that version could never be found again, and the page never
+verified. A diff may not add a review stamp, nor take away one that cites a
+decision (`REVIEW_STAMP_CHANGED`).
+
+**A page that cannot be verified** (its history or events are lost, or an edit
+is to be kept) is changed with `vault propose --whole-page`: the signed diff
+holds every line of the page, and the page is `VERIFIED` again from that change
+on. Its signer is sent every line, which is not the same as having seen what is
+wrong with one of them. So the proposal also carries `page_check`: the verdict
+of `vault verify` on the page, every decision git history holds that is not on
+it, and every line changed since the last version that signed changes made. Give
+`--forum-api` or `--events` for it. `vault apply` makes the check again and
+refuses a proposal whose verdict, decisions or changed lines are not what it
+finds (`NOT_TOLD`), and one that would keep a change a person has rejected (`OVERTURNED_BENEATH`). A shallow or
+unreadable history is no reason for `--whole-page`; repair the checkout. The
+forum's relay takes 65,536 bytes, so a page of about 60 kB cannot be changed in
+this way.
+
+**Characters nobody sees** (zero-width, direction-changing, tag and control
+characters) are named in the proposal, with how many and the first line; one that
+does not name them is refused (`HIDDEN_CHARACTERS`). An HTML comment, trailing
+blanks, very long lines, and wide or no-break spaces (which look like a space)
+are not named.
 
 **Which verb applies what.** `approve` applies what the case proposes.
 `promote` ("raise to stable") applies a content or schema proposal and not a
@@ -257,18 +299,61 @@ proposal's subject (`iri`), byte for byte; a decision that gives the key twice
 is refused.
 
 **`vault verify`** says `VERIFIED` only when the signed change, made again to
-the page it was made to, gives the present page byte for byte. It takes that
-earlier page from the checkout's git history, so **commit a page before
-proposing a change to it**; when the history does not hold it, the verdict is
-`CONTENT UNPROVEN`. A later version must be committed too for `SUPERSEDED` to be
-seen. It also counts the pages that say `status: stable` with no review stamp.
+the page it was made to, gives the present page byte for byte; when the same
+holds of that earlier page, and so back to the page before its first signed
+change, its creation, or a change whose diff showed the whole page; and when
+every signed change git history holds of the page, on any branch, is on it or
+was overturned. It takes the earlier pages from the checkout's git history, so
+**commit a page before proposing a change to it, and again after applying it**;
+when the history does not hold one, the verdict is `CONTENT UNPROVEN`. A page no
+commit holds has no history: a copy of one with its stamps taken off reads
+`NOT REVIEWED`. Digests are over the exact bytes, so a checkout that rewrites
+line ends (`core.autocrlf=true`) makes honest pages fail; turn it off. A run
+over the whole vault reads every version of every page once: on a vault of about
+10,000 pages with 170,000 versions that took about half a minute. Naming pages
+reads only theirs.
+
+**What this proves, and what it does not.** Two things cannot be forged by
+somebody who can only write files and commit: the signed proposals and
+decisions, which are read from the forum (or from the directory you name) and
+checked against the approvers in the operator's own environment
+(`VISIONCLAW_DECISION_APPROVERS`). `VERIFIED` rests on those: every signed change
+in the page's line of descent is there exactly as it was signed, back to the
+first or to one whose signer was sent the whole page, and nothing was added
+between or after them. Everything else is in the attacker's reach,
+and against somebody who can write the files *and* commit, the tool does
+**not** prove:
+
+- **that a page was never reviewed.** A review is known from the page, from a
+  commit, and from the data directory that applied it. An attacker who rewrites
+  the history or deletes the branches that hold it (or acts before the reviewed
+  page is committed), and is not seen by that data directory, can present the
+  page as a draft. (A history that is cut short or damaged is noticed; one that
+  was rewritten whole is not.) Likewise, the same page under a new file name, without its stamps, is
+  a new page. Keep the history on a host that refuses forced pushes, and
+  compare `vault verify` with the forum's list of approved cases;
+- **who wrote what was there before the first signed change.** That signer was
+  shown a diff, not the page: what the diff did not show is attested by nobody,
+  though the page reads `VERIFIED`: the word means "from its first signed change
+  on". The same goes for a page with only an old review stamp that cites no
+  decision. `--whole-page` puts every line before a signer;
+- **that the corpus roster is right.** `ontology/attribution.yaml` is in the
+  same tree. Changing it can make an honest page `SIGNER UNKNOWN` or `INVALID`,
+  but cannot make an unsigned page `VERIFIED`;
+- **that the vault will not be blocked.** A made-up stamp that was committed can
+  hold a page at `EVENTS MISSING`, `SIGNER UNKNOWN` or `INVALID` until a person
+  looks or signs a `--whole-page` change. Refusing is the safe side of that;
+- **anything, if the operator's environment, this program, the applier's data
+  directory, or an approver's key is the attacker's.** From `--events` it also
+  cannot see a later decision that the directory does not hold.
 
 One run at a time writes a vault: `vault apply` locks the directory that holds
 `knowledge/`. A page whose decision is overturned after it was written is
 reported (`NEEDS A PERSON`) until the change is taken out: on every run while
 its receipt is outstanding, and once receipted when its case is run again. No
-other case is written over it (`OVERTURNED_BENEATH`), as far as this data
-directory's records go. If a run is killed while it exchanges a page, an
+other case is written over it (`OVERTURNED_BENEATH`): every case this data
+directory wrote, or was killed while writing, is asked about, and so is every
+decision the page or its history cites. If a run is killed while it exchanges a page, an
 editor's save it had taken out is kept beside the page in a hidden file ending
 `.kept`, and the next run says so.
 

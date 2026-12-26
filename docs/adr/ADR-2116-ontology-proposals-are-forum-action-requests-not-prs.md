@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: 38d8389ec93f140f6acb8901cbc919ae7bedd210
 verified_paths: [src/handlers/ontology_agent_handler.rs, tests/rec1_route_guard.rs, crates/vault/src/main.rs, crates/vault/src/propose.rs]
 owner: jjohare
 review_trigger: "the first caller reported still POSTing to /api/ontology-agent/propose; any change to the 410 body, or any new HTTP ontology write route"
@@ -256,3 +256,11 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - 6b. /ontology/{load,load-axioms} stay gated power_user().mutations_only(). (`src/handlers/api_handler/ontology/mod.rs:1773`)
 - Title and context: vault propose runs Whelk and the conflict detector as blockers and posts a forum kind-31402. (`crates/vault/src/propose.rs`, `crates/vault/src/nostr.rs:110-122`)
 - Apply half (notes of 2026-12-20 and 2026-12-21): a signed 31403 is applied by 'vault apply', replacing agentbox's guarded vault edit. (`crates/vault/src/main.rs:475`, `crates/vault/Cargo.toml`)
+
+## Vault follow-ups, 2026-12-26 at `e3a1adb8e`
+
+`crates/vault/src/{main,propose}.rs`: a proposal names hidden characters, one of a whole page says what is known of it, and two more blockers stop a diff that touches a review. The way is still the one of this record: `vault propose` posts a kind-31402, a person decides with a 31403, `vault apply` writes. No route of the server changed. The clauses hold.
+
+## The fifth read, 2026-12-26 at `38d8389ec`
+
+`crates/vault/src/propose.rs`: the lines a whole-page proposal lists as signed by nobody are worked out by a function of `vault-core`, which `vault apply` uses too. What is proposed, how it is decided and who writes are the same, and no route of the server changed. The clauses hold.

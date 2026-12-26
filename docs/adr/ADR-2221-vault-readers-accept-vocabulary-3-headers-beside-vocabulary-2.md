@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: b3e80dd779f4240e782c3d85af75563abcc1287c
+verified_commit: 4f0f2d92a7e5e87e69e95ff4fddbcb4d982433e4
 verified_paths: [crates/vault-core/src/promotion.rs, crates/vault-core/src/visibility.rs, crates/vault-core/src/page.rs, crates/vault-core/tests/ontomark_adversarial.rs, crates/vault-core/tests/visibility_rule.rs, crates/vault/src/projection.rs, crates/vault/src/build/publish.rs, crates/vault-core/src/roster.rs, crates/vault-core/src/lifecycle.rs, crates/vault-core/src/principal.rs, crates/vault-core/tests/ontomark_v3_parity.rs, crates/visionclaw-domain/tests/ontomark_v3_parity.rs, crates/vault/tests/journal_source_target.rs, crates/vault-core/src/vocabulary.rs, crates/vault-core/src/okf.rs, crates/vault/tests/vocabulary_2_refused.rs]
 owner: jjohare
 review_trigger: a vocabulary version after 3, or the corpus sync being taught to honour authored clocks
@@ -210,3 +210,11 @@ Later on 2026-12-26: The same method now reads the header value by value instead
 The first point under **Differs** is settled: a generator is never human, filed under nobody included (`Roster::resolve_did`). The rule for one filed under a principal is the same line of code now. The corpus has no such entry today (its one generator that states `human` is filed under a principal), so no page changes. The clauses that rest on `roster.rs` were read again: a principal's own and `also` keys resolve as before, and a broken roster is still an error. They hold. The second point, the separate list of approvers of `vault apply`, stands (VC-ROSTER-GENERATOR-KIND).
 
 The two changes of this day, to `page.rs` and to `roster.rs`, met in a merge. Neither touches the other; `verified_commit` names the merge.
+
+## Vault follow-ups, 2026-12-26 at `e3a1adb8e`
+
+`crates/vault-core/src/roster.rs` gained `Roster::with_human`: a signed change is made again under the roster as it was when a signer has since left it. How a header's actors are read and who counts as human for a new review did not change. The clauses hold, with the points under **Differs**.
+
+## Merged with the small repairs, 2026-12-26 at `4f0f2d92a`
+
+The rule that a generator is never human (`resolve_did`) and `Roster::with_human` met in a merge. A principal's own key is matched before a generator's, so a past signer counted as human stays so while a signed change is made again, also if the roster files that key as a process today. Read in `roster.rs` and in its two callers in `verify.rs`. The clauses hold, with the points under **Differs**.

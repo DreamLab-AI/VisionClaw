@@ -42,6 +42,9 @@ use vault_core::proposal::{Level, PatchProposal};
 /// the forum's profile rather than restated.
 pub const PANEL_IDENTIFIER: &str = PANEL_ONTOLOGY_GOVERNANCE;
 
+/// The longest event content the forum's relay takes, in bytes.
+pub const MAX_CONTENT_BYTES: usize = 65_536;
+
 /// The NIP-33 address the forum resolves a proposal's panel at:
 /// `31400:<pubkey>:ontology-governance`.
 #[must_use]
@@ -105,7 +108,8 @@ pub fn task_properties(level: Level) -> TaskProperties {
 /// RFC 3339.
 ///
 /// # Errors
-/// When the proposal carries blockers: a blocked proposal is never posted.
+/// When the proposal carries blockers: a blocked proposal is never posted. Or
+/// when it is over [`MAX_CONTENT_BYTES`], which the relay would refuse.
 pub fn action_request(
     proposal: &PatchProposal,
     pubkey_hex: &str,
@@ -143,12 +147,22 @@ pub fn action_request(
     ];
     tags.extend(task_properties(proposal.level).to_tags());
 
+    let content = serde_json::to_string(proposal).map_err(|e| e.to_string())?;
+    if content.len() > MAX_CONTENT_BYTES {
+        return Err(format!(
+            "the proposal is {} bytes, and the forum's relay takes at most {MAX_CONTENT_BYTES}: it cannot be posted. \
+             A change proposed with --whole-page carries every line of the page; put a page this long back as it was \
+             reviewed instead, and propose the change alone",
+            content.len()
+        ));
+    }
+
     Ok(UnsignedEvent {
         pubkey: pubkey_hex.to_owned(),
         created_at,
         kind: KIND_ACTION_REQUEST,
         tags,
-        content: serde_json::to_string(proposal).map_err(|e| e.to_string())?,
+        content,
     })
 }
 
@@ -666,5 +680,13 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(err.contains("auth-required"), "{err}");
+    }
+
+    #[test]
+    fn a_proposal_the_relay_would_refuse_is_not_signed() {
+        let mut large = proposal(Level::Content, vec![]);
+        large.hypothesis = "x".repeat(MAX_CONTENT_BYTES);
+        let why = action_request(&large, PUBKEY, 0).unwrap_err();
+        assert!(why.contains("cannot be posted"), "{why}");
     }
 }

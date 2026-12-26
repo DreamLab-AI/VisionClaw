@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: 38d8389ec93f140f6acb8901cbc919ae7bedd210
 verified_paths: [crates/vault/Cargo.toml, crates/vault-core/Cargo.toml, crates/vault/src/certificate.rs, crates/vault/src/propose.rs, crates/vault/src/main.rs, crates/vault-core/src/proposal.rs, crates/vault/tests/certificate_oo_cert.rs, crates/visionclaw-ontology/shapes/ontology-class.shacl.ttl, crates/visionclaw-ontology/src/services/jsonld_validator/shacl.rs]
 owner: jjohare
 review_trigger: "Activation (staged → live): the `vault certify` step of ontology-publish.yml exiting 0 on a published generation. Review: the emitter putting a restriction or an equivalence on the subclass side of rdfs:subClassOf (Whelk parity would no longer be structural), a new release of the oo-cert checker changing the oo-cert/1 grammar, or `vault certify` exiting 1 on a published generation"
@@ -235,3 +235,11 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - 4b. The evaluator does not treat a @language value as xsd:string, and enforces sh:Literal and sh:BlankNode (`crates/visionclaw-ontology/src/services/jsonld_validator/shacl.rs:302-311`)
 - 5. Open Ontologies' lifecycle, store, SHACL and tableaux engines and MCP server are not adopted; ADR-2116 stands with `vault propose` as the write path (`Cargo.toml`, `src/handlers/ontology_agent_handler.rs:9`)
 - The publish job runs `vault certify`, re-checks with oo-cert and uploads the reports and the certificate **But:** the workflow is started by hand only, not on each push. (`.github/workflows/ontology-publish.yml:181-227`)
+
+## Vault follow-ups, 2026-12-26 at `e3a1adb8e`
+
+`PatchProposal` gained two optional fields, `page_check` and `hidden_characters`. `consequences` is computed, carried and shown as before, stays outside the digest, and is never a blocker. The clauses hold.
+
+## The fifth read, 2026-12-26 at `38d8389ec`
+
+`crates/vault-core/src/proposal.rs`: more characters count as not shown. `crates/vault/src/propose.rs`: the listing of the lines nobody signed moved to `vault-core`, which names `similar` for it. `consequences` (clause 3) is computed, carried and shown as before, and is never a blocker. The clauses hold.

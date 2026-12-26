@@ -485,7 +485,7 @@ impl World {
         let relay_url = serve_relay(relay.clone());
         let forum_url = serve_forum(forum.clone());
         let data = dir.path().join("applier");
-        Self {
+        let world = Self {
             repo,
             data,
             relay_url,
@@ -493,7 +493,9 @@ impl World {
             relay,
             forum,
             _dir: dir,
-        }
+        };
+        world.commit();
+        world
     }
 
     fn page_path(&self) -> PathBuf {
@@ -680,6 +682,55 @@ impl World {
         (case_id, request, decision)
     }
 
+    /// [`Self::change`], whatever `vault apply` answers.
+    fn try_change(&self, after: &str, extra: &[&str]) -> (String, Run) {
+        let staged = self.repo.parent().unwrap().join("staged.md");
+        std::fs::write(&staged, after).unwrap();
+        let (case_id, request) = self.propose_level(
+            "content",
+            &[&["--diff", staged.to_str().unwrap()], extra].concat(),
+        );
+        self.decide(HUMAN, &request, "approve");
+        let run = self.apply(&case_id, false, &[]);
+        (case_id, run)
+    }
+
+    /// [`Self::try_change`] with the whole page shown to its signer, who is told
+    /// what the forum's events say of it.
+    fn try_whole(&self, after: &str) -> (String, Run) {
+        self.try_change(after, &["--whole-page", "--forum-api", &self.forum_url])
+    }
+
+    /// The proposal the forum was last asked about.
+    fn last_proposal(&self) -> vault_core::proposal::PatchProposal {
+        let relay = self.relay.lock().unwrap();
+        let request = relay.events.iter().rfind(|e| e.kind == 31402).unwrap();
+        serde_json::from_str(&request.content).unwrap()
+    }
+
+    /// `p`, not made by `vault propose`, raised and approved by the human, and
+    /// what `vault apply` answers.
+    fn try_by_hand(&self, mut p: vault_core::proposal::PatchProposal) -> Run {
+        p.digest = p.recompute_digest();
+        let case_id = vault_core::apply::case_id_for(&p);
+        let request = sign(
+            PROPOSER,
+            31402,
+            vec![tag(&["d", &case_id])],
+            serde_json::to_string(&p).unwrap(),
+            now() - 10,
+        );
+        self.relay.lock().unwrap().events.push(request.clone());
+        self.forum.lock().unwrap().raise(&request);
+        self.decide(HUMAN, &request, "approve");
+        self.apply(&case_id, false, &[])
+    }
+
+    /// Another operator's machine: a data directory that knows no case.
+    fn another_applier(&mut self) {
+        self.data = self.data.with_file_name("another");
+    }
+
     /// The files in the vault's directory other than the page.
     fn others(&self) -> Vec<PathBuf> {
         std::fs::read_dir(self.repo.join("knowledge"))
@@ -694,7 +745,7 @@ impl World {
         for args in [
             &["init", "-q"][..],
             &["add", "-A"],
-            &["commit", "-q", "-m", "state"],
+            &["commit", "-q", "--allow-empty", "-m", "state"],
         ] {
             let out = Command::new("git")
                 .arg("-C")
@@ -1073,7 +1124,7 @@ fn refusals_and_exit_codes_through_the_binary() {
 
 /// Item 7: the receipt endpoint's registered-agent rule. A vault key the
 /// forum has not registered as an agent writes the page but cannot post the
-/// receipt: held, not-configured (exit 3); once it is registered, the next run
+/// receipt: held, not-configured, the page written (exit 5); once it is registered, the next run
 /// posts the receipt once and nothing is written again. A lost
 /// compare-and-swap is retried.
 #[test]
@@ -1083,7 +1134,7 @@ fn the_receipt_needs_a_registered_agent_and_survives_a_lost_swap() {
     let (case_id, request) = w.propose(AFTER);
     let decision = w.decide(HUMAN, &request, "approve");
     let run = w.apply(&case_id, false, &[]);
-    assert_eq!(run.code, 3, "{}{}", run.stdout, run.stderr);
+    assert_eq!(run.code, 5, "{}{}", run.stdout, run.stderr);
     assert!(
         run.stdout.contains("[not-configured]") && run.stdout.contains("registered agent"),
         "{}",
@@ -1283,14 +1334,22 @@ fn ontomark_digest(page: &str) -> String {
 /// VERIFIED when it cannot.
 #[test]
 fn verify_compares_the_page_with_the_change_that_was_signed() {
-    for history in [true, false] {
+    // With the history; with one that begins later; and with none.
+    for (history, code, label) in [
+        ("whole", 0, "VERIFIED"),
+        ("begun again", 12, "CONTENT UNPROVEN"),
+        ("gone", 20, "HISTORY NOT READ"),
+    ] {
         let w = World::new();
-        if history {
-            w.commit();
-        }
         let (case_id, request) = w.propose(AFTER);
         w.decide(HUMAN, &request, "approve");
         assert_eq!(w.apply(&case_id, false, &[]).code, 0);
+        if history != "whole" {
+            std::fs::remove_dir_all(w.repo.join(".git")).unwrap();
+        }
+        if history == "begun again" {
+            w.commit();
+        }
         let honest = w.verify(&[]);
         std::fs::write(
             w.page_path(),
@@ -1302,7 +1361,7 @@ fn verify_compares_the_page_with_the_change_that_was_signed() {
         )
         .unwrap();
         let edited = w.verify(&[]);
-        if history {
+        if history == "whole" {
             assert!(
                 honest.code == 0 && honest.stdout.contains(&format!("VERIFIED {PAGE}")),
                 "{}",
@@ -1322,11 +1381,11 @@ fn verify_compares_the_page_with_the_change_that_was_signed() {
                     run.stdout
                 );
                 assert!(
-                    run.stdout.contains(&format!("CONTENT UNPROVEN {PAGE}")),
+                    run.stdout.contains(&format!("{label} {PAGE}")),
                     "{}",
                     run.stdout
                 );
-                assert_eq!(run.code, 12, "{}", run.stdout);
+                assert_eq!(run.code, code, "{}", run.stdout);
             }
         }
     }
@@ -1357,10 +1416,12 @@ fn a_later_approval_does_not_make_an_honest_page_invalid() {
 #[test]
 fn a_second_change_does_not_strand_the_first_cases_receipt() {
     let w = World::new();
+    w.commit();
     let (first, request) = w.propose(AFTER);
     let decision = w.decide(HUMAN, &request, "approve");
     let row = w.hold_receipt(&decision);
-    assert_eq!(w.apply(&first, false, &[]).code, 3);
+    assert_eq!(w.apply(&first, false, &[]).code, 5);
+    w.commit();
     let (second, request) = w.propose(&w.page().replace("quality: 0.55", "quality: 0.65"));
     w.decide(HUMAN, &request, "approve");
     let run = w.apply(&second, false, &[]);
@@ -1384,7 +1445,7 @@ fn a_rejection_after_the_write_is_not_receipted_and_keeps_being_reported() {
     let (case_id, request) = w.propose(AFTER);
     let decision = w.decide(HUMAN, &request, "approve");
     let row = w.hold_receipt(&decision);
-    assert_eq!(w.apply(&case_id, false, &[]).code, 3);
+    assert_eq!(w.apply(&case_id, false, &[]).code, 5);
     w.forum
         .lock()
         .unwrap()
@@ -1557,7 +1618,9 @@ fn verify_counts_stable_pages_with_no_stamp() {
 #[test]
 fn a_hand_edit_is_not_covered_by_the_next_signed_change() {
     let w = World::new();
+    w.commit();
     w.change(AFTER);
+    w.commit();
     let reviewed = w.page();
     let edited = reviewed.replace("body\n", "body\nan unreviewed line\n");
     std::fs::write(w.page_path(), &edited).unwrap();
@@ -1629,7 +1692,9 @@ fn a_hand_edit_is_not_covered_by_the_next_signed_change() {
 #[test]
 fn a_change_is_not_written_over_an_overturned_one() {
     let w = World::new();
+    w.commit();
     let (_, _, first) = w.change(AFTER);
+    w.commit();
     let (second, request) = w.propose(&w.page().replace("body\n", "a better body\n"));
     w.decide(HUMAN, &request, "approve");
     let page = w.page();
@@ -1665,7 +1730,7 @@ fn an_overturned_change_partly_left_in_the_page_is_reported() {
         w.propose(&BEFORE.replace("body\n", "body\nfirst claim\nsecond claim\nthird claim\n"));
     let decision = w.decide(HUMAN, &request, "approve");
     let row = w.hold_receipt(&decision);
-    assert_eq!(w.apply(&case_id, false, &[]).code, 3);
+    assert_eq!(w.apply(&case_id, false, &[]).code, 5);
     w.forum
         .lock()
         .unwrap()
@@ -1849,10 +1914,12 @@ fn the_signed_subject_is_read_one_way_only() {
 #[test]
 fn a_later_change_made_to_another_page_does_not_carry_the_receipt() {
     let w = World::new();
+    w.commit();
     let (first, request) = w.propose(AFTER);
     let decision = w.decide(HUMAN, &request, "approve");
     let row = w.hold_receipt(&decision);
-    assert_eq!(w.apply(&first, false, &[]).code, 3);
+    assert_eq!(w.apply(&first, false, &[]).code, 5);
+    w.commit();
     let base = vault_core::apply::page_digest(Some(&w.page()));
     w.change(&w.page().replace("quality: 0.55", "quality: 0.65"));
     let honest = w.page();
@@ -1959,4 +2026,919 @@ fn a_save_taken_out_by_a_killed_run_is_kept() {
         "{}",
         run.stdout
     );
+}
+
+/// `text`, a page of this file, with a body long enough that a diff of its
+/// header shows neither its end nor, once it is reviewed, all of its stamps.
+fn long(text: &str) -> String {
+    let lines: String = (1..=20).map(|n| format!("paragraph {n}\n")).collect();
+    text.replace("body\n", &lines)
+}
+
+/// The page without its `verified` entries.
+fn unstamped(page: &str) -> String {
+    let at = page.find("verified:\n").unwrap();
+    let end = at + page[at..].find("\n---\n").unwrap() + 1;
+    format!("{}{}", &page[..at], &page[end..])
+}
+
+/// A hand edit to a reviewed page cannot be carried under the next signed
+/// change, whatever was done to the page's stamps meanwhile: the whole check
+/// is made before anything is written. A signer shown the whole page may
+/// approve it.
+#[test]
+fn a_hand_edit_is_found_whatever_was_done_to_the_stamps() {
+    type Hide = fn(&str) -> String;
+    let ways: [(&str, Hide); 4] = [
+        ("digests recomputed", |t| restamp(t)),
+        ("stamps removed", |t| unstamped(t)),
+        ("stamps removed, a draft again", |t| {
+            unstamped(t).replace("status: stable", "status: draft")
+        }),
+        ("the key renamed", |t| {
+            t.replace("  decision: ", "  decided: ")
+        }),
+    ];
+    for (way, hide) in ways {
+        for committed in [true, false] {
+            let at = format!("{way}, committed: {committed}");
+            let code = if committed {
+                "[PAGE_NOT_VERIFIED]"
+            } else {
+                "[PAGE_NOT_COMMITTED]"
+            };
+            let w = World::new();
+            std::fs::write(w.page_path(), long(BEFORE)).unwrap();
+            w.commit();
+            w.change(&long(AFTER));
+            w.commit();
+            let edited = hide(&w.page().replace("paragraph 20\n", "an invented claim\n"));
+            std::fs::write(w.page_path(), &edited).unwrap();
+            if committed {
+                w.commit();
+            }
+            let after = edited.replace("quality: 0.55", "quality: 0.65");
+            let (_, run) = w.try_change(&after, &[]);
+            assert_eq!(run.code, 2, "{at}: {}{}", run.stdout, run.stderr);
+            assert!(run.stdout.contains(code), "{at}: {}", run.stdout);
+            assert_eq!(w.page(), edited, "{at}");
+            assert_ne!(w.verify(&[]).code, 0, "{at}");
+        }
+    }
+}
+
+/// The same, for a reviewed page that was never committed: this applier's own
+/// record says that it was reviewed, its receipt posted or not.
+#[test]
+fn a_reviewed_page_never_committed_is_still_known_to_its_applier() {
+    for receipted in [true, false] {
+        let w = World::new();
+        std::fs::write(w.page_path(), long(BEFORE)).unwrap();
+        w.commit();
+        let (case_id, request) = w.propose(&long(AFTER));
+        let decision = w.decide(HUMAN, &request, "approve");
+        if !receipted {
+            w.hold_receipt(&decision);
+        }
+        let code = if receipted { 0 } else { 5 };
+        assert_eq!(w.apply(&case_id, false, &[]).code, code);
+        std::fs::write(
+            w.page_path(),
+            unstamped(&w.page()).replace("paragraph 20\n", "an invented claim\n"),
+        )
+        .unwrap();
+        w.commit();
+        let (_, run) = w.try_change(&w.page().replace("quality: 0.55", "quality: 0.65"), &[]);
+        assert_eq!(run.code, 2, "{}{}", run.stdout, run.stderr);
+        assert!(run.stdout.contains("[PAGE_NOT_VERIFIED]"), "{}", run.stdout);
+    }
+}
+
+/// A page that cannot be verified takes a change whose diff shows the whole of
+/// it, and is verified again from there.
+#[test]
+fn a_page_that_cannot_be_verified_takes_a_change_that_shows_all_of_it() {
+    let w = World::new();
+    std::fs::write(w.page_path(), long(BEFORE)).unwrap();
+    w.commit();
+    w.change(&long(AFTER));
+    w.commit();
+    // The review signed next is dated by the second.
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    let edited = unstamped(&w.page()).replace("paragraph 20\n", "an invented claim\n");
+    std::fs::write(w.page_path(), &edited).unwrap();
+    w.commit();
+    assert_eq!(w.verify(&[]).code, 11);
+    let after = edited.replace("quality: 0.55", "quality: 0.65");
+    // Its signer has to be told; the diff shows the edit as any other line.
+    let (_, run) = w.try_change(&after, &["--whole-page"]);
+    assert_eq!(run.code, 2, "{}{}", run.stdout, run.stderr);
+    assert!(run.stdout.contains("[NOT_TOLD]"), "{}", run.stdout);
+    let mut silent = w.last_proposal();
+    silent.page_check = None;
+    let run = w.try_by_hand(silent);
+    assert!(run.stdout.contains("[NOT_TOLD]"), "{}", run.stdout);
+    assert_eq!(w.page(), edited);
+    // Nor may the check be there and leave out, or change, what it found.
+    let staged = w.repo.parent().unwrap().join("staged.md");
+    let asked = ["--whole-page", "--forum-api", &w.forum_url];
+    let files = ["--diff", staged.to_str().unwrap()];
+    w.propose_level("content", &[&files[..], &asked].concat());
+    let honest = w.last_proposal();
+    let lies: [fn(&mut vault_core::proposal::PageCheck); 5] = [
+        |c| c.changed_since.clear(),
+        |c| c.changed_since.retain(|l| !l.starts_with('+')),
+        |c| c.compared_with = "nothing".into(),
+        |c| c.verdict = "VERIFIED".into(),
+        |c| c.decisions_not_on_the_page.clear(),
+    ];
+    for (n, lie) in lies.iter().enumerate() {
+        let mut p = honest.clone();
+        lie(p.page_check.as_mut().unwrap());
+        let run = w.try_by_hand(p);
+        assert_eq!(run.code, 2, "{n}: {}{}", run.stdout, run.stderr);
+        assert!(run.stdout.contains("[NOT_TOLD]"), "{n}: {}", run.stdout);
+    }
+    assert_eq!(w.page(), edited);
+    let (_, run) = w.try_whole(&after);
+    assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
+    let told = w.last_proposal().page_check.unwrap();
+    assert_eq!(told.verdict, "SUPERSEDED");
+    assert_eq!(told.decisions_not_on_the_page.len(), 1);
+    assert!(told
+        .compared_with
+        .contains(&told.decisions_not_on_the_page[0]));
+    for line in ["-paragraph 20", "+an invented claim"] {
+        assert!(told.changed_since.iter().any(|l| l == line), "{told:?}");
+    }
+    w.commit();
+    let run = w.verify(&[]);
+    assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
+    w.change(&w.page().replace("quality: 0.65", "quality: 0.75"));
+    assert_eq!(w.verify(&[]).code, 0);
+}
+
+/// A page nobody has reviewed may be written over, but its signer may not be
+/// told that it is verified.
+#[test]
+fn a_page_nobody_reviewed_is_not_called_verified_to_its_signer() {
+    let w = World::new();
+    w.commit();
+    let staged = w.repo.parent().unwrap().join("staged.md");
+    std::fs::write(&staged, AFTER).unwrap();
+    let files = ["--diff", staged.to_str().unwrap()];
+    let asked = ["--whole-page", "--forum-api", &w.forum_url];
+    w.propose_level("content", &[&files[..], &asked].concat());
+    let mut p = w.last_proposal();
+    let check = p.page_check.as_mut().unwrap();
+    assert_eq!(check.verdict, "NOT REVIEWED");
+    check.verdict = "VERIFIED".into();
+    let run = w.try_by_hand(p);
+    assert_eq!(run.code, 2, "{}{}", run.stdout, run.stderr);
+    assert!(run.stdout.contains("[NOT_TOLD]"), "{}", run.stdout);
+    assert_eq!(w.page(), BEFORE);
+    assert_eq!(w.try_whole(AFTER).1.code, 0);
+}
+
+/// `git log` obeys settings of the reader and of the repository. With
+/// `log.follow` a page renamed into place hid the reviews of the page it
+/// replaced, and a change was written over them.
+#[test]
+fn a_git_setting_does_not_hide_a_signed_change() {
+    let w = World::new();
+    std::fs::write(w.page_path(), long(BEFORE)).unwrap();
+    w.commit();
+    w.change(&long(AFTER));
+    w.commit();
+    let other = w.page_path().with_file_name("Another Name.md");
+    std::fs::remove_file(w.page_path()).unwrap();
+    std::fs::write(&other, long(BEFORE)).unwrap();
+    w.commit();
+    std::fs::rename(&other, w.page_path()).unwrap();
+    w.commit();
+    for follow in [false, true] {
+        if follow {
+            use std::io::Write as _;
+            let config = w.repo.join(".git/config");
+            let mut config = std::fs::File::options().append(true).open(config).unwrap();
+            writeln!(config, "[log]\n\tfollow = true\n\tshowSignature = true").unwrap();
+        }
+        assert_eq!(w.verify(&[]).code, 11, "{follow}");
+        assert_eq!(w.verify(&[PAGE]).code, 11, "{follow}");
+        let quality = if follow { "0.75" } else { "0.65" };
+        let after = w
+            .page()
+            .replace("quality: 0.35", &format!("quality: {quality}"));
+        assert_ne!(after, w.page());
+        let (_, run) = w.try_change(&after, &[]);
+        assert_eq!(run.code, 2, "{follow}: {}{}", run.stdout, run.stderr);
+        assert!(run.stdout.contains("[PAGE_NOT_VERIFIED]"), "{}", run.stdout);
+    }
+}
+
+/// Every case that noted what it was about to write counts, whatever its run
+/// went on to record: here the run was killed with the page written, and the
+/// case was then rejected.
+#[test]
+#[cfg(debug_assertions)]
+fn a_change_a_killed_run_wrote_and_a_person_rejected_is_not_built_on() {
+    for at in ["exchanged", "written"] {
+        let w = World::new();
+        w.commit();
+        let (first, request) = w.propose(AFTER);
+        let decision = w.decide(HUMAN, &request, "approve");
+        stopped_at(&w, &first, at);
+        w.supersede(HUMAN, &decision, "reject");
+        w.commit();
+        let page = w.page();
+        let (_, run) = w.try_change(&page.replace("body\n", "a better body\n"), &[]);
+        assert_eq!(run.code, 2, "{at}: {}{}", run.stdout, run.stderr);
+        assert!(
+            run.stdout.contains("[OVERTURNED_BENEATH]"),
+            "{at}: {}",
+            run.stdout
+        );
+        assert!(
+            run.stdout.contains(&format!("NEEDS A PERSON {first}")),
+            "{at}: {}",
+            run.stdout
+        );
+        assert_eq!(w.page(), page, "{at}");
+    }
+}
+
+/// A page written whose receipt is still outstanding, and whose decision has
+/// been overturned since, is not built on.
+#[test]
+fn a_change_is_not_written_over_an_unreceipted_overturned_one() {
+    let w = World::new();
+    w.commit();
+    let (first, request) = w.propose(AFTER);
+    let decision = w.decide(HUMAN, &request, "approve");
+    w.hold_receipt(&decision);
+    assert_eq!(w.apply(&first, false, &[]).code, 5);
+    w.supersede(HUMAN, &decision, "reject");
+    w.commit();
+    let page = w.page();
+    let (_, run) = w.try_change(&page.replace("body\n", "a better body\n"), &[]);
+    assert_eq!(run.code, 2, "{}{}", run.stdout, run.stderr);
+    let why = format!("keeps the change of case {first}, which was overturned");
+    assert!(
+        run.stdout.contains("[OVERTURNED_BENEATH]") && run.stdout.contains(&why),
+        "{}",
+        run.stdout
+    );
+    assert_eq!(w.page(), page);
+}
+
+/// A reviewed page, and a demoted one, put back to the draft it was before
+/// carries no stamp at all; git history still says that it was reviewed.
+#[test]
+fn a_page_put_back_to_its_draft_is_found_in_history() {
+    for demotion in [false, true] {
+        let w = World::new();
+        w.commit();
+        let (case_id, request) = if demotion {
+            w.propose_demotion()
+        } else {
+            w.propose(AFTER)
+        };
+        let decision = w.decide(HUMAN, &request, "approve");
+        assert_eq!(w.apply(&case_id, false, &[]).code, 0);
+        w.commit();
+        std::fs::write(w.page_path(), BEFORE).unwrap();
+        let run = w.verify(&[]);
+        assert_eq!(
+            run.code, 11,
+            "demotion={demotion}: {}{}",
+            run.stdout, run.stderr
+        );
+        assert!(run.stdout.contains(&decision.id), "{}", run.stdout);
+        let mut cmd = w.command();
+        cmd.arg("verify");
+        let offline = World::run(cmd);
+        assert_eq!(
+            offline.code, 14,
+            "demotion={demotion}: {}{}",
+            offline.stdout, offline.stderr
+        );
+        // Overturned, it is a draft nobody has reviewed.
+        w.supersede(HUMAN, &decision, "reject");
+        assert_eq!(w.verify(&[PAGE]).code, 19, "demotion={demotion}");
+    }
+}
+
+/// A page put back to an earlier reviewed version takes no further change: the
+/// later correction would be lost under the new stamp. Proposing says so.
+#[test]
+fn a_page_put_back_to_an_earlier_version_takes_no_change() {
+    let w = World::new();
+    w.commit();
+    w.change(AFTER);
+    let first = w.page();
+    w.commit();
+    let (_, _, later) = w.change(&first.replace("quality: 0.55", "quality: 0.65"));
+    w.commit();
+    std::fs::write(w.page_path(), &first).unwrap();
+    w.commit();
+    let after = first.replace("quality: 0.55", "quality: 0.75");
+    let (_, run) = w.try_change(&after, &[]);
+    assert_eq!(run.code, 2, "{}{}", run.stdout, run.stderr);
+    assert!(
+        run.stdout.contains("[PAGE_NOT_VERIFIED]") && run.stdout.contains(&later.id),
+        "{}",
+        run.stdout
+    );
+    assert_eq!(w.page(), first);
+    let staged = w.repo.parent().unwrap().join("staged.md");
+    let mut cmd = w.command();
+    cmd.args(["propose", "--dry-run", "--diff"])
+        .arg(&staged)
+        .arg(PAGE)
+        .env("VAULT_NOSTR_SECRET", PROPOSER);
+    let run = World::run(cmd);
+    assert!(
+        run.stderr.contains("WARNING") && run.stderr.contains(&later.id),
+        "{}",
+        run.stderr
+    );
+}
+
+/// What says nothing against the page has a code of its own: a roster that is
+/// missing, or does not list who signed (17), signed events that are not held
+/// (18), and a page named that nobody has reviewed (19).
+#[test]
+fn verify_tells_what_is_missing_from_what_is_wrong() {
+    let w = World::new();
+    w.commit();
+    let named = w.verify(&[PAGE]);
+    assert_eq!(named.code, 19, "{}{}", named.stdout, named.stderr);
+    assert!(
+        named.stdout.contains(&format!("NOT REVIEWED {PAGE}")),
+        "{}",
+        named.stdout
+    );
+    w.change(AFTER);
+    w.commit();
+    let empty = w.repo.parent().unwrap().join("no-events");
+    std::fs::create_dir(&empty).unwrap();
+    let mut cmd = w.command();
+    cmd.arg("verify").arg("--events").arg(&empty);
+    let run = World::run(cmd);
+    assert_eq!(run.code, 18, "{}{}", run.stdout, run.stderr);
+    assert!(
+        run.stdout.contains(&format!("EVENTS MISSING {PAGE}")),
+        "{}",
+        run.stdout
+    );
+    // The approver has left the forum's list.
+    let mut cmd = w.command();
+    cmd.env(
+        "VISIONCLAW_DECISION_APPROVERS",
+        format!("{}:custodial", pk(CUSTODIAN)),
+    )
+    .args([
+        "verify",
+        "--forum-api",
+        &w.forum_url,
+        "--relay",
+        &w.relay_url,
+    ]);
+    let run = World::run(cmd);
+    assert_eq!(run.code, 17, "{}{}", run.stdout, run.stderr);
+    std::fs::remove_file(w.repo.join("ontology/attribution.yaml")).unwrap();
+    let run = w.verify(&[]);
+    assert_eq!(run.code, 17, "{}{}", run.stdout, run.stderr);
+    assert!(run.stdout.contains("roster"), "{}", run.stdout);
+    let edited = restamp(&w.page().replace("body\n", "an invented claim\n"));
+    std::fs::write(w.page_path(), edited).unwrap();
+    assert_eq!(
+        w.verify(&[]).code,
+        10,
+        "an edit is found without the roster"
+    );
+}
+
+/// `status` is read as the vault reads it, in any letter case.
+#[test]
+fn verify_counts_stable_in_any_letter_case() {
+    let w = World::new();
+    std::fs::write(
+        w.page_path(),
+        BEFORE.replace("status: draft", "status: Stable"),
+    )
+    .unwrap();
+    let run = w.verify(&[]);
+    assert_eq!(run.code, 15, "{}{}", run.stdout, run.stderr);
+}
+
+/// A diff that writes a review stamp of its own is not proposed, nor applied
+/// when it was signed all the same.
+#[test]
+fn a_diff_that_writes_a_review_is_refused() {
+    let w = World::new();
+    w.commit();
+    let made_up = format!(
+        "verified:\n- by: did:nostr:{}\n  at: 2026-01-01T00:00:00Z\n---\nbody\n",
+        pk(HUMAN)
+    );
+    let after = AFTER.replace("---\nbody\n", &made_up);
+    let staged = w.repo.parent().unwrap().join("staged.md");
+    std::fs::write(&staged, &after).unwrap();
+    let mut cmd = w.command();
+    cmd.args(["propose", "--dry-run", "--diff"])
+        .arg(&staged)
+        .arg(PAGE)
+        .env("VAULT_NOSTR_SECRET", PROPOSER);
+    let run = World::run(cmd);
+    assert_eq!(run.code, 1, "{}{}", run.stdout, run.stderr);
+    assert!(
+        run.stdout.contains("REVIEW_STAMP_CHANGED"),
+        "{}",
+        run.stdout
+    );
+
+    let diff = format!(
+        "--- a/{PAGE}\n+++ b/{PAGE}\n@@ -6,1 +6,4 @@\n-quality: 0.35\n+quality: 0.55\n+verified:\n+- by: did:nostr:{}\n+  at: 2026-01-01T00:00:00Z\n",
+        pk(HUMAN)
+    );
+    let p = vault_core::proposal::PatchProposal::new(
+        vault_core::proposal::Level::Content,
+        IRI,
+        PAGE,
+        "h",
+        diff,
+        vec![],
+        "process:vault/1.0",
+        "g",
+        "2027-01-04T00:00:00Z",
+    )
+    .with_base(vault_core::apply::page_digest(Some(BEFORE)));
+    let case_id = vault_core::apply::case_id_for(&p);
+    let request = sign(
+        PROPOSER,
+        31402,
+        vec![tag(&["d", &case_id])],
+        serde_json::to_string(&p).unwrap(),
+        now() - 10,
+    );
+    w.relay.lock().unwrap().events.push(request.clone());
+    w.forum.lock().unwrap().raise(&request);
+    w.decide(HUMAN, &request, "approve");
+    let run = w.apply(&case_id, false, &[]);
+    assert_eq!(run.code, 2, "{}{}", run.stdout, run.stderr);
+    assert!(
+        run.stdout.contains("[REVIEW_STAMP_CHANGED]"),
+        "{}",
+        run.stdout
+    );
+    assert_eq!(w.page(), BEFORE);
+}
+
+/// What the check before writing lets through though it does not say
+/// `VERIFIED`: a page with an old review that cites no decision, a page
+/// whose earlier signer has left the corpus roster, and, on a development
+/// vault that names the exception, a page no person signed for.
+#[test]
+fn a_page_that_is_not_wrong_takes_the_next_change() {
+    let start = |text: &str| {
+        let w = World::new();
+        std::fs::write(w.page_path(), text).unwrap();
+        w.commit();
+        w
+    };
+    let hand = format!(
+        "status: stable\nverified:\n- by: did:nostr:{}\n  at: 2026-01-01T00:00:00Z\n",
+        pk(HUMAN)
+    );
+    let w = start(&long(BEFORE).replace("status: draft\n", &hand));
+    assert_eq!(w.verify(&[]).code, 10, "no decision says who reviewed it");
+    let (_, run) = w.try_change(&w.page().replace("paragraph 20\n", "a claim\n"), &[]);
+    assert_eq!(run.code, 0, "an old review: {}{}", run.stdout, run.stderr);
+
+    // Another person's key takes over from the first's.
+    let successor = "2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b";
+    let w = start(&long(BEFORE));
+    w.change(&long(AFTER));
+    let roster = format!(
+        "principals:\n  - did: did:nostr:{}\n    label: successor\n    kind: human\n",
+        pk(successor)
+    );
+    std::fs::write(w.repo.join("ontology/attribution.yaml"), roster).unwrap();
+    w.commit();
+    let approvers = format!("{},{}", pk(HUMAN), pk(successor));
+    let run_with = |args: &[&str]| {
+        let mut cmd = w.command();
+        cmd.env("VISIONCLAW_DECISION_APPROVERS", &approvers)
+            .env("VAULT_NOSTR_SECRET", PROPOSER);
+        cmd.args(args)
+            .args(["--forum-api", &w.forum_url, "--relay", &w.relay_url]);
+        World::run(cmd)
+    };
+    assert_eq!(run_with(&["verify"]).code, 17);
+    let (case_id, request) = w.propose(&w.page().replace("quality: 0.55", "quality: 0.65"));
+    w.decide(successor, &request, "approve");
+    let data = w.data.to_str().unwrap();
+    let run = run_with(&["apply", &case_id, "--data-dir", data]);
+    assert_eq!(
+        run.code, 0,
+        "a signer who left: {}{}",
+        run.stdout, run.stderr
+    );
+    let run = run_with(&["verify"]);
+    assert_eq!(run.code, 17, "{}{}", run.stdout, run.stderr);
+    assert!(
+        run.stdout.contains("does not list its decider"),
+        "{}",
+        run.stdout
+    );
+
+    let w = start(&long(BEFORE));
+    for (from, to) in [("0.35", "0.55"), ("0.55", "0.65")] {
+        let (case_id, request) = w.propose(&w.page().replace(from, to));
+        w.decide(CUSTODIAN, &request, "approve");
+        let run = w.apply(&case_id, false, &["--allow-no-human-signer"]);
+        assert_eq!(
+            run.code, 0,
+            "no human signer, {to}: {}{}",
+            run.stdout, run.stderr
+        );
+        w.commit();
+    }
+}
+
+/// A page put back to an earlier version never keeps the earlier version's
+/// verdict: with the later change's version lost to git, a shallow clone, no
+/// git, or git pointed elsewhere, nobody is told `VERIFIED` or "never reviewed",
+/// and nothing is written over it.
+#[test]
+fn a_page_put_back_is_not_verified_when_history_cannot_say_so() {
+    let mut w = World::new();
+    w.change(AFTER);
+    let first = w.page();
+    w.commit();
+    w.change(&first.replace("quality: 0.55", "quality: 0.65"));
+    w.commit();
+    let git = |args: &[&str]| {
+        let out = Command::new("git")
+            .arg("-C")
+            .arg(&w.repo)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{args:?}");
+        String::from_utf8(out.stdout).unwrap().trim().to_owned()
+    };
+    let later = git(&["rev-parse", &format!("HEAD:knowledge/{PAGE}.md")]);
+    std::fs::write(w.page_path(), &first).unwrap();
+    w.commit();
+    assert_eq!(w.verify(&[]).code, 11);
+    let elsewhere = tempfile::tempdir().unwrap();
+    let verify = |repo: &std::path::Path, extra: &[&str], env: (&str, &std::path::Path)| {
+        let mut cmd = w.command_in(repo);
+        cmd.args([
+            "verify",
+            "--forum-api",
+            &w.forum_url,
+            "--relay",
+            &w.relay_url,
+        ])
+        .args(extra)
+        .env(env.0, env.1);
+        World::run(cmd)
+    };
+    // As a git hook of another repository would run it.
+    let run = verify(&w.repo, &[], ("GIT_DIR", elsewhere.path()));
+    assert_eq!(run.code, 11, "{}{}", run.stdout, run.stderr);
+
+    let shallow = elsewhere.path().join("shallow");
+    let from = format!("file://{}", w.repo.display());
+    git(&[
+        "clone",
+        "-q",
+        "--depth",
+        "1",
+        &from,
+        shallow.to_str().unwrap(),
+    ]);
+    let lost = w
+        .repo
+        .join(".git/objects")
+        .join(&later[..2])
+        .join(&later[2..]);
+    std::fs::remove_file(lost).unwrap();
+    let nothing = elsewhere.path().join("nothing");
+    for (what, repo, env) in [
+        ("lost", w.repo.as_path(), ("LC_ALL", "C".as_ref())),
+        ("no git", w.repo.as_path(), ("PATH", nothing.as_path())),
+    ] {
+        for named in [&[][..], &[PAGE]] {
+            let run = verify(repo, named, env);
+            assert_eq!(run.code, 20, "{what}: {}{}", run.stdout, run.stderr);
+        }
+    }
+    assert_eq!(verify(&shallow, &[], ("LC_ALL", "C".as_ref())).code, 13);
+
+    // The same with every stamp gone: it is not a page nobody has reviewed.
+    for repo in [&w.repo, &shallow] {
+        std::fs::write(repo.join(format!("knowledge/{PAGE}.md")), BEFORE).unwrap();
+        let run = verify(repo, &[PAGE], ("LC_ALL", "C".as_ref()));
+        assert_eq!(run.code, 20, "{}{}", run.stdout, run.stderr);
+        assert!(run.stdout.contains("HISTORY NOT READ"), "{}", run.stdout);
+        let whole = verify(repo, &[], ("LC_ALL", "C".as_ref()));
+        assert_ne!(whole.code, 0);
+        assert!(
+            whole.stderr.contains("could not be read"),
+            "{}",
+            whole.stderr
+        );
+    }
+    w.commit();
+    w.another_applier();
+    let (_, run) = w.try_change(AFTER.replace("0.55", "0.45").as_str(), &[]);
+    assert_eq!(run.code, 2, "{}{}", run.stdout, run.stderr);
+    assert!(
+        run.stdout.contains("[HISTORY_UNREADABLE]"),
+        "{}",
+        run.stdout
+    );
+    assert_eq!(w.page(), BEFORE);
+}
+
+/// A change that shows the whole of a page put back to an earlier version
+/// leaves a signed correction out for good: the proposal names it, and one that
+/// does not is refused.
+#[test]
+fn a_whole_page_change_names_the_correction_it_drops() {
+    let w = World::new();
+    w.change(AFTER);
+    let first = w.page();
+    w.commit();
+    let (_, _, later) = w.change(&first.replace("quality: 0.55", "quality: 0.65"));
+    w.commit();
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    std::fs::write(w.page_path(), &first).unwrap();
+    w.commit();
+    let after = first.replace("quality: 0.55", "quality: 0.75");
+    let (case_id, _) = {
+        let staged = w.repo.parent().unwrap().join("staged.md");
+        std::fs::write(&staged, &after).unwrap();
+        w.propose_level(
+            "content",
+            &[
+                "--diff",
+                staged.to_str().unwrap(),
+                "--whole-page",
+                "--forum-api",
+                &w.forum_url,
+            ],
+        )
+    };
+    let proposal = w.last_proposal();
+    let told = proposal.page_check.clone().unwrap();
+    assert_eq!(told.verdict, "SUPERSEDED");
+    assert_eq!(told.decisions_not_on_the_page, [later.id.clone()]);
+    let mut silent = proposal;
+    silent
+        .page_check
+        .as_mut()
+        .unwrap()
+        .decisions_not_on_the_page
+        .clear();
+    let run = w.try_by_hand(silent);
+    assert_eq!(run.code, 2, "{}{}", run.stdout, run.stderr);
+    assert!(
+        run.stdout.contains("[NOT_TOLD]") && run.stdout.contains(&later.id),
+        "{}",
+        run.stdout
+    );
+    assert_eq!(w.page(), first);
+    let request = w
+        .relay
+        .lock()
+        .unwrap()
+        .events
+        .iter()
+        .find(|e| d_tag(e) == Some(case_id.as_str()))
+        .cloned()
+        .unwrap();
+    w.decide(HUMAN, &request, "approve");
+    let run = w.apply(&case_id, false, &[]);
+    assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
+    w.commit();
+    assert_eq!(w.verify(&[]).code, 0);
+}
+
+/// Showing the whole page does not carry a rejected change along, whoever runs
+/// it; a change that takes it out is applied.
+#[test]
+fn a_whole_page_change_keeps_no_rejected_change() {
+    let mut w = World::new();
+    std::fs::write(w.page_path(), long(BEFORE)).unwrap();
+    w.commit();
+    let (_, _, decision) = w.change(&long(AFTER));
+    w.supersede(HUMAN, &decision, "reject");
+    w.commit();
+    w.another_applier();
+    let page = w.page();
+    let (_, run) = w.try_whole(&page.replace("paragraph 20\n", "a better one\n"));
+    assert_eq!(run.code, 2, "{}{}", run.stdout, run.stderr);
+    assert!(
+        run.stdout.contains("[OVERTURNED_BENEATH]"),
+        "{}",
+        run.stdout
+    );
+    assert_eq!(w.page(), page);
+    let (_, run) = w.try_whole(&page.replace("quality: 0.55", "quality: 0.35"));
+    assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
+}
+
+/// A rejected change that was taken out of the page may be put to a person
+/// again: the diff shows it.
+#[test]
+fn a_rejected_change_taken_out_can_be_proposed_again() {
+    let mut w = World::new();
+    let (_, _, decision) = w.change(AFTER);
+    w.commit();
+    w.supersede(HUMAN, &decision, "reject");
+    std::fs::write(w.page_path(), BEFORE).unwrap();
+    w.commit();
+    w.another_applier();
+    let (_, run) = w.try_change(&AFTER.replace("body\n", "body\nmore\n"), &[]);
+    assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
+}
+
+/// A page is written over only when a commit holds it; the same case goes
+/// through once one does.
+#[test]
+fn a_page_no_commit_holds_is_not_written_over() {
+    let w = World::new();
+    w.change(AFTER);
+    let page = w.page();
+    let (case_id, run) = w.try_change(&page.replace("quality: 0.55", "quality: 0.65"), &[]);
+    assert_eq!(run.code, 2, "{}{}", run.stdout, run.stderr);
+    assert!(
+        run.stdout.contains("[PAGE_NOT_COMMITTED]"),
+        "{}",
+        run.stdout
+    );
+    assert_eq!(w.page(), page);
+    w.commit();
+    let run = w.apply(&case_id, false, &[]);
+    assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
+    w.commit();
+    assert_eq!(w.verify(&[]).code, 0);
+}
+
+/// A signed diff that only takes a decision's stamp away is refused.
+#[test]
+fn a_diff_that_takes_a_review_away_is_refused() {
+    let w = World::new();
+    w.change(AFTER);
+    w.commit();
+    let page = w.page();
+    let bare = unstamped(&page);
+    let from = page[..page.find("verified:\n").unwrap()].lines().count() + 1;
+    let gone: Vec<&str> = page
+        .lines()
+        .skip(from - 1)
+        .take(page.lines().count() - bare.lines().count())
+        .collect();
+    let taken: String = gone.iter().map(|l| format!("-{l}\n")).collect();
+    let diff = format!(
+        "--- a/{PAGE}\n+++ b/{PAGE}\n@@ -{from},{} +{},0 @@\n{taken}",
+        gone.len(),
+        from - 1
+    );
+    let p = vault_core::proposal::PatchProposal::new(
+        vault_core::proposal::Level::Content,
+        IRI,
+        PAGE,
+        "h",
+        diff,
+        vec![],
+        "process:vault/1.0",
+        "g",
+        "2027-01-04T00:00:00Z",
+    )
+    .with_base(vault_core::apply::page_digest(Some(&page)));
+    let run = w.try_by_hand(p);
+    assert_eq!(run.code, 2, "{}{}", run.stdout, run.stderr);
+    assert!(
+        run.stdout.contains("[REVIEW_STAMP_CHANGED]"),
+        "{}",
+        run.stdout
+    );
+    assert_eq!(w.page(), page);
+}
+
+/// What the page was made by must have been signed by somebody this operator
+/// knows, and by a person unless the command line says otherwise.
+#[test]
+fn a_change_is_not_written_over_one_whose_signer_does_not_count() {
+    // The earlier approver is no longer on the list.
+    let successor = "2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b";
+    let w = World::new();
+    let people: String = [HUMAN, successor]
+        .iter()
+        .map(|key| {
+            format!(
+                "  - did: did:nostr:{}\n    label: x\n    kind: human\n",
+                pk(key)
+            )
+        })
+        .collect();
+    std::fs::write(
+        w.repo.join("ontology/attribution.yaml"),
+        format!("principals:\n{people}"),
+    )
+    .unwrap();
+    std::fs::write(w.page_path(), long(BEFORE)).unwrap();
+    w.commit();
+    w.change(&long(AFTER));
+    w.commit();
+    let page = w.page();
+    let (case_id, request) = w.propose(&page.replace("quality: 0.55", "quality: 0.65"));
+    w.decide(successor, &request, "approve");
+    let mut cmd = w.command();
+    cmd.args([
+        "apply",
+        &case_id,
+        "--forum-api",
+        &w.forum_url,
+        "--relay",
+        &w.relay_url,
+    ])
+    .arg("--data-dir")
+    .arg(&w.data)
+    .env("VISIONCLAW_DECISION_APPROVERS", pk(successor))
+    .env("VAULT_NOSTR_SECRET", PROPOSER);
+    let run = World::run(cmd);
+    assert_eq!(run.code, 2, "{}{}", run.stdout, run.stderr);
+    assert!(
+        run.stdout.contains("[PAGE_NOT_VERIFIED]") && run.stdout.contains("SIGNER UNKNOWN"),
+        "{}",
+        run.stdout
+    );
+    assert_eq!(w.page(), page);
+
+    // The earlier change was let through on an agent's key.
+    let w = World::new();
+    std::fs::write(w.page_path(), long(BEFORE)).unwrap();
+    w.commit();
+    let (case_id, request) = w.propose(&long(AFTER));
+    w.decide(CUSTODIAN, &request, "approve");
+    let run = w.apply(&case_id, false, &["--allow-no-human-signer"]);
+    assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
+    w.commit();
+    let page = w.page();
+    let (_, run) = w.try_change(&page.replace("quality: 0.55", "quality: 0.65"), &[]);
+    assert_eq!(run.code, 2, "{}{}", run.stdout, run.stderr);
+    assert!(run.stdout.contains("[PAGE_NOT_VERIFIED]"), "{}", run.stdout);
+    assert_eq!(w.page(), page);
+}
+
+/// 3 says that nothing was written. When a killed run wrote the page and the
+/// forum is down for the next, the answer is 5.
+#[test]
+#[cfg(debug_assertions)]
+fn a_written_page_is_never_said_to_be_unwritten() {
+    for at in ["exchanged", "written"] {
+        let w = World::new();
+        let (case_id, request) = w.propose(AFTER);
+        w.decide(HUMAN, &request, "approve");
+        stopped_at(&w, &case_id, at);
+        assert_ne!(w.page(), BEFORE, "{at}");
+        w.forum.lock().unwrap().down = true;
+        for run in 1..=2 {
+            let run_ = w.apply(&case_id, false, &[]);
+            assert_eq!(
+                run_.code, 5,
+                "{at}, run {run}: {}{}",
+                run_.stdout, run_.stderr
+            );
+        }
+        w.forum.lock().unwrap().down = false;
+        assert_eq!(w.apply(&case_id, false, &[]).code, 0, "{at}");
+    }
+}
+
+/// Characters nobody sees are named to the signer; a proposal that keeps quiet
+/// about them is refused.
+#[test]
+fn characters_nobody_sees_are_named_to_the_signer() {
+    let w = World::new();
+    let after = AFTER.replace("body\n", "bo\u{200b}dy\n");
+    let (case_id, request) = w.propose(&after);
+    let p = w.last_proposal();
+    assert_eq!(p.hidden_characters.len(), 1, "{p:?}");
+    assert!(p.hidden_characters[0].starts_with("U+200B in the diff: 1"));
+    let mut silent = p;
+    silent.hidden_characters.clear();
+    let run = w.try_by_hand(silent);
+    assert_eq!(run.code, 2, "{}{}", run.stdout, run.stderr);
+    assert!(run.stdout.contains("[HIDDEN_CHARACTERS]"), "{}", run.stdout);
+    assert_eq!(w.page(), BEFORE);
+    w.decide(HUMAN, &request, "approve");
+    assert_eq!(w.apply(&case_id, false, &[]).code, 0);
 }

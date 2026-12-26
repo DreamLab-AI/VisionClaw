@@ -78,17 +78,24 @@ enum Command {
     /// forum's decision, confirm it with the forum, write the page with a
     /// stamp citing the decision and the proposal, and post the forum's
     /// `applied` receipt (VisionClaw ADR-2234). Run it with the key that
-    /// proposed the case. Needs the `apply` build feature.
+    /// proposed the case. Unless the signed diff shows the whole page, the page
+    /// must first pass `vault verify`'s whole check, or never have been
+    /// reviewed. Exits 0 applied; 2 refused; 3 held, nothing written; 4 applied,
+    /// but a person must look at something; 5 written, only the forum's receipt
+    /// outstanding (run it again). Needs the `apply` build feature.
     Apply(ApplyArgs),
     /// Check every page stamped as reviewed (or the pages named): the stamp
     /// is well-formed, the page is the page it attests, and its decider is a
     /// human; with `--forum-api` or `--events` (the `apply` build), the cited
     /// decision exists, verifies, is by a human roster key, is in force and is
-    /// bound to the cited proposal. Exits 0 only when every page checked is
-    /// VERIFIED and at least one was; 3 when the forum could not be asked; 10
-    /// INVALID, 11 SUPERSEDED, 12 CONTENT UNPROVEN, 13 the same in a shallow
-    /// clone, 14 UNVERIFIABLE OFFLINE, 15 a `status: stable` page with no
-    /// review stamp, 16 nothing to check. Private pages are named only with
+    /// bound to the cited proposal, the page is what the signed change gives, and
+    /// so is each earlier version it was made from; and no reviewed change git
+    /// history holds is missing from the page. Exits 0 only when every page
+    /// checked is VERIFIED and at least one was; 3 when the forum could not be
+    /// asked; 10 INVALID, 11 SUPERSEDED, 12 CONTENT UNPROVEN, 13 the same in a
+    /// shallow clone, 14 UNVERIFIABLE OFFLINE, 15 a stable page with no review
+    /// stamp, 16 nothing to check, 17 SIGNER UNKNOWN (not on a roster, or no
+    /// roster), 18 EVENTS MISSING, 19 a page named that is NOT REVIEWED. Private pages are named only with
     /// `--show-private` (VisionClaw ADR-2234).
     Verify(VerifyArgs),
     /// Where the corpus is thin: linked pages with no source, pages nothing
@@ -253,6 +260,23 @@ struct ProposeArgs {
     /// `title: <that id>`, which makes it a creation.
     #[arg(long)]
     diff: Option<PathBuf>,
+    /// Show the whole page in the diff its reviewer signs, not only the lines
+    /// around the change. For a page `vault verify` cannot verify (it was edited
+    /// by hand, a stamp is gone, its history or events are lost): `vault apply`
+    /// changes such a page only when its signer was shown all of it. The proposal
+    /// then says what `vault verify` says of the page, which signed changes are
+    /// not on it, and which lines no signed change made; that takes --forum-api
+    /// or --events.
+    #[arg(long)]
+    whole_page: bool,
+    /// With --whole-page: check the page's signed events against the forum's API
+    /// and relay (`--relay`). Needs the `apply` build.
+    #[arg(long, env = "FORUM_API_URL")]
+    forum_api: Option<String>,
+    /// With --whole-page: check them against a directory of signed events. Needs
+    /// the `apply` build.
+    #[arg(long, conflicts_with = "forum_api")]
+    events: Option<PathBuf>,
     /// A grouped proposal's title. Its subject IRI is
     /// `urn:ngm:proposal:<slug of title>`; without it, the positional subject
     /// is slugged instead. Ignored for a single-page proposal.
@@ -528,7 +552,15 @@ fn apply_case(root: &Path, args: &ApplyArgs, json_out: bool) -> anyhow::Result<E
                 case_id,
                 class,
                 reason,
-            } => println!("HELD {case_id} [{class}]: {reason}"),
+                written,
+            } => println!(
+                "HELD {case_id} [{class}] ({}): {reason}",
+                if *written {
+                    "the page is written; only the receipt is outstanding"
+                } else {
+                    "nothing was written"
+                }
+            ),
         }
         for n in &report.needs_person {
             println!("NEEDS A PERSON {}: {}", n.case_id, n.reason);
@@ -541,6 +573,42 @@ fn apply_case(root: &Path, args: &ApplyArgs, json_out: bool) -> anyhow::Result<E
         }
     })?;
     Ok(ExitCode::from(report.exit_code()))
+}
+
+/// The decision of a change git history holds for `page` that is not on it.
+fn review_taken_away(page: &vault_core::page::Page) -> Result<Option<String>, String> {
+    let own = vault_core::apply::decision_stamps(&page.source).unwrap_or_default();
+    Ok(vault::history::reviews_of(&page.path)?
+        .into_iter()
+        .find(|r| !own.iter().any(|s| s.case == r.case))
+        .map(|r| r.decision))
+}
+
+/// What the signer of a change that shows the whole of `page` is told of it.
+fn page_check(
+    page: &vault_core::page::Page,
+    roster: &vault_core::roster::Roster,
+    args: &ProposeArgs,
+) -> anyhow::Result<vault_core::proposal::PageCheck> {
+    let check = if args.forum_api.is_none() && args.events.is_none() {
+        propose::page_check(page, roster, None)
+    } else {
+        with_events(
+            &Events {
+                forum_api: args.forum_api.as_ref(),
+                relay: &args.relay,
+                directory: args.events.as_ref(),
+                secret: args.secret.as_ref(),
+            },
+            |events| propose::page_check(page, roster, Some(events)),
+        )?
+    };
+    check.map_err(|why| {
+        anyhow::anyhow!(
+            "nothing can be said of `{}` to whoever signs a change to all of it: {why}",
+            page.id
+        )
+    })
 }
 
 /// `vault verify`: the offline checks here, the events through the server
@@ -557,11 +625,36 @@ fn verify_cmd(
     let roster = vault_core::roster::Roster::load(root).map_err(anyhow::Error::msg)?;
     let rules = vault_core::visibility::Rules::for_page(VaultKind::Knowledge, Some(vocab));
     let is_public = |p: &vault_core::page::Page| p.is_public(rules);
+    let mut history = vault::history::GitHistory::new(&dir, args.pages.is_empty());
     let reports = match (&args.forum_api, &args.events) {
-        (None, None) => {
-            vault::verify::verify_pages(&pages, &unreadable, &args.pages, &roster, is_public, None)
-        }
-        _ => verify_with_events(&pages, &unreadable, &roster, is_public, args)?,
+        (None, None) => vault::verify::verify_pages(
+            &pages,
+            &unreadable,
+            &args.pages,
+            &roster,
+            is_public,
+            &mut history,
+            None,
+        ),
+        (forum_api, events) => with_events(
+            &Events {
+                forum_api: forum_api.as_ref(),
+                relay: &args.relay,
+                directory: events.as_ref(),
+                secret: args.secret.as_ref(),
+            },
+            |check| {
+                vault::verify::verify_pages(
+                    &pages,
+                    &unreadable,
+                    &args.pages,
+                    &roster,
+                    is_public,
+                    &mut history,
+                    Some(check),
+                )
+            },
+        )?,
     };
     let reports = match reports {
         Ok(reports) => reports,
@@ -572,7 +665,7 @@ fn verify_cmd(
         }
     };
     let unreviewed = if args.pages.is_empty() {
-        vault::verify::stable_without_review(&pages, &roster)
+        vault::verify::stable_without_review(&pages, &roster, &mut history)
     } else {
         0
     };
@@ -582,19 +675,33 @@ fn verify_cmd(
             .filter(|r| r.verdict.label() == label)
             .count()
     };
-    let (verified, superseded, unproven, unchecked, offline, invalid) = (
+    let (
+        verified,
+        superseded,
+        unproven,
+        unchecked,
+        missing,
+        unknown,
+        offline,
+        unreviewed_named,
+        invalid,
+        unread,
+    ) = (
         count("VERIFIED"),
         count("SUPERSEDED"),
         count("CONTENT UNPROVEN"),
         count("NOT CHECKED"),
+        count("EVENTS MISSING"),
+        count("SIGNER UNKNOWN"),
         count("UNVERIFIABLE OFFLINE"),
+        count("NOT REVIEWED"),
         count("INVALID"),
+        count("HISTORY NOT READ"),
     );
-    let reason = |r: &vault::verify::PageReport| match &r.verdict {
-        Verdict::Invalid(why) | Verdict::NotChecked(why) => {
-            Some(why.shown(r.public, args.show_private))
-        }
-        _ => None,
+    let reason = |r: &vault::verify::PageReport| {
+        r.verdict
+            .reason()
+            .map(|why| why.shown(r.public, args.show_private))
     };
     let rows: Vec<serde_json::Value> = reports
         .iter()
@@ -609,12 +716,19 @@ fn verify_cmd(
                 },
                 "superseded_by": match &r.verdict {
                     Verdict::Superseded { by } => Some(by),
+                    Verdict::UnverifiableOffline { missing } => missing.as_ref(),
                     _ => None,
                 },
                 "shallow_clone": matches!(r.verdict, Verdict::ContentUnproven { shallow: true, .. }),
             })
         })
         .collect();
+    if let Some(why) = history.unread() {
+        eprintln!(
+            "WARNING: the vault's git history could not be read ({why}): a page that was put back to an earlier version, \
+             or lost its stamps, is not seen"
+        );
+    }
     let exit = vault::verify::exit_code(&reports, unreviewed);
     let value = json!({
         "pages": rows,
@@ -622,8 +736,12 @@ fn verify_cmd(
         "superseded": superseded,
         "content_unproven": unproven,
         "not_checked": unchecked,
+        "events_missing": missing,
+        "signer_unknown": unknown,
         "unverifiable_offline": offline,
+        "not_reviewed": unreviewed_named,
         "invalid": invalid,
+        "history_not_read": unread,
         "stable_without_review": unreviewed,
         "exit_code": exit,
     });
@@ -635,8 +753,8 @@ fn verify_cmd(
                     "VERIFIED {name} (the page is what the signed change gives; events: {source})"
                 ),
                 Verdict::Superseded { by } => println!(
-                    "SUPERSEDED {name}: the page is what an earlier signed change gave, but a later change made to it \
-                     (decision {by}) was signed and still stands; the page was put back to an earlier version"
+                    "SUPERSEDED {name}: a change to it was signed and still stands (decision {by}), and is not on the \
+                     page; the page was put back to an earlier version, or a stamp was taken away"
                 ),
                 Verdict::ContentUnproven { source, shallow: true } => println!(
                     "CONTENT UNPROVEN {name}: this is a shallow clone, and the page the signed change was made to is \
@@ -648,18 +766,31 @@ fn verify_cmd(
                      was made to is not in the git history here, so the content was compared with nothing and may have \
                      been edited by hand"
                 ),
-                Verdict::UnverifiableOffline => println!(
+                Verdict::UnverifiableOffline { missing: Some(by) } => println!(
+                    "UNVERIFIABLE OFFLINE {name}: git history holds a reviewed change to it (decision {by}) that is not \
+                     on the page now; whether it still stands was not asked, so check it against the forum"
+                ),
+                Verdict::UnverifiableOffline { missing: None } => println!(
                     "UNVERIFIABLE OFFLINE {name}: the stamp is consistent with the page; its decision was not fetched \
                      or verified, so it is still only a claim"
                 ),
-                Verdict::NotChecked(_) | Verdict::Invalid(_) => {
+                Verdict::NotReviewed => println!(
+                    "NOT REVIEWED {name}: no stamp of it, and none in its git history that stands, says anybody \
+                     reviewed it"
+                ),
+                Verdict::NotChecked(_)
+                | Verdict::HistoryUnread(_)
+                | Verdict::EventsMissing(_)
+                | Verdict::SignerUnknown { .. }
+                | Verdict::Invalid(_) => {
                     println!("{} {name}: {}", r.verdict.label(), reason(r).unwrap_or_default())
                 }
             }
         }
         println!(
-            "{verified} verified, {superseded} superseded, {unproven} content unproven, {unchecked} not checked, {offline} \
-             unverifiable offline, {invalid} invalid"
+            "{verified} verified, {superseded} superseded, {unproven} content unproven, {unchecked} not checked, {missing} \
+             events missing, {unknown} signer unknown, {offline} unverifiable offline, {unreviewed_named} not reviewed, \
+             {invalid} invalid, {unread} with no history read"
         );
         if reports.is_empty() {
             println!("nothing was checked: no page has a review stamp");
@@ -759,15 +890,21 @@ fn gaps_cmd(
     Ok(ExitCode::SUCCESS)
 }
 
-/// The events behind each stamp, through the server library's verifier.
+/// Where the signed events behind a stamp are read.
+struct Events<'a> {
+    forum_api: Option<&'a String>,
+    relay: &'a str,
+    directory: Option<&'a PathBuf>,
+    secret: Option<&'a String>,
+}
+
+/// `ask`, with the events behind each stamp through the server library's
+/// verifier.
 #[cfg(feature = "apply")]
-fn verify_with_events(
-    pages: &[vault_core::page::Page],
-    unreadable: &[vault::verify::Unreadable],
-    roster: &vault_core::roster::Roster,
-    is_public: impl Fn(&vault_core::page::Page) -> bool,
-    args: &VerifyArgs,
-) -> anyhow::Result<Result<Vec<vault::verify::PageReport>, String>> {
+fn with_events<T>(
+    from: &Events<'_>,
+    ask: impl FnOnce(&mut dyn vault::verify::EventCheck) -> T,
+) -> anyhow::Result<T> {
     use visionclaw_server::services::vault_verify::{EventSource, VaultVerifier};
     struct Check<'a> {
         runtime: &'a tokio::runtime::Runtime,
@@ -779,56 +916,15 @@ fn verify_with_events(
             page_id: &str,
             stamp: &vault_core::apply::DecisionStamp,
         ) -> Result<vault::verify::Backing, vault::verify::NotBacked> {
-            use vault::verify::NotBacked;
-            match self.runtime.block_on(self.verifier.check(page_id, stamp)) {
-                Ok(b) => Ok(vault::verify::Backing {
-                    source: b.source,
-                    proposal: b.proposal,
-                    citation: b.citation,
-                }),
-                Err(e) => {
-                    let (into, kind): (fn(_) -> _, _) = if e.unanswered {
-                        (
-                            NotBacked::Unanswered,
-                            "the forum could not be asked; run it again later",
-                        )
-                    } else {
-                        (
-                            NotBacked::Refuted,
-                            "the signed events do not back its stamp",
-                        )
-                    };
-                    Err(into(vault::verify::Reason {
-                        kind,
-                        detail: e.why,
-                        other_page: e.other_page,
-                    }))
-                }
-            }
-        }
-
-        fn prior(&mut self, page: &vault_core::page::Page, base: &str) -> Option<String> {
-            vault::history::page_with_digest(&page.path, base)
-        }
-
-        fn shallow(&mut self, page: &vault_core::page::Page) -> bool {
-            vault::history::is_shallow(&page.path)
-        }
-
-        fn later(
-            &mut self,
-            page: &vault_core::page::Page,
-        ) -> Vec<vault_core::apply::DecisionStamp> {
-            let digest = vault_core::apply::page_digest(Some(&page.source));
-            vault::history::changes_made_to(&page.path, &digest)
+            self.runtime.block_on(self.verifier.check(page_id, stamp))
         }
     }
-    let source = match &args.events {
+    let source = match from.directory {
         Some(dir) => EventSource::Directory(dir.clone()),
         None => EventSource::Forum {
-            api: args.forum_api.clone(),
-            relay_url: args.relay.clone(),
-            secret_hex: args.secret.clone(),
+            api: from.forum_api.cloned(),
+            relay_url: from.relay.to_owned(),
+            secret_hex: from.secret.cloned(),
         },
     };
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -837,37 +933,32 @@ fn verify_with_events(
     let verifier = runtime
         .block_on(VaultVerifier::connect(source))
         .map_err(anyhow::Error::msg)?;
-    let mut check = Check {
+    let answer = ask(&mut Check {
         runtime: &runtime,
         verifier: &verifier,
-    };
-    let reports = vault::verify::verify_pages(
-        pages,
-        unreadable,
-        &args.pages,
-        roster,
-        is_public,
-        Some(&mut check),
-    );
-    drop(check);
+    });
     runtime.block_on(verifier.close());
-    Ok(reports)
+    Ok(answer)
 }
 
 /// Without the `apply` build the events cannot be checked: the offline
 /// checks are this build's; the decision chain's verification and "in
 /// force" are the server library's.
 #[cfg(not(feature = "apply"))]
-fn verify_with_events(
-    _pages: &[vault_core::page::Page],
-    _unreadable: &[vault::verify::Unreadable],
-    _roster: &vault_core::roster::Roster,
-    _is_public: impl Fn(&vault_core::page::Page) -> bool,
-    _args: &VerifyArgs,
-) -> anyhow::Result<Result<Vec<vault::verify::PageReport>, String>> {
+fn with_events<T>(
+    from: &Events<'_>,
+    _ask: impl FnOnce(&mut dyn vault::verify::EventCheck) -> T,
+) -> anyhow::Result<T> {
+    let Events {
+        forum_api,
+        relay,
+        directory,
+        secret,
+    } = from;
+    let _ = (forum_api, relay, directory, secret);
     anyhow::bail!(
-        "vault verify --forum-api/--events needs a vault built with `--features apply` (the decision chain is verified \
-         and judged in force by the VisionClaw server library); without them this build checks the stamps offline"
+        "--forum-api and --events need a vault built with `--features apply` (the decision chain is verified and \
+         judged in force by the VisionClaw server library); without them this build checks the stamps offline"
     )
 }
 
@@ -979,6 +1070,7 @@ fn run() -> anyhow::Result<ExitCode> {
             );
             let generation =
                 build::generation::generation_id(&build::generation::git_sha(&root), dirty);
+            let roster = vault_core::roster::Roster::load(&root).map_err(anyhow::Error::msg)?;
             let options = propose::Options {
                 subject: args.iri.clone(),
                 title: args.title.clone(),
@@ -987,9 +1079,44 @@ fn run() -> anyhow::Result<ExitCode> {
                 diff_source: args.diff.clone(),
                 proposer: args.proposer.clone(),
                 now: time::OffsetDateTime::now_utc(),
+                whole_page: args.whole_page,
+                roster,
             };
             let built =
                 propose::build_with_certificates(&vault, &corpus, &vocab, &generation, &options)?;
+            let mut built = built;
+            if args.whole_page {
+                if let Some(page) = vault.get(&built.proposal.page) {
+                    let check = page_check(page, &options.roster, args)?;
+                    if check.verdict == "UNVERIFIABLE OFFLINE" {
+                        eprintln!(
+                            "WARNING: the signed events were not asked for, so whoever signs is told only that `{}` is \
+                             {}; if it is not in order, `vault apply` will refuse the change. Give --forum-api or \
+                             --events",
+                            page.id, check.verdict
+                        );
+                    }
+                    built.proposal = built.proposal.with_page_check(check);
+                }
+            } else {
+                for page in built.proposal.pages.iter().filter_map(|id| vault.get(id)) {
+                    match review_taken_away(page) {
+                        Ok(None) => {}
+                        Err(why) => eprintln!(
+                            "WARNING: the git history of `{}` could not be read ({why}); `vault apply` will refuse this \
+                             change until it can be",
+                            page.id
+                        ),
+                        Ok(Some(decision)) => eprintln!(
+                            "WARNING: git history holds a reviewed change to `{}` (decision {decision}) that is not on \
+                             the page now: it was put back to an earlier version, or a stamp was taken away. Unless that \
+                             decision was overturned, `vault apply` will refuse this change; run `vault verify`, or \
+                             propose it with --whole-page",
+                            page.id
+                        ),
+                    }
+                }
+            }
             if let Some(dir) = &args.certificate_dir {
                 let (base, proposed) = built
                     .write_certificates(dir)

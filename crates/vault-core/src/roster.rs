@@ -207,6 +207,20 @@ impl Roster {
         &self.principals
     }
 
+    /// This roster with `key` (hex or `did:nostr:`) counted as a human's: what a signed
+    /// change is made again under when its signer has since left the roster.
+    #[must_use]
+    pub fn with_human(mut self, key: &str) -> Self {
+        let hex = key.strip_prefix(crate::principal::DID_NOSTR).unwrap_or(key);
+        self.principals.push(Principal {
+            did: format!("{}{hex}", crate::principal::DID_NOSTR),
+            label: String::new(),
+            kind: PrincipalKind::Human,
+            also: Vec::new(),
+        });
+        self
+    }
+
     /// Whether the roster holds nothing.
     #[must_use]
     pub fn is_empty(&self) -> bool {
