@@ -167,6 +167,10 @@ pub struct GeneratedStamp {
     /// `process:visionclaw/<version>`; both facts belong on the page and this
     /// is the declared key for the second.
     pub rule: Option<String>,
+    /// `generated.via`: the instrument that did the work (`process:<name>/<version>` or
+    /// `agent:<producer>/<version>`). In vocabulary 3 `by` names the principal answerable for the
+    /// page, never the instrument.
+    pub via: Option<String>,
 }
 
 /// Why a page is (or is not) admitted to the knowledge graph (ADR-2014/2040).
@@ -305,6 +309,9 @@ impl PageMeta {
             stamp.insert(key("at"), Value::String(generated.at.clone()));
             if let Some(ref rule) = generated.rule {
                 stamp.insert(key("rule"), Value::String(rule.clone()));
+            }
+            if let Some(ref via) = generated.via {
+                stamp.insert(key("via"), Value::String(via.clone()));
             }
             // An unchanged stamp keeps its other fields (`process`, …); a
             // re-stamped page drops them, since they described the old writer.
@@ -809,6 +816,7 @@ fn yaml_generated_stamp(value: &serde_yaml::Value) -> Option<GeneratedStamp> {
         by: get("by")?,
         at: get("at")?,
         rule: get("rule"),
+        via: get("via"),
     })
 }
 
@@ -1196,6 +1204,7 @@ mod tests {
                 by: "process:visionclaw/0.1.0".to_string(),
                 at: "2026-09-22T00:00:00Z".to_string(),
                 rule: Some("process:visionclaw/0.1.0".to_string()),
+                via: Some("process:visionclaw/0.1.0".to_string()),
             }),
             extra_lists: BTreeMap::new(),
         };
@@ -1239,6 +1248,7 @@ mod tests {
             by: "process:visionclaw/0.2.0".into(),
             at: "2026-11-04T00:00:00Z".into(),
             rule: None,
+            via: None,
         });
         let restamped = fm_of(&render_page(&meta, "Body.\n"));
         assert!(restamped[&key("generated")].get("process").is_none());

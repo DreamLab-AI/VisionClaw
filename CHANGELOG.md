@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Every request to elevate a concept or a decision into the public corpus now declares the highest risk tier, in the signed request
   and on its case. Whoever decides must write down why, here and at the forum. Cases opened before this declare none, as before.
+- The page drafted for a concept names the server's own key as the one answerable, and the program as the means. It named the program only,
+  which the corpus's check refuses.
 
 ### 2026-12-26: decisions and backups
 

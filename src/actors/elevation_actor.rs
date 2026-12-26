@@ -439,14 +439,16 @@ impl ElevationActor {
 
     /// Open a broker case for a candidate (shared by the cycle path and the
     /// explicit voice-intent path). Returns the case spec to publish plus the
-    /// pending record.
+    /// pending record. `author` is the `did:nostr` of the key that signs the
+    /// request: the draft names it as the one answerable.
     fn case_for(
         c: &FrontierCandidate,
+        author: &str,
         voice: Option<&crate::actors::elevation_voice::VoiceDemand>,
         priority: ActionPriority,
         generation: u32,
     ) -> (CaseSpec, PendingCase) {
-        let (file_path, draft) = draft_class_page(c);
+        let (file_path, draft) = draft_class_page(c, author);
         let name = canonical_name(&c.label);
         let case_id = case_id_for(&c.label, generation);
         // The signed request commits to the exact draft an approval applies.
@@ -652,7 +654,7 @@ pub fn slugify(s: &str) -> String {
 /// `public` is deliberately absent rather than `false`: `type: Class` admits the
 /// page to the ontology on its own (§V4 inclusion), and a frontier concept
 /// nobody has reviewed is not something to publish.
-pub fn draft_class_page(c: &FrontierCandidate) -> (String, String) {
+pub fn draft_class_page(c: &FrontierCandidate, author: &str) -> (String, String) {
     let name = canonical_name(&c.label);
     let slug = slugify(&name);
     let definition = format!(
@@ -698,9 +700,10 @@ pub fn draft_class_page(c: &FrontierCandidate) -> (String, String) {
         status: Some("draft".to_string()),
         title: Some(name.clone()),
         generated: Some(visionclaw_domain::vault::GeneratedStamp {
-            by: format!("process:visionclaw/{}", env!("CARGO_PKG_VERSION")),
+            by: author.to_string(),
             at: chrono::Utc::now().to_rfc3339(),
             rule: None,
+            via: Some(crate::services::decision_elevation::drafting_process()),
         }),
         extra,
         extra_lists,
@@ -1286,6 +1289,7 @@ impl Handler<VoiceTranscript> for ElevationActor {
                     )?;
                     let (spec, pending) = Self::case_for(
                         &candidate,
+                        &format!("did:nostr:{}", acsp.pubkey_hex()),
                         demand.as_ref(),
                         ActionPriority::High,
                         generation,
@@ -1453,7 +1457,13 @@ impl Handler<RunCycle> for ElevationActor {
                     };
                     // The frontier only offers labels never proposed, so
                     // this is the first generation.
-                    let (spec, pending) = ElevationActor::case_for(&c, voice, priority, 1);
+                    let (spec, pending) = ElevationActor::case_for(
+                        &c,
+                        &format!("did:nostr:{}", acsp.pubkey_hex()),
+                        voice,
+                        priority,
+                        1,
+                    );
                     let case_id = spec.case_id.clone();
                     let acsp = acsp.clone();
                     match open_case_durably(&repo, &spec, pending, |ev| async move {
@@ -2068,6 +2078,10 @@ fn recovered_case_body(p: &StoredProposal) -> Option<PendingCase> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The key a draft is signed for in these tests.
+    const DRAFT_AUTHOR: &str =
+        "did:nostr:abababababababababababababababababababababababababababababababab";
     use visionclaw_domain::models::edge::Edge;
     use visionclaw_domain::models::graph::GraphData;
     use visionclaw_domain::models::node::Node;
@@ -2182,8 +2196,13 @@ mod tests {
             let x = case_id_for(label, 1);
 
             // (1) X opened with R1, then closed: unanswered past the TTL.
-            let (spec1, pending1) =
-                ElevationActor::case_for(&candidate(label, 3), None, ActionPriority::Medium, 1);
+            let (spec1, pending1) = ElevationActor::case_for(
+                &candidate(label, 3),
+                DRAFT_AUTHOR,
+                None,
+                ActionPriority::Medium,
+                1,
+            );
             assert_eq!(spec1.case_id, x);
             let mut r1_id = String::new();
             let opened = open_case_durably(&repo, &spec1, pending1, |ev| {
@@ -2212,8 +2231,13 @@ mod tests {
                 select_frontier_candidates(&frontier(label), &seen, 8).is_empty(),
                 "after a restart the closed case's label was proposed again"
             );
-            let (spec_again, pending_again) =
-                ElevationActor::case_for(&candidate(label, 9), None, ActionPriority::Medium, 1);
+            let (spec_again, pending_again) = ElevationActor::case_for(
+                &candidate(label, 9),
+                DRAFT_AUTHOR,
+                None,
+                ActionPriority::Medium,
+                1,
+            );
             let mut published_again = false;
             let refused = open_case_durably(&repo, &spec_again, pending_again, |_ev| {
                 published_again = true;
@@ -2280,6 +2304,7 @@ mod tests {
             assert_eq!(generation, 2);
             let (spec2, pending2) = ElevationActor::case_for(
                 &candidate(label, 9),
+                DRAFT_AUTHOR,
                 None,
                 ActionPriority::High,
                 generation,
@@ -2403,6 +2428,7 @@ mod tests {
             let attempt = |degree: usize| {
                 let (spec, pending) = ElevationActor::case_for(
                     &candidate("golden example", degree),
+                    DRAFT_AUTHOR,
                     None,
                     ActionPriority::High,
                     1,
@@ -2451,8 +2477,13 @@ mod tests {
             let repo = SqliteEnrichmentRepository::open(&dir.path().join("e.sqlite3"))
                 .await
                 .unwrap();
-            let (spec, pending) =
-                ElevationActor::case_for(&candidate("held", 1), None, ActionPriority::High, 1);
+            let (spec, pending) = ElevationActor::case_for(
+                &candidate("held", 1),
+                DRAFT_AUTHOR,
+                None,
+                ActionPriority::High,
+                1,
+            );
             let err = open_case_durably(&repo, &spec, pending, |_ev| async move {
                 Err::<RequestPublication, _>(
                     "forum rejected: blocked: case is held by another request".to_string(),
@@ -2527,7 +2558,8 @@ mod tests {
             domain: "bc".into(),
             referenced_by: vec!["A".into()],
         };
-        let (spec, pending) = ElevationActor::case_for(&c, None, ActionPriority::High, 1);
+        let (spec, pending) =
+            ElevationActor::case_for(&c, DRAFT_AUTHOR, None, ActionPriority::High, 1);
         let ev = build_action_request(&spec);
         // The signed request and the case row name the same tier, and it asks for a reason.
         assert_eq!(extract_tag(&ev.tags, "risk-tier"), Some("critical"));
@@ -3001,7 +3033,7 @@ mod tests {
                 "Bitcoin Proof-of-Work Protocol".into(),
             ],
         };
-        let (path, content) = draft_class_page(&c);
+        let (path, content) = draft_class_page(&c, DRAFT_AUTHOR);
         // PRD-sovereign-corpus Q1: the governed vault role, not the retired
         // `mainKnowledgeGraph/` layout.
         assert_eq!(path, "knowledge/Finality Mechanism.md");
@@ -3029,9 +3061,13 @@ mod tests {
             meta.extra.get("domain").map(String::as_str),
             Some("blockchain")
         );
-        // The OKF trust stamp names the process that drafted the page.
+        // The stamp names the key answerable for the draft; the process that wrote it down is how.
         let stamp = meta.generated.as_ref().expect("generated stamp");
-        assert!(stamp.by.starts_with("process:visionclaw/"));
+        assert_eq!(stamp.by, DRAFT_AUTHOR);
+        assert!(stamp
+            .via
+            .as_deref()
+            .is_some_and(|v| v.starts_with("process:visionclaw/")));
         assert!(!stamp.at.is_empty());
 
         // Relations are wikilink LISTS under a vocabulary-declared key — two
@@ -3089,7 +3125,7 @@ mod tests {
             domain: "blockchain".into(),
             referenced_by: vec!["Consensus Layer".into()],
         };
-        let (_, draft) = draft_class_page(&c);
+        let (_, draft) = draft_class_page(&c, DRAFT_AUTHOR);
         let (classes, axioms) = parse_draft_axioms(&draft);
         assert_eq!(classes.len(), 1, "the drafted class is declared");
         assert_eq!(classes[0].iri, "urn:ngm:class:finality-mechanism");
