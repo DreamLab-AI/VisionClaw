@@ -35,10 +35,10 @@ describe('semanticDefaults (client reset values come from the shared Rust-emitte
       'attributeSpring', 'collision', 'crossDomain', 'dag', 'maturityLayout', 'physicalityCluster', 'roleCluster', 'typeCluster',
     ]);
     for (const g of Object.values(d)) expect(typeof g.enabled).toBe('boolean');
-    // the two forces that impose planes ship off; DAG strength is the calibrated 0.03, not 0.5
+    // the two forces that impose planes ship off; a level's pull is how quickly a node goes there (ADR-2256)
     expect(d.dag.enabled).toBe(false);
     expect(d.maturityLayout.enabled).toBe(false);
-    expect(d.dag.levelAttraction).toBe(0.03);
+    expect(d.dag.levelAttraction).toBe(0.5);
     expect(d.collision.collisionStrength).toBe(0.2);
   });
 });

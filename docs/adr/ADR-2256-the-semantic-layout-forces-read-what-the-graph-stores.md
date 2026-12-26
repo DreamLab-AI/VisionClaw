@@ -56,17 +56,23 @@ maturity the force did not know (4,304 `established`, 2,108 `draft`).
 ## Consequences
 - An update leaves a layout with "DAG Layering" as it was. A server with "Maturity Layering" on gets a new
   layout: the force had an effect before and now reaches more pages. It is off by default.
-- **Open since 25 December 2026:** on the live graph the levels do not form properly. With the pull at its largest
-  the upper ones lay close together and out of order. The engine alone, on a made-up graph of that size and with
-  those settings, brings every level to its place within 2,000 steps. The cause is not found: the live graph has
-  far larger hubs than the made-up one, and the running server does more than the engine alone.
+- **The level alone decides the height (26 December 2026).** The pull used to be added to the other forces. On
+  the live graph the upper levels lay close together and out of order: the classes with the most links are the
+  general ones, and the links drew them towards the rest. A made-up graph of that size showed the same as soon as
+  its links pulled, and formed every level without them. `sf_scatter_add_forces`, the last step before the
+  integration, now sets the vertical force of a node that has a level to the pull of that level; sideways all
+  forces act as before. So `levelAttraction` says how quickly a node goes there and no longer how it fares
+  against the links; at 0 the levels leave the height alone. Its default is 0.5 instead of 0.03, which had been chosen as a weak force
+  among others: with the default motion and spacing, 2,000 steps on that graph bring every node to within a unit of its
+  level, where 0.03 leaves the furthest hundreds away. A stored 0.03 stays as it is; the panel changes it. A node without a level is free, as before.
+  A dragged node stays where it is held and goes back to its level when let go.
 - To switch the levels on: Control Center, "DAG Layering", or `PUT /api/settings/physics` with
   `{"semantic":{"dag":{"enabled":true}}}`. Switching it off ends the pull; the graph then settles anew from
   where it is, and not into the places it had. Who wants those back keeps a copy of the saved layout.
 - The hierarchy in `knowledge/` has 19 levels. At the default spacing of 100 it reaches 900 up and down: that
   fits bounds of 1,600, and not of 400, where a spacing of 35 does.
 - "DAG Layering" (planes, `semantic.dag.verticalSpacing`) and the radial layout (shells,
-  `dagLevelDistance`) are two shapes for one hierarchy. With both on they pull against each other.
+  `dagLevelDistance`) are two shapes for one hierarchy. With both on, the levels decide the height and the shells act sideways only.
 - An import of settings saved earlier, and a physics profile, bring their own "on" with them.
 - "Cross-Domain Links" has a like fault: it counts links called `bridges-to`, stored as `bridge`. It is on by
   default, so correcting it would move every layout. That is left for a decision of its own.
@@ -89,6 +95,10 @@ to the force; without a card it says that it was skipped. It passed on the HP's 
 `semantic_dag` and `semantic_production` in `crates/visionclaw-gpu/tests/force_kernel_baseline` are of the
 present kernel, recorded anew on that card. The first agrees with its reference on
 the processor; the second has none, and its change equals that of the first node by node.
+`every_level_lies_at_its_height_while_the_links_pull` runs the whole step at the live size, with the most linked
+classes on top, and measures every node; `semantic_production` checks the height on every fixture with all
+semantic forces on.
 `semantic_force_magnitudes_against_the_live_force_field` prints the time of each force.
 `a_step_with_and_without_the_hierarchy_levels` measures a whole step at the live graph size, with levels as
-large as those of `knowledge/`: 6.45 ms without the levels and 7.14 ms with them on that card.
+large as those of `knowledge/`: 6.45 ms without the levels and 11.07 ms with them on that card (26 December 2026,
+pull 0.5). At the former pull of 0.03 it was 7.09 ms, but then the levels had hardly begun to form.

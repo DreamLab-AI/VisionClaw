@@ -189,13 +189,12 @@ __device__ inline float3 normalize(const float3& v) {
 // DAG Layout Kernel
 // =============================================================================
 
-// Pull each node to the plane of its hierarchy level: level 0 on top, the levels centred about 0.
-// The host groups the nodes by level (level_groups.rs), so a node meets only those of its own.
+// Keep the nodes of one hierarchy level apart within their plane. The height itself is set where the
+// forces are joined (sf_scatter_add_forces), since there the level decides alone. The host groups the nodes by level (level_groups.rs), so a node meets only those of its own.
 __global__ void apply_dag_force(
     const int* node_hierarchy_levels,  // Hierarchy level for each node, -1 outside
     const int* level_members,          // Node indices, sorted by level
     const int* level_start,            // Where each level begins in level_members, and the end
-    const float middle_level,          // The level at height 0: half the deepest one
     float3* positions,                 // Current positions
     float3* forces,                    // Force accumulator
     const int num_nodes
@@ -207,18 +206,6 @@ __global__ void apply_dag_force(
 
     int level = node_hierarchy_levels[idx];
     if (level < 0) return; // Skip nodes not in DAG
-
-    // Calculate target Y position based on hierarchy level
-    float target_y = (middle_level - level) * c_semantic_config.dag.vertical_spacing;
-    float current_y = positions[idx].y;
-    float dy = target_y - current_y;
-
-    // Apply vertical attraction to target level
-    float3 level_force = make_float3(
-        0.0f,
-        dy * c_semantic_config.dag.level_attraction,
-        0.0f
-    );
 
     // Apply horizontal repulsion from siblings at same level
     float3 sibling_repulsion = make_float3(0.0f, 0.0f, 0.0f);
@@ -238,9 +225,8 @@ __global__ void apply_dag_force(
     }
 
     // Accumulate forces
-    atomicAdd(&forces[idx].x, level_force.x + sibling_repulsion.x);
-    atomicAdd(&forces[idx].y, level_force.y + sibling_repulsion.y);
-    atomicAdd(&forces[idx].z, level_force.z + sibling_repulsion.z);
+    atomicAdd(&forces[idx].x, sibling_repulsion.x);
+    atomicAdd(&forces[idx].z, sibling_repulsion.z);
 }
 
 // =============================================================================
@@ -730,14 +716,25 @@ __global__ void sf_zero_forces(float3* f, const int n) {
 // Add the semantic forces into the live SoA force buffers. There is deliberately no scale and
 // no clamping here: the strengths come from the central settings store and are what is applied.
 // Non-finite values are rejected where they enter (settings validation), not dropped here.
+//
+// The height of a node with a hierarchy level belongs to that level alone (ADR-2256): its pull
+// replaces every other vertical force, else the links draw the levels together and out of order.
+// Level 0 is on top and `middle_level`, half the deepest one, lies at height 0.
 __global__ void sf_scatter_add_forces(
-    const float3* f, float* fx, float* fy, float* fz, const int n
+    const float3* f, float* fx, float* fy, float* fz, const int n,
+    const int* node_hierarchy_levels, const float middle_level, const float* pos_y
 ) {
     int idx = blockIdx.x * blockDim.x + threadIdx.x;
     if (idx >= n) return;
     float3 v = f[idx];
     fx[idx] += v.x;
-    fy[idx] += v.y;
+    int level = node_hierarchy_levels[idx];
+    if (c_semantic_config.dag.enabled && c_semantic_config.dag.level_attraction > 0.0f && level >= 0) {
+        float target_y = (middle_level - level) * c_semantic_config.dag.vertical_spacing;
+        fy[idx] = (target_y - pos_y[idx]) * c_semantic_config.dag.level_attraction;
+    } else {
+        fy[idx] += v.y;
+    }
     fz[idx] += v.z;
 }
 

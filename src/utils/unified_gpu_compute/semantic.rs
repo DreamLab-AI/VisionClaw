@@ -399,7 +399,8 @@ impl SemanticGpu {
     }
 
     /// Compute every enabled semantic force from the live positions and ADD the result,
-    /// unscaled, into the live force buffers. Returns after enqueueing on `stream`.
+    /// unscaled, into the live force buffers. Call it last before the integration: a hierarchy
+    /// level replaces all vertical forces gathered so far on its nodes. Returns after enqueueing on `stream`.
     #[allow(clippy::too_many_arguments)]
     pub fn apply(
         &self,
@@ -440,7 +441,7 @@ impl SemanticGpu {
         unsafe {
             launch!(k_dag<<<grid(self.n), BLOCK, 0, stream>>>(
                 self.levels.as_device_ptr(), self.level_members.as_device_ptr(),
-                self.level_start.as_device_ptr(), self.middle_level, pos, forces, n))?;
+                self.level_start.as_device_ptr(), pos, forces, n))?;
             launch!(k_type<<<grid(self.n), BLOCK, 0, stream>>>(
                 self.node_types.as_device_ptr(), self.type_table.centroids.as_device_ptr(), pos, forces, n,
                 TYPE_SLOTS as i32))?;
@@ -463,7 +464,9 @@ impl SemanticGpu {
                         self.edge_type.as_device_ptr(), self.cross_domain.as_device_ptr(), pos, forces, e))?;
                 }
             }
-            launch!(scatter<<<grid(self.n), BLOCK, 0, stream>>>(forces, force_x, force_y, force_z, n))?;
+            launch!(scatter<<<grid(self.n), BLOCK, 0, stream>>>(
+                forces, force_x, force_y, force_z, n,
+                self.levels.as_device_ptr(), self.middle_level, pos_y))?;
         }
         Ok(())
     }
