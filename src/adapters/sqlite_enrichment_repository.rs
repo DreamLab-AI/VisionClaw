@@ -293,8 +293,8 @@ fn map_json_err<E: std::fmt::Display>(e: E) -> EnrichmentStoreError {
 /// Idempotent additive migrations for an on-disk store created before a column
 /// was added. `CREATE_SCHEMA`'s `CREATE TABLE IF NOT EXISTS` cannot alter an
 /// existing table, so a pre-REC-10 `enrichment.sqlite3` needs the new
-/// stage-timestamp column added explicitly. Guarded by a `PRAGMA table_info`
-/// check so it is a no-op once applied (and safe to run on every `open`).
+/// stage-timestamp column added explicitly. A no-op once applied, so every
+/// `open` runs it.
 fn apply_additive_migrations(c: &rusqlite::Connection) -> rusqlite::Result<()> {
     add_column_if_missing(
         c,

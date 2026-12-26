@@ -287,7 +287,7 @@ widgets — four sections:
   already at work receives an instruction from the panel. The multi-agent lifecycle affordances
   ported out of the deleted `BotsStatusPanel` live here: **Initialize** (the only
   entry point to `MultiAgentInitializationPrompt`), offered while the server reports no agents.
-  Either order takes the Editor role. After a timeout or a failed server the panel says that it is
+  Starting or stopping an agent takes the Editor role. After a timeout or a failed server the panel says that it is
   not known whether the order was carried out, and an order is not sent twice by itself. The box
   for commands says the same of a request to the settings assistant. Orders outlive the panel: one
   that is opened again shows the start or stop that is still out. An agent that has left the task
@@ -411,7 +411,7 @@ detail — embodiment, work beams, the RenderStore offload — is in
 - [Client Architecture](client-architecture.md) — the renderer, WASM bridge, and
   binary position pipeline this UI sits on top of; unchanged by this rebuild.
 - [Physics & GPU Engine](physics-gpu-engine.md) — what the Layout section's
-  48 fields actually drive on the GPU.
+  fields actually drive on the GPU.
 - [Agent Control Surface](agent-control-surface.md) — the ACSP governance-panel
   protocol, a separate concern from the client-side agent status/spawner surface
   described here.
