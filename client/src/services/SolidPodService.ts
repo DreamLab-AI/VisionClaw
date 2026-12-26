@@ -79,9 +79,6 @@ export interface PodInitResult {
 /** The file a view is kept in. In an address `?` and `#` would end the name, and nginx refuses a lone `%`. */
 const viewFile = (name: string): string => `${sanitizePreferenceKey(name).replace(/[%?#]/g, (c) => encodeURIComponent(c))}.jsonld`;
 
-/** A view's name from its file name. One with a lone `%` in it is shown as it is stored. */
-const viewName = (file: string): string => { try { return decodeURIComponent(file); } catch { return file; } };
-
 // ---------------------------------------------------------------------------
 // Service
 // ---------------------------------------------------------------------------
@@ -195,10 +192,14 @@ class SolidPodService {
       try {
         const folder = `${structure.preferences}graph-views/`;
         const load = (file: string) => fetchJsonLd(folder + file) as Promise<Record<string, unknown>>;
-        return await load(viewFile(name)).catch((e: Error) => {
-          // A view with `%` in its name may have been saved before the name was escaped; it stays where it is.
-          if (/[?#]/.test(name) || !name.includes('%') || !e.message.endsWith(': 404')) throw e;
-          return load(`${sanitizePreferenceKey(name)}.jsonld`);
+        const who = nostrAuth.getCurrentUser()?.pubkey;
+        return await load(viewFile(name)).catch(async (e: Error) => {
+          // Before its name was escaped, a view with one of these signs went into a file of a shorter or another
+          // name. It stays there; which view that file holds, only the name inside it tells.
+          if (!/[%?#]/.test(name) || !e.message.endsWith(': 404') || nostrAuth.getCurrentUser()?.pubkey !== who) throw e;
+          const old = await load(`${sanitizePreferenceKey(name)}.jsonld`);
+          if (old.name !== name) throw e;
+          return old;
         });
       } catch { logger.warn(`Graph view "${name}" not found in Pod`); return null; }
     });
@@ -217,10 +218,10 @@ class SolidPodService {
         const data = await response.json();
         const contains = data['ldp:contains'] || data['contains'] || [];
         const items: Array<{ '@id'?: string; url?: string }> = Array.isArray(contains) ? contains : [contains];
-        const names = items
-          .map((item) => { const url = item['@id'] || item.url || ''; const m = url.match(/\/([^/]+)\.jsonld$/); return m ? viewName(m[1]) : ''; })
+        // The server lists file names as they are, not as they stand in an address.
+        return items
+          .map((item) => { const url = item['@id'] || item.url || ''; const m = url.match(/\/([^/]+)\.jsonld$/); return m ? m[1] : ''; })
           .filter(Boolean);
-        return [...new Set(names)];
       } catch { return null; }
     });
   }

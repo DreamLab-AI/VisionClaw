@@ -20,7 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - When the server does not delete a pod, the dialog says so.
 - A saved view with `%` in its name no longer hides the whole list.
 - A view named with `?` or `#` was reported as saved but never listed, and `a#b` replaced `a#c`. Each now has a file of its own,
-  and the pod browser opens the file one picks. Views already saved stay where they are.
+  and the pod browser opens the file one picks. Views already saved stay where they are and still load.
 - Keys that older versions left in the tab's storage are wiped at the start. They used to be read back.
 
 ### 2026-12-26: the graph in levels

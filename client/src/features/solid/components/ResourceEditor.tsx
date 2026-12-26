@@ -26,6 +26,7 @@ import { cn } from '@/utils/classNameUtils';
 import { useUnsavedWork } from '../../../services/unsavedWork';
 import { createLogger } from '../../../utils/loggerConfig';
 import { useSolidResource, ResourceMetadata } from '../hooks/useSolidResource';
+import { nameInAddress } from '../hooks/useSolidContainer';
 
 const logger = createLogger('ResourceEditor');
 import { JsonLdDocument } from '@/services/SolidPodService';
@@ -217,7 +218,7 @@ export const ResourceEditor: React.FC<ResourceEditorProps> = ({
   }, [isDirty, onClose]);
 
   const resourceName = useMemo(() => {
-    return resourceUrl.split('/').filter(Boolean).pop() || 'Resource';
+    return nameInAddress(resourceUrl) || 'Resource';
   }, [resourceUrl]);
 
   if (isLoading && !resource) {

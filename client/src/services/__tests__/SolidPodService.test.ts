@@ -244,25 +244,61 @@ describe('SolidPodService', () => {
         return service;
       };
 
-      it.each([['100%', '100%25'], ['what?', 'what%3F'], ['a#b', 'a%23b'], ['50%25', '50%2525'], ['Q&A, v1.2', 'Q&A, v1.2']])('saves and loads "%s" in one file of its own', async (name, file) => {
+      it.each([['100%', '100%25'], ['what?', 'what%3F'], ['a#b', 'a%23b'], ['50%25', '50%2525'], ['5% or 6%?', '5%25 or 6%25%3F'], ['Q&A, v1.2', 'Q&A, v1.2']])('saves and loads "%s" in one file of its own', async (name, file) => {
         const service = await views(answer(200));
         expect(await service.saveGraphView(name, {})).toBe(true);
         expect(await service.loadGraphView(name)).toEqual({});
         expect(files()).toEqual([`${file}.jsonld`, `${file}.jsonld`]);
         const put = mockFetch.mock.calls.find(([, init]) => init?.method === 'PUT');
-        expect(JSON.parse(put![1].body).name).toBe(name);
+        expect(JSON.parse(put![1].body)).toMatchObject({ name, '@id': `#${file}` });
       });
 
-      it('still finds a view with % saved before names were escaped', async () => {
-        const service = await views(answer(404), answer(200, { name: '100%' }));
-        expect(await service.loadGraphView('100%')).toEqual({ name: '100%' });
-        expect(files()).toEqual(['100%25.jsonld', '100%.jsonld']);
+      it.each([['a%20b', 'a%20b'], ['what?', 'what?'], ['a#b', 'a#b'], ['../50% of what?', '50% of what?']])('still finds "%s", saved before names were escaped', async (name, before) => {
+        const service = await views(answer(404), answer(200, { name }));
+        expect(await service.loadGraphView(name)).toEqual({ name });
+        expect(files()[1]).toBe(`${before}.jsonld`);
       });
 
-      it.each([['100%', 500], ['what?', 404], ['50% of what?', 404], ['mine', 404]])('looks nowhere else for "%s" after a %i', async (name, status) => {
+      it('takes no other view for it', async () => {
+        const service = await views(answer(404), answer(200, { name: 'a#c' }));
+        expect(await service.loadGraphView('a#b')).toBeNull();
+        expect(files()).toHaveLength(2);
+      });
+
+      it.each([['100%', 500], ['mine', 404]])('looks nowhere else for "%s" after a %i', async (name, status) => {
         const service = await views(answer(status));
         expect(await service.loadGraphView(name)).toBeNull();
         expect(files()).toHaveLength(1);
+      });
+
+      it('does not look again for somebody else', async () => {
+        const who = (await import('../nostrAuthService')).nostrAuth.getCurrentUser as Mock;
+        const first = who();
+        const service = await views(answer(200, { name: 'what?' }));
+        mockFetch.mockResolvedValueOnce(pod).mockImplementationOnce(async () => { who.mockReturnValue({ pubkey: 'other' }); return answer(404); });
+        try {
+          await expect(service.loadGraphView('what?')).rejects.toThrow(/changed/);
+          expect(files()).toEqual(['what%3F.jsonld']);
+        } finally {
+          who.mockReturnValue(first);
+        }
+      });
+
+      it('lists what was saved under names it can load, each its own', async () => {
+        // As the server does it: the query is no part of the name, an escaped sign is the sign, and names are listed raw.
+        const kept = new Map<string, unknown>();
+        const { default: service } = await import('../SolidPodService');
+        mockFetch.mockReset().mockImplementation(async (url: string, init?: RequestInit) => {
+          if (!String(url).includes('/graph-views/')) return pod;
+          const file = decodeURIComponent(new URL(url, 'http://localhost').pathname.split('/graph-views/')[1]);
+          if (init?.method === 'PUT') { kept.set(file, JSON.parse(String(init.body))); return answer(201); }
+          if (!file) return answer(200, { 'ldp:contains': [...kept.keys()].map((f) => ({ '@id': `/p/graph-views/${f}` })) });
+          return kept.has(file) ? answer(200, kept.get(file)) : answer(404);
+        });
+        const names = ['100%', '50%', '50%25', 'a b', 'a%20b', 'what?', 'what', 'a#b', 'a#c', '50%? of #1%', 'é & ü'];
+        for (const name of names) expect(await service.saveGraphView(name, {})).toBe(true);
+        expect((await service.listGraphViews())?.sort()).toEqual([...names].sort());
+        for (const name of names) expect((await service.loadGraphView(name))?.name).toBe(name);
       });
     });
 

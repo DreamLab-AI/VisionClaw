@@ -16,6 +16,12 @@ export interface ContainerItem {
   modified?: string;
 }
 
+/** The name of a file or folder, from its address or a part of it. */
+export function nameInAddress(address: string): string {
+  const last = address.split('/').filter(Boolean).pop() ?? '';
+  try { return decodeURIComponent(last); } catch { return last; }
+}
+
 export interface UseSolidContainerReturn {
   items: ContainerItem[];
   isLoading: boolean;
@@ -57,8 +63,8 @@ export function useSolidContainer(containerPath: string): UseSolidContainerRetur
 
       result.push({
         name: name.replace(/\/$/, ''),
-        // The server lists file names as they are; in an address `?` and `#` would end them, and name another file.
-        url: url.replace(/[?#]/g, (c: string) => encodeURIComponent(c)),
+        // The server lists file names as they are; in an address these signs would name another file.
+        url: url.replace(/[%?#]/g, (c: string) => encodeURIComponent(c)),
         type: isContainer ? 'container' : 'resource',
         modified: item['dcterms:modified'] || item['modified'],
       });
