@@ -1034,7 +1034,12 @@ impl UnifiedGPUCompute {
         // for isolated nodes. Only runs when degree weights have been uploaded.
         crate::actors::gpu::force_compute_actor::kernel_stage_mark(&self.stream, 6);
 
-        if self.degree_weights_available && params.center_gravity_k > 0.0 {
+        // It replaces the uniform pull, so it runs exactly when the force pass applied that pull:
+        // on its own its first term would push every node outward.
+        let centring_on = params.feature_flags
+            & crate::models::simulation_params::FeatureFlags::ENABLE_CENTERING
+            != 0;
+        if self.degree_weights_available && centring_on && params.center_gravity_k > 0.0 {
             if let Ok(dw_gravity_kernel) =
                 self._module.get_function("degree_weighted_gravity_kernel")
             {
@@ -5875,5 +5880,43 @@ mod step_truth_gpu_tests {
         let mut got = [0f32];
         g.system_kinetic_energy.copy_to(&mut got).expect("energy");
         assert_eq!(got[0], want);
+    }
+
+    /// "Center Gravity" is a pull toward the origin. With it switched off nothing may push out.
+    #[test]
+    #[ignore = "needs CUDA device"]
+    fn without_centring_no_node_is_pushed_outward() {
+        let Some((_ctx, mut g)) = engine() else {
+            return;
+        };
+        // Isolated, lightly linked, and a hub.
+        let weight: Vec<f32> = (0..N).map(|i| [0.0, 0.5, 2.0][i % 3]).collect();
+        g.upload_degree_weights(&weight).expect("weights");
+        let (x, _, _) = g.get_node_positions().expect("positions");
+        let mut p = quiet();
+        p.center_gravity_k = 0.5;
+        g.execute(p).expect("step");
+        let off = read(&g.force_x);
+        let pushed = off.iter().filter(|f| **f != 0.0).count();
+        assert_eq!(
+            pushed, 0,
+            "{pushed} of {N} nodes are pushed with centring off"
+        );
+
+        // Switched on, each linked node is pulled by its own weight.
+        g.upload_positions(&x, &x, &x).expect("positions");
+        p.feature_flags = FeatureFlags::ENABLE_CENTERING;
+        g.execute(p).expect("step");
+        for (i, f) in read(&g.force_x)
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| i % 3 != 0)
+        {
+            let want = -x[i] * 0.5 * weight[i];
+            assert!(
+                (f - want).abs() < 1e-3 * want.abs().max(1.0),
+                "{i}: {f}, not {want}"
+            );
+        }
     }
 }
