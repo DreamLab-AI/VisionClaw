@@ -111,17 +111,30 @@ fn safe_copy_from_device<T: cust::memory::DeviceCopy>(
 /// Longest wait for queued work before a step is given up.
 const GPU_WAIT_LIMIT: Duration = Duration::from_secs(10);
 
-/// Ask `query` until the work it watches is done.
+/// Queries asked without a pause: short work, such as a reduction, is done by then.
+const EAGER_QUERIES: u32 = 64;
+
+/// Pause between two later queries. Whole kernels take milliseconds.
+const QUERY_PAUSE: Duration = Duration::from_micros(50);
+
+/// Ask `query` until the work it watches is done. A CUDA error is an error of that work.
 fn wait_until_ready(
     mut query: impl FnMut() -> CudaResult<EventStatus>,
     limit: Duration,
 ) -> Result<()> {
     let start = Instant::now();
-    while query().unwrap_or(EventStatus::Ready) != EventStatus::Ready {
+    let mut asked = 0;
+    // Debug, not Display: without a driver the library cannot put its error into words.
+    while query().map_err(|e| anyhow!("the GPU work failed: {e:?}"))? != EventStatus::Ready {
         if start.elapsed() > limit {
             return Err(anyhow!("GPU kernel execution timed out after {limit:?}"));
         }
-        std::thread::yield_now();
+        if asked < EAGER_QUERIES {
+            asked += 1;
+            std::hint::spin_loop();
+        } else {
+            std::thread::sleep(QUERY_PAUSE);
+        }
     }
     Ok(())
 }
@@ -1147,7 +1160,8 @@ impl UnifiedGPUCompute {
         Ok(())
     }
 
-    /// Wait for the step's kernels, then make their output the current state.
+    /// Wait for the step's kernels, then make their output the current state. If they failed or did
+    /// not end in time, the state and the step count stay as they were.
     fn finish_step(&mut self, query: impl FnMut() -> CudaResult<EventStatus>) -> Result<()> {
         wait_until_ready(query, GPU_WAIT_LIMIT)?;
         self.swap_buffers();
@@ -5602,5 +5616,126 @@ mod adr_2204_repulsion_gpu_tests {
         assert!(g.repulsion_uploaded);
         g.resize_buffers(N, g.num_edges).expect("resize");
         assert!(!g.repulsion_uploaded);
+    }
+}
+
+/// What the engine reads back is what the kernels wrote, and a step that failed changes nothing.
+#[cfg(test)]
+mod step_truth_tests {
+    use super::*;
+    use cust::error::CudaError;
+
+    /// The answer to a failed query is the failure, not "done".
+    #[test]
+    fn a_failed_query_fails_the_wait() {
+        let got = wait_until_ready(|| Err(CudaError::IllegalAddress), GPU_WAIT_LIMIT);
+        assert!(got.is_err(), "a CUDA error was taken for finished work");
+    }
+
+    #[test]
+    fn work_that_never_ends_is_given_up() {
+        let got = wait_until_ready(|| Ok(EventStatus::NotReady), Duration::from_millis(5));
+        assert!(got.is_err());
+    }
+
+    /// Waiting leaves the processor to others: about one query per sleep, after a short start.
+    #[test]
+    fn a_long_wait_does_not_spin() {
+        let (start, mut queries) = (Instant::now(), 0u32);
+        wait_until_ready(
+            || {
+                queries += 1;
+                Ok(if start.elapsed() < Duration::from_millis(40) {
+                    EventStatus::NotReady
+                } else {
+                    EventStatus::Ready
+                })
+            },
+            GPU_WAIT_LIMIT,
+        )
+        .expect("ready");
+        assert!(queries < 1000, "{queries} queries in 40 ms");
+    }
+}
+
+/// The same on the card. The step stream is held up by a sleeping host function, so a copy that
+/// does not wait for the stream always comes too early, not only now and then.
+#[cfg(test)]
+mod step_truth_gpu_tests {
+    use super::*;
+    use crate::models::simulation_params::FeatureFlags;
+    use cust::error::CudaError;
+
+    /// 12 blocks of 256: halving gives 6, 3, 1 and loses a slot at 3.
+    const N: usize = 3000;
+
+    fn engine() -> Option<(cust::context::Context, UnifiedGPUCompute)> {
+        let ctx = visionclaw_gpu::test_device::context("step_truth_gpu_tests")?;
+        let ptx = crate::utils::ptx::load_ptx_sync().expect("PTX");
+        let mut g = UnifiedGPUCompute::new(N, N, &ptx).expect("engine");
+        let at =
+            |k: usize| -> Vec<f32> { (0..N).map(|i| ((i * k) % 1009) as f32 - 504.0).collect() };
+        g.upload_positions(&at(7), &at(11), &at(13))
+            .expect("positions");
+        let offsets: Vec<i32> = (0..=N as i32).collect();
+        let cols: Vec<i32> = (0..N as i32).map(|i| (i + 1) % N as i32).collect();
+        g.upload_edges_csr(&offsets, &cols, &vec![1.0; N])
+            .expect("edges");
+        cust::context::CurrentContext::synchronize().expect("sync");
+        Some((ctx, g))
+    }
+
+    /// No force at all, and no stability check.
+    fn quiet() -> SimParams {
+        let mut p = SimParams::new();
+        p.feature_flags = 0;
+        p.stability_threshold = 0.0;
+        p.center_gravity_k = 0.0;
+        p.gravity = 0.0;
+        p.cluster_strength = 0.0;
+        p.temperature = 0.0;
+        p.viewport_bounds = 0.0;
+        p
+    }
+
+    fn hold_up(g: &UnifiedGPUCompute) {
+        g.stream
+            .add_callback(Box::new(|| std::thread::sleep(Duration::from_millis(200))))
+            .expect("host function");
+    }
+
+    fn read(buf: &DeviceBuffer<f32>) -> Vec<f32> {
+        cust::context::CurrentContext::synchronize().expect("sync");
+        let mut v = vec![0f32; buf.len()];
+        buf.copy_to(&mut v).expect("read");
+        v.truncate(N);
+        v
+    }
+
+    fn quiet_with_repel(repel_k: f32) -> SimParams {
+        let mut p = quiet();
+        p.repel_k = repel_k;
+        p
+    }
+
+    #[test]
+    #[ignore = "needs CUDA device"]
+    fn a_step_whose_wait_fails_changes_nothing() {
+        let Some((_ctx, mut g)) = engine() else {
+            return;
+        };
+        let before = (
+            g.iteration,
+            g.pos_in_x.as_device_ptr(),
+            g.vel_in_x.as_device_ptr(),
+        );
+        let got = g.finish_step(|| Err(CudaError::IllegalAddress));
+        let after = (
+            g.iteration,
+            g.pos_in_x.as_device_ptr(),
+            g.vel_in_x.as_device_ptr(),
+        );
+        assert!(got.is_err(), "the step reported success");
+        assert_eq!(before, after, "the buffers were swapped");
     }
 }
