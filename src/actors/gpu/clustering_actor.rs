@@ -55,7 +55,7 @@ pub struct ClusteringActor {
 
     /// The last community run somebody asked for that produced a grouping. An automatic run
     /// repeats it, so a reload does not replace a chosen resolution with the default.
-    last_community: Arc<std::sync::Mutex<Option<PerformGPUClustering>>>,
+    last_community: Arc<std::sync::Mutex<Option<CommunityDetectionParams>>>,
     /// The settings that found the communities on the wire, if Leiden or Louvain did: the next run
     /// with the same settings starts from these communities. Shared by the clones of the actor.
     last_search: Arc<std::sync::Mutex<LastSearch>>,
@@ -690,9 +690,12 @@ impl Handler<RunCommunityDetection> for ClusteringActor {
         let mut actor_clone = self.clone();
 
         Box::pin(async move {
-            actor_clone
+            let chosen = msg.params.clone();
+            let result = actor_clone
                 .perform_community_detection(msg.params, ClusterIds::Clear)
-                .await
+                .await?;
+            remember_choice(&actor_clone.last_community, chosen, result.modularity);
+            Ok(result)
         })
     }
 }
@@ -749,8 +752,8 @@ impl Handler<PerformGPUClustering> for ClusteringActor {
         let mut actor_clone = self.clone();
 
         Box::pin(async move {
-            let msg = repeat_last_choice(msg, &actor_clone.last_community);
-            match plan_run(&msg)? {
+            let plan = plan_run(&msg)?;
+            match repeat_last_choice(plan, msg.automatic, &actor_clone.last_community) {
                 RunPlan::Dbscan(params) => {
                     let (epsilon, min_points) = (params.epsilon, params.min_points);
                     let result = actor_clone.perform_dbscan_clustering(params).await?;
@@ -765,6 +768,7 @@ impl Handler<PerformGPUClustering> for ClusteringActor {
                     Ok(result.clusters)
                 }
                 RunPlan::Community(params, cluster_ids) => {
+                    let chosen = params.clone();
                     let result = actor_clone
                         .perform_community_detection(params, cluster_ids)
                         .await?;
@@ -772,7 +776,7 @@ impl Handler<PerformGPUClustering> for ClusteringActor {
                         return Err(rejected_run(result.modularity));
                     }
                     if !msg.automatic {
-                        *lock(&actor_clone.last_community) = Some(msg.clone());
+                        remember_choice(&actor_clone.last_community, chosen, result.modularity);
                     }
                     // Convert communities to Cluster format
                     Ok(result
@@ -832,16 +836,27 @@ fn for_the_graph_of_now<G: PartialEq, T>(
 /// An automatic run takes the method and parameters of the last community run somebody chose.
 /// A chosen run, or an automatic one with nothing to repeat, is what it says.
 fn repeat_last_choice(
-    msg: PerformGPUClustering,
-    last: &std::sync::Mutex<Option<PerformGPUClustering>>,
-) -> PerformGPUClustering {
-    match (msg.automatic, lock(last).as_ref()) {
-        (true, Some(chosen)) => PerformGPUClustering {
-            method: chosen.method.clone(),
-            params: chosen.params.clone(),
-            ..msg
-        },
-        _ => msg,
+    plan: RunPlan,
+    automatic: bool,
+    last: &std::sync::Mutex<Option<CommunityDetectionParams>>,
+) -> RunPlan {
+    match (plan, lock(last).as_ref()) {
+        (RunPlan::Community(_, ids), Some(chosen)) if automatic => {
+            RunPlan::Community(chosen.clone(), ids)
+        }
+        (plan, _) => plan,
+    }
+}
+
+/// Keep a community run somebody chose, by either route, for the next load (ADR-2244). One that
+/// found no clear grouping changed nothing on screen and is not kept.
+fn remember_choice(
+    last: &std::sync::Mutex<Option<CommunityDetectionParams>>,
+    chosen: CommunityDetectionParams,
+    modularity: f32,
+) {
+    if modularity >= MODULARITY_GATE {
+        *lock(last) = Some(chosen);
     }
 }
 
@@ -1549,30 +1564,42 @@ mod numbering_tests {
     #[test]
     fn an_automatic_run_repeats_the_last_chosen_community_run() {
         let last = std::sync::Mutex::new(None);
-        let auto = || request("leiden", serde_json::json!({"resolution": 1.0}), true);
+        let run = |method: &str, resolution: f32, automatic: bool| {
+            let params = serde_json::json!({ "resolution": resolution });
+            let plan = plan_run(&request(method, params, automatic)).unwrap();
+            let RunPlan::Community(p, ids) = repeat_last_choice(plan, automatic, &last) else {
+                panic!("{method} finds communities");
+            };
+            let kept = matches!(ids, ClusterIds::Keep);
+            (format!("{:?}", p.algorithm), p.resolution, kept)
+        };
+        assert_eq!(run("leiden", 1.0, true), ("Leiden".into(), Some(1.0), true));
 
-        let run = repeat_last_choice(auto(), &last);
+        let choice = |algorithm, resolution| CommunityDetectionParams {
+            algorithm,
+            max_iterations: None,
+            convergence_tolerance: None,
+            synchronous: None,
+            seed: None,
+            resolution: Some(resolution),
+        };
+        let louvain = choice(CommunityDetectionAlgorithm::Louvain, 2.5);
+        remember_choice(&last, louvain, MODULARITY_GATE);
         assert_eq!(
-            (run.method.as_str(), run.params.resolution),
-            ("leiden", Some(1.0))
+            run("leiden", 1.0, true),
+            ("Louvain".into(), Some(2.5), true)
+        );
+        assert_eq!(
+            run("communities", 0.7, false),
+            ("Leiden".into(), Some(0.7), false)
         );
 
-        *lock(&last) = Some(request(
-            "louvain",
-            serde_json::json!({"resolution": 2.5}),
-            false,
-        ));
-        let run = repeat_last_choice(auto(), &last);
+        // A run that found nothing clear is not repeated.
+        let unclear = choice(CommunityDetectionAlgorithm::Leiden, 9.0);
+        remember_choice(&last, unclear, MODULARITY_GATE - 0.01);
         assert_eq!(
-            (run.method.as_str(), run.params.resolution),
-            ("louvain", Some(2.5))
-        );
-        assert!(run.automatic, "it still keeps cluster ids");
-
-        let chosen = request("communities", serde_json::json!({"resolution": 0.7}), false);
-        assert_eq!(
-            repeat_last_choice(chosen, &last).params.resolution,
-            Some(0.7)
+            run("leiden", 1.0, true),
+            ("Louvain".into(), Some(2.5), true)
         );
     }
 

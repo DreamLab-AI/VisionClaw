@@ -141,14 +141,6 @@ impl Clone for UpdateGPUGraphData {
     }
 }
 
-#[derive(Message)]
-#[rtype(result = "Result<(), String>")]
-pub struct UploadConstraintsToGPU {
-    pub constraint_data: Vec<crate::models::constraints::ConstraintData>,
-    /// Optional correlation ID for message tracking (H4)
-    pub correlation_id: Option<MessageId>,
-}
-
 /// Message to set the ForceComputeActor address in OntologyConstraintActor
 #[derive(Message)]
 #[rtype(result = "()")]

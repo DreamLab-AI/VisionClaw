@@ -1,11 +1,9 @@
 //! Constraints that the ontology puts on the layout.
 //!
 //! OWL axioms become the constraints that the GPU force step applies:
-//! `ontology_constraint_mapper` maps the axioms of the corpus,
-//! `ontology_constraints` translates a reasoning report.
+//! `ontology_constraint_mapper` maps the axioms of the corpus.
 
 pub mod ontology_constraint_mapper;
-pub mod ontology_constraints;
 
 // The Phase 5 (ADR-01 D5) `LayoutEngine` trait + five engine implementations
 // (formerly `engines/`, feature-gated behind `physics-v2`) were removed —
@@ -14,10 +12,6 @@ pub mod ontology_constraints;
 // `src/layout/engines.rs::compute_layout` remains the (only) production path.
 
 pub use ontology_constraint_mapper::{map_axioms_to_constraints, LiveKernelKind};
-pub use ontology_constraints::{
-    OWLAxiom, OWLAxiomType, OntologyConstraintTranslator, OntologyInference,
-    OntologyReasoningReport,
-};
 
 pub use visionclaw_domain::models::constraints::{
     AdvancedParams, Constraint, ConstraintKind, ConstraintSet,

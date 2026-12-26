@@ -6,15 +6,11 @@
 //!   - `ApplyInferences`       — refs `services::owl_validator::RdfTriple`
 //!   - `GetOntologyReport`     — refs `services::owl_validator::ValidationReport`
 //!
-//! Everything below depends only on `actix`, `chrono`, `serde`, `std`,
-//! and `visionclaw_domain::models::constraints`.
+//! Everything below depends only on `actix`, `chrono`, `serde` and `std`.
 
 use actix::prelude::*;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
-
-use visionclaw_domain::models::constraints::ConstraintSet;
 
 // ---------------------------------------------------------------------------
 // Validation mode (shared by multiple message types)
@@ -96,32 +92,6 @@ pub struct GetOntologyHealthLegacy;
 // Ontology-Physics Integration Messages
 // ---------------------------------------------------------------------------
 
-#[derive(Message, Clone)]
-#[rtype(result = "Result<(), String>")]
-pub struct ApplyOntologyConstraints {
-    pub constraint_set: ConstraintSet,
-    pub merge_mode: ConstraintMergeMode,
-    pub graph_id: u32,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-pub enum ConstraintMergeMode {
-    Replace,
-    Merge,
-    AddIfNoConflict,
-}
-
-#[derive(Message)]
-#[rtype(result = "Result<(), String>")]
-pub struct SetConstraintGroupActive {
-    pub group_name: String,
-    pub active: bool,
-}
-
-#[derive(Message)]
-#[rtype(result = "Result<ConstraintStats, String>")]
-pub struct GetConstraintStats;
-
 #[derive(Message)]
 #[rtype(result = "Result<OntologyConstraintStats, String>")]
 pub struct GetOntologyConstraintStats;
@@ -134,13 +104,4 @@ pub struct OntologyConstraintStats {
     pub last_update_time_ms: f32,
     pub gpu_failure_count: u32,
     pub cpu_fallback_count: u32,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ConstraintStats {
-    pub total_constraints: usize,
-    pub active_constraints: usize,
-    pub constraint_groups: HashMap<String, usize>,
-    pub ontology_constraints: usize,
-    pub user_constraints: usize,
 }

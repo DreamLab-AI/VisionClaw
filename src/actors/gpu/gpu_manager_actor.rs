@@ -522,20 +522,6 @@ impl Handler<GetForceComputeActor> for GPUManagerActor {
     }
 }
 
-/// Upload constraints to GPU - routes to PhysicsSupervisor
-impl Handler<UploadConstraintsToGPU> for GPUManagerActor {
-    type Result = Result<(), String>;
-
-    fn handle(&mut self, msg: UploadConstraintsToGPU, ctx: &mut Self::Context) -> Self::Result {
-        let supervisors = self.get_supervisors(ctx)?;
-
-        match supervisors.physics.try_send(msg) {
-            Ok(_) => Ok(()),
-            Err(e) => Err(format!("Failed to delegate UploadConstraintsToGPU: {}", e)),
-        }
-    }
-}
-
 /// Get node data - routes to PhysicsSupervisor
 impl Handler<GetNodeData> for GPUManagerActor {
     type Result = ResponseActFuture<Self, Result<Vec<BinaryNodeData>, String>>;
@@ -598,23 +584,6 @@ impl Handler<SetSharedGPUContext> for GPUManagerActor {
                 );
                 Err(format!("Failed to distribute context: {}", e))
             }
-        }
-    }
-}
-
-/// Apply ontology constraints - routes to PhysicsSupervisor
-impl Handler<ApplyOntologyConstraints> for GPUManagerActor {
-    type Result = Result<(), String>;
-
-    fn handle(&mut self, msg: ApplyOntologyConstraints, ctx: &mut Self::Context) -> Self::Result {
-        let supervisors = self.get_supervisors(ctx)?;
-
-        match supervisors.physics.try_send(msg) {
-            Ok(_) => Ok(()),
-            Err(e) => Err(format!(
-                "Failed to delegate ApplyOntologyConstraints: {}",
-                e
-            )),
         }
     }
 }
