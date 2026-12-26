@@ -8,7 +8,7 @@
 
 import React, { useState } from 'react';
 import { Smartphone } from 'lucide-react';
-import { GlassPanel } from '../primitives/GlassPanel';
+import { CornerPanel, useCornerPanel } from '../primitives/CornerPanel';
 import { shortKey } from './decisionHistory';
 import { headsetSignerErrorMessage, validateNostrConnectInput, validatePairingInput } from './headsetSigner';
 import { useHeadsetSigner } from './useHeadsetSigner';
@@ -19,7 +19,7 @@ const INPUT_CLASS =
 export const HeadsetSignerPairing: React.FC = () => {
   const { pairings, loading, loadError, pairing, pair, unpair, codePairing, startCode, cancelCode } =
     useHeadsetSigner();
-  const [expanded, setExpanded] = useState(false);
+  const { open: expanded, setOpen: setExpanded, toggle } = useCornerPanel('left', 'headset-signer');
   const [deviceKey, setDeviceKey] = useState('');
   const [bunkerUri, setBunkerUri] = useState('');
   const [deviceCode, setDeviceCode] = useState('');
@@ -87,12 +87,10 @@ export const HeadsetSignerPairing: React.FC = () => {
   return (
     <div className="relative flex flex-col items-start gap-2" data-corner-item="headset-signer">
       {expanded && (
-        <GlassPanel
-          elevation="overlay"
+        <CornerPanel
+          side="left"
           data-testid="headset-signer-panel"
-          role="region"
           aria-label="Headset signer"
-          className="w-80 max-h-[60vh] overflow-y-auto p-3 text-foreground"
         >
           <div className="flex items-center justify-between mb-2">
             <span className="text-sm font-semibold">Headset signer</span>
@@ -303,7 +301,7 @@ export const HeadsetSignerPairing: React.FC = () => {
               ))}
             </ul>
           )}
-        </GlassPanel>
+        </CornerPanel>
       )}
 
       <button
@@ -311,7 +309,7 @@ export const HeadsetSignerPairing: React.FC = () => {
         data-testid="headset-signer-indicator"
         aria-label="Headset signer"
         aria-expanded={expanded}
-        onClick={() => setExpanded((v) => !v)}
+        onClick={toggle}
         className="cc-glass flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs text-foreground hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <Smartphone size={13} aria-hidden="true" />

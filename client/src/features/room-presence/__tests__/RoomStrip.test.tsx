@@ -57,7 +57,7 @@ beforeEach(() => {
   h.authListeners = []; h.messages = []; h.status = []; h.sent = [];
   localStorage.clear();
   useRoomStore.setState({ status: 'out', notice: null, participants: [], heads: new Map(), offView: new Set() });
-  useControlCenterUI.setState({ roomPanelOpen: false });
+  useControlCenterUI.setState({ cornerPanel: { left: null, right: null } });
 });
 
 describe('RoomStrip', () => {
@@ -231,12 +231,12 @@ describe('RoomStrip', () => {
     expect(chip.getAttribute('aria-controls')).toBe(panel.id);
     // Tab from the chip goes into the panel it opened.
     expect(chip.compareDocumentPosition(panel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(useControlCenterUI.getState().roomPanelOpen).toBe(true);
+    expect(useControlCenterUI.getState().cornerPanel.right).toBe('room');
     const name = screen.getByLabelText(/Your name/);
     name.focus();
     fireEvent.keyDown(name, { key: 'Escape' });
     expect(screen.queryByRole('region', { name: 'Shared room' })).toBeNull();
     expect(document.activeElement).toBe(chip);
-    expect(useControlCenterUI.getState().roomPanelOpen).toBe(false);
+    expect(useControlCenterUI.getState().cornerPanel.right).toBeNull();
   });
 });

@@ -29,7 +29,7 @@ import {
   Boxes, GitBranch, Bot, Sigma, Network, Zap, Link, Unlink,
   Puzzle, AlertTriangle, Info, Waves, ArrowUpRight,
 } from 'lucide-react';
-import { GlassPanel } from '../primitives/GlassPanel';
+import { CornerPanel } from '../primitives/CornerPanel';
 import { useBotsDataOptional } from '../../bots/contexts/BotsDataContext';
 import { useAgentRows } from '../../bots/hooks/useAgentRows';
 import { isActiveState, type AgentRow } from '../../bots/agentRows';
@@ -168,12 +168,10 @@ export const StatusFlyout: React.FC<StatusFlyoutProps> = ({ websocketStatus, spa
   const motionLabel = motion === 'morphing' ? 'Morphing' : motion === 'stale' ? 'Feed stale' : 'Settled';
 
   return (
-    <GlassPanel
-      elevation="overlay"
+    <CornerPanel
+      side="right"
       data-testid="status-flyout"
-      role="region"
       aria-label="System status detail"
-      className="w-72 max-h-[72vh] overflow-y-auto p-3 text-foreground"
     >
       <div className="mb-2 flex items-center gap-1.5">
         <Activity size={13} aria-hidden="true" className={isFullyConnected ? 'text-emerald-400' : 'text-amber-400'} />
@@ -290,7 +288,7 @@ export const StatusFlyout: React.FC<StatusFlyoutProps> = ({ websocketStatus, spa
       {/* (c) SpacePilot — connection, device name, connect button, and the
           support/secure-context guidance folded in from SpaceMouseStatus. */}
       <SpacePilotSection spacePilot={spacePilot} />
-    </GlassPanel>
+    </CornerPanel>
   );
 };
 

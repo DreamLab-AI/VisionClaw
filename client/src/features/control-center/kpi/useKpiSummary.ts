@@ -20,12 +20,15 @@ const REFRESH_MS = 60_000;
 export interface KpiSummaryState {
   tiles: KpiTileView[];
   loading: boolean;
+  /** The last request failed; `tiles` are what came before it, if anything did. */
+  failed: boolean;
   refresh: () => Promise<void>;
 }
 
 export function useKpiSummary(): KpiSummaryState {
   const [tiles, setTiles] = useState<KpiTileView[]>([]);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
   const mounted = useRef(true);
 
   const refresh = useCallback(async () => {
@@ -33,10 +36,12 @@ export function useKpiSummary(): KpiSummaryState {
       const raw = await unifiedApiClient.getData<unknown>('/kpi/summary');
       if (!mounted.current) return;
       setTiles(normaliseKpiSummary(raw));
+      setFailed(false);
     } catch (error) {
       // Fail-soft: an unavailable KPI endpoint leaves the last tiles rather than
       // crashing the control centre.
       logger.debug('kpi summary fetch skipped:', error);
+      if (mounted.current) setFailed(true);
     } finally {
       if (mounted.current) setLoading(false);
     }
@@ -52,5 +57,5 @@ export function useKpiSummary(): KpiSummaryState {
     };
   }, [refresh]);
 
-  return { tiles, loading, refresh };
+  return { tiles, loading, failed, refresh };
 }
