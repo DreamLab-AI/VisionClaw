@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 36170d76ee62ae105c8cedb99769ae90ab3626e7
+verified_commit: 38d8389ec93f140f6acb8901cbc919ae7bedd210
 verified_paths: [Cargo.toml, Cargo.lock, crates/vault/Cargo.toml, crates/vault/src/main.rs, crates/vault/tests/shared_layout.rs, src/services/corpus_source/local.rs]
 owner: jjohare
 review_trigger: a layout or discovery change, Ontomark dependency upgrade, or producer cutover
@@ -310,6 +310,10 @@ Where an earlier section says, in any wording, that the decision holds or is una
 ## Vault follow-ups, 2026-12-26 at `e3a1adb8e`
 
 `crates/vault/src/main.rs` gained options for `vault propose` and a verdict for `vault verify`. The discovery of the layout and its refusal with exit code 2 are unchanged. The clauses hold.
+
+## The fifth read, 2026-12-26 at `38d8389ec`
+
+`Cargo.lock` gains one edge, `vault-core` to `similar`, a crate it held already. The `ontomark-compile` entry, both layout features and the refusal with exit code 2 are unchanged. The clauses hold.
 
 ## The estate's libraries, 2026-12-26 at `868a4db1a`
 

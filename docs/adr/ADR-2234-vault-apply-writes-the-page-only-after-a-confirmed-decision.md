@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 4f0f2d92a7e5e87e69e95ff4fddbcb4d982433e4
+verified_commit: 38d8389ec93f140f6acb8901cbc919ae7bedd210
 verified_paths: [crates/vault-core/src/apply.rs, crates/vault-core/src/proposal.rs, crates/vault-core/src/page.rs, crates/vault-core/src/patch.rs, crates/vault/src/verify.rs, crates/vault/tests/apply_cli.rs, crates/vault/src/propose.rs, src/services/vault_verify.rs, crates/vault/src/nostr.rs, crates/vault/src/main.rs, src/services/vault_apply.rs, src/services/vault_files.rs, crates/vault-core/src/header_edit.rs, crates/vault/src/history.rs, src/adapters/sqlite_enrichment_repository/approval_rule.rs, src/actors/case_application.rs, src/services/acsp/forum_confirmation.rs, src/adapters/sqlite_enrichment_repository/lifecycle.rs]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; a change to the forum's receipt endpoint (authority or stage ladder); a forum route that lists admins; grouped (multi-page) proposals becoming appliable; a demand that vault cases be applied by the server
@@ -386,3 +386,14 @@ Both notes above were compared with the code when they were written. The clauses
 ## Merged with the small repairs, 2026-12-26 at `4f0f2d92a`
 
 Three changes met in a merge: the check of a page's history, the roster rule for generators and new tests for refusals (`apply.rs`, `vault_apply.rs`). Read together: the refusals those tests name come before the check, so they answer as they did; the replay's use of the roster is in the note of ADR-2221. The clauses hold.
+
+## The fifth read, 2026-12-26 at `38d8389ec`
+
+An independent read of the points above found two ways past them. Both are closed.
+
+1. **What git says does not depend on anybody's settings (completes point 2 of the note of 26 December).** The history was read with `git log`, which obeys the settings of the reader and of the repository. With `log.follow`, a page renamed into place lost its earlier reviews, and `vault apply` wrote over a signed change. With `log.showSignature` and signed commits, the reader passed over the lines it did not know, and with them a review. It now reads `git rev-list` and `git diff-tree`, whose output is for programs, and anything it does not understand makes the history unread (`HISTORY NOT READ`, `HISTORY_UNREADABLE`).
+2. **Everything the signer was told is checked (completes point 1 of that note).** `vault apply` compared the verdict and the missing decisions, not the lines nobody signed. It now makes that list, and what it is compared with, again with the function `vault propose` uses, and refuses a proposal that differs (`NOT_TOLD`). A page nobody has reviewed may still be written over, but not when its signer was told that it is `VERIFIED`.
+
+Egyptian hieroglyph and shorthand format controls and the object replacement character are now named as characters not shown. Wide and no-break spaces are not, and the README says so.
+
+Tests: `apply_cli.rs` runs the command against a repository with both settings on, and with five altered checks; `vault-core` covers a signed commit and output that is not understood. Undoing each repair makes a test fail. The other points of the record hold.

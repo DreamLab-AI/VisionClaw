@@ -26,6 +26,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   page, which signed corrections are missing and which lines nobody signed; `vault apply` refuses it without that, or if it
   would keep a rejected change. New options for it: `--forum-api` and `--events`.
 - Characters that are not shown are named in every proposal.
+- The history is read with git commands that the settings of the reader or the repository do not change (`log.follow`, `log.showSignature`),
+  and output that is not understood is `HISTORY NOT READ`, never passed over.
+- `vault apply` works out the lines nobody signed again, and refuses a proposal whose list is not the same (`NOT_TOLD`).
 - New exit codes. `vault verify`: 17 to 20. `vault apply`: 5, the page is written and only the receipt is outstanding.
 
 ### 2026-12-26: small repairs

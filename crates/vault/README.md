@@ -279,8 +279,8 @@ wrong with one of them. So the proposal also carries `page_check`: the verdict
 of `vault verify` on the page, every decision git history holds that is not on
 it, and every line changed since the last version that signed changes made. Give
 `--forum-api` or `--events` for it. `vault apply` makes the check again and
-refuses a proposal that did not say what it finds (`NOT_TOLD`), and one that
-would keep a change a person has rejected (`OVERTURNED_BENEATH`). A shallow or
+refuses a proposal whose verdict, decisions or changed lines are not what it
+finds (`NOT_TOLD`), and one that would keep a change a person has rejected (`OVERTURNED_BENEATH`). A shallow or
 unreadable history is no reason for `--whole-page`; repair the checkout. The
 forum's relay takes 65,536 bytes, so a page of about 60 kB cannot be changed in
 this way.
@@ -288,7 +288,8 @@ this way.
 **Characters nobody sees** (zero-width, direction-changing, tag and control
 characters) are named in the proposal, with how many and the first line; one that
 does not name them is refused (`HIDDEN_CHARACTERS`). An HTML comment, trailing
-blanks and very long lines are not named.
+blanks, very long lines, and wide or no-break spaces (which look like a space)
+are not named.
 
 **Which verb applies what.** `approve` applies what the case proposes.
 `promote` ("raise to stable") applies a content or schema proposal and not a
@@ -304,7 +305,10 @@ change, its creation, or a change whose diff showed the whole page; and when
 every signed change git history holds of the page, on any branch, is on it or
 was overturned. It takes the earlier pages from the checkout's git history, so
 **commit a page before proposing a change to it, and again after applying it**;
-when the history does not hold one, the verdict is `CONTENT UNPROVEN`. A run
+when the history does not hold one, the verdict is `CONTENT UNPROVEN`. A page no
+commit holds has no history: a copy of one with its stamps taken off reads
+`NOT REVIEWED`. Digests are over the exact bytes, so a checkout that rewrites
+line ends (`core.autocrlf=true`) makes honest pages fail; turn it off. A run
 over the whole vault reads every version of every page once: on a vault of about
 10,000 pages with 170,000 versions that took about half a minute. Naming pages
 reads only theirs.
