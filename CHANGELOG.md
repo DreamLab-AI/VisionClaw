@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 2026-12-26: small repairs
+
+- A node that two people hold stays held until both have let go. The first to let go used to end it for the pause of the
+  layout.
+- The provenance of a page's version and of its closing says that its author is an agent, as the standard asks.
+- The server builds again without its own pods.
+- `vault apply`: six refusals that had no test have one.
+- Gone: pins in the desktop's graph worker and a type of user settings, neither of which anything used. A log line no longer
+  says that a stored filter was applied at sign-in.
+
 ### 2026-12-26: credentials in a page's header
 
 - `vault validate` and `vault build` look for credentials in the header of a page too, and there also for a word under a

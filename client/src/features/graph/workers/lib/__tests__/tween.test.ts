@@ -16,9 +16,6 @@ function makeInput(overrides: Partial<TweenInput> = {}): TweenInput {
     tgtPos: overrides.tgtPos ?? new Float32Array(nodeCount * 3),
     vel: overrides.vel ?? new Float32Array(nodeCount * 3),
     nodeCount,
-    pinnedNodeIds: overrides.pinnedNodeIds ?? new Set(),
-    nodeIdMap: overrides.nodeIdMap ?? new Map([['n0', 0]]),
-    nodeIds: overrides.nodeIds ?? ['n0'],
     tweenSettings: overrides.tweenSettings ?? DEFAULT_SETTINGS,
     deltaTime: overrides.deltaTime ?? 0.016,
     ...overrides,
@@ -85,23 +82,11 @@ describe('tickTween', () => {
     expect(result.totalMovement).toBeGreaterThan(0);
   });
 
-  it('skips pinned nodes', () => {
-    const cur = new Float32Array([0, 0, 0]);
-    const tgt = new Float32Array([100, 0, 0]);
-    const pinnedNodeIds = new Set([0]);
-    const nodeIdMap = new Map([['n0', 0]]);
-    const input = makeInput({ curPos: cur, tgtPos: tgt, pinnedNodeIds, nodeIdMap });
-    tickTween(input);
-    // Position must not have changed
-    expect(cur[0]).toBe(0);
-  });
-
   it('processes multiple nodes independently', () => {
     const nodeCount = 3;
     const cur = new Float32Array([0,0,0, 5,5,5, 0,0,0]);
     const tgt = new Float32Array([10,0,0, 5,5,5, 0,0,0]);
-    const nodeIdMap = new Map([['n0', 0], ['n1', 1], ['n2', 2]]);
-    const input = makeInput({ curPos: cur, tgtPos: tgt, nodeCount, nodeIds: ['n0','n1','n2'], nodeIdMap });
+    const input = makeInput({ curPos: cur, tgtPos: tgt, nodeCount });
     tickTween(input);
     expect(cur[0]).toBeGreaterThan(0); // node 0 moved
     expect(cur[3]).toBe(5);            // node 1 unchanged (at target)

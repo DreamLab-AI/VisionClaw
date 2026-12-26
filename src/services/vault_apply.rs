@@ -2240,6 +2240,74 @@ mod tests {
         assert_eq!(w.page(), BEFORE);
     }
 
+    /// The request a case was opened with is what is applied: once its journal entry is gone or
+    /// altered, nothing is, though the forum still has the case.
+    #[tokio::test]
+    async fn a_recorded_request_that_is_gone_or_altered_is_refused() {
+        let w = World::new().await;
+        let (request, case_id) = w.propose(&proposal());
+        assert_eq!(code(&w.apply(&case_id).await), "NO_DECISION");
+        w.decide(&human(), &request, "approve");
+        let entry = w.journal.join(format!("{}.json", request.id.to_hex()));
+        let genuine = std::fs::read_to_string(&entry).unwrap();
+        let altered = genuine.replace("understated", "overstated");
+        assert_ne!(altered, genuine);
+        std::fs::write(&entry, altered).unwrap();
+        assert_eq!(code(&w.apply(&case_id).await), "INVALID_REQUEST");
+        std::fs::remove_file(&entry).unwrap();
+        assert_eq!(code(&w.apply(&case_id).await), "REQUEST_MISSING");
+        assert_eq!(w.page(), BEFORE);
+        // Control: the genuine entry is applied.
+        std::fs::write(&entry, genuine).unwrap();
+        let o = w.apply(&case_id).await;
+        assert!(matches!(o, VaultApplyOutcome::Applied { .. }), "{o:?}");
+    }
+
+    #[tokio::test]
+    async fn a_case_that_ran_out_is_never_applied() {
+        let w = World::new().await;
+        let (request, case_id) = w.propose(&proposal());
+        assert_eq!(code(&w.apply(&case_id).await), "NO_DECISION");
+        assert!(w.repo.expire_if_pending(&case_id).await.unwrap());
+        w.decide(&human(), &request, "approve");
+        assert_eq!(code(&w.apply(&case_id).await), "CLOSED");
+        assert_eq!(w.page(), BEFORE);
+    }
+
+    #[tokio::test]
+    async fn a_page_that_cannot_be_read_is_refused_and_left_alone() {
+        let w = World::new().await;
+        let (request, case_id) = w.propose(&proposal());
+        w.decide(&human(), &request, "approve");
+        let page = w.vault.join(format!("{PAGE}.md"));
+        std::fs::write(&page, b"\xff\xfe").unwrap();
+        assert_eq!(code(&w.apply(&case_id).await), "PAGE_UNREADABLE");
+        assert_eq!(std::fs::read(&page).unwrap(), b"\xff\xfe");
+        assert!(w.forum.lock().unwrap().accepted.is_empty());
+    }
+
+    /// A vault this process may not write to.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_page_that_cannot_be_written_is_refused_and_nothing_is_posted() {
+        use std::os::unix::fs::PermissionsExt;
+        let w = World::new().await;
+        let (request, case_id) = w.propose(&proposal());
+        w.decide(&human(), &request, "approve");
+        let mode = |m| std::fs::set_permissions(&w.vault, PermissionsExt::from_mode(m)).unwrap();
+        mode(0o555);
+        if std::fs::write(w.vault.join("probe"), "").is_ok() {
+            mode(0o755);
+            eprintln!("skipped: this user may write anywhere");
+            return;
+        }
+        let refused = code(&w.apply(&case_id).await);
+        mode(0o755);
+        assert_eq!(refused, "WRITE_FAILED");
+        assert_eq!(w.page(), BEFORE);
+        assert!(w.forum.lock().unwrap().accepted.is_empty());
+    }
+
     /// Not in force: an approval the forum's chain overturned, recorded at
     /// the point of use; and a custodial approval in production.
     #[tokio::test]

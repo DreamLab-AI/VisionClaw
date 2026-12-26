@@ -58,11 +58,11 @@ pub mod voice_intent_client;
 pub mod community_labels;
 pub mod inferred_edge_materialiser;
 pub mod node_analytics;
-#[cfg(feature = "solid-pod-embed")]
 pub mod ontology_checkpoint;
 pub mod ontology_class_index;
 #[cfg(feature = "solid-pod-embed")]
 pub mod ontology_generation;
+#[cfg(feature = "solid-pod-embed")]
 pub mod ontology_pull;
 pub mod ontology_query_service;
 pub mod ontology_view_reasoner;

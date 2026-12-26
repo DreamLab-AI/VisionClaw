@@ -6,7 +6,7 @@
 use actix::prelude::*;
 use actix::MessageResult;
 use log::{debug, error, info, warn};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc,
@@ -118,9 +118,11 @@ pub struct PhysicsOrchestratorActor {
     /// (~60 fps).  In FastSettle mode it is 0 (fire as fast as GPU can compute).
     pipeline_target_interval: Duration,
 
-    /// Nodes any client currently holds (`Dragged` adds, `Released` removes). While non-empty
-    /// the pipeline does not sleep between steps and no equilibrium auto-pause can latch.
-    held_nodes: std::collections::HashMap<u32, u64>,
+    /// Every (node, holder) with the node in hand (`Dragged` adds, `Released` removes). Two people
+    /// may have hold of one node; only a grab is told here, not who moved it last, so it stays held
+    /// until both let go. While non-empty the pipeline does not sleep between steps and no
+    /// equilibrium auto-pause can latch.
+    held_nodes: HashSet<(u32, u64)>,
 
     /// Whether the CPU fallback warning has been logged (log at most once).
     cpu_fallback_warned: bool,
@@ -250,7 +252,7 @@ impl PhysicsOrchestratorActor {
             pipeline_step_pending: false,
             pipeline_step_pending_since: None,
             pipeline_target_interval: Duration::from_millis(16),
-            held_nodes: std::collections::HashMap::new(),
+            held_nodes: HashSet::new(),
             cpu_fallback_warned: false,
             gpu_init_started_at: None,
             engine_failures: 0,
@@ -1248,15 +1250,16 @@ impl Handler<PhysicsPauseMessage> for PhysicsOrchestratorActor {
     }
 }
 
-fn track_hold_owner(holds: &mut HashMap<u32, u64>, msg: &NodeInteractionMessage) {
+fn track_hold(holds: &mut HashSet<(u32, u64)>, msg: &NodeInteractionMessage) {
+    let grab = (msg.node_id, msg.holder);
     match msg.interaction_type {
         NodeInteractionType::Dragged => {
-            holds.insert(msg.node_id, msg.holder);
+            holds.insert(grab);
         }
-        NodeInteractionType::Released if holds.get(&msg.node_id) == Some(&msg.holder) => {
-            holds.remove(&msg.node_id);
+        NodeInteractionType::Released => {
+            holds.remove(&grab);
         }
-        _ => {}
+        NodeInteractionType::Selected => {}
     }
 }
 
@@ -1266,7 +1269,7 @@ impl Handler<NodeInteractionMessage> for PhysicsOrchestratorActor {
     fn handle(&mut self, msg: NodeInteractionMessage, ctx: &mut Self::Context) -> Self::Result {
         info!("Node interaction detected: {:?}", msg.interaction_type);
 
-        track_hold_owner(&mut self.held_nodes, &msg);
+        track_hold(&mut self.held_nodes, &msg);
 
         // A drag does not wake a frozen layout. Whether the held node itself still follows the
         // hand is decided in ForceComputeActor::publish_frozen_frame, not here.
@@ -2276,31 +2279,57 @@ mod tests {
             interaction_type,
             position: None,
         };
-        track_hold_owner(&mut actor.held_nodes, &msg(1, NodeInteractionType::Dragged));
-        track_hold_owner(&mut actor.held_nodes, &msg(2, NodeInteractionType::Dragged));
-        track_hold_owner(
+        track_hold(&mut actor.held_nodes, &msg(1, NodeInteractionType::Dragged));
+        track_hold(&mut actor.held_nodes, &msg(2, NodeInteractionType::Dragged));
+        track_hold(
             &mut actor.held_nodes,
             &msg(1, NodeInteractionType::Released),
         );
         assert_eq!(actor.effective_interval(), Duration::ZERO);
-        track_hold_owner(
+        track_hold(
             &mut actor.held_nodes,
             &msg(2, NodeInteractionType::Released),
         );
         assert_eq!(actor.effective_interval(), Duration::from_millis(16));
     }
 
+    /// The first person goes on moving a node a second one grabbed: the card gives it back to the
+    /// first, and nothing here says so. The second letting go must not end the hold.
+    #[tokio::test]
+    async fn a_node_two_people_hold_is_held_until_both_let_go() {
+        for (first, second) in [(1, 2), (2, 1)] {
+            let mut actor = held_actor();
+            let mut tell = |holder, interaction_type| {
+                let msg = NodeInteractionMessage {
+                    node_id: 7,
+                    holder,
+                    interaction_type,
+                    position: None,
+                };
+                track_hold(&mut actor.held_nodes, &msg);
+                actor.effective_interval()
+            };
+            tell(1, NodeInteractionType::Dragged);
+            tell(2, NodeInteractionType::Dragged);
+            assert_eq!(tell(first, NodeInteractionType::Released), Duration::ZERO);
+            assert_eq!(
+                tell(second, NodeInteractionType::Released),
+                Duration::from_millis(16)
+            );
+        }
+    }
+
     #[tokio::test]
     async fn a_held_node_removes_the_continuous_step_pause_and_a_release_restores_it() {
         let mut actor = held_actor();
         assert_eq!(actor.effective_interval(), Duration::from_millis(16));
-        actor.held_nodes.insert(7, 1);
+        actor.held_nodes.insert((7, 1));
         assert_eq!(actor.effective_interval(), Duration::ZERO);
         // A second hand, then one let go: still held.
-        actor.held_nodes.insert(8, 1);
-        actor.held_nodes.remove(&7);
+        actor.held_nodes.insert((8, 1));
+        actor.held_nodes.remove(&(7, 1));
         assert_eq!(actor.effective_interval(), Duration::ZERO);
-        actor.held_nodes.remove(&8);
+        actor.held_nodes.remove(&(8, 1));
         assert_eq!(actor.effective_interval(), Duration::from_millis(16));
     }
 
@@ -2344,7 +2373,7 @@ mod tests {
         );
         actor.simulation_params.is_physics_paused = false;
         actor.simulation_params.equilibrium_stability_counter = 99;
-        actor.held_nodes.insert(1, 1);
+        actor.held_nodes.insert((1, 1));
         actor.check_equilibrium_and_auto_pause();
         assert!(
             !actor.simulation_params.is_physics_paused,
