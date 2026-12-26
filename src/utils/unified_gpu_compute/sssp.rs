@@ -2,6 +2,7 @@
 
 use super::construction::UnifiedGPUCompute;
 use anyhow::{anyhow, Result};
+use cust::context::Context;
 use cust::launch;
 use cust::memory::{AsyncCopyDestination, DeviceBuffer};
 
@@ -92,7 +93,10 @@ impl UnifiedGPUCompute {
             ));
         }
         self.sssp_available = false;
+        // Before the kept distances go: freeing them needs the context too.
+        let ctx = Context::new(self.device);
         self.sssp_device_distances = None;
+        let _ctx = ctx.map_err(|e| anyhow!("Failed to set CUDA context for SSSP: {}", e))?;
         self.require_graph_capacity(SSSP_BUFFERS)?;
 
         let result = self.relax_from(source_idx, delta);

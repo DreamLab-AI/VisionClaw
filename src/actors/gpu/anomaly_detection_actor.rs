@@ -41,7 +41,7 @@ impl AnomalyDetectionActor {
 
 /// One finished detection. `scores[i]` belongs to graph node `node_ids[i]`: buffer slots are
 /// translated here, once, so nothing downstream can take a slot for a node id.
-struct Detection {
+pub(super) struct Detection {
     method: AnomalyDetectionMethod,
     scores: Vec<f32>,
     densities: Option<Vec<f32>>,
@@ -163,7 +163,7 @@ impl Detection {
         }
     }
 
-    fn into_result(self, threshold: f32, computation_time_ms: u64) -> AnomalyResult {
+    pub(super) fn into_result(self, threshold: f32, computation_time_ms: u64) -> AnomalyResult {
         let anomalies = self.anomalies(threshold);
         let magnitudes = || anomalies.iter().map(|a| a.anomaly_score.abs());
         let stats = AnomalyDetectionStats {
@@ -196,6 +196,28 @@ impl Detection {
             threshold,
         }
     }
+}
+
+/// Run `params` on the resident graph, off the async workers: the engine lock is a std Mutex held
+/// across GPU work.
+pub(super) async fn detect(
+    context: Arc<SharedGPUContext>,
+    params: AnomalyParams,
+) -> Result<Detection, String> {
+    tokio::task::spawn_blocking(move || {
+        let mut unified_compute = match context.unified_compute.lock() {
+            Ok(guard) => guard,
+            Err(poisoned) => {
+                warn!("Anomaly detection: GPU mutex was poisoned, recovering");
+                poisoned.into_inner()
+            }
+        };
+        Detection::run(&mut unified_compute, &params)
+    })
+    .await
+    .map_err(|e| format!("GPU blocking task panicked: {e}"))
+    .and_then(|result| result)
+    .inspect_err(|e| error!("Anomaly detection: {e}"))
 }
 
 impl Default for AnomalyDetectionActor {
@@ -236,23 +258,8 @@ impl Handler<RunAnomalyDetection> for AnomalyDetectionActor {
         let node_analytics = self.node_analytics.clone();
 
         let detection = async move {
-            // The engine lock is a std Mutex held across GPU work, so take it off the async
-            // workers.
             let started = std::time::Instant::now();
-            let detection = tokio::task::spawn_blocking(move || {
-                let mut unified_compute = match shared_ctx.unified_compute.lock() {
-                    Ok(guard) => guard,
-                    Err(poisoned) => {
-                        warn!("AnomalyDetectionActor: GPU mutex was poisoned, recovering");
-                        poisoned.into_inner()
-                    }
-                };
-                Detection::run(&mut unified_compute, &params)
-            })
-            .await
-            .map_err(|e| format!("GPU blocking task panicked: {e}"))
-            .and_then(|result| result)
-            .inspect_err(|e| error!("AnomalyDetectionActor: {e}"))?;
+            let detection = detect(shared_ctx, params).await?;
 
             // ADR-014 DL4 / ADR-031 D3-D4: this actor is the single writer of
             // node_analytics.anomaly.

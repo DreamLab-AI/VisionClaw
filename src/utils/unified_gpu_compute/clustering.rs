@@ -359,16 +359,6 @@ impl UnifiedGPUCompute {
         })
     }
 
-    /// LOF scores and local densities with neighbours limited to `radius`.
-    pub fn run_lof_anomaly_detection(
-        &mut self,
-        k_neighbors: i32,
-        radius: f32,
-    ) -> Result<(Vec<f32>, Vec<f32>)> {
-        let run = self.detect_lof_outliers(k_neighbors, Some(radius), f32::INFINITY)?;
-        Ok((run.scores, run.densities))
-    }
-
     pub fn run_zscore_anomaly_detection(&mut self, feature_data: &[f32]) -> Result<Vec<f32>> {
         let _ctx = Context::new(self.device)
             .map_err(|e| anyhow!("Failed to set CUDA context for z-scores: {}", e))?;
@@ -525,10 +515,10 @@ mod gpu_tests {
         );
         assert!(worst < 1e-3, "worst difference {worst}");
         // The threshold used to be passed as the radius, which leaves the outlier no neighbours.
-        let (scores, _) = engine(&points, true)
-            .run_lof_anomaly_detection(20, 1.5)
+        let within = engine(&points, true)
+            .detect_lof_outliers(20, Some(1.5), 1.5)
             .expect("lof");
-        assert_eq!(scores[600], 1.0);
+        assert_eq!(within.scores[600], 1.0);
     }
 
     #[test]
@@ -543,7 +533,9 @@ mod gpu_tests {
         );
         // Every pair lies within 1,200, so that radius changes nothing.
         assert_eq!(
-            gpu.run_lof_anomaly_detection(32, 1_200.0).unwrap().0,
+            gpu.detect_lof_outliers(32, Some(1_200.0), 1.5)
+                .unwrap()
+                .scores,
             at_limit
         );
         // Nothing lies within 0.001 of anything: no neighbourhood, no opinion.
@@ -578,6 +570,68 @@ mod gpu_tests {
         let short = gpu.run_kmeans_clustering(3, 100, 0.001, 42).unwrap();
         assert_eq!(short.0, labels);
         assert_eq!(short.2, inertia);
+    }
+
+    /// Cluster numbers from 1 in order of appearance, 0 for noise, as the engine gives them.
+    fn dbscan_reference(points: &[[f32; 3]], eps: f32, neighbours: i32) -> Vec<i32> {
+        let plane: Vec<visionclaw_analytics_oracle::Pt> = points
+            .iter()
+            .map(|p| [f64::from(p[0]), f64::from(p[1])])
+            .collect();
+        let mut seen = Vec::new();
+        // The reference counts the point itself among its neighbours, the kernel does not.
+        visionclaw_analytics_oracle::dbscan(&plane, f64::from(eps), neighbours as usize + 1)
+            .into_iter()
+            .map(|cluster| {
+                let Some(cluster) = cluster else { return 0 };
+                let at = seen.iter().position(|&c| c == cluster);
+                at.unwrap_or_else(|| {
+                    seen.push(cluster);
+                    seen.len() - 1
+                }) as i32
+                    + 1
+            })
+            .collect()
+    }
+
+    #[test]
+    #[ignore = "needs GPU: real CUDA device + compiled PTX (run with --ignored)"]
+    fn dbscan_does_not_join_clusters_through_a_border_point() {
+        // Two 3 x 3 lattices 2.8 apart, and between them a point within 1.5 of one core point of
+        // each. Its two neighbours do not make it a core point.
+        let lattice = |x: f32| (0..9).map(move |i| [x + (i % 3) as f32, (i / 3) as f32, 0.0]);
+        let mut points: Vec<[f32; 3]> = lattice(0.0).collect();
+        points.push([3.4, 1.0, 0.0]);
+        points.extend(lattice(4.8));
+        points.push([50.0, 50.0, 0.0]);
+        let want = dbscan_reference(&points, 1.5, 3);
+        assert_eq!((want[0], want[9], want[10], want[19]), (1, 1, 2, 0));
+        let got = engine(&points, true)
+            .run_dbscan_clustering(1.5, 3)
+            .expect("DBSCAN");
+        assert_eq!(got, want, "two lattices and the point between them");
+
+        // At most 60 points, so no neighbour list is cut short.
+        let mut seed = 31u64;
+        let mut wrong = Vec::new();
+        let mut several = 0;
+        for case in 0..60 {
+            let points: Vec<[f32; 3]> = (0..60)
+                .map(|_| [lcg(&mut seed) * 10.0, lcg(&mut seed) * 10.0, 0.0])
+                .collect();
+            let (eps, neighbours) = (0.9 + 0.1 * (case % 8) as f32, 3 + case % 4);
+            let want = dbscan_reference(&points, eps, neighbours);
+            several += usize::from(want.iter().any(|&c| c > 1));
+            let got = engine(&points, true)
+                .run_dbscan_clustering(eps, neighbours)
+                .expect("DBSCAN");
+            if got != want {
+                wrong.push(case);
+            }
+        }
+        println!("60 random layouts, {several} with several clusters; wrong: {wrong:?}");
+        assert!(several > 20);
+        assert!(wrong.is_empty(), "wrong: {wrong:?}");
     }
 
     /// Centroids, sizes and inertia against the same sums done here in f64. The kernels add up

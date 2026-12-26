@@ -189,6 +189,9 @@ __global__ void pagerank_dangling_distribute_kernel(
 
 // C-style wrappers for Rust FFI
 extern "C" {
+    // These calls return no error. CUDA keeps the last one of the thread: pagerank_init forgets
+    // what was there, and pagerank_check_convergence reports what came since.
+
     /**
      * Initialize PageRank values
      */
@@ -200,6 +203,7 @@ extern "C" {
         int block_size = 256;
         int grid_size = (num_nodes + block_size - 1) / block_size;
 
+        cudaGetLastError();
         pagerank_init_kernel<<<grid_size, block_size, 0, (cudaStream_t)stream>>>(
             pagerank,
             num_nodes
@@ -244,7 +248,8 @@ extern "C" {
     }
 
     /**
-     * Check convergence
+     * Check convergence: the summed change of the scores, or, if this or any call since
+     * pagerank_init failed, its cudaError_t as a negative number.
      */
     float pagerank_check_convergence(
         const float* pagerank_old,
@@ -270,13 +275,14 @@ extern "C" {
         cudaMemcpyAsync(host_buffer, diff_buffer, grid_size * sizeof(float),
                        cudaMemcpyDeviceToHost, (cudaStream_t)stream);
         cudaStreamSynchronize((cudaStream_t)stream);
+        cudaError_t err = cudaGetLastError();
 
-        for (int i = 0; i < grid_size; i++) {
+        for (int i = 0; err == cudaSuccess && i < grid_size; i++) {
             total_diff += host_buffer[i];
         }
         delete[] host_buffer;
 
-        return total_diff;
+        return err == cudaSuccess ? total_diff : -(float)err;
     }
 
     /**
@@ -311,9 +317,7 @@ extern "C" {
         // Transient per-block partial-sum buffer.
         float* dangling_partial = nullptr;
         if (cudaMalloc(&dangling_partial, grid_size * sizeof(float)) != cudaSuccess) {
-            // Allocation failure: leave pagerank_new untouched (no dangling
-            // contribution) rather than corrupt it. Caller's convergence check
-            // still terminates; the result degrades gracefully on OOM.
+            // Leave pagerank_new untouched: pagerank_check_convergence reports the error.
             return;
         }
 
