@@ -131,7 +131,7 @@ sorts oldest first and badges each case's age.
    removes the row from the scan), not tested.
 4. The forum halves of EXP-AC-002, EXP-AC-004 and EXP-AC-006 are open. This ADR
    closes only the VisionClaw clauses.
-5. The server rationale gate reads the case's *declared* `risk_tier`, so an agent
+5. *Closed for elevations on 2026-12-26: see the last amendment.* The server rationale gate reads the case's *declared* `risk_tier`, so an agent
    that under-declares its own tier escapes it. *Restated 2026-10-02 after
    tracing the data path; the earlier text assumed the forum's tier would arrive
    on the case row.* It will not arrive there unaided:

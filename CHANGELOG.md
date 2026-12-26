@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 2026-12-26: elevations ask for a reason
+
+- Every request to elevate a concept or a decision into the public corpus now declares the highest risk tier, in the signed request
+  and on its case. Whoever decides must write down why, here and at the forum. Cases opened before this declare none, as before.
+
 ### 2026-12-26: decisions and backups
 
 - "Promote" and "demote" at a high or critical risk need a written reason, like every other decision and as the forum asks.
