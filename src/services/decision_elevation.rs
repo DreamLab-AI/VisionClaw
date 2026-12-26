@@ -239,8 +239,8 @@ fn unwikilink(items: &[String]) -> Vec<String> {
 ///   * `resource` = the decision URN (the old json-ld `@id`);
 ///   * `status: draft` — an elevated decision is a proposal until a human 31403
 ///     promotes it;
-///   * `generated: {by: process:visionclaw/<version>, at: <RFC3339>}` — the OKF
-///     trust stamp, carrying the *summary* provenance only;
+///   * `generated: {by: <the agent's did:nostr>, via: process:visionclaw/<version>,
+///     at: <RFC3339>}` — the OKF trust stamp, carrying the *summary* provenance only;
 ///   * the five causal edge sets as declared relation keys
 ///     ([`DECISION_RELATION_KEYS`]);
 ///   * `public: true`, as before — without it the §V4 gate reads every drafted
