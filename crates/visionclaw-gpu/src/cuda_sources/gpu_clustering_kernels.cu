@@ -14,6 +14,7 @@
 #include <cub/cub.cuh>
 #include <curand_kernel.h>
 #include <cfloat>
+#include <climits>
 #include <cooperative_groups.h>
 
 namespace cg = cooperative_groups;
@@ -455,6 +456,11 @@ __global__ void dbscan_mark_core_points_kernel(
     }
 }
 
+/// While labels spread, a border point holds the lowest cluster ID of its core neighbors as
+/// DBSCAN_BORDER + ID. That is below every other label, so a border point is never mistaken for
+/// a core point (>= 0) and never passes a cluster on to its own neighbors.
+#define DBSCAN_BORDER INT_MIN
+
 /// DBSCAN Phase 3: Propagate cluster labels from core points to neighbors
 /// Uses iterative label propagation until convergence
 __global__ void dbscan_propagate_labels_kernel(
@@ -479,33 +485,18 @@ __global__ void dbscan_propagate_labels_kernel(
     #pragma unroll 8
     for (int k = 0; k < count; k++) {
         const int j = neighbors[offset + k];
-        const int neighbor_label = labels[j];
-
-        if (neighbor_label == -2 || neighbor_label == -1) {
-            // Border/noise/unvisited point adjacent to this core point. It MUST
-            // join a cluster, never stay noise. atomicMin would keep -2/-1
-            // (since -2 < any cluster id >= 0), demoting border points to noise
-            // — the bug this fix removes. atomicMax lets the positive cluster id
-            // win over the -2/-1 sentinel. A border adjacent to several cores
-            // converges to the largest core id; cross-core agreement below then
-            // collapses those to a single id, so the choice of max here only
-            // affects which equivalent representative the border first adopts.
-            int old = atomicMax(&labels[j], my_label);
-            if (old < my_label) {
-                atomicAdd(changed, 1);
-            }
-        } else if (neighbor_label >= 0 && my_label < neighbor_label) {
-            // Core-vs-core (or already-assigned border): converge the whole
-            // connected core structure to the lowest cluster id via atomicMin.
-            int old = atomicMin(&labels[j], my_label);
-            if (old != my_label && old > my_label) {
-                atomicAdd(changed, 1);
-            }
+        // Core neighbors converge to the lowest cluster ID of the connected core structure,
+        // border neighbors to the lowest ID that reaches them. IDs only fall, so the sweep
+        // that changes nothing has seen the final ones.
+        const int offered = labels[j] >= 0 ? my_label : DBSCAN_BORDER + my_label;
+        if (labels[j] > offered && atomicMin(&labels[j], offered) > offered) {
+            atomicAdd(changed, 1);
         }
     }
 }
 
-/// DBSCAN Phase 4: Finalize noise points (those still unvisited after propagation)
+/// DBSCAN Phase 4: Give border points their cluster ID and mark as noise the points that no
+/// core point reached
 __global__ void dbscan_finalize_noise_kernel(
     int* __restrict__ labels,
     const int num_nodes
@@ -513,9 +504,10 @@ __global__ void dbscan_finalize_noise_kernel(
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= num_nodes) return;
 
-    // Mark remaining unvisited points as noise
     if (labels[i] == -2) {
         labels[i] = -1;
+    } else if (labels[i] < -2) {
+        labels[i] -= DBSCAN_BORDER;
     }
 }
 
