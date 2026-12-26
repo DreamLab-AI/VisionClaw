@@ -9,7 +9,7 @@ supersedes: []
 superseded_by: []
 amends: [ADR-2140]
 relates: [ADR-2141, ADR-2172]
-verified_commit: e280a0d99afbeae5ab295d0d24032f3220bca2e5
+verified_commit: 462254797ed049569ec4731d458396bf8f457c67
 verified_paths: [src/utils/unified_gpu_compute/hold_overlay.rs, src/utils/unified_gpu_compute/execution.rs, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu, src/actors/gpu/hold_registry.rs, src/actors/gpu/force_compute_actor.rs, src/actors/physics_orchestrator_actor.rs, src/handlers/socket_flow_handler/position_updates.rs, src/handlers/socket_flow_handler/types.rs, src/handlers/layout_handler.rs, scripts/drag-physics-acceptance.mjs]
 owner: jjohare
 review_trigger: the first headset session after the server carrying this change is deployed (does the graph answer the hand, does it rest about two seconds after release), or any change to the FA2 integrator or the stored `globalSpeed`.
@@ -619,3 +619,12 @@ of semantic_dag node by node. Both approved by an independent reader by checksum
 The two branches read above are joined. `execution.rs`: one side applies the community pull as stored, so it also runs between 0 and 0.0001; the other only adds a measurement.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-26 (`462254797`, feat(gpu): a level alone decides the height of its nodes)
+
+The pull of a hierarchy level was added to the other forces, and the links drew the levels together and out
+of order. sf_scatter_add_forces, the last step before the integration, now sets the vertical force of a node with
+a level to that pull. Default pull 0.5 instead of 0.03. Goldens semantic_dag and semantic_production recorded anew
+on the HP's RTX 6000 Ada.
+
+**The decision holds.**

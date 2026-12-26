@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: e280a0d99afbeae5ab295d0d24032f3220bca2e5
+verified_commit: 462254797ed049569ec4731d458396bf8f457c67
 relates: [ADR-2028, ADR-2029, ADR-2035, ADR-2143]
 verified_paths: [crates/relational-field/PREREGISTRATION.md, crates/relational-field/results/h1/summary.json, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu, crates/visionclaw-gpu/src/cuda_sources/semantic_forces.cu, crates/visionclaw-domain/src/types/physics_config.rs, src/utils/unified_gpu_compute/execution.rs]
 owner: jjohare
@@ -232,3 +232,12 @@ Not run on a card yet.
 The two branches read above are joined. `execution.rs`: one side applies the community pull as stored, so it also runs between 0 and 0.0001; the other only adds a measurement.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-26 (`462254797`, feat(gpu): a level alone decides the height of its nodes)
+
+The pull of a hierarchy level was added to the other forces, and the links drew the levels together and out
+of order. sf_scatter_add_forces, the last step before the integration, now sets the vertical force of a node with
+a level to that pull. Default pull 0.5 instead of 0.03. Goldens semantic_dag and semantic_production recorded anew
+on the HP's RTX 6000 Ada.
+
+**The decision holds.**
