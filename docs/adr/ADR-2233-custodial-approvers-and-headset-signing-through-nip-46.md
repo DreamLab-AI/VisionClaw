@@ -1050,7 +1050,7 @@ The elevation actor publishes the draft an approval was signed for, byte for byt
 - An open case whose text is from an earlier version is closed (`expired`) at boot, before the relay intake starts, and makes room for a new case in the same way.
 - While the server cannot judge a draft, the approved case waits: it stays `approved`, or goes back there from `applying`, under the cause `waiting` (`hold_application`), and is tried again once a cycle. As long as it goes on waiting its log does not grow. A supersession stops it as before, and a claim needs the outcome in force as before (I1, I2).
 - The case history and the lifecycle view give one general phrase as the reason (`NOT_NOW` in `src/actors/elevation_sight.rs`), and the view says in `nothing_proposed` when no cases are opened at all. `exact_reason` is added for a person who may see everything the draft names. A request that is not sent again has the same phrase.
-- The log says less too. The id of a case holds the name of its class, so the log's writer puts a reference in its place (`without_case_names` in `src/utils/log_filter.rs`). A case keeps its reference until the server stops. The reasoning of a decision is not logged.
+- The log says less too. The id of a case holds the name of its class, so the log's writer puts a reference in its place (`without_case_names` in `src/utils/log_filter.rs`). A case keeps its reference until the server stops. The words of a decision's reasoning are not logged, at any level, only how many characters there are.
 
 A case that closed only because its request may not be sent again does not keep its class from being proposed again, as a new case.
 

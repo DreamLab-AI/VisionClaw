@@ -12,7 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The lifecycle view gives one general reason for a request that is not sent again, not that its class "is not known to be for
   everybody" (ADR-2233).
 - In the log an elevation case is `vc-elev-#` and a reference, not the name of its class. The reference changes at every start, so
-  look a case up by its id in the lifecycle view, not in an older log. The reasoning of a decision is no longer logged.
+  look a case up by its id in the lifecycle view, not in an older log. The words of a decision's reasoning are no longer logged.
 
 ### 2026-12-26: spoken tasks for agents, and only with a signed confirmation
 

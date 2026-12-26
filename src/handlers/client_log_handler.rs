@@ -11,6 +11,7 @@ use uuid::Uuid;
 use crate::middleware::auth::get_authenticated_user;
 use crate::ok_json;
 use crate::telemetry::agent_telemetry::{get_telemetry_logger, CorrelationId};
+use crate::utils::log_filter::unnamed;
 use crate::utils::validation::rate_limit::{RateLimitConfig, RateLimiter};
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -139,7 +140,7 @@ fn write_entries(
         }
         let timestamp = Local::now().format("%Y-%m-%d %H:%M:%S%.3f").to_string();
         for line in file_lines(entry, user, session, correlation, &timestamp) {
-            file.write_all(line.as_bytes())?;
+            file.write_all(unnamed(&line).as_bytes())?;
         }
         let line = server_line(entry, user, correlation);
         match entry.level.as_str() {
@@ -272,6 +273,25 @@ mod tests {
         let mut lines = file_lines(entry, "u", session, &Uuid::nil(), "now");
         lines.push(server_line(entry, "u", &Uuid::nil()) + "\n");
         lines
+    }
+
+    /// The file is written beside the server's log, so the filter of that does not reach it.
+    #[::core::prelude::v1::test]
+    fn the_file_does_not_name_the_class_of_a_case() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("client.log");
+        let mut e = entry("opened vc-elev-qzplan");
+        e.url = Some("http://host/cases/vc-elev-qzplan/history".into());
+        e.data = Some(serde_json::json!({ "case_id": "vc-elev-qzplan--2" }));
+        e.stack = Some("at vc-elev-qzplan".into());
+        assert_eq!(
+            write_entries(&path, "names", &[e], "s", &Uuid::nil()).unwrap(),
+            1
+        );
+        let file = std::fs::read_to_string(&path).unwrap();
+        assert!(!file.contains("qzplan"), "{file}");
+        assert_eq!(file.matches("vc-elev-#").count(), 4, "{file}");
+        assert!(file.contains("/history"), "{file}");
     }
 
     #[::core::prelude::v1::test]

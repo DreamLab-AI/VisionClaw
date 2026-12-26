@@ -1304,15 +1304,11 @@ async fn run_consistency_gate(
         .iter()
         .partition(|c| !before.unsatisfiable_classes.contains(c));
     if !preexisting.is_empty() {
+        // Their number only: the base has classes of pages that not everybody may see.
         warn!(
             "[Elevation] consistency gate: {} class(es) were already unsatisfiable in the base \
-             and are not blamed on this draft: {}",
-            preexisting.len(),
-            preexisting
-                .iter()
-                .map(|c| c.as_str())
-                .collect::<Vec<_>>()
-                .join(", ")
+             and are not blamed on this draft",
+            preexisting.len()
         );
     }
     if introduced.is_empty() {
@@ -4728,7 +4724,13 @@ mod tests {
         .expect("the mock repository accepts the base");
         let base: Arc<dyn OntologyRepository> = Arc::new(repo);
         let draft = &draft_with(&["urn:test:A"], &[]);
+        let log = crate::utils::log_filter::tests::Lines::default();
+        let guard = crate::utils::log_filter::tests::lines(&log, true);
         let res = run_consistency_gate(Some(base), draft).await;
+        drop(guard);
         assert!(res.is_ok(), "X was unsatisfiable before the draft: {res:?}");
+        let log = log.text();
+        assert!(log.contains("1 class(es) were already"), "{log}");
+        assert!(!log.contains("urn:test:X"), "{log}");
     }
 }

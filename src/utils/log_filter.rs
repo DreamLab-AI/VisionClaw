@@ -43,18 +43,21 @@ pub fn without_messages(rust_log: &str) -> FilterFn<impl Fn(&Metadata<'_>) -> bo
     .with_max_level_hint(LevelFilter::TRACE)
 }
 
-/// The id of an elevation case: a prefix and the name of its class, as `slugify` writes it or as
-/// it stands in the path of a request.
+/// The id of an elevation case: a prefix and the name of its class. The name goes on up to a
+/// character that ends an id in a log line. To list letters instead would miss those that Rust
+/// knows and this expression does not. `\u{345}` is how `{:?}` writes some letters.
 static CASE_ID: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"vc-elev-([\p{Alphabetic}\p{N}%-]+)").expect("a fixed expression")
+    Regex::new(r#"vc-elev-((?:\\u\{[0-9a-f]+\}|[^\s\x00-\x1f"'`\\/:,;()\[\]{}<>|?&=#])+)"#)
+        .expect("a fixed expression")
 });
 
-/// Made anew at every start, so that nobody can try names until one fits.
+/// Made anew at every start, so that a log cannot be searched for a name by itself. Somebody who
+/// reads the log and may also send requests can still ask for a name and compare the references.
 static KEY: LazyLock<RandomState> = LazyLock::new(RandomState::new);
 
 /// `line` with a reference in place of the class in each case id. A case has one reference until
 /// the server stops, so its lines can still be told from those of others.
-fn unnamed(line: &str) -> Cow<'_, str> {
+pub(crate) fn unnamed(line: &str) -> Cow<'_, str> {
     CASE_ID.replace_all(line, |id: &Captures<'_>| {
         format!("vc-elev-#{:016x}", KEY.hash_one(&id[1]))
     })
@@ -144,12 +147,25 @@ pub(crate) mod tests {
             ("case vc-elev-caf\u{e9}-m\u{fc}ller waits", "ller"),
             ("GET /api/broker/cases/vc-elev-caf%C3%A9/retry 200", "caf"),
             ("(\"vc-elev-3d-and-4d\", 'vc-elev-tide')", "tide"),
+            // Letters newer than the tables of `regex`, and one that `{:?}` escapes.
+            ("case vc-elev-a\u{88f}tide waits", "tide"),
+            ("case vc-elev-a\u{c5c}tide waits", "tide"),
+            (r#"id: "vc-elev-a\u{345}tide", next"#, "tide"),
         ] {
             let told = unnamed(line);
             assert!(!told.contains(name) && !told.contains("3d-and"), "{told}");
             assert!(told.contains("vc-elev-#"), "{told}");
         }
         assert!(unnamed("GET /cases/vc-elev-tide/retry 200").ends_with("/retry 200"));
+        // Every letter that `slugify` keeps, as it is and as `{:?}` writes it.
+        for c in (char::MIN..=char::MAX).filter(|c| c.is_alphanumeric()) {
+            let id = format!("vc-elev-a{c}tide");
+            for line in [format!("{id} x"), format!("{id:?} x")] {
+                assert!(!unnamed(&line).contains("tide"), "{line}");
+            }
+        }
+        let once = unnamed("case vc-elev-tide: a").into_owned();
+        assert_eq!(unnamed(&once), once);
         for line in ["cases of vc-elev- unreadable", "case vc-decelev-12", "tide"] {
             assert_eq!(unnamed(line), line);
         }
