@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: 6de248a30a399cd20df31f06eefca1435799cb38
 verified_paths: [src/handlers/socket_flow_handler/session_relay.rs, src/handlers/socket_flow_handler/message_routing.rs, src/actors/client_coordinator_actor.rs, crates/visionclaw-protocol/src/socket_flow_messages.rs, client/src/features/visualisation/memoryCloud/xrRelay.ts, xr-client/rust/src/beat.rs, xr-client/rust/src/pulse.rs, xr-client/scripts/beat_pulse.gd]
 owner: jjohare
 review_trigger: "Activation (staged → live): a desktop and headset filmed side by side with phase error below 30 ms. Review: a second consumer of beatClock or memoryRoute; any request to relay across users or rooms; a headset receipt showing desktop/headset phase error above 30 ms; a change to RECORD_AUDIO policy"
@@ -312,3 +312,7 @@ Where an earlier section says, in any wording, that the decision holds or is una
 - SetClientId forwards an upgrade-time pubkey as AuthenticateClient (`src/handlers/socket_flow_handler/actor_messages.rs:14-31`, `http_handler.rs:126-128`)
 - Amendment 2026-10-07: optional sidecarTotal and sidecarAgree, sent only when they describe the rows sent, relayed only as a consistent pair, never deciding whether the frame relays (`xrRelay.ts`, `session_relay.rs:206-214`)
 - Consequences: under reduced motion nothing pulses; beat microphone audio is opt-in and never sent (`beat.rs:543-546`, `beat_pulse.gd:52`)
+
+## Small repairs, 2026-12-26 at `6de248a30`
+
+`src/actors/client_coordinator_actor.rs` changed in one place: at sign-in a log line said that the stored node filter was applied, which it is not and is not meant to be, because each client states its own. A comment says so now. The relay of `beatClock` and `memoryRoute`, its rate and its same-user rule are other code, unchanged. The clauses hold.

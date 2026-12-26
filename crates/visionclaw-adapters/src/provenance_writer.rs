@@ -118,6 +118,7 @@ const PROV_ENTITY: &str = "http://www.w3.org/ns/prov#Entity";
 const PROV_ACTIVITY: &str = "http://www.w3.org/ns/prov#Activity";
 const PROV_WAS_GENERATED_BY: &str = "http://www.w3.org/ns/prov#wasGeneratedBy";
 const PROV_WAS_ATTRIBUTED_TO: &str = "http://www.w3.org/ns/prov#wasAttributedTo";
+const PROV_AGENT: &str = "http://www.w3.org/ns/prov#Agent";
 const PROV_WAS_ASSOCIATED_WITH: &str = "http://www.w3.org/ns/prov#wasAssociatedWith";
 
 /// Decision-layer / bi-temporal vocabulary base (ADR-048/ADR-049 `dl:`).
@@ -495,8 +496,9 @@ fn stamp_literal(dt: &DateTime<Utc>) -> Literal {
 /// 8. `<entity> prov:wasAttributedTo <agent>`
 /// 9. `<activity> a prov:Activity`
 /// 10. `<activity> prov:wasAssociatedWith <agent>`
+/// 11. `<agent> a prov:Agent`
 ///
-/// (the first line also types it `temporal:TemporalAssertion`, so the quad count is 11)
+/// (the first line also types it `temporal:TemporalAssertion`, so the quad count is 12)
 ///
 /// and, in [`GRAPH_ASSERT`], the plain current triple `<subject> <predicate>
 /// <object>`. A version never carries an end (see [`build_closure`]). No
@@ -594,6 +596,8 @@ pub fn build_assertion_version(
             agent.clone(),
             prov_graph.clone(),
         ),
+        // The agent, so that a query for agents finds those known from decisions only.
+        Quad::new(agent, fixed(RDF_TYPE), fixed(PROV_AGENT), prov_graph),
     ];
 
     // The current asserted projection triple.
@@ -627,8 +631,8 @@ pub fn build_assertion_version(
 /// <clock>` per clock, `temporal:validFrom` (the end when valid time is closed,
 /// else the version's own `validFrom`), `temporal:recordedFrom` (always: when the close was recorded; both built as
 /// `xsd:dateTimeStamp`), `prov:wasGeneratedBy <activity>`, `prov:wasAttributedTo <agent>`, an
-/// optional `dl:reason`, and the activity's own `a prov:Activity` /
-/// `prov:wasAssociatedWith`. A closure has no `rdf:subject`/`predicate`/
+/// optional `dl:reason`, the activity's own `a prov:Activity` /
+/// `prov:wasAssociatedWith`, and `<agent> a prov:Agent`. A closure has no `rdf:subject`/`predicate`/
 /// `object` and is not a `prov:Entity`; closures are never closed.
 pub fn build_closure(
     version: &AssertionVersion,
@@ -665,7 +669,7 @@ pub fn build_closure(
     let closure = iri(&closure_iri)?;
     let g = fixed(GRAPH_PROVENANCE);
 
-    let mut q: Vec<Quad> = Vec::with_capacity(11);
+    let mut q: Vec<Quad> = Vec::with_capacity(12);
     for class in [TEMPORAL_ASSERTION, TEMPORAL_CLOSURE] {
         q.push(Quad::new(
             closure.clone(),
@@ -734,9 +738,10 @@ pub fn build_closure(
     q.push(Quad::new(
         activity,
         fixed(PROV_WAS_ASSOCIATED_WITH),
-        agent,
-        g,
+        agent.clone(),
+        g.clone(),
     ));
+    q.push(Quad::new(agent, fixed(RDF_TYPE), fixed(PROV_AGENT), g));
 
     Ok(ClosureQuads {
         closure_iri: closure_iri.clone(),
@@ -1232,8 +1237,12 @@ mod tests {
                 "a version carries no end: {p}"
             );
         }
-        // 11 provenance quads, + 1 asserted.
-        assert_eq!(q.provenance_quads.len(), 11);
+        // 12 provenance quads, + 1 asserted.
+        assert_eq!(q.provenance_quads.len(), 12);
+        assert_eq!(
+            object_of(&q.provenance_quads, AGENT, RDF_TYPE).map(|o| o.to_string()),
+            Some(format!("<{PROV_AGENT}>"))
+        );
     }
 
     #[test]

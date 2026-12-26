@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 1e686a662b5c89cc3ea84d48b04d7d30fd1b6417
+verified_commit: ab2ade01c714fc370ffdeeafe07b9d878555b4af
 verified_paths: [crates/visionclaw-domain/src/types/physics_config.rs, src/actors/gpu/ontology_constraint_actor.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_supervisor.rs, src/actors/messages/physics_messages.rs, src/settings/models.rs, src/settings/api/settings_routes.rs, src/services/github_sync_service.rs, src/handlers/api_handler/ontology_physics/mod.rs, src/actors/client_filter.rs, src/actors/client_coordinator_actor.rs, src/handlers/api_handler/graph/mod.rs, client/src/features/control-center/registry/groups/quality.ts, client/src/features/control-center/registry/groups/motion.ts, client/src/features/ontology/components/OntologyForcesPanel.tsx]
 relates: [ADR-2140, ADR-2183, ADR-2189, ADR-2173, ADR-2071, ADR-098]
 owner: jjohare
@@ -822,3 +822,9 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 ## What the engine keeps, 2026-12-26 at `1e686a662`
 
 Both points under **Differs** are settled (VC-CONSTRAINT-SET-SIDE-WAYS). *Stopping:* the actor withdraws its own set only. *Validating:* a validation with findings used to send one constraint per finding, each naming no node. They moved nothing, but they took the place of the reasoner's live set, so validating the ontology took its constraints off the layout until the next sync or change of the switch. That sending is removed, with everything only it used: the message and its merge modes, the orchestrator's copy of the sets, and the translator of a reasoning report (ADR-2238). The one way in is now a sync's axioms (`ApplyMaterializedAxioms`), under the stored switch and strength. The other clauses of D1 were read against the change and hold, the exception named there included.
+
+## Small repairs, 2026-12-26 at `6de248a30`
+
+`src/actors/client_coordinator_actor.rs` changed in one place: a log line at sign-in that claimed the stored node filter was applied is gone. Nothing about the switches or the thinning changed. The clauses hold.
+
+The two notes above met in a merge. Both changes were read together: the hold count is separate from the constraint sets and from the save at the end of the first layout. `verified_commit` names the merge.

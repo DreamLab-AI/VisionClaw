@@ -1407,6 +1407,18 @@ impl Handler<msgs::NodeInteractionMessage> for GraphServiceSupervisor {
     }
 }
 
+/// A connection is gone: the orchestrator must stop counting its holds.
+impl Handler<msgs::ReleaseHolder> for GraphServiceSupervisor {
+    type Result = ();
+
+    fn handle(&mut self, msg: msgs::ReleaseHolder, _ctx: &mut Self::Context) {
+        // No orchestrator, no holds: a new one starts with none.
+        if let Some(physics_addr) = &self.physics {
+            physics_addr.do_send(msg);
+        }
+    }
+}
+
 // Handler to get GraphStateActor from supervisor
 impl Handler<msgs::GetGraphStateActor> for GraphServiceSupervisor {
     type Result = Option<Addr<GraphStateActor>>;
@@ -1530,6 +1542,39 @@ mod child_health_tests {
             degraded.get().as_deref(),
             Some("ClientCoordinatorActor has stopped"),
             "named once, however many ticks pass"
+        );
+    }
+
+    /// A drag's release can be lost when its socket closes right behind it. The connection's end
+    /// clears every hold it had, and nobody else's.
+    #[actix_rt::test]
+    async fn a_connection_that_ends_leaves_no_hold_behind() {
+        let client = ClientCoordinatorActor::new().start();
+        let supervisor = GraphServiceSupervisor::new(repo(), client).start();
+        let physics = supervisor
+            .send(msgs::GetPhysicsOrchestratorActor)
+            .await
+            .unwrap()
+            .unwrap();
+        for (node_id, holder) in [(7, 1), (8, 1), (7, 2)] {
+            let grab = msgs::NodeInteractionMessage {
+                node_id,
+                holder,
+                interaction_type: msgs::NodeInteractionType::Dragged,
+                position: None,
+            };
+            supervisor.send(grab).await.unwrap().unwrap();
+        }
+        let holds = || physics.send(crate::actors::physics_orchestrator_actor::ProbeHolds);
+        assert_eq!(holds().await.unwrap(), 3);
+        supervisor
+            .send(msgs::ReleaseHolder { holder: 1 })
+            .await
+            .unwrap();
+        assert_eq!(
+            holds().await.unwrap(),
+            1,
+            "the other person still holds one"
         );
     }
 
