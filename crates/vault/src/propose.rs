@@ -263,7 +263,7 @@ pub fn page_check(
     mut events: Option<&mut (dyn crate::verify::EventCheck + '_)>,
 ) -> Result<vault_core::proposal::PageCheck, String> {
     use crate::history::{reviews_of, stamped_versions, GitHistory};
-    use crate::verify::{last_proven_version, verify_page, Verdict};
+    use crate::verify::{changed_since, last_proven_version, verify_page, Verdict};
     let dir = page.path.parent().unwrap_or(std::path::Path::new("."));
     let mut history = GitHistory::new(dir, false);
     let own = vault_core::apply::decision_stamps(&page.source).unwrap_or_default();
@@ -289,26 +289,7 @@ pub fn page_check(
     }
     let asked = events.is_some();
     let last = last_proven_version(page, versions, roster, &mut history, events);
-    let (compared_with, changed_since) = match last {
-        None => (
-            "nothing: git history holds no version of this page that signed changes made"
-                .to_owned(),
-            Vec::new(),
-        ),
-        Some((decision, then)) => {
-            let kind = if asked {
-                "the last version that signed changes made"
-            } else {
-                "the last version whose own stamp matches it (its signed events were not asked for)"
-            };
-            let changed = similar::TextDiff::from_lines(then.as_str(), page.source.as_str())
-                .iter_all_changes()
-                .filter(|c| c.tag() != similar::ChangeTag::Equal)
-                .map(|c| format!("{}{}", c.tag(), c.value().trim_end_matches('\n')))
-                .collect();
-            (format!("{kind}, by decision {decision}"), changed)
-        }
-    };
+    let (compared_with, changed_since) = changed_since(last.as_ref(), &page.source, asked);
     Ok(vault_core::proposal::PageCheck {
         verdict: verdict.label().to_owned(),
         reason: verdict

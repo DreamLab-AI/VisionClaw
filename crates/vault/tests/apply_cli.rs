@@ -2139,6 +2139,27 @@ fn a_page_that_cannot_be_verified_takes_a_change_that_shows_all_of_it() {
     let run = w.try_by_hand(silent);
     assert!(run.stdout.contains("[NOT_TOLD]"), "{}", run.stdout);
     assert_eq!(w.page(), edited);
+    // Nor may the check be there and leave out, or change, what it found.
+    let staged = w.repo.parent().unwrap().join("staged.md");
+    let asked = ["--whole-page", "--forum-api", &w.forum_url];
+    let files = ["--diff", staged.to_str().unwrap()];
+    w.propose_level("content", &[&files[..], &asked].concat());
+    let honest = w.last_proposal();
+    let lies: [fn(&mut vault_core::proposal::PageCheck); 5] = [
+        |c| c.changed_since.clear(),
+        |c| c.changed_since.retain(|l| !l.starts_with('+')),
+        |c| c.compared_with = "nothing".into(),
+        |c| c.verdict = "VERIFIED".into(),
+        |c| c.decisions_not_on_the_page.clear(),
+    ];
+    for (n, lie) in lies.iter().enumerate() {
+        let mut p = honest.clone();
+        lie(p.page_check.as_mut().unwrap());
+        let run = w.try_by_hand(p);
+        assert_eq!(run.code, 2, "{n}: {}{}", run.stdout, run.stderr);
+        assert!(run.stdout.contains("[NOT_TOLD]"), "{n}: {}", run.stdout);
+    }
+    assert_eq!(w.page(), edited);
     let (_, run) = w.try_whole(&after);
     assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
     let told = w.last_proposal().page_check.unwrap();
@@ -2155,6 +2176,64 @@ fn a_page_that_cannot_be_verified_takes_a_change_that_shows_all_of_it() {
     assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
     w.change(&w.page().replace("quality: 0.65", "quality: 0.75"));
     assert_eq!(w.verify(&[]).code, 0);
+}
+
+/// A page nobody has reviewed may be written over, but its signer may not be
+/// told that it is verified.
+#[test]
+fn a_page_nobody_reviewed_is_not_called_verified_to_its_signer() {
+    let w = World::new();
+    w.commit();
+    let staged = w.repo.parent().unwrap().join("staged.md");
+    std::fs::write(&staged, AFTER).unwrap();
+    let files = ["--diff", staged.to_str().unwrap()];
+    let asked = ["--whole-page", "--forum-api", &w.forum_url];
+    w.propose_level("content", &[&files[..], &asked].concat());
+    let mut p = w.last_proposal();
+    let check = p.page_check.as_mut().unwrap();
+    assert_eq!(check.verdict, "NOT REVIEWED");
+    check.verdict = "VERIFIED".into();
+    let run = w.try_by_hand(p);
+    assert_eq!(run.code, 2, "{}{}", run.stdout, run.stderr);
+    assert!(run.stdout.contains("[NOT_TOLD]"), "{}", run.stdout);
+    assert_eq!(w.page(), BEFORE);
+    assert_eq!(w.try_whole(AFTER).1.code, 0);
+}
+
+/// `git log` obeys settings of the reader and of the repository. With
+/// `log.follow` a page renamed into place hid the reviews of the page it
+/// replaced, and a change was written over them.
+#[test]
+fn a_git_setting_does_not_hide_a_signed_change() {
+    let w = World::new();
+    std::fs::write(w.page_path(), long(BEFORE)).unwrap();
+    w.commit();
+    w.change(&long(AFTER));
+    w.commit();
+    let other = w.page_path().with_file_name("Another Name.md");
+    std::fs::remove_file(w.page_path()).unwrap();
+    std::fs::write(&other, long(BEFORE)).unwrap();
+    w.commit();
+    std::fs::rename(&other, w.page_path()).unwrap();
+    w.commit();
+    for follow in [false, true] {
+        if follow {
+            use std::io::Write as _;
+            let config = w.repo.join(".git/config");
+            let mut config = std::fs::File::options().append(true).open(config).unwrap();
+            writeln!(config, "[log]\n\tfollow = true\n\tshowSignature = true").unwrap();
+        }
+        assert_eq!(w.verify(&[]).code, 11, "{follow}");
+        assert_eq!(w.verify(&[PAGE]).code, 11, "{follow}");
+        let quality = if follow { "0.75" } else { "0.65" };
+        let after = w
+            .page()
+            .replace("quality: 0.35", &format!("quality: {quality}"));
+        assert_ne!(after, w.page());
+        let (_, run) = w.try_change(&after, &[]);
+        assert_eq!(run.code, 2, "{follow}: {}{}", run.stdout, run.stderr);
+        assert!(run.stdout.contains("[PAGE_NOT_VERIFIED]"), "{}", run.stdout);
+    }
 }
 
 /// Every case that noted what it was about to write counts, whatever its run

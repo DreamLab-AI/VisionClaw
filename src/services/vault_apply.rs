@@ -67,8 +67,9 @@ use vault_core::history;
 use vault_core::page::Page;
 use vault_core::proposal::PatchProposal;
 use vault_core::verify::{
-    check_before_writing, dropped_by_whole_page, verify_page, Backing, EventCheck, NotBacked,
-    PageHistory, Reason, Verdict, KEEPS_OVERTURNED, NO_HUMAN_SIGNER, UNGOVERNED_REVIEW,
+    changed_since, check_before_writing, dropped_by_whole_page, last_proven_version, verify_page,
+    Backing, EventCheck, NotBacked, PageHistory, Reason, Verdict, KEEPS_OVERTURNED,
+    NO_HUMAN_SIGNER, UNGOVERNED_REVIEW, VERIFIED,
 };
 
 use crate::actors::case_application::{self, Claimed, PointOfUse};
@@ -618,6 +619,21 @@ impl VaultApplier<'_> {
         None
     }
 
+    /// Ask the forum for every signed event `answers` wants.
+    async fn ask(&self, page: &str, answers: &mut Answers) {
+        for stamp in std::mem::take(&mut answers.wanted) {
+            let answer = check_stamp(
+                self.forum,
+                &self.authority.roster,
+                "the forum",
+                page,
+                &stamp,
+            )
+            .await;
+            answers.known.push((stamp, answer));
+        }
+    }
+
     /// The whole of `vault verify`'s check of `page` (`text`, at `path`)
     /// before case `case_id` turns it into `after`: the new stamp covers the
     /// whole page. `Some` when
@@ -719,33 +735,30 @@ impl VaultApplier<'_> {
             if answers.wanted.is_empty() {
                 break (verdict, dropped);
             }
-            for stamp in std::mem::take(&mut answers.wanted) {
-                let answer = check_stamp(
-                    self.forum,
-                    &self.authority.roster,
-                    "the forum",
-                    page,
-                    &stamp,
-                )
-                .await;
-                answers.known.push((stamp, answer));
-            }
+            self.ask(page, &mut answers).await;
         };
         let reason = verdict
             .reason()
             .map(|r| format!(" ({})", r.shown(true, false)))
             .unwrap_or_default();
+        let told = proposal.page_check.as_ref();
+        // A page nobody reviewed may be written over, but not as a verified one.
+        let flattered = whole && told.is_some_and(|c| c.verdict == VERIFIED);
         match &verdict {
             Verdict::Verified { .. }
-            | Verdict::NotReviewed
             | Verdict::SignerUnknown {
                 content_proven: true,
                 ..
             } => None,
+            Verdict::NotReviewed if !flattered => None,
             // Reviewed before decisions were signed: no decision says what the
             // page was, and none is claimed to.
-            Verdict::Invalid(r) if r.kind == UNGOVERNED_REVIEW => None,
-            Verdict::Invalid(r) if r.kind == NO_HUMAN_SIGNER && self.allow_no_human_signer => None,
+            Verdict::Invalid(r) if r.kind == UNGOVERNED_REVIEW && !flattered => None,
+            Verdict::Invalid(r)
+                if r.kind == NO_HUMAN_SIGNER && self.allow_no_human_signer && !flattered =>
+            {
+                None
+            }
             Verdict::NotChecked(_) => {
                 let f = ForumFailure::unreachable(format!(
                     "whether the page {page} is what its signed changes made it could not be asked{reason}; nothing was \
@@ -771,13 +784,38 @@ impl VaultApplier<'_> {
                 .await
             }
             other if whole => {
-                let told = proposal.page_check.as_ref();
+                let versions = match history::stamped_versions(path) {
+                    Ok(versions) => versions,
+                    Err(why) => {
+                        return refuse(
+                            "HISTORY_UNREADABLE",
+                            format!("the git history of the page {page} could not be read ({why}); nothing was written"),
+                        )
+                        .await
+                    }
+                };
+                let last = loop {
+                    let last = last_proven_version(
+                        &current,
+                        versions.clone(),
+                        &self.corpus_roster,
+                        &mut history,
+                        Some(&mut answers),
+                    );
+                    if answers.wanted.is_empty() {
+                        break last;
+                    }
+                    self.ask(page, &mut answers).await;
+                };
+                let (compared_with, changed) = changed_since(last.as_ref(), text, true);
+                let lines_told = told
+                    .is_some_and(|c| c.compared_with == compared_with && c.changed_since == changed);
                 let verdict_told = told.is_some_and(|c| c.verdict == other.label());
                 let untold: Vec<&String> = dropped
                     .iter()
                     .filter(|d| !told.is_some_and(|c| c.decisions_not_on_the_page.contains(d)))
                     .collect();
-                if verdict_told && untold.is_empty() {
+                if verdict_told && lines_told && untold.is_empty() {
                     return None;
                 }
                 let lost = match untold.as_slice() {
@@ -787,10 +825,18 @@ impl VaultApplier<'_> {
                         some.iter().map(|d| d.as_str()).collect::<Vec<_>>().join(", ")
                     ),
                 };
+                let lines = if verdict_told && !lines_told {
+                    format!(
+                        ", and the proposal does not list the {} lines that no signed change made, against {compared_with}",
+                        changed.len()
+                    )
+                } else {
+                    String::new()
+                };
                 refuse(
                     "NOT_TOLD",
                     format!(
-                        "the page {page} is {}{reason}{lost}; the diff shows all of it, but the proposal says {}, so its \
+                        "the page {page} is {}{reason}{lost}{lines}; the diff shows all of it, but the proposal says {}, so its \
                          signer was not told; nothing was written; commit the page and propose the change again with \
                          `vault propose --whole-page` and --forum-api or --events",
                         other.label(),

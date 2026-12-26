@@ -160,7 +160,7 @@ impl Verdict {
     #[must_use]
     pub fn label(&self) -> &'static str {
         match self {
-            Self::Verified { .. } => "VERIFIED",
+            Self::Verified { .. } => VERIFIED,
             Self::ContentUnproven { .. } => "CONTENT UNPROVEN",
             Self::Superseded { .. } => "SUPERSEDED",
             Self::HistoryUnread(_) => "HISTORY NOT READ",
@@ -349,6 +349,9 @@ fn in_scope(page: &Page, roster: &Roster, history: &mut dyn PageHistory) -> bool
         || history.reviews(page).is_ok_and(|r| !r.is_empty())
 }
 
+/// The label of [`Verdict::Verified`].
+pub const VERIFIED: &str = "VERIFIED";
+
 /// The kind of [`Verdict::Invalid`] for a page whose only review stamps cite no
 /// decision: nothing the governed path wrote.
 pub const UNGOVERNED_REVIEW: &str =
@@ -473,6 +476,36 @@ pub fn last_proven_version(
         }
     }
     superseded
+}
+
+/// What a signer is told of `now`, the page as it is, against `last`
+/// ([`last_proven_version`]): what it is compared with, and every line taken
+/// from (`-`) or added to (`+`) it since. `asked` is whether the signed events
+/// were asked for. `vault propose` writes both down, and `vault apply` makes
+/// them again.
+#[must_use]
+pub fn changed_since(
+    last: Option<&(String, String)>,
+    now: &str,
+    asked: bool,
+) -> (String, Vec<String>) {
+    let Some((decision, then)) = last else {
+        return (
+            "nothing: git history holds no version of this page that signed changes made".into(),
+            Vec::new(),
+        );
+    };
+    let kind = if asked {
+        "the last version that signed changes made"
+    } else {
+        "the last version whose own stamp matches it (its signed events were not asked for)"
+    };
+    let changed = similar::TextDiff::from_lines(then.as_str(), now)
+        .iter_all_changes()
+        .filter(|c| c.tag() != similar::ChangeTag::Equal)
+        .map(|c| format!("{}{}", c.tag(), c.value().trim_end_matches('\n')))
+        .collect();
+    (format!("{kind}, by decision {decision}"), changed)
 }
 
 /// What can be said of `stamp`, the latest decision stamp of `text`, without

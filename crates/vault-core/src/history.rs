@@ -141,39 +141,10 @@ pub fn reviews_under(dir: &Path) -> Result<HashMap<PathBuf, Vec<DecisionStamp>>,
     // `git` runs beside the path it is given.
     let beside = dir.join("page");
     whole_history(&beside)?;
-    let log = git(
-        &beside,
-        &[
-            "log",
-            "--all",
-            "--full-history",
-            "-m",
-            "--no-renames",
-            "--raw",
-            "--no-abbrev",
-            "--relative",
-            "-z",
-            "--format=",
-            "--",
-            ".",
-        ],
-    )?;
-    // `:<old mode> <new mode> <old blob> <new blob> <status>\0<path>\0`
+    let changes = every_change(&beside, ".")?;
     let mut paths: HashMap<&str, HashSet<&str>> = HashMap::new();
-    let log = String::from_utf8_lossy(&log);
-    let mut fields = log.split('\0');
-    while let Some(field) = fields.next() {
-        let Some(change) = field.trim_start().strip_prefix(':') else {
-            continue;
-        };
-        let Some(path) = fields.next().filter(|p| p.ends_with(".md")) else {
-            continue;
-        };
-        for blob in change.split(' ').skip(2).take(2) {
-            if !blob.bytes().all(|b| b == b'0') {
-                paths.entry(blob).or_default().insert(path);
-            }
-        }
+    for (blob, path) in changes.iter().filter(|(_, path)| path.ends_with(".md")) {
+        paths.entry(blob).or_default().insert(path);
     }
     let mut out: HashMap<PathBuf, Vec<DecisionStamp>> = HashMap::new();
     each_blob(&beside, paths.keys().copied(), |blob, bytes| {
@@ -190,6 +161,79 @@ pub fn reviews_under(dir: &Path) -> Result<HashMap<PathBuf, Vec<DecisionStamp>>,
         }
         None
     })?;
+    Ok(out)
+}
+
+/// Every content that anything under `spec` had before or after any commit of
+/// any ref, with its path relative to `beside`'s directory. A merge is compared
+/// with each of its parents, and a renamed page is one that went and one that
+/// came.
+///
+/// From `git rev-list` and `git diff-tree`, whose output is made for programs.
+/// `git log` obeys the reader's settings: `log.follow` leaves versions out, and
+/// `log.showSignature` prints lines between them.
+///
+/// # Errors
+/// When git fails, or says anything that is not understood: a line passed over
+/// could be a review.
+fn every_change(beside: &Path, spec: &str) -> Result<Vec<(String, String)>, String> {
+    let failed = |e: std::io::Error| format!("git could not be read: {e}");
+    let mut commits = command(beside)
+        .args(["rev-list", "--all"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(failed)?;
+    let listed = commits
+        .stdout
+        .take()
+        .ok_or("git could not be read: it has no output")?;
+    let changes = command(beside)
+        .args(["diff-tree", "--stdin", "--root", "-r", "-m", "--raw", "-z"])
+        .args(["--no-commit-id", "--no-renames", "--no-abbrev"])
+        .args(["--relative", "--", spec])
+        .stdin(Stdio::from(listed))
+        .output();
+    let commits = commits.wait().map_err(failed)?;
+    let changes = changes.map_err(failed)?;
+    if !commits.success() || !changes.status.success() {
+        let said = String::from_utf8_lossy(&changes.stderr);
+        return Err(format!(
+            "git could not read it: {}",
+            said.lines().next().unwrap_or("it gave no reason")
+        ));
+    }
+    changes_in(&String::from_utf8_lossy(&changes.stdout))
+}
+
+/// `:<old mode> <new mode> <old blob> <new blob> <status>\0<path>\0`, over and
+/// over and nothing else.
+fn changes_in(raw: &str) -> Result<Vec<(String, String)>, String> {
+    let odd = |what: &str| {
+        let shown: String = what.chars().take(80).collect();
+        format!("git said something of its history that is not understood: {shown:?}")
+    };
+    let is_blob = |b: &str| b.len() >= 40 && b.bytes().all(|c| c.is_ascii_hexdigit());
+    let mut out = Vec::new();
+    let mut fields = raw.split_terminator('\0');
+    while let Some(field) = fields.next() {
+        let parts: Vec<&str> = field
+            .strip_prefix(':')
+            .map(|change| change.split(' ').collect())
+            .unwrap_or_default();
+        let [_, _, old, new, "A" | "D" | "M" | "T"] = parts[..] else {
+            return Err(odd(field));
+        };
+        let path = fields.next().ok_or_else(|| odd(field))?;
+        if !is_blob(old) || !is_blob(new) {
+            return Err(odd(field));
+        }
+        for blob in [old, new] {
+            if blob.bytes().any(|b| b != b'0') {
+                out.push((blob.to_owned(), path.to_owned()));
+            }
+        }
+    }
     Ok(out)
 }
 
@@ -338,29 +382,12 @@ fn find_version<T>(
         .file_name()
         .and_then(|n| n.to_str())
         .ok_or("its file name is not text")?;
-    let log = git(
-        path,
-        &[
-            "log",
-            "--all",
-            "--full-history",
-            "-m",
-            "--no-renames",
-            "--raw",
-            "--no-abbrev",
-            "--format=",
-            "--",
-            name,
-        ],
-    )?;
-    // `:<old mode> <new mode> <old blob> <new blob> <status>\t<path>`
+    let changes = every_change(path, name)?;
     let mut seen = HashSet::new();
-    let log = String::from_utf8_lossy(&log);
-    let blobs = log
-        .lines()
-        .filter_map(|l| l.strip_prefix(':'))
-        .flat_map(|l| l.split(' ').skip(2).take(2))
-        .filter(|b| b.bytes().any(|c| c != b'0') && seen.insert(*b));
+    let blobs = changes
+        .iter()
+        .map(|(blob, _)| blob.as_str())
+        .filter(|blob| seen.insert(*blob));
     // A version that is not text was never a page.
     each_blob(path, blobs, |_, bytes| {
         std::str::from_utf8(bytes).ok().and_then(&mut look)
@@ -432,11 +459,51 @@ mod tests {
             ["one", "two"]
         );
         assert_eq!(decisions(&reviews_of(&page).unwrap()), ["one", "two"]);
+        // A setting that lists a signed commit with its signature changes nothing.
+        let gpg = dir.path().join(".git/gpg");
+        let stand_in = "#!/bin/sh\ncat >/dev/null\necho '[GNUPG:] SIG_CREATED D 1 8 00 1 X' >&2\n\
+                        echo '-----BEGIN PGP SIGNATURE-----'\necho '-----END PGP SIGNATURE-----'\n";
+        std::fs::write(&gpg, stand_in).unwrap();
+        std::fs::set_permissions(&gpg, std::os::unix::fs::PermissionsExt::from_mode(0o700))
+            .unwrap();
+        git(&["config", "gpg.program", gpg.to_str().unwrap()]);
+        std::fs::write(&page, stamped("three")).unwrap();
+        git(&["commit", "-q", "-a", "-S", "-m", "signed"]);
+        git(&["config", "log.showSignature", "true"]);
+        git(&["config", "log.follow", "true"]);
+        let expected = ["one", "three", "two"];
+        assert_eq!(decisions(&reviews_of(&page).unwrap()), expected);
+        let all = reviews_under(dir.path()).unwrap();
+        assert_eq!(
+            decisions(&all[Path::new("An [Invented] Page.md")]),
+            expected
+        );
         assert_eq!(page_with_digest(&page, &page_digest(Some("four"))), None);
         assert_eq!(
             page_with_digest(&dir.path().join("Other.md"), &page_digest(Some("two"))),
             None
         );
+    }
+
+    #[test]
+    fn what_git_says_is_read_whole_or_not_at_all() {
+        let (none, one, two) = ("0".repeat(40), "a".repeat(40), "b".repeat(40));
+        let change = |status: &str| format!(":100644 100644 {one} {two} {status}\0P.md\0");
+        assert_eq!(changes_in("").unwrap(), []);
+        assert_eq!(changes_in(&change("M")).unwrap().len(), 2);
+        let came = format!(":000000 100644 {none} {one} A\0P.md\0");
+        assert_eq!(changes_in(&came).unwrap(), [(one.clone(), "P.md".into())]);
+        for odd in [
+            format!("gpg: Good signature\n{}", change("M")),
+            format!("{}a line of its own\0", change("M")),
+            change("R100"),
+            change("U"),
+            format!(":100644 100644 {one} {two} M"),
+            format!(":100644 100644 {one} short M\0P.md\0"),
+        ] {
+            let why = changes_in(&odd).unwrap_err();
+            assert!(why.contains("not understood"), "{odd:?}: {why}");
+        }
     }
 
     /// A history that cannot be read, or not to its beginning, is not one that
