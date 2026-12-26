@@ -58,6 +58,7 @@ class NodeAnalyticsStore {
     if (!this.hasAnalytics && !NodeAnalyticsStore.anyConsumerEnabled()) return;
 
     let sawAnalytics = false;
+    let changed = false;
     for (const n of nodes) {
       const cluster = n.clusterId ?? 0;
       const anomaly = n.anomalyScore ?? 0;
@@ -75,7 +76,11 @@ class NodeAnalyticsStore {
       if (!t) {
         t = { cluster: 0, anomaly: 0, community: 0, centrality: 0, ssspDistance: Infinity };
         this.byMaskedId.set(key, t);
-      }
+      } else if (
+        t.cluster === cluster && t.anomaly === anomaly && t.community === community &&
+        t.centrality === centrality && t.ssspDistance === ssspDistance
+      ) continue;
+      changed = true;
       t.cluster = cluster;
       t.anomaly = anomaly;
       t.community = community;
@@ -84,7 +89,9 @@ class NodeAnalyticsStore {
     }
 
     if (sawAnalytics) this.hasAnalytics = true;
-    this.version++;
+    // Every position frame carries these values, mostly the same ones: a new version makes every
+    // reader build and colour all nodes again.
+    if (changed) this.version++;
   }
 
   /** Wire centrality for a node id as the graph holds it (0 when unknown or no PageRank has run). */

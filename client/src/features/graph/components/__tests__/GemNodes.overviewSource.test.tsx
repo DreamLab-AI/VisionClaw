@@ -72,6 +72,8 @@ vi.mock('../../../../rendering/materials/GemNodeMaterial', async (orig) => {
 });
 
 import { GemNodes, type GemNodesHandle } from '../GemNodes';
+import { nodeAnalyticsStore } from '../../../analytics/store/nodeAnalyticsStore';
+import { useSettingsStore } from '../../../../store/settingsStore';
 import type { Node as GraphNode } from '../../managers/graphDataManager';
 
 function makeNodes(n: number): GraphNode[] {
@@ -164,4 +166,24 @@ describe.each([
     expect(src!.count).toBe(9595);
     expect(src!.colors).toBe(mesh!.instanceColor!.array);
   });
+});
+
+it('colours all nodes again when their analysis changes, and not every 30 frames', () => {
+  frameSubs.clear(); scene.clear(); nodeAnalyticsStore.clear();
+  const get = useSettingsStore.getState().get;
+  useSettingsStore.setState({ get: ((path: string) => path.endsWith('nodes.colorScheme') ? 'community' : get(path as never)) as never });
+  try {
+    const nodes = makeNodes(20);
+    const frame = (community: number) => nodes.map((n) => ({ nodeId: Number(n.id), communityId: community }));
+    nodeAnalyticsStore.ingest(frame(1));
+    const ref = React.createRef<GemNodesHandle>();
+    render(<GemNodes ref={ref} {...props(nodes, { current: new Float32Array(60) })} />);
+    for (let i = 0; i < 40; i++) tick();
+    const painted = vi.spyOn(ref.current!.getMesh()!, 'setColorAt');
+    for (let i = 0; i < 90; i++) { nodeAnalyticsStore.ingest(frame(1)); tick(); }
+    expect(painted).not.toHaveBeenCalled();
+    nodeAnalyticsStore.ingest(frame(2));
+    for (let i = 0; i < 30; i++) tick();
+    expect(painted).toHaveBeenCalledTimes(20);
+  } finally { useSettingsStore.setState({ get }); cleanup(); nodeAnalyticsStore.clear(); }
 });

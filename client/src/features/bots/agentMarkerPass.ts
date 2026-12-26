@@ -59,6 +59,26 @@ export interface MarkerPassInput {
   wallMs: number
 }
 
+const EDGE_EVERY = 30;
+
+/**
+ * The scene's edge for the pass. Only agents need it, and measuring it walks every node, so it is
+ * measured while there are agents (at once when the first arrives, then every 30 frames) and not otherwise.
+ */
+export class SceneEdgeWatch {
+  private edge: SceneEdge | null = null
+  private frames = 0
+
+  step(agents: number, measure: () => SceneEdge | null): SceneEdge | null {
+    if (agents === 0) this.edge = null
+    else if (this.edge === null || ++this.frames >= EDGE_EVERY) {
+      this.frames = 0
+      this.edge = measure() ?? this.edge
+    }
+    return this.edge
+  }
+}
+
 interface PassState {
   off: Float32Array
   finish: AgentFinish

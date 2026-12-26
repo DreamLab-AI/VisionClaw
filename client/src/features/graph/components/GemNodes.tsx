@@ -642,9 +642,10 @@ const GemNodesInner: React.ForwardRefRenderFunction<GemNodesHandle, GemNodesProp
         (analyticColorScheme || qualityGates?.showAnomalies ||
          qualityGates?.showCentrality)) {
       const buf = nodeAnalyticsStore.getIndexedBuffer(props.nodeIdToIndexMap);
-      if (buf) {
+      // The store hands out the same buffer until its data changes: only then are all nodes coloured again.
+      if (buf && buf !== analyticsRef.current) {
         analyticsRef.current = buf;
-        analyticsVersionRef.current++; // invalidate colour cache on fresh analytics
+        analyticsVersionRef.current++;
       }
     }
 
