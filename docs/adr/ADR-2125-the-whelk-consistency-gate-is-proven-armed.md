@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: b4ebfd738e37c49b5f880fe8049061cb1fd389e7
+verified_commit: 163c0f5f829fd6daaf6c66560f6d3c8a4c7b2439
 verified_paths: [crates/vault-core/src/consistency.rs, crates/vault-core/src/lib.rs, crates/vault/src/model.rs, crates/vault/src/build/turtle.rs, crates/vault/src/whelk.rs, crates/vault/src/validate.rs, crates/vault/src/build/mod.rs, crates/vault/src/propose.rs, crates/vault/tests/probe_consistency.rs, src/actors/elevation_actor.rs]
 owner: jjohare
 review_trigger: the `disjoint-with` key entering ontology/vocabulary.yaml; any proposal to re-enable domain-root disjointness; a WHELK_INCONSISTENT blocker firing on a real proposal
@@ -271,3 +271,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - Consequence: no_domain_disjointness_is_emitted replaced by a test that domain roots never receive owl:disjointWith (`crates/vault/src/build/turtle.rs:1530`)
 
 Change of 2026-12-26 (`b4ebfd738`): the credential loop of `validate.rs` now asks the page for its credentials, header included. 1d, the refusal of members without a shared parent, is the clause that rests on this file, and its lines did not change.
+
+## Elevations declare a risk tier, 2026-12-26, 2026-12-26 at `163c0f5f8`
+
+`elevation_actor.rs` changed in one field of the request and of the case row (`risk_tier`, ADR-2110). Nothing this record decides rests on it. The clauses hold.
