@@ -26,9 +26,6 @@ pub enum MessageKind {
     /// GPU graph data update (acked by ForceComputeActor).
     UpdateGPUGraphData,
 
-    /// Upload constraints to GPU (acked by ForceComputeActor).
-    UploadConstraintsToGPU,
-
     /// Initialise GPU compute (acked by ForceComputeActor).
     InitializeGPU,
 }
@@ -38,7 +35,6 @@ impl MessageKind {
     pub fn default_timeout(&self) -> Duration {
         match self {
             MessageKind::UpdateGPUGraphData => Duration::from_secs(2),
-            MessageKind::UploadConstraintsToGPU => Duration::from_secs(3),
             MessageKind::InitializeGPU => Duration::from_secs(10),
         }
     }
@@ -47,7 +43,6 @@ impl MessageKind {
     pub fn name(&self) -> &'static str {
         match self {
             MessageKind::UpdateGPUGraphData => "UpdateGPUGraphData",
-            MessageKind::UploadConstraintsToGPU => "UploadConstraintsToGPU",
             MessageKind::InitializeGPU => "InitializeGPU",
         }
     }

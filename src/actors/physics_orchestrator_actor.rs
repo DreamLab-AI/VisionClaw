@@ -22,15 +22,12 @@ use crate::actors::gpu::force_compute_actor::{engine_retry_pause, ForceComputeAc
 use crate::actors::messages::{InitializeGPU, NodeInteractionType, UpdateGPUGraphData};
 // GraphStateActor will be implemented separately - using direct graph data access
 use crate::actors::messages::{
-    ApplyOntologyConstraints, ConstraintMergeMode, ConstraintStats, ForceResumePhysics,
-    GetConstraintStats, NodeInteractionMessage, PhysicsPauseMessage, RequestPositionSnapshot,
-    SetConstraintGroupActive, SimulationStep, StartSimulation, StopSimulation,
-    StoreGPUComputeAddress, UpdateNodePosition, UpdateSimulationParams,
+    ForceResumePhysics, NodeInteractionMessage, PhysicsPauseMessage, RequestPositionSnapshot,
+    SimulationStep, StartSimulation, StopSimulation, StoreGPUComputeAddress, UpdateNodePosition,
+    UpdateSimulationParams,
 };
-use crate::models::constraints::ConstraintGpuExt;
 use crate::models::simulation_params::{SettleMode, SimulationParams};
 use crate::utils::socket_flow_messages::BinaryNodeData;
-use visionclaw_domain::models::constraints::ConstraintSet;
 use visionclaw_domain::models::graph::GraphData;
 
 pub struct PhysicsOrchestratorActor {
@@ -41,8 +38,6 @@ pub struct PhysicsOrchestratorActor {
     target_params: SimulationParams,
 
     gpu_compute_addr: Option<Addr<ForceComputeActor>>,
-
-    ontology_actor_addr: Option<Addr<crate::actors::ontology_actor::OntologyActor>>,
 
     graph_data_ref: Option<Arc<GraphData>>,
 
@@ -71,10 +66,6 @@ pub struct PhysicsOrchestratorActor {
     current_iteration: u64,
 
     performance_metrics: PhysicsPerformanceMetrics,
-
-    ontology_constraints: Option<ConstraintSet>,
-
-    user_constraints: Option<ConstraintSet>,
 
     message_tracker: MessageTracker,
 
@@ -227,7 +218,6 @@ impl PhysicsOrchestratorActor {
             simulation_params,
             target_params,
             gpu_compute_addr,
-            ontology_actor_addr: None,
             graph_data_ref: graph_data,
             gpu_initialized: false,
             gpu_init_in_progress: false,
@@ -241,8 +231,6 @@ impl PhysicsOrchestratorActor {
             sent_graph_fingerprint: 0,
             current_iteration: 0,
             performance_metrics: PhysicsPerformanceMetrics::default(),
-            ontology_constraints: None,
-            user_constraints: None,
             message_tracker: tracker,
             fast_settle_iteration_count: 0,
             fast_settle_complete: false,
@@ -261,11 +249,6 @@ impl PhysicsOrchestratorActor {
             gpu_degraded: false,
             initial_layout_running: false,
         }
-    }
-
-    pub fn set_ontology_actor(&mut self, addr: Addr<crate::actors::ontology_actor::OntologyActor>) {
-        info!("PhysicsOrchestratorActor: Ontology actor address set");
-        self.ontology_actor_addr = Some(addr);
     }
 
     fn start_simulation_loop(&mut self, ctx: &mut Context<Self>) {
@@ -876,207 +859,6 @@ impl PhysicsOrchestratorActor {
             current_params: self.simulation_params.clone(),
         }
     }
-
-    fn apply_ontology_constraints_internal(
-        &mut self,
-        constraint_set: ConstraintSet,
-        merge_mode: &ConstraintMergeMode,
-    ) -> Result<(), String> {
-        match merge_mode {
-            ConstraintMergeMode::Replace => {
-                let constraints_len = constraint_set.constraints.len();
-                let groups_len = constraint_set.groups.len();
-                self.ontology_constraints = Some(constraint_set);
-                info!(
-                    "Replaced ontology constraints: {} constraints in {} groups",
-                    constraints_len, groups_len
-                );
-            }
-            ConstraintMergeMode::Merge => {
-                if let Some(ref mut existing) = self.ontology_constraints {
-                    let start_count = existing.constraints.len();
-                    existing.constraints.extend(constraint_set.constraints);
-
-                    for (group_name, indices) in constraint_set.groups {
-                        let offset = start_count;
-                        let adjusted_indices: Vec<usize> =
-                            indices.iter().map(|&idx| idx + offset).collect();
-
-                        existing
-                            .groups
-                            .entry(group_name)
-                            .or_insert_with(Vec::new)
-                            .extend(adjusted_indices);
-                    }
-
-                    info!(
-                        "Merged ontology constraints: {} total constraints",
-                        existing.constraints.len()
-                    );
-                } else {
-                    self.ontology_constraints = Some(constraint_set);
-                }
-            }
-            ConstraintMergeMode::AddIfNoConflict => {
-                if let Some(ref mut existing) = self.ontology_constraints {
-                    let start_count = existing.constraints.len();
-                    let mut added = 0;
-
-                    for constraint in constraint_set.constraints {
-                        let has_conflict = existing.constraints.iter().any(|c| {
-                            c.kind == constraint.kind && c.node_indices == constraint.node_indices
-                        });
-
-                        if !has_conflict {
-                            existing.constraints.push(constraint);
-                            added += 1;
-                        }
-                    }
-
-                    for (group_name, indices) in constraint_set.groups {
-                        let adjusted_indices: Vec<usize> = indices
-                            .iter()
-                            .filter_map(|&idx| {
-                                if idx < added {
-                                    Some(idx + start_count)
-                                } else {
-                                    None
-                                }
-                            })
-                            .collect();
-
-                        if !adjusted_indices.is_empty() {
-                            existing
-                                .groups
-                                .entry(group_name)
-                                .or_insert_with(Vec::new)
-                                .extend(adjusted_indices);
-                        }
-                    }
-
-                    debug!("Added {} non-conflicting constraints", added);
-                } else {
-                    self.ontology_constraints = Some(constraint_set);
-                }
-            }
-        }
-
-        self.upload_constraints_to_gpu();
-
-        Ok(())
-    }
-
-    fn upload_constraints_to_gpu(&self) {
-        if !self.gpu_initialized || self.gpu_compute_addr.is_none() {
-            return;
-        }
-
-        let mut all_constraints = Vec::new();
-
-        if let Some(ref ont_constraints) = self.ontology_constraints {
-            all_constraints.extend(ont_constraints.active_constraints());
-        }
-
-        if let Some(ref user_constraints) = self.user_constraints {
-            all_constraints.extend(user_constraints.active_constraints());
-        }
-
-        if all_constraints.is_empty() {
-            debug!("No active constraints to upload to GPU");
-            return;
-        }
-
-        let gpu_constraints: Vec<_> = all_constraints.iter().map(|c| c.to_gpu_format()).collect();
-
-        info!(
-            "Uploading {} active constraints to GPU",
-            gpu_constraints.len()
-        );
-
-        if let Some(ref gpu_addr) = self.gpu_compute_addr {
-            use crate::actors::messages::UploadConstraintsToGPU;
-
-            // H4: Track UploadConstraintsToGPU message
-            let msg_id = MessageId::new();
-            let tracker = self.message_tracker.clone();
-            actix::spawn(async move {
-                tracker
-                    .track_default(msg_id, MessageKind::UploadConstraintsToGPU)
-                    .await;
-            });
-
-            gpu_addr.do_send(UploadConstraintsToGPU {
-                constraint_data: gpu_constraints,
-                correlation_id: Some(msg_id),
-            });
-        }
-    }
-
-    fn get_constraint_statistics(&self) -> ConstraintStats {
-        let mut total_constraints = 0;
-        let mut active_constraints = 0;
-        let mut constraint_groups = HashMap::new();
-        let mut ontology_constraints = 0;
-        let mut user_constraints = 0;
-
-        if let Some(ref ont) = self.ontology_constraints {
-            total_constraints += ont.constraints.len();
-            ontology_constraints = ont.constraints.len();
-            active_constraints += ont.active_constraints().len();
-
-            for (group_name, indices) in &ont.groups {
-                constraint_groups.insert(format!("ontology_{}", group_name), indices.len());
-            }
-        }
-
-        if let Some(ref user) = self.user_constraints {
-            total_constraints += user.constraints.len();
-            user_constraints = user.constraints.len();
-            active_constraints += user.active_constraints().len();
-
-            for (group_name, indices) in &user.groups {
-                constraint_groups.insert(format!("user_{}", group_name), indices.len());
-            }
-        }
-
-        ConstraintStats {
-            total_constraints,
-            active_constraints,
-            constraint_groups,
-            ontology_constraints,
-            user_constraints,
-        }
-    }
-
-    fn set_constraint_group_active(
-        &mut self,
-        group_name: &str,
-        active: bool,
-    ) -> Result<(), String> {
-        let mut found = false;
-
-        if let Some(ref mut ont) = self.ontology_constraints {
-            if ont.groups.contains_key(group_name) {
-                ont.set_group_active(group_name, active);
-                found = true;
-            }
-        }
-
-        if let Some(ref mut user) = self.user_constraints {
-            if user.groups.contains_key(group_name) {
-                user.set_group_active(group_name, active);
-                found = true;
-            }
-        }
-
-        if found {
-            debug!("Set constraint group '{}' active={}", group_name, active);
-            self.upload_constraints_to_gpu();
-            Ok(())
-        } else {
-            Err(format!("Constraint group '{}' not found", group_name))
-        }
-    }
 }
 
 #[derive(Debug, Clone)]
@@ -1631,50 +1413,6 @@ impl Handler<SetParameterInterpolationRate> for PhysicsOrchestratorActor {
             "Parameter interpolation rate set to: {}",
             self.param_interpolation_rate
         );
-    }
-}
-
-impl Handler<ApplyOntologyConstraints> for PhysicsOrchestratorActor {
-    type Result = Result<(), String>;
-
-    fn handle(&mut self, msg: ApplyOntologyConstraints, _ctx: &mut Self::Context) -> Self::Result {
-        info!(
-            "Applying ontology constraints: {} constraints, merge mode: {:?}",
-            msg.constraint_set.constraints.len(),
-            msg.merge_mode
-        );
-
-        self.apply_ontology_constraints_internal(msg.constraint_set, &msg.merge_mode)
-    }
-}
-
-impl Handler<SetConstraintGroupActive> for PhysicsOrchestratorActor {
-    type Result = Result<(), String>;
-
-    fn handle(&mut self, msg: SetConstraintGroupActive, _ctx: &mut Self::Context) -> Self::Result {
-        self.set_constraint_group_active(&msg.group_name, msg.active)
-    }
-}
-
-impl Handler<GetConstraintStats> for PhysicsOrchestratorActor {
-    type Result = Result<ConstraintStats, String>;
-
-    fn handle(&mut self, _msg: GetConstraintStats, _ctx: &mut Self::Context) -> Self::Result {
-        Ok(self.get_constraint_statistics())
-    }
-}
-
-#[derive(Message)]
-#[rtype(result = "()")]
-pub struct SetOntologyActor {
-    pub addr: Addr<crate::actors::ontology_actor::OntologyActor>,
-}
-
-impl Handler<SetOntologyActor> for PhysicsOrchestratorActor {
-    type Result = ();
-
-    fn handle(&mut self, msg: SetOntologyActor, _ctx: &mut Self::Context) -> Self::Result {
-        self.set_ontology_actor(msg.addr);
     }
 }
 
@@ -2741,54 +2479,6 @@ mod tests {
         };
         assert_eq!(sent_after(0).await, 0, "the GPU has this one");
         assert_eq!(sent_after(1).await, 1, "other numbers, sent once");
-    }
-
-    /// Every tracked send needs an ack path. The orchestrator tracks
-    /// UploadConstraintsToGPU (3 s deadline); ForceComputeActor must ack it.
-    #[actix::test]
-    async fn upload_constraints_to_gpu_is_acknowledged() {
-        use crate::actors::messages::{ApplyOntologyConstraints, ConstraintMergeMode};
-        use visionclaw_domain::models::constraints::Constraint;
-
-        let gpu = ForceComputeActor::headless().start();
-        let mut actor =
-            PhysicsOrchestratorActor::new(SimulationParams::default(), Some(gpu.clone()), None);
-        actor.gpu_initialized = true;
-        let orchestrator = actor.start();
-        gpu.send(crate::actors::messages::SetPhysicsOrchestratorAddr {
-            addr: orchestrator.clone(),
-        })
-        .await
-        .unwrap();
-
-        let mut constraints = ConstraintSet::default();
-        constraints.add(Constraint::separation(0, 1, 5.0));
-        orchestrator
-            .send(ApplyOntologyConstraints {
-                constraint_set: constraints,
-                merge_mode: ConstraintMergeMode::Replace,
-                graph_id: 0,
-            })
-            .await
-            .unwrap()
-            .unwrap();
-
-        let deadline = Instant::now() + Duration::from_secs(1);
-        loop {
-            let (sent, acked, timed_out) = orchestrator
-                .send(ProbeTrackedKind(MessageKind::UploadConstraintsToGPU))
-                .await
-                .unwrap();
-            assert_eq!(timed_out, 0);
-            if sent > 0 && acked == sent {
-                break;
-            }
-            assert!(
-                Instant::now() < deadline,
-                "UploadConstraintsToGPU not acknowledged: {sent} sent, {acked} acked"
-            );
-            actix::clock::sleep(Duration::from_millis(20)).await;
-        }
     }
 }
 

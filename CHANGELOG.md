@@ -17,6 +17,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Gone: pins in the desktop's graph worker and a type of user settings, neither of which anything used. A log line no longer
   says that a stored filter was applied at sign-in.
 
+### 2026-12-26: the layout keeps what it was given
+
+- Validating the ontology no longer takes the reasoner's constraints off the layout until the next sync.
+- When the part of the server that holds the ontology's constraints restarts, the user's own constraints stay.
+- A layout that has just come to rest for the first time is saved at once, not up to 30 seconds later.
+- A community run chosen through `/api/analytics/community/detect` is repeated when a graph is loaded, like one chosen in the
+  panel.
+- About 1,500 lines that only the removed path used are gone (ADR-2238).
+
 ### 2026-12-26: the owner's answers
 
 - Decisions recorded through the API must be signed unless `ONTOLOGY_REQUIRE_SIGNED_ENVELOPE` says no. Unset used to mean

@@ -12,17 +12,15 @@
 //! - Integration with ontology validation system
 
 use actix::prelude::*;
-use log::{debug, error, info, warn};
+use log::{debug, info, warn};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use std::time::Instant;
 
 use super::shared::{GPUState, SharedGPUContext};
 use crate::actors::messages::*;
-use crate::models::constraints::{ConstraintData, ConstraintSetGpuExt};
+use crate::models::constraints::ConstraintData;
 use crate::physics::ontology_constraint_mapper::map_axioms_to_constraints;
-use crate::physics::ontology_constraints::{OWLAxiom, OntologyConstraintTranslator};
-use visionclaw_domain::models::constraints::{Constraint, ConstraintSet};
 use visionclaw_domain::ports::owl_types::OwlAxiom as DomainOwlAxiom;
 use visionclaw_ontology::services::iri_node_resolver::IriNodeResolver;
 
@@ -204,10 +202,6 @@ impl Default for OntologyConstraintStats {
 pub struct OntologyConstraintActor {
     shared_context: Option<Arc<SharedGPUContext>>,
 
-    translator: OntologyConstraintTranslator,
-
-    ontology_constraints: Vec<Constraint>,
-
     constraint_buffer: Vec<ConstraintData>,
 
     /// The unscaled mapper output (mapper weights at full strength). The live
@@ -247,8 +241,6 @@ impl OntologyConstraintActor {
 
         Self {
             shared_context: None,
-            translator: OntologyConstraintTranslator::new(),
-            ontology_constraints: Vec::new(),
             constraint_buffer: Vec::new(),
             constraint_buffer_base: Vec::new(),
             global_strength: DEFAULT_GLOBAL_STRENGTH,
@@ -278,7 +270,7 @@ impl OntologyConstraintActor {
     /// Resolves both endpoints of every materialised axiom through the shared
     /// `IriNodeResolver` (ADR-100), maps them to the live `ConstraintData`
     /// buffer via the pure anti-corruption mapper (live kind integers
-    /// 0=DISTANCE / 6=SEPARATION, never `to_gpu_data()`), uploads losslessly via
+    /// 0=DISTANCE / 6=SEPARATION), uploads losslessly via
     /// `set_constraints`, and notifies ForceComputeActor so the live
     /// `force_pass_kernel` consumes it once ENABLE_CONSTRAINTS is set. Buffered +
     /// retried when the GPU context is not yet attached. Returns the number of
@@ -358,7 +350,6 @@ impl OntologyConstraintActor {
         Ok(produced)
     }
 
-    /// Send the updated constraint buffer to ForceComputeActor
     /// Hand the live buffer to ForceComputeActor, the one device writer (ADR-2192): it keeps
     /// this set apart from the user and analytics constraints and uploads their union.
     /// Returns whether there was a writer to hand it to.
@@ -380,54 +371,8 @@ impl OntologyConstraintActor {
         }
     }
 
-    fn update_constraints(&mut self, axioms: &[OWLAxiom]) -> Result<(), String> {
-        info!(
-            "OntologyConstraintActor: Updating constraints with {} new axioms",
-            axioms.len()
-        );
-
-        warn!("OntologyConstraintActor: Dynamic constraint updates require graph context");
-        warn!("Consider using ApplyOntologyConstraints message with full context");
-
-        self.stats.total_axioms_processed += axioms.len() as u32;
-
-        Ok(())
-    }
-
-    /// Put the live buffer on the device. This actor no longer writes the engine itself
-    /// (ADR-2192): a direct write replaced the whole device set, user and analytics
-    /// constraints included. It hands the buffer to ForceComputeActor, which uploads the union
-    /// of the ontology set and the user set on its next step.
-    fn upload_constraints_to_gpu(&self) -> Result<(), String> {
-        if self.notify_force_compute_actor() {
-            Ok(())
-        } else {
-            Err("ForceComputeActor not wired: the ontology constraints wait for it".to_string())
-        }
-    }
-
     fn get_ontology_stats(&self) -> OntologyConstraintStats {
         self.stats.clone()
-    }
-
-    fn cleanup(&mut self) -> Result<(), String> {
-        info!("OntologyConstraintActor: Cleaning up resources");
-
-        self.ontology_constraints.clear();
-        self.constraint_buffer.clear();
-
-        if let Some(ref shared_context) = self.shared_context {
-            if let Ok(mut unified_compute) = shared_context.unified_compute.lock() {
-                if let Err(e) = unified_compute.clear_constraints() {
-                    warn!("OntologyConstraintActor: Failed to clear GPU constraints during cleanup: {}", e);
-                }
-            }
-        }
-
-        self.translator.clear_cache();
-
-        info!("OntologyConstraintActor: Cleanup completed");
-        Ok(())
     }
 }
 
@@ -446,82 +391,13 @@ impl Actor for OntologyConstraintActor {
 
     fn stopped(&mut self, _ctx: &mut Self::Context) {
         info!("Ontology Constraint Actor stopped");
-        let _ = self.cleanup();
+        // Its own set only: the user's constraints stay on the device.
+        self.constraint_buffer.clear();
+        self.notify_force_compute_actor();
     }
 }
 
 // === Message Handlers ===
-
-impl Handler<ApplyOntologyConstraints> for OntologyConstraintActor {
-    type Result = Result<(), String>;
-
-    fn handle(&mut self, msg: ApplyOntologyConstraints, _ctx: &mut Self::Context) -> Self::Result {
-        info!(
-            "OntologyConstraintActor: Received ApplyOntologyConstraints message for graph_id {}",
-            msg.graph_id
-        );
-
-        let constraint_count = msg.constraint_set.constraints.len();
-        match msg.merge_mode {
-            ConstraintMergeMode::Replace => {
-                self.ontology_constraints = msg.constraint_set.constraints.clone();
-                info!(
-                    "OntologyConstraintActor: Replaced all constraints with {} new constraints",
-                    self.ontology_constraints.len()
-                );
-            }
-            ConstraintMergeMode::Merge => {
-                let existing_count = self.ontology_constraints.len();
-                self.ontology_constraints
-                    .extend(msg.constraint_set.constraints.clone());
-                info!("OntologyConstraintActor: Merged {} new constraints with {} existing (total: {})",
-                      constraint_count, existing_count, self.ontology_constraints.len());
-            }
-            ConstraintMergeMode::AddIfNoConflict => {
-                let initial_count = self.ontology_constraints.len();
-                for constraint in msg.constraint_set.constraints.clone() {
-                    let has_conflict = self.ontology_constraints.iter().any(|existing| {
-                        existing.node_indices == constraint.node_indices
-                            && existing.kind == constraint.kind
-                    });
-
-                    if !has_conflict {
-                        self.ontology_constraints.push(constraint);
-                    }
-                }
-                let added_count = self.ontology_constraints.len() - initial_count;
-                info!(
-                    "OntologyConstraintActor: Added {} non-conflicting constraints (skipped {})",
-                    added_count,
-                    constraint_count - added_count
-                );
-            }
-        }
-
-        self.constraint_buffer = msg.constraint_set.to_gpu_data();
-
-        self.stats.active_ontology_constraints = self
-            .ontology_constraints
-            .iter()
-            .filter(|c| c.active)
-            .count() as u32;
-
-        if self.gpu_initialized && self.shared_context.is_some() {
-            match self.upload_constraints_to_gpu() {
-                Ok(_) => {
-                    info!("OntologyConstraintActor: Uploaded {} constraints via ApplyOntologyConstraints",
-                          self.constraint_buffer.len());
-                }
-                Err(e) => {
-                    warn!("OntologyConstraintActor: GPU upload failed: {}", e);
-                    self.stats.gpu_failure_count += 1;
-                }
-            }
-        }
-
-        Ok(())
-    }
-}
 
 impl Handler<crate::actors::messages::ApplyMaterializedAxioms> for OntologyConstraintActor {
     type Result = Result<usize, String>;
@@ -537,20 +413,6 @@ impl Handler<crate::actors::messages::ApplyMaterializedAxioms> for OntologyConst
             msg.graph_data.nodes.len()
         );
         self.ingest_domain_axioms(msg.axioms, &msg.graph_data, &msg.numbers)
-    }
-}
-
-#[derive(Message)]
-#[rtype(result = "Result<(), String>")]
-pub struct UpdateOntologyConstraints {
-    pub axioms: Vec<OWLAxiom>,
-}
-
-impl Handler<UpdateOntologyConstraints> for OntologyConstraintActor {
-    type Result = Result<(), String>;
-
-    fn handle(&mut self, msg: UpdateOntologyConstraints, _ctx: &mut Self::Context) -> Self::Result {
-        self.update_constraints(&msg.axioms)
     }
 }
 
@@ -626,27 +488,6 @@ impl Handler<SetSharedGPUContext> for OntologyConstraintActor {
     }
 }
 
-impl Handler<GetConstraintStats> for OntologyConstraintActor {
-    type Result = Result<ConstraintStats, String>;
-
-    fn handle(&mut self, _msg: GetConstraintStats, _ctx: &mut Self::Context) -> Self::Result {
-        let mut stats = ConstraintStats {
-            total_constraints: self.ontology_constraints.len(),
-            active_constraints: self.stats.active_ontology_constraints as usize,
-            constraint_groups: std::collections::HashMap::new(),
-            ontology_constraints: self.ontology_constraints.len(),
-            user_constraints: 0,
-        };
-
-        stats.constraint_groups.insert(
-            "ontology_derived".to_string(),
-            self.ontology_constraints.len(),
-        );
-
-        Ok(stats)
-    }
-}
-
 /// Handler for GetConstraintBuffer - provides GPU-ready constraint data
 /// This is the key integration point for P0-2: it returns the constraint_buffer
 /// that ForceComputeActor needs to upload to GPU via UnifiedGPUCompute::upload_constraints()
@@ -666,43 +507,6 @@ impl Handler<crate::actors::messages::GetConstraintBuffer> for OntologyConstrain
         // Return a clone of the constraint buffer for GPU upload
         // This buffer contains ConstraintData structs ready for GPU processing
         Ok(self.constraint_buffer.clone())
-    }
-}
-
-impl Handler<UpdateConstraints> for OntologyConstraintActor {
-    type Result = Result<(), String>;
-
-    fn handle(&mut self, msg: UpdateConstraints, _ctx: &mut Self::Context) -> Self::Result {
-        info!("OntologyConstraintActor: Received UpdateConstraints message");
-
-        let constraints =
-            match serde_json::from_value::<Vec<Constraint>>(msg.constraint_data.clone()) {
-                Ok(constraints) => constraints,
-                Err(e) => match serde_json::from_value::<ConstraintSet>(msg.constraint_data) {
-                    Ok(constraint_set) => constraint_set.constraints,
-                    Err(_) => {
-                        error!(
-                            "OntologyConstraintActor: Failed to parse constraint_data: {}",
-                            e
-                        );
-                        return Err(format!("Failed to parse constraints: {}", e));
-                    }
-                },
-            };
-
-        self.ontology_constraints = constraints;
-        self.constraint_buffer = self
-            .ontology_constraints
-            .iter()
-            .filter(|c| c.active)
-            .map(ConstraintData::from_constraint)
-            .collect();
-
-        if self.gpu_initialized && self.shared_context.is_some() {
-            self.upload_constraints_to_gpu()?;
-        }
-
-        Ok(())
     }
 }
 
@@ -789,7 +593,6 @@ mod tests {
     #[test]
     fn test_actor_creation() {
         let actor = OntologyConstraintActor::new();
-        assert_eq!(actor.ontology_constraints.len(), 0);
         assert_eq!(actor.constraint_buffer.len(), 0);
         assert!(!actor.gpu_initialized);
     }
@@ -1040,6 +843,43 @@ mod tests {
         assert_eq!((d.ontology, d.user), (1, 1));
     }
 
+    /// A stop takes this actor's own set off the layout and leaves the user's (ADR-2192).
+    #[actix::test]
+    async fn stopping_removes_the_ontology_set_and_keeps_the_users() {
+        use crate::actors::gpu::force_compute_actor::ForceComputeActor;
+        use crate::actors::messages::{GetDeviceConstraintCounts, UpdateConstraints};
+        let force = ForceComputeActor::headless().start();
+        force
+            .send(UpdateConstraints {
+                constraint_data: serde_json::json!([{
+                    "kind": 0, "count": 2, "node_idx": [5, 6, -1, -1],
+                    "params": [10.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+                    "weight": 1.0, "activation_frame": 0
+                }]),
+            })
+            .await
+            .unwrap()
+            .unwrap();
+        let mut graph = visionclaw_domain::models::graph::GraphData::new();
+        graph.nodes = vec![
+            class_node(1, "urn:vc:class:Dog", 0.0),
+            class_node(2, "urn:vc:class:Animal", 40.0),
+        ];
+        let mut actor = OntologyConstraintActor::new();
+        actor.force_compute_addr = Some(force.clone());
+        let axioms = vec![sub_class_of("urn:vc:class:Dog", "urn:vc:class:Animal")];
+        actor
+            .ingest_domain_axioms(axioms, &graph, &Default::default())
+            .unwrap();
+        let counts = || async {
+            let d = force.send(GetDeviceConstraintCounts).await.unwrap();
+            (d.ontology, d.user)
+        };
+        assert_eq!(counts().await, (1, 1));
+        actor.stopped(&mut Context::new());
+        assert_eq!(counts().await, (0, 1));
+    }
+
     #[test]
     fn test_stats_default() {
         let stats = OntologyConstraintStats::default();
@@ -1098,24 +938,5 @@ mod tests {
         assert_eq!(rejected, 1);
         assert_eq!(survivors.len(), 1);
         assert_eq!(survivors[0].node_idx, [1, 3, 0, 0]);
-    }
-
-    #[test]
-    fn test_constraint_buffer_conversion() {
-        let mut actor = OntologyConstraintActor::new();
-
-        let constraints = vec![
-            Constraint::fixed_position(0, 10.0, 20.0, 30.0),
-            Constraint::separation(1, 2, 50.0),
-        ];
-
-        actor.ontology_constraints = constraints;
-        actor.constraint_buffer = actor
-            .ontology_constraints
-            .iter()
-            .map(ConstraintData::from_constraint)
-            .collect();
-
-        assert_eq!(actor.constraint_buffer.len(), 2);
     }
 }

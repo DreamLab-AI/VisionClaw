@@ -114,3 +114,7 @@ small communities give way (`areaName`). The legend and the panels keep the name
 name was tried and dropped: it repeated the legend and crowded the page titles. In the same step the second line of any label
 stands under the first by its own height, as callers reserve it; under a large name it used to land on its neighbours
 (`textLayout.test.ts`).
+
+## What the engine keeps, 2026-12-26 at `1e686a662`
+
+`src/actors/gpu/clustering_actor.rs` changed in what it remembers of a chosen run (ADR-2244). The stable numbers, the quality gate and the labels, on which this record rests, were read and are untouched. The decision is unaffected by this change.

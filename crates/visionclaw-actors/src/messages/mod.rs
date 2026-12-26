@@ -76,9 +76,7 @@ pub use client_messages::{
 // ---------------------------------------------------------------------------
 
 pub use ontology_messages::{
-    ApplyOntologyConstraints, CachedOntologyInfo, ClearOntologyCaches, ConstraintMergeMode,
-    ConstraintStats, GetCachedOntologies, GetConstraintStats, GetOntologyConstraintStats,
+    CachedOntologyInfo, ClearOntologyCaches, GetCachedOntologies, GetOntologyConstraintStats,
     GetOntologyHealth, GetOntologyHealthLegacy, GetValidationReport, LoadOntologyAxioms,
-    OntologyConstraintStats, OntologyHealth, SetConstraintGroupActive, ValidateGraph,
-    ValidationMode,
+    OntologyConstraintStats, OntologyHealth, ValidateGraph, ValidationMode,
 };

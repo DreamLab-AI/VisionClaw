@@ -154,7 +154,7 @@ Orchestration sequence per tick:
 4. `PhysicsSupervisor/SemanticForcesActor` ← `ComputeSemanticForces(stream)` (parallel with step 3)
 5. Merge force vectors
 6. `PhysicsSupervisor/ConstraintActor` ← `ApplyConstraints(combined)`
-7. `PhysicsSupervisor/OntologyConstraintActor` ← `ApplyOntologyConstraints`
+7. `ForceComputeActor` ← `UpdateOntologyConstraintBuffer`, when a sync or the stored switch changed the ontology's set
 8. `ForceComputeActor` ← `UpdatePositions`
 9. `ClientCoordinatorActor` ← `BroadcastPositions(binary)`
 

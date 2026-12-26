@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: 1e686a662b5c89cc3ea84d48b04d7d30fd1b6417
 verified_paths: [Cargo.toml, src/app_state.rs]
 owner: jjohare
 review_trigger: a scale requirement that exceeds a single-node embedded store, or any proposal to reintroduce a networked graph database
@@ -554,3 +554,7 @@ Where an earlier section says, in any wording, that the decision holds or is una
 - One file per single writer, to keep migration and lock posture isolated (`settings.sqlite3`, `src/app_state.rs:457`)
 - Neo4j and any external or networked graph database are forbidden (`docker-compose.unified.yml`, `Cargo.toml:14`)
 - 2026-09-07 estate-audit note: Redis session persistence is an optional, non-default exception to 'non-triple state is SQLite' (`Cargo.toml:102`, `src/services/nostr_service.rs:6`)
+
+## What the engine keeps, 2026-12-26 at `1e686a662`
+
+`src/app_state.rs` changed in one place: the ontology actor is no longer given the address of the GPU manager, which it used only for the message described in ADR-2192. The clauses on the stores rest on other lines of this file (one Oxigraph handle, one SQLite file per writer), were read again and hold.
