@@ -174,7 +174,7 @@ Governed change in `57e2960d6..9f92ab6b5` (branch `feat/visibility-conformance-2
 
 Governed change on branch `feat/adr-followups-b-2026-12-21`, from `57e2960d6`: `src/services/github_sync_service.rs` (`6cca64519`): `SyncScope::rules_for` passes the vocabulary itself to `Rules::for_path` instead of its version number, and two comments changed. The corpus vocabulary is version 3, so every page keeps its reading; a vocabulary below 3 now stops the sync, as one that will not load already did. No URN is minted or parsed differently.
 
-**The decision holds.** Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.
 
 ## Re-verification — 2026-12-22 (`5b27585e1`)
 
@@ -182,7 +182,7 @@ Governed changes in `bd1b49b28..5b27585e1`, where the finished branches of 2026-
 
 - `src/services/github_sync_service.rs`: a page now held back or gone is withdrawn from the stores, a changed publication rule re-reads every page, and the rule takes the vocabulary itself. Both branches' changes were read together after the merge.
 
-**The decision holds.** Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).
+**Not checked clause by clause** (corrected 2026-12-26). Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).
 
 ## Re-verification — 2026-12-22 (`fc5075037`)
 
@@ -190,7 +190,7 @@ The socket sign-in branch and its later tests are merged; comments, some test na
 
 - `src/services/github_sync_service.rs`: example names only: one folder and one page now have invented names.
 
-**The decision holds.** At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
+**Not checked clause by clause** (corrected 2026-12-26). At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
 
 ## Re-verification — 2026-12-23 (`04e751249`)
 
@@ -252,7 +252,7 @@ Tests from the independent review and corrections to ADR-2252, points 13 to 15. 
 
 `src/services/github_sync_service.rs`: after a sync that read its source completely, outdated copies are deleted from the markdown mirror (ADR-2040). What the sync writes to the stores is unchanged.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`1f53ebeae`, pages that share a node are reported)
 
@@ -270,7 +270,7 @@ Results carry the numbering they were worked out for; values move with their pag
 
 The merge joins two sides that were each verified above. In `github_sync_service.rs` they are apart: main names pages that share a node before the loop over the files, this branch deletes old copies after a complete sync.
 
-**The decision holds.** Checked by comparing the changes of each side since `2729afd71`.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by comparing the changes of each side since `2729afd71`.
 
 ## Re-verified 2026-12-24 (`2ab13a515`, analytics follow their page)
 
@@ -282,19 +282,19 @@ Analytics are kept with the numbering they belong to and move with their pages.
 
 `src/services/github_sync_service.rs`: a page that an incomplete listing leaves out stays, syncs over one database take turns, and the markdown mirror takes the texts a sync read (ADR-2040). No identifier is minted or parsed differently.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`1fe57eeac`, merge with main after #130)
 
 The merge joins two sides that were each verified above. In the files this record governs they touch different places: main adds the numbering that analytics follow, this branch the rules for shares, incomplete listings and the mirror.
 
-**The decision holds.** Checked by comparing the changes of each side.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by comparing the changes of each side.
 
 ## Re-verified 2026-12-24 (`ed004f546`, links to hidden pages, shares judged by identity)
 
 `src/services/github_sync_service.rs` also puts the aliases of a page on its node, and the recorded publication rule has a new name, so the next sync reads every page once. Which pages are public is as before.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`0a2e6d2ec`, one file per node)
 
@@ -308,7 +308,7 @@ The cited code holds.
 
 `src/services/github_sync_service.rs` records the names of the pages it does not publish, and reads every page once for that (ADR-2040). Which pages are public, and what is stored of them, is as before. The sync now marks that record as open before it writes the first page and as settled at the end; pages that cannot be read are counted in the log.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`aea51631f`, One file has the node of a shared name)
 
@@ -338,25 +338,25 @@ ADR-2040 gains the rule; elsewhere no decision changed.
 
 The mint site this record names in `ontology_mutation_service.rs` is removed with the file (ADR-2267). `src/adapters/oxigraph_graph_repository.rs` loses unused port methods; `src/services/github_sync_service.rs` works out each admitted page's approval state, writes it on the node as `approval_state` and counts the published pages. Nothing is admitted, refused or hidden by it. No identifier is minted or parsed differently.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`86e89e892`, ADR-2267 merged with main)
 
 The merge joins two sides that were each verified above. No identifier is minted or parsed differently.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`5576cf558`, merge with main after #130)
 
 The merge joins two sides that were each verified above. In the files this record governs they touch different places: main adds the numbering that analytics follow, this branch the approval states, the roster in the publication rule and the removals of ADR-2267.
 
-**The decision holds.** Checked by comparing the changes of each side.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by comparing the changes of each side.
 
 ## Re-verified 2026-12-25 (`790974b74`, server-tidy with the fifth candidate)
 
 `github_sync_service.rs`: a sync reports each published page's approval state (ADR-2267), the roster is part of the publication rule, and a full sync that was stopped is done again. `oxigraph_graph_repository.rs` loses methods that only returned defaults. No identifier is minted or parsed differently.
 
-**The decision holds.** Checked by reading the diff to main.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff to main.
 
 ## Re-verified 2026-12-25 (`a05f10001`, Keep a page's written domain)
 
@@ -374,13 +374,13 @@ Class pages read the older key source-domain too. A domain is a plain name; anyt
 
 `github_sync_service.rs` changed in when it reads every page and in what its answer says. How identifiers are made is untouched.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`0304c371c`, a refill that was stopped goes on)
 
 `github_sync_service.rs`: a sync that fills an emptied store notes it first and goes on after a stop or an error. How identifiers are made is untouched.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`bcdccbb1d`, Eighth bundle: reviewed parts together)
 
@@ -392,7 +392,7 @@ engine-breaks 030047862, spoken-replies e20b6edd2, refill-an-empty-store e957b46
 
 **The code differs from this record in the points below.** 5 clauses hold, 2 differ, 1 cannot be shown from the source, 1 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
-19 earlier sections above claimed that the decision holds although nobody had checked it; they say so now.
+34 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
 **Differs**
 

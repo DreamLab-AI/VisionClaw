@@ -176,7 +176,7 @@ Governed change in `51982453a..91313d934` (branch `fix/golden-thread-2026-12-20`
 - `src/main.rs` changed only by a three-line comment in `91313d934` (the nostrconnect start and status routes keep the 30 s default timeout).
 - `src/utils/auth.rs` (`b4b9f7dbe`): `resolve_access_level` now delegates to a new `access_level_from(store, pubkey, is_power_user)` with the same rule (stored role, else Admin for a configured power user, else the store's default), so the `/wss` credential check in `socket_flow_handler::ws_auth` resolves roles exactly as REST does. No gate, bypass or level mapping changes.
 
-The decision holds.
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verification — 2026-12-21 (`4c284ab5f`)
 
@@ -184,7 +184,7 @@ Governed change in `11043e11f..4c284ab5f` (branch `fix/golden-thread-2026-12-20`
 
 - `src/main.rs` (`c1a28e949`): `signed_decision::startup_check_or_exit` (the approver-roster and agent-only sign-off check) moved from after the application state to straight after environment validation and logging, so a refused start touches no store or device; `tests/startup_refusals.rs` runs the binary to show it. Nothing else in the file changed.
 
-The decision holds.
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verification — 2026-12-21 (`ed35652a5`)
 
@@ -200,7 +200,7 @@ Governed change on branch `feat/revive-and-archive-2026-12-21`, up to `0e5a7247f
 
 Governed change on branch `feat/adr-followups-b-2026-12-21`, from `57e2960d6`: `src/handlers/socket_flow_handler/filter_auth.rs` (`33aeaec2a`): the authenticate frame also records whether the identity came from the development token. The full development bypass still gives its fixed key Admin: drags now read the role per message through `effective_access_level`, which grants that key Admin while the bypass is active.
 
-**The decision holds.** Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.
 
 ## Re-verification — 2026-12-22 (`5b27585e1`)
 
@@ -208,7 +208,7 @@ Governed changes in `ed35652a5..5b27585e1`, where the finished branches of 2026-
 
 - `src/main.rs`: the `/api` route table moved to `src/api_routes.rs` unchanged except that the retired briefing routes are gone, and presence rooms take their settings from the environment. The start-up checks, security headers and gate order are untouched.
 
-**The decision holds.** Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).
+**Not checked clause by clause** (corrected 2026-12-26). Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).
 
 ## Re-verification — 2026-12-22 (`bf02b0977`)
 
@@ -227,7 +227,7 @@ The socket sign-in branch and its later tests are merged; comments, some test na
 - `src/settings/auth_extractor.rs`: the loopback development token signs in as the fixed development user, never as one a header names, and a session is found by its token alone; the LAN-local bypass this record decides, its switch and its release stub are untouched.
 - `src/utils/auth.rs`: the socket branch's change, which its own note in this record describes; the merge altered nothing in it.
 
-**The decision holds.** At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
+**Not checked clause by clause** (corrected 2026-12-26). At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
 
 ## Re-verification — 2026-12-22 (`24013ddff`)
 
@@ -235,7 +235,7 @@ The pod, socket and command changes of `fix/socket-followups-2026-12-22` are mer
 
 - `src/main.rs`: start-up claims the pod store as well as the data directory, and the binary has two commands, `fold-respelt-keys` and `root-access-rule`, which run before the server starts and only print unless given `--apply`; any other first word that is not a flag is refused with exit code 2. The bypass, its switch and its release stub are untouched.
 
-**The decision holds.** At this commit the server library's tests gave 2273 passed and 35 failed, the tests that need a GPU and fail by the same name before this work.
+**Not checked clause by clause** (corrected 2026-12-26). At this commit the server library's tests gave 2273 passed and 35 failed, the tests that need a GPU and fail by the same name before this work.
 
 ## Re-verification — 2026-12-23 (`2a820b9ce`)
 
@@ -247,7 +247,7 @@ Branch `revamp/stream-delivery`. Governed changes since `24013ddff`:
 
 - `src/handlers/socket_flow_handler/filter_auth.rs`: `handle_filter_update` reads an optional `topologyRevision` and leaves an unstated linked-page scope alone. `handle_authenticate`, which holds the bypass, is identical (compared with `origin/main` by diff).
 
-**The decision holds.** Checked by reading the diff of the governed paths. At this commit the server library's tests gave 2322 passed, 0 failed, 30 ignored.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff of the governed paths. At this commit the server library's tests gave 2322 passed, 0 failed, 30 ignored.
 
 ## Re-verification — 2026-12-23 (`04e751249`)
 
@@ -261,7 +261,7 @@ Branch `revamp/stream-delivery`. Governed changes since `24013ddff`:
 
 The merged tree of the revamp branches. `src/settings/auth_extractor.rs` and `src/handlers/socket_flow_handler/filter_auth.rs`: the merge brings in the stored-role and sign-in changes made on the branches. `try_dev_bypass` and its compile-time and run-time conditions are unchanged.
 
-**The decision holds.** Checked by reading the diff; no test was run for this stamp.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; no test was run for this stamp.
 
 
 
@@ -269,7 +269,7 @@ The merged tree of the revamp branches. `src/settings/auth_extractor.rs` and `sr
 
 Governed change on branch `revamp/presence`: `src/main.rs` gives the presence rooms' admission the role store the server already opened (ADR-2236): one argument, after every check this record describes. The bypass is unchanged, and it opens no presence room: admission looks only at the key and its stored role.
 
-**The decision holds.** Checked by reading the diff against the Decision; no headset or live server was used.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff against the Decision; no headset or live server was used.
 
 ## Re-verified 2026-12-23 (`753963027`, access follows the stored role)
 
@@ -281,25 +281,25 @@ Compose's default role is Viewer and the request extractor derives the pin right
 
 Governed change on branch `revamp/presence`: `src/main.rs` gives the presence rooms' admission the role store the server already opened (ADR-2236): one argument, after every check this record describes. The bypass is unchanged, and it opens no presence room: admission looks only at the key and its stored role.
 
-**The decision holds.** Checked by reading the diff against the Decision; no headset or live server was used.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff against the Decision; no headset or live server was used.
 
 ## Re-verified 2026-12-23 (`6581f3852`, withdrawn features)
 
 The features withdrawn by ADR-2247 left these paths, and `revamp/land` was merged. What this decision relies on is still there; this branch only deletes in these files.
 
-**The decision holds.** Checked by reading the diff; the server, GPU and client suites pass.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the server, GPU and client suites pass.
 
 ## Re-verified 2026-12-23 (`ac6e13bec`, presence and the access rules together)
 
 `main.rs` passes the role store to the presence rooms' admission rule, one added argument (ADR-2236). The LAN and local bypass and its rules are untouched.
 
-**The decision holds.** Checked by reading both sides' diffs in the merged tree; the server workspace tests gave 4,674 passed, 0 failed, 162 ignored.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading both sides' diffs in the merged tree; the server workspace tests gave 4,674 passed, 0 failed, 162 ignored.
 
 ## Re-verified 2026-12-24 (`ec0f1129d`, ADR-2260)
 
 `filter_auth.rs`: a sign-in that is only asserted, the development bypass included, gives its socket no key for the presence rooms, so the bypass opens no room. What it grants otherwise is unchanged. `main.rs`: one more field in the presence state.
 
-**The decision holds.** Checked by reading the diff; the server's library tests gave 2,293 passed, 0 failed, 43 ignored, with `desk_presence` (11), `speech_socket_auth` (58) and `xr_room_admission` (14) all passing.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the server's library tests gave 2,293 passed, 0 failed, 43 ignored, with `desk_presence` (11), `speech_socket_auth` (58) and `xr_room_admission` (14) all passing.
 
 ## Re-verified 2026-12-24 (`49df75006`, a node keeps its number across a reload)
 
@@ -311,7 +311,7 @@ A node keeps its number when the graph is loaded again (ADR-2252, point 15), and
 
 `src/main.rs`: the sync service is told where the markdown mirror lies (ADR-2040). No profile, authentication, check or order of start-up changes.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`c21bd6c74`, a stop in time)
 
@@ -339,13 +339,13 @@ The cited code holds.
 
 `src/main.rs` builds the sync service through `GitHubSyncService::for_server`, which gives it the same markdown mirror as before. No flag, profile, authentication, check or order of start-up changes.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`ed004f546`, links to hidden pages, shares judged by identity)
 
 `src/main.rs` removes an expired share together with the record of its pages. Nothing about start-up, profiles or access changes.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`bcca246df`, third candidate)
 
@@ -403,19 +403,19 @@ The mark is noted before the record is read, and a test holds it there. The refu
 
 `src/main.rs` no longer builds `OntologyMutationService`, and step 2 of the start-up load no longer seeds the graph from the markdown mirror. No environment check, profile, authentication or bind step changes.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`86e89e892`, ADR-2267 merged with main)
 
 The merge joins two sides that were each verified above. In `src/main.rs` this branch removes the graph seed from the mirror and `OntologyMutationService`; main tells the sync service where the mirror lies. The bypass is untouched.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`790974b74`, server-tidy with the fifth candidate)
 
 `main.rs`: the start-up seed from the markdown mirror and the service nothing called are gone; the server still says it is degraded if its store cannot be read. The bypass and its conditions are as before.
 
-**The decision holds.** Checked by reading the diff to main.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff to main.
 
 ## Re-verified 2026-12-24 (`09f5893dc`, Survive a missing card, and remove what nothing filled or proved)
 
@@ -433,7 +433,7 @@ Five reviewed branches together: private names in titles, ontology classes durin
 
 **The code differs from this record in the points below.** 10 clauses hold, 2 differ, 0 cannot be shown from the source, 1 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
-15 earlier sections above claimed that the decision holds although nobody had checked it; they say so now.
+34 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
 **Differs**
 
@@ -444,7 +444,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 
 **Holds**
 
-- When active, verify_access returns DEV_MODE_PUBKEY ('dev-mode-local-admin') for every request with no signature, token or peer … (`src/utils/auth.rs:290-298`, `src/middleware/rbac_gate.rs:312`)
+- When active, verify_access returns DEV_MODE_PUBKEY ('dev-mode-local-admin') for every request with no signature, token or peer check, granting any level (`src/utils/auth.rs:290-298`, `src/middleware/rbac_gate.rs:312`)
 - The same grant is mirrored in the settings extractor (try_dev_bypass) (`src/settings/auth_extractor.rs:28-34`)
 - Compile-time gate: the reading code exists only under debug_assertions or dev-auth; release has a stub returning false (`src/utils/auth.rs:146-155`, `auth_extractor.rs`)
 - Boot refusal: a release binary that merely sees VISIONCLAW_DEV_MODE exits 2 (`src/config/security_profile.rs:60-65`, `src/main.rs`)

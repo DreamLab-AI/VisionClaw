@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 86e89e892ab95abeccd6344a1f2f4a0dbef7b3c4
+verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 verified_paths: [crates/vault-core/src/promotion.rs, crates/vault-core/src/visibility.rs, crates/vault-core/src/page.rs, crates/vault-core/tests/ontomark_adversarial.rs, crates/vault-core/tests/visibility_rule.rs, crates/vault/src/projection.rs, crates/vault/src/build/publish.rs, crates/vault-core/src/roster.rs, crates/vault-core/src/lifecycle.rs, crates/vault-core/src/principal.rs, crates/vault-core/tests/ontomark_v3_parity.rs, crates/visionclaw-domain/tests/ontomark_v3_parity.rs, crates/vault/tests/journal_source_target.rs, crates/vault-core/src/vocabulary.rs, crates/vault-core/src/okf.rs, crates/vault/tests/vocabulary_2_refused.rs]
 owner: jjohare
 review_trigger: a vocabulary version after 3, or the corpus sync being taught to honour authored clocks
@@ -82,7 +82,7 @@ Governed change in `11043e11f..4c284ab5f` (branch `fix/golden-thread-2026-12-20`
 
 - `crates/vault-core/tests/ontomark_v3_parity.rs` (`3e83d820f`): a test names the ontomark release (`v0.10.0`, `fa173a1`) and the SHA-256 of `golden.json`, matching a new line in the fixture's upstream record, so a regeneration is a visible diff. `82b82f2bb` moved `vault_core::frontmatter::split` onto ontomark-parse (same rule; the only difference, the body line of an empty body after a closing fence with no newline, now follows ontomark).
 
-The decision holds.
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verification — 2026-12-21 (`1d2f92230`)
 
@@ -139,7 +139,7 @@ Governed changes in `a12e720ee..5b27585e1`, where the finished branches of 2026-
 - `crates/vault-core/tests/visibility_rule.rs`: the matrix covers vocabulary 3 and no vocabulary.
 - `crates/vault/src/projection.rs`: the census counts a page as public only when both readings do, as the build does.
 
-**The decision holds.** Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).
+**Not checked clause by clause** (corrected 2026-12-26). Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).
 
 ## Note — 2026-12-22: the ontomark commits are published
 
@@ -156,10 +156,45 @@ The socket sign-in branch and its later tests are merged; comments, some test na
 - `crates/vault/src/build/publish.rs`: formatting only; example names only: one folder and one page now have invented names.
 - `crates/visionclaw-domain/tests/ontomark_v3_parity.rs`: a citation only.
 
-**The decision holds.** At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
+**Not checked clause by clause** (corrected 2026-12-26). At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
 
 ## Re-verified 2026-12-24 (`86e89e892`, ADR-2267 merged with main)
 
 `crates/vault-core/src/roster.rs` gains a digest of the loaded roster. How a roster or a header is read has not changed.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
+
+## Checked 2026-12-26 at `2092e3cfe`, clause by clause
+
+**The code differs from this record in the points below.** 19 clauses hold, 2 differ, 0 cannot be shown from the source, 2 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+
+4 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
+
+**Differs**
+
+- A generator filed under nobody is human if the roster says so (`roster.rs:251`), although a generator is never to be. (VC-ROSTER-GENERATOR-KIND)
+- `vault apply` takes its approvers from the list of approvers, not from `Roster::is_human`. (VC-ROSTER-GENERATOR-KIND)
+
+The decision is not changed by this note. The ids are rows of the open-work register.
+
+**Holds**
+
+- Every reader takes publication, stamps and roster rules from vault-core; visionclaw-domain keeps its own YAML header splitter (`crates/visionclaw-domain/Cargo.toml:22`, `src/vault/mod.rs:666`)
+- Working pages under a vocabulary publish by visibility: public; other pages by public: true; an opposing second key vetoes (`crates/vault-core/src/visibility.rs`, `visibility_rule.rs`)
+- Pages under misc/_misc, dot folders or top-level journals, templates, assets, bases are never published (`crates/vault-core/src/page.rs:717`)
+- The page build refuses a conflicting or invalid visibility header instead of guessing (`crates/vault/src/projection.rs:121-146`)
+- The flat markdown mirror admits a file only by the strictest rule for its path (`src/services/file_service.rs:451-456`, `src/handlers/api_handler/files/mod.rs:221`)
+- A re-render keeps the authored visibility keys and unreadable stamps, and adds no public key that was not authored (`crates/visionclaw-domain/src/vault/mod.rs`)
+- A declared vocabulary below 3 is refused, naming ontomark migrate; the GitHub corpus source loads none, so checks none (`crates/vault-core/src/vocabulary.rs:425`, `crates/vault/src/main.rs:434`)
+- A human:<name> actor does not parse; only lower-case 64-hex did:nostr keys, agents and processes do (`crates/vault-core/src/okf.rs:150`)
+- A stamp keeps via; a source keeps rel, at, locator and extensions, and may be an id alone (`crates/vault-core/src/okf.rs:241-248`)
+- A page is human-verified only if a verified stamp has an RFC 3339 time and a key the roster calls human (`crates/vault-core/src/okf.rs:480-493`)
+- A generator filed under or attributed to a principal is never human, even if it states kind: human (`crates/vault-core/src/roster.rs`)
+- A listed also key resolves to its principal's canonical key; a broken roster is an error, an absent one is empty (`crates/vault-core/src/roster.rs`)
+- Promotion approve and demote need a signer the roster calls human (`crates/vault-core/src/promotion.rs:269-330`)
+- vault validate always reports a bad stamp or source as an error and checks status against the page's working type (`crates/vault/src/validate.rs:738-751`)
+- Published review counts follow the roster, not a human: prefix (`crates/vault-core/src/page.rs:218-235`, `review_binding.rs`)
+- Recall eligibility is decided by lifecycle::is_recallable, which only tests and an example call today (`crates/vault-core/src/lifecycle.rs:123`, `examples/core_census.rs`)
+- Vocabulary 2 paths (list working_types, npub conversion, bech32, roster-less certification) are gone (`vocabulary.rs:401-412`, `xr-client/rust/Cargo.toml:52`)
+- Fixtures from ontomark are vendored unchanged and disagreements are named; the domain reader holds back pages with a BOM (`golden.json`, `vault-core/tests/ontomark_v3_parity.rs`)
+- The corpus sync does not honour authored clocks (declared not done) (by search)

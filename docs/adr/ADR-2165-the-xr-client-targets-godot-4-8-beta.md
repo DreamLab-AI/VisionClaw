@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 0c926d02b4024650681835b513da64ac3d3ba7e3
+verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 verified_paths: [xr-client/visionclaw_xr_gdext.gdextension, xr-client/rust/Cargo.toml]
 owner: jjohare
 review_trigger: the Invariant 1 headset re-test on 4.8 (pass or fail); Godot 4.8-beta3, RC or stable; a godot-rust release with an api-4-8 feature; the Quest/Android XR export being unfrozen
@@ -75,4 +75,34 @@ Re-run: `git diff 5c94c3cbd..81e711267 -- xr-client/visionclaw_xr_gdext.gdextens
 
 `Cargo.toml`: `rustls`, `tokio-rustls`, `webpki-roots`, `x509-parser` and `bech32`, and `rcgen` for tests. The `godot` crate and the engine version are unchanged, and the library loads in 4.8-beta2.
 
-**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (792 passed, 3 ignored) and the GUT suite under software GL (827 of 827 passed). No headset was used.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (792 passed, 3 ignored) and the GUT suite under software GL (827 of 827 passed). No headset was used.
+
+## Checked 2026-12-26 at `2092e3cfe`, clause by clause
+
+**The code differs from this record in the points below.** 7 clauses hold, 4 differ, 2 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+
+1 earlier section above said that the decision holds without recording a check of each clause; it says so now, and what it tells of diffs and test runs stands.
+
+**Differs**
+
+- 4.6.1 is no longer a rollback; since 2026-11-10 4.8-beta2 is the only engine. XR-client says both. (VC-RECORDS-WORDING)
+- The folder the rollback was to run from was removed on 2026-11-06. (VC-RECORDS-WORDING)
+- The headset runs a folder per commit, not the one named here. (VC-RECORDS-WORDING)
+- The Quest export is set up without the Vendors plugin (ADR-2242, proposed). Passthrough on a Quest still needs it. (VC-RECORDS-PROPOSED-BUT-BUILT)
+
+The decision is not changed by this note. The ids are rows of the open-work register.
+
+**Not shown**
+
+- Later 4.8 betas, RCs and stable replace beta2 only after the same gates
+- The unchanged gdext library loads under Godot 4.8
+
+**Holds**
+
+- The client's target engine is Godot 4.8-beta2, Linux x86_64 editor build (`scripts/xr-gate.sh:32-34`, `.github/workflows/xr-godot-ci.yml:52-54`)
+- activation_status becomes live only once both eyes are confirmed in the headset (`docs/XR-client.md:180`)
+- gdext stays at godot = "0.2" with compatibility_minimum = "4.3" (`xr-client/rust/Cargo.toml:21`)
+- 4.8-only spatial-container classes are reached from GDScript by name, not through gdext (`xr-client/scripts/native_container_shim.gd:20-22`)
+- Engine changes are committed separately from code fixes (`docs/XR-client.md`)
+- project.godot config/features is not re-pinned and keeps its 4.3 value (by search)
+- No OpenXR Vendors plugin is added for desktop OpenXR (by search)

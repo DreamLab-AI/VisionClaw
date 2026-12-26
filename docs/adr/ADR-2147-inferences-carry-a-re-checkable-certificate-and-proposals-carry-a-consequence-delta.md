@@ -141,7 +141,7 @@ Governed changes in `90bac7b14..5b27585e1`, where the finished branches of 2026-
 - `crates/vault/src/main.rs`: the read-only `vault gaps` command, and the visibility rules take the vocabulary itself. `certify`, `propose` and `apply` are unchanged.
 - `crates/vault/src/propose.rs`: test fixtures declare vocabulary 3.
 
-**The decision holds.** Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).
+**Not checked clause by clause** (corrected 2026-12-26). Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).
 
 ## Re-verification — 2026-12-22 (`3c649bac5`)
 
@@ -155,7 +155,7 @@ Governed changes in `5b27585e1..94ec690d8`:
 - `crates/vault/src/main.rs`: `vault verify` loads its own pages and reports `CONTENT UNPROVEN`; after the merge it takes the publication rule from the vocabulary itself. `vault gaps` stands beside it.
 - `crates/vault/src/propose.rs`: a proposal is diffed against the page's own bytes, and one that `vault apply` could not write exactly is blocked before anyone signs it.
 
-**The decision holds.** At the merge `0a25cc90a` the workspace's tests gave 4474 passed and 36 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), and the list of process spawns, which lacked `crates/vault/src/history.rs` and passes at `94ec690d8`. `vault` passes with `apply` (438), with default features, and with none (415).
+**Not checked clause by clause** (corrected 2026-12-26). At the merge `0a25cc90a` the workspace's tests gave 4474 passed and 36 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), and the list of process spawns, which lacked `crates/vault/src/history.rs` and passes at `94ec690d8`. `vault` passes with `apply` (438), with default features, and with none (415).
 
 ## Re-verification — 2026-12-22 (`527657593`)
 
@@ -168,7 +168,7 @@ The vault follow-ups are merged. Governed changes in `94ec690d8..0d568ff0b`:
 - `crates/vault/src/main.rs`: the change this record's note for `527657593` describes; the merge altered nothing in it.
 - `crates/vault/src/propose.rs`: the change this record's note for `527657593` describes; the merge altered nothing in it.
 
-**The decision holds.** At the merge `a6ef16f33` the workspace's tests gave 4481 passed and 35 failed, the library tests that fail by the same name at `57e2960d6` (no GPU here). `vault` passes with `apply` (450) and with no default features (416), and `vault` with `vault-core` by default (698).
+**Not checked clause by clause** (corrected 2026-12-26). At the merge `a6ef16f33` the workspace's tests gave 4481 passed and 35 failed, the library tests that fail by the same name at `57e2960d6` (no GPU here). `vault` passes with `apply` (450) and with no default features (416), and `vault` with `vault-core` by default (698).
 
 ## Re-verification — 2026-12-22 (`bf02b0977`)
 
@@ -186,7 +186,7 @@ The socket sign-in branch and its later tests are merged; comments, some test na
 - `crates/vault/src/main.rs`: formatting only; comments only.
 - `crates/vault/src/propose.rs`: formatting only; comments only.
 
-**The decision holds.** At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
+**Not checked clause by clause** (corrected 2026-12-26). At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
 
 ## Re-verification — 2026-12-23 (`2a820b9ce`)
 
@@ -202,7 +202,7 @@ The .env reader, two argument checks and the help of the vault commands changed;
 
 **The code differs from this record in the points below.** 15 clauses hold, 2 differ, 2 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
-1 earlier section above claimed that the decision holds although nobody had checked it; it says so now.
+5 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
 **Differs**
 
@@ -225,11 +225,11 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - 1e. tests/certificate_oo_cert.rs runs the checker when OO_CERT_BIN is set and says so when it is not (`crates/vault/tests/certificate_oo_cert.rs:49-57`)
 - 2a. `vault certify --out` certifies the published graph, reports whelk_parity, and exits 1 when the closures differ (`crates/vault/src/main.rs:1070-1143`, `ontology-publish.yml:181-187`)
 - 3a. Both the base and the patched corpus are certified inside Assessment::of, and the proposal carries `consequences` (`crates/vault/src/propose.rs:102-128`, `crates/vault-core/src/proposal.rs:149-155`)
-- 3b. The delta holds the verdict word, additions and losses over the asserted and derived closure, counts by predicate, bounded … (`src/lib.rs:611-664`)
+- 3b. The delta holds the verdict word, additions and losses over the asserted and derived closure, counts by predicate, bounded examples, the uncompared blank-node count and the proposed digest (`src/lib.rs:611-664`)
 - 3c. --certificate-dir writes base/, proposed/ and consequences.json (`crates/vault/src/propose.rs:492-506`, `crates/vault/src/main.rs:993-1003`)
 - 3d. The delta is never a blocker (`crates/vault/src/propose.rs:640-645`)
 - 3f. The 31402 content is the proposal JSON, so the field and the digest are in it (`crates/vault/src/nostr.rs:151`)
-- 4a. ontology-class.shacl.ttl uses sh:nodeKind sh:Literal on rdfs:label (`crates/visionclaw-ontology/shapes/ontology-class.sh`)
+- 4a. ontology-class.shacl.ttl uses sh:nodeKind sh:Literal on rdfs:label (`crates/visionclaw-ontology/shapes/ontology-class.shacl.ttl`)
 - 4b. The evaluator does not treat a @language value as xsd:string, and enforces sh:Literal and sh:BlankNode (`crates/visionclaw-ontology/src/services/jsonld_validator/shacl.rs:302-311`)
-- 5. Open Ontologies' lifecycle, store, SHACL and tableaux engines and MCP server are not adopted; ADR-2116 stands with `vault … (`Cargo.toml`, `src/handlers/ontology_agent_handler.rs:9`)
-- The publish job runs `vault certify`, re-checks with oo-cert and uploads the reports and the certificate (`.github/workflows/ontology-publish.yml:181-227`)
+- 5. Open Ontologies' lifecycle, store, SHACL and tableaux engines and MCP server are not adopted; ADR-2116 stands with `vault propose` as the write path (`Cargo.toml`, `src/handlers/ontology_agent_handler.rs:9`)
+- The publish job runs `vault certify`, re-checks with oo-cert and uploads the reports and the certificate **But:** the workflow is started by hand only, not on each push. (`.github/workflows/ontology-publish.yml:181-227`)

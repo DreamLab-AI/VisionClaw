@@ -300,7 +300,7 @@ Governed change in `628fd90ac..2d60c56ee` (branch `fix/golden-thread-2026-12-20`
 
 - `crates/visionclaw-adapters/src/oxigraph_ontology_repository.rs` (`6e71800be`): `P_PROV_GENERATED_BY` and `P_OWNER_DID` become public constants so the derived route can reserve them; what is written, and to which graph, is unchanged.
 
-The decision holds.
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verification — 2026-12-21 (`7f7a147de`)
 
@@ -308,7 +308,7 @@ Governed change in `723b5d747..7f7a147de` (branch `fix/golden-thread-2026-12-20`
 
 - `src/services/ontology_mutation_service.rs` (`b7b9efd49`): the two pull-request calls name their branch from the proposal id (`PrOwner::Proposal`) instead of the agent id, so two proposals by one agent no longer share a branch (independent review, H2). Provenance emission and the append-only provenance graph are untouched.
 
-The decision holds.
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Note — 2026-12-21: the golden thread's apply step (`710c29e15`, `1d2f92230`), and what it writes to provenance
 
@@ -324,7 +324,7 @@ The socket sign-in branch and its later tests are merged; comments, some test na
 
 - `crates/visionclaw-adapters/src/oxigraph_ontology_repository.rs`: formatting only.
 
-**The decision holds.** At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
+**Not checked clause by clause** (corrected 2026-12-26). At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
 
 ## Re-verification — 2026-12-23 (`04e751249`)
 
@@ -368,13 +368,13 @@ Results carry the numbering they were worked out for; values move with their pag
 
 `crates/visionclaw-adapters/src/oxigraph_ontology_repository.rs` has one more query that reads the provenance graph. Nothing new writes to it. A second new query reads which classes the ontology only names.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`52907d530`, class IRIs made of a page's name)
 
 In the repository file only reads changed: the lookup of named classes is gone, and the class IRIs come from the index. No write to the provenance graph changed.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`d16542da5`, Classes without a loaded page)
 
@@ -410,13 +410,13 @@ ADR-2040 gains the rule; elsewhere no decision changed.
 
 The merge joins two sides that were each verified above. This branch has removed `ontology_mutation_service.rs` (ADR-2267, see the note above); in `oxigraph_ontology_repository.rs` main adds the numbering field to graphs. Provenance is still only appended.
 
-**The decision holds.** Checked by comparing the changes of each side.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by comparing the changes of each side.
 
 ## Re-verified 2026-12-25 (`790974b74`, server-tidy with the fifth candidate)
 
 In the ontology repository only a comment names another service. No write to the provenance graph changed.
 
-**The decision holds.** Checked by reading the diff to main.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff to main.
 
 ## Re-verified 2026-12-25 (`3c5c8674c`, Sixth candidate)
 
@@ -428,13 +428,13 @@ Five reviewed branches together: private names in titles, ontology classes durin
 
 The ontology repository sorts the listed classes and properties after reading them. Nothing is written differently.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Checked 2026-12-26 at `2092e3cfe`, clause by clause
 
 **The code differs from this record in the points below.** 7 clauses hold, 2 differ, 2 cannot be shown from the source, 2 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
-10 earlier sections above claimed that the decision holds although nobody had checked it; they say so now.
+18 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
 **Differs**
 
@@ -453,7 +453,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - Inference events write the full triad (`crates/visionclaw-adapters/src/oxigraph_ontology_repository.rs:3127-3142`)
 - Runtime writers to urn:ngm:graph:provenance only insert (`provenance_emitter.rs:304-315`, `corpus_history.rs:524-535`)
 - No runtime path issues DELETE, DROP or CLEAR against the provenance graph (`oxigraph_ontology_repository.rs`, `src/adapters/oxigraph_graph_repository.rs:1100-1112`)
-- Exception (ADR-2219): an offline operator refit may rewrite the graph, dry run by default, verified (`crates/visionclaw-adapters/src/bin/temporal-refit.rs`, `temporal_rewrite.rs:642-740`)
+- Exception (ADR-2219): an offline operator refit may rewrite the graph, dry run by default, verified **But:** working on a copy is the operator's procedure, not enforced. (`crates/visionclaw-adapters/src/bin/temporal-refit.rs`, `temporal_rewrite.rs:642-740`)
 - Exception (ADR-2102): erasure by redaction or crypto-shredding, for which no mechanism exists yet (`src/services/data_reconciliation.rs`, `src/main.rs:400`)
 - No reader carries legacy forms (by search)
 - A record is validated first and written atomically (`provenance_emitter.rs:149-300`, `decision_service.rs:926`)

@@ -3,11 +3,11 @@ id: ADR-2019
 title: Tag byte 0 is registry-governed — it selects the codec, rejects unknown tags, and is allocated across disjoint per-socket spaces
 date: 2026-08-31
 decision_status: accepted
-implementation_status: complete
+implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 52a6041469a7951990490764e4c4a366dd72d763
+verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 verified_paths: [src/utils/binary_protocol.rs, xr-client/rust/src/binary_protocol.rs, crates/visionclaw-xr-presence/src/wire.rs, crates/visionclaw-xr-presence/src/agent_presence.rs, crates/visionclaw-protocol/src/protocols/binary_settings_protocol.rs]
 owner: jjohare
 review_trigger: allocation of a new opcode/version tag on any binary socket, or a proposal to share one demultiplexer across sockets
@@ -325,7 +325,7 @@ The XR branch `revamp/xr-legible-hands` changes governed files:
 
 - `xr-client/rust/src/binary_protocol.rs`: three additions for GDScript (`nodes_near_masked`, `drawn_scale_of`, `has_communities`) and the shared class-mask test behind them. No decoder, encoder, tag or record field is touched.
 
-**The decision holds.** Tag dispatch and the rejection of unknown tags are unchanged.
+**Not checked clause by clause** (corrected 2026-12-26). Tag dispatch and the rejection of unknown tags are unchanged.
 
 Checked by reading the change against the Decision, with `cargo test` in `xr-client/rust` (724 passed, 3 ignored) and headless GUT (731 of 740 passed; 6 fail on this machine's fonts, as they do without the change). No headset, real GPU or live server was used, so the acceptance boundary is unchanged.
 
@@ -343,61 +343,61 @@ Branch `revamp/stream-delivery`. Governed changes since `ef618c814`:
 
 - `src/utils/binary_protocol.rs`: `NodeClassFlags::is_empty`, and the encoder writes its fields through `as_chunks_mut`. No tag byte, and no byte of any frame, changes.
 
-**The decision holds.** Checked by reading the diff of the governed paths. At this commit the server library's tests gave 2322 passed, 0 failed, 30 ignored.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff of the governed paths. At this commit the server library's tests gave 2322 passed, 0 failed, 30 ignored.
 
 ## Re-verification — 2026-12-23 (`79ce9dde5`)
 
 The merged tree of the revamp branches. `src/utils/binary_protocol.rs`: the merge brings in the changes the notes above describe and no others. One encoder writes the V5 envelope and the 52-byte records; the decoder, the record layout and the refusal of unknown tags are as they were. No tag byte is allocated or changed.
 
-**The decision holds.** Checked by reading the diff; no test was run for this stamp.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; no test was run for this stamp.
 
 ## Re-verified 2026-12-23 (`77358b7fc`, unused headset functions removed)
 
 No tag byte, dispatch arm or registry entry changes.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verification 2026-12-23 (branch `revamp/quest-hands`)
 
 `xr-client/rust/src/binary_protocol.rs`: `77358b7fc` removes functions and signals that nothing called. No tag byte is allocated, dropped or dispatched differently.
 
-**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (627 library tests passed) and headless GUT (796 of 799 passed, 3 pending for want of a GL renderer). No headset was used.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (627 library tests passed) and headless GUT (796 of 799 passed, 3 pending for want of a GL renderer). No headset was used.
 
 ## Re-verified 2026-12-23 (`0c926d02b`, ADR-2246)
 
 `binary_protocol.rs`: a failed dial now reports its reason (a new inbox item and the `connection_failed` signal). No tag byte or dispatch changed.
 
-**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (792 passed, 3 ignored) and the GUT suite under software GL (827 of 827 passed). No headset was used.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (792 passed, 3 ignored) and the GUT suite under software GL (827 of 827 passed). No headset was used.
 
 ## Re-verified 2026-12-24 (`1de00147b`, ADR-2262)
 
 `binary_protocol.rs`: a new method finds nodes by name for the scene. No tag byte or dispatch changed.
 
-**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (818 passed, 3 ignored) and the GUT suite headless (900 passed, 3 pending, of 903). No headset was used.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (818 passed, 3 ignored) and the GUT suite headless (900 passed, 3 pending, of 903). No headset was used.
 
 ## Re-verified 2026-12-24 (`1cec30460`, review of ADR-2262)
 
 `binary_protocol.rs`: a method that asks whether an offered node is still on screen. No tag byte or dispatch changed.
 
-**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (820 passed, 3 ignored) and the GUT suite headless (921 tests, 3 pending; see ADR-2262 on failures under load). No headset was used.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (820 passed, 3 ignored) and the GUT suite headless (921 tests, 3 pending; see ADR-2262 on failures under load). No headset was used.
 
 ## Re-verified 2026-12-24 (`c0768af8e`, headset tidy)
 
 `wire.rs` shares its pose reading and writing with the new `room_frame.rs`; tag `0x43` and both of its layouts are unchanged, byte for byte (`tests/golden/room_frame_0x43.bin` was recorded from the old writer). `binary_protocol.rs` dispatches as before.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`f0e9e1c2c`, silent agents)
 
 `binary_protocol.rs` (headset) reads one more optional key, `quiet_s`, from the JSON payload of a `0x23` state frame. The tag byte, the frame's layout and its dispatch are untouched.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`b7f975fce`, review of the crowd branch)
 
 `binary_protocol.rs`: the payload key `blocked` of a `0x23` state frame is read (ADR-2266, decision 8). No byte of any frame's layout changes. No tag is added.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`935a0726a`, hulls come back after a partial cut)
 
@@ -407,34 +407,64 @@ No tag byte, dispatch arm or registry entry changes.
 
 `binary_protocol.rs`: one more outbound text message (`nodePin`), which the server already took. No tag byte is added, dropped or read otherwise.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`f584eb300`, titles in Rust and far shapes)
 
 `xr-client/rust/src/binary_protocol.rs`: candidates for titles are handed to `title_pick.rs` instead of to a script, and an agent's words are kept through keep-alives. No tag byte is added, read differently or dispatched elsewhere.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`cc4cb2e7d`, the headset names the page)
 
 `binary_protocol.rs`: a field more in outbound text messages. No tag byte is added, dropped or read otherwise.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`9ab044389`, a full room in 47 calls, and pages in layout messages)
 
 `binary_protocol.rs`: when an agent's question ends, and the page in outbound layout messages. No tag byte is added or read differently.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`2a69fcffa`, pointers with the frames, a route in two calls)
 
 `binary_protocol.rs`: one test more. No tag byte is added or read differently.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`52a604146`, agents that leave and sources that stop)
 
 One comment in `xr-client/rust/src/binary_protocol.rs` names the desktop's payload reader by its present name. No code changed.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
+
+## Checked 2026-12-26 at `2092e3cfe`, clause by clause
+
+**The code differs from this record in the points below.** 12 clauses hold, 4 differ, 0 cannot be shown from the source, 1 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+
+17 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
+
+**Differs**
+
+- In the settings codec byte 0 is a compression flag and the tag is byte 1; an unknown byte 0 is not refused. (VC-WIRE-TAGS-UNREGISTERED)
+- No live receiver answers an old frame with an upgrade error: the clients drop it, and the server takes the old V2 byte `0x02` as voice data. (VC-WIRE-TAGS-UNREGISTERED)
+- PROTOCOL-registry lacks `0x02` on `/wss` and eight of the nine tags of the settings codec. (VC-WIRE-TAGS-UNREGISTERED)
+- No socket uses the settings codec. (VC-WIRE-TAGS-UNREGISTERED)
+
+The decision is not changed by this note. The ids are rows of the open-work register.
+
+**Holds**
+
+- Graph socket: byte 0 selects the codec; 0x03 is a bare V3 body and 0x05 a V5 envelope (`src/utils/binary_protocol.rs:501-516`, `xr-client/rust/src/binary_protocol.rs:744-764`)
+- The server position decoder, called only by tests, refuses V1 and V2 with an explicit upgrade error (`src/utils/binary_protocol.rs:505-506`)
+- Unknown tags on the graph and presence sockets are rejected, never reinterpreted (0x02 to the server is a known voice tag) (`src/utils/binary_protocol.rs:1839`, `src/handlers/socket_flow_handler/binary_protocol.rs:88-99`)
+- The registry allocates tags per socket: graph, settings and presence spaces are separate, so 0x05 may appear twice (`docs/PROTOCOL-registry.md:82-100`, `src/utils/binary_protocol.rs:11`)
+- Graph and presence sockets are demultiplexed separately, with no shared demultiplexer (`src/handlers/socket_flow_handler/binary_protocol.rs:55`, `src/handlers/presence_handler.rs:664`)
+- XR position frames: unknown version, misaligned body or a cut V5 sequence rejects the whole frame (`xr-client/rust/src/binary_protocol.rs:734-768`, `xr-client/rust/tests/wire_freshness_and_frame_policy.rs`)
+- The server position decoder, called only by tests, is all-or-nothing on malformed frames (`src/utils/binary_protocol.rs:508-533`)
+- Browser position frames: complete records are kept and a torn tail is dropped (`client/src/types/binaryProtocol.ts:174-206`)
+- 0x23 in the headset is a tolerant prefix parse: complete events before a truncation are accepted (`xr-client/rust/src/binary_protocol.rs:1217-1262`)
+- The server 0x23 batch decoder, called only by tests, refuses a truncated or over-counted batch whole (`src/utils/binary_protocol.rs:1730-1764`, `client_coordinator_actor.rs:2724`)
+- The browser position decoder declines 0x23, 0x43 and 0x44 outright (`client/src/types/binaryProtocol.ts:78`, `client/src/store/websocket/binaryProtocol.ts:257-259`)
+- Browser and XR decoders are tested against fixtures pinned to the server encoder (`client/src/types/__tests__/wireFixtures.test.ts`, `xr-client/rust/tests/wire_freshness_and_frame_policy.rs`)

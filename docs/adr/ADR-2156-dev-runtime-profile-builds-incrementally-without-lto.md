@@ -131,7 +131,7 @@ Governed changes in `2eceab354..5b27585e1`, where the finished branches of 2026-
 
 - `Cargo.toml`: two direct dependencies nostr-sdk already locked (`async-wsocket`, `tokio-tungstenite` 0.26, for pinned signer relays) and a test-only actix feature that lists routes. No member, profile or feature default changed.
 
-**The decision holds.** Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).
+**Not checked clause by clause** (corrected 2026-12-26). Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).
 
 ## Re-verification — 2026-12-22 (`3c649bac5`)
 
@@ -143,7 +143,7 @@ Governed changes in `5b27585e1..94ec690d8`:
 
 - `Cargo.toml`: a direct `rustix` dependency (feature `fs`), already in the lock file, for the page exchange of `vault apply`.
 
-**The decision holds.** At the merge `0a25cc90a` the workspace's tests gave 4474 passed and 36 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), and the list of process spawns, which lacked `crates/vault/src/history.rs` and passes at `94ec690d8`. `vault` passes with `apply` (438), with default features, and with none (415).
+**Not checked clause by clause** (corrected 2026-12-26). At the merge `0a25cc90a` the workspace's tests gave 4474 passed and 36 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), and the list of process spawns, which lacked `crates/vault/src/history.rs` and passes at `94ec690d8`. `vault` passes with `apply` (438), with default features, and with none (415).
 
 ## Re-verification — 2026-12-23 (`2a820b9ce`)
 
@@ -159,7 +159,7 @@ The graph store is built from Oxigraph 0.4.11 with RocksDB's log reuse switched 
 
 `Cargo.toml` gains `rmp-serde`. `[profile.dev-runtime]` and `[profile.release]` are unchanged.
 
-**The decision holds.** Checked by reading the diff; no build was timed.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; no build was timed.
 
 ## Re-verified 2026-12-24 (`6c1981b2a`, main taken in)
 
@@ -171,13 +171,13 @@ Main with one engine per start (#107), the reload that keeps places (#111) and t
 
 The only change to `Cargo.toml` since is the comment on `secp256k1`, which now names what still uses it (the proposal spine); no dependency, feature or profile changes.
 
-**The decision holds.** Checked by reading the diff; no build was timed.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; no build was timed.
 
 ## Checked 2026-12-26 at `2092e3cfe`, clause by clause
 
 **Every clause in force holds in the source.** 7 clauses hold, 0 differ, 0 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
-2 earlier sections above claimed that the decision holds although nobody had checked it; they say so now.
+6 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
 **Holds**
 

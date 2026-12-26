@@ -288,7 +288,7 @@ The avatar's single pose owner is untouched. The decision holds.
 
 Governed change on branch `feat/adr-followups-b-2026-12-21`, from `57e2960d6`: `xr-client/scripts/graph_scene.gd` (`a12e720ee`): `_on_graph_text` gains one arm, which shows the message of a `layoutWriteRefused` frame in the HUD's notice strip. Agent embodiment is untouched. Read only: no Godot binary was available to run the headset tests.
 
-**The decision holds.** Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.
 
 ## Re-verification — 2026-12-22 (`5b27585e1`)
 
@@ -296,7 +296,7 @@ Governed changes in `ed35652a5..5b27585e1`, where the finished branches of 2026-
 
 - `xr-client/scripts/graph_scene.gd`: a refused drag or pin shows the server's reason in the HUD, and a comment. Grabbing, portals and agent placement are unchanged.
 
-**The decision holds.** Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).
+**Not checked clause by clause** (corrected 2026-12-26). Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).
 
 ## Re-verification — 2026-12-22 (`bf02b0977`)
 
@@ -308,7 +308,7 @@ The socket sign-in branch and its later tests are merged; comments, some test na
 
 - `xr-client/scripts/graph_scene.gd`: the socket branch's change, which its own note in this record describes; the merge altered nothing in it.
 
-**The decision holds.** At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
+**Not checked clause by clause** (corrected 2026-12-26). At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
 
 ## Re-verification — 2026-12-23 (`3cfb03d1c`)
 
@@ -318,7 +318,7 @@ The XR branch `revamp/xr-legible-hands` changes governed files:
 - `xr-client/scenes/GraphScene.tscn`: the empty `OntologyMulti` node is gone; `AgentsRoot` and `AgentEffectsRoot` are as they were.
 - `xr-client/scripts/graph_scene.gd`: presses, picking, hover, labels and teleport. An agent nearer than a node now keeps the trigger press.
 
-**The decision holds.** `agent_choreography.gd` is still the only writer of an embodiment's pose, and there is still no demo branch in the scene.
+**Not checked clause by clause** (corrected 2026-12-26). `agent_choreography.gd` is still the only writer of an embodiment's pose, and there is still no demo branch in the scene.
 
 Checked by reading the change against the Decision, with `cargo test` in `xr-client/rust` (724 passed, 3 ignored) and headless GUT (731 of 740 passed; 6 fail on this machine's fonts, as they do without the change). No headset, real GPU or live server was used, so the acceptance boundary is unchanged.
 
@@ -326,127 +326,127 @@ Checked by reading the change against the Decision, with `cargo test` in `xr-cli
 
 The scene still ingests `0x23` actions through the store. The unused `last_agent_action_age_ms`, `agent_actions_total` and `apply_agent_state` functions are gone. Agent state still arrives through `apply_agent_state_frame`, as this record describes.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verification — 2026-12-23 (`22ae8dbfa`, presence)
 
 Governed change on branch `revamp/presence`: `xr-client/scripts/graph_scene.gd`: other people are drawn under a new unit-scale `PeersRoot`, this headset's head and hands are sent to the room, and the reason the server gives for ending presence is shown (ADR-2237). `GraphScene.tscn` gains `PeersRoot`. Decision 1 now holds for people as well as agents: neither is under `GraphRoot`. `agent_choreography.gd` is still the only writer of an embodiment's pose, and there is no demo branch.
 
-**The decision holds.** Checked by reading the diff against the Decision; no headset or live server was used.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff against the Decision; no headset or live server was used.
 
 ## Re-verification 2026-12-23 (branch `revamp/quest-hands`)
 
 `binary_protocol.rs`, `render_store.rs`: `77358b7fc` removes functions and signals that nothing called, among them `apply_agent_state`, which Decision 5 names and which nothing has called since the demo moved to the server. `graph_scene.gd`: bare hands now drive the controller nodes through a virtual tracker, a bare hand's pinch at nothing moves the user, and the address and key can come from the headset itself (ADR-2242). `agent_choreography.gd` is still the only writer of an agent's pose, and `AgentsRoot` is untouched.
 
-**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (627 library tests passed) and headless GUT (796 of 799 passed, 3 pending for want of a GL renderer). No headset was used.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (627 library tests passed) and headless GUT (796 of 799 passed, 3 pending for want of a GL renderer). No headset was used.
 
 ## Re-verified 2026-12-23 (`e4744face`, review of the bare-hand change)
 
 `graph_scene.gd`: for bare hands only, what is sent as this user's hand pose, when travel may start, when the panel may be picked up or summoned, and release on loss of focus; lowered bare hands no longer start gaze-dwell selection. The pose message is unchanged, and `agent_choreography.gd` is still the only writer of an agent's pose.
 
-**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (771 passed, 3 ignored) and the GUT suite under software GL (806 of 806 passed). No headset was used.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (771 passed, 3 ignored) and the GUT suite under software GL (806 of 806 passed). No headset was used.
 
 ## Re-verified 2026-12-23 (`0c926d02b`, ADR-2246)
 
 `binary_protocol.rs`: a failed dial now reports its reason (a new inbox item and the `connection_failed` signal). `graph_scene.gd`: it asks for a server when there is none, changes server on request, waits for the wearer over a certificate, and turns and teleports with a right thumbstick. The agents' poses, their single writer and `AgentsRoot` are untouched.
 
-**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (792 passed, 3 ignored) and the GUT suite under software GL (827 of 827 passed). No headset was used.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (792 passed, 3 ignored) and the GUT suite under software GL (827 of 827 passed). No headset was used.
 
 ## Re-verified 2026-12-24 (`cb026c9ca`, review of ADR-2246)
 
 `graph_scene.gd`: the right stick no longer acts while pointing at the panel or menu, Reconnect puts a dismissed certificate question again, and a refused room is retried once a minute.
 
-**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (798 passed, 3 ignored) and the GUT suite under software GL (858 passed, 3 pending, of 861). No headset was used.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (798 passed, 3 ignored) and the GUT suite under software GL (858 passed, 3 pending, of 861). No headset was used.
 
 ## Re-verified 2026-12-23 (`a034ffa42`, the revamp branches on main)
 
 Bare hands (ADR-2242), the shared room (ADR-2237) and the new avatars meet in `graph_scene.gd` and `GraphScene.tscn`. `agent_choreography.gd` is still the only writer of an agent's pose.
 
-**The decision holds.** Checked by reading the merged tree, with its tests: `cargo test` in `xr-client/rust` (771 passed, 3 ignored) and the GUT suite (806 passed on GitHub, on this commit). No headset was used.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the merged tree, with its tests: `cargo test` in `xr-client/rust` (771 passed, 3 ignored) and the GUT suite (806 passed on GitHub, on this commit). No headset was used.
 
 ## Re-verified 2026-12-24 (`ec0f1129d`, ADR-2260)
 
 `graph_scene.gd` marks the nodes other people point at. The marks are not agents and move none: `agent_choreography.gd` is still the only writer of an agent's pose.
 
-**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (804 passed, 3 ignored) and the GUT suite headless (870 passed, 3 pending, of 873). No headset was used.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (804 passed, 3 ignored) and the GUT suite headless (870 passed, 3 pending, of 873). No headset was used.
 
 ## Re-verified 2026-12-24 (`72e9c4578`, review of ADR-2260)
 
 `graph_scene.gd` leaves unmarked a node of a type switched off on the HUD. Agent embodiment, its single pose owner and ingest are untouched.
 
-**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (804 passed, 3 ignored) and the GUT suite headless (876 passed, 3 pending, of 879). No headset was used.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (804 passed, 3 ignored) and the GUT suite headless (876 passed, 3 pending, of 879). No headset was used.
 
 ## Re-verified 2026-12-24 (`1de00147b`, ADR-2262)
 
 `graph_scene.gd`, `render_store.rs` and `binary_protocol.rs` gain hold to talk and a search by name. Agents' bodies, their one pose writer and the demo producer are untouched.
 
-**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (818 passed, 3 ignored) and the GUT suite headless (900 passed, 3 pending, of 903). No headset was used.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (818 passed, 3 ignored) and the GUT suite headless (900 passed, 3 pending, of 903). No headset was used.
 
 ## Re-verified 2026-12-24 (`1cec30460`, review of ADR-2262)
 
 `graph_scene.gd` tells hold to talk when hands and controllers change over, and nothing else changes there. `render_store.rs` and `binary_protocol.rs` gain that same on-screen question. Agents' bodies, their pose writer and the demo producer are untouched.
 
-**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (820 passed, 3 ignored) and the GUT suite headless (921 tests, 3 pending; see ADR-2262 on failures under load). No headset was used.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (820 passed, 3 ignored) and the GUT suite headless (921 tests, 3 pending; see ADR-2262 on failures under load). No headset was used.
 
 ## Re-verified 2026-12-24 (`5c73dea65`, ADR-2263)
 
 `graph_scene.gd`: the changes are to presses, holds and the node menu (ADR-2263). Agent poses, choreography and the layer toggle are untouched.
 
-**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (804 passed, 3 ignored) and the GUT suite headless (898 passed, 3 pending, of 901). No headset was used.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (804 passed, 3 ignored) and the GUT suite headless (898 passed, 3 pending, of 901). No headset was used.
 
 ## Re-verified 2026-12-24 (`1c09c7041`, review of ADR-2263)
 
 `graph_scene.gd`: which node a press takes, when a hold ends, when a decision counts, and the draw order of the aim rays. Agent bodies, their one pose owner and their beats are untouched.
 
-**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (805 passed, 3 ignored) and the GUT suite headless (933 passed, 3 pending, of 936). No headset was used.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (805 passed, 3 ignored) and the GUT suite headless (933 passed, 3 pending, of 936). No headset was used.
 
 ## Re-verified 2026-12-24 (`b1228a888`, merge of ADR-2262 with ADR-2263)
 
 Each side was verified on its own above. In the scripts both changed, the one function touched by both is `_apply_hands_focus`: losing focus now lets go of a held node and stops a recording. The merge adds one rule: no decision counts while the voice card shows.
 
-**The decision holds.** Checked by comparing what each side changed since `df7996110`, and by the full headset suite on the merge.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by comparing what each side changed since `df7996110`, and by the full headset suite on the merge.
 
 ## Re-verified 2026-12-24 (`c0768af8e`, headset tidy)
 
 An agent no frame has named for a minute now leaves the registry, and its body with it (ADR-2266, proposed); decision 3 already says that an id that leaves the registry despawns. A finished agent is held as long as the keep-alives name it. `server_clock_ms` is gone: no producer runs on the headset any more (ADR-2142). `graph_scene.gd` lost a signal, a constant and a handler nothing used, charges the batched text's one draw call to the frame budget, and has two corrected comments. The one pose owner is untouched.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`ed69d89ac`, Mute and text near the wearer)
 
 `graph_scene.gd` hands Mute to the beat, voice and the panel, keeps it, and puts the selected node's name under the limit on a text's size near the wearer. Who places an agent, and the demo's one door, are untouched.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`116afaf29`, review of the headset tidy)
 
 `graph_scene.gd` hands the aim rays to `held_view.gd`, counts selection marks and room marks in the frame budget, starts muted when the settings file is damaged, and looks for the camera in its own tree. `render_store.rs`: a comment on community 0 and a test. Agent bodies and their one pose owner are untouched.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`f0e9e1c2c`, silent agents)
 
 `graph_scene.gd` shows an agent that has been silent for a minute as silent (ADR-2266). The choreography stays the one pose owner: it holds such a body still at its node. `binary_protocol.rs` (headset) reads one more optional key, `quiet_s`, from the JSON payload of a `0x23` state frame.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`14e5100e0`, crowd and badges)
 
 `graph_scene.gd` adds `crowd_view.gd`, which draws the people's and agents' bodies, and gives the agents' badges room (ADR-2268). The choreography is still the one owner of a work agent's position and alpha; `crowd_view.gd` only reads them. `agent_role.gd` gives the struts and hoops of a frame instead of a mesh. The beam still starts at the body's position.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`b7f975fce`, review of the crowd branch)
 
 `binary_protocol.rs`: the payload key `blocked` of a `0x23` state frame is read (ADR-2266, decision 8). No byte of any frame's layout changes. `render_store.rs`: a blocked state and the wording of silence. `graph_scene.gd`: a blocked agent is amber, its badge and its Swarm row come first; the line in the view and hulls that are asked for count in the frame budget. Poses still have one owner, and agents still come in through the one ingest path.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`396be81c4`, script time and main with the desktop)
 
 `graph_scene.gd`: the badges' places are looked for eight times a second instead of fifteen. `agent_avatar.gd` sets its badge and pointer only when they move. The choreography is still the one owner of a work agent's position and alpha.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`935a0726a`, hulls come back after a partial cut)
 
@@ -456,31 +456,31 @@ An agent no frame has named for a minute now leaves the registry, and its body w
 
 `binary_protocol.rs` and `render_store.rs`: the pin message, comments that name the Agents place, and a new topology drops the names of nodes that it leaves out. `graph_scene.gd`: how the panel, the node menu, Back and the voice card are wired, and the agents go when the connection is lost. No pose writer, avatar root or way in for the demo changes; the demo is started under Agents › Options.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`f584eb300`, titles in Rust and far shapes)
 
 Titles are chosen in Rust; agents farther off than the nearest ten have a simpler shape, and rings, beams and beads fewer triangles (ADR-2268, decision 14). A change of an agent's look alone packs the nodes anew, and no longer every state frame. Bringing the bodies up to date at 4 Hz has a physics step to itself. The pose still has one owner and nothing is made up on the client.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`cc4cb2e7d`, the headset names the page)
 
 `binary_protocol.rs` and `render_store.rs`: outbound layout messages name the page, and a page can be looked up by name. `graph_scene.gd`: a drag that the server refuses opens the hand. No pose writer, avatar root or way in for the demo changes.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`9ab044389`, a full room in 47 calls, and pages in layout messages)
 
 Agents' frames, hoops and glows share draws in `crowd_view.gd` and `agent_role.gd`; a question ends with its page (ADR-2266, decision 8). The choreography still owns where an agent is, and a demo still comes in as frames.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`2a69fcffa`, pointers with the frames, a route in two calls)
 
 Pointers are drawn with the role frames, in one call, and the struts of a hoop meet without overlapping. Who owns a pose is untouched.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`c149ba9b8`, both grips in a room again)
 
@@ -490,7 +490,7 @@ Pointers are drawn with the role frames, in one call, and the struts of a hoop m
 
 One comment in `xr-client/rust/src/binary_protocol.rs` names the desktop's payload reader by its present name. No code changed.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`76a417af1`, The seventh bundle: agent figures and agent status)
 
@@ -502,7 +502,7 @@ The two merges leave what these records decide unchanged.
 
 `graph_scene.gd`: both grips turn and scale about the middle of the boxes at any size, and end when the space changes, the view goes dark, the server changes or the headset is taken off or loses focus; one must open before they start again. Agents and people are placed as before.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`968e831b4`, Seventh bundle: main with #166)
 
@@ -528,13 +528,13 @@ Checked by reading the diff.
 
 `graph_scene.gd`: the new Spoken replies switch reaches the voice control. Agents and people are placed as before.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`2f195c030`, fixes to spoken replies)
 
 The merge joins two changes checked before, each above. The scripts now differ from main only by the Spoken replies switch and its key.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`16cbfaa71`, Eighth bundle: reviewed parts together)
 
@@ -546,7 +546,7 @@ engine-breaks e59177741 and spoken-replies e20b6edd2
 
 Several branches of the headset meet here, each verified on its own above. Where they touch the same files, both changes stand and nothing of this record is altered by their meeting.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`1f4fa7b12`, Ninth bundle: reviewed parts together)
 
@@ -558,19 +558,19 @@ names-in-every-spelling c1857c582, headset-eight 5b63fba11
 
 `graph_scene.gd`: the Spread, Spheres and distance buttons take step, range and default from the server's table; with LinLog on, Spread writes the scaling ratio. No agent's pose is touched.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`cf2fbcf26`, one value per setting, second part)
 
 `graph_scene.gd`: a press on Spread moves the stored numbers by a ratio and the opposite press restores them; Spheres writes nothing in a layout mode that brings its own. No agent's pose is touched.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`e280a0d99`, merge with candidate-8)
 
 The two branches read above are joined. `graph_scene.gd`: one side reads step and range of the layout buttons from the server's table, the other passes on the switch for spoken replies.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`2d095f242`, Ninth bundle: formatting of the joined write test, records stamped)
 
@@ -582,16 +582,16 @@ The one write that touches both rules, as cargo fmt wants it.
 
 **Every clause in force holds in the source.** 9 clauses hold, 0 differ, 0 cannot be shown from the source, 2 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
-5 earlier sections above claimed that the decision holds although nobody had checked it; they say so now.
+43 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
 **Holds**
 
-- D1: agents and their effects live in the room, outside GraphRoot, as siblings of it; server positions are converted into the room … (`GraphScene.ts`, `graph_scene.gd:5460-5461`)
+- D1: agents and their effects live in the room, outside GraphRoot, as siblings of it; server positions are converted into the room frame (`GraphScene.tscn:117`, `graph_scene.gd:5460-5461`)
 - D2: one owner of an agent's position (the choreography), with the phases materialise, travel, arrive, work, rest (`graph_scene.gd`, `agent_choreography.gd`)
-- D3 as amended: 4 Hz reconcile of avatars from the action records; spawn, keep and despawn by agent id; a done run goes to the … (`graph_scene.gd:5496`, `agent_choreography.gd`)
+- D3 as amended: 4 Hz reconcile of avatars from the action records; spawn, keep and despawn by agent id; a done run goes to the edge of the volume and fades, then is removed (`graph_scene.gd:5496`, `agent_choreography.gd`)
 - D3: a working record with no new evidence for 30 s goes idle (`render_store.rs:467`)
 - D4 as amended: beams start only at a drawn agent; no fallback to a graph node (`graph_scene.gd:5723-5724`, `render_store.rs:2216-2247`)
-- D5 as amended by ADR-2142: one demonstration, produced by the server through the ordinary 0x23 path; headset has one ingest and … (`agent_demo_director.gd`, `src/actors/agent_demo_director.rs`)
+- D5 as amended by ADR-2142: one demonstration, produced by the server through the ordinary 0x23 path; headset has one ingest and no local director (`agent_demo_director.gd`, `src/actors/agent_demo_director.rs`)
 - D6: the Agents switch hides avatars and effects together while choreography carries on (`graph_scene.gd:3153-3178`, `crowd_view.gd:286-291`)
 - Invariant: deleted paths do not return (_agent_nudge_targets, _random_graph_point, radial drift, the headset director) (by search)
 - Consequence: with reduced motion an agent fades, relocates and fades in, and does not hover; reduced motion is the default (`graph_scene.gd:5395`, `agent_choreography.gd`)

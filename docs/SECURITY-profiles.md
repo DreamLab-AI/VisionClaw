@@ -290,7 +290,7 @@ Open when work stopped on 26 December. Nothing below has been changed on an assu
 |---|---|---|
 | Who may run direct ontology queries? | On hold by the owner since 2026-12-25. Nothing about it changes until the owner answers. | VC-DIRECT-QUERY-ACCESS |
 | May the proxy pass the host with its port to the pod routes? | `/api/` does so by the owner's decision of 2026-10-02 (Q3). `/solid/`, `/solid/.notifications` and `/pods/` do not, so a request signed for an address with a port is refused there. Recommended: yes, the same line as for `/api/`. | VC-POD-PROXY-PORT |
-| What applies when the setting for signed proposals is missing? | Recommended: signatures are required. The branch for it is parked, not merged. | VC-PROPOSAL-SIGNATURE-DEFAULT |
+| What applies when the setting for signed proposals is missing? | Today they are optional then (`ONTOLOGY_REQUIRE_SIGNED_ENVELOPE`, docs/reference/configuration.md). Recommended: signatures are required. The branch for it is parked, not merged. | VC-PROPOSAL-SIGNATURE-DEFAULT |
 | Does `GET /api/ontology/class-count` give everybody the full count? | It does today, hidden classes included, and the drift counter reads it. Recommended: leave it. | VC-CLASS-COUNT-SCOPE |
 | Does a release build start when a line of `.env` cannot be read? | Today it names the line, ignores the rest of the file and starts. No recommendation recorded. | VC-ENV-LINE-UNREADABLE |
 

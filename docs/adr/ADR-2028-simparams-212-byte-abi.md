@@ -239,19 +239,19 @@ Re-verified 2026-11-20 at b188b0397: `git diff 212465a0d..b188b0397 -- src/model
 
 The merged tree of the revamp branches. `visionclaw_unified.cu`: both force kernels now call one body, `write_node_force`; a separate kernel can sum repulsion over every pair; new inputs arrive through module globals. `SimParams` keeps its fields and its 212-byte assertion (`visionclaw_unified.cu:118`), and the force kernels keep 30 and 29 parameters.
 
-**The decision holds.** Checked by reading the diff; no test was run for this stamp.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; no test was run for this stamp.
 
 ## Re-verified 2026-12-23 (`1eb37f599`, unused kernels removed)
 
 `visionclaw_unified.cu` loses kernels nothing launched. `SimParams`, its field order and both 212-byte assertions are untouched.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-23 (`65727989b`, neighbours follow a held node)
 
 `visionclaw_unified.cu`: `ForceExtras` grows by two trailing fields. `SimParams` keeps its 212 bytes, its field order and both size assertions.
 
-**The decision holds.** Checked by reading the diff. On an RTX A6000 the 44 force-kernel tests and the hold and pin tests passed.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff. On an RTX A6000 the 44 force-kernel tests and the hold and pin tests passed.
 
 ## Re-verified 2026-12-23 (`19e100494`, the revamp branches together)
 
@@ -263,7 +263,7 @@ The unused-kernel removal (`1eb37f599`) and the held-node change (`65727989b`) w
 
 One comment that named the removed `StressMajorizationActor` is gone. No field, size or conversion changed; the stress bit and settings stay reserved.
 
-**The decision holds.** Checked by reading the diff; the server, GPU and client suites pass.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the server, GPU and client suites pass.
 
 ## Re-verified 2026-12-24 (`4522892bd`, one copy of each GPU kernel)
 
@@ -279,7 +279,7 @@ Louvain and Leiden run on the host (ADR-2061, amendment of 2026-12-24); their ke
 
 **The code differs from this record in the points below.** 7 clauses hold, 1 differ, 0 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
-2 earlier sections above claimed that the decision holds although nobody had checked it; they say so now.
+6 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
 **Differs**
 

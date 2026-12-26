@@ -87,14 +87,13 @@ A longer value counts as not written. The record says what a page without a doma
 
 ## Checked 2026-12-26 at `2092e3cfe`, clause by clause
 
-**Holds as far as the source can show.** 7 clauses hold, 0 differ, 3 cannot be shown from the source, 1 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+**Holds as far as the source can show.** 8 clauses hold, 0 differ, 2 cannot be shown from the source, 1 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
-2 earlier sections above claimed that the decision holds although nobody had checked it; they say so now.
+2 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
 **Not shown**
 
 - The explorer uses the same append-only order, descriptors and theme colours
-- Later note: every kind of page reads its domain by one rule (domain, then source-domain; a plain name)
 - The 922 public drafts are published through the SHA-pinned site pipeline and are live
 
 **Holds**
@@ -106,3 +105,4 @@ A longer value counts as not written. The record says what a page without a doma
 - Overview indices put domains first, then categories, from the registry length (`crates/vault/src/build/graph_tiers.rs:686`)
 - One shared registry serves publication, runtime roots and GPU class IDs (`src/services/github_sync_service.rs:3926`, `src/actors/gpu/force_compute_actor.rs:1607`)
 - A fresh store ingests (missing assert graph tolerated) and sync_corpus fails on stage errors (`crates/visionclaw-adapters/src/oxigraph_ontology_repository.rs:3622`, `src/services/github_sync_service.rs:3471`)
+- Later note: every kind of page reads its domain by one rule (domain, then source-domain; a plain name) **But:** in the server's sync; the publication build reads `domain` only. (`crates/vault-core/src/domains.rs:32-35`)

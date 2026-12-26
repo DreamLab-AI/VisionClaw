@@ -67,7 +67,7 @@ The owner accepted this decision. It has not yet run on a live server.
 
 The first eight seconds of a graph whose physics is off may now be spent in its initial layout (ADR-2241). The grouping run and the steps take the same engine lock in turn, and grouping reads links, not positions. `lifecycle_gpu_tests.rs` gains the teardown test beside this record's own.
 
-**The decision holds.** Checked by reading the merged tree, with its tests: the server workspace (4,669 passed; the one failure was the process-spawn list, corrected in `a034ffa42`) and the GPU tests on an RTX A6000 (160 passed).
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the merged tree, with its tests: the server workspace (4,669 passed; the one failure was the process-spawn list, corrected in `a034ffa42`) and the GPU tests on an RTX A6000 (160 passed).
 
 ## Re-verified 2026-12-24 (`15ef25cd6`, one engine per start, with main)
 
@@ -191,13 +191,13 @@ The settings file and tests; no decision changed.
 
 In `graph_service_supervisor.rs` one comment changed.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Checked 2026-12-26 at `2092e3cfe`, clause by clause
 
 **The code differs from this record in the points below.** 9 clauses hold, 1 differ, 0 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
-17 earlier sections above claimed that the decision holds although nobody had checked it; they say so now.
+19 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
 **Differs**
 

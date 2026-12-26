@@ -67,19 +67,19 @@ All others were rewritten for the new places.
 
 `node_menu.gd`: pins are kept by page, so a pin follows its page to a new number; only a refusal that names a role reads as a missing role, and none ends a known pin; an answer that comes late still counts, and two pages never wait for one under the same number. Places and words of the menu are as decided.
 
-**The decision holds.** Checked by reading the diff; `test_node_menu.gd` passes.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; `test_node_menu.gd` passes.
 
 ## Re-verified 2026-12-25 (`9ab044389`, a full room in 47 calls, and pages in layout messages)
 
 `node_menu.gd`: a pin belongs to its page, and an unpin that is refused leaves the pin before it known. The places and their words are untouched.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`c149ba9b8`, both grips in a room again)
 
 `hud.gd`: the words of the hint on Fit view. It says that both hands' turn and scale are undone. Places, pages and buttons are unchanged.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`d65fb03f0`, small truths in the headset)
 
@@ -97,19 +97,19 @@ The shared section Look gains a row that the headset shows on Show › In view, 
 
 `ia.json`: three settings left the list and the hierarchy's words changed. `hud.gd` passes on whether the hierarchy's spheres act. The six places are the same.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`e280a0d99`, merge with candidate-8)
 
 The two branches read above are joined. `hud.gd`: one side passes on whether Spheres act, the other the switch for spoken replies.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`b6c9fcde5`, the headset's pieces together)
 
 Several branches of the headset meet here, each verified on its own above. Where they touch the same files, both changes stand and nothing of this record is altered by their meeting.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`2d095f242`, Ninth bundle: formatting of the joined write test, records stamped)
 
@@ -149,7 +149,7 @@ A kind of agent without a set colour shows its own colour, not white. "Default /
 
 **The code differs from this record in the points below.** 15 clauses hold, 3 differ, 0 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
-5 earlier sections above claimed that the decision holds although nobody had checked it; they say so now.
+11 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
 **Differs**
 
@@ -162,15 +162,15 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 **Holds**
 
 - 1a. ia.json is the one map, generated from the desktop's registry (`client/scripts/emit-settings-manifest.ts:18-29`, `xr-client/data/ia.json`)
-- 1b. Six places (Show, Find, Agents, Room, Layout, Settings); each page names its sections and all seven are covered; tests hold … (`xr-client/scripts/hud_ia.gd`, `xr-client/tests/unit/test_hud_ia.gd:67`)
-- 1c. Pointing at a page's button says where its controls are on the desktop (`xr-client/scripts/hud.gd`, `test_hud_ia.gd:83`)
+- 1b. Six places (Show, Find, Agents, Room, Layout, Settings); each page names its sections and all seven are covered; tests hold both (`xr-client/scripts/hud_ia.gd`, `xr-client/tests/unit/test_hud_ia.gd:67`)
+- 1c. Pointing at a page's button says where its controls are on the desktop **But:** not where a page has one section only. (`xr-client/scripts/hud.gd`, `test_hud_ia.gd:83`)
 - 2b. Two levels at most, at most eight choices at once, longer lists scroll or turn pages (`hud_ia.gd`, `node_menu.gd`)
 - 3a. Back, Fit view, Mute and Legend are on every page, in the lower half (`hud.gd`, `test_hud_ia.gd:116`)
-- 3b. Back undoes the last jump, Enter, Fit view or box brought to the front, only what that step changed and what its hint names, … (`graph_scene.gd:1890`, `space_portals.gd:438`)
+- 3b. Back undoes the last jump, Enter, Fit view or box brought to the front, only what that step changed and what its hint names, and moves nobody except in the dark (`graph_scene.gd:1890`, `space_portals.gd:438`)
 - 3c. No control names a node that the present graph does not have (`graph_scene.gd`, `test_stale_names.gd`)
 - 4a. One look for a state: name left, sign and word right, or a dash and why not (`xr-client/scripts/hud_state_button.gd`, `hud_widgets.gd`)
 - 4b. The microphone is "☐ Mic idle", "● Mic on", "▲ Sending" or "× Muted" on the panel and the voice card (`xr_theme.gd:29-32`, `hud.gd`)
-- 5. The node menu has fixed places, leaves out what makes no sense, lists names as whole lines, keeps its size to the eye and … (`node_menu.gd`, `radial_menu.gd`)
+- 5. The node menu has fixed places, leaves out what makes no sense, lists names as whole lines, keeps its size to the eye and leaves the node visible (`node_menu.gd`, `radial_menu.gd`)
 - 6a. Pin is for everyone and counts when the server says so; "asking…" until then, and why not on refusal; no Unpin all (`node_menu.gd`)
 - 6b. Arranging round a node and the demonstration take a second press unless the room has said that nobody else is in it (`node_menu.gd`, `hud_agents_pages.gd`)
 - 6c. Layout mode, rings and forces take one press and say "for everyone" (`hud_layout_pages.gd:49`)

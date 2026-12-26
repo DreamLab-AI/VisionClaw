@@ -101,13 +101,13 @@ Only the operators' guide, the guard tests and the counts have changed since the
 
 The only change to `Cargo.toml` since is the comment on `secp256k1`, which now names what still uses it (the proposal spine); no dependency, feature or profile changes. The Oxigraph version and its patch are unchanged.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Checked 2026-12-26 at `2092e3cfe`, clause by clause
 
 **Holds as far as the source can show.** 6 clauses hold, 0 differ, 2 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
-2 earlier sections above claimed that the decision holds although nobody had checked it; they say so now.
+3 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
 **Not shown**
 

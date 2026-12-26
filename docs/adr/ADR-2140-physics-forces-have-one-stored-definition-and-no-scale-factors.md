@@ -252,7 +252,7 @@ Governed changes in `ed35652a5..5b27585e1`, where the finished branches of 2026-
 
 - `src/adapters/sqlite_settings_repository.rs`: a sync record can be removed when its page leaves the corpus; the physics rows are unchanged.
 
-**The decision holds.** Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).
+**Not checked clause by clause** (corrected 2026-12-26). Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).
 
 ## Re-verification — 2026-12-22 (`e2d81189c`)
 
@@ -264,7 +264,7 @@ The socket sign-in branch and its later tests are merged; comments, some test na
 
 - `src/adapters/sqlite_settings_repository.rs`: the socket branch's change, which its own note in this record describes; the merge altered nothing in it.
 
-**The decision holds.** At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
+**Not checked clause by clause** (corrected 2026-12-26). At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
 
 ## Re-verification — 2026-12-22 (`24013ddff`)
 
@@ -272,7 +272,7 @@ The pod, socket and command changes of `fix/socket-followups-2026-12-22` are mer
 
 - `src/adapters/sqlite_settings_repository.rs`: the table that keeps replaced rows is defined in one constant, which `fold-respelt-keys` uses too. The migrations do what they did.
 
-**The decision holds.** At this commit the server library's tests gave 2273 passed and 35 failed, the tests that need a GPU and fail by the same name before this work.
+**Not checked clause by clause** (corrected 2026-12-26). At this commit the server library's tests gave 2273 passed and 35 failed, the tests that need a GPU and fail by the same name before this work.
 
 ## Re-verification — 2026-12-23 (`f6ab36f32`)
 
@@ -284,7 +284,7 @@ Branch `revamp/stream-delivery`. Governed changes since `24013ddff`:
 
 - `src/settings/api/settings_routes.rs`: saving the node filter also hands `includeLinkedPages` to the client coordinator. It is not a physics value; the physics write path, its validator and the stored definition are untouched.
 
-**The decision holds.** Checked by reading the diff of the governed paths. At this commit the server library's tests gave 2322 passed, 0 failed, 30 ignored.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff of the governed paths. At this commit the server library's tests gave 2322 passed, 0 failed, 30 ignored.
 
 ## Amendment — 2026-12-23: `enabled` and `temperature` now act as stored (re-verified at `79ce9dde5`)
 
@@ -295,19 +295,19 @@ Two stored values did not do what this record says of every value. Both do now:
 
 An identical write no longer keeps the engine awake. The new repulsion path computes the same stored force, chosen by grid shape and node count, not by a setting. `docs/reference/physics-parameters.md` describes both values. No scale factor, clamp or second copy was added.
 
-**The decision holds.** Checked by reading the diff; no test was run for this stamp.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; no test was run for this stamp.
 
 ## Re-verified 2026-12-23 (node holds while physics is off)
 
 `force_compute_actor.rs` changes in one comment only. No behaviour changes, and no value between the store and the GPU is touched.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-23 (`1eb37f599`, unused kernels removed)
 
 No force, setting or range changes. Community cohesion now fails with an error when its kernel is missing instead of skipping the step in silence, which is what item 4 asks for.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-23 (`65727989b`, neighbours follow a held node)
 
@@ -325,25 +325,25 @@ The unused-kernel removal (`1eb37f599`) and the held-node change (`65727989b`) w
 
 The amendment above says that `physics.enabled` off means no step runs, at boot included. ADR-2241 (proposed) narrows that: a graph that was never laid out first gets one initial layout, then freezes. The stored value is not changed, and no scale factor, clamp or floor was added. `docs/reference/physics-parameters.md` says the same.
 
-**The decision holds.** Checked by reading the diff; the server library's tests gave 2329 passed, 0 failed, 45 ignored.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the server library's tests gave 2329 passed, 0 failed, 45 ignored.
 
 ## Re-verified 2026-12-23 (review of the initial layout)
 
 `force_compute_actor.rs` changes in tests only since `ba2996527`. No force, parameter or stored key changes.
 
-**The decision holds.** Checked by reading the diff; the server library's tests gave 2335 passed, 0 failed, 46 ignored.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the server library's tests gave 2335 passed, 0 failed, 46 ignored.
 
 ## Re-verified 2026-12-23 (`a034ffa42`, the revamp branches on main)
 
 The held-node change and the kernel clean-up from main now stand beside the initial layout (ADR-2241). Each was checked against this record on its own branch; no text of theirs overlaps. A held node's followers and the initial layout both leave the stored values as they are.
 
-**The decision holds.** Checked by reading the merged tree, with its tests: the server workspace (4,669 passed; the one failure was the process-spawn list, corrected in `a034ffa42`) and the GPU tests on an RTX A6000 (160 passed).
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the merged tree, with its tests: the server workspace (4,669 passed; the one failure was the process-spawn list, corrected in `a034ffa42`) and the GPU tests on an RTX A6000 (160 passed).
 
 ## Re-verified 2026-12-23 (`6581f3852`, withdrawn features)
 
 The features withdrawn by ADR-2247 left these paths, and `revamp/land` was merged. What this decision relies on is still there; this branch only deletes in these files.
 
-**The decision holds.** Checked by reading the diff; the server, GPU and client suites pass.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the server, GPU and client suites pass.
 
 ## Re-verified 2026-12-24 (`cf23e9980`, the saved layout)
 
@@ -539,19 +539,19 @@ The cited code holds.
 
 `src/adapters/sqlite_settings_repository.rs` gains a query for the sync records of one file name and a lock that lets one corpus sync run at a time. No settings row, default, bound or migration changes.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`1fe57eeac`, merge with main after #130)
 
 The merge joins two sides that were each verified above. In the files this record governs they touch different places: main adds the numbering that analytics follow, this branch the rules for shares, incomplete listings and the mirror.
 
-**The decision holds.** Checked by comparing the changes of each side.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by comparing the changes of each side.
 
 ## Re-verified 2026-12-24 (`ed004f546`, links to hidden pages, shares judged by identity)
 
 Main and this branch are joined; `src/adapters/sqlite_settings_repository.rs` is as each side verified it above.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`bcca246df`, third candidate)
 
@@ -563,7 +563,7 @@ Merging #148, #150, #151 and #154 onto main changes the files this record cites 
 
 `src/adapters/sqlite_settings_repository.rs` has a new table for the names of unpublished pages (ADR-2040). The settings and their migrations are untouched. The same database now also says whether a sync has left that record open.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`aea51631f`, One file has the node of a shared name)
 
@@ -708,13 +708,13 @@ of semantic_dag node by node. Both approved by an independent reader by checksum
 
 The settings store has a table for these targets. No physics setting moved.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`ce2be27ac`, names in every spelling with main)
 
 The merge joins main's changes to the layout with a table in the settings store. They do not touch each other.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`4484092e0`, Ninth bundle: reviewed parts together)
 
@@ -726,13 +726,13 @@ names-in-every-spelling c1857c582
 
 `settings_routes.rs` checks the headset's room size before it merges a patch into the `visual` document. The room's size is stored in metres with its own range and is no force. The forces' definition is untouched. The largest room is 66 m instead of 96, and only a test in `settings_routes.rs` changes for it.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`b6c9fcde5`, the headset's pieces together)
 
 Several branches of the headset meet here, each verified on its own above. Where they touch the same files, both changes stand and nothing of this record is altered by their meeting.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`1f4fa7b12`, Ninth bundle: reviewed parts together)
 
@@ -760,19 +760,19 @@ names c1857c582, headset-eight 5b63fba11, stores-wait-to-open 1daa805e0
 
 ADR-2272 extends this record. The ranges moved to `physics_fields.rs`; a row the simulation refuses is replaced by what acted; `clusterStrength` lost its clamp; `numbers_for_a_stored_zero` states what a stored 0 stands for, taken from `resolve_mode_defaults`, which is unchanged.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`cf2fbcf26`, one value per setting, second part)
 
 `physics_restore.rs`, `settings_routes.rs`: a row that does not say what runs is archived before anything replaces it. One stored definition per force, and no scale factors.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`e280a0d99`, merge with candidate-8)
 
 The two branches read above are joined. `execution.rs`: one side applies the community pull as stored, so it also runs between 0 and 0.0001; the other only adds a measurement. `sqlite_settings_repository.rs`: the seed of the snapshot and the one-time switch-off of the levels meet; each is as it was on its side.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`2d095f242`, Ninth bundle: formatting of the joined write test, records stamped)
 
@@ -805,7 +805,7 @@ Missing columns are looked for and added under the write lock, in one transactio
 
 **The code differs from this record in the points below.** 7 clauses hold, 5 differ, 1 cannot be shown from the source, 1 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
-49 earlier sections above claimed that the decision holds although nobody had checked it; they say so now.
+70 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
 **Differs**
 

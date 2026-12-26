@@ -100,13 +100,13 @@ were checked only by the `vault verify` command.
 
 Main changed some of these files as well: how the setting for signed proposals is read, how the panel follows a page to its new number, and what a withdrawn page leaves in the mirror. None of it adds a second way to build the graph or acts on an approval state.
 
-**The decision holds.** Checked by reading the diff to main.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff to main.
 
 ## Re-verified 2026-12-25 (`24242e0bd`, an emptied graph store is filled again)
 
 The answer of a sync also says whether the store was built anew and why every page was read. It is still the one ingest path, and approval states are reported and not enforced.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-26 (`f51dc8a0d`, fix(client): the keyboard goes on from the node a link led to)
 
@@ -124,7 +124,7 @@ Back to results keeps keyboard focus. New data for the node being read moves nei
 
 **The code differs from this record in the points below.** 9 clauses hold, 1 differ, 0 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
-2 earlier sections above claimed that the decision holds although nobody had checked it; they say so now.
+4 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
 **Differs**
 
@@ -134,12 +134,12 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 
 **Holds**
 
-- 1. The corpus sync alone builds the graph from the corpus; nothing builds it from the mirror; an empty store stays empty until a … (`src/main.rs:614-655`, `github_sync_service.rs:2614`)
+- 1. The corpus sync alone builds the graph from the corpus; nothing builds it from the mirror; an empty store stays empty until a sync (`src/main.rs:614-655`, `github_sync_service.rs:2614`)
 - 2. No unsigned proposal writer is kept in reserve; proposals go through vault propose (`src/services/ontology_mutation_service.rs`, `src/services/github_pr_service.rs:59-62`)
-- 4. The sync reports approval and does not enforce it: approval_state on each admitted page's node, counts in approvals, no page … (`src/services/github_sync_service.rs:2517-2521`, `src/handlers/admin_sync_handler.rs:46`)
+- 4. The sync reports approval and does not enforce it: approval_state on each admitted page's node, counts in approvals, no page refused, hidden or changed by it (`src/services/github_sync_service.rs:2517-2521`, `src/handlers/admin_sync_handler.rs:46`)
 - 4b. If a changed page cannot be fetched, its node keeps its earlier state until a later sync reads it (`github_sync_service.rs:2567-2571`)
-- 5. An approval is shown as a claim: approval_claimed gives 'approval claimed, not verified'; approval_mismatch gives 'does not … (`crates/vault-core/src/apply.rs:1013-1053`, `client/src/features/graph/components/NodeDetailPanel.tsx:402-408`)
+- 5. An approval is shown as a claim: approval_claimed gives 'approval claimed, not verified'; approval_mismatch gives 'does not match its approval stamp' (`crates/vault-core/src/apply.rs:1013-1053`, `client/src/features/graph/components/NodeDetailPanel.tsx:402-408`)
 - 5b. The stamp matches the text and binds neither file name nor identity (`apply.rs:934-953`)
 - 6. A held-back page is not counted; its state is on its node under the node's visibility (`github_sync_service.rs:2540-2543`, `crates/visionclaw-domain/src/utils/visibility_filter.rs:176-185`)
 - Removed table: listed features are gone and readable at BASE b40706b0b (`ontology_mutation_service.rs`, `useAutoBalanceNotifications.ts`)
-- Consequence: a roster change makes the next sync read every page again without clearing the graph; a GitHub corpus supplies no … (`github_sync_service.rs:696-756`, `src/services/corpus_source/mod.rs:155-157`)
+- Consequence: a roster change makes the next sync read every page again without clearing the graph; a GitHub corpus supplies no roster (`github_sync_service.rs:696-756`, `src/services/corpus_source/mod.rs:155-157`)

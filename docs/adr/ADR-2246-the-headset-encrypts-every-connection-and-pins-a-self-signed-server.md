@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: b6c9fcde5742481704bbcfc05cfbd14efd33edf0
+verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 verified_paths: [xr-client/rust/src/secure.rs, xr-client/rust/src/transport.rs, xr-client/scripts/net_trust.gd, xr-client/scripts/connection_guide.gd, xr-client/scripts/connection_panel.gd, xr-client/scripts/passthrough.gd, xr-client/scripts/stick_travel.gd]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first session on a Quest 3; the OpenXR Vendors plugin is added; a new kind of connection in the headset client
@@ -54,55 +54,55 @@ relates: [ADR-2076, ADR-2236, ADR-2242]
 
 `secure.rs` gains tests and one stand-in for the peer address that exists only in test builds; the line that reads the address is split in two and decides as before. All 14 faults planted in `transport.rs`, and 67 of the 69 outstanding ones, are now caught. The other two fail closed: another check still rejects the address, or a padded fingerprint is refused.
 
-**The decision holds.** Checked by reading the diff; before the merge of main, which touches no headset file, the headset's Rust tests passed and the GUT suite gave 862 of 865 passed, 3 pending for want of a GL renderer. No headset was used.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; before the merge of main, which touches no headset file, the headset's Rust tests passed and the GUT suite gave 862 of 865 passed, 3 pending for want of a GL renderer. No headset was used.
 
 ## Re-verified 2026-12-24 (`ec0f1129d`, ADR-2260)
 
 `transport.rs`: the room's connection can also send a text saying what the user points at, once the server has shown that it takes one. How a server is judged, and the sign-in with the weakness recorded above, are untouched.
 
-**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (804 passed, 3 ignored) and the GUT suite headless (870 passed, 3 pending, of 873). No headset was used.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (804 passed, 3 ignored) and the GUT suite headless (870 passed, 3 pending, of 873). No headset was used.
 
 ## Re-verified 2026-12-24 (`1de00147b`, ADR-2262)
 
 The review trigger applies: hold to talk is a new kind of connection. It opens `/ws/speech` through `secure.rs` and the same `connect_ws` as the graph socket, so a server is judged and pinned alike, and it signs its upgrade with the same key and no prompt. It is stricter in one way: voice is refused on an unencrypted connection to another machine. In `transport.rs` one function is renamed and three are opened to the crate.
 
-**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (818 passed, 3 ignored) and the GUT suite headless (900 passed, 3 pending, of 903). No headset was used.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (818 passed, 3 ignored) and the GUT suite headless (900 passed, 3 pending, of 903). No headset was used.
 
 ## Re-verified 2026-12-24 (`1c09c7041`, review of ADR-2263)
 
 `connection_panel.gd`: the second of two presses counts from 0.6 s, not 0.4 s, and an early one starts the wait again. Trust, pins and the addresses accepted are untouched.
 
-**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (805 passed, 3 ignored) and the GUT suite headless (933 passed, 3 pending, of 936). No headset was used.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (805 passed, 3 ignored) and the GUT suite headless (933 passed, 3 pending, of 936). No headset was used.
 
 ## Re-verified 2026-12-24 (`dfe091728`, ADR-2264)
 
 The weakness recorded above is closed: the room sign-in names the address dialled. `transport.rs` builds that address, for the graph socket as well, from the host and port it connects to. `secure.rs` gains two kinds of problem, a server that is too old and a refused sign-in; `connection_guide.gd` has words for them and `net_trust.gd` retries them once a minute. How a server's certificate is judged is untouched.
 
-**The decision holds.** Checked by reading the diff; the headset's Rust tests (808 passed, 3 ignored) and the GUT suite headless (934 passed, 3 pending, of 937) pass. No headset was used.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the headset's Rust tests (808 passed, 3 ignored) and the GUT suite headless (934 passed, 3 pending, of 937) pass. No headset was used.
 
 ## Re-verified 2026-12-24 (`b1228a888`, merge of ADR-2262 with ADR-2263)
 
 Each side was verified on its own above. In the scripts both changed, the one function touched by both is `_apply_hands_focus`: losing focus now lets go of a held node and stops a recording. The merge adds one rule: no decision counts while the voice card shows.
 
-**The decision holds.** Checked by comparing what each side changed since `df7996110`, and by the full headset suite on the merge.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by comparing what each side changed since `df7996110`, and by the full headset suite on the merge.
 
 ## Re-verified 2026-12-24 (`5f78b4651`, review of ADR-2264 and main taken in)
 
 `transport.rs`: a server that is busy or saw the answer too late is retried like a lost connection; other refusals are still retried once a minute. The signed upgrade is shared with the voice socket, from main. `connection_guide.gd`: the room's refusal stays on the notice line when the graph connects. How a certificate is judged is untouched.
 
-**The decision holds.** Checked by reading the diff; the headset's Rust tests (828 passed, 3 ignored) and the GUT suite headless (979 passed, 3 pending, of 982) pass. No headset was used.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the headset's Rust tests (828 passed, 3 ignored) and the GUT suite headless (979 passed, 3 pending, of 982) pass. No headset was used.
 
 ## Re-verified 2026-12-24 (`c0768af8e`, headset tidy)
 
 `transport.rs` calls the shared room-frame reader under its new name. Encryption, pinning and the connection are untouched.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`d7320614c`, the headset's menus)
 
 `connection_guide.gd` changes a comment. The connection panel is opened from Settings › Server. While a certificate waits for the wearer's word, or the connection is down, `graph_parity.gd` no longer asks the server for physics, settlement or the demonstration.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`d65fb03f0`, small truths in the headset)
 
@@ -120,10 +120,43 @@ Each side was verified on its own above. In the scripts both changed, the one fu
 
 Rule 5 as amended above: `secure.rs` refuses an unencrypted connection for voice unless the address reached is on a home network (`is_home_network`); `is_local_network` for rule 2 is the same list as before. Certificates and pins are untouched. For voice `localhost` must have reached this device. The server page, the notice and the address screen say one sentence of an unencrypted server.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`b6c9fcde5`, the headset's pieces together)
 
 Several branches of the headset meet here, each verified on its own above. Where they touch the same files, both changes stand and nothing of this record is altered by their meeting.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
+
+## Checked 2026-12-26 at `2092e3cfe`, clause by clause
+
+**Holds as far as the source can show.** 20 clauses hold, 0 differ, 1 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+
+11 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
+
+**Not shown**
+
+- 8: passthrough works on a Quest once the OpenXR Vendors plugin is added, and SteamVR with a Vive offers none
+
+**Holds**
+
+- 1: secure.rs opens every headset socket, with wss on rustls and ring (`secure.rs:761`, `transport.rs:132`)
+- 1: a certificate from a Mozilla-set authority naming the host is accepted, unless another certificate is pinned there (`xr-client/rust/src/secure.rs:727`)
+- 2: a self-signed certificate is offered only at a local-network address and under a local name (`xr-client/rust/src/secure.rs:202-248`)
+- 2: trust needs two separate presses, none counted in the first 0.8 s of a screen (`xr-client/scripts/connection_panel.gd:26`)
+- 2: the pin is per host:port; any other certificate there is refused with both fingerprints shown (`xr-client/rust/src/secure.rs`)
+- 2: certificate dates are checked even when pinned (`xr-client/rust/src/secure.rs`)
+- 3: a replacement is offered only if it passes as a first use or is publicly valid; the old pin holds until confirmed (`xr-client/rust/src/secure.rs:549-556`)
+- 3: no switch skips certificate verification (`secure.rs`)
+- 4: every scene HTTPRequest except DocHttp is held to the pin and follows no redirect (`xr-client/scripts/net_trust.gd:107-109`, `connection_guide.gd:143-150`)
+- 5: plain ws to this device works; to another host it works with a warning and a second press when typed in the headset (`xr-client/scripts/net_trust.gd:112`, `connection_guide.gd:175-177`)
+- 5 amended: unencrypted held speech goes only to a private, link-local or loopback peer, judged before any byte is written (`xr-client/rust/src/voice_link.rs`, `secure.rs:214`)
+- 5 amended: a voice socket signed in by a challenge answer may send held-speech frames only (`src/handlers/speech_socket_handler.rs:60-67`)
+- 6: four recent servers, and an address with a user, query or fragment is refused (`xr-client/scripts/net_trust.gd:15`, `xr-client/rust/src/secure.rs:71-88`)
+- 6: a server is kept once it answers, and as start-up server only if chosen here with no XR_BACKEND_WS set (`xr-client/scripts/connection_guide.gd:367-373`)
+- 6: settings are replaced by rename; an unreadable file is copied and the first-use screen says so (`xr-client/scripts/net_trust.gd:30-35`, `connection_panel.gd:140-141`)
+- 7: the panel shows the key short, in the desktop's format, and whole (`xr-client/rust/src/secure.rs:844-847`, `client/src/features/people-and-roles/roleModel.ts:110-114`)
+- 7: a room that refused the key is asked again once a minute (`xr-client/scripts/graph_scene.gd:56`)
+- 8: the room view is a switch, off by default, offered only with an alpha blend mode; room dimmed, links stronger (`xr-client/scripts/passthrough.gd:12`, `graph_scene.gd:3940`)
+- 9: on thumbstick controllers the right stick turns 30 degrees and teleports and the left flies; trackpads fly as before (`xr-client/scripts/graph_scene.gd:102`, `stick_travel.gd`)
+- 9: no turn or teleport while pointing at the panel or menu, or holding something (`xr-client/scripts/graph_scene.gd:4095-4103`)

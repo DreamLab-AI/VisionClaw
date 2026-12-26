@@ -323,7 +323,7 @@ Governed change in `57e2960d6..9f92ab6b5` (branch `feat/visibility-conformance-2
 
 Governed change on branch `feat/adr-followups-b-2026-12-21`, from `57e2960d6`: `src/services/github_sync_service.rs` (`6cca64519`): `SyncScope::rules_for` passes the vocabulary itself to `Rules::for_path` instead of its version number, and two comments changed. The corpus vocabulary is version 3, so every page keeps its reading; a vocabulary below 3 now stops the sync, as one that will not load already did. Which store is the write-master of each data class is untouched.
 
-**The decision holds.** Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.
 
 ## Re-verification — 2026-12-22 (`5b27585e1`)
 
@@ -331,7 +331,7 @@ Governed changes in `9f92ab6b5..5b27585e1`, where the finished branches of 2026-
 
 - `src/services/github_sync_service.rs`: a page now held back or gone is withdrawn from the stores, a changed publication rule re-reads every page, and the rule takes the vocabulary itself. Both branches' changes were read together after the merge.
 
-**The decision holds.** Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).
+**Not checked clause by clause** (corrected 2026-12-26). Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).
 
 ## Re-verification — 2026-12-22 (`fc5075037`)
 
@@ -339,7 +339,7 @@ The socket sign-in branch and its later tests are merged; comments, some test na
 
 - `src/services/github_sync_service.rs`: example names only: one folder and one page now have invented names.
 
-**The decision holds.** At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
+**Not checked clause by clause** (corrected 2026-12-26). At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
 
 ## Re-verification — 2026-12-23 (`04e751249`)
 
@@ -395,7 +395,7 @@ A node keeps its number when the graph is loaded again (ADR-2252, point 15), and
 
 `src/services/github_sync_service.rs`: after a sync that read its source completely, outdated copies are deleted from the markdown mirror (ADR-2040). What the sync writes to the stores is unchanged.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`1f53ebeae`, pages that share a node are reported)
 
@@ -413,7 +413,7 @@ Results carry the numbering they were worked out for; values move with their pag
 
 The merge joins two sides that were each verified above. In `github_sync_service.rs` they are apart: main names pages that share a node before the loop over the files, this branch deletes old copies after a complete sync.
 
-**The decision holds.** Checked by comparing the changes of each side since `2729afd71`.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by comparing the changes of each side since `2729afd71`.
 
 ## Re-verified 2026-12-24 (`2ab13a515`, analytics follow their page)
 
@@ -425,19 +425,19 @@ Analytics are kept with the numbering they belong to and move with their pages.
 
 `src/services/github_sync_service.rs`: a page that an incomplete listing leaves out stays, syncs over one database take turns, and the markdown mirror takes the texts a sync read (ADR-2040). Each store is still written at its own commit point, and the derived graphs are still rebuilt only by a full sync that listed everything, or after a change of the source.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`1fe57eeac`, merge with main after #130)
 
 The merge joins two sides that were each verified above. In the files this record governs they touch different places: main adds the numbering that analytics follow, this branch the rules for shares, incomplete listings and the mirror.
 
-**The decision holds.** Checked by comparing the changes of each side.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by comparing the changes of each side.
 
 ## Re-verified 2026-12-24 (`ed004f546`, links to hidden pages, shares judged by identity)
 
 `src/services/github_sync_service.rs` also puts the aliases of a page on its node, and the recorded publication rule has a new name, so the next sync reads every page once. Which pages are public is as before.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`0a2e6d2ec`, one file per node)
 
@@ -451,7 +451,7 @@ The cited code holds.
 
 `src/services/github_sync_service.rs` records the names of the pages it does not publish, and reads every page once for that (ADR-2040). Which pages are public, and what is stored of them, is as before. The sync now marks that record as open before it writes the first page and as settled at the end; pages that cannot be read are counted in the log.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`aea51631f`, One file has the node of a shared name)
 
@@ -481,25 +481,25 @@ ADR-2040 gains the rule; elsewhere no decision changed.
 
 `src/services/github_sync_service.rs` works out each admitted page's approval state, writes it on the node as `approval_state` and counts the published pages. Nothing is admitted, refused or hidden by it. It writes no store the service did not write before.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`86e89e892`, ADR-2267 merged with main)
 
 The merge joins two sides that were each verified above. In `src/services/github_sync_service.rs` this branch adds the approval states, and the roster as a part of the publication rule, so that a changed roster has every page read again without a cleared graph. No other store is written.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`5576cf558`, merge with main after #130)
 
 The merge joins two sides that were each verified above. In the files this record governs they touch different places: main adds the numbering that analytics follow, this branch the approval states, the roster in the publication rule and the removals of ADR-2267.
 
-**The decision holds.** Checked by comparing the changes of each side.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by comparing the changes of each side.
 
 ## Re-verified 2026-12-25 (`790974b74`, server-tidy with the fifth candidate)
 
 `github_sync_service.rs`: a sync reports each published page's approval state (ADR-2267), the roster is part of the publication rule, and a full sync that was stopped is done again. It adds one key to the settings database and no store to back up.
 
-**The decision holds.** Checked by reading the diff to main.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff to main.
 
 ## Re-verified 2026-12-25 (`a05f10001`, Keep a page's written domain)
 
@@ -517,13 +517,13 @@ Class pages read the older key source-domain too. A domain is a plain name; anyt
 
 `github_sync_service.rs`: if the graph store has none of the published pages, a sync reads every page again and fills it, without clearing. This makes the corpus restore a lost graph as this record assumes; the recorded history and what was made at run time are not restored by it. No new store and no new key in the settings database.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`0304c371c`, a refill that was stopped goes on)
 
 `github_sync_service.rs`: a sync that fills an emptied store notes it first and goes on after a stop or an error. The note is a second value of the key that marks a stopped full sync, so there is no new key and nothing more to back up.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`bcdccbb1d`, Eighth bundle: reviewed parts together)
 
@@ -535,7 +535,7 @@ engine-breaks 030047862, spoken-replies e20b6edd2, refill-an-empty-store e957b46
 
 **The code differs from this record in the points below.** 8 clauses hold, 2 differ, 0 cannot be shown from the source, 2 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
-18 earlier sections above claimed that the decision holds although nobody had checked it; they say so now.
+33 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
 **Differs**
 
@@ -547,10 +547,10 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 **Holds**
 
 - Each data class linearises at its own commit point with a single authoritative store (`crates/visionclaw-adapters/src/oxigraph_ontology_repository.rs`, `src/app_state.rs:455-534`)
-- The :assert projection is regenerated by full CLEAR + INSERT DATA from the upstream (upstream amended 2026-09-22 to the … (`oxigraph_ontology_repository.rs:3614-3636`, `src/services/github_sync_service.rs:1602-1620`)
-- Later amendments: an ordinary sync clears nothing, adds classes never given, and withdraws the class of a page that left the … (`github_sync_service.rs:1200`, `oxigraph_ontology_repository.rs`)
+- The :assert projection is regenerated by full CLEAR + INSERT DATA from the upstream (upstream amended 2026-09-22 to the configured CorpusSource) (`oxigraph_ontology_repository.rs:3614-3636`, `src/services/github_sync_service.rs:1602-1620`)
+- Later amendments: an ordinary sync clears nothing, adds classes never given, and withdraws the class of a page that left the corpus (`github_sync_service.rs:1200`, `oxigraph_ontology_repository.rs`)
 - Secondary fan-outs are best-effort, with no cross-store 2PC and no tombstones (`crates/vault/src/projection.rs:172`, `crates/vault-core/src/page.rs:97`)
-- The backup script uses the SQLite online backup API and integrity_check (membership amended to four required plus one optional … (`scripts/backup-sqlite.sh:75-76`, `crates/visionclaw-backup/src/run.rs:15-23`)
+- The backup script uses the SQLite online backup API and integrity_check (membership amended to four required plus one optional database) (`scripts/backup-sqlite.sh:75-76`, `crates/visionclaw-backup/src/run.rs:15-23`)
 - VERIFY_RESTORE application-level check is on by default (2026-09-05 amendment) (`backup-sqlite.sh:81`)
 - No cross-store consistent restore may be relied on (`src/services/ontology_checkpoint.rs`, `crates/visionclaw-backup/src/run.rs`)
 - RuVector delete-propagation is missing (stated as a defect) (`src/services/ontology_class_index.rs:159-200`)

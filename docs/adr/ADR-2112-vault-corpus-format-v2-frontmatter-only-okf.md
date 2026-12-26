@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: [ADR-2040]
 superseded_by: []
-verified_commit: a12e720eee23205dc2714984a57d720ac33c48d5
+verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 verified_paths: [crates/vault/src/validate.rs, crates/vault-core/src/vocabulary.rs, crates/vault/tests/golden_parity.rs]
 owner: jjohare
 review_trigger: "Activation (staged → live): PRD acceptance 2, one class count across Loom, VisionClaw and `vault build --stats` for the same generation; or the first Schema-level proposal against ontology/vocabulary.yaml, whichever is earlier"
@@ -275,4 +275,46 @@ At `2eceab354` `PageMeta::is_kg_included()` (`crates/visionclaw-domain/src/vault
 
 Governed change on branch `feat/adr-followups-b-2026-12-21`, from `57e2960d6`: `crates/vault-core/src/vocabulary.rs` and `crates/vault/src/validate.rs` (`6cca64519`): `Vocabulary::from_yaml_str` refuses a version below 3, the list form of `working_types` is gone, and `INVALID_STAMP` and `INVALID_SOURCE` are always errors (they were warnings under vocabulary 2). The corpus is still frontmatter-only and governed by the versioned `ontology/vocabulary.yaml`; this makes that version binding.
 
-**The decision holds.** Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.
+
+## Checked 2026-12-26 at `2092e3cfe`, clause by clause
+
+**The code differs from this record in the points below.** 12 clauses hold, 12 differ, 1 cannot be shown from the source, 3 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+
+1 earlier section above said that the decision holds without recording a check of each clause; it says so now, and what it tells of diffs and test runs stands.
+
+**Differs**
+
+- The vault build does not carry provisional predicates or `same-as` values. (VC-VAULT-RULES-NOT-ENFORCED)
+- `maturity: mature` still becomes `draft` in the OWL output (`turtle.rs:65`). (VC-VAULT-RULES-NOT-ENFORCED)
+- `validate` does not look for `a___b.md` names, journals of Logseq, task markers or tags of several words. (VC-VAULT-RULES-NOT-ENFORCED)
+- `validate` accepts keys with a namespace, such as `owl:class::`, which it should reject like other `key::` lines. (VC-VAULT-RULES-NOT-ENFORCED)
+- That `resource` does not change is checked by `propose` only. (VC-VAULT-RULES-NOT-ENFORCED)
+- A missing `resource` is not noticed: an address is made up for it first (`page.rs:264`). (VC-VAULT-RULES-NOT-ENFORCED)
+- A page with a class still enters the graph without `public`. The note of 2026-12-22 says so. (VC-VAULT-RULES-NOT-ENFORCED)
+- A missing `public`, `title` or `resource` is not refused, and a missing `generated` is a warning. (VC-VAULT-RULES-NOT-ENFORCED)
+- The build does not write the reverse links of `inverse:`. (VC-VAULT-RULES-NOT-ENFORCED)
+- A second reader of page headers exists, in `visionclaw-domain`. (VC-VAULT-RULES-NOT-ENFORCED)
+- Pages do store their outgoing links, in `links`, and the build prefers them. (VC-RECORDS-WORDING)
+- In the corpus the place of the assets differs from what is written here. (VC-RECORDS-WORDING)
+
+The decision is not changed by this note. The ids are rows of the open-work register.
+
+**Not shown**
+
+- D2b: visionGraph/vault.toml is the manifest
+
+**Holds**
+
+- D1a: vault validate errors on any json-ld fence, except an inline-code mention (`crates/vault/src/validate.rs:255-298`)
+- D1b: the leading body paragraph is the definition, unless a frontmatter `definition` key is set, which wins (`crates/vault/src/model.rs:392-399`, `crates/vault-core/src/page.rs:332`)
+- D1c: all corpus pages have been folded to frontmatter-only, with no fences left (by search)
+- D2a: vault validate takes its key set from ontology/vocabulary.yaml, which must be version 3 or later (`crates/vault/src/main.rs:428-456`, `vault-core/src/vocabulary.rs:425`)
+- D3a: relations map to the vc: property the vocabulary names; the golden test compares the Turtle to the Python output (`crates/vault/src/build/turtle.rs:346-351`, `crates/vault/tests/golden_parity.rs:287`)
+- D3b: provisional (`emitted: false`) relations are absent from ontology.ttl (`turtle.rs:346`, `model.rs:36`)
+- D4b: a page's own `quality` value is published (`crates/vault/src/model.rs:404`, `turtle.rs:328-332`)
+- D7a: a declared `resource` is used verbatim and is minted from namespace + slug only when absent (`crates/vault-core/src/page.rs:264-269`)
+- D8b: publication follows the page's own publication key, fail-closed; a class marker never publishes (`crates/visionclaw-domain/src/vault/mod.rs:226-228`, `crates/vault-core/src/page.rs:281-285`)
+- D9a: an unknown key fails in knowledge/ and is tolerated in working/ (`crates/vault-core/src/page.rs:157-159`, `validate.rs:305-316`)
+- D12a: `inverse:` never becomes an owl:inverseOf axiom (`crates/vault-core/src/vocabulary.rs`)
+- Consequence: crates/vault-migrate and the server's `logseq` serde alias are deleted; the client still maps old saved settings (`client/src/api/settings/schemaMappings.ts:197`, `client/src/store/settingsStore.ts:53`)

@@ -240,7 +240,7 @@ Governed change in `51982453a..91313d934` (branch `fix/golden-thread-2026-12-20`
 
 - `src/main.rs` changed only by a three-line comment in `91313d934` (the nostrconnect start and status routes keep the 30 s default timeout).
 
-The decision holds.
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verification — 2026-12-21 (`4c284ab5f`)
 
@@ -248,7 +248,7 @@ Governed change in `11043e11f..4c284ab5f` (branch `fix/golden-thread-2026-12-20`
 
 - `src/main.rs` (`c1a28e949`): `signed_decision::startup_check_or_exit` (the approver-roster and agent-only sign-off check) moved from after the application state to straight after environment validation and logging, so a refused start touches no store or device; `tests/startup_refusals.rs` runs the binary to show it. Nothing else in the file changed.
 
-The decision holds.
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verification — 2026-12-21 (`2d60c56ee`)
 
@@ -256,7 +256,7 @@ Governed change in `628fd90ac..2d60c56ee` (branch `fix/golden-thread-2026-12-20`
 
 - `src/config/security_profile.rs` (`df0b05275`): a production artefact (release without `dev-auth`) is still production first in the new `determine_production`; `BuildIdentity` and the assertion are unchanged.
 
-The decision holds.
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verification — 2026-12-21 (`ed35652a5`)
 
@@ -274,7 +274,7 @@ Governed changes in `ed35652a5..5b27585e1`, where the finished branches of 2026-
 
 - `src/main.rs`: the `/api` route table moved to `src/api_routes.rs` unchanged except that the retired briefing routes are gone, and presence rooms take their settings from the environment. The start-up checks, security headers and gate order are untouched.
 
-**The decision holds.** Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).
+**Not checked clause by clause** (corrected 2026-12-26). Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).
 
 ## Re-verification — 2026-12-22 (`bf02b0977`)
 
@@ -291,7 +291,7 @@ The socket sign-in branch and its later tests are merged; comments, some test na
 - `src/config/security_profile.rs`: formatting only; comments only.
 - `src/main.rs`: the socket branch's change, which its own note in this record describes; the merge altered nothing in it.
 
-**The decision holds.** At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
+**Not checked clause by clause** (corrected 2026-12-26). At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
 
 ## Re-verification — 2026-12-22 (`24013ddff`)
 
@@ -299,7 +299,7 @@ The pod, socket and command changes of `fix/socket-followups-2026-12-22` are mer
 
 - `src/main.rs`: start-up claims the pod store as well as the data directory, and the binary has two commands, `fold-respelt-keys` and `root-access-rule`, which run before the server starts and only print unless given `--apply`; any other first word that is not a flag is refused with exit code 2. Neither command signs anybody in, and the `dev-auth` feature is untouched.
 
-**The decision holds.** At this commit the server library's tests gave 2273 passed and 35 failed, the tests that need a GPU and fail by the same name before this work.
+**Not checked clause by clause** (corrected 2026-12-26). At this commit the server library's tests gave 2273 passed and 35 failed, the tests that need a GPU and fail by the same name before this work.
 
 ## Re-verification — 2026-12-23 (`2a820b9ce`)
 
@@ -311,7 +311,7 @@ Governed changes in `c108c4b97..2a820b9ce`, branch `revamp/server-truth`: `src/m
 
 Governed change on branch `revamp/presence`: `src/main.rs` gives the presence rooms' admission the role store the server already opened (ADR-2236): one argument, after every check this record describes. The `dev-auth` feature and the hygiene stub are untouched.
 
-**The decision holds.** Checked by reading the diff against the Decision; no headset or live server was used.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff against the Decision; no headset or live server was used.
 
 ## Re-verified 2026-12-23 (`753963027`, access follows the stored role)
 
@@ -323,25 +323,25 @@ Governed change on branch `revamp/presence`: `src/main.rs` gives the presence ro
 
 Governed change on branch `revamp/presence`: `src/main.rs` gives the presence rooms' admission the role store the server already opened (ADR-2236): one argument, after every check this record describes. The `dev-auth` feature and the hygiene stub are untouched.
 
-**The decision holds.** Checked by reading the diff against the Decision; no headset or live server was used.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff against the Decision; no headset or live server was used.
 
 ## Re-verified 2026-12-23 (`6581f3852`, withdrawn features)
 
 The features withdrawn by ADR-2247 left these paths, and `revamp/land` was merged. What this decision relies on is still there; this branch only deletes in these files.
 
-**The decision holds.** Checked by reading the diff; the server, GPU and client suites pass.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the server, GPU and client suites pass.
 
 ## Re-verified 2026-12-23 (`ac6e13bec`, presence and the access rules together)
 
 `main.rs` passes the role store to the presence rooms' admission rule, one added argument (ADR-2236). The start-up refusal of development sign-in is untouched.
 
-**The decision holds.** Checked by reading both sides' diffs in the merged tree; the server workspace tests gave 4,674 passed, 0 failed, 162 ignored.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading both sides' diffs in the merged tree; the server workspace tests gave 4,674 passed, 0 failed, 162 ignored.
 
 ## Re-verified 2026-12-24 (`ec0f1129d`, ADR-2260)
 
 `main.rs` gives the presence rooms a way to ask who may see a node: one more field where their state is built. The release checks and the `dev-auth` feature are untouched.
 
-**The decision holds.** Checked by reading the diff; the server's library tests gave 2,293 passed, 0 failed, 43 ignored, with `desk_presence` (11), `speech_socket_auth` (58) and `xr_room_admission` (14) all passing.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the server's library tests gave 2,293 passed, 0 failed, 43 ignored, with `desk_presence` (11), `speech_socket_auth` (58) and `xr_room_admission` (14) all passing.
 
 ## Re-verified 2026-12-24 (`49df75006`, a node keeps its number across a reload)
 
@@ -353,7 +353,7 @@ A node keeps its number when the graph is loaded again (ADR-2252, point 15), and
 
 `src/main.rs`: the sync service is told where the markdown mirror lies (ADR-2040). No profile, authentication, check or order of start-up changes.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`c21bd6c74`, a stop in time)
 
@@ -381,13 +381,13 @@ The cited code holds.
 
 `src/main.rs` builds the sync service through `GitHubSyncService::for_server`, which gives it the same markdown mirror as before. No flag, profile, authentication, check or order of start-up changes.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`ed004f546`, links to hidden pages, shares judged by identity)
 
 `src/main.rs` removes an expired share together with the record of its pages. Nothing about start-up, profiles or access changes.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`bcca246df`, third candidate)
 
@@ -411,19 +411,19 @@ The .env reader, two argument checks and the help of the vault commands changed;
 
 `src/main.rs` no longer builds `OntologyMutationService`, and step 2 of the start-up load no longer seeds the graph from the markdown mirror. No environment check, profile, authentication or bind step changes.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`86e89e892`, ADR-2267 merged with main)
 
 The merge joins two sides that were each verified above. In `src/main.rs` this branch removes the graph seed from the mirror and `OntologyMutationService`; main tells the sync service where the mirror lies. The hygiene checks are untouched.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`790974b74`, server-tidy with the fifth candidate)
 
 `main.rs`: the start-up seed from the markdown mirror and the service nothing called are gone; the server still says it is degraded if its store cannot be read. Nothing about the authentication of a build changed.
 
-**The decision holds.** Checked by reading the diff to main.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff to main.
 
 ## Re-verified 2026-12-24 (`09f5893dc`, Survive a missing card, and remove what nothing filled or proved)
 
@@ -441,7 +441,7 @@ Five reviewed branches together: private names in titles, ontology classes durin
 
 **The code differs from this record in the points below.** 3 clauses hold, 2 differ, 1 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
-10 earlier sections above claimed that the decision holds although nobody had checked it; they say so now.
+27 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
 **Differs**
 

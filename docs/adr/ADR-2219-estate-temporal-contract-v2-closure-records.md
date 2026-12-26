@@ -155,7 +155,7 @@ Results carry the numbering they were worked out for; values move with their pag
 
 **Holds as far as the source can show.** 13 clauses hold, 0 differ, 2 cannot be shown from the source, 2 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
-1 earlier section above claimed that the decision holds although nobody had checked it; it says so now.
+1 earlier section above said that the decision holds without recording a check of each clause; it says so now, and what it tells of diffs and test runs stands.
 
 **Not shown**
 
@@ -169,10 +169,10 @@ Results carry the numbering they were worked out for; values move with their pag
 - A separate closure record closes a version, and invalid closures are rejected. (`provenance_writer.rs:633`)
 - State is computed from versions and closures on both clocks. (`provenance_writer.rs:795`, `src/handlers/api_handler/ontology/mod.rs:1620`)
 - Version and closure IRIs hash the stated inputs to sha256-12 under the agent scope. (`provenance_writer.rs:375`)
-- Writers: corpus sync writes closure records with its own activity, open means no closure, build_correction exists, and the listed … (`crates/visionclaw-adapters/src/corpus_history.rs:298`, `provenance_writer.rs:759`)
+- Writers: corpus sync writes closure records with its own activity, open means no closure, build_correction exists, and the listed old helpers are deleted. (`crates/visionclaw-adapters/src/corpus_history.rs:298`, `provenance_writer.rs:759`)
 - Monotonic instants depend on full syncs being serialised (stated as a limitation: nothing prevents overlap). (`src/services/github_sync_service.rs:457`, `src/adapters/sqlite_settings_repository.rs:386`)
 - Provenance timestamps are canonical and invalid ones are refused. (`crates/visionclaw-adapters/src/provenance_emitter.rs:157-161`)
-- The v3 rewrite is offline, a dry run by default, refuses unknown forms, rehearses on a copy, applies in one transaction and … (`crates/visionclaw-adapters/src/temporal_rewrite.rs:164`)
+- The v3 rewrite is offline, a dry run by default, refuses unknown forms, rehearses on a copy, applies in one transaction and verifies. (`crates/visionclaw-adapters/src/temporal_rewrite.rs:164`)
 - A read-only guard logs an error at boot and stops history recording while old forms remain. (`src/app_state.rs:437-451`, `corpus_history.rs:233`)
 - Append-only in operation, with only the named exceptions. (`src/adapters/oxigraph_graph_repository.rs:1213-1217`, `sparql_migrations.rs:128`)
 - The shared vector file and frozen store fixture are the recorded ones. (`tests/fixtures/temporal/estate-temporal-v3.json`, `crates/visionclaw-adapters/tests/temporal_contract.rs:32`)

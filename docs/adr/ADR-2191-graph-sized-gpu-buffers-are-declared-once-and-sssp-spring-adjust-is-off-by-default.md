@@ -103,7 +103,7 @@ Governed change in `11043e11f..4c284ab5f` (branch `fix/golden-thread-2026-12-20`
 
 - `src/utils/unified_gpu_compute/buffers.rs` (`4c284ab5f`): test code only. The registry scan's comment stripper now blanks string literal contents, so the module's own fixture (a two-field `UnifiedGPUCompute` in a raw string) no longer replaces the real struct when `buffers.rs` is listed after `construction.rs`; `every_device_buffer_field_is_registered_fixed_extent_or_nested` now passes and checks the real fields.
 
-The decision holds.
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verification — 2026-12-22 (`9f92ab6b5`)
 
@@ -120,7 +120,7 @@ The socket sign-in branch and its later tests are merged; comments, some test na
 - `src/adapters/sqlite_settings_repository.rs`: the socket branch's change, which its own note in this record describes; the merge altered nothing in it.
 - `src/utils/unified_gpu_compute/buffers.rs`: formatting only.
 
-**The decision holds.** At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
+**Not checked clause by clause** (corrected 2026-12-26). At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
 
 ## Re-verification — 2026-12-22 (`24013ddff`)
 
@@ -128,7 +128,7 @@ The pod, socket and command changes of `fix/socket-followups-2026-12-22` are mer
 
 - `src/adapters/sqlite_settings_repository.rs`: the table that keeps replaced rows is defined in one constant, which `fold-respelt-keys` uses too. The migrations do what they did.
 
-**The decision holds.** At this commit the server library's tests gave 2273 passed and 35 failed, the tests that need a GPU and fail by the same name before this work.
+**Not checked clause by clause** (corrected 2026-12-26). At this commit the server library's tests gave 2273 passed and 35 failed, the tests that need a GPU and fail by the same name before this work.
 
 ## Amendment — 2026-12-23: three more buffers in the table, and what a graph change now resets (re-verified at `79ce9dde5`)
 
@@ -139,25 +139,25 @@ The pod, socket and command changes of `fix/socket-followups-2026-12-22` are mer
 
 SSSP, its validation and its default are unchanged.
 
-**The decision holds.** Checked by reading the diff; no test was run for this stamp.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; no test was run for this stamp.
 
 ## Re-verified 2026-12-23 (`0f46c4fe4`, a loaded graph is grouped once)
 
 `lifecycle_gpu_tests.rs` gains one test: community runs on graphs that grow and shrink, with a physics step after each. The buffer table and the SSSP rules are unchanged.
 
-**The decision holds.** All 13 lifecycle tests passed under memcheck on an RTX A6000 with 0 errors.
+**Not checked clause by clause** (corrected 2026-12-26). All 13 lifecycle tests passed under memcheck on an RTX A6000 with 0 errors.
 
 ## Re-verified 2026-12-23 (`1eb37f599`, unused kernels removed)
 
 The buffer table keeps its rules. The gate script no longer copies PTX for deleted modules, and the engine has one constructor.
 
-**The decision holds.** The lifecycle tests passed under memcheck on an RTX A6000 with 0 errors, on the branch that stacks on this one.
+**Not checked clause by clause** (corrected 2026-12-26). The lifecycle tests passed under memcheck on an RTX A6000 with 0 errors, on the branch that stacks on this one.
 
 ## Re-verified 2026-12-23 (`65727989b`, neighbours follow a held node)
 
 The follow share reads the existing `pinned_mask` buffer. No graph-sized buffer is added, and the SSSP paths are untouched.
 
-**The decision holds.** Checked by reading the diff. On an RTX A6000 the 44 force-kernel tests and the hold and pin tests passed.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff. On an RTX A6000 the 44 force-kernel tests and the hold and pin tests passed.
 
 ## Re-verified 2026-12-23 (`19e100494`, the revamp branches together)
 
@@ -169,19 +169,19 @@ The unused-kernel removal (`1eb37f599`) and the held-node change (`65727989b`) w
 
 `construction.rs` moves one field, the engine's CUDA context reference, to the end of `UnifiedGPUCompute` so that it is released after everything that lives in the context; `lifecycle_gpu_tests.rs` gains the test for that. No buffer is added, removed or resized, and SSSP is unchanged.
 
-**The decision holds.** Checked by reading the diff; the server library's tests gave 2335 passed, 0 failed, 46 ignored.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the server library's tests gave 2335 passed, 0 failed, 46 ignored.
 
 ## Re-verified 2026-12-23 (`a034ffa42`, the revamp branches on main)
 
 The engine's context reference is released last, and the teardown test uses the one remaining constructor. No buffer is added, removed or resized.
 
-**The decision holds.** Checked by reading the merged tree, with its tests: the server workspace (4,669 passed; the one failure was the process-spawn list, corrected in `a034ffa42`) and the GPU tests on an RTX A6000 (160 passed).
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the merged tree, with its tests: the server workspace (4,669 passed; the one failure was the process-spawn list, corrected in `a034ffa42`) and the GPU tests on an RTX A6000 (160 passed).
 
 ## Re-verified 2026-12-23 (`6581f3852`, withdrawn features)
 
 The features withdrawn by ADR-2247 left these paths, and `revamp/land` was merged. What this decision relies on is still there; this branch only deletes in these files.
 
-**The decision holds.** Checked by reading the diff; the server, GPU and client suites pass.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the server, GPU and client suites pass.
 
 ## Re-verified 2026-12-24 (`3c3bc5eb7`, CUDA start-up)
 
@@ -319,19 +319,19 @@ The cited code holds.
 
 `src/adapters/sqlite_settings_repository.rs` gains a query for the sync records of one file name and a lock that lets one corpus sync run at a time. No settings row, default, bound or migration changes.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`1fe57eeac`, merge with main after #130)
 
 The merge joins two sides that were each verified above. In the files this record governs they touch different places: main adds the numbering that analytics follow, this branch the rules for shares, incomplete listings and the mirror.
 
-**The decision holds.** Checked by comparing the changes of each side.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by comparing the changes of each side.
 
 ## Re-verified 2026-12-24 (`ed004f546`, links to hidden pages, shares judged by identity)
 
 Main and this branch are joined; `src/adapters/sqlite_settings_repository.rs` is as each side verified it above.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`bcca246df`, third candidate)
 
@@ -343,7 +343,7 @@ Merging #148, #150, #151 and #154 onto main changes the files this record cites 
 
 `src/adapters/sqlite_settings_repository.rs` has a new table for the names of unpublished pages (ADR-2040). The settings and their migrations are untouched. The same database now also says whether a sync has left that record open.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`aea51631f`, One file has the node of a shared name)
 
@@ -433,7 +433,7 @@ of semantic_dag node by node. Both approved by an independent reader by checksum
 
 The settings store has a table for these targets. No GPU buffer or default changed.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`4484092e0`, Ninth bundle: reviewed parts together)
 
@@ -458,13 +458,13 @@ names c1857c582, headset-eight 5b63fba11, stores-wait-to-open 1daa805e0
 
 `execution.rs`: `clusterStrength` is used as stored, without a second clamp and without its own 0.0001 threshold; 0 is off. The settings repository serves a refused physics row as what acts. `physics_config.rs`: comments only. Buffers and the SSSP default are untouched.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`e280a0d99`, merge with candidate-8)
 
 The two branches read above are joined. `execution.rs`: one side applies the community pull as stored, so it also runs between 0 and 0.0001; the other only adds a measurement. `sqlite_settings_repository.rs`: the seed of the snapshot and the one-time switch-off of the levels meet; each is as it was on its side.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`2d095f242`, Ninth bundle: formatting of the joined write test, records stamped)
 
@@ -497,7 +497,7 @@ Where a pull of 1.0 cannot overshoot, which commit set which default, and a gate
 
 **The code differs from this record in the points below.** 12 clauses hold, 3 differ, 0 cannot be shown from the source, 1 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
-36 earlier sections above claimed that the decision holds although nobody had checked it; they say so now.
+52 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
 **Differs**
 
@@ -509,15 +509,15 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 
 **Holds**
 
-- 1. One table: every graph-sized device buffer is declared once with extent and fill; the same allocator serves new and resize; … (`src/utils/unified_gpu_compute/buffers.rs:76-122`, `construction.rs:448`)
-- 2. Bounds come from the registry; SSSP and label propagation check every buffer before launch; max_labels derives from label … (`buffers.rs:255-275`, `sssp.rs:9-16`)
-- 3. Derived results die with their graph (any resize, shrink included, and every CSR upload); the force pass gets d_sssp only when … (`memory.rs:256`, `buffers.rs:279-284`)
-- 4. Delta-stepping is correct: record every improvement, queue only those inside the bucket, skip empty buckets, order work on the … (`crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu:1051-1059`, `sssp.rs:171-218`)
+- 1. One table: every graph-sized device buffer is declared once with extent and fill; the same allocator serves new and resize; the full set is allocated before replacement; the rest is in … (`src/utils/unified_gpu_compute/buffers.rs:76-122`, `construction.rs:448`)
+- 2. Bounds come from the registry; SSSP and label propagation check every buffer before launch; max_labels derives from label capacity (`buffers.rs:255-275`, `sssp.rs:9-16`)
+- 3. Derived results die with their graph (any resize, shrink included, and every CSR upload); the force pass gets d_sssp only when current, available and long enough, else null; no fallback to the … (`memory.rs:256`, `buffers.rs:279-284`)
+- 4. Delta-stepping is correct: record every improvement, queue only those inside the bucket, skip empty buckets, order work on the SSSP stream, error at the round cap and keep nothing (`crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu:1051-1059`, `sssp.rs:171-218`)
 - 5. relabel_communities_kernel never indexes with a label >= num_nodes; it becomes -1 (`visionclaw_unified.cu:1571-1576`)
-- 6. SSSP spring adjustment is off by default, one definition read by the serde defaults and the /sssp/status fallback; no effect … (`crates/visionclaw-domain/src/types/physics_config.rs:108-112`, `src/handlers/api_handler/analytics/sssp_handlers.rs:172-179`)
-- 7. delta is validated at HTTP and engine (finite, positive, at least 1/4096 of the largest weight; negative weights refused; … (`src/handlers/api_handler/analytics/pathfinding.rs:33-34`, `sssp.rs:25`)
+- 6. SSSP spring adjustment is off by default, one definition read by the serde defaults and the /sssp/status fallback; no effect in LinLog mode (`crates/visionclaw-domain/src/types/physics_config.rs:108-112`, `src/handlers/api_handler/analytics/sssp_handlers.rs:172-179`)
+- 7. delta is validated at HTTP and engine (finite, positive, at least 1/4096 of the largest weight; negative weights refused; refusals keep prior distances); at most 64 buckets, then plain relaxation; … (`src/handlers/api_handler/analytics/pathfinding.rs:33-34`, `sssp.rs:25`)
 - 8. A failed growth leaves the engine intact: positions and velocities are carried into the fresh set before install (`memory.rs:569-624`, `lifecycle_gpu_tests.rs:807`)
-- 10. Stored ssspEnabled: true is migrated once, transactionally, before any reader; the row is archived verbatim, only that key … (`src/adapters/sqlite_settings_repository.rs:156`)
-- 11. The registry test strips comments, splits at top-level commas, resolves aliases and requires nested holders to be listed in … (`buffers.rs:320-325`)
-- 12. The gate cannot pass without the GPU: it fails on SKIP, on fewer than 12 lifecycle or 40 harness tests, and on too few device … (`scripts/gpu-physics-gate.sh:44-45`, `crates/visionclaw-gpu/src/test_device.rs`)
-- 13 (part). A run that asks for the GPU has it or fails; any other run leaves the card alone; RUN_GPU_SMOKE is gone (`test_device.rs`, `crates/visionclaw-gpu/tests/gpu_stability.rs:18-21`)
+- 10. Stored ssspEnabled: true is migrated once, transactionally, before any reader; the row is archived verbatim, only that key changes, the marker stops a repeat, profiles are untouched (`src/adapters/sqlite_settings_repository.rs:156`)
+- 11. The registry test strips comments, splits at top-level commas, resolves aliases and requires nested holders to be listed in NESTED_DEVICE_STATE (`buffers.rs:320-325`)
+- 12. The gate cannot pass without the GPU: it fails on SKIP, on fewer than 12 lifecycle or 40 harness tests, and on too few device lines on the expected bus (`scripts/gpu-physics-gate.sh:44-45`, `crates/visionclaw-gpu/src/test_device.rs`)
+- 13 (part). A run that asks for the GPU has it or fails; any other run leaves the card alone; RUN_GPU_SMOKE is gone **But:** except the two tests named above. (`test_device.rs`, `crates/visionclaw-gpu/tests/gpu_stability.rs:18-21`)

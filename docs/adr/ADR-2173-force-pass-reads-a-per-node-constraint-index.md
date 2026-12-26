@@ -100,25 +100,25 @@ Amendment 2026-11-20, re-verified at b188b0397 (`git diff 01196ca74..b188b0397 -
 - **What is left of the step.** "The remaining 9.5 ms is repulsion and springs" was measured before the all-pairs repulsion path (`RepulsionPath::choose`), which replaces the grid walk when the grid has few cells or the graph is small. The live step has not been measured again here.
 - **Lines.** The Decision's line numbers are those of `e2afd65d6`. In `force_compute_actor.rs` now: `replace_constraint_cache` `:1994`, `sync_constraints` `:2036` (called at `:2105`), and the two places a new engine marks the set pending, `:1066` and `:4142`.
 
-**The decision holds.** Checked by reading the diff; no test was run for this stamp.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; no test was run for this stamp.
 
 ## Re-verified 2026-12-23 (node holds while physics is off)
 
 `force_compute_actor.rs` changes in one comment only. The constraint path is untouched.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-23 (`1eb37f599`, unused kernels removed)
 
 The constraint index, its upload and the constraint loop are untouched.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-23 (`65727989b`, neighbours follow a held node)
 
 The kernel's edge loop changes while a node is held. The constraint index, its upload and the constraint loop are untouched.
 
-**The decision holds.** Checked by reading the diff. On an RTX A6000 the 44 force-kernel tests and the hold and pin tests passed.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff. On an RTX A6000 the 44 force-kernel tests and the hold and pin tests passed.
 
 ## Re-verified 2026-12-23 (`19e100494`, the revamp branches together)
 
@@ -130,25 +130,25 @@ The unused-kernel removal (`1eb37f599`) and the held-node change (`65727989b`) w
 
 `force_compute_actor.rs`: an initial layout when physics is stored off (ADR-2241). The constraint path is untouched.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-23 (review of the initial layout)
 
 `force_compute_actor.rs` changes in tests only since `ba2996527`. The constraint index and the force pass are untouched.
 
-**The decision holds.** Checked by reading the diff; the server library's tests gave 2335 passed, 0 failed, 46 ignored.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the server library's tests gave 2335 passed, 0 failed, 46 ignored.
 
 ## Re-verified 2026-12-23 (`a034ffa42`, the revamp branches on main)
 
 The held-node change and the kernel clean-up from main now stand beside the initial layout (ADR-2241). Each was checked against this record on its own branch; no text of theirs overlaps. The constraint index and its loop are untouched by all three.
 
-**The decision holds.** Checked by reading the merged tree, with its tests: the server workspace (4,669 passed; the one failure was the process-spawn list, corrected in `a034ffa42`) and the GPU tests on an RTX A6000 (160 passed).
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the merged tree, with its tests: the server workspace (4,669 passed; the one failure was the process-spawn list, corrected in `a034ffa42`) and the GPU tests on an RTX A6000 (160 passed).
 
 ## Re-verified 2026-12-23 (`6581f3852`, withdrawn features)
 
 The features withdrawn by ADR-2247 left these paths, and `revamp/land` was merged. What this decision relies on is still there; this branch only deletes in these files.
 
-**The decision holds.** Checked by reading the diff; the server, GPU and client suites pass.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the server, GPU and client suites pass.
 
 ## Re-verified 2026-12-24 (`cf23e9980`, the saved layout)
 
@@ -441,13 +441,13 @@ of semantic_dag node by node. Both approved by an independent reader by checksum
 
 `execution.rs`: `clusterStrength` is used as stored, without a second clamp and without its own 0.0001 threshold; 0 is off. The constraint index is untouched.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`e280a0d99`, merge with candidate-8)
 
 The two branches read above are joined. `execution.rs`: one side applies the community pull as stored, so it also runs between 0 and 0.0001; the other only adds a measurement.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-26 (`462254797`, feat(gpu): a level alone decides the height of its nodes)
 
@@ -474,7 +474,7 @@ Missing columns are looked for and added under the write lock, in one transactio
 
 **The code differs from this record in the points below.** 11 clauses hold, 2 differ, 1 cannot be shown from the source, 1 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
-41 earlier sections above claimed that the decision holds although nobody had checked it; they say so now.
+50 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
 **Differs**
 
@@ -498,5 +498,5 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - blend_semantic_physics_forces is removed (`visionclaw_unified.cu`)
 - Upload only on change: a set is uploaded when a writer replaces it or a new engine arrives, never per step (`src/actors/gpu/force_compute_actor.rs`)
 - Constraints act on every step taken, bypass and stability alike (`semantic_forces.cu:723-739`)
-- ADR-2192 amendment: the device is cleared only when a writer emptied both sources; an empty cache that is not pending never clears (`force_compute_actor.rs`)
+- ADR-2192 amendment: the device is cleared only when a writer emptied both sources; an empty cache that is not pending never clears **But:** the compute actor's own rule; the constraint actor's stop is the exception above. (`force_compute_actor.rs`)
 - Still open: ConstraintActor writes the engine directly (`src/actors/gpu/constraint_actor.rs`)

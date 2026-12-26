@@ -192,7 +192,7 @@ Governed change in `51982453a..91313d934` (branch `fix/golden-thread-2026-12-20`
 - `src/utils/auth.rs` (`b4b9f7dbe`): `resolve_access_level` now delegates to a new `access_level_from(store, pubkey, is_power_user)` with the same rule (stored role, else Admin for a configured power user, else the store's default), so the `/wss` credential check in `socket_flow_handler::ws_auth` resolves roles exactly as REST does. No gate, bypass or level mapping changes.
 - `src/services/nostr_service.rs` (`b4b9f7dbe`) gains two `#[cfg(test)]` hooks (`age_session_for_test`, `token_expiry_for_test`); no production code changes.
 
-The decision holds.
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verification — 2026-12-22 (`bf02b0977`)
 
@@ -218,19 +218,19 @@ At `8ee26bea9` one log macro path in `nostr_service.rs` changed so that the `red
 
 `authInterceptor.ts`: when a signature cannot be had, the request still goes out without one, as before; it is now marked, so that the client does not take a 401 to it for a refusal of the person. Both sign-in realms and the headers are unchanged.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`8defe02e4`, voice on a local network)
 
 `nostr_service.rs`: the part that finds whose request a validated token makes it is its own function, now shared with the answer to a challenge. Both realms and the session-key rules are untouched.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Checked 2026-12-26 at `2092e3cfe`, clause by clause
 
 **Holds as far as the source can show.** 9 clauses hold, 0 differ, 1 cannot be shown from the source, 1 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
-1 earlier section above claimed that the decision holds although nobody had checked it; it says so now.
+4 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
 **Not shown**
 
@@ -241,7 +241,7 @@ At `8ee26bea9` one log macro path in `nostr_service.rs` changed so that the `red
 - NIP-98 is the primary realm: per-request Schnorr signature, freshness window, single use (`src/utils/auth.rs:332-420`, `src/services/nostr_service.rs:814`)
 - The legacy realm is off by default; only 1/true turns it on; when off no token is issued and validate, refresh and lookup refuse (`nostr_service.rs:159`, `docker-compose.unified.yml:16`)
 - When on, a UUID session expires token_expiry after last_seen, is compared by plain equality and is replayable until expiry (`nostr_service.rs:536`, `auth.rs:423-467`)
-- NIP-98 is the only one of the two realms the XR client uses (`xr-client/scripts/graph_scene.gd:3563-3568`)
+- NIP-98 is the only one of the two realms the XR client uses **But:** a development build may also use the development token. (`xr-client/scripts/graph_scene.gd:3563-3568`)
 - Agent-events, client-messages, MCP relay and multi-MCP sockets take a signed event only (note of 2026-12-22) (`src/handlers/socket_flow_handler/ws_upgrade.rs:96-142`, `src/agent_events/ingest.rs:245`)
 - The RBAC lattice binds to the pubkey whichever realm authenticated; missing credential 401, insufficient level 403 (`auth.rs:396`, `src/middleware/rbac_gate.rs:312`)
 - Amendment of 2026-11-20 (ADR-2205): a bound session key signs as its principal; 401 session_key_expired and 403 session_key_scope (`nostr_service.rs:847-905`, `auth.rs:223-246`)

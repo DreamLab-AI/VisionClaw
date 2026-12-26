@@ -50,37 +50,37 @@ commands over a real socket and that a command to a named agent still goes throu
 
 `speech_socket_auth.rs` gains a test that seats a desk over `/wss`. The withdrawn addresses and their tests are untouched.
 
-**The decision holds.** Checked by reading the diff; the server's library tests gave 2,293 passed, 0 failed, 43 ignored, with `desk_presence` (11), `speech_socket_auth` (58) and `xr_room_admission` (14) all passing.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the server's library tests gave 2,293 passed, 0 failed, 43 ignored, with `desk_presence` (11), `speech_socket_auth` (58) and `xr_room_admission` (14) all passing.
 
 ## Re-verified 2026-12-24 (`72e9c4578`, review of ADR-2260)
 
 `tests/speech_socket_auth.rs` gains one test, that a graph socket which switches to an asserted identity is not seated in a room. No existing test changes, and nothing this record withdraws returns.
 
-**The decision holds.** Checked by reading the diff; the file's 59 tests pass.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the file's 59 tests pass.
 
 ## Re-verified 2026-12-24 (`dfe091728`, ADR-2264)
 
 `tests/speech_socket_auth.rs` loses the test of the time in the old room sign-in, which is gone. `tests/presence_sign_in.rs` tests the time in the new one. Nothing this record withdraws returns.
 
-**The decision holds.** Checked by reading the diff; the file's 58 tests pass.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the file's 58 tests pass.
 
 ## Re-verified 2026-12-24 (`1de00147b`, ADR-2262)
 
 `speech_socket_handler.rs` gains held speech for the headset (ADR-2262), and the tests of it. Nothing this record withdraws returns: the browser has no voice control.
 
-**The decision holds.** Checked by reading the diff; the server crate's tests gave 2,735 passed, 0 failed, 90 ignored.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the server crate's tests gave 2,735 passed, 0 failed, 90 ignored.
 
 ## Re-verified 2026-12-24 (`1cec30460`, review of ADR-2262)
 
 `speech_socket_handler.rs`: a socket that has sent any utterance frame is a held-speech socket, so its audio is never taken for a recording; with tests. Nothing this record withdraws returns.
 
-**The decision holds.** Checked by reading the diff; the server crate's tests gave 2,740 passed, 0 failed, 90 ignored.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the server crate's tests gave 2,740 passed, 0 failed, 90 ignored.
 
 ## Re-verified 2026-12-24 (`5f78b4651`, review of ADR-2264 and main taken in)
 
 The speech handler and its tests are as main left them, apart from what ADR-2264 had already changed in `tests/speech_socket_auth.rs`. Nothing this record withdraws returns.
 
-**The decision holds.** Checked by reading the diff; the file's 69 tests pass.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the file's 69 tests pass.
 
 ## Re-verified 2026-12-24 (`95f22d017`, outliers and their graph)
 
@@ -138,35 +138,35 @@ Its parts together; no decision changed.
 
 `speech_socket_handler.rs`: a sentence can be spoken to the socket that asked for it (ADR-2262, decision 10). This is the headset's; nothing that was withdrawn from the browser comes back.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`2f195c030`, fixes to spoken replies)
 
 `speech_socket_handler.rs` bounds the sound kept for one socket, the older `tts` sound included. Nothing that was withdrawn comes back.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`e75449faa`, speech without a proxy)
 
 `speech_socket_auth.rs` gains a test of the older speech; what was withdrawn stays withdrawn.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`b6c9fcde5`, the headset's pieces together)
 
 Several branches of the headset meet here, each verified on its own above. Where they touch the same files, both changes stand and nothing of this record is altered by their meeting.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Checked 2026-12-26 at `2092e3cfe`, clause by clause
 
 **Every clause in force holds in the source.** 8 clauses hold, 0 differ, 0 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
-6 earlier sections above claimed that the decision holds although nobody had checked it; they say so now.
+16 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
 **Holds**
 
-- 1. The withdrawn features' code is deleted and ADR-2238's table indexes each to the commit that still has it (`crates/visionclaw-domain/src/ports/gpu_semantic_analyzer.rs`, `src/handlers/workspace_handler.rs`)
+- 1. The withdrawn features' code is deleted and ADR-2238's table indexes each to the commit that still has it **But:** about 40 paths were looked up; `gpu_semantic_analyzer` is still there. (`crates/visionclaw-domain/src/ports/gpu_semantic_analyzer.rs`, `src/handlers/workspace_handler.rs`)
 - 2. Withdrawn addresses answer 410 with feature_withdrawn and a sentence (`src/handlers/retired_handler.rs:9-48`, `src/api_routes.rs:137`)
 - 3. Stress fields, the GPU flag bit and stored settings keep their place, unused (`src/handlers/api_handler/analytics/performance_handlers.rs:66-75`, `crates/visionclaw-domain/src/models/simulation_params.rs:125`)
 - 4. Stored settings and files are left in their format (`client/src/features/settings/config/settings.ts:291-296`, `workspaces.json`)

@@ -286,19 +286,19 @@ Re-verified 2026-11-20 at b188b0397: `git diff 212465a0d..b188b0397 -- src/model
 
 The merged tree of the revamp branches. `src/utils/unified_gpu_compute/execution.rs`: the step chooses between the grid and all-pairs repulsion, binds the class buffers through `g_force_extras`, and restarts the anneal when its settings change. The all-pairs kernel runs only when `ENABLE_REPULSION` is set, so the flags still decide which forces act, and they are derived as before.
 
-**The decision holds.** Checked by reading the diff; no test was run for this stamp.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; no test was run for this stamp.
 
 ## Re-verified 2026-12-23 (`1eb37f599`, unused kernels removed)
 
 `execution.rs`: community centres come from the clustering module's `update_centroids_kernel`. Flag derivation is untouched.
 
-**The decision holds.** Checked by reading the diff; `cohesion_centres_are_the_community_means` passed on an RTX A6000.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; `cohesion_centres_are_the_community_means` passed on an RTX A6000.
 
 ## Re-verified 2026-12-23 (`65727989b`, neighbours follow a held node)
 
 `execution.rs` binds the pinned mask and the follow share while the hold springs run. No feature flag is added, and `execute_physics_step` is still the one place flags are derived.
 
-**The decision holds.** Checked by reading the diff. On an RTX A6000 the 44 force-kernel tests and the hold and pin tests passed.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff. On an RTX A6000 the 44 force-kernel tests and the hold and pin tests passed.
 
 ## Re-verified 2026-12-23 (`19e100494`, the revamp branches together)
 
@@ -310,7 +310,7 @@ The unused-kernel removal (`1eb37f599`) and the held-node change (`65727989b`) w
 
 The features withdrawn by ADR-2247 left these paths, and `revamp/land` was merged. What this decision relies on is still there; this branch only deletes in these files.
 
-**The decision holds.** Checked by reading the diff; the server, GPU and client suites pass.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the server, GPU and client suites pass.
 
 ## Amendment — 2026-12-24: the forwarding wrapper is gone
 
@@ -438,13 +438,13 @@ Not run on a card yet.
 
 `execution.rs`: `clusterStrength` is used as stored, without a second clamp and without its own 0.0001 threshold; 0 is off. The flags and who sets them are unchanged.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`e280a0d99`, merge with candidate-8)
 
 The two branches read above are joined. `execution.rs`: one side applies the community pull as stored, so it also runs between 0 and 0.0001; the other only adds a measurement.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-26 (`462254797`, feat(gpu): a level alone decides the height of its nodes)
 
@@ -465,7 +465,7 @@ Default 1.0. The most linked nodes are up to five times as heavy as the test had
 
 **The code differs from this record in the points below.** 6 clauses hold, 1 differ, 0 cannot be shown from the source, 1 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
-19 earlier sections above claimed that the decision holds although nobody had checked it; they say so now.
+25 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
 **Differs**
 
@@ -478,6 +478,6 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - Force terms are exposed through a bounded ForceChannel enum mapping each channel to its existing scalar and flag (`src/models/force_channels.rs`)
 - It is a seam, not an array rewrite; array-backed step 2 is not built (`src/models/force_channels.rs`)
 - The step entry rebuilds feature_flags from scratch, calls to_sim_params(), then overwrites the word (`src/utils/unified_gpu_compute/execution.rs:1202`, `src/actors/gpu/force_compute_actor.rs:2699`)
-- ENABLE_CONSTRAINTS is set iff num_constraints > 0; SSSP is the setting or the runtime toggle; repel/spring/centre need a strictly … (`src/models/force_channels.rs:488-508`, `execution.rs:3108`)
+- ENABLE_CONSTRAINTS is set iff num_constraints > 0; SSSP is the setting or the runtime toggle; repel/spring/centre need a strictly positive scalar (`src/models/force_channels.rs:488-508`, `execution.rs:3108`)
 - Constraints is a read-only channel and apply() is a no-op for it (`src/models/force_channels.rs:185`)
 - No second flag-deriving authority; the registry does not own constraint enablement (`src/models/simulation_params.rs:788-799`, `execution.rs:1229`)

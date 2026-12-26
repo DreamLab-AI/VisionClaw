@@ -88,13 +88,13 @@ positions for ever: a tangle that looks like a fault.
 
 Main now groups a loaded graph once, eight seconds after the load (ADR-2244), which can fall inside the initial layout. Both take the engine's lock: a step waits for the grouping run and then carries on, and only a step that ran is counted. Read in the code, not run on a server.
 
-**The decision holds.** Checked by reading the merged tree, with its tests: the server workspace (4,669 passed; the one failure was the process-spawn list, corrected in `a034ffa42`) and the GPU tests on an RTX A6000 (160 passed).
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the merged tree, with its tests: the server workspace (4,669 passed; the one failure was the process-spawn list, corrected in `a034ffa42`) and the GPU tests on an RTX A6000 (160 passed).
 
 ## Re-verified 2026-12-23 (`6581f3852`, withdrawn features)
 
 The features withdrawn by ADR-2247 left these paths, and `revamp/land` was merged. What this decision relies on is still there; this branch only deletes in these files.
 
-**The decision holds.** Checked by reading the diff; the server, GPU and client suites pass.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the server, GPU and client suites pass.
 
 ## Re-verified 2026-12-24 (`cf23e9980`, the saved layout)
 
@@ -324,7 +324,7 @@ Missing columns are looked for and added under the write lock, in one transactio
 
 **Holds as far as the source can show.** 10 clauses hold, 0 differ, 1 cannot be shown from the source, 2 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
-30 earlier sections above claimed that the decision holds although nobody had checked it; they say so now.
+32 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
 **Not shown**
 
@@ -332,13 +332,13 @@ Missing columns are looked for and added under the write lock, in one transactio
 
 **Holds**
 
-- 1. With physics off, a graph not laid out gets one initial layout, then freezes and publishes the resting frame; the stored value … (`src/actors/gpu/force_compute_actor.rs:507`)
+- 1. With physics off, a graph not laid out gets one initial layout, then freezes and publishes the resting frame; the stored value is unchanged (`src/actors/gpu/force_compute_actor.rs:507`)
 - 2. The GPU actor decides and tells the orchestrator through InitialLayout { running } (`force_compute_actor.rs:583`, `src/actors/messages/physics_messages.rs:540`)
 - 3. It ends at rest, after 2,400 steps, or when the divergence breaker trips; it counts steps, not seconds (`force_compute_actor.rs:82`)
 - 4. The user's switch wins at once; the first stored `off` a new actor receives is not such an action (`force_compute_actor.rs:3298-3322`)
 - 5. Settings writes, holds, resumes and settle modes neither end nor extend it (`physics_orchestrator_actor.rs:3074`)
 - 5. Repeated failed steps stop it through the degraded state, clients are told it is off, a later resume carries it on (`physics_orchestrator_actor.rs:155`)
-- 6. A frozen layout keeps its nodes and seeds new ones; a change during the initial layout keeps places and restarts the bound … (`force_compute_actor.rs:1326`)
+- 6. A frozen layout keeps its nodes and seeds new ones; a change during the initial layout keeps places and restarts the bound only if more than half are new (`force_compute_actor.rs:1326`)
 - 7. A layout reset with physics off is followed by an initial layout (`force_compute_actor.rs`)
 - 8. Status through existing fields: arranging is physicsRunning true and isSettled false; off is false and true (`force_compute_actor.rs:785-806`, `src/handlers/api_handler/graph/mod.rs:178-222`)
 - Consequence: while frozen the orchestrator retries an unanswered GPU initialisation after 30 s (`physics_orchestrator_actor.rs:490`)

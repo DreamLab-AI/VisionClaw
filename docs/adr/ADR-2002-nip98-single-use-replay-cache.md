@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 7370677a16fad166ff8fcf98fd4fc964570269c6
+verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 verified_paths: [src/utils/nip98.rs, docs/SECURITY-profiles.md]
 owner: jjohare
 review_trigger: horizontal scaling of the backend (replicas/load balancer), or any change to TOKEN_MAX_AGE_SECONDS
@@ -294,7 +294,7 @@ Governed changes in `bd1b49b28..5b27585e1`, where the finished branches of 2026-
 
 - `docs/SECURITY-profiles.md`: version 0.1.9 (the development bypass is off by default, an unassigned key is a Viewer, query-string tokens are ignored in release builds) and the two unsigned write routes that are now off by default. The NIP-98 replay section is unchanged.
 
-**The decision holds.** Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).
+**Not checked clause by clause** (corrected 2026-12-26). Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).
 
 ## Re-verification — 2026-12-22 (`bf02b0977`)
 
@@ -315,7 +315,7 @@ The socket sign-in branch and its later tests are merged; comments, some test na
 - `docs/SECURITY-profiles.md`: the socket branch's change, which its own note in this record describes; the merge altered nothing in it.
 - `src/utils/nip98.rs`: the socket branch's change, which its own note in this record describes; the merge altered nothing in it.
 
-**The decision holds.** At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
+**Not checked clause by clause** (corrected 2026-12-26). At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
 
 ## Re-verification — 2026-12-22 (`abce1099a`)
 
@@ -337,7 +337,7 @@ The pod, socket and command changes of `fix/socket-followups-2026-12-22` are mer
 
 - `docs/SECURITY-profiles.md`: what the locks cannot see, as the two notes above describe. `src/utils/nip98.rs` is unchanged since the last check.
 
-**The decision holds.** At this commit the server library's tests gave 2273 passed and 35 failed, the tests that need a GPU and fail by the same name before this work.
+**Not checked clause by clause** (corrected 2026-12-26). At this commit the server library's tests gave 2273 passed and 35 failed, the tests that need a GPU and fail by the same name before this work.
 
 ## Re-verification — 2026-12-23 (`f6ab36f32`)
 
@@ -351,7 +351,7 @@ The pod, socket and command changes of `fix/socket-followups-2026-12-22` are mer
 
 The merged tree of the revamp branches. `docs/SECURITY-profiles.md`: its line citations into `src/` point at the current lines. The replay rules are unchanged.
 
-**The decision holds.** Checked by reading the diff; no test was run for this stamp.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; no test was run for this stamp.
 
 
 
@@ -359,7 +359,7 @@ The merged tree of the revamp branches. `docs/SECURITY-profiles.md`: its line ci
 
 Governed change on branch `revamp/presence`: `docs/SECURITY-profiles.md` gains one flag row, `PRESENCE_ADMIT_ANY_KEY` (ADR-2236). What it says of NIP-98 and the replay cache is unchanged, and so is the code.
 
-**The decision holds.** Checked by reading the diff against the Decision; no test was run for this stamp.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff against the Decision; no test was run for this stamp.
 
 ## Re-verified 2026-12-23 (`753963027`, access follows the stored role)
 
@@ -371,7 +371,7 @@ Governed change on branch `revamp/presence`: `docs/SECURITY-profiles.md` gains o
 
 Governed change on branch `revamp/presence`: `docs/SECURITY-profiles.md` gains one flag row, `PRESENCE_ADMIT_ANY_KEY` (ADR-2236). What it says of NIP-98 and the replay cache is unchanged, and so is the code.
 
-**The decision holds.** Checked by reading the diff against the Decision; no test was run for this stamp.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff against the Decision; no test was run for this stamp.
 
 ## Re-verified 2026-12-23 (`93dc5f4b5`, wording and tests)
 
@@ -383,37 +383,37 @@ Only comments, a profile description and tests changed. No server behaviour chan
 
 The features withdrawn by ADR-2247 left these paths, and `revamp/land` was merged. What this decision relies on is still there; this branch only deletes in these files.
 
-**The decision holds.** Checked by reading the diff; the server, GPU and client suites pass.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the server, GPU and client suites pass.
 
 ## Re-verified 2026-12-23 (`ac6e13bec`, presence and the access rules together)
 
 `docs/SECURITY-profiles.md` gains the row for `PRESENCE_ADMIT_ANY_KEY` (ADR-2236). The replay cache is untouched.
 
-**The decision holds.** Checked by reading both sides' diffs in the merged tree; the server workspace tests gave 4,674 passed, 0 failed, 162 ignored.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading both sides' diffs in the merged tree; the server workspace tests gave 4,674 passed, 0 failed, 162 ignored.
 
 ## Re-verified 2026-12-24 (`6249f8653`, ADR-2260)
 
 `docs/SECURITY-profiles.md` gains a line on what people in a room are told of each other's selections. What it says of replay and signed requests is unchanged, and a desk joins a room with no signature of its own.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`dfe091728`, ADR-2264)
 
 `docs/SECURITY-profiles.md` says that presence rooms are held to the server's own addresses, and that other routes take a loopback address from anybody. Replay is unchanged: a room sign-in now goes through this record's validator and its single-use cache as well.
 
-**The decision holds.** Checked by reading the diff; `tests/presence_sign_in.rs` sends one sign-in twice and the second is refused.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; `tests/presence_sign_in.rs` sends one sign-in twice and the second is refused.
 
 ## Re-verified 2026-12-24 (`0f716a7e3`, ADR-2262)
 
 `docs/SECURITY-profiles.md` gains a line on finding a node by voice. What it says of replay and signed requests is unchanged. The voice socket signs its upgrade as the graph socket does, with a new event each time.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`5f78b4651`, review of ADR-2264 and main taken in)
 
 `docs/SECURITY-profiles.md` now says that once `VISIONCLAW_PUBLIC_ORIGINS` lists addresses, only those count for a presence room. Replay is unchanged. Held speech's line, from main, does not touch it either.
 
-**The decision holds.** Checked by reading the diff; `tests/presence_sign_in.rs` (9) passes.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; `tests/presence_sign_in.rs` (9) passes.
 
 ## Re-verified 2026-12-24 (`be4e7904d`, results judged after the run)
 
@@ -511,13 +511,13 @@ The amendment of 2026-12-25 above; the replay cache and the freshness window are
 
 An event may answer a challenge; `validate_nip98_token_at` then compares it, and refuses an event with a `challenge` tag wherever none was set. That is looked at before the id is claimed, which stays the last step. Single use, the cache and its limits are untouched. `SECURITY-profiles.md` says what such an answer is good for.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`b6c9fcde5`, the headset's pieces together)
 
 Several branches of the headset meet here, each verified on its own above. Where they touch the same files, both changes stand and nothing of this record is altered by their meeting.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-26 (`258f38d20`, fix(client): the sign-in card offers only what works)
 
@@ -529,7 +529,7 @@ Nothing answers /idp since 5b8fc5797, so passkey sign-in and registration always
 
 **Every clause in force holds in the source.** 21 clauses hold, 0 differ, 0 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
-12 earlier sections above claimed that the decision holds although nobody had checked it; they say so now.
+26 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
 **Holds**
 
@@ -548,11 +548,9 @@ Nothing answers /idp since 5b8fc5797, so passkey sign-in and registration always
 - A signed request without a payload tag is still accepted, its body unbound (open for the owner) (`signed_body.rs`, `nip98.rs:643`)
 - Address compared exactly, and the expected address is built from configuration (`nip98.rs:730-743`, `auth.rs:266-268`)
 - Login accepts only a fresh, single-use NIP-98 event for the login address (`src/services/nostr_service.rs:508-526`)
-- One spelling and one use: id computed from fields, signature checked against it, verified id and key recorded, lower-case hex … (`nip98.rs`)
+- One spelling and one use: id computed from fields, signature checked against it, verified id and key recorded, lower-case hex enforced (`nip98.rs`)
 - A token is verified once per request; layered checks and pod handlers reuse the gate's signer (`auth.rs:345-367`, `settings/auth_extractor.rs`)
 - A challenge answer is checked before the claim, and a challenge tag is refused where none was set (`nip98.rs:608-616`)
 - The conformance corpus (17 vectors) runs through the production validator (`tests/fixtures/nip98/v1/vectors.json`, `src/utils/nip98/conformance.rs`)
 - Every signed POST and PUT of the headset names its body's SHA-256; reads name none (2026-12-25) (`xr-client/rust/src/signer.rs:169-172`, `graph_scene.gd:3470`)
 - SECURITY-profiles invariant 4 records the scheme (`docs/SECURITY-profiles.md:294-300`, `auth.rs:412-416`)
-
-Since that check `docs/SECURITY-profiles.md` alone changed among the cited files (`7370677a1`): a version line and a table of questions for the owner. No clause above rests on either.

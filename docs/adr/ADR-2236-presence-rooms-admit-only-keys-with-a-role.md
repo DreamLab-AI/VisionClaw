@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: c0768af8e19a43bcd8f87aed75fc7731f831176c
+verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 verified_paths: [src/services/room_admission.rs, src/handlers/presence_handler.rs, crates/visionclaw-xr-presence/src/ports/mod.rs, tests/xr_room_admission.rs]
 owner: jjohare
 review_trigger: the NIP-29 source of membership in ADR-2157 being built; a change to what a role means or to who may be given one
@@ -51,22 +51,39 @@ acceptance_boundary: Library tests and tests over a real presence socket with re
 
 The admission rule is untouched, and is now also asked for a person at a desk, before they enter and every second (ADR-2260). `presence_handler.rs`: getting or making a room became a function, and a joined headset may send one kind of text. `xr_room_admission.rs`: its client moved to a file that `desk_presence.rs` shares; its checks are the same.
 
-**The decision holds.** Checked by reading the diff; the server's library tests gave 2,293 passed, 0 failed, 43 ignored, with `desk_presence` (11), `speech_socket_auth` (58) and `xr_room_admission` (14) all passing.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the server's library tests gave 2,293 passed, 0 failed, 43 ignored, with `desk_presence` (11), `speech_socket_auth` (58) and `xr_room_admission` (14) all passing.
 
 ## Re-verified 2026-12-24 (`dfe091728`, ADR-2264)
 
 The key is proved by a signed event that names this server, the room and the challenge, in place of a signature on the challenge. Who is admitted, and when that is asked, is untouched: `RoomAdmission` is still asked after the key is proved and before the room exists. In `tests/xr_room_admission.rs` an impostor now writes another key over the signer's, and the case of a DID spelled in capitals is gone, since none is sent.
 
-**The decision holds.** Checked by reading the diff; `xr_room_admission` (14) passes.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; `xr_room_admission` (14) passes.
 
 ## Re-verified 2026-12-24 (`5f78b4651`, review of ADR-2264 and main taken in)
 
 The review of ADR-2264 changed which reason a refused sign-in is given in `presence_handler.rs`. Who is admitted, and when `RoomAdmission` is asked, is untouched.
 
-**The decision holds.** Checked by reading the diff; On the merge, with no GPU visible: the server crate's library tests gave 2,324 passed, 0 failed, 52 ignored and `xr_room_admission` 14 passed.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; On the merge, with no GPU visible: the server crate's library tests gave 2,324 passed, 0 failed, 52 ignored and `xr_room_admission` 14 passed.
 
 ## Re-verified 2026-12-24 (`c0768af8e`, headset tidy)
 
 `presence_handler.rs` changes one comment. Admission is untouched.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
+
+## Checked 2026-12-26 at `2092e3cfe`, clause by clause
+
+**Every clause in force holds in the source.** 8 clauses hold, 0 differ, 0 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+
+4 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
+
+**Holds**
+
+- A non-private room admits only a key with a stored role (any role), unless PRESENCE_ADMIT_ANY_KEY is on (`src/services/room_admission.rs:230`, `src/handlers/presence_handler.rs`)
+- RBAC_DEFAULT_ROLE and POWER_USER_PUBKEYS do not count as a role for a room (`src/services/role_store.rs:480-503`)
+- With the any-key setting off, no role store, an error or no answer in 5 s admits nobody to a non-private room (`src/services/room_admission.rs:230`, `src/handlers/presence_handler.rs:49`)
+- Members are re-checked each second, unless a look is still pending, and put out when the role has gone (`src/handlers/presence_handler.rs:44`, `desk_seat.rs`)
+- An error puts a member out only after five failed looks in a row (`src/handlers/presence_handler.rs:47`)
+- PRESENCE_ADMIT_ANY_KEY of 1 or true (any case, trimmed) opens non-private rooms; other values do not (`src/services/room_admission.rs:121`)
+- PRESENCE_ADMIT_ANY_KEY never opens a private room (`src/services/room_admission.rs:262`)
+- A private room admits only keys on its list; a role does not get anyone in (`src/services/room_admission.rs:212`)

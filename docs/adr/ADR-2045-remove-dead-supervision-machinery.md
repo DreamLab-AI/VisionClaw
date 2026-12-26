@@ -239,7 +239,7 @@ Governed change in `7a5624582..54c63b4d7` (branch `fix/golden-thread-2026-12-20`
 
 - `src/actors/mod.rs`: one module added (`case_application`); no supervision machinery is reintroduced.
 
-The decision holds.
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verification — 2026-12-21 (`ed35652a5`)
 
@@ -253,7 +253,7 @@ The socket sign-in branch and its later tests are merged; comments, some test na
 
 - `src/actors/mod.rs`: comments only.
 
-**The decision holds.** At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
+**Not checked clause by clause** (corrected 2026-12-26). At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
 
 ## Amendment — 2026-12-23 (the supervisor reports a lost child, and restarts nothing)
 
@@ -290,31 +290,31 @@ Branch `revamp/stream-delivery`. Governed changes since `fc5075037`:
 
 Supervision is untouched, and nothing brings `ActorLifecycleManager` back.
 
-**The decision holds.** Checked by reading the diff of the governed paths. At this commit the server library's tests gave 2322 passed, 0 failed, 30 ignored.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff of the governed paths. At this commit the server library's tests gave 2322 passed, 0 failed, 30 ignored.
 
 ## Re-verification — 2026-12-23 (`79ce9dde5`)
 
 The merged tree of the revamp branches. `src/actors/graph_service_supervisor.rs`: it announces a graph change after the graph is replaced. `tests/orchestration_improvements_test.rs`: the field noted above. The supervisor still restarts nothing, and the removed machinery has not returned.
 
-**The decision holds.** Checked by reading the diff; no test was run for this stamp.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; no test was run for this stamp.
 
 ## Re-verified 2026-12-23 (`0f46c4fe4`, a loaded graph is grouped once)
 
 `graph_service_supervisor.rs` gains one scheduled community run per graph load, with at most five tries. No restart, backoff or supervision machinery returns.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-23 (`6581f3852`, withdrawn features)
 
 The features withdrawn by ADR-2247 left these paths, and `revamp/land` was merged. What this decision relies on is still there; this branch only deletes in these files.
 
-**The decision holds.** Checked by reading the diff; the server, GPU and client suites pass.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the server, GPU and client suites pass.
 
 ## Re-verified 2026-12-24 (`ec0f1129d`, ADR-2260)
 
 `mod.rs` declares one new private module, `room_roster`. Nothing that was removed is back.
 
-**The decision holds.** Checked by reading the diff; the server's library tests gave 2,293 passed, 0 failed, 43 ignored, with `desk_presence` (11), `speech_socket_auth` (58) and `xr_room_admission` (14) all passing.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the server's library tests gave 2,293 passed, 0 failed, 43 ignored, with `desk_presence` (11), `speech_socket_auth` (58) and `xr_room_admission` (14) all passing.
 
 ## Re-verified 2026-12-24 (`15ef25cd6`, one engine per start, with main)
 
@@ -356,7 +356,7 @@ Asking the driver for a card returned a panic where there is none; it is an erro
 
 `src/actors/mod.rs` no longer re-exports the status query of the Management API, which nobody sent. Nothing of the supervision machinery came back.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`76a417af1`, The seventh bundle: agent figures and agent status)
 
@@ -368,7 +368,7 @@ The two merges leave what these records decide unchanged.
 
 A re-export and the error type in one test changed. No supervision came back.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`b53b1db1d`, Restamp the decision records for the seventh bundle)
 
@@ -380,7 +380,7 @@ Steer says what it does.
 
 In `graph_service_supervisor.rs` one comment changed.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`bcdccbb1d`, Eighth bundle: reviewed parts together)
 
@@ -392,7 +392,7 @@ engine-breaks 030047862, spoken-replies e20b6edd2, refill-an-empty-store e957b46
 
 **Every clause in force holds in the source.** 6 clauses hold, 0 differ, 0 cannot be shown from the source, 2 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
-9 earlier sections above claimed that the decision holds although nobody had checked it; they say so now.
+19 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
 **Holds**
 

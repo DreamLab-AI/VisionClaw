@@ -56,7 +56,7 @@ Unit tests in `src/services/share_contents.rs` (each format, with and without a 
 
 `src/services/share_contents.rs` also goes by the names of unpublished pages, deleted ones included; the consequence above is brought up to date. The filter it uses now goes through every text of a node.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`aea51631f`, One file has the node of a shared name)
 
@@ -96,55 +96,55 @@ Its parts together; no decision changed.
 
 The rule for links in a share did not change. `visibility_filter.rs` keeps more views, and has the rule for class IRIs of the ontology reads.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`2698f43e2`, the slug of a cut title)
 
 Decision 1 is extended: titles in GEXF and DOT files lose their links too, and a slug of a former title goes from a JSON file.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`7969cf708`, values checked like text)
 
 The titles and values in a share are checked like text, whatever they start with. Lists and maps come out as before.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`4761828d6`, names in every spelling)
 
 A slug that its author gave stays in a JSON file also when the title has changed since. In a DOT file a page name that stands in for a title is quoted.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`caecf5877`, quoted titles in DOT)
 
 Titles in DOT files are quoted when they are written, and read back with or without quoting. What a share shows did not change.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`1fadba4fe`, both readings of a title)
 
 Decision 1 is extended: a title in a DOT file is judged with and without quoting, and the name of the node's page stands for one that may not be shown in either.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`ce20e9f21`, links on record)
 
 The rule for class IRIs asks the links on record as well. Which pages a share shows did not change.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`ce2be27ac`, names in every spelling with main)
 
 The merge joins main's rule for values with this branch's rules for names. What a share shows follows both.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Checked 2026-12-26 at `2092e3cfe`, clause by clause
 
 **The code differs from this record in the points below.** 10 clauses hold, 1 differ, 0 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
-5 earlier sections above claimed that the decision holds although nobody had checked it; they say so now.
+14 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
 **Differs**
 

@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: [ADR-2042]
 superseded_by: []
-verified_commit: fc5075037c38a941ffecacaf2cb3031f6ca1e633
+verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 verified_paths: [crates/vault/src/build/mod.rs, crates/vault/src/build/rvdb.rs, crates/vault/src/nostr.rs, crates/vault/tests/golden_parity.rs]
 owner: jjohare
 review_trigger: "`vault build --with-rvdb` run against the live Xinference endpoint, and `vault propose` posting a signed 31402 to the local forum relay (the WS-F end-to-end test); at that point implementation_status moves to complete"
@@ -494,7 +494,7 @@ Governed-path change on branch `fix/golden-thread-2026-12-20` (`9d077bfd0` … `
 
 Governed change on branch `feat/adr-followups-b-2026-12-21`, from `57e2960d6`: `crates/vault/src/build/mod.rs` (`1b98e6c6b`, `6cca64519`): the published review counts are taken through the roster, and the build passes the vocabulary to the publication rules instead of its version. `crates/vault` is still the one parser and build.
 
-**The decision holds.** Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.
 
 ## Re-verification — 2026-12-22 (`fc5075037`)
 
@@ -502,4 +502,43 @@ The socket sign-in branch and its later tests are merged; comments, some test na
 
 - `crates/vault/src/build/mod.rs`: comments only.
 
-**The decision holds.** At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
+**Not checked clause by clause** (corrected 2026-12-26). At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
+
+## Checked 2026-12-26 at `2092e3cfe`, clause by clause
+
+**The code differs from this record in the points below.** 16 clauses hold, 5 differ, 1 cannot be shown from the source, 4 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+
+2 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
+
+**Differs**
+
+- `vault build` still builds the ontology release for the pod, by hand. (VC-RECORDS-WORDING)
+- Ingest has a second reader of page headers (`crates/visionclaw-domain/src/vault/mod.rs:596`). (VC-VAULT-RULES-NOT-ENFORCED)
+- `overview.json` and `stats.json` are compared after known differences are taken out, not byte for byte. (VC-RECORDS-WORDING)
+- Findings that were there before a change do not block it. (VC-RECORDS-WORDING)
+- The search for credentials before publishing does not cover every part of a page. (VC-PUBLISH-CREDENTIAL-SCAN)
+
+The decision is not changed by this note. The ids are rows of the open-work register.
+
+**Not shown**
+
+- ontomark, not crates/vault, builds the published corpus
+
+**Holds**
+
+- Ingest's ontology half (page_parser) reads pages through vault-core (`src/services/page_parser.rs`)
+- Every vault subcommand takes --json (`crates/vault/src/main.rs:41-42`)
+- vault offers validate, propose, gate, conflicts and build (`crates/vault/src/main.rs`)
+- Rule 1: the seven NGG1 tiers, ontology.json and bridges.json are compared byte for byte with the Python output (`crates/vault/tests/golden_parity.rs:469`, `bridges.json`)
+- Rule 1: scaffold-index.json keeps the legacy payload; only named review metadata is added (`golden_parity.rs:212-233`)
+- Rule 1: ontology.ttl is compared as a triple set, less owl:Thing signatures and one attribution declaration (`golden_parity.rs:287-327`)
+- Rule 1: the overview layout uses Python's Mersenne Twister and no fused multiply-add (`crates/vault/src/build/ngg1.rs:224`)
+- Rule 2: closure.rs keeps the BFS order; whelk.rs feeds ontology-inferred.ttl at the server's Whelk revision (`crates/vault/src/closure.rs`, `crates/vault/src/build/mod.rs`)
+- Rule 3: redaction runs before the closure, and private names are removed from prose (`crates/vault/src/build/mod.rs`, `crates/vault/src/projection.rs`)
+- Rule 3: a non-boolean public or a public/private identity collision refuses the build (`crates/vault/src/projection.rs`)
+- Rule 4: findings that the proposed change introduces block vault propose before a 31402 is signed (`crates/vault/src/propose.rs:155-214`, `crates/vault/src/nostr.rs:117-123`)
+- Rule 5: event id and BIP-340 signature of the 31402 come from nostr-bbs-core (`crates/vault/src/nostr.rs`)
+- A proposal with blockers is never signed for posting (`crates/vault/src/nostr.rs:117-123`)
+- scaffold-index.json is written only through the CPython-compatible writer (`crates/vault/src/build/mod.rs:395`)
+- The bundle is staged and promoted atomically, so a failed build keeps the previous one (`crates/vault/src/build/mod.rs`)
+- build --with-rvdb uses a fixed LAN endpoint unless the flag or VAULT_EMBED_ENDPOINT names another (`crates/vault/src/main.rs:392-398`, `crates/vault/src/build/rvdb.rs`)

@@ -153,7 +153,7 @@ Grabbing is unchanged, except that the hand that has just clicked the radial men
 
 Governed change on branch `feat/adr-followups-b-2026-12-21`, from `57e2960d6`: `xr-client/scripts/graph_scene.gd` (`a12e720ee`): `_on_graph_text` gains one arm, which shows the message of a `layoutWriteRefused` frame in the HUD's notice strip. Which hand may grab which node is untouched; the server now lets go of a node whose holder may no longer drag. Read only: no Godot binary was available to run the headset tests.
 
-**The decision holds.** Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.
 
 ## Re-verification — 2026-12-22 (`5b27585e1`)
 
@@ -161,7 +161,7 @@ Governed changes in `ed35652a5..5b27585e1`, where the finished branches of 2026-
 
 - `xr-client/scripts/graph_scene.gd`: a refused drag or pin shows the server's reason in the HUD, and a comment. Grabbing, portals and agent placement are unchanged.
 
-**The decision holds.** Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).
+**Not checked clause by clause** (corrected 2026-12-26). Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).
 
 ## Re-verification — 2026-12-22 (`bf02b0977`)
 
@@ -173,7 +173,7 @@ The socket sign-in branch and its later tests are merged; comments, some test na
 
 - `xr-client/scripts/graph_scene.gd`: the socket branch's change, which its own note in this record describes; the merge altered nothing in it.
 
-**The decision holds.** At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
+**Not checked clause by clause** (corrected 2026-12-26). At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
 
 ## Re-verification — 2026-12-23 (`3cfb03d1c`)
 
@@ -200,79 +200,79 @@ Branch `revamp/stream-delivery`. Governed changes since `fc5075037`:
 
 - `xr-client/scripts/backend_connection.gd`: the quality toggle's `filter_update` leaves out `include_linked_pages`. The drag senders are untouched, and `send_drag_end` still records no pin.
 
-**The decision holds.** Checked by reading the diff of the governed paths. At this commit the server library's tests gave 2322 passed, 0 failed, 30 ignored.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff of the governed paths. At this commit the server library's tests gave 2322 passed, 0 failed, 30 ignored.
 
 ## Re-verification — 2026-12-23 (`79ce9dde5`)
 
 The merged tree of the revamp branches. `xr-client/scripts/backend_connection.gd`: only the quality toggle's `filter_update`, described above. The hold and release senders are unchanged.
 
-**The decision holds.** Checked by reading the diff; no test was run for this stamp.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; no test was run for this stamp.
 
 ## Re-verified 2026-12-23 (`77358b7fc`, unused headset functions removed)
 
 Grabbing, holding and releasing are untouched. The changes are removed getters, the unused percentile box and comments.
 
-**The decision holds.** Checked by reading the diff; the full `xr-gate.sh` passed with the change.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the full `xr-gate.sh` passed with the change.
 
 ## Re-verification — 2026-12-23 (`22ae8dbfa`, presence)
 
 Governed change on branch `revamp/presence`: `xr-client/scripts/graph_scene.gd`: other people are drawn under a new unit-scale `PeersRoot`, this headset's head and hands are sent to the room, and the reason the server gives for ending presence is shown (ADR-2237). Grabbing, holding and releasing a node are untouched.
 
-**The decision holds.** Checked by reading the diff against the Decision; no headset or live server was used.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff against the Decision; no headset or live server was used.
 
 ## Re-verification 2026-12-23 (branch `revamp/quest-hands`)
 
 `graph_scene.gd`: bare hands now drive the controller nodes through a virtual tracker, a bare hand's pinch at nothing moves the user, and the address and key can come from the headset itself (ADR-2242). A bare hand grabs and releases through the same per-hand state, and a hand that is lost releases what it held. `binary_protocol.rs`, `render_store.rs`: `77358b7fc` removes functions and signals that nothing called. `backend_connection.gd` reads its HTTP override through `HeadsetConfig`. `spatial_environment.gd`: low-cost visuals now default on for Android; the focus marker is untouched. Which nodes may be grabbed, and what a release does, are unchanged.
 
-**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (627 library tests passed) and headless GUT (796 of 799 passed, 3 pending for want of a GL renderer). No headset was used.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (627 library tests passed) and headless GUT (796 of 799 passed, 3 pending for want of a GL renderer). No headset was used.
 
 ## Re-verified 2026-12-23 (`e4744face`, review of the bare-hand change)
 
 `graph_scene.gd`: the node grab itself is untouched. A bare fist now picks the panel up only at its face, so it no longer takes a two-hand squeeze from the graph; bare hands release what they hold when the headset takes the focus.
 
-**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (771 passed, 3 ignored) and the GUT suite under software GL (806 of 806 passed). No headset was used.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (771 passed, 3 ignored) and the GUT suite under software GL (806 of 806 passed). No headset was used.
 
 ## Re-verified 2026-12-23 (`0c926d02b`, ADR-2246)
 
 `binary_protocol.rs`: a failed dial now reports its reason (a new inbox item and the `connection_failed` signal). `backend_connection.gd`: its HTTP requests get the confirmed certificate, and a refused or questioned dial no longer retries quickly. `graph_scene.gd`: it asks for a server when there is none, changes server on request, waits for the wearer over a certificate, and turns and teleports with a right thumbstick. `spatial_environment.gd`: while the real room shows, the drawn floor is hidden and links are stronger; otherwise the values are as before. Grabbing is untouched; the stick does nothing while something is held.
 
-**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (792 passed, 3 ignored) and the GUT suite under software GL (827 of 827 passed). No headset was used.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (792 passed, 3 ignored) and the GUT suite under software GL (827 of 827 passed). No headset was used.
 
 ## Re-verified 2026-12-24 (`cb026c9ca`, review of ADR-2246)
 
 `graph_scene.gd`: the right stick no longer acts while pointing at the panel or menu, Reconnect puts a dismissed certificate question again, and a refused room is retried once a minute. `backend_connection.gd`: its HTTP requests follow no redirect.
 
-**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (798 passed, 3 ignored) and the GUT suite under software GL (858 passed, 3 pending, of 861). No headset was used.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (798 passed, 3 ignored) and the GUT suite under software GL (858 passed, 3 pending, of 861). No headset was used.
 
 ## Re-verified 2026-12-23 (`a034ffa42`, the revamp branches on main)
 
 Bare hands (ADR-2242) and the shared room (ADR-2237) meet in `graph_scene.gd`. Hands grab through the same per-hand state as controllers, and the room does not take part in a grab.
 
-**The decision holds.** Checked by reading the merged tree, with its tests: `cargo test` in `xr-client/rust` (771 passed, 3 ignored) and the GUT suite (806 passed on GitHub, on this commit). No headset was used.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the merged tree, with its tests: `cargo test` in `xr-client/rust` (771 passed, 3 ignored) and the GUT suite (806 passed on GitHub, on this commit). No headset was used.
 
 ## Re-verified 2026-12-24 (`ec0f1129d`, ADR-2260)
 
 `graph_scene.gd` reads the per-hand grab state to tell the room what is held, for VisionClaw volumes only, and never writes it.
 
-**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (804 passed, 3 ignored) and the GUT suite headless (870 passed, 3 pending, of 873). No headset was used.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (804 passed, 3 ignored) and the GUT suite headless (870 passed, 3 pending, of 873). No headset was used.
 
 ## Re-verified 2026-12-24 (`72e9c4578`, review of ADR-2260)
 
 `graph_scene.gd` leaves unmarked a node of a type switched off on the HUD. Grabbing is untouched.
 
-**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (804 passed, 3 ignored) and the GUT suite headless (876 passed, 3 pending, of 879). No headset was used.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (804 passed, 3 ignored) and the GUT suite headless (876 passed, 3 pending, of 879). No headset was used.
 
 ## Re-verified 2026-12-24 (`1de00147b`, ADR-2262)
 
 `graph_scene.gd`, `render_store.rs` and `binary_protocol.rs` gain hold to talk and a search by name. The grab path is untouched: the voice control is the right stick's centre click, which grabs nothing.
 
-**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (818 passed, 3 ignored) and the GUT suite headless (900 passed, 3 pending, of 903). No headset was used.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (818 passed, 3 ignored) and the GUT suite headless (900 passed, 3 pending, of 903). No headset was used.
 
 ## Re-verified 2026-12-24 (`1cec30460`, review of ADR-2262)
 
 `graph_scene.gd` tells hold to talk when hands and controllers change over, and nothing else changes there. `render_store.rs` and `binary_protocol.rs` gain that same on-screen question. The grab path is untouched.
 
-**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (820 passed, 3 ignored) and the GUT suite headless (921 tests, 3 pending; see ADR-2262 on failures under load). No headset was used.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (820 passed, 3 ignored) and the GUT suite headless (921 tests, 3 pending; see ADR-2262 on failures under load). No headset was used.
 
 ## Note — 2026-12-24: when a grab reaches the server (ADR-2263)
 
@@ -282,97 +282,97 @@ A trigger press still selects and takes up a node at once, but the drag is sent 
 
 `graph_scene.gd`: the drag is deferred and more events end a hold, as the note above records (ADR-2263). Routing, one node per hand and release are otherwise unchanged.
 
-**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (804 passed, 3 ignored) and the GUT suite headless (898 passed, 3 pending, of 901). No headset was used.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (804 passed, 3 ignored) and the GUT suite headless (898 passed, 3 pending, of 901). No headset was used.
 
 ## Re-verified 2026-12-24 (`1c09c7041`, review of ADR-2263)
 
 `graph_scene.gd`: item 3's grab tube and the cone of the press are one rule now, the node's radius plus 2 cm or 1.5 degrees where that is more, so the drag takes the node the press selected. A hold also ends when the headset is taken off, and outlives 0.15 s of lost tracking. Which volumes serve a drag, one node per hand, and what is sent for a drag are untouched.
 
-**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (805 passed, 3 ignored) and the GUT suite headless (933 passed, 3 pending, of 936). No headset was used.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (805 passed, 3 ignored) and the GUT suite headless (933 passed, 3 pending, of 936). No headset was used.
 
 ## Re-verified 2026-12-24 (`b1228a888`, merge of ADR-2262 with ADR-2263)
 
 Each side was verified on its own above. In the scripts both changed, the one function touched by both is `_apply_hands_focus`: losing focus now lets go of a held node and stops a recording. The merge adds one rule: no decision counts while the voice card shows.
 
-**The decision holds.** Checked by comparing what each side changed since `df7996110`, and by the full headset suite on the merge.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by comparing what each side changed since `df7996110`, and by the full headset suite on the merge.
 
 ## Re-verified 2026-12-24 (`c0768af8e`, headset tidy)
 
 The comments that said a drag end pins a node are corrected in the direction of this record. `send_unpin`, which nothing called, is gone from `backend_connection.gd`; `release_pins` stays. `graph_scene.gd` lost a signal, a constant and a handler nothing used, charges the batched text's one draw call to the frame budget, and has two corrected comments. Grabbing is untouched.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`ed69d89ac`, Mute and text near the wearer)
 
 `graph_scene.gd` hands Mute to the beat, voice and the panel, keeps it, and puts the selected node's name under the limit on a text's size near the wearer. Grabbing is untouched.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`116afaf29`, review of the headset tidy)
 
 `graph_scene.gd` hands the aim rays to `held_view.gd`, counts selection marks and room marks in the frame budget, starts muted when the settings file is damaged, and looks for the camera in its own tree. The breathing is slight, as decision 8 now says (`edge_flow.tres`, `edge_flow_common.gdshaderinc`, `spatial_environment.gd`). `backend_connection.gd` lost `_pinned`, `pinned_ids` and `release_pins`, which nothing filled: decision 6 already says a release leaves no pin. `render_store.rs`: a comment and a test. Grabbing is untouched.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`f0e9e1c2c`, silent agents)
 
 `graph_scene.gd` shows an agent that has been silent for a minute as silent (ADR-2266). Grabbing is untouched.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`14e5100e0`, crowd and badges)
 
 `graph_scene.gd` adds `crowd_view.gd`, which draws the people's and agents' bodies, and gives the agents' badges room (ADR-2268). An agent drawn smaller is as much smaller to hit, so it takes fewer presses from the nodes behind it. Grabbing is untouched.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`b7f975fce`, review of the crowd branch)
 
 `binary_protocol.rs`: the payload key `blocked` of a `0x23` state frame is read (ADR-2266, decision 8). No byte of any frame's layout changes. `render_store.rs`: a blocked state and the wording of silence. `graph_scene.gd`: a blocked agent is amber, its badge and its Swarm row come first; the line in the view and hulls that are asked for count in the frame budget. Grabbing is untouched.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`396be81c4`, script time and main with the desktop)
 
 `graph_scene.gd`: the badges' places are looked for eight times a second instead of fifteen. Grabbing is untouched.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`935a0726a`, hulls come back after a partial cut)
 
 `graph_scene.gd` hands the budget's answer about hulls to `graph_parity.gd`, which follows it after a pause (ADR-2268, decision 13). `binary_protocol.rs`: the dictionary of a hull mesh says how many clusters there are. Grabbing is untouched.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`d7320614c`, the headset's menus)
 
 `connection_volume_source.gd` changes a comment. In `graph_scene.gd` a grab is as it was; a pin is now asked for in the node's menu and counts when the server acknowledges it, and a bare fist takes the panel within 8 cm of its face, not 10. A released node still rejoins the physics.
 
-**The decision holds.** Checked by reading the diff; `test_grab_client.gd` and `test_hand_safety.gd` pass.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; `test_grab_client.gd` and `test_hand_safety.gd` pass.
 
 ## Re-verified 2026-12-24 (`f584eb300`, titles in Rust and far shapes)
 
 Titles are chosen in Rust, a fade changes the pack plan in place, and the 4 Hz chores take turns. Which node a hand takes, holding and letting go are untouched.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`cc4cb2e7d`, the headset names the page)
 
 A drag names the page beside the number and keeps that page until the hand opens, and a drag that the server refuses or ends opens the hand. Which hand may hold what is as decided. With the connection down nothing can be taken.
 
-**The decision holds.** Checked by reading the diff; `test_grab_client.gd` and `test_hand_safety.gd` pass, and the Rust tests of what is sent, which catch a page left out or read anew. No headset.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; `test_grab_client.gd` and `test_hand_safety.gd` pass, and the Rust tests of what is sent, which catch a page left out or read anew. No headset.
 
 ## Re-verified 2026-12-25 (`9ab044389`, a full room in 47 calls, and pages in layout messages)
 
 A drag, a pin and an unpin name the page (ADR-2169, item 13), and a refused drag lets go. Either hand still grabs in any VisionClaw volume; `test_layout_messages.gd` reads what the client sends.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`2a69fcffa`, pointers with the frames, a route in two calls)
 
 `graph_scene.gd`: one line, which tells the texts when a memory route is shown; `binary_protocol.rs`: one test. Grabbing is untouched.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`c149ba9b8`, both grips in a room again)
 
@@ -382,7 +382,7 @@ A drag, a pin and an unpin name the page (ADR-2169, item 13), and a refused drag
 
 One comment in `xr-client/rust/src/binary_protocol.rs` names the desktop's payload reader by its present name. No code changed.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`76a417af1`, The seventh bundle: agent figures and agent status)
 
@@ -394,7 +394,7 @@ The two merges leave what these records decide unchanged.
 
 `graph_scene.gd`: both grips turn and scale about the middle of the boxes at any size, and end when the space changes, the view goes dark, the server changes or the headset is taken off or loses focus; one must open before they start again. A node in the hand still keeps the gesture from starting, and is let go in the same cases as before.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`968e831b4`, Seventh bundle: main with #166)
 
@@ -420,13 +420,13 @@ A node in hand stays as far off as it was caught; one caught beyond 6 m used to 
 
 `graph_scene.gd`: the new Spoken replies switch reaches the voice control. Taking a node is untouched.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`2f195c030`, fixes to spoken replies)
 
 The merge joins two changes checked before, each above. The scripts now differ from main only by the Spoken replies switch and its key.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`16cbfaa71`, Eighth bundle: reviewed parts together)
 
@@ -438,7 +438,7 @@ engine-breaks e59177741 and spoken-replies e20b6edd2
 
 Several branches of the headset meet here, each verified on its own above. Where they touch the same files, both changes stand and nothing of this record is altered by their meeting.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`1f4fa7b12`, Ninth bundle: reviewed parts together)
 
@@ -450,19 +450,19 @@ names-in-every-spelling c1857c582, headset-eight 5b63fba11
 
 `graph_scene.gd`: the Spread, Spheres and distance buttons take step, range and default from the server's table; with LinLog on, Spread writes the scaling ratio. Grabbing is untouched.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`cf2fbcf26`, one value per setting, second part)
 
 `graph_scene.gd`: a press on Spread moves the stored numbers by a ratio and the opposite press restores them; Spheres writes nothing in a layout mode that brings its own. Grabbing is untouched.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`e280a0d99`, merge with candidate-8)
 
 The two branches read above are joined. `graph_scene.gd`: one side reads step and range of the layout buttons from the server's table, the other passes on the switch for spoken replies.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`2d095f242`, Ninth bundle: formatting of the joined write test, records stamped)
 
@@ -474,7 +474,7 @@ The one write that touches both rules, as cargo fmt wants it.
 
 **The code differs from this record in the points below.** 20 clauses hold, 1 differ, 1 cannot be shown from the source, 3 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
-5 earlier sections above claimed that the decision holds although nobody had checked it; they say so now.
+45 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
 **Differs**
 
@@ -488,23 +488,23 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 
 **Holds**
 
-- D1: any VisionClaw volume drags; links, and nodes or frames in a volume without DRAG (Codescape), are blocked; third argument … (`xr-client/scripts/graph_scene.gd:363-381`, `backend_caps.gd`)
+- D1: any VisionClaw volume drags; links, and nodes or frames in a volume without DRAG (Codescape), are blocked; third argument unused (`xr-client/scripts/graph_scene.gd:363-381`, `backend_caps.gd`)
 - D2: per-hand grab state, one node per hand, independent release, no node held by both hands (`graph_scene.gd:1048-1055`, `test_grab_client.gd:113`)
-- D3: a claimed press grabs in that volume only; an unclaimed press may catch in any draggable ring volume, or only in the entered … (`graph_scene.gd`)
-- D3: candidates come from the volume's own pack slot, mapped through its drawn Content transform; drag frames go to that volume's … (`volume_picker.gd:96-103`, `graph_scene.gd:5001-5034`)
+- D3: a claimed press grabs in that volume only; an unclaimed press may catch in any draggable ring volume, or only in the entered volume (`graph_scene.gd`)
+- D3: candidates come from the volume's own pack slot, mapped through its drawn Content transform; drag frames go to that volume's connection through the inverse transform (`volume_picker.gd:96-103`, `graph_scene.gd:5001-5034`)
 - D4: portals never grab; no grab starts in a room transition; entering, swapping or leaving a space releases held nodes (`graph_scene.gd:386-387`, `test_grab_client.gd:213`)
 - D5: double-click opens the document; HUD and radial pointers do not grab; the two-hand gesture never runs while a node is held (`graph_scene.gd`, `test_grab_client.gd:368`)
-- D6: a drag release records no pin in the scene or in BackendConnection; close() sends no nodeUnpin; the server lets the node … (`graph_scene.gd:5174-5191`, `backend_connection.gd:348-357`)
+- D6: a drag release records no pin in the scene or in BackendConnection; close() sends no nodeUnpin; the server lets the node rejoin (`graph_scene.gd:5174-5191`, `backend_connection.gd:348-357`)
 - D7 F1: every held node is excluded from its volume's refit (`graph_scene.gd:215-219`, `connection_volume_source.gd:56`)
 - D7 F2: the merge transforms each volume's run natively, drops held ids by find/remove_at, and resolves the volume afterwards (`graph_scene.gd:5001-5034`, `test_grab_client.gd:600`)
 - D7 F4: no grab starts while an arrangement ease is in flight (`graph_scene.gd`)
 - D7 F8: while a node is held, a link press and HUD Front move no volume, and a box grip does not move the holding volume (`graph_scene.gd:624`, `test_grab_client.gd:660`)
 - D7 F6: double-click state is per hand (`graph_scene.gd:1150-1151`, `test_grab_client.gd:698`)
-- D7 F7: the hand-local catch offset is stored at grab and applied by the drive; the breathe comment states the true trough (`graph_scene.gd:5102-5107`, `materials/edge_flow_common.gd`)
-- D8 as changed 2026-12-24: period 36 s, depth 0.25, albedo and alpha both scaled, 0 under Reduced motion (the default), copied to … (`materials/edge_flow_common.gd`, `spatial_environment.gd:14`)
+- D7 F7: the hand-local catch offset is stored at grab and applied by the drive; the breathe comment states the true trough (`graph_scene.gd:5102-5107`)
+- D8 as changed 2026-12-24: period 36 s, depth 0.25, albedo and alpha both scaled, 0 under Reduced motion (the default), copied to the ribbons through EDGE_FLOW_PARAMS (`spatial_environment.gd:14`, `node_lod.gd:20-23`)
 - 2026-11-05 note: a topology change releases grabs on that connection; links plus endpoint markers are capped at 512 instances (`graph_scene.gd`, `xr-client/rust/src/render_store_pack.rs:793`)
 - 2026-11-10 note: a socket swap releases grabs first, on the old socket (`graph_scene.gd`, `test_grab_client.gd:756`)
-- 2026-12-23 note: a grab starts only on the rising edge of a press; a nearer agent keeps the press; idle hover works in any drawn … (`graph_scene.gd`)
+- 2026-12-23 note: a grab starts only on the rising edge of a press; a nearer agent keeps the press; idle hover works in any drawn volume including Codescape (`graph_scene.gd`)
 - 2026-12-24 note (ADR-2263): the drag is sent only after 0.3 s or 5 cm of movement, and not for a node another person holds (`graph_scene.gd:1059-1062`)
-- 2026-12-24 note: Fit, Reset Layout, a box ease or room transition, a hidden type and a fold end a hold, as does lost tracking … (`graph_scene.gd:2582`)
-- 2026-12-25 notes: a refused drag opens the hand; a node in hand keeps the depth it was caught at; nothing can be taken with the … (`graph_scene.gd:184-188`, `volume_picker.gd:79-89`)
+- 2026-12-24 note: Fit, Reset Layout, a box ease or room transition, a hidden type and a fold end a hold, as does lost tracking after 0.15 s (`graph_scene.gd:2582`)
+- 2026-12-25 notes: a refused drag opens the hand; a node in hand keeps the depth it was caught at; nothing can be taken with the connection down (`graph_scene.gd:184-188`, `volume_picker.gd:79-89`)

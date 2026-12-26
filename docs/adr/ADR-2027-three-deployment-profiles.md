@@ -428,7 +428,7 @@ Governed change in `51982453a..91313d934` (branch `fix/golden-thread-2026-12-20`
 - Socket handlers (`b4b9f7dbe`, register VCX-01): every `/wss` carrier (signed subprotocol, bearer token, dev-only `?token=`, the `authenticate` frame) now extracts a credential and calls one shared check, `ws_auth::verify`, which also resolves the caller's role from the role store as REST does. Drag frames need `WriteGraph`; pin and unpin need `WriteGraph` and the power-user flag, as `/api/physics/nodes/pin`. A Viewer can no longer drag or pin over the socket. The dev-only paths (`dev-session-token`, `VISIONCLAW_DEV_MODE`, `ALLOW_INSECURE_DEFAULTS`) are unchanged and still behind `cfg(any(debug_assertions, feature = "dev-auth"))`; the duplicate dev `?token=` read after the upgrade is removed.
 - `src/main.rs` changed only by a three-line comment in `91313d934` (the nostrconnect start and status routes keep the 30 s default timeout).
 
-The decision holds.
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verification — 2026-12-21 (`4c284ab5f`)
 
@@ -437,7 +437,7 @@ Governed change in `11043e11f..4c284ab5f` (branch `fix/golden-thread-2026-12-20`
 - `src/main.rs` (`c1a28e949`): `signed_decision::startup_check_or_exit` (the approver-roster and agent-only sign-off check) moved from after the application state to straight after environment validation and logging, so a refused start touches no store or device; `tests/startup_refusals.rs` runs the binary to show it. Nothing else in the file changed.
 - `src/services/role_store.rs` (`46932dcea`): a second append-only table, `unsigned_write_audit`, is created beside `role_audit` with two methods to write and read it; role resolution, assignment and the role audit are unchanged.
 
-The decision holds.
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verification — 2026-12-21 (`c7a362f84`)
 
@@ -445,7 +445,7 @@ Governed change in `83aed36f9..c7a362f84` (branch `fix/golden-thread-2026-12-20`
 
 - `src/services/role_store.rs` (`cea314a60`): the start-up log names the effective default role and where it came from, so the profile actually in force is visible; profile values are unchanged. Compose defaults: see the patch for the owner (not applied; build configuration).
 
-The decision holds.
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verification — 2026-12-21 (`2d60c56ee`)
 
@@ -453,7 +453,7 @@ Governed change in `628fd90ac..2d60c56ee` (branch `fix/golden-thread-2026-12-20`
 
 - `src/config/security_profile.rs` (`df0b05275`): `determine_production` adds a separate reading of `VISIONCLAW_SECURITY_PROFILE`: a declared ratified profile makes governance decisions run under production rules (agent-only sign-off off by default, the forum gate, the elevation actors opt-in). The three profiles, their flag table and the boot assertion are unchanged.
 
-The decision holds.
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verification — 2026-12-21 (`ed35652a5`)
 
@@ -469,7 +469,7 @@ Governed change on branch `feat/revive-and-archive-2026-12-21`, up to `0e5a7247f
 
 Governed change on branch `feat/adr-followups-b-2026-12-21`, from `57e2960d6`: `src/services/role_store.rs` (`1a4a51592`, and the audit route's commit): role writes and the store's set-up take SQLite's write lock at the start of their transaction, the environment's Owner is granted in one transaction only if the key has no role, and a paged reader of `role_audit` is added. `position_updates.rs` (`33aeaec2a`) reads the role for each drag and pin message and tells a refused client why. The profiles and the default role each one sets are unchanged.
 
-**The decision holds.** Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.
 
 Re-verified at `f58d843b8`: `src/services/role_store.rs` changed after that only in its tests. The decision holds.
 
@@ -481,7 +481,7 @@ Governed changes in `ed35652a5..5b27585e1`, where the finished branches of 2026-
 - `src/main.rs`: the `/api` route table moved to `src/api_routes.rs` unchanged except that the retired briefing routes are gone, and presence rooms take their settings from the environment. The start-up checks, security headers and gate order are untouched.
 - `src/services/role_store.rs`: a role change holds SQLite's write lock from its check to its commit, and the audit of role changes can be read.
 
-**The decision holds.** Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).
+**Not checked clause by clause** (corrected 2026-12-26). Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).
 
 ## Re-verification — 2026-12-22 (`bf02b0977`)
 
@@ -500,7 +500,7 @@ The socket sign-in branch and its later tests are merged; comments, some test na
 - `src/middleware/rbac_gate.rs`: the socket branch's change, which its own note in this record describes; the merge altered nothing in it.
 - `src/services/role_store.rs`: formatting only.
 
-**The decision holds.** At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
+**Not checked clause by clause** (corrected 2026-12-26). At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
 
 ## Re-verification — 2026-12-22 (`24013ddff`)
 
@@ -509,7 +509,7 @@ The pod, socket and command changes of `fix/socket-followups-2026-12-22` are mer
 - `src/main.rs`: start-up claims the pod store as well as the data directory, and the binary has two commands, `fold-respelt-keys` and `root-access-rule`, which run before the server starts and only print unless given `--apply`; any other first word that is not a flag is refused with exit code 2. No profile or its checks changed.
 - `src/services/role_store.rs`: every committed change of a role signals open sockets to check their caller again. The transactions, the last-Owner guard and the audit records are unchanged.
 
-**The decision holds.** At this commit the server library's tests gave 2273 passed and 35 failed, the tests that need a GPU and fail by the same name before this work.
+**Not checked clause by clause** (corrected 2026-12-26). At this commit the server library's tests gave 2273 passed and 35 failed, the tests that need a GPU and fail by the same name before this work.
 
 ## Re-verification — 2026-12-23 (`2a820b9ce`)
 
@@ -523,7 +523,7 @@ Governed changes in `c108c4b97..2a820b9ce`, branch `revamp/server-truth`: `src/m
 
 The merged tree of the revamp branches. `src/services/role_store.rs`: only the paged unsigned-write record described above. The profiles and their flags are unchanged.
 
-**The decision holds.** Checked by reading the diff; no test was run for this stamp.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; no test was run for this stamp.
 
 
 
@@ -531,7 +531,7 @@ The merged tree of the revamp branches. `src/services/role_store.rs`: only the p
 
 Governed change on branch `revamp/presence`: `src/main.rs` gives the presence rooms' admission the role store the server already opened (ADR-2236): one argument, after every check this record describes. The three profiles and their flags are unchanged. `PRESENCE_ADMIT_ANY_KEY` is off in all of them.
 
-**The decision holds.** Checked by reading the diff against the Decision; no headset or live server was used.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff against the Decision; no headset or live server was used.
 
 ## Re-verified 2026-12-23 (`753963027`, access follows the stored role)
 
@@ -543,7 +543,7 @@ Governed change on branch `revamp/presence`: `src/main.rs` gives the presence ro
 
 Governed change on branch `revamp/presence`: `src/main.rs` gives the presence rooms' admission the role store the server already opened (ADR-2236): one argument, after every check this record describes. The three profiles and their flags are unchanged. `PRESENCE_ADMIT_ANY_KEY` is off in all of them.
 
-**The decision holds.** Checked by reading the diff against the Decision; no headset or live server was used.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff against the Decision; no headset or live server was used.
 
 ## Re-verified 2026-12-23 (`93dc5f4b5`, wording and tests)
 
@@ -555,19 +555,19 @@ Only comments, a profile description and tests changed. No server behaviour chan
 
 The features withdrawn by ADR-2247 left these paths, and `revamp/land` was merged. What this decision relies on is still there; this branch only deletes in these files.
 
-**The decision holds.** Checked by reading the diff; the server, GPU and client suites pass.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the server, GPU and client suites pass.
 
 ## Re-verified 2026-12-23 (`ac6e13bec`, presence and the access rules together)
 
 `main.rs` passes the role store to the presence rooms' admission rule, one added argument (ADR-2236). No profile and no profile flag changes.
 
-**The decision holds.** Checked by reading both sides' diffs in the merged tree; the server workspace tests gave 4,674 passed, 0 failed, 162 ignored.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading both sides' diffs in the merged tree; the server workspace tests gave 4,674 passed, 0 failed, 162 ignored.
 
 ## Re-verified 2026-12-24 (`ec0f1129d`, ADR-2260)
 
 `main.rs` gives the presence rooms a way to ask who may see a node: one more field where their state is built. The profiles and their flags are untouched, and there is no new flag.
 
-**The decision holds.** Checked by reading the diff; the server's library tests gave 2,293 passed, 0 failed, 43 ignored, with `desk_presence` (11), `speech_socket_auth` (58) and `xr_room_admission` (14) all passing.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the server's library tests gave 2,293 passed, 0 failed, 43 ignored, with `desk_presence` (11), `speech_socket_auth` (58) and `xr_room_admission` (14) all passing.
 
 ## Re-verified 2026-12-24 (`49df75006`, a node keeps its number across a reload)
 
@@ -597,7 +597,7 @@ A drag under way is found by the number the client used for it.
 
 `src/main.rs`: the sync service is told where the markdown mirror lies (ADR-2040). No profile, authentication, check or order of start-up changes.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`87127a9fb`, main with #131 and #133)
 
@@ -641,19 +641,19 @@ The cited code holds.
 
 `src/main.rs` builds the sync service through `GitHubSyncService::for_server`, which gives it the same markdown mirror as before. No flag, profile, authentication, check or order of start-up changes.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`d349432f3`, merge with main after #129)
 
 The merge joins two sides that were each verified above. In `src/main.rs` only this branch's use of `GitHubSyncService::for_server` differs from main. No profile or flag changes.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`ed004f546`, links to hidden pages, shares judged by identity)
 
 `src/main.rs` removes an expired share together with the record of its pages. Nothing about start-up, profiles or access changes.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`bcca246df`, third candidate)
 
@@ -677,19 +677,19 @@ The .env reader, two argument checks and the help of the vault commands changed;
 
 `src/main.rs` no longer builds `OntologyMutationService`, and step 2 of the start-up load no longer seeds the graph from the markdown mirror. No environment check, profile, authentication or bind step changes.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`86e89e892`, ADR-2267 merged with main)
 
 The merge joins two sides that were each verified above. In `src/main.rs` this branch removes the graph seed from the mirror and `OntologyMutationService`; main tells the sync service where the mirror lies. No profile or flag changes.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`790974b74`, server-tidy with the fifth candidate)
 
 `main.rs`: the start-up seed from the markdown mirror and the service nothing called are gone; the server still says it is degraded if its store cannot be read. The profiles are as before.
 
-**The decision holds.** Checked by reading the diff to main.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff to main.
 
 ## Re-verified 2026-12-24 (`09f5893dc`, Survive a missing card, and remove what nothing filled or proved)
 
@@ -707,13 +707,13 @@ Five reviewed branches together: private names in titles, ontology classes durin
 
 **Every clause in force holds in the source.** 7 clauses hold, 0 differ, 0 cannot be shown from the source, 2 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
-16 earlier sections above claimed that the decision holds although nobody had checked it; they say so now.
+37 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
 **Holds**
 
 - There are exactly three ratified profiles: demo-open, single-tenant, multi-user-locked, each a defined flag set. (`src/config/security_profile.rs:97`)
-- The flags are read at the named places, and unset or unlisted flags have fail-closed code defaults. (`src/middleware/rbac_gate.rs`, `src/main.rs:709-731`)
-- Each named profile pins MEMORY_CLOUD_EXCLUDE_NAMESPACES to include personal-context (governance note, record line 328). (`docs/SECURITY-profiles.md:207`, `src/config/security_profile.rs:73-81`)
+- The flags are read at the named places, and unset or unlisted flags have fail-closed code defaults. **But:** a flag outside the profile's list is not noticed. (`src/middleware/rbac_gate.rs`, `src/main.rs:709-731`)
+- Each named profile pins MEMORY_CLOUD_EXCLUDE_NAMESPACES to include personal-context (governance note, record line 328). **But:** in the document's table only; the start does not enforce it. (`docs/SECURITY-profiles.md:207`, `src/config/security_profile.rs:73-81`)
 - Any combination outside the three profiles is unsupported, and is refused at boot. (`src/config/security_profile.rs:706-709`)
 - A missing declared profile is a finding, and compose forwards the declaration without a default. (`src/config/security_profile.rs:706`, `docker-compose.unified.yml:15`)
 - The effective profile is asserted before the listener binds. (`src/main.rs:862`)

@@ -413,7 +413,7 @@ Re-verified 2026-11-20 at b188b0397: `git diff 7a6adcc83..b188b0397 -- client/sr
 
 The merged tree of the revamp branches. `RightDrawer.tsx`: a node opened from search results has a "Back to results" button that restores the scroll position, and its label follows an edit to the node. The seven sections, their order and the two-level rule are unchanged.
 
-**The decision holds.** Checked by reading the diff; no test was run for this stamp.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; no test was run for this stamp.
 
 ## Amendment — 2026-12-23 (advanced subsections start folded on the desktop)
 
@@ -427,7 +427,7 @@ The desktop panel shows 20 subsections folded until someone opens them: the adva
 
 `MacroBar.tsx`: the layout reset goes through `UnifiedApiClient` instead of `axios`. No section, control or placement changes.
 
-**The decision holds.** Checked by reading the diff; the client suite passed (2,365 tests).
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the client suite passed (2,365 tests).
 
 ## Re-verification — 2026-12-23 (`ec724b979`)
 
@@ -441,13 +441,13 @@ The desktop panel shows 20 subsections folded until someone opens them: the adva
 
 `RightDrawer.tsx` is as checked at `cc2c20111`. No section or its order changes.
 
-**The decision holds.** Checked by reading the merged tree; the client suite passed (2,490 tests).
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the merged tree; the client suite passed (2,490 tests).
 
 ## Re-verified 2026-12-24 (`e48fe44e3`)
 
 `MacroBar.tsx`: the button that opens Explore has a magnifier and, unless the dock is compact, the word "Explore", in place of an unlabelled funnel. What it opens, the sections and their order are unchanged.
 
-**The decision holds.** Checked by reading the diff; the client suite passed (2,769 tests).
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the client suite passed (2,769 tests).
 
 ## Re-verified 2026-12-24 (`628f51b63`)
 
@@ -457,13 +457,13 @@ The desktop panel shows 20 subsections folded until someone opens them: the adva
 
 `RightDrawer.tsx`: an update may say that the selected page has another number now. Tabs, sections and what opens the drawer are unchanged.
 
-**The decision holds.** Checked by reading the diff; the client suite passed.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the client suite passed.
 
 ## Re-verified 2026-12-24 (`3ad9e187a`, sign-out and withdrawn pages)
 
 `RightDrawer.tsx`: the text read out is cleared when a node is closed, and the tab's title when its page is no longer shown. The sections, their order and the keys are the same.
 
-**The decision holds.** Checked by reading the diff; the client suite passed.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the client suite passed.
 
 ## Note — 2026-12-24: the headset gets places of its own (ADR-2270, proposed)
 
@@ -477,19 +477,19 @@ The desktop gains one row, Look › Headset › Room Size, in its shared section
 
 The physics sliders are built from the server's table, the manifest names a slider's track, the hierarchy's three shapes stand under Layout > Hierarchy, three controls that moved nothing are gone from the panel, and `retiredPaths.ts` holds the visual keys whose unit changed. Seven sections, their order and the generator are the same.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`cf2fbcf26`, one value per setting, second part)
 
 `MacroBar.tsx` hands the arrow keys to the Spread dial as steps; `settingWrites.ts` moves the two stored node sizes of ontology and agents together, behind one row under Look. Seven sections, their order and the generator are the same.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`2d095f242`, Ninth bundle: formatting of the joined write test, records stamped)
 
 The one write that touches both rules, as cargo fmt wants it.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 **Note 2026-12-25: the dock is flat in a low window.** In a window of at most 800 px height the five dials fold into the "Dials" menu, as they do in a narrow one (`useDockCompact`), and the Physics switch has its word beside it if the window is wide enough. In a narrow one the Fit button has only its sign, which leaves room for the last buttons. The dials open in a dialog and no longer in a menu, narrow windows included: a menu keeps Tab and the arrow keys to itself, so no dial could be reached by keyboard. On a laptop of 1366x768 the two bottom rows took 138 px; they now take about 100.
 
@@ -576,7 +576,7 @@ A kind of agent without a set colour shows its own colour, not white. "Default /
 
 **The code differs from this record in the points below.** 12 clauses hold, 11 differ, 0 cannot be shown from the source, 4 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
-12 earlier sections above claimed that the decision holds although nobody had checked it; they say so now.
+21 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
 **Differs**
 
@@ -601,9 +601,9 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - S2: derived scope (shared / server / browser) shown as a badge on every SettingRow; dock layout dials carry the shared marker (`registry/manifest.ts`, `SettingRow.tsx`)
 - S2: hotkeys from section order, '?' opens a generated shortcut sheet, controlcenter:help and show-keyboard-shortcuts are wired (`control-center/hooks/useControlCenterHotkeys.ts`, `help/controlCenterBindings.ts:30`)
 - S3: five dials Spread, Motion, Labels (0-120), Glow, Atmosphere, with aria-valuetext saying what each changes (`registry/macros.ts`, `MacroDial.tsx`)
-- S3: Glow drives ambient light and emphasis glow only, not global bloom (`registry/macros.ts`, `registry/groups/graphView.ts:53`)
-- S3: Physics switch, Reset layout with confirmation and result toast, Fit split button, Legend, Explore, seven icons, Ask, … (`client/src/features/control-center/macros/MacroBar.tsx:152`)
-- S4: one z-scale, one corner layout, dock alone at bottom-centre, one right-hand drawer with Explore/Memory/Node tabs, one corner … (`drawer/RightDrawer.tsx`, `primitives/CornerPanel.tsx:23`)
+- S3: Glow drives ambient light and emphasis glow only, not global bloom **But:** unless "Glow scope" is set to the scene. (`registry/macros.ts`, `registry/groups/graphView.ts:53`)
+- S3: Physics switch, Reset layout with confirmation and result toast, Fit split button, Legend, Explore, seven icons, Ask, overflow with Codescape (`client/src/features/control-center/macros/MacroBar.tsx:152`)
+- S4: one z-scale, one corner layout, dock alone at bottom-centre, one right-hand drawer with Explore/Memory/Node tabs, one corner panel open per side, Agents does not displace an open panel (`drawer/RightDrawer.tsx`, `primitives/CornerPanel.tsx:23`)
 - S4: warnings go to a toast region at top-centre (`client/src/features/design-system/components/Toast.tsx:16-17`, `client/src/app/App.tsx`)
 - S5: filters write the highlight mask by default; one 'Hide filtered nodes' switch, off by default, removes; Populations is scoping (`useGraphFiltering.ts`, `features/graph/explore/filterRegistry.ts:97`)
 - S6: Timeline diff and Memory explorer share the registry's setting path (`TimelineScrubber.tsx:80`, `MemoryExplorerPanel.tsx:599`)

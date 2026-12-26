@@ -53,37 +53,37 @@ Run on 2026-12-24 at the `verified_commit`, after a review of the branch.
 
 The sign-in of `/ws/presence` changes. A desk does not use it, and joins over `/wss` as before. `participants` and `participant_state` are unchanged. An older headset can no longer enter a room at all, so what this record says of one applies only until ADR-2264.
 
-**The decision holds.** Checked by reading the diff; `desk_presence` (18) and `desk_participants` pass.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; `desk_presence` (18) and `desk_participants` pass.
 
 ## Re-verified 2026-12-24 (`5f78b4651`, review of ADR-2264 and main taken in)
 
 `presence_handler.rs`: only the reasons of a refused sign-in. Desks, `participants` and `participant_state` are unchanged.
 
-**The decision holds.** Checked by reading the diff; `desk_presence` (18) and `desk_participants` pass.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; `desk_presence` (18) and `desk_participants` pass.
 
 ## Re-verified 2026-12-24 (`c0768af8e`, headset tidy)
 
 `presence_actor.rs` writes the room frame through the shared codec and `presence_handler.rs` changes one comment. Seats, `participants` and what they point at are untouched.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`ed69d89ac`, Mute and text near the wearer)
 
 `room_marks.gd`: the name over a node somebody holds or has selected no longer grows without end when the wearer comes near it. Who is told what is untouched.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`116afaf29`, review of the headset tidy)
 
 `room_marks.gd`: the names over its marks are drawn by the text batch, still over everything. Only a comment changed in this file. What a mark says and who sees it are untouched.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`e48fe44e3`)
 
 `RoomStrip.tsx`: the open room panel is marked as covering the canvas, so labels and a framed selection stay clear of it. Joining, leaving and what is sent are unchanged.
 
-**The decision holds.** Checked by reading the diff; the client suite passed (2,769 tests). No server or headset test was run again, as neither changed.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the client suite passed (2,769 tests). No server or headset test was run again, as neither changed.
 
 ## Re-verified 2026-12-24 (`1e06fe6f2`, the desktop branch with main merged in)
 
@@ -93,7 +93,7 @@ Only what the notes above describe: `RoomStrip.tsx` marks the open panel as cove
 
 `useRoomLink.ts`: when the selected page gets another number, the room is told the new one, as for any change of the selection. Joining, leaving and who is told what are unchanged.
 
-**The decision holds.** Checked by reading the diff; the client suite passed.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the client suite passed.
 
 ## Re-verified 2026-12-24 (`396be81c4`, script time and main with the desktop)
 
@@ -103,19 +103,19 @@ Only what the notes above describe: `RoomStrip.tsx` marks the open panel as cove
 
 `room_marks.gd`: the panel now names everybody in the room, at a desk or in a headset, not only those at desks. The node whose menu is open gets a ring among the marks, seen by the wearer only. Other people's marks and what is told to the room are untouched. While the room has not said who is in it, the panel says that this is not known instead of “nobody else”.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`5c5f84165`, the reconnect branch with main)
 
 `useRoomLink.ts` is this branch's and `room_marks.gd` main's, each as described above. Who is told what is unchanged.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`da419449e`, what waits when the person changes)
 
 `RoomStrip.tsx`, `rememberedJoin.ts`: the name and room last used are kept for the person who used them and removed when they sign out. `useRoomLink.ts`: a comment. Joining, leaving and who is told what are unchanged; the headset files are main's.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-26 (`b8f6cae05`, fix(client): the corner panels open above the dock)
 
@@ -153,17 +153,17 @@ The key form stays open when an extension is found late, the texts say what is t
 
 **Every clause in force holds in the source.** 10 clauses hold, 0 differ, 0 cannot be shown from the source, 1 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
-5 earlier sections above claimed that the decision holds although nobody had checked it; they say so now.
+15 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
 **Holds**
 
 - 1. A desk joins over its /wss with a proved key and no new signature; an asserted development key cannot join (`src/handlers/socket_flow_handler/http_handler.rs:125-127`, `desk_seat.rs`)
 - 2. RoomAdmission is asked before the room is touched and every second; the cap counts people; a refusal gives only the reason (`desk_seat.rs`, `presence_handler.rs:44`)
-- 3. Joining is a press of Join, nothing of a selection is sent before it, not remembered over a reload; Leave, sign-out (also in … (`client/src/features/room-presence/roomStore.ts`, `useRoomLink.ts`)
-- 3. The page rejoins when its socket returns, gives up after 15 s, and the newest desk seat of a key wins while a headset may … (`roomStore.ts`, `presence_actor.rs`)
-- 4. A node is named per receiver, only if receiver and holder may both see it; unreadable visibility names nothing; agents are … (`src/actors/room_roster.rs`, `presence_actor.rs`)
+- 3. Joining is a press of Join, nothing of a selection is sent before it, not remembered over a reload; Leave, sign-out (also in another tab), lost role or refused join end it (`client/src/features/room-presence/roomStore.ts`, `useRoomLink.ts`)
+- 3. The page rejoins when its socket returns, gives up after 15 s, and the newest desk seat of a key wins while a headset may coexist (`roomStore.ts`, `presence_actor.rs`)
+- 4. A node is named per receiver, only if receiver and holder may both see it; unreadable visibility names nothing; agents are never named; ids only (`src/actors/room_roster.rs`, `presence_actor.rs`)
 - 5. Frames are additive; a headset speaks only after it has been sent participants (`desk_seat.rs`, `presence_handler.rs`)
-- 6. Ring or shell in the avatar colour with a pale edge and a name, stronger when held; undrawn node unmarked, said so in the … (`client/src/features/room-presence/RoomMarks.tsx`, `RoomStrip.tsx`)
-- 6. Eight colours shared by both clients; same names get the end of the key; chip shows initials and a count; blank names and … (`personLook.ts`, `person_look.gd:13-16`)
+- 6. Ring or shell in the avatar colour with a pale edge and a name, stronger when held; undrawn node unmarked, said so in the panel, no flight to it; visor at desks only; no pulse; camera jumps under … (`client/src/features/room-presence/RoomMarks.tsx`, `RoomStrip.tsx`)
+- 6. Eight colours shared by both clients; same names get the end of the key; chip shows initials and a count; blank names and reordering or hidden characters removed **But:** the end of the key is always shown in the panel only. (`personLook.ts`, `person_look.gd:13-16`)
 - 7. A head's place is sent in graph coordinates; metric poses are not sent to desks (`xr-client/scripts/graph_scene.gd`, `presence_actor.rs`)
-- Later note (d7320614c): the headset panel names everybody in the room and says when that is not known; the menu's node has a ring … (`xr-client/scripts/room_marks.gd`, `graph_scene.gd`)
+- Later note (d7320614c): the headset panel names everybody in the room and says when that is not known; the menu's node has a ring only its wearer sees (`xr-client/scripts/room_marks.gd`, `graph_scene.gd`)

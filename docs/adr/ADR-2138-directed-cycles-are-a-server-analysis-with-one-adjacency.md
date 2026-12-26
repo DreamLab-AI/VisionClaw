@@ -163,7 +163,7 @@ Governed change in `51982453a..91313d934` (branch `fix/golden-thread-2026-12-20`
 
 - `xr-client/scripts/hud.gd` (`3d0ca99fc`) gains a reasoning line and an on-screen keyboard (a second `OnscreenKeyboard` instance) in the intervention panel, so the human can type the reasoning sent with a headset decision; nothing else in the file changes. Not run (no Godot here).
 
-The decision holds.
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verification — 2026-12-21 (`c7a362f84`)
 
@@ -171,7 +171,7 @@ Governed change in `83aed36f9..c7a362f84` (branch `fix/golden-thread-2026-12-20`
 
 - `xr-client/scripts/hud.gd` (`f8c55fa0f`): a pairing-code request and notice only (ADR-2233 note of 2026-12-21); cycle analysis is untouched. Not run.
 
-The decision holds.
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verification — 2026-12-21 (`ed35652a5`)
 
@@ -185,7 +185,7 @@ Governed changes in `ed35652a5..5b27585e1`, where the finished branches of 2026-
 
 - `xr-client/scripts/hud.gd`: Approve and Deny need a second press within six seconds (ADR-2033); the two buttons change their text while waiting. No tab, colour, layout or render setting changed.
 
-**The decision holds.** Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).
+**Not checked clause by clause** (corrected 2026-12-26). Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).
 
 ## Re-verification — 2026-12-23 (`3cfb03d1c`)
 
@@ -194,7 +194,7 @@ The XR branch `revamp/xr-legible-hands` changes governed files:
 - `xr-client/rust/src/render_store.rs`: masked nearest-node query, drawn node scale, grey for community 0. The cycle overlay and its order below a query mark are untouched.
 - `xr-client/scripts/hud.gd`: rail width, Key, Help and Pins text, and the case panel's growth. The Shapes page is unchanged.
 
-**The decision holds.** The client still carries no cycle analysis of its own.
+**Not checked clause by clause** (corrected 2026-12-26). The client still carries no cycle analysis of its own.
 
 Checked by reading the change against the Decision, with `cargo test` in `xr-client/rust` (724 passed, 3 ignored) and headless GUT (731 of 740 passed; 6 fail on this machine's fonts, as they do without the change). No headset, real GPU or live server was used, so the acceptance boundary is unchanged.
 
@@ -204,25 +204,25 @@ Branch `revamp/stream-delivery`. Governed changes since `5b27585e1`:
 
 - `src/settings/api/settings_routes.rs`: saving the node filter also hands `includeLinkedPages` to the client coordinator. The cycle analysis and the layout-mode whitelist are untouched.
 
-**The decision holds.** Checked by reading the diff of the governed paths. At this commit the server library's tests gave 2322 passed, 0 failed, 30 ignored.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff of the governed paths. At this commit the server library's tests gave 2322 passed, 0 failed, 30 ignored.
 
 ## Re-verification — 2026-12-23 (`79ce9dde5`)
 
 The merged tree of the revamp branches. `src/settings/api/settings_routes.rs`: a physics reset keeps `enabled` and hands the settings actor the stored document, and saving the node filter passes on its linked-page scope. The cycle routes and the layout-mode whitelist are untouched.
 
-**The decision holds.** Checked by reading the diff; no test was run for this stamp.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; no test was run for this stamp.
 
 ## Re-verified 2026-12-23 (`9b98f7f38`, one HTTP client)
 
 `layoutApi.ts` sends its calls through `UnifiedApiClient` instead of `axios`. The endpoints, the request bodies and what the callers receive are the same, and the cycle analysis stays on the server.
 
-**The decision holds.** Checked by reading the diff; the client suite passed (2,365 tests).
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the client suite passed (2,365 tests).
 
 ## Re-verified 2026-12-23 (`77358b7fc`, unused headset functions removed)
 
 `render_store.rs` loses the percentile box, which nothing called. Cycle flags are untouched.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-23 (`19e100494`, the revamp branches together)
 
@@ -234,25 +234,25 @@ The one-client change (`9b98f7f38`) and the accessibility work met here. The mer
 
 `render_store.rs`: `77358b7fc` removes functions and signals that nothing called. `hud.gd`: help text and hints for bare hands (ADR-2242). The cycle row and its request are untouched.
 
-**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (627 library tests passed) and headless GUT (796 of 799 passed, 3 pending for want of a GL renderer). No headset was used.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (627 library tests passed) and headless GUT (796 of 799 passed, 3 pending for want of a GL renderer). No headset was used.
 
 ## Re-verified 2026-12-23 (`e4744face`, review of the bare-hand change)
 
 `hud.gd`: wording of the bare-hand Help rows only. The cycles control and its readout are untouched.
 
-**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (771 passed, 3 ignored) and the GUT suite under software GL (806 of 806 passed). No headset was used.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (771 passed, 3 ignored) and the GUT suite under software GL (806 of 806 passed). No headset was used.
 
 ## Re-verified 2026-12-23 (`0c926d02b`, ADR-2246)
 
 `hud.gd`: a Server… button and the server's name on the Connection page, a "See the room" switch on the Headset page, two Help rows for the thumbstick, and a way to put the connection panel over the pages. The cycle controls are untouched.
 
-**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (792 passed, 3 ignored) and the GUT suite under software GL (827 of 827 passed). No headset was used.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (792 passed, 3 ignored) and the GUT suite under software GL (827 of 827 passed). No headset was used.
 
 ## Re-verified 2026-12-23 (`a034ffa42`, the revamp branches on main)
 
 `hud.gd` carries the bare-hand Help wording beside main's changes. The cycles control and its request are untouched.
 
-**The decision holds.** Checked by reading the merged tree, with its tests: `cargo test` in `xr-client/rust` (771 passed, 3 ignored) and the GUT suite (806 passed on GitHub, on this commit). No headset was used.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the merged tree, with its tests: `cargo test` in `xr-client/rust` (771 passed, 3 ignored) and the GUT suite (806 passed on GitHub, on this commit). No headset was used.
 
 ## Re-verified 2026-12-24 (`c954fd445`, client fixes)
 
@@ -264,13 +264,13 @@ The one-client change (`9b98f7f38`) and the accessibility work met here. The mer
 
 The headset's server panel and certificate checks (ADR-2246) meet main, where `layoutApi.ts` goes through the one HTTP client. The cycles control, its request and the server's analysis are untouched.
 
-**The decision holds.** Checked by reading the merged tree, with its tests: `cargo test` in `xr-client/rust` (798 passed, 3 ignored) and the GUT suite (861 of 864 passed, 3 pending for want of a GL renderer). No headset was used.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the merged tree, with its tests: `cargo test` in `xr-client/rust` (798 passed, 3 ignored) and the GUT suite (861 of 864 passed, 3 pending for want of a GL renderer). No headset was used.
 
 ## Re-verified 2026-12-24 (`ec0f1129d`, ADR-2260)
 
 `hud.gd`: the Room row of the Session page also names the people at desks. The Shapes tab is untouched.
 
-**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (804 passed, 3 ignored) and the GUT suite headless (870 passed, 3 pending, of 873). No headset was used.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (804 passed, 3 ignored) and the GUT suite headless (870 passed, 3 pending, of 873). No headset was used.
 
 ## Re-verified 2026-12-24 (`1cf321348`, merged with #101 and #103)
 
@@ -282,37 +282,37 @@ The client fixes meet main. The governed statements of this record are untouched
 
 The merge joins two sides that were each verified above. The only file outside the records that both changed is `GraphManager.tsx`, in separate places: main moved the layout request into a hook, this branch mounts the room marks.
 
-**The decision holds.** Checked by comparing the files each side changed since `82e88b6c4`.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by comparing the files each side changed since `82e88b6c4`.
 
 ## Re-verified 2026-12-24 (`1de00147b`, ADR-2262)
 
 `hud.gd`: the Headset page gains two voice buttons and a line of text, and the microphone badge serves two uses. `render_store.rs` gains a search by name. Neither touches the cycle overlay.
 
-**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (818 passed, 3 ignored) and the GUT suite headless (900 passed, 3 pending, of 903). No headset was used.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (818 passed, 3 ignored) and the GUT suite headless (900 passed, 3 pending, of 903). No headset was used.
 
 ## Re-verified 2026-12-24 (`1cec30460`, review of ADR-2262)
 
 `render_store.rs`: the name search's test for what is on screen is now a method of its own. The cycle overlay is untouched.
 
-**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (820 passed, 3 ignored) and the GUT suite headless (921 tests, 3 pending; see ADR-2262 on failures under load). No headset was used.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (820 passed, 3 ignored) and the GUT suite headless (921 tests, 3 pending; see ADR-2262 on failures under load). No headset was used.
 
 ## Re-verified 2026-12-24 (`5c73dea65`, ADR-2263)
 
 `hud.gd`: Reset Layout and Unpin All take a second press (ADR-2263). The Shapes tab and the cycle overlay are untouched.
 
-**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (804 passed, 3 ignored) and the GUT suite headless (898 passed, 3 pending, of 901). No headset was used.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (804 passed, 3 ignored) and the GUT suite headless (898 passed, 3 pending, of 901). No headset was used.
 
 ## Re-verified 2026-12-24 (`1c09c7041`, review of ADR-2263)
 
 `hud.gd`: when a second press and a decision count. The Shapes tab and the cycle overlay are untouched.
 
-**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (805 passed, 3 ignored) and the GUT suite headless (933 passed, 3 pending, of 936). No headset was used.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (805 passed, 3 ignored) and the GUT suite headless (933 passed, 3 pending, of 936). No headset was used.
 
 ## Re-verified 2026-12-24 (`b1228a888`, merge of ADR-2262 with ADR-2263)
 
 Each side was verified on its own above. In the scripts both changed, the one function touched by both is `_apply_hands_focus`: losing focus now lets go of a held node and stops a recording. The merge adds one rule: no decision counts while the voice card shows.
 
-**The decision holds.** Checked by comparing what each side changed since `df7996110`, and by the full headset suite on the merge.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by comparing what each side changed since `df7996110`, and by the full headset suite on the merge.
 
 ## Re-verified 2026-12-24 (`37953a886`, community detection once)
 
@@ -324,31 +324,31 @@ Community detection runs once per graph and settings, and the route refuses dete
 
 `render_store.rs` changes agents and label search only; the cycle flags and their colours are untouched. `hud.gd` lost two variables that were written and never read.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`ed69d89ac`, Mute and text near the wearer)
 
 `hud.gd`: the Mute button works and names what it covers, and the header's microphone badge says when it is on. The cycle controls are untouched.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`116afaf29`, review of the headset tidy)
 
 `hud.gd`: the Key says "No community" for community 0, and that links lose a little strength as they breathe. `render_store.rs`: a comment on community 0 and a test. The cycle overlay is untouched.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`f0e9e1c2c`, silent agents)
 
 `hud.gd`: the Key and the Swarm tab have a row and a colour for "No word". `render_store.rs`: the agents' registry has one more state. The cycle overlay is untouched.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`14e5100e0`, crowd and badges)
 
 `hud.gd`: one more row in the Key. The cycle overlay is untouched.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`cc342282a`, new link weights detect communities again)
 
@@ -360,7 +360,7 @@ The engine detects communities again when the links' weights change (ADR-2061), 
 
 The merge joins two sides that were each verified above. The only file outside the records that both changed is `docs/PROTOCOL-registry.md`, in separate rows; both sides' text is kept.
 
-**The decision holds.** Checked by comparing the files each side changed since `b40706b0b`.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by comparing the files each side changed since `b40706b0b`.
 
 ## Re-verified 2026-12-24 (`b7f975fce`, review of the crowd branch)
 
@@ -370,31 +370,31 @@ The merge joins two sides that were each verified above. The only file outside t
 
 The controls of decision 5 have moved: Planes and Radial are under Layout › Shape, cycles under Show › Colours (`hud_layout_pages.gd`, `hud_show_pages.gd`). `render_store.rs` changes comments only. The analysis and its one adjacency are untouched.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`f584eb300`, titles in Rust and far shapes)
 
 `render_store.rs`: a fade under a title changes the entries of the pack plan in place, and an agent's state frame packs anew only when its look changes. Nothing about cycles or adjacency.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`cc4cb2e7d`, the headset names the page)
 
 `render_store.rs`: one lookup of a node by its page. The analysis and its one adjacency are untouched.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`9ab044389`, a full room in 47 calls, and pages in layout messages)
 
 `render_store.rs`: two fields of an agent's record and one lookup of a page. `hud.gd`: the clock of a notice. The adjacency is untouched.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`c149ba9b8`, both grips in a room again)
 
 `hud.gd`: the words of the hint on Fit view. Cycles are untouched.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`d65fb03f0`, small truths in the headset)
 
@@ -412,25 +412,25 @@ The controls of decision 5 have moved: Planes and Radial are under Layout › Sh
 
 `settings_routes.rs`: ranges come from one table and old visual keys are converted. `hud.gd` passes on whether the hierarchy's spheres act. The cycle switch is untouched.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`cf2fbcf26`, one value per setting, second part)
 
 `settings_routes.rs`: a physics write and a layout reset first archive a row that was never archived. The cycle route and the layout modes are untouched.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`e280a0d99`, merge with candidate-8)
 
 The two branches read above are joined. `hud.gd`: one side passes on whether Spheres act, the other the switch for spoken replies.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`b6c9fcde5`, the headset's pieces together)
 
 Several branches of the headset meet here, each verified on its own above. Where they touch the same files, both changes stand and nothing of this record is altered by their meeting.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`1f4fa7b12`, Ninth bundle: reviewed parts together)
 
@@ -448,11 +448,11 @@ The one write that touches both rules, as cargo fmt wants it.
 
 **Every clause in force holds in the source.** 12 clauses hold, 0 differ, 0 cannot be shown from the source, 1 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
-7 earlier sections above claimed that the decision holds although nobody had checked it; they say so now.
+42 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
 **Holds**
 
-- 1a. src/layout/scc.rs is the only directed-cycle implementation: iterative Tarjan, condensation longest-path ranks, … (`src/layout/scc.rs:41`, `src/services/ontology_conflict_gate.rs:304`)
+- 1a. src/layout/scc.rs is the only directed-cycle implementation: iterative Tarjan, condensation longest-path ranks, directed_adjacency, cycle_report (`src/layout/scc.rs:41`, `src/services/ontology_conflict_gate.rs:304`)
 - 1b. The CPU hierarchical_layout fallback ranks with it (`src/layout/engines.rs:71`)
 - 1c. The GPU compute_dag_ranks keeps its shortest-depth semantics and does not use scc (`src/actors/gpu/force_compute_actor.rs:916-966`)
 - 2a. GET /api/analytics/cycles[?edgeType=<type>|all] returns {nodeCount, edgeCount, edgeFilter, cyclicNodeIds, components} (`src/handlers/api_handler/analytics/mod.rs:267`, `cycles_handlers.rs:33-45`)
@@ -462,5 +462,5 @@ The one write that touches both rules, as cargo fmt wants it.
 - 2e. REST only: the position frame and the analytics buffer carry no cycle datum (`src/utils/binary_protocol.rs`, `binary_protocol.rs`)
 - 3a. Desktop: colour scheme `cycles` via useCyclicNodeIds, with no analysis of its own (`client/src/features/graph/hooks/useCyclicNodeIds.ts:26-32`, `analyticsApi.ts:352`)
 - 3b. XR: a dedicated RenderStore cycle overlay, separate from the query-variable channel, with a query mark outranking it (`xr-client/rust/src/render_store.rs:526`, `graph_scene.gd:3332-3364`)
-- 4. The server layout-mode validation, layoutApi.ts and the registry accept the full engine vocabulary, including spectral and … (`src/settings/api/settings_routes.rs:1401`, `src/handlers/layout_handler.rs:64`)
+- 4. The server layout-mode validation, layoutApi.ts and the registry accept the full engine vocabulary, including spectral and clustered (`src/settings/api/settings_routes.rs:1401`, `src/handlers/layout_handler.rs:64`)
 - 5 as amended. Planes and rings are under Layout > Shape, and cycles under Show > Colours (`xr-client/scripts/hud_layout_pages.gd:75-89`, `hud_show_pages.gd:136-143`)

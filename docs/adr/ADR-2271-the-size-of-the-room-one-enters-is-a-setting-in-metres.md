@@ -92,7 +92,7 @@ The one write that touches both rules, as cargo fmt wants it.
 
 **The code differs from this record in the points below.** 19 clauses hold, 1 differ, 1 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
-2 earlier sections above claimed that the decision holds although nobody had checked it; they say so now.
+2 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
 **Differs**
 
@@ -119,9 +119,9 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - 5. Both grips go from 0.3 m to 300 m of width in every room, about a point that comes towards the wearer (`room_size.gd`, `graph_scene.gd`)
 - 5. A room wider than 6 m opens in the dark even with motion allowed (`space_portals.gd:643-644`)
 - 5. Names: whole to 10 m and gone at 15 in a 60 m room, larger with distance, none larger nearer than 1 m, as many as before (`label_budget.gd:20-21`, `xr-client/rust/src/title_pick.rs`)
-- 5. Flight: full push crosses every room in 4 s, a light push stays slow, never above 16.5 m/s, tracked hands only, a corner push … (`room_size.gd`, `graph_scene.gd`)
+- 5. Flight: full push crosses every room in 4 s, a light push stays slow, never above 16.5 m/s, tracked hands only, a corner push is no faster (`room_size.gd`, `graph_scene.gd`)
 - 5. The edge of the view darkens with flight faster than 1.5 m/s and clears when it ends (`xr-client/scripts/travel_tunnel.gd`, `graph_scene.gd:4113-4117`)
 - 5. A teleport goes ten times as far in 60 m, and is made in the dark (`room_size.gd`, `graph_scene.gd:4103`)
 - 5. The veil lies beyond the far corner, and all of this goes by the room as it stands with the hands' scale (`room_size.gd`, `graph_scene.gd:4121-4125`)
-- 6. The scanned scene keeps its 6 m as a room of its own; the ring keeps its boxes; outside a room names, flight and teleports are … (`xr-client/scripts/splat_volume.gd:56`, `space_portals.gd`)
+- 6. The scanned scene keeps its 6 m as a room of its own; the ring keeps its boxes; outside a room names, flight and teleports are as they were (`xr-client/scripts/splat_volume.gd:56`, `space_portals.gd`)
 - 7. xr.room_scale stays readable and unused (`crates/visionclaw-domain/src/config/xr.rs:26-29`, `src/config/path_accessible_impls.rs:393`)

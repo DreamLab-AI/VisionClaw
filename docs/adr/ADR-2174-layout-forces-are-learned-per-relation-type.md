@@ -81,7 +81,7 @@ The changes to the kernel files are deletions of code nothing launched, plus the
 
 The hold-only follow share is not a per-relation force and adds no `SimParams` field, settings key or wire frame.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-23 (`19e100494`, the revamp branches together)
 
@@ -93,7 +93,7 @@ The unused-kernel removal (`1eb37f599`) and the held-node change (`65727989b`) w
 
 The features withdrawn by ADR-2247 left these paths, and `revamp/land` was merged. What this decision relies on is still there; this branch only deletes in these files.
 
-**The decision holds.** Checked by reading the diff; the server, GPU and client suites pass.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the server, GPU and client suites pass.
 
 ## Re-verified 2026-12-24 (`4522892bd`, one copy of each GPU kernel)
 
@@ -225,13 +225,13 @@ Not run on a card yet.
 
 `execution.rs`: `clusterStrength` is used as stored, without a second clamp and without its own 0.0001 threshold; 0 is off. `physics_config.rs`: comments only. No force is learned at run time, as decided.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`e280a0d99`, merge with candidate-8)
 
 The two branches read above are joined. `execution.rs`: one side applies the community pull as stored, so it also runs between 0 and 0.0001; the other only adds a measurement.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-26 (`462254797`, feat(gpu): a level alone decides the height of its nodes)
 
@@ -250,12 +250,13 @@ Default 1.0. The most linked nodes are up to five times as heavy as the test had
 
 ## Checked 2026-12-26 at `2092e3cfe`, clause by clause
 
-**The code differs from this record in the points below.** 11 clauses hold, 1 differ, 1 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+**The code differs from this record in the points below.** 10 clauses hold, 2 differ, 1 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
-20 earlier sections above claimed that the decision holds although nobody had checked it; they say so now.
+24 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
 **Differs**
 
+- The axial term applies to every relation, not to directed ones only; the text can be read either way. (VC-RECORDS-WORDING)
 - Arm B0 replicates the older spring form, not the live default (linLog). (VC-RECORDS-WORDING)
 
 The decision is not changed by this note. The ids are rows of the open-work register.
@@ -267,13 +268,12 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 **Holds**
 
 - Each relation type has its own learned stiffness κ_r ≥ 0, rest length L_r and bias b_r (`crates/relational-field/src/embed.rs:24-51`)
-- Axial offset h_r with weight μ_r ≥ 0, for directed relations such as is-a (`embed.rs`, `sim.rs`)
-- Positions and parameters are trained jointly by maximising logistic likelihood of recorded triples against negatively sampled … (`embed.rs:105-119`)
+- Positions and parameters are trained jointly by maximising logistic likelihood of recorded triples against negatively sampled corruptions; the edge term's negative gradient is a spring force plus an … (`embed.rs:105-119`)
 - The work lives in standalone crate crates/relational-field with its own [workspace], never touching the main lockfile (`crates/relational-field/Cargo.toml:10`, `Cargo.toml`)
 - Hypothesis, arms, splits, metrics and thresholds were fixed in PREREGISTRATION.md, committed before any experiment code or result (`PREREGISTRATION.md`)
 - A threshold changes only through a dated deviation entry that keeps the original (by search)
 - Arm B1 is a LINE-style untyped distance embedding; arm B2 is TransE in three dimensions (`embed.rs`, `src/bin/h1.rs:308-319`)
 - RF-sim: learned parameters only, loaded into the B0 simulator from a fresh random start (`h1.rs:325-326`)
-- Kernel, ABI, settings and wire are untouched by this decision until a follow-on ADR accepts an integration; no learned parameters … (`visionclaw_unified.cu:118`, `ptx_loader.rs:353`)
+- Kernel, ABI, settings and wire are untouched by this decision until a follow-on ADR accepts an integration; no learned parameters ship to live physics (`visionclaw_unified.cu:118`, `ptx_loader.rs:353`)
 - The space, earth-observation and supply-chain slice is descriptive, has no thresholds, and every arm trains on the whole graph (`h1.rs:24-30`, `summary.json`)
-- Result reconciliation 2026-11-14: H1 not supported as stated; gates 2, 4 and 6 pass, 1, 3 and 5 fail; the negative result is … (`crates/relational-field/results/h1/summary.json`, `PREREGISTRATION.md:263-303`)
+- Result reconciliation 2026-11-14: H1 not supported as stated; gates 2, 4 and 6 pass, 1, 3 and 5 fail; the negative result is preserved with the D2 exposure disclosure (`crates/relational-field/results/h1/summary.json`, `PREREGISTRATION.md:263-303`)

@@ -238,7 +238,7 @@ Tests from the independent review and corrections to ADR-2252, points 13 to 15. 
 
 `src/services/github_sync_service.rs`: after a sync that read its source completely, outdated copies are deleted from the markdown mirror (ADR-2040). What the sync writes to the stores is unchanged.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`1f53ebeae`, pages that share a node are reported)
 
@@ -260,7 +260,7 @@ Results carry the numbering they were worked out for; values move with their pag
 
 The merge joins two sides that were each verified above. In `github_sync_service.rs` they are apart: main names pages that share a node before the loop over the files, this branch deletes old copies after a complete sync.
 
-**The decision holds.** Checked by comparing the changes of each side since `2729afd71`.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by comparing the changes of each side since `2729afd71`.
 
 ## Re-verified 2026-12-24 (`da760e474`, GPU tests that did not run do not count)
 
@@ -332,19 +332,19 @@ They answer 503 while no page is loaded; no decision changed.
 
 `src/services/github_sync_service.rs`: a page that an incomplete listing leaves out stays, syncs over one database take turns, and the markdown mirror takes the texts a sync read (ADR-2040). The saved layout is neither read nor written there.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`1fe57eeac`, merge with main after #130)
 
 The merge joins two sides that were each verified above. In the files this record governs they touch different places: main adds the numbering that analytics follow, this branch the rules for shares, incomplete listings and the mirror.
 
-**The decision holds.** Checked by comparing the changes of each side.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by comparing the changes of each side.
 
 ## Re-verified 2026-12-24 (`ed004f546`, links to hidden pages, shares judged by identity)
 
 `src/services/github_sync_service.rs` also puts the aliases of a page on its node, and the recorded publication rule has a new name, so the next sync reads every page once. Which pages are public is as before.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`0a2e6d2ec`, one file per node)
 
@@ -373,7 +373,7 @@ Merging #148, #150, #151 and #154 onto main changes the files this record cites 
 
 `src/services/github_sync_service.rs` records the names of the pages it does not publish, and reads every page once for that (ADR-2040). Which pages are public, and what is stored of them, is as before. The sync now marks that record as open before it writes the first page and as settled at the end; pages that cannot be read are counted in the log.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`f8e2f39f7`, The fourth candidate)
 
@@ -401,25 +401,25 @@ Unmeasured GPU, frame and network figures and the inference depth are null inste
 
 `src/services/github_sync_service.rs` works out each admitted page's approval state, writes it on the node as `approval_state` and counts the published pages. Nothing is admitted, refused or hidden by it. Node numbers and the saved layout are untouched.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`86e89e892`, ADR-2267 merged with main)
 
 The merge joins two sides that were each verified above. In `src/services/github_sync_service.rs` this branch adds the approval states, and the roster as a part of the publication rule, so that a changed roster has every page read again without a cleared graph. The saved layout is neither read nor written there.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`5576cf558`, merge with main after #130)
 
 The merge joins two sides that were each verified above. In the files this record governs they touch different places: main adds the numbering that analytics follow, this branch the approval states, the roster in the publication rule and the removals of ADR-2267.
 
-**The decision holds.** Checked by comparing the changes of each side.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by comparing the changes of each side.
 
 ## Re-verified 2026-12-25 (`790974b74`, server-tidy with the fifth candidate)
 
 `github_sync_service.rs`: a sync reports each published page's approval state (ADR-2267), the roster is part of the publication rule, and a full sync that was stopped is done again. Positions are kept and restored as before.
 
-**The decision holds.** Checked by reading the diff to main.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff to main.
 
 ## Re-verified 2026-12-25 (`3c5c8674c`, Sixth candidate)
 
@@ -517,13 +517,13 @@ engine-breaks 030047862 and spoken-replies e20b6edd2
 
 `github_sync_service.rs`: a graph store that was emptied is filled again by the next sync. The saved layout is a file of its own and not touched by it. How a sync treats positions is as before.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`0304c371c`, a refill that was stopped goes on)
 
 `github_sync_service.rs`: a sync that fills an emptied store notes it first and goes on after a stop or an error. How a sync treats positions is as before.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`bcdccbb1d`, Eighth bundle: reviewed parts together)
 
@@ -586,7 +586,7 @@ Missing columns are looked for and added under the write lock, in one transactio
 
 **The code differs from this record in the points below.** 16 clauses hold, 1 differ, 0 cannot be shown from the source, 1 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
-45 earlier sections above claimed that the decision holds although nobody had checked it; they say so now.
+57 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
 **Differs**
 
@@ -596,8 +596,8 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 
 **Holds**
 
-- 1. What is kept: one file in the data directory, positions by the node's lasting identity, physics positions rather than display … (`saved_layout.rs:16`, `src/actors/gpu/force_compute_actor.rs:521-549`)
-- 2b. Saved when told to stop and as the actor ends, every 30 s if a node moved more than the threshold, never non-finite or halted … (`force_compute_actor.rs:87`, `saved_layout.rs:21`)
+- 1. What is kept: one file in the data directory, positions by the node's lasting identity, physics positions rather than display positions (`saved_layout.rs:16`, `src/actors/gpu/force_compute_actor.rs:521-549`)
+- 2b. Saved when told to stop and as the actor ends, every 30 s if a node moved more than the threshold, never non-finite or halted positions, by write, sync and rename; a step in flight across a new … (`force_compute_actor.rs:87`, `saved_layout.rs:21`)
 - 3. On the first graph after a start the saved layout is restored and stays frozen (`force_compute_actor.rs:552`)
 - 4. A new graph keeps places by identity; new nodes start beside their neighbours (`force_compute_actor.rs:1430`, `saved_layout.rs:156-187`)
 - 5. A mostly new graph is laid out afresh (`force_compute_actor.rs:1326-1341`)
@@ -608,7 +608,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - 10. An unchanged ontology is not rebuilt or written again; a forced rebuild is recorded and can be withdrawn (`github_sync_service.rs:1192-1202`, `crates/visionclaw-adapters/src/oxigraph_ontology_repository.rs:809`)
 - 11. The settlement report tells the truth about a frozen or restored layout (`force_compute_actor.rs:785-803`)
 - 12. Re-numbering keeps places, and only a changed graph is sent to the GPU (`graph_state_actor.rs:1106-1119`, `physics_orchestrator_actor.rs`)
-- 13. Holds and pins follow the page through a new numbering; a lapsed hold ends; unpinning gives no impulse; the client keeps pins … (`hold_registry.rs:174-208`, `force_compute_actor.rs:1794-1797`)
+- 13. Holds and pins follow the page through a new numbering; a lapsed hold ends; unpinning gives no impulse; the client keeps pins by page (`hold_registry.rs:174-208`, `force_compute_actor.rs:1794-1797`)
 - 14. While the graph is loading, REST and the socket say so instead of sending an empty graph (`graph_state_actor.rs:104-107`, `api_handler/graph/mod.rs:233-264`)
 - 15. Node numbers stay with the page and are not given to another; constraints follow the same rule (`node_numbers.rs:43-91`, `graph_state_actor.rs:193-198`)
-- 16. Analytics results carry the numbering they were computed for and are published only if it still holds; GPU analytics take … (`node_analytics.rs:58-95`, `clustering_actor.rs:230`)
+- 16. Analytics results carry the numbering they were computed for and are published only if it still holds; GPU analytics take turns (`node_analytics.rs:58-95`, `clustering_actor.rs:230`)

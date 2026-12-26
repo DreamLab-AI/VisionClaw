@@ -200,7 +200,7 @@ Governed change in `51982453a..91313d934` (branch `fix/golden-thread-2026-12-20`
 
 - `xr-client/scripts/hud.gd` (`3d0ca99fc`) gains a reasoning line and an on-screen keyboard (a second `OnscreenKeyboard` instance) in the intervention panel, so the human can type the reasoning sent with a headset decision; nothing else in the file changes. Not run (no Godot here).
 
-The decision holds.
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verification — 2026-12-21 (`c7a362f84`)
 
@@ -208,7 +208,7 @@ Governed change in `83aed36f9..c7a362f84` (branch `fix/golden-thread-2026-12-20`
 
 - `xr-client/scripts/hud.gd` (`f8c55fa0f`): when the server answers `device_not_paired`, the HUD asks for a one-time pairing code with a device-signed request and shows it with the device key (ADR-2233 note of 2026-12-21); nothing visual or spatial changes. Not run (no Godot here).
 
-The decision holds.
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verification — 2026-12-21 (`ed35652a5`)
 
@@ -222,7 +222,7 @@ Governed changes in `ed35652a5..5b27585e1`, where the finished branches of 2026-
 
 - `xr-client/scripts/hud.gd`: Approve and Deny need a second press within six seconds (ADR-2033); the two buttons change their text while waiting. No tab, colour, layout or render setting changed.
 
-**The decision holds.** Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).
+**Not checked clause by clause** (corrected 2026-12-26). Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).
 
 ## Re-verification — 2026-12-23 (`3cfb03d1c`)
 
@@ -240,115 +240,115 @@ Checked by reading the change against the Decision, with `cargo test` in `xr-cli
 
 Governed change on branch `revamp/presence`: `xr-client/scenes/GraphScene.tscn`: `AvatarSpawner` moves from `GraphRoot` to a new `PeersRoot` (ADR-2237). No material, light, palette, size or render setting in the scene changed. A person nearer than 0.9 m is drawn with a transparent material while they fade; the graph's own surfaces stay opaque.
 
-**The decision holds.** Checked by reading the diff against the Decision; no headset or live server was used.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff against the Decision; no headset or live server was used.
 
 ## Re-verification 2026-12-23 (branch `revamp/quest-hands`)
 
 `hud.gd`: the Help page and its hints follow what is in use, controllers or bare hands (ADR-2242); no control was added. The headless page-fit tests pass; they do not check the hand help, and its fit was checked by eye in software-GL captures only. `spatial_environment.gd`: with no environment value and no stored choice, low-cost visuals are now on **on Android only**; a desktop still starts with full visuals. No shader, shadow or screen effect was added.
 
-**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (627 library tests passed) and headless GUT (796 of 799 passed, 3 pending for want of a GL renderer). No headset was used.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (627 library tests passed) and headless GUT (796 of 799 passed, 3 pending for want of a GL renderer). No headset was used.
 
 ## Re-verified 2026-12-23 (`e4744face`, review of the bare-hand change)
 
 `hud.gd`: wording of the bare-hand Help rows only. No control, material or effect changed.
 
-**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (771 passed, 3 ignored) and the GUT suite under software GL (806 of 806 passed). No headset was used.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (771 passed, 3 ignored) and the GUT suite under software GL (806 of 806 passed). No headset was used.
 
 ## Re-verified 2026-12-23 (`0c926d02b`, ADR-2246)
 
 `hud.gd`: a Server… button and the server's name on the Connection page, a "See the room" switch on the Headset page, two Help rows for the thumbstick, and a way to put the connection panel over the pages. `spatial_environment.gd`: while the real room shows, the drawn floor is hidden and links are stronger; otherwise the values are as before. No bloom, shadow or screen effect was added. Passthrough uses a transparent background and one unshaded dimming sphere, only while it is on.
 
-**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (792 passed, 3 ignored) and the GUT suite under software GL (827 of 827 passed). No headset was used.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (792 passed, 3 ignored) and the GUT suite under software GL (827 of 827 passed). No headset was used.
 
 ## Re-verified 2026-12-24 (`ec0f1129d`, ADR-2260)
 
 `hud.gd`: the Room row of the Session page also names the people at desks. The page keeps its height. No bloom, shadow or pulse was added.
 
-**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (804 passed, 3 ignored) and the GUT suite headless (870 passed, 3 pending, of 873). No headset was used.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (804 passed, 3 ignored) and the GUT suite headless (870 passed, 3 pending, of 873). No headset was used.
 
 ## Re-verified 2026-12-24 (`1de00147b`, ADR-2262)
 
 `hud.gd`: the Headset page gains two voice buttons and a line of text, and the microphone badge serves two uses. They use the panel's own styles; the voice card is a small dark plate without glow.
 
-**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (818 passed, 3 ignored) and the GUT suite headless (900 passed, 3 pending, of 903). No headset was used.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (818 passed, 3 ignored) and the GUT suite headless (900 passed, 3 pending, of 903). No headset was used.
 
 ## Re-verified 2026-12-24 (`5c73dea65`, ADR-2263)
 
 `hud.gd`, `HUD.tscn`, `radial_menu.gd`: two buttons take a second press, and the panel and node menu skip the depth test so no node covers them (ADR-2263). Palette, typography and surfaces are unchanged.
 
-**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (804 passed, 3 ignored) and the GUT suite headless (898 passed, 3 pending, of 901). No headset was used.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (804 passed, 3 ignored) and the GUT suite headless (898 passed, 3 pending, of 901). No headset was used.
 
 ## Re-verified 2026-12-24 (`1c09c7041`, review of ADR-2263)
 
 `hud.gd`, `radial_menu.gd`, `xr_theme.gd`: the panel and node menu write their own depth after they are drawn, and the wearer's hands and aim rays draw after them. The order in the note on held rays is now route 10, selection marks 15, panel and node menu 20, hands and rays 25. The panel and the menu each cost two more draw calls; there is still no screen-space pass. Two presses on a shared button are 0.6 s apart. Palette and typography are unchanged.
 
-**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (805 passed, 3 ignored) and the GUT suite headless (933 passed, 3 pending, of 936). No headset was used.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (805 passed, 3 ignored) and the GUT suite headless (933 passed, 3 pending, of 936). No headset was used.
 
 ## Re-verified 2026-12-24 (`b1228a888`, merge of ADR-2262 with ADR-2263)
 
 Each side was verified on its own above. In the scripts both changed, the one function touched by both is `_apply_hands_focus`: losing focus now lets go of a held node and stops a recording. The merge adds one rule: no decision counts while the voice card shows.
 
-**The decision holds.** Checked by comparing what each side changed since `df7996110`, and by the full headset suite on the merge.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by comparing what each side changed since `df7996110`, and by the full headset suite on the merge.
 
 ## Re-verified 2026-12-24 (`c0768af8e`, headset tidy)
 
 Two uniforms no script set and no line of the shader read left `spatial_floor.gdshader`; `agent_avatar.gd` lost four functions nothing called; `hud.gd` lost two variables that were written and never read. Nothing a wearer sees changes by it. Labels, badges and names are drawn by `text_batch.gd` in one call, in place and in the same font.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`ed69d89ac`, Mute and text near the wearer)
 
 `agent_avatar.gd` marks its badge's task line as the one that fades when the wearer is near; that follows distance, not time, so reduced motion is untouched. `hud.gd`: the Mute button works and names what it covers, and the header's microphone badge says when it is on.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`116afaf29`, review of the headset tidy)
 
 `hud.gd`: the Key says "No community" for community 0, and that links lose a little strength as they breathe. `radial_menu.gd` renders only when something in it changes. `spatial_environment.gd`: links lose at most a quarter as they breathe, and nothing under Reduced motion. Both are calmer than before.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`f0e9e1c2c`, silent agents)
 
 `hud.gd`: the Key and the Swarm tab have a row and a colour for "No word". Nothing glows or moves by it.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`14e5100e0`, crowd and badges)
 
 `agent_avatar.gd` draws nothing any more: `crowd_view.gd` draws every agent's body with the same shapes and colours, smaller when nearer than 2 m (ADR-2268). `hud.gd`: one more row in the Key. Nothing new glows or moves by itself.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`396be81c4`, script time and main with the desktop)
 
 `agent_avatar.gd` sets its badge and pointer only when they move. It looks as it did; nothing new glows or moves by itself.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`d7320614c`, the headset's menus)
 
 The panel has six places instead of tabs named after sections, the menu at a node has fixed places without its backdrop disc, and text is 22 px or more but for three long messages. Palette, opaque surfaces and focus outlines are as decided, the chosen tab has a bar under its word, and states are told by sign and word as well as colour (ADR-2270). A test holds all text at 4.5:1 against what it stands on. `radial_backdrop.gd`, named above, is deleted.
 
-**The decision holds.** Checked by reading the diff and by pictures of every place through the headset's camera (software GL). No headset.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff and by pictures of every place through the headset's camera (software GL). No headset.
 
 ## Re-verified 2026-12-24 (`f584eb300`, titles in Rust and far shapes)
 
 `GraphScene.tscn`: the mesh of the agents' beams lost its caps and its middle ring, which are not to be seen. No effect, shader mode or motion is added.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`9ab044389`, a full room in 47 calls, and pages in layout messages)
 
 `hud.gd`: a notice's end is timed by a clock that a test can replace. Nothing looks different.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`c149ba9b8`, both grips in a room again)
 
 `hud.gd`: the words of the hint on Fit view. No colour, size, material or light changes.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`d65fb03f0`, small truths in the headset)
 
@@ -366,19 +366,19 @@ The panel has six places instead of tabs named after sections, the menu at a nod
 
 `hud.gd` passes on whether the hierarchy's spheres act. Colours, comfort and budgets are untouched.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`e280a0d99`, merge with candidate-8)
 
 The two branches read above are joined. `hud.gd`: one side passes on whether Spheres act, the other the switch for spoken replies.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`b6c9fcde5`, the headset's pieces together)
 
 Several branches of the headset meet here, each verified on its own above. Where they touch the same files, both changes stand and nothing of this record is altered by their meeting.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`2d095f242`, Ninth bundle: formatting of the joined write test, records stamped)
 
@@ -390,7 +390,7 @@ The one write that touches both rules, as cargo fmt wants it.
 
 **The code differs from this record in the points below.** 18 clauses hold, 1 differ, 0 cannot be shown from the source, 4 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
-1 earlier section above claimed that the decision holds although nobody had checked it; it says so now.
+26 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
 **Differs**
 
@@ -400,21 +400,21 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 
 **Holds**
 
-- One navy/cyan instrument palette across the HUD, radial menu and dwell indicator (was 'seven-tab HUD'; now six places, per the … (`xr-client/scripts/xr_theme.gd:5-11`, `hud.gd:146`)
+- One navy/cyan instrument palette across the HUD, radial menu and dwell indicator (was 'seven-tab HUD'; now six places, per the record's 2026-12-24 d7320614c note) (`xr-client/scripts/xr_theme.gd:5-11`, `hud.gd:146`)
 - Shared opaque panel surfaces, larger type, explicit hover/focus outlines, no reliance on bloom (`xr_theme.gd`, `hud.gd:171-176`)
 - Status text stays visible; colour does not replace it (amended: chosen tab has a bar, states carry sign and word, text at 4.5:1) (`xr_theme.gd`, `test_xr_visual_accessibility.gd:23-48`)
-- Restrained procedural sky and shadow-free cool key / warm fill (`xr-client/scenes/GraphScene.ts`, `eye_candy.gd`)
-- Preserve opaque/faded MultiMesh split, per-instance colours, centrality/fold/query channels and four edge relation styles (`GraphScene.ts`, `connection_volume_source.gd:32`)
+- Restrained procedural sky and shadow-free cool key / warm fill (`xr-client/scenes/GraphScene.tscn`, `eye_candy.gd`)
+- Preserve opaque/faded MultiMesh split, per-instance colours, centrality/fold/query channels and four edge relation styles (`GraphScene.tscn`, `connection_volume_source.gd:32`)
 - Reduce fixed-purple emission and oversized halos (by search)
-- Antialias dashes with shader derivatives, correct smoothstep, dephase pulses by instance (`edge_flow_common.gd`, `edge_flow.gd`)
-- No screen-space effects, shadow maps, external textures or new renderer dependency (`splat.gd`, `batched_text.gd`)
-- Stationary metre-spaced grid independent of GraphRoot, transparent, no depth write, opacity at most 0.35, removed in low-cost … (`spatial_floor.gd`, `spatial_environment.gd:56-63`)
-- One pooled, depth-tested billboard brackets the hovered or grabbed node at its position and expires after 350 ms without a … (`spatial_environment.gd:7`, `focus_ring.gd`)
+- Antialias dashes with shader derivatives, correct smoothstep, dephase pulses by instance (`edge_flow.gdshader`)
+- No screen-space effects, shadow maps, external textures or new renderer dependency (`splat.gdshader:44`, `batched_text.gdshader:13`)
+- Stationary metre-spaced grid independent of GraphRoot, transparent, no depth write, opacity at most 0.35, removed in low-cost mode (amended: also hidden over the real room) (`spatial_floor.gdshader`, `spatial_environment.gd:56-63`)
+- One pooled, depth-tested billboard brackets the hovered or grabbed node at its position and expires after 350 ms without a refreshed target (`spatial_environment.gd:7`, `focus_ring.gdshader`)
 - Bracket diameter follows the node radius of its box, never below 4.5 cm (2026-12-23 amendment) (`graph_scene.gd:538`)
 - The marker neither moves the camera nor scans every node each frame (`spatial_environment.gd`)
 - Reduced motion defaults on and stops query/edge pulsing and agent bobbing, keeping status colours and badges (`spatial_environment.gd`, `connection_volume_source.gd:303`)
 - Balanced quality uses 2x MSAA on desktop; MSAA always off when the viewport is XR; project msaa_3d=0 (`spatial_environment.gd:145`, `xr_boot.gd:18`)
 - Low-cost quality disables MSAA, edge pulses and the ground grid (`spatial_environment.gd:145`)
 - Comfort controls apply at once and reversibly through scene-local duplicates (`spatial_environment.gd`, `hud_settings_pages.gd:53`)
-- XR_REDUCED_MOTION=0 opts into motion; XR_VISUAL_QUALITY=low seeds low cost (amended: stored choice next, then defaults; low cost … (`spatial_environment.gd`)
+- XR_REDUCED_MOTION=0 opts into motion; XR_VISUAL_QUALITY=low seeds low cost (amended: stored choice next, then defaults; low cost defaults on on Android) (`spatial_environment.gd`)
 - Draw order: route 10, selection marks 15, panel and node menu 20, hands and rays 25 (2026-12-24 amendment) (`memory_route.rs:163`, `graph_scene.gd:728`)

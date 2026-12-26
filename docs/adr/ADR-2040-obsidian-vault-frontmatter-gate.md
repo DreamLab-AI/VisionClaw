@@ -250,7 +250,7 @@ Governed change in `11043e11f..4c284ab5f` (branch `fix/golden-thread-2026-12-20`
 
 - `docs/VAULT-corpus-format.md` (`edeb918ea`): one sentence corrected; it said `working/` is never published, beside the vocabulary-3 rule that publishes a working page with `visibility: public`. The text now states that rule. (`82b82f2bb` also moved `vault_core::frontmatter::split` onto ontomark-parse's identical fence rule.)
 
-The decision holds.
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verification — 2026-12-21 (`7f7a147de`)
 
@@ -258,7 +258,7 @@ Governed change in `723b5d747..7f7a147de` (branch `fix/golden-thread-2026-12-20`
 
 - `src/services/ontology_mutation_service.rs` (`b7b9efd49`): only the pull-request call changed (a branch per proposal, independent review, H2). The vault markdown it commits, and the frontmatter gate before it, are unchanged.
 
-The decision holds.
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verification — 2026-12-21 (`ed35652a5`)
 
@@ -274,7 +274,7 @@ Governed change in `57e2960d6..9f92ab6b5` (branch `feat/visibility-conformance-2
 - `src/services/file_service.rs`: the flat GitHub mirror, read by `GET /api/files/get_content`, took a public page from a held-back folder (its path is lost there) and kept a page withdrawn later. It now applies the vault rule before writing and removes a refused page. A page deleted upstream still stays in the mirror.
 - `src/services/github_sync_service.rs`: an incremental sync left the node and class of a page that was edited to be held back, or deleted, until the next full sync. It now removes them; a public page of the same name under the other base path takes the node over. The class goes with the node because the ontology routes hide a class through its hidden node. A changed publication rule (`PUBLICATION_RULE`) or vocabulary version re-reads every page without clearing the store, since a clear also drops governed classes and agent nodes.
 
-**The decision holds.** `cargo test --test sync_withdraws_held_back_pages`: 7 passed (6 failed before the change). Not run: a sync of the real corpus, or against GitHub.
+**Not checked clause by clause** (corrected 2026-12-26). `cargo test --test sync_withdraws_held_back_pages`: 7 passed (6 failed before the change). Not run: a sync of the real corpus, or against GitHub.
 
 ## Re-verification — 2026-12-22 (`2eceab354`)
 
@@ -294,7 +294,7 @@ For publication the class marker has no effect, as ontomark requires; `a_node_is
 
 Governed change on branch `feat/adr-followups-b-2026-12-21`, from `57e2960d6`: `6cca64519` (ADR-2221, vocabulary 3 only) changes `crates/visionclaw-domain/src/vault/mod.rs` and `src/services/file_service.rs` in comments and one test fixture, `github_sync_service.rs` in the argument to `Rules::for_path`, and rewrites section V10 of `docs/VAULT-corpus-format.md`. The gate (public, or a non-empty `owl-class`) is unchanged for a source with no vocabulary and for the vocabulary 3 corpus. This record's earlier notes on vocabulary 2 no longer apply: such a vocabulary is refused.
 
-**The decision holds.** Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.
 
 ## Re-verification — 2026-12-22 (`5b27585e1`)
 
@@ -307,7 +307,7 @@ Governed changes in `ed35652a5..5b27585e1`, where the finished branches of 2026-
 - `src/services/github_sync_service.rs`: a page now held back or gone is withdrawn from the stores, a changed publication rule re-reads every page, and the rule takes the vocabulary itself. Both branches' changes were read together after the merge.
 - `src/services/parsers/knowledge_graph_parser.rs`: the parser takes the rules for the page's path instead of assuming the flat reading.
 
-**The decision holds.** Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).
+**Not checked clause by clause** (corrected 2026-12-26). Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).
 
 ## Re-verification — 2026-12-22 (`098625ff5`)
 
@@ -323,7 +323,7 @@ The socket sign-in branch and its later tests are merged; comments, some test na
 - `src/services/github_sync_service.rs`: example names only: one folder and one page now have invented names.
 - `src/services/parsers/knowledge_graph_parser.rs`: formatting only; example names only: one folder and one page now have invented names.
 
-**The decision holds.** At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
+**Not checked clause by clause** (corrected 2026-12-26). At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
 
 ## Re-verification — 2026-12-23 (`04e751249`)
 
@@ -407,7 +407,7 @@ Results carry the numbering they were worked out for; values move with their pag
 
 The merge joins two sides that were each verified above. In `github_sync_service.rs` they are apart: main names pages that share a node before the loop over the files, this branch deletes old copies after a complete sync.
 
-**The decision holds.** Checked by comparing the changes of each side since `2729afd71`.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by comparing the changes of each side since `2729afd71`.
 
 ## Re-verified 2026-12-24 (`2ab13a515`, analytics follow their page)
 
@@ -464,7 +464,7 @@ The merge joins two sides that were each verified above. In the files this recor
 
 `src/services/github_sync_service.rs` and `src/services/parsers/knowledge_graph_parser.rs` put the aliases of a page on its node, from the frontmatter. The recorded rule has a new name, so the next sync reads every page once; the gate itself is as before.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Limits noted 2026-12-24 (independent review)
 
@@ -545,7 +545,7 @@ Tests: `tests/links_in_every_field.rs`, `tests/names_in_every_spelling.rs`, `tes
 
 The two amendments of 2026-12-25 above. The gate itself is as before. The third amendment (every field, and names in IRIs) is covered too.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`aea51631f`, One file has the node of a shared name)
 
@@ -569,7 +569,7 @@ Its parts together; no decision changed.
 
 The amendment on names in IRIs was extended: links to a part of a page, what the reads keep, and how long the record is open during a sync. The gate itself is as before.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`d16542da5`, Classes without a loaded page)
 
@@ -618,7 +618,7 @@ Tests: `an_ordinary_sync_finishes_a_full_one_that_was_stopped` in `tests/corpus_
 
 `github_sync_service.rs`: a sync reports each published page's approval state (ADR-2267), the roster is part of the publication rule, and a full sync that was stopped is done again. `file_service.rs` only fills the mirror, by the same rule. `ontology_mutation_service.rs` is deleted and off the governed paths. The gate itself is as before.
 
-**The decision holds.** Checked by reading the diff to main.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff to main.
 
 ## Re-verified 2026-12-25 (`a05f10001`, Keep a page's written domain)
 
@@ -642,13 +642,13 @@ A longer value counts as not written. The record says what a page without a doma
 
 `github_sync_service.rs`: a sync also reads every page if the graph store has none of the published pages, although the settings database knows them. A page counts as published if it was read and is not on the record of the unpublished ones, so a corpus without a public page is not read again at every start. Every page passes the same gate. Test: `tests/a_store_that_was_emptied.rs`.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`0304c371c`, a refill that was stopped goes on)
 
 `github_sync_service.rs`: a sync that fills an emptied store notes it first and goes on after a stop or an error. The note never empties the store. Every page passes the same gate, also one that was made private meanwhile. A store that lost only a part of its pages is not noticed; the deployment guide says what to do then.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`bcdccbb1d`, Eighth bundle: reviewed parts together)
 
@@ -660,7 +660,7 @@ engine-breaks 030047862, spoken-replies e20b6edd2, refill-an-empty-store e957b46
 
 **The code differs from this record in the points below.** 14 clauses hold, 2 differ, 0 cannot be shown from the source, 5 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
-20 earlier sections above claimed that the decision holds although nobody had checked it; they say so now.
+33 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
 **Differs**
 
@@ -671,17 +671,17 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 
 **Holds**
 
-- D6 as amended 2026-11-07: one exclusion rule (templates/bases/assets/journals at the first component, any dot component, bak at … (`vault/mod.rs:465`, `src/services/corpus_source/local.rs:228`)
+- D6 as amended 2026-11-07: one exclusion rule (templates/bases/assets/journals at the first component, any dot component, bak at any depth), used by every source (`vault/mod.rs:465`, `src/services/corpus_source/local.rs:228`)
 - D7: writers emit frontmatter pages only (only DecisionElevation remains after ADR-2267) (`src/services/decision_elevation.rs:318`, `decision_service.rs:924`)
-- Mirror route (2026-12-24): get_content serves a copy only if the loaded graph shows the caller that page and the copy's git blob … (`src/handlers/api_handler/files/mod.rs:46-80`, `src/services/markdown_mirror.rs:76-105`)
-- Mirror follows each sync (2026-12-24): judged by its own text, entry put right, present text written, empty mirror left empty, … (`src/services/markdown_mirror.rs:145-275`, `github_sync_service.rs:3197-3240`)
-- An incomplete listing removes nothing; a full sync over one clears nothing unless the corpus source changed; unlisted pages are … (`github_sync_service.rs`, `tests/an_incomplete_listing_removes_nothing.rs`)
+- Mirror route (2026-12-24): get_content serves a copy only if the loaded graph shows the caller that page and the copy's git blob id is the recorded marker; no graph, no sync record or a local corpus … (`src/handlers/api_handler/files/mod.rs:46-80`, `src/services/markdown_mirror.rs:76-105`)
+- Mirror follows each sync (2026-12-24): judged by its own text, entry put right, present text written, empty mirror left empty, one unreadable page blocks no other, held copies counted with names at … (`src/services/markdown_mirror.rs:145-275`, `github_sync_service.rs:3197-3240`)
+- An incomplete listing removes nothing; a full sync over one clears nothing unless the corpus source changed; unlisted pages are read by path under a changed rule; the answer and log say how many were … (`github_sync_service.rs`, `tests/an_incomplete_listing_removes_nothing.rs`)
 - One sync at a time over one database; a changed corpus source counts as taken over only when a sync of it is recorded (`github_sync_service.rs:457`, `tests/mirror_follows_the_corpus.rs:531`)
-- A stopped full sync is finished by the next (corpus_full_sync_unfinished); a store is not emptied if noting it fails; an emptied … (`github_sync_service.rs:81-84`, `tests/corpus_local_sync.rs:1289`)
-- Record of unpublished pages (2026-12-25): withheld_pages holds path, title, aliases and IRIs; broken frontmatter counts as not … (`src/adapters/sqlite_settings_repository.rs:126`, `src/services/withheld_pages.rs`)
-- Link rule holds for every text by default; exempt keys are the short NOT_PAGE_TEXT list; a new struct field does not compile … (`crates/visionclaw-domain/src/utils/visibility_filter.rs:1075-1137`, `tests/links_in_every_field.rs`)
+- A stopped full sync is finished by the next (corpus_full_sync_unfinished); a store is not emptied if noting it fails; an emptied store is refilled without emptying (`github_sync_service.rs:81-84`, `tests/corpus_local_sync.rs:1289`)
+- Record of unpublished pages (2026-12-25): withheld_pages holds path, title, aliases and IRIs; broken frontmatter counts as not public; opened before the first write and closed at the end; without a … (`src/adapters/sqlite_settings_repository.rs:126`, `src/services/withheld_pages.rs`)
+- Link rule holds for every text by default; exempt keys are the short NOT_PAGE_TEXT list; a new struct field does not compile until classified; a title-made slug goes with a cut title; an alias … (`crates/visionclaw-domain/src/utils/visibility_filter.rs:1075-1137`, `tests/links_in_every_field.rs`)
 - The rule applies at each door: ontology reads, mirror as an anonymous reader, broker excerpt, history (`ontology_handler.rs`, `ontology_agent_handler.rs`)
-- IRIs made from a hidden page's name are hidden, in every spelling and by recorded written links; load_ontology mints the IRI of … (`visibility_filter.rs:471-511`, `src/services/page_parser.rs:193`)
-- A corpus-given class is shown only if a loaded page the caller sees gives it; a class deleted by hand keeps its place on the … (`crates/visionclaw-adapters/src/oxigraph_ontology_repository.rs:585`, `src/services/ontology_visibility.rs:68-83`)
+- IRIs made from a hidden page's name are hidden, in every spelling and by recorded written links; load_ontology mints the IRI of the page alone and records the links (`visibility_filter.rs:471-511`, `src/services/page_parser.rs:193`)
+- A corpus-given class is shown only if a loaded page the caller sees gives it; a class deleted by hand keeps its place on the record (`crates/visionclaw-adapters/src/oxigraph_ontology_repository.rs:585`, `src/services/ontology_visibility.rs:68-83`)
 - A read overtaken by a sync that adds classes is withheld with 503, and on the socket no report (`src/middleware/classes_of_one_moment.rs:75-93`, `src/api_routes.rs:34`)
 - Views are kept, the eight asked for last, and change no answer (`visibility_filter.rs`)

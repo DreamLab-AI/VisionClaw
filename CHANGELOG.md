@@ -9,10 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### 2026-12-26: decision records checked, questions listed
 
-- 76 decision records said "The decision holds" in 847 places where a script had only noticed that a cited file changed. Those
-  places now say that nothing was checked. Each of the 76 was then read against the code, clause by clause: 19 hold, 11 hold as
-  far as the source can show, and 46 differ from it in 98 points, listed in the record and in the open-work register. No
-  decision and no code changed.
+- 99 decision records said "The decision holds" in 1,906 later sections, most of them written by scripts, that record no check of
+  the decision itself. Those sections now say so. Each of the 99 was then read against the code, clause by clause: 24 hold, 14
+  hold as far as the source can show, and 61 differ from it in 153 points, listed in each record. The open-work register has
+  rows for them. No decision and no code changed.
 - The questions that wait for the owner stand in five governing documents, and `docs/TODO-unified.md` is up to date.
 
 ### 2026-12-26: the fog nobody saw

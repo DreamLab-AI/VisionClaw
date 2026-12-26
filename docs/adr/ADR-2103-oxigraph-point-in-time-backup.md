@@ -269,7 +269,7 @@ Governed changes in `bd1b49b28..94ec690d8`:
 
 `provenance_stays_append_only_after_a_restore` is now in the server package, `tests/backup_provenance.rs`, because the backup crate may not depend on the adapters crate (ADR-2005). It is the same test with the server's own writer. CI does not build the server package, so CI no longer runs it; before the move CI's `visionclaw-backup` tests did. `backup_then_restore_reproduces_every_store` still runs there. The drill in `recovery_objectives.rs` stays in the backup crate and writes the same six statements per record itself; the figures above were measured with the server's writer.
 
-**The decision holds.** At the merge `0a25cc90a` the workspace's tests gave 4474 passed and 36 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), and the list of process spawns, which lacked `crates/vault/src/history.rs` and passes at `94ec690d8`. `vault` passes with `apply` (438), with default features, and with none (415).
+**Not checked clause by clause** (corrected 2026-12-26). At the merge `0a25cc90a` the workspace's tests gave 4474 passed and 36 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), and the list of process spawns, which lacked `crates/vault/src/history.rs` and passes at `94ec690d8`. `vault` passes with `apply` (438), with default features, and with none (415).
 
 ## Re-verification — 2026-12-22 (`6fde3c088`)
 
@@ -277,7 +277,7 @@ Governed changes in `bd1b49b28..94ec690d8`:
 
 **The recovery timings need retaking.** The drill now writes its own records, and the published figures were measured with the server's writer, on tmpfs and a busy machine.
 
-**The decision holds.**
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verified 2026-12-24 (`acb40e6c1`, no log reuse)
 
@@ -307,13 +307,13 @@ Only the operators' guide has changed since the last verification.
 
 `docs/how-to/store-backup-restore.md`: one line now says the asserted graph is rebuilt from the corpus, where it said GitHub. The restore policy is unchanged.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Checked 2026-12-26 at `2092e3cfe`, clause by clause
 
 **The code differs from this record in the points below.** 6 clauses hold, 1 differ, 4 cannot be shown from the source, 1 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
-4 earlier sections above claimed that the decision holds although nobody had checked it; they say so now.
+7 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
 **Differs**
 

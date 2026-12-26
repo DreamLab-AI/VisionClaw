@@ -325,13 +325,13 @@ So the limits recorded for LOF here (the grid's extent, a 32-entry neighbourhood
 
 The single-pass LOF kernel is deleted; the staged LOF kernels the server runs keep their oracle test. K-means and PageRank sums gain barriers. No tolerance or fixture changes.
 
-**The decision holds.** The GPU crate's accuracy tests passed on an RTX A6000 with the change.
+**Not checked clause by clause** (corrected 2026-12-26). The GPU crate's accuracy tests passed on an RTX A6000 with the change.
 
 ## Re-verified 2026-12-23 (`65727989b`, neighbours follow a held node)
 
 `docs/GPU-wire-abi.md` gains a paragraph on `ForceExtras`. The analytics kernels and the trust table are unchanged.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-23 (`19e100494`, the revamp branches together)
 
@@ -343,7 +343,7 @@ The unused-kernel removal (`1eb37f599`) and the held-node change (`65727989b`) w
 
 The two stress kernels, which no code could reach, left `gpu_clustering_kernels.cu` (ADR-2247). The kernels checked against the oracle are unchanged, and the GPU suites pass.
 
-**The decision holds.** Checked by reading the diff; the server, GPU and client suites pass.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the server, GPU and client suites pass.
 
 ## Re-verified 2026-12-24 (`4522892bd`, one copy of each GPU kernel)
 
@@ -536,7 +536,7 @@ Tests only: a GPU test fails when a card is required and says so when it skips.
 
 **The code differs from this record in the points below.** 10 clauses hold, 1 differ, 0 cannot be shown from the source, 1 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
-7 earlier sections above claimed that the decision holds although nobody had checked it; they say so now.
+10 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
 **Differs**
 
@@ -550,9 +550,9 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - PageRank: every fixture, per-node difference < 1e-4 and exact top-decile order (by search)
 - DBSCAN: exact labels up to permutation, noise included (by search)
 - LOF: per-point difference < 1e-3 (by search)
-- Louvain/Leiden bars on the host: two_clique optimal, triangle and star one community, canonical_live_scale within 0.05 of the … (`src/utils/communities.rs:864-912`)
-- Host search: move, split into connected parts, refine (Leiden), contract, rounds until one gains nothing; deterministic; … (`src/utils/communities.rs`)
+- Louvain/Leiden bars on the host: two_clique optimal, triangle and star one community, canonical_live_scale within 0.05 of the planted modularity, reported modularity equal to the oracle's (`src/utils/communities.rs:864-912`)
+- Host search: move, split into connected parts, refine (Leiden), contract, rounds until one gains nothing; deterministic; non-finite weight counts as 0; at most 100 looks per node on average, then … (`src/utils/communities.rs`)
 - Groups stay when little changes: search from the previous groups and from nothing, take the latter only if more than 0.01 better (`src/utils/communities.rs`)
-- The layout does not wait: search on its own thread, one at a time, given up on a graph change, retried after a panic or 3,600 … (`src/utils/unified_gpu_compute/community.rs`, `buffers.rs:302-315`)
-- Detection route: engine released after copying links and ids, runs take turns, up to three runs if the graph changes, starts from … (`src/actors/gpu/clustering_actor.rs`)
+- The layout does not wait: search on its own thread, one at a time, given up on a graph change, retried after a panic or 3,600 steps, no skipped steps while searching (`src/utils/unified_gpu_compute/community.rs`, `buffers.rs:302-315`)
+- Detection route: engine released after copying links and ids, runs take turns, up to three runs if the graph changes, starts from wire groups for the same method and resolution, community_id is the … (`src/actors/gpu/clustering_actor.rs`)
 - The trust table records a kernel as trusted only once its test passes (`docs/GPU-wire-abi.md:233-250`)

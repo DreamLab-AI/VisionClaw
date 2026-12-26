@@ -136,7 +136,7 @@ Compose now gives a signed-in key with no stored role the Viewer role by default
 
 **Holds as far as the source can show.** 13 clauses hold, 0 differ, 2 cannot be shown from the source, 2 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
-1 earlier section above claimed that the decision holds although nobody had checked it; it says so now.
+1 earlier section above said that the decision holds without recording a check of each clause; it says so now, and what it tells of diffs and test runs stands.
 
 **Not shown**
 
@@ -146,10 +146,10 @@ Compose now gives a signed-in key with no stored role the Viewer role by default
 **Holds**
 
 - Both Compose application profiles enable the master switch (`docker-compose.unified.yml:24`)
-- Amendment 2026-10-30: one x-system-one-environment block (proxy on, http://agentbox:8094/v1/systemone, jev-latest, BACKEND_LOCAL … (`docker-compose.unified.yml:7-11`, `crates/visionclaw-jev/tests/deployment.rs`)
+- Amendment 2026-10-30: one x-system-one-environment block (proxy on, http://agentbox:8094/v1/systemone, jev-latest, BACKEND_LOCAL 0) merged into VisionClaw, loom and codescape (`docker-compose.unified.yml:7-11`, `crates/visionclaw-jev/tests/deployment.rs`)
 - Codescape opts its existing classifier in against the same endpoint (`docker-compose.unified.yml:517`, `crates/codescape-server/src/voice/jev.rs:172`)
 - Environment values stay overridable; no vendor key is introduced (`docker-compose.unified.yml`)
-- Owner ruling 2026-11-16: the three ALLOW_CLOUD variables default to 0, and a local-only item then resolves no endpoint unless the … (`docker-compose.unified.yml:25`, `crates/visionclaw-jev/src/config.rs`)
+- Owner ruling 2026-11-16: the three ALLOW_CLOUD variables default to 0, and a local-only item then resolves no endpoint unless the backend is declared local (`docker-compose.unified.yml:25`, `crates/visionclaw-jev/src/config.rs`)
 - POST /api/jev/edge is authenticated (`src/handlers/jev_handler.rs:78`, `src/api_routes.rs:145`)
 - The route accepts bounded labels, classes and evidence (`crates/visionclaw-jev/src/edge.rs:85`)
 - It returns a fixed-vocabulary suggestion with authority: none (`jev_handler.rs:71`, `edge.rs`)

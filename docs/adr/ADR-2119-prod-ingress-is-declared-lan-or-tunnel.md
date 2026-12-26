@@ -131,7 +131,7 @@ The socket sign-in branch and its later tests are merged; comments, some test na
 
 - `crates/visionclaw-integration-tests/tests/prod_ingress.rs`: test harness only: a stand-in that cannot run ends the test.
 
-**The decision holds.** At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
+**Not checked clause by clause** (corrected 2026-12-26). At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
 
 ## Re-verified 2026-12-23 (`753963027`, access follows the stored role)
 
@@ -143,14 +143,14 @@ Compose now gives a signed-in key with no stored role the Viewer role by default
 
 **Every clause in force holds in the source.** 7 clauses hold, 0 differ, 0 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
-1 earlier section above claimed that the decision holds although nobody had checked it; it says so now.
+2 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
 **Holds**
 
-- 1. .env.prod declares VISIONCLAW_INGRESS=lan or tunnel; any other value refuses to start; undeclared keeps the tunnel contract (`scripts/launch.sh:177-190`, `prod_ingress.rs`)
+- 1. .env.prod declares VISIONCLAW_INGRESS=lan or tunnel; any other value refuses to start; undeclared keeps the tunnel contract **But:** a line written `export NAME=` is not seen. (`scripts/launch.sh:177-190`, `prod_ingress.rs`)
 - 2a. cloudflared runs only under its own compose profile, tunnel (`docker-compose.unified.yml:352`, `docker-compose.cloudflared.yml`)
 - 2b. launch.sh activates prod,tunnel for tunnel ingress and prod alone for LAN (`scripts/launch.sh:300-304`)
 - 2c. LAN up removes a tunnel container left from an earlier tunnel start (`scripts/launch.sh:966-973`, `docker-compose.unified.yml:276-277`)
 - 2d. Prod down and clean always include the tunnel profile (`scripts/launch.sh:992-995`)
 - 3. The up/restart pre-flight requires three secrets in both modes, plus the tunnel token (tunnel) or CORS_ALLOWED_ORIGINS (LAN) (`scripts/launch.sh:215-232`, `docker-compose.unified.yml:293`)
-- 4. Both modes refuse SETTINGS_AUTH_BYPASS, ALLOW_INSECURE_DEFAULTS, VISIONCLAW_DEV_MODE and DEV_AUTH_LOOPBACK in .env.prod, even … (`scripts/launch.sh:204-210`, `src/config/security_profile.rs:60-65`)
+- 4. Both modes refuse SETTINGS_AUTH_BYPASS, ALLOW_INSECURE_DEFAULTS, VISIONCLAW_DEV_MODE and DEV_AUTH_LOOPBACK in .env.prod, even as false; the list matches FORBIDDEN_DEV_VARS **But:** a line written `export NAME=` is not seen. (`scripts/launch.sh:204-210`, `src/config/security_profile.rs:60-65`)

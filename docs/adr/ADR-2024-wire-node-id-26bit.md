@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 1b3873f23f6b668e64d709842dfff016ec8e13e7
+verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 verified_paths: [src/utils/binary_protocol.rs]
 owner: jjohare
 review_trigger: node count approaching 2^26, or promotion of the debug_assert ceiling to a runtime guard
@@ -209,4 +209,28 @@ Branch `revamp/stream-delivery`. Governed changes since `2107637d6`:
 
 - `src/utils/binary_protocol.rs`: ids are stamped by `NodeClassFlags::stamp`, which calls the same five typed setters in the same order of precedence, forwards an id its caller already stamped, and otherwise applies `enforce_wire_id_bounds`. The masks, the setters and the bound check are untouched.
 
-**The decision holds.** Checked by reading the diff of the governed paths. At this commit the server library's tests gave 2322 passed, 0 failed, 30 ignored.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff of the governed paths. At this commit the server library's tests gave 2322 passed, 0 failed, 30 ignored.
+
+## Checked 2026-12-26 at `2092e3cfe`, clause by clause
+
+**Holds as far as the source can show.** 11 clauses hold, 0 differ, 1 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+
+1 earlier section above said that the decision holds without recording a check of each clause; it says so now, and what it tells of diffs and test runs stands.
+
+**Not shown**
+
+- Open acceptance: maps bound to graph generations, with reconnect and stale-map retirement tested on all clients
+
+**Holds**
+
+- In a V3 node record the id is a u32: bits 0-25 the id, mask 0x03FFFFFF (`src/utils/binary_protocol.rs:25`, `client/src/types/binaryProtocol.ts:105`)
+- Bit 31 marks agent, bit 30 knowledge, bits 26-28 the ontology subtypes; bit 29 is unused (`src/utils/binary_protocol.rs:14-21`)
+- Graph nodes get compact sequential ids at load; agents instead get hashed ids in the upper half of the range (`src/actors/graph_state_actor.rs:191-216`, `src/actors/agent_roster_feed.rs`)
+- The wire id is not persisted, except by GraphStateActor's add/build paths, which no production code calls (`graph_state_actor.rs`, `src/actors/gpu/saved_layout.rs`)
+- The five typed setters bound the id to 26 bits and OR the class flag (`src/utils/binary_protocol.rs:218`)
+- The agent-action (0x23) writer ORs the agent flag without a bound check or log (`src/actors/agent_beam_actor.rs`)
+- Decode strips the flags with & NODE_ID_MASK (`src/utils/binary_protocol.rs:242-243`)
+- An over-range id in a typed setter or the untyped branch panics in debug; release logs an error and masks it (`src/utils/binary_protocol.rs:182-215`)
+- An unclassified id whose high bits look like a class is forwarded unchanged and unlogged (`graph_state_actor.rs:217-251`)
+- An over-range id is remapped, not rejected; no hard reject has landed (by search)
+- No URN travels in a position record (`src/actors/client_coordinator_actor.rs:770`)

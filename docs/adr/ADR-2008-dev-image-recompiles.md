@@ -247,7 +247,7 @@ Compose now gives a signed-in key with no stored role the Viewer role by default
 
 **The code differs from this record in the points below.** 8 clauses hold, 2 differ, 1 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
-1 earlier section above claimed that the decision holds although nobody had checked it; it says so now.
+1 earlier section above said that the decision holds without recording a check of each clause; it says so now, and what it tells of diffs and test runs stands.
 
 **Differs**
 
@@ -268,5 +268,5 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - The binary and build stamp are separate from release outputs. (`scripts/rust-backend-wrapper.sh:39`)
 - Production does not recompile on start. (`scripts/production-startup.sh`, `prod-entrypoint.sh`)
 - A broken tree fails loudly and does not run an old binary. (`scripts/rust-backend-wrapper.sh:124`)
-- 2026-10-07: root build files are published to .dev-inputs, verified and installed at boot, before each build and by a watcher; … (`scripts/lib/dev-inputs.sh`, `docker-compose.unified.yml:206-211`)
+- 2026-10-07: root build files are published to .dev-inputs, verified and installed at boot, before each build and by a watcher; only the directory is mounted, read-only. (`scripts/lib/dev-inputs.sh`, `docker-compose.unified.yml:206-211`)
 - launch.sh publishes on build, start, restart and redeploy; git hooks republish; redeploy refuses prod and compose drift. (`scripts/launch.sh:464`, `scripts/tests/test-dev-inputs.sh`)

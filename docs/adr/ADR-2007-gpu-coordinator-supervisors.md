@@ -221,7 +221,7 @@ Governed changes in `c108c4b97..2a820b9ce`, branch `revamp/server-truth`: `docs/
 
 The merged tree of the revamp branches. `docs/GPU-wire-abi.md` 0.1.11 and 0.1.12: one force body behind both kernels, the `g_force_extras` and `g_anneal_start` globals, the all-pairs repulsion path, and the staged outlier kernels. The coordinator and its supervisors are unchanged.
 
-**The decision holds.** Checked by reading the diff; no test was run for this stamp.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; no test was run for this stamp.
 
 ## Re-verified 2026-12-23 (`1eb37f599`, unused kernels removed)
 
@@ -231,7 +231,7 @@ The merged tree of the revamp branches. `docs/GPU-wire-abi.md` 0.1.11 and 0.1.12
 
 `docs/GPU-wire-abi.md` gains a paragraph on the two new `ForceExtras` fields. Supervisors, context sharing and recovery are unchanged.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-23 (`19e100494`, the revamp branches together)
 
@@ -243,7 +243,7 @@ The unused-kernel removal (`1eb37f599`) and the held-node change (`65727989b`) w
 
 `StressMajorizationActor` was removed (ADR-2247), so `PhysicsSupervisor` now supervises `ForceComputeActor`, `ConstraintActor` and `OntologyConstraintActor`. The coordinator and its four supervisors are unchanged.
 
-**The decision holds.** Checked by reading the diff; the server, GPU and client suites pass.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the server, GPU and client suites pass.
 
 ## Re-verified 2026-12-24 (`cf23e9980`, the saved layout)
 
@@ -307,7 +307,7 @@ Not run on a card yet.
 
 **Holds as far as the source can show.** 6 clauses hold, 0 differ, 1 cannot be shown from the source, 3 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
-9 earlier sections above claimed that the decision holds although nobody had checked it; they say so now.
+12 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
 **Not shown**
 
@@ -316,7 +316,7 @@ Not run on a card yet.
 **Holds**
 
 - GPUManagerActor is a lightweight coordinator that spawns four supervisors: Resource, Physics, Analytics, GraphAnalytics (`src/actors/gpu/gpu_manager_actor.rs`, `src/app_state.rs:831`)
-- ResourceSupervisor distributes SharedGPUContext by direct messages to registered supervisors, with additional GPUContextBus … (`src/actors/gpu/gpu_resource_actor.rs:494`, `gpu_manager_actor.rs:577-603`)
+- ResourceSupervisor distributes SharedGPUContext by direct messages to registered supervisors, with additional GPUContextBus publication (`src/actors/gpu/gpu_resource_actor.rs:494`, `gpu_manager_actor.rs:577-603`)
 - Each supervisor restarts with exponential backoff (`physics_supervisor.rs:331-346`, `analytics_supervisor.rs:261-276`)
 - Each supervisor reports health independently (`physics_supervisor.rs:527`, `analytics_supervisor.rs:368`)
 - Shared context ownership and recovery still couple subsystem behaviour (`resource_supervisor.rs`)

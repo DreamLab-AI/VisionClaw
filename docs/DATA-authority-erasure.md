@@ -285,7 +285,7 @@ Open when work stopped on 26 December. Nothing below has been changed on an assu
 |---|---|---|
 | Do "Delete pod" and the pod browser's "Delete" for a file stay? | Neither works: the server answers the first with an error, and the second does nothing after its question. Recommended: remove both. | VC-POD-DELETE-CONTROLS |
 | Do saved views stay in the folder that names the member twice? | `/pods/init` names the member twice, `/pods/check` once. Recommended: leave them. A correction would move people's files or read both places. | VC-POD-VIEWS-DOUBLE-FOLDER |
-| Do journal entries belong in the memory cloud? | Admins and power users see them; personal notes are never served. No recommendation recorded. | VC-MEMORY-CLOUD-JOURNALS |
+| Do journal entries belong in the memory cloud? | By default admins and power users see them, and personal notes are left out. The list of what is left out is a setting, and a development build with the full bypass shows the cloud to everybody. No recommendation recorded. | VC-MEMORY-CLOUD-JOURNALS |
 
 ## Invariants
 

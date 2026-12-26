@@ -71,31 +71,31 @@ At `1cec30460`, on 2026-12-24:
 
 Each side was verified on its own above. In the scripts both changed, the one function touched by both is `_apply_hands_focus`: losing focus now lets go of a held node and stops a recording. The merge adds one rule: no decision counts while the voice card shows.
 
-**The decision holds.** Checked by comparing what each side changed since `df7996110`, and by the full headset suite on the merge.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by comparing what each side changed since `df7996110`, and by the full headset suite on the merge.
 
 ## Re-verified 2026-12-24 (`ed69d89ac`, Mute and text near the wearer)
 
 Decision 9 is new and is what changed: `voice_control.gd` refuses a press while Mute is on and discards what is under way. `test_voice_control.gd` (52) covers it; nine of its ten new tests failed before the change. Decisions 1 to 8 are untouched. Not tried on a headset.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`d7320614c`, the headset's menus)
 
 The grammar gains sentences: go back, fit view, show or hide a population, the names of the panel's places, and "mute". Each changes only what this wearer sees or hears, so decision 1 stands; "mute" only closes the microphone, and "unmute" and "unpin all" are refused by a test. The card stands above the panel or low in the view, out of the way of what is pointed at. The microphone's state is written "☐ Mic idle", "● Mic on" or "× Muted" everywhere, and the help of Mute says where sound goes: nowhere while it is closed or open for the beat, to the graph's server while held. After the release the panel says "▲ Sending" until the server has answered that all has come (`voice_link.rs`, tested on a line that is stuck). A touch under 0.3 s sends nothing and no longer drops the sentence before it.
 
-**The decision holds.** Checked by reading the diff; `test_voice_control.gd` and the Rust tests of the grammar pass. Not spoken to on a headset.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; `test_voice_control.gd` and the Rust tests of the grammar pass. Not spoken to on a headset.
 
 ## Re-verified 2026-12-25 (`c149ba9b8`, both grips in a room again)
 
 `voice_control.gd`: "fit view" says so when the view is still changing. The words that are understood, and what they may do, are unchanged.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`99e4ee3e0`, voice on a local network)
 
 Decision 3 as amended above, with its consequences. What voice may do is untouched. The server lets a socket signed in by the answer to a challenge do held speech only, and without encryption the headset carries out listed commands only, none of which asks the server for anything. `localhost` that leads to another machine is given up.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`9f5b4b73c`, spoken replies)
 
@@ -134,13 +134,13 @@ Decision 10: a proxy named in the environment is not used, and `audio/L16` is no
 
 The card names a microphone that loses sound, as described under its own heading above. Since the list of agents asks the server for something, opening it by voice needs encryption; the test named under Consequences found that when the two changes met. When the microphone runs and what is sent are untouched.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Checked 2026-12-26 at `2092e3cfe`, clause by clause
 
 **The code differs from this record in the points below.** 20 clauses hold, 1 differ, 0 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
-3 earlier sections above claimed that the decision holds although nobody had checked it; they say so now.
+9 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
 **Differs**
 
@@ -150,23 +150,23 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 
 **Holds**
 
-- 1. Fixed command list matched as whole sentences; none writes shared data, approves, signs, changes a role or reaches an agent; … (`xr-client/rust/src/voice_command.rs`, `xr-client/scripts/voice_control.gd`)
+- 1. Fixed command list matched as whole sentences; none writes shared data, approves, signs, changes a role or reaches an agent; no language model; other speech is shown back and does nothing (`xr-client/rust/src/voice_command.rs`, `xr-client/scripts/voice_control.gd`)
 - 2. Held only, off at every start, ten seconds at most, no wake word (`voice_control.gd`, `voice_mic.gd`)
-- 2. Focus lost, headset off, lost controller, hands/controller change, connection lost, another server or Voice off discards; an … (`voice_control.gd`, `graph_scene.gd:2924`)
+- 2. Focus lost, headset off, lost controller, hands/controller change, connection lost, another server or Voice off discards; an approval case discards, takes no new press and shows no card (`voice_control.gd`, `graph_scene.gd:2924`)
 - 3. Audio goes headset, graph's server, recogniser at VISIONCLAW_ASR_URL, which has no default (`voice_control.gd`, `src/services/integration_config.rs:98-99`)
-- 3. Sent over wss, to this device, or unencrypted to a home network only; the address reached is judged before sign-in on every … (`xr-client/rust/src/voice_link.rs:267`, `xr-client/rust/src/secure.rs`)
-- 3. 'Not encrypted' warning on the Voice line and every voice card; an outside server turns Voice off and says why; audio in 200 … (`voice_control.gd`, `voice_link.rs`)
-- 3. The server's code neither logs nor stores audio or words (`speech_recogniser.rs`, `speech_socket_handler.rs`)
-- 4. Held until release, so a cancelled utterance never reaches the recogniser; words go only to the sending socket; 12 s, one at a … (`src/handlers/speech_socket_handler.rs`, `speech_recogniser.rs`)
+- 3. Sent over wss, to this device, or unencrypted to a home network only; the address reached is judged before sign-in on every connection; localhost counts only if the address is loopback; no … (`xr-client/rust/src/voice_link.rs:267`, `xr-client/rust/src/secure.rs`)
+- 3. 'Not encrypted' warning on the Voice line and every voice card; an outside server turns Voice off and says why; audio in 200 ms pieces (`voice_control.gd`, `voice_link.rs`)
+- 3. The server's code neither logs nor stores audio or words **But:** not tested with the most detailed log level. (`speech_recogniser.rs`, `speech_socket_handler.rs`)
+- 4. Held until release, so a cancelled utterance never reaches the recogniser; words go only to the sending socket; 12 s, one at a time, 20 a minute per user over all sockets (`src/handlers/speech_socket_handler.rs`, `speech_recogniser.rs`)
 - 5. Names are looked up in the headset among labels sent; exact or unique is followed, several or near are offered, five at most (`voice_control.gd`, `voice_command.rs`)
 - 6. Recogniser protocol is Codescape's: 24 kHz float frames in MessagePack over a WebSocket (`speech_recogniser.rs`, `crates/codescape-server/src/voice/asr.rs:33-101`)
 - 7. A command the scene refuses is reported as refused; the rest of the client does not depend on voice (`voice_control.gd`, `graph_scene.gd`)
-- 8. The older upload path runs off the speech loop, in order for each user; its failures and the server's notices are sent as … (`src/services/speech_service.rs`, `speech_socket_handler.rs:1331`)
-- 9. Mute: no press opens the microphone and the card says so; the beat's Mic goes off and cannot be turned on; a press or … (`voice_control.gd`, `beat_pulse.gd`)
-- 10. Outcome spoken in plain stereo to the one socket that asked; what was heard is not repeated; never together with the … (`voice_control.gd`, `voice_reply.gd`)
+- 8. The older upload path runs off the speech loop, in order for each user; its failures and the server's notices are sent as speech_notice (`src/services/speech_service.rs`, `speech_socket_handler.rs:1331`)
+- 9. Mute: no press opens the microphone and the card says so; the beat's Mic goes off and cannot be turned on; a press or recognition under way is discarded; kept between sessions; starts muted if … (`voice_control.gd`, `beat_pulse.gd`)
+- 10. Outcome spoken in plain stereo to the one socket that asked; what was heard is not repeated; never together with the microphone; silenced by Mute, a case and whatever discards a press; own … (`voice_control.gd`, `voice_reply.gd`)
 - 10. No redirect, no environment proxy, only raw sound played, about four seconds kept for a client that does not read (`speech_service.rs`, `spoken_reply.rs`)
-- Consequence: unencrypted, the upgrade is unsigned and a challenge is answered; an older server is refused; such a socket does … (`voice_link.rs`, `speech_socket_handler.rs`)
-- Consequence: over such a connection only WITHOUT_ENCRYPTION commands run, a later one is refused until listed, 'show memory' and … (`voice_control.gd`, `test_voice_control.gd:306-330`)
+- Consequence: unencrypted, the upgrade is unsigned and a challenge is answered; an older server is refused; such a socket does held speech and spoken replies only (`voice_link.rs`, `speech_socket_handler.rs`)
+- Consequence: over such a connection only WITHOUT_ENCRYPTION commands run, a later one is refused until listed, 'show memory' and 'agents' are refused, and nothing on the list asks the server for … (`voice_control.gd`, `test_voice_control.gd:306-330`)
 - Consequence: only Editors can speak; compose does not pass the variable (`speech_socket_handler.rs`, `docker-compose.unified.yml:514-515`)
 - A microphone that loses sound is named: below 85 % over at least a second, with the USB hint (`xr-client/scripts/mic_tally.gd`, `voice_control.gd`)
 - A touch under 0.3 s sends nothing and does not drop the sentence before it (`voice_control.gd`)

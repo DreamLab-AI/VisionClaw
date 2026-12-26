@@ -9,7 +9,7 @@ evidence_class: source+test
 acceptance_boundary: mono desktop and headless on HP (Godot 4.6.1 and 4.8-beta2); not stereo, headset or both-eye fill rate
 supersedes: []
 superseded_by: []
-verified_commit: d7320614c2e1484c67d24fb09344c7319ba9ba8b
+verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 verified_paths: [xr-client/rust/src/frame_budget.rs, xr-client/scripts/frame_budget_pass.gd, xr-client/scripts/eye_candy.gd, xr-client/scripts/emulated_volume.gd, xr-client/scripts/spatial_environment.gd, xr-client/perf/benchmark.gd, xr-client/perf/gpu_time_probe.gd]
 owner: jjohare
 review_trigger: A headset session that measures both eyes, or any change to the renderer, the frame budget or the comfort switches.
@@ -89,7 +89,7 @@ The XR branch `revamp/xr-legible-hands` changes governed files:
 
 - `xr-client/scripts/spatial_environment.gd`: only the size of the focus bracket, which is not one of the extras.
 
-**The decision holds.** The tiers, the allowance and the motes are untouched. The extras' cost does not depend on the new node radius, which changes no triangle count.
+**Not checked clause by clause** (corrected 2026-12-26). The tiers, the allowance and the motes are untouched. The extras' cost does not depend on the new node radius, which changes no triangle count.
 
 Checked by reading the change against the Decision, with `cargo test` in `xr-client/rust` (724 passed, 3 ignored) and headless GUT (731 of 740 passed; 6 fail on this machine's fonts, as they do without the change). No headset, real GPU or live server was used, so the acceptance boundary is unchanged.
 
@@ -97,40 +97,75 @@ Checked by reading the change against the Decision, with `cargo test` in `xr-cli
 
 `xr-client/scripts/spatial_environment.gd`: with no environment value and no stored choice, low-cost visuals are on **on Android only**, which turns the extras off there until somebody measures a Quest. The order of the three sources, the allocator, the tiers and the governor are untouched, and so is the default on a desktop.
 
-**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (627 library tests passed) and headless GUT (796 of 799 passed, 3 pending for want of a GL renderer). No headset was used.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (627 library tests passed) and headless GUT (796 of 799 passed, 3 pending for want of a GL renderer). No headset was used.
 
 ## Re-verified 2026-12-23 (`0c926d02b`, ADR-2246)
 
 `spatial_environment.gd`: while the real room shows, the drawn floor is hidden and links are stronger; otherwise the values are as before. The extras and their budget are untouched.
 
-**The decision holds.** Checked by reading the diff, with `cargo test` in `xr-client/rust` (792 passed, 3 ignored) and the GUT suite under software GL (827 of 827 passed). No headset was used.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (792 passed, 3 ignored) and the GUT suite under software GL (827 of 827 passed). No headset was used.
 
 ## Re-verified 2026-12-24 (`c0768af8e`, headset tidy)
 
 `eye_candy.gd` lost a signal nobody heard and a variable never read. Tiers, prices and the allowance are unchanged. The scene now counts one more draw call, the batched text, against the 48.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`116afaf29`, review of the headset tidy)
 
 `spatial_environment.gd`: only the links' breathing changed. `benchmark.gd` follows the hands and rays into their one draw call. Tiers, prices and the allowance are unchanged. Hands and both rays now cost the 48 calls one, not up to four.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`14e5100e0`, crowd and badges)
 
 `shipping_scene.gd` measures every view again with a crowd, and `benchmark.gd` draws its two people through `crowd_view.gd`. The allocator is told the bodies' draw calls, which it did not count before. Its order and the extras are untouched.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`b7f975fce`, review of the crowd branch)
 
 `frame_budget.rs`: a far node costs one triangle instead of two, so a gem's step is 289 and not 288, and the caps carry `tris_minimum`. At the production density of 13 164 nodes all 80 gems now fit where the text says 35; the tests that need a full budget use twice the nodes. `frame_budget_pass.gd`: hulls that are asked for are passed on, not only those on show. The allowance and its order are unchanged.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`d7320614c`, the headset's menus)
 
 `benchmark.gd` opens the panel's pages by their new ids and allows frames for all nineteen. Budgets and layers are untouched.
 
-**The decision holds.** Checked by reading the diff. The benchmark was not run.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff. The benchmark was not run.
+
+## Checked 2026-12-26 at `2092e3cfe`, clause by clause
+
+**Holds as far as the source can show.** 21 clauses hold, 0 differ, 2 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+
+8 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
+
+**Not shown**
+
+- Measured: the GPU timer reads nonzero and follows load on the HP
+- Measured: 13 164 nodes stay within 48 calls and 100k triangles at every tier
+
+**Holds**
+
+- The extras live behind eye_candy.gd, a child of SpatialEnvironment (`xr-client/scripts/spatial_environment.gd:77-79`)
+- Order: minimums, route, cloud, burst, hulls, splat calls, extras allowance, gems, cylinders (`xr-client/rust/src/frame_budget.rs:378`)
+- The allowance is the cost of the requested tier, capped at tier 4; a refused tier reserves nothing (`frame_budget.rs:181`)
+- Extras never add a call past 48; tiers 1-2 cost none, so they stay granted when other layers exceed 48 (`frame_budget.rs`)
+- Extras leave the cloud, route, burst and hull caps equal to allocate's (`frame_budget.rs:378`)
+- The graph loses at most ceil(allowance / GEM_STEP) gems, with GEM_STEP 289 (`xr-client/rust/src/lod.rs:160-168`, `frame_budget.rs:1668`)
+- The allowance is 0 on a minimum overrun or when route, cloud, burst or hulls are short (`frame_budget.rs`)
+- Tiers: 0 off; 1 sky, free; 2 ribbons, 24 triangles a frame, no call; 3 and 4 add 128 or 512 motes, one call (`frame_budget.rs:181`, `xr-client/scripts/emulated_volume.gd:202`)
+- The scene counts each volume frame's draw call, so the extras do not count it twice (`xr-client/scripts/graph_scene.gd:4757-4773`, `emulated_volume.gd:161`)
+- The controller draws only the grant, except in a preview with no budget pass, where it draws the request (`xr-client/scripts/eye_candy.gd`)
+- The pass subtracts the applied extras from the measured other_tris (`xr-client/scripts/frame_budget_pass.gd:129`)
+- GPU mode drops above 8 ms p95 at once, climbs below 5.5 ms after 8 s, and doubles the hold-off on reversal (`eye_candy.gd`)
+- The governor never goes below tier 1, except under low cost or when XR_EYE_CANDY switches extras off (`eye_candy.gd`)
+- GPU time needs a mostly nonzero probe; about 2 s of zeros falls back to frame time (tier 2, 20 s hold) (`eye_candy.gd`)
+- With reduced motion the sky, ribbons and motes are still; only the motes move when it is off (`ambient_mote.gdshader:38-42`, `eye_candy.gd`)
+- XR_VISUAL_QUALITY=low turns every extra off, as does a stored low-cost choice or the Android default (`spatial_environment.gd:83-92`, `eye_candy.gd`)
+- The Environment is copied before the extras change it (`eye_candy.gd`)
+- Portal weights split the near cap by drawn x weight; empty or equal weights give the unweighted split (`frame_budget.rs:646`, `frame_budget_pass.gd:182-194`)
+- The GEM_MIN floor holds in the split unless the volumes' floors together exceed the gem cap (`frame_budget.rs:646`)
+- Splat triangles stay outside the limit; at most 2 splat calls are reserved before extras are priced (`frame_budget.rs:378`)
+- The splat tier has its own governor with the same thresholds and a frame-time ceiling of tier 2 (`xr-client/rust/src/splat_governor.rs`)

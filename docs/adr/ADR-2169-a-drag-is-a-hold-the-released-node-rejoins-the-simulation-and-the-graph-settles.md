@@ -140,7 +140,7 @@ Governed change in `51982453a..91313d934` (branch `fix/golden-thread-2026-12-20`
 
 - Socket handlers (`b4b9f7dbe`, register VCX-01): every `/wss` carrier (signed subprotocol, bearer token, dev-only `?token=`, the `authenticate` frame) now extracts a credential and calls one shared check, `ws_auth::verify`, which also resolves the caller's role from the role store as REST does. Drag frames need `WriteGraph`; pin and unpin need `WriteGraph` and the power-user flag, as `/api/physics/nodes/pin`. A Viewer can no longer drag or pin over the socket. The dev-only paths (`dev-session-token`, `VISIONCLAW_DEV_MODE`, `ALLOW_INSECURE_DEFAULTS`) are unchanged and still behind `cfg(any(debug_assertions, feature = "dev-auth"))`; the duplicate dev `?token=` read after the upgrade is removed. The drag-as-hold behaviour is unchanged; only who may drag changed.
 
-The decision holds.
+**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Re-verification — 2026-12-21 (`ed35652a5`)
 
@@ -152,7 +152,7 @@ The drag hold is untouched. The decision holds.
 
 Governed change on branch `feat/adr-followups-b-2026-12-21`, from `57e2960d6`: `src/handlers/socket_flow_handler/position_updates.rs` and `types.rs` (`33aeaec2a`): the drag and pin handlers are reached only through `handle_layout_write`, which reads the caller's role first (ADR-2010). A hold now also ends when its owner may no longer drag, beside `nodeDragEnd`, the timeout and a disconnect; the node rejoins the simulation as in those cases. Message order, the two-node limit, coalescing and the pin messages are unchanged.
 
-**The decision holds.** Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.
 
 ## Re-verification — 2026-12-22 (`5b27585e1`)
 
@@ -161,7 +161,7 @@ Governed changes in `ed35652a5..5b27585e1`, where the finished branches of 2026-
 - `src/handlers/socket_flow_handler/position_updates.rs`: the sender's role is read again on every drag and pin, and a refusal is answered with `layoutWriteRefused` and its reason.
 - `src/handlers/socket_flow_handler/types.rs`: the connection records whether its identity came from the development token, and whether the client was told that its drag is refused.
 
-**The decision holds.** Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).
+**Not checked clause by clause** (corrected 2026-12-26). Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).
 
 ## Re-verification — 2026-12-22 (`e2d81189c`)
 
@@ -173,7 +173,7 @@ The socket sign-in branch and its later tests are merged; comments, some test na
 
 - `src/handlers/socket_flow_handler/types.rs`: the socket branch's change, which its own note in this record describes; the merge altered nothing in it.
 
-**The decision holds.** At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
+**Not checked clause by clause** (corrected 2026-12-26). At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
 
 ## Re-verified 2026-12-23 (node holds while physics is off)
 
@@ -185,13 +185,13 @@ Item by item against the merged tree, by reading the code and with the library t
 - Item 10: `constraints_act_through_a_hold_the_settle_window_and_warmup` still covers it.
 The measured figures above were not taken again.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-23 (`1eb37f599`, unused kernels removed)
 
 The hold overlay, the pinned mask and the settle window are untouched; the changes are deleted kernels and the source of the community centres.
 
-**The decision holds.** The 44 force-kernel tests passed on an RTX A6000 with the change.
+**Not checked clause by clause** (corrected 2026-12-26). The 44 force-kernel tests passed on an RTX A6000 with the change.
 
 ## Re-verified 2026-12-23 (`65727989b`, neighbours follow a held node)
 
@@ -220,19 +220,19 @@ ADR-2241 (proposed): with physics off, a graph that was never laid out first get
 - During the initial layout items 3 to 9 apply as with physics on. A hold does not extend it, and it may end while a node is held; item 12 then applies.
 - `hold_registry.rs`, `step_overrides` and the hold handlers are untouched.
 
-**The decision holds.** Checked by reading the diff; the server library's tests gave 2329 passed, 0 failed, 45 ignored.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the server library's tests gave 2329 passed, 0 failed, 45 ignored.
 
 ## Re-verified 2026-12-23 (review of the initial layout)
 
 Since `ba2996527` the actors change in one branch of the orchestrator (a failed initial layout is reported as off, ADR-2241) and in tests. `hold_registry.rs`, `step_overrides`, the hold handlers and item 12 are untouched.
 
-**The decision holds.** Checked by reading the diff; the server library's tests gave 2335 passed, 0 failed, 46 ignored.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the server library's tests gave 2335 passed, 0 failed, 46 ignored.
 
 ## Re-verified 2026-12-23 (`a034ffa42`, the revamp branches on main)
 
 The held-node change and the kernel clean-up from main now stand beside the initial layout (ADR-2241). Each was checked against this record on its own branch; no text of theirs overlaps. During an initial layout a held node's neighbours follow it (item 11), because steps run; once it ends, item 12 applies and they do not.
 
-**The decision holds.** Checked by reading the merged tree, with its tests: the server workspace (4,669 passed; the one failure was the process-spawn list, corrected in `a034ffa42`) and the GPU tests on an RTX A6000 (160 passed).
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the merged tree, with its tests: the server workspace (4,669 passed; the one failure was the process-spawn list, corrected in `a034ffa42`) and the GPU tests on an RTX A6000 (160 passed).
 
 
 ## Re-verified 2026-12-23 (`753963027`, access follows the stored role)
@@ -241,7 +241,7 @@ The held-node change and the kernel clean-up from main now stand beside the init
 
 The features withdrawn by ADR-2247 left these paths, and `revamp/land` was merged. What this decision relies on is still there; this branch only deletes in these files.
 
-**The decision holds.** Checked by reading the diff; the server, GPU and client suites pass.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the server, GPU and client suites pass.
 
 **Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
@@ -249,13 +249,13 @@ The features withdrawn by ADR-2247 left these paths, and `revamp/land` was merge
 
 On the socket a drag and a pin now both ask for Editor (ADR-2245, on main). Who may hold a node changes with it; what a hold does, and the initial layout (ADR-2241), do not.
 
-**The decision holds.** Checked by reading both sides' diffs in the merged tree; the server workspace tests gave 4,674 passed, 0 failed, 162 ignored.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading both sides' diffs in the merged tree; the server workspace tests gave 4,674 passed, 0 failed, 162 ignored.
 
 ## Re-verified 2026-12-24 (`ec0f1129d`, ADR-2260)
 
 `types.rs`: a socket that stops also gives up its seat in a room. Its holds are released as before. The room is told what a person holds by that person's client and takes no part in a hold.
 
-**The decision holds.** Checked by reading the diff; the server's library tests gave 2,293 passed, 0 failed, 43 ignored, with `desk_presence` (11), `speech_socket_auth` (58) and `xr_room_admission` (14) all passing.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the server's library tests gave 2,293 passed, 0 failed, 43 ignored, with `desk_presence` (11), `speech_socket_auth` (58) and `xr_room_admission` (14) all passing.
 
 ## Re-verified 2026-12-24 (`cf23e9980`, the saved layout)
 
@@ -297,7 +297,7 @@ The GPU clean-up on main (#106, ADR-2238) is merged in; its own check is above. 
 
 The merge joins two sides that were each verified above. The only file outside the records that both changed is `GraphManager.tsx`, in separate places: main moved the layout request into a hook, this branch mounts the room marks.
 
-**The decision holds.** Checked by comparing the files each side changed since `82e88b6c4`.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by comparing the files each side changed since `82e88b6c4`.
 
 ## Re-verified 2026-12-24 (`c3b1e7c09`, one engine per start)
 
@@ -612,13 +612,13 @@ of semantic_dag node by node. Both approved by an independent reader by checksum
 
 `execution.rs`: `clusterStrength` is used as stored, without a second clamp and without its own 0.0001 threshold; 0 is off. The hold and the release are untouched.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`e280a0d99`, merge with candidate-8)
 
 The two branches read above are joined. `execution.rs`: one side applies the community pull as stored, so it also runs between 0 and 0.0001; the other only adds a measurement.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-26 (`462254797`, feat(gpu): a level alone decides the height of its nodes)
 
@@ -645,7 +645,7 @@ Missing columns are looked for and added under the write lock, in one transactio
 
 **The code differs from this record in the points below.** 12 clauses hold, 1 differ, 2 cannot be shown from the source, 1 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
-50 earlier sections above claimed that the decision holds although nobody had checked it; they say so now.
+65 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
 **Differs**
 
@@ -662,7 +662,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 
 - 1. A drag is a hold owned by the client that made it, not a pin (`src/handlers/socket_flow_handler/position_updates.rs:219-285`, `src/actors/gpu/hold_registry.rs:71-128`)
 - 2. Explicit pins are separate and survive a hold's release (`src/handlers/socket_flow_handler/position_updates.rs:771-860`, `src/actors/gpu/hold_registry.rs:101-113`)
-- 4. Reheat is withheld during a hold and a grab clears it; damping-only writes do not re-arm; one-shot 0.05 impulse; changed … (`src/actors/gpu/force_compute_actor.rs:5248`)
+- 4. Reheat is withheld during a hold and a grab clears it; damping-only writes do not re-arm; one-shot 0.05 impulse; changed fields logged (`src/actors/gpu/force_compute_actor.rs:5248`)
 - 5. While held, global_speed has a floor of 2.0 and damping is the stored value (`src/actors/gpu/force_compute_actor.rs:5186`)
 - 6. Transient exception to ADR-2140; stored settings are not changed (`src/actors/gpu/force_compute_actor.rs:2612-2626`)
 - 7. One snapshot stream; the drag path does not broadcast; /api/layout/status reports real values (`src/handlers/socket_flow_handler/position_updates.rs:680-692`, `src/handlers/layout_handler.rs:264-298`)
@@ -670,5 +670,5 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - 9. Gain of 20 on spring_k and max_force while held; springs end at release; fresh snapshot per grab (`src/utils/unified_gpu_compute/mod.rs:65`, `execution.rs:1238-1241`)
 - 10. Constraints still apply during a hold and are uploaded only on change (`src/actors/gpu/force_compute_actor.rs:2263-2300`, `src/utils/unified_gpu_compute/memory.rs:677-702`)
 - 11. The hand leads: lead share 0.3 fading by 64/links, mask 2 for held and 1 for pinned, stiffness unchanged (`src/utils/unified_gpu_compute/mod.rs:70`, `force_compute_actor.rs:866-874`)
-- 12. With physics off, a held node may still be moved and all others stay still (items 3 to 9 also apply during an initial layout, … (`src/actors/gpu/force_compute_actor.rs:66`, `src/actors/physics_orchestrator_actor.rs:1272`)
+- 12. With physics off, a held node may still be moved and all others stay still (items 3 to 9 also apply during an initial layout, per ADR-2241) (`src/actors/gpu/force_compute_actor.rs:66`, `src/actors/physics_orchestrator_actor.rs:1272`)
 - 13. A message may name the page: the name decides, page_in_graph refusal, a drag keeps its page, own pins can be released (`src/handlers/socket_flow_handler/position_updates.rs:136-187`, `own_pins.rs`)

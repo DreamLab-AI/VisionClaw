@@ -430,7 +430,7 @@ Governed change in `57e2960d6..9f92ab6b5` (branch `feat/visibility-conformance-2
 
 Governed change on branch `feat/adr-followups-b-2026-12-21`, from `57e2960d6`: `src/services/github_sync_service.rs` (`6cca64519`): `SyncScope::rules_for` passes the vocabulary itself to `Rules::for_path` instead of its version number, and two comments changed. The corpus vocabulary is version 3, so every page keeps its reading; a vocabulary below 3 now stops the sync, as one that will not load already did. Provenance ranking of `subClassOf` edges is untouched.
 
-**The decision holds.** Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.
 
 ## Re-verification — 2026-12-22 (`5b27585e1`)
 
@@ -438,7 +438,7 @@ Governed changes in `9f92ab6b5..5b27585e1`, where the finished branches of 2026-
 
 - `src/services/github_sync_service.rs`: a page now held back or gone is withdrawn from the stores, a changed publication rule re-reads every page, and the rule takes the vocabulary itself. Both branches' changes were read together after the merge.
 
-**The decision holds.** Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).
+**Not checked clause by clause** (corrected 2026-12-26). Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).
 
 ## Re-verification — 2026-12-22 (`fc5075037`)
 
@@ -446,7 +446,7 @@ The socket sign-in branch and its later tests are merged; comments, some test na
 
 - `src/services/github_sync_service.rs`: example names only: one folder and one page now have invented names.
 
-**The decision holds.** At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
+**Not checked clause by clause** (corrected 2026-12-26). At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
 
 ## Re-verification — 2026-12-23 (`04e751249`)
 
@@ -460,13 +460,13 @@ The socket sign-in branch and its later tests are merged; comments, some test na
 
 The merged tree of the revamp branches. `src/actors/gpu/force_compute_actor.rs`: the freeze switch, the single `wake`, and what a graph change resets. How a hierarchical edge is recognised and ranked is unchanged.
 
-**The decision holds.** Checked by reading the diff; no test was run for this stamp.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; no test was run for this stamp.
 
 ## Re-verified 2026-12-23 (node holds while physics is off)
 
 `force_compute_actor.rs` changes in one comment only. No behaviour changes.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-23 (`1eb37f599`, unused kernels removed)
 
@@ -476,7 +476,7 @@ The merged tree of the revamp branches. `src/actors/gpu/force_compute_actor.rs`:
 
 `force_compute_actor.rs` changes only how the pinned mask is built. DAG ranking is untouched.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-23 (`19e100494`, the revamp branches together)
 
@@ -488,25 +488,25 @@ The unused-kernel removal (`1eb37f599`) and the held-node change (`65727989b`) w
 
 `force_compute_actor.rs`: an initial layout when physics is stored off (ADR-2241). How a hierarchical edge is recognised and ranked is unchanged.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-23 (review of the initial layout)
 
 `force_compute_actor.rs` changes in tests only since `ba2996527`. DAG ranking is untouched.
 
-**The decision holds.** Checked by reading the diff; the server library's tests gave 2335 passed, 0 failed, 46 ignored.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the server library's tests gave 2335 passed, 0 failed, 46 ignored.
 
 ## Re-verified 2026-12-23 (`a034ffa42`, the revamp branches on main)
 
 The held-node change and the kernel clean-up from main now stand beside the initial layout (ADR-2241). Each was checked against this record on its own branch; no text of theirs overlaps. DAG ranking is untouched by all three.
 
-**The decision holds.** Checked by reading the merged tree, with its tests: the server workspace (4,669 passed; the one failure was the process-spawn list, corrected in `a034ffa42`) and the GPU tests on an RTX A6000 (160 passed).
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the merged tree, with its tests: the server workspace (4,669 passed; the one failure was the process-spawn list, corrected in `a034ffa42`) and the GPU tests on an RTX A6000 (160 passed).
 
 ## Re-verified 2026-12-23 (`6581f3852`, withdrawn features)
 
 The features withdrawn by ADR-2247 left these paths, and `revamp/land` was merged. What this decision relies on is still there; this branch only deletes in these files.
 
-**The decision holds.** Checked by reading the diff; the server, GPU and client suites pass.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the server, GPU and client suites pass.
 
 ## Re-verified 2026-12-24 (`cf23e9980`, the saved layout)
 
@@ -594,7 +594,7 @@ Main and the fixes from the review of pins that follow their page are in: a pin 
 
 `src/services/github_sync_service.rs`: after a sync that read its source completely, outdated copies are deleted from the markdown mirror (ADR-2040). What the sync writes to the stores is unchanged.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`1f53ebeae`, pages that share a node are reported)
 
@@ -616,7 +616,7 @@ Results carry the numbering they were worked out for; values move with their pag
 
 The merge joins two sides that were each verified above. In `github_sync_service.rs` they are apart: main names pages that share a node before the loop over the files, this branch deletes old copies after a complete sync.
 
-**The decision holds.** Checked by comparing the changes of each side since `2729afd71`.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by comparing the changes of each side since `2729afd71`.
 
 ## Re-verified 2026-12-24 (`da760e474`, GPU tests that did not run do not count)
 
@@ -660,19 +660,19 @@ The cited code holds.
 
 `src/services/github_sync_service.rs`: a page that an incomplete listing leaves out stays, syncs over one database take turns, and the markdown mirror takes the texts a sync read (ADR-2040). Edges and their labels are made as before.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`1fe57eeac`, merge with main after #130)
 
 The merge joins two sides that were each verified above. In the files this record governs they touch different places: main adds the numbering that analytics follow, this branch the rules for shares, incomplete listings and the mirror.
 
-**The decision holds.** Checked by comparing the changes of each side.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by comparing the changes of each side.
 
 ## Re-verified 2026-12-24 (`ed004f546`, links to hidden pages, shares judged by identity)
 
 `src/services/github_sync_service.rs` also puts the aliases of a page on its node, and the recorded publication rule has a new name, so the next sync reads every page once. Which pages are public is as before.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`0a2e6d2ec`, one file per node)
 
@@ -701,7 +701,7 @@ Merging #148, #150, #151 and #154 onto main changes the files this record cites 
 
 `src/services/github_sync_service.rs` records the names of the pages it does not publish, and reads every page once for that (ADR-2040). Which pages are public, and what is stored of them, is as before. The sync now marks that record as open before it writes the first page and as settled at the end; pages that cannot be read are counted in the log.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`4237fed0b`, ontology totals)
 
@@ -735,25 +735,25 @@ Unmeasured GPU, frame and network figures and the inference depth are null inste
 
 `src/services/github_sync_service.rs` works out each admitted page's approval state, writes it on the node as `approval_state` and counts the published pages. Nothing is admitted, refused or hidden by it. Ranks and labels are untouched.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`86e89e892`, ADR-2267 merged with main)
 
 The merge joins two sides that were each verified above. In `src/services/github_sync_service.rs` this branch adds the approval states, and the roster as a part of the publication rule, so that a changed roster has every page read again without a cleared graph. Edges and their labels are made as before.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-24 (`5576cf558`, merge with main after #130)
 
 The merge joins two sides that were each verified above. In the files this record governs they touch different places: main adds the numbering that analytics follow, this branch the approval states, the roster in the publication rule and the removals of ADR-2267.
 
-**The decision holds.** Checked by comparing the changes of each side.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by comparing the changes of each side.
 
 ## Re-verified 2026-12-25 (`790974b74`, server-tidy with the fifth candidate)
 
 `github_sync_service.rs`: a sync reports each published page's approval state (ADR-2267), the roster is part of the publication rule, and a full sync that was stopped is done again. Ranks and labels are untouched.
 
-**The decision holds.** Checked by reading the diff to main.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff to main.
 
 ## Re-verified 2026-12-25 (`3c5c8674c`, Sixth candidate)
 
@@ -851,13 +851,13 @@ engine-breaks 030047862 and spoken-replies e20b6edd2
 
 `github_sync_service.rs` changed in when it reads every page and in what its answer says. How the hierarchy is read is untouched.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`0304c371c`, a refill that was stopped goes on)
 
 `github_sync_service.rs`: a sync that fills an emptied store notes it first and goes on after a stop or an error. How the hierarchy is read is untouched.
 
-**The decision holds.** Checked by reading the diff.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
 
 ## Re-verified 2026-12-25 (`bcdccbb1d`, Eighth bundle: reviewed parts together)
 
@@ -920,17 +920,17 @@ Missing columns are looked for and added under the write lock, in one transactio
 
 **Every clause in force holds in the source.** 10 clauses hold, 0 differ, 0 cannot be shown from the source, 1 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
-44 earlier sections above claimed that the decision holds although nobody had checked it; they say so now.
+66 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
 
 **Holds**
 
-- The DAG ranker layers an edge only when it asserts class subsumption (source rdfs:subClassOf target), source = child, target = … (`src/actors/gpu/force_compute_actor.rs:897-914`)
+- The DAG ranker layers an edge only when it asserts class subsumption (source rdfs:subClassOf target), source = child, target = parent (`src/actors/gpu/force_compute_actor.rs:897-914`)
 - Explicit labels is_subclass_of / subclass_of / SUBCLASS_OF count (`crates/visionclaw-domain/src/models/edge.rs:289-292`)
 - hierarchical / HIERARCHICAL counts only when owl_property_iri is rdfs:subClassOf; the label alone never does (`crates/visionclaw-domain/src/models/edge.rs:293-297`, `src/services/github_sync_service.rs:3047-3056`)
 - Domain-root spokes carry their own label, domain_member (`src/services/github_sync_service.rs:4036-4047`, `edge.rs:12`)
 - domain_member keeps the spring configuration the spokes had before (`src/services/semantic_type_registry.rs:391-412`, `crates/visionclaw-domain/data/relations.yaml:275-277`)
 - Reasoner-materialised subclass edges carry rdfs:subClassOf provenance (`src/services/inferred_edge_materialiser.rs:71-78`)
 - Follow-up 2026-10-02: one stable root id per domain, derived from the slug (`src/services/github_sync_service.rs:3841-3844`)
-- Follow-up 2026-10-02: every sync reconciles roots and spokes (stale roots and their edges purged, … (`src/services/github_sync_service.rs:3917-4029`, `src/app_state.rs:623`)
+- Follow-up 2026-10-02: every sync reconciles roots and spokes (stale roots and their edges purged, hierarchical/duplicate/non-member spokes removed, roots rewritten only when different, only missing … (`src/services/github_sync_service.rs:3917-4029`, `src/app_state.rs:623`)
 - ADR-2192 note: with materialiseDomainRoots off, the roots are purged (`src/services/github_sync_service.rs:3946-3948`, `src/settings/models.rs:113`)
-- Later notes (dafad6819, e867a419e, 25-26 Dec): DAG Layering takes its levels from the same subclass links, longest way down, a … (`src/gpu/semantic_forces.rs:266-300`, `force_compute_actor.rs:916-966`)
+- Later notes (dafad6819, e867a419e, 25-26 Dec): DAG Layering takes its levels from the same subclass links, longest way down, a public page counting public parents only (`src/gpu/semantic_forces.rs:266-300`, `force_compute_actor.rs:916-966`)

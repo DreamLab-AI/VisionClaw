@@ -3,11 +3,11 @@ id: ADR-2124
 title: visionGraph admits a curated set of EL defined classes, and the corpus reasoner saturates restrictions whenever one is emitted
 date: 2026-10-05
 decision_status: accepted
-implementation_status: complete
+implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: fc5075037c38a941ffecacaf2cb3031f6ca1e633
+verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 verified_paths: [crates/vault-core/src/definition.rs, crates/vault-core/src/lib.rs, crates/vault-core/src/vocabulary.rs, crates/vault/src/whelk.rs, crates/vault/src/build/turtle.rs, crates/vault/src/build/mod.rs, crates/vault/src/validate.rs, crates/vault/src/model.rs, crates/vault/src/projection.rs, crates/vault/tests/defined_classes.rs]
 owner: jjohare
 review_trigger: the first `defines-as` key accepted into ontology/vocabulary.yaml; a corpus build whose wall time with Restrictions::Relevant exceeds the CI budget; any proposal to emit a non-EL class expression
@@ -152,7 +152,7 @@ Governed change in `57e2960d6..9f92ab6b5` (branch `feat/visibility-conformance-2
 
 Governed change on branch `feat/adr-followups-b-2026-12-21`, from `57e2960d6`: `6cca64519` changes test vocabularies from version 1 to 3 in the governed files, passes the vocabulary to the publication rules, and removes the vocabulary 2 branches of `vocabulary.rs` and `validate.rs`. Admission of defined classes and the saturation rule are untouched; `defined_classes` passes.
 
-**The decision holds.** Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.
+**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.
 
 ## Re-verification — 2026-12-22 (`5b27585e1`)
 
@@ -167,7 +167,7 @@ Governed changes in `9f92ab6b5..5b27585e1`, where the finished branches of 2026-
 - `crates/vault/src/validate.rs`: the retired `human:` spelling is an `INVALID_STAMP` error; the class checks are unchanged.
 - `crates/vault/tests/defined_classes.rs`: fixtures declare vocabulary 3.
 
-**The decision holds.** Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).
+**Not checked clause by clause** (corrected 2026-12-26). Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).
 
 ## Re-verification — 2026-12-22 (`3c649bac5`)
 
@@ -179,7 +179,7 @@ Governed changes in `5b27585e1..94ec690d8`:
 
 - `crates/vault-core/src/lib.rs`: one new module, `header_edit`.
 
-**The decision holds.** At the merge `0a25cc90a` the workspace's tests gave 4474 passed and 36 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), and the list of process spawns, which lacked `crates/vault/src/history.rs` and passes at `94ec690d8`. `vault` passes with `apply` (438), with default features, and with none (415).
+**Not checked clause by clause** (corrected 2026-12-26). At the merge `0a25cc90a` the workspace's tests gave 4474 passed and 36 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), and the list of process spawns, which lacked `crates/vault/src/history.rs` and passes at `94ec690d8`. `vault` passes with `apply` (438), with default features, and with none (415).
 
 ## Re-verification — 2026-12-22 (`fc5075037`)
 
@@ -187,4 +187,33 @@ The socket sign-in branch and its later tests are merged; comments, some test na
 
 - `crates/vault/src/build/mod.rs`: comments only.
 
-**The decision holds.** At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
+**Not checked clause by clause** (corrected 2026-12-26). At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
+
+## Checked 2026-12-26 at `2092e3cfe`, clause by clause
+
+**The code differs from this record in the points below.** 9 clauses hold, 1 differ, 2 cannot be shown from the source, 1 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
+
+4 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
+
+**Differs**
+
+- What follows from a definition does not reach the inferred links: the build uses a plain walk over the subclass links, and the server does not read `defines-as`. (VC-DEFINED-CLASSES-NOT-INFERRED)
+
+The decision is not changed by this note. The ids are rows of the open-work register.
+
+**Not shown**
+
+- D1: adding the defines-as key to the corpus vocabulary is a signed Schema change
+- D3: a defined class is admitted only with a named owner and a wanted classification; tens, not thousands
+
+**Holds**
+
+- D1: defines-as takes a conjunction of named classes and existentials, emitted as owl:equivalentClass if the vocabulary has the key (`crates/vault-core/src/definition.rs:66`, `crates/vault/src/build/turtle.rs:427-450`)
+- Amended: an existential needs restriction: true and no transitive property in its sub/super-property closure (`crates/vault-core/src/vocabulary.rs:836-869`)
+- D2: vault validate refuses non-EL constructs with NON_EL_DEFINITION (`crates/vault-core/src/definition.rs:78`, `crates/vault/src/validate.rs:637-690`)
+- D4: Relevant mode if the graph has a definition, else Skip; the production path never uses Include, only tests do (`crates/vault/src/whelk.rs:506-533`)
+- D4: Relevant keeps only existentials whose property is a sub- or super-property of one used in a definition (`crates/vault/src/whelk.rs:231`)
+- D4: the build logs the restrictions mode and the number kept (`crates/vault/src/build/mod.rs:354-360`)
+- Amended: over 2,000 kept transitive existentials, reasoning is refused (WHELK_RELEVANT_CAP) and vault build exits 2 (`crates/vault/src/whelk.rs:432`, `crates/vault/src/main.rs:1244-1246`)
+- Amended: one bad term drops the whole definition, and a definition naming a private page is withheld whole (`crates/vault/src/build/turtle.rs`, `crates/vault/src/projection.rs:360-363`)
+- D5: a subsumption entailed by a definition lands in ontology-inferred.ttl and is not written back into a page (`crates/vault/src/build/mod.rs:383-386`, `build/mod.rs:1150-1212`)
