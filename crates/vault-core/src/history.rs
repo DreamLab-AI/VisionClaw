@@ -196,7 +196,13 @@ fn every_change(beside: &Path, spec: &str) -> Result<Vec<(String, String)>, Stri
         .output();
     let commits = commits.wait().map_err(failed)?;
     let changes = changes.map_err(failed)?;
-    if !commits.success() || !changes.status.success() {
+    if !commits.success() {
+        // Asked again for its reason: read beside the other's output, a long
+        // one would stop both.
+        git(beside, &["rev-list", "--all"])?;
+        return Err("git could not list its commits".into());
+    }
+    if !changes.status.success() {
         let said = String::from_utf8_lossy(&changes.stderr);
         return Err(format!(
             "git could not read it: {}",
@@ -565,6 +571,17 @@ mod tests {
         assert!(why(&page).contains(&blob));
         std::fs::write(&lost, kept).unwrap();
         assert_eq!(reviews_of(&page), Ok(Vec::new()));
+
+        // A commit lost: git says which.
+        let commit = run(&full, &["rev-parse", "HEAD~1"]);
+        let lost = full
+            .join(".git/objects")
+            .join(&commit[..2])
+            .join(&commit[2..]);
+        let kept = std::fs::read(&lost).unwrap();
+        std::fs::remove_file(&lost).unwrap();
+        assert!(why(&page).contains(&commit), "{}", why(&page));
+        std::fs::write(&lost, kept).unwrap();
 
         // A version too large to read.
         std::fs::write(&page, vec![b'x'; MAX_VERSION_BYTES + 1]).unwrap();

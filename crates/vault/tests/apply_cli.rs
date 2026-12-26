@@ -2898,6 +2898,72 @@ fn a_change_is_not_written_over_one_whose_signer_does_not_count() {
     assert_eq!(w.page(), page);
 }
 
+/// A page whose earlier signer the operator still trusts, and the corpus no
+/// longer lists, may be written over; but not when the next signer was told
+/// that it is verified.
+#[test]
+fn an_unlisted_signer_is_not_called_verified_to_the_next_one() {
+    let successor = "2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b";
+    let listed = |key: &str| {
+        format!(
+            "principals:\n  - did: did:nostr:{}\n    label: x\n    kind: human\n",
+            pk(key)
+        )
+    };
+    let w = World::new();
+    let roster = w.repo.join("ontology/attribution.yaml");
+    std::fs::write(&roster, listed(HUMAN)).unwrap();
+    std::fs::write(w.page_path(), long(BEFORE)).unwrap();
+    w.commit();
+    w.change(&long(AFTER));
+    std::fs::write(&roster, listed(successor)).unwrap();
+    w.commit();
+    let page = w.page();
+    let staged = w.repo.parent().unwrap().join("staged.md");
+    std::fs::write(&staged, page.replace("quality: 0.55", "quality: 0.65")).unwrap();
+    let files = ["--diff", staged.to_str().unwrap()];
+    let asked = ["--whole-page", "--forum-api", &w.forum_url];
+    w.propose_level("content", &[&files[..], &asked].concat());
+    let honest = w.last_proposal();
+    let told = &honest.page_check.as_ref().unwrap().verdict;
+    assert_eq!(told, "SIGNER UNKNOWN");
+    for verdict in ["VERIFIED", "SIGNER UNKNOWN"] {
+        let mut p = honest.clone();
+        p.page_check.as_mut().unwrap().verdict = verdict.into();
+        p.digest = p.recompute_digest();
+        let case_id = vault_core::apply::case_id_for(&p);
+        let content = serde_json::to_string(&p).unwrap();
+        let request = sign(
+            PROPOSER,
+            31402,
+            vec![tag(&["d", &case_id])],
+            content,
+            now() - 10,
+        );
+        w.relay.lock().unwrap().events.push(request.clone());
+        w.forum.lock().unwrap().raise(&request);
+        w.decide(successor, &request, "approve");
+        let mut cmd = w.command();
+        cmd.args(["apply", &case_id, "--forum-api", &w.forum_url])
+            .args(["--relay", &w.relay_url])
+            .arg("--data-dir")
+            .arg(&w.data)
+            .env(
+                "VISIONCLAW_DECISION_APPROVERS",
+                format!("{},{}", pk(HUMAN), pk(successor)),
+            )
+            .env("VAULT_NOSTR_SECRET", PROPOSER);
+        let run = World::run(cmd);
+        if verdict == "VERIFIED" {
+            assert_eq!(run.code, 2, "{}{}", run.stdout, run.stderr);
+            assert!(run.stdout.contains("[NOT_TOLD]"), "{}", run.stdout);
+            assert_eq!(w.page(), page);
+        } else {
+            assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
+        }
+    }
+}
+
 /// 3 says that nothing was written. When a killed run wrote the page and the
 /// forum is down for the next, the answer is 5.
 #[test]
