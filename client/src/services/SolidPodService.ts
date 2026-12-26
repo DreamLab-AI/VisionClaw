@@ -76,8 +76,8 @@ export interface PodInitResult {
   error?: string;
 }
 
-/** A view's name from its file name. One with a lone `%` in it is shown as it is stored. */
-const viewName = (file: string): string => { try { return decodeURIComponent(file); } catch { return file; } };
+/** The file a view is kept in. In an address `?` and `#` would end the name, and nginx refuses a lone `%`. */
+const viewFile = (name: string): string => `${sanitizePreferenceKey(name).replace(/[%?#]/g, (c) => encodeURIComponent(c))}.jsonld`;
 
 // ---------------------------------------------------------------------------
 // Service
@@ -173,12 +173,12 @@ class SolidPodService {
     pinnedNodes?: number[];
     nodeTypeVisibility?: Record<string, boolean>;
   }): Promise<boolean> {
-    const safeName = sanitizePreferenceKey(name);
+    const file = viewFile(name);
     const success = await this.inOwnPod(false, (structure) =>
-      putResource(`${structure.preferences}graph-views/${safeName}.jsonld`, {
+      putResource(`${structure.preferences}graph-views/${file}`, {
         '@context': 'https://schema.org',
         '@type': 'ViewAction',
-        '@id': `#${safeName}`,
+        '@id': `#${file.slice(0, -'.jsonld'.length)}`,
         name,
         dateCreated: new Date().toISOString(),
         ...viewData,
@@ -190,8 +190,17 @@ class SolidPodService {
   public async loadGraphView(name: string): Promise<Record<string, unknown> | null> {
     return this.readOwnPod<Record<string, unknown> | null>(null, async (structure) => {
       try {
-        const safeName = sanitizePreferenceKey(name);
-        return (await fetchJsonLd(`${structure.preferences}graph-views/${safeName}.jsonld`)) as Record<string, unknown>;
+        const folder = `${structure.preferences}graph-views/`;
+        const load = (file: string) => fetchJsonLd(folder + file) as Promise<Record<string, unknown>>;
+        const who = nostrAuth.getCurrentUser()?.pubkey;
+        return await load(viewFile(name)).catch(async (e: Error) => {
+          // Before its name was escaped, a view with one of these signs went into a file of a shorter or another
+          // name. It stays there; which view that file holds, only the name inside it tells.
+          if (!/[%?#]/.test(name) || !e.message.endsWith(': 404') || nostrAuth.getCurrentUser()?.pubkey !== who) throw e;
+          const old = await load(`${sanitizePreferenceKey(name)}.jsonld`);
+          if (old.name !== name) throw e;
+          return old;
+        });
       } catch { logger.warn(`Graph view "${name}" not found in Pod`); return null; }
     });
   }
@@ -209,8 +218,9 @@ class SolidPodService {
         const data = await response.json();
         const contains = data['ldp:contains'] || data['contains'] || [];
         const items: Array<{ '@id'?: string; url?: string }> = Array.isArray(contains) ? contains : [contains];
+        // The server lists file names as they are, not as they stand in an address.
         return items
-          .map((item) => { const url = item['@id'] || item.url || ''; const m = url.match(/\/([^/]+)\.jsonld$/); return m ? viewName(m[1]) : ''; })
+          .map((item) => { const url = item['@id'] || item.url || ''; const m = url.match(/\/([^/]+)\.jsonld$/); return m ? m[1] : ''; })
           .filter(Boolean);
       } catch { return null; }
     });

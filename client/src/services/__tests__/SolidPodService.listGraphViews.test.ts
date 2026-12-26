@@ -21,9 +21,10 @@ describe('listGraphViews', () => {
     expect(await solidPod.listGraphViews()).toEqual(['alpha']);
   });
 
-  it('one odd name does not hide the others', async () => {
-    fetchWithAuth.mockResolvedValue(new Response(JSON.stringify({ 'ldp:contains': [{ '@id': '/x/100%.jsonld' }, { '@id': '/x/AI%20Research.jsonld' }] })));
-    expect(await solidPod.listGraphViews()).toEqual(['100%', 'AI Research']);
+  it('names each as its file is named, whatever signs are in it', async () => {
+    const names = ['100%', '50%', '50%25', 'a b', 'a%20b', 'what?', 'a#b'];
+    fetchWithAuth.mockResolvedValue(new Response(JSON.stringify({ 'ldp:contains': names.map((n) => ({ '@id': `/x/${n}.jsonld` })) })));
+    expect(await solidPod.listGraphViews()).toEqual(names);
   });
 
   it('a folder that was never created holds no views', async () => {

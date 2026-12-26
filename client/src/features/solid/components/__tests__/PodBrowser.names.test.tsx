@@ -1,0 +1,32 @@
+import React from 'react';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { expect, it, vi } from 'vitest';
+
+const pod = vi.hoisted(() => ({ fetchJsonLd: vi.fn() }));
+const file = vi.hoisted(() => ({ resource: { name: 'x' }, metadata: {}, isLoading: false, error: null, fetch: vi.fn(), save: vi.fn() }));
+vi.mock('../../../../services/SolidPodService', () => ({ default: pod }));
+vi.mock('../../hooks/useSolidPod', () => ({ useSolidPod: () => ({ podInfo: { exists: true, podUrl: '/p/' }, isLoading: false, error: null }) }));
+vi.mock('../../hooks/useSolidResource', () => ({ useSolidResource: () => file }));
+
+import { PodBrowser } from '../PodBrowser';
+import { ResourceEditor } from '../ResourceEditor';
+
+it('asks for the file picked, and calls it by its name', async () => {
+  pod.fetchJsonLd.mockResolvedValue({ 'ldp:contains': [{ '@id': '/p/what?.jsonld' }, { '@id': '/p/what' }] });
+  const picked = vi.fn();
+  render(<PodBrowser onResourceSelect={picked} />);
+  fireEvent.click(await screen.findByText('what?.jsonld'));
+  expect(picked).toHaveBeenCalledWith('/p/what%3F.jsonld');
+  expect(screen.getByRole('button', { name: 'what?.jsonld' })).toBeTruthy(); // the breadcrumb
+
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+  const row = screen.getAllByText('what?.jsonld').find((e) => e.tagName === 'SPAN')!.parentElement!;
+  fireEvent.mouseEnter(row);
+  fireEvent.click([...row.querySelectorAll('button')].pop()!);
+  expect(confirm).toHaveBeenCalledWith('Delete what?.jsonld?');
+});
+
+it('titles the editor with the name of the file', () => {
+  render(<ResourceEditor resourceUrl="/p/50%2525.jsonld" />);
+  expect(screen.getByText('50%25.jsonld')).toBeTruthy();
+});

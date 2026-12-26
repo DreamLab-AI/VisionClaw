@@ -233,6 +233,75 @@ describe('SolidPodService', () => {
       expect(resolvePath('http://visionclaw-jss:3030/npub1p/solid/x')).toBe('/solid/npub1p/solid/x');
     });
 
+    describe('a view name with a sign that means something in an address', () => {
+      const answer = (status: number, body: unknown = {}) => ({ ok: status < 400, status, json: async () => body });
+      const files = () => mockFetch.mock.calls.map(([url]) => String(url).split('/graph-views/')[1]).filter(Boolean);
+      /** The pod is there; its files answer as told, in turn, the last answer for good. */
+      const views = async (...answers: ReturnType<typeof answer>[]) => {
+        const { default: service } = await import('../SolidPodService');
+        mockFetch.mockReset().mockImplementation(async (url: string) =>
+          String(url).includes('/graph-views/') ? (answers.length > 1 ? answers.shift() : answers[0]) : pod);
+        return service;
+      };
+
+      it.each([['100%', '100%25'], ['what?', 'what%3F'], ['a#b', 'a%23b'], ['50%25', '50%2525'], ['5% or 6%?', '5%25 or 6%25%3F'], ['Q&A, v1.2', 'Q&A, v1.2']])('saves and loads "%s" in one file of its own', async (name, file) => {
+        const service = await views(answer(200));
+        expect(await service.saveGraphView(name, {})).toBe(true);
+        expect(await service.loadGraphView(name)).toEqual({});
+        expect(files()).toEqual([`${file}.jsonld`, `${file}.jsonld`]);
+        const put = mockFetch.mock.calls.find(([, init]) => init?.method === 'PUT');
+        expect(JSON.parse(put![1].body)).toMatchObject({ name, '@id': `#${file}` });
+      });
+
+      it.each([['a%20b', 'a%20b'], ['what?', 'what?'], ['a#b', 'a#b'], ['../50% of what?', '50% of what?']])('still finds "%s", saved before names were escaped', async (name, before) => {
+        const service = await views(answer(404), answer(200, { name }));
+        expect(await service.loadGraphView(name)).toEqual({ name });
+        expect(files()[1]).toBe(`${before}.jsonld`);
+      });
+
+      it('takes no other view for it', async () => {
+        const service = await views(answer(404), answer(200, { name: 'a#c' }));
+        expect(await service.loadGraphView('a#b')).toBeNull();
+        expect(files()).toHaveLength(2);
+      });
+
+      it.each([['100%', 500], ['mine', 404]])('looks nowhere else for "%s" after a %i', async (name, status) => {
+        const service = await views(answer(status));
+        expect(await service.loadGraphView(name)).toBeNull();
+        expect(files()).toHaveLength(1);
+      });
+
+      it('does not look again for somebody else', async () => {
+        const who = (await import('../nostrAuthService')).nostrAuth.getCurrentUser as Mock;
+        const first = who();
+        const service = await views(answer(200, { name: 'what?' }));
+        mockFetch.mockResolvedValueOnce(pod).mockImplementationOnce(async () => { who.mockReturnValue({ pubkey: 'other' }); return answer(404); });
+        try {
+          await expect(service.loadGraphView('what?')).rejects.toThrow(/changed/);
+          expect(files()).toEqual(['what%3F.jsonld']);
+        } finally {
+          who.mockReturnValue(first);
+        }
+      });
+
+      it('lists what was saved under names it can load, each its own', async () => {
+        // As the server does it: the query is no part of the name, an escaped sign is the sign, and names are listed raw.
+        const kept = new Map<string, unknown>();
+        const { default: service } = await import('../SolidPodService');
+        mockFetch.mockReset().mockImplementation(async (url: string, init?: RequestInit) => {
+          if (!String(url).includes('/graph-views/')) return pod;
+          const file = decodeURIComponent(new URL(url, 'http://localhost').pathname.split('/graph-views/')[1]);
+          if (init?.method === 'PUT') { kept.set(file, JSON.parse(String(init.body))); return answer(201); }
+          if (!file) return answer(200, { 'ldp:contains': [...kept.keys()].map((f) => ({ '@id': `/p/graph-views/${f}` })) });
+          return kept.has(file) ? answer(200, kept.get(file)) : answer(404);
+        });
+        const names = ['100%', '50%', '50%25', 'a b', 'a%20b', 'what?', 'what', 'a#b', 'a#c', '50%? of #1%', 'é & ü'];
+        for (const name of names) expect(await service.saveGraphView(name, {})).toBe(true);
+        expect((await service.listGraphViews())?.sort()).toEqual([...names].sort());
+        for (const name of names) expect((await service.loadGraphView(name))?.name).toBe(name);
+      });
+    });
+
     it('cleans the name it loads too, and calls an impossible one not found', async () => {
       const { default: solidPodService } = await import('../SolidPodService');
       mockFetch.mockReset().mockResolvedValueOnce(pod).mockResolvedValueOnce({ ok: true, json: async () => ({}) }).mockResolvedValueOnce(pod);

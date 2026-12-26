@@ -21,7 +21,7 @@ import {
 import { Separator } from '@/features/design-system/components/Separator';
 import { cn } from '@/utils/classNameUtils';
 import { useSolidPod } from '../hooks/useSolidPod';
-import { useSolidContainer, ContainerItem } from '../hooks/useSolidContainer';
+import { useSolidContainer, nameInAddress, ContainerItem } from '../hooks/useSolidContainer';
 
 interface TreeNodeProps {
   item: ContainerItem;
@@ -259,7 +259,7 @@ export const PodBrowser: React.FC<PodBrowserProps> = ({ onResourceSelect, classN
 
   const handleDelete = useCallback((path: string) => {
     // Confirm before delete
-    if (window.confirm(`Delete ${path.split('/').pop()}?`)) {
+    if (window.confirm(`Delete ${nameInAddress(path)}?`)) {
       // Deletion handled by container hook
       logger.debug('Delete requested:', path);
     }
@@ -286,7 +286,7 @@ export const PodBrowser: React.FC<PodBrowserProps> = ({ onResourceSelect, classN
 
     for (const part of currentPath) {
       accumulated = `${accumulated}/${part}`;
-      items.push({ name: part, path: accumulated });
+      items.push({ name: nameInAddress(part), path: accumulated });
     }
 
     return items;
