@@ -313,3 +313,18 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - Amended: a PTX identity mismatch stops GPU physics but not the server (`src/actors/gpu/force_compute_actor.rs:1174-1192`, `src/actors/gpu/gpu_resource_actor.rs:89-117`)
 - Amended: unified PTX loaded from a file must declare a 212-byte c_params; PTX compiled at run time is not checked for it (`crates/visionclaw-gpu/src/ptx_loader.rs:361-373`)
 - Amended: no PTX is embedded in the binary (by search)
+
+## Amendment — 2026-12-26 (a GPU build that cannot compile stops)
+
+The PTX fallback in the Decision covers PTX only. The three files the server links (`thrust_sort.cu`,
+`pagerank.cu`, `gpu_connected_components.cu`) had a second fallback this record did not describe: when `nvcc`
+failed, `build.rs` linked C functions that did nothing, so sorting and PageRank did no work and no error said so.
+That fallback is deleted. The build now stops, naming the file, `nvcc`'s own message and the settings to check.
+
+The loader no longer runs `nvcc`, and no longer searches old build folders by modification time. The first looked
+in a folder that holds no CUDA source, the second in one that does not exist in this workspace, so neither found
+anything. The runtime `nvcc` bypass and the modification-time scan named in the 2026-10-31 close-out are gone.
+The ISA rewrite, the PTX fallback, the validation and the identity check are unchanged.
+
+Test: `crates/visionclaw-gpu/tests/gpu_build_fails_loudly.rs` runs the real `build.rs` and `ptx_loader.rs` with a
+fake `nvcc`.

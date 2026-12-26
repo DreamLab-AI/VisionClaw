@@ -91,3 +91,8 @@ exist in the repository.
 
 Verification ran on the uncommitted working tree above the recorded SHA; `verified_paths` is
 empty for that reason.
+
+## Note — 2026-12-26 (one path fewer)
+
+The runtime `nvcc` fallback named above is deleted (ADR-2030, amendment of the same date). The runtime entry point
+stays for PTX files shipped beside the server, which `build.rs` may not have written.

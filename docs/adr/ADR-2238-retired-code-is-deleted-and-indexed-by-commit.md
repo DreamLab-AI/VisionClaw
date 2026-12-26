@@ -135,6 +135,8 @@ caller.
 | Kernel-timing store and its statistics, memory-usage fields, `GPUPerformanceMetrics`, `update_memory_usage`, `log_gpu_error` method | `ugc/metrics.rs`, `ugc/types.rs` | the PageRank log line, unchanged |
 | `execute_physics_step`, `download_csr`, `set_mode`, `build_relationship_gpu_buffer` | `ugc/execution.rs`, `ugc/memory.rs`, `src/gpu/semantic_forces.rs` | `execute_physics_step_with_bypass` |
 | `load_all_ptx_modules_sync`, `load_ptx`, `compile_ptx_fallback_sync`, `get_compiled_ptx_path_legacy`, `COMPILED_PTX_PATH` | `crates/visionclaw-gpu/src/ptx_loader.rs` | `load_ptx_module_sync` |
+| Do-nothing C stand-ins for the linked GPU functions, used when `nvcc` failed (last in `82fceb5d2`) | `src/utils/cuda_ffi_stubs.c`, the "PTX-only mode" of `crates/visionclaw-gpu/build.rs` | the build stops |
+| Kernel compilation by the running server (`compile_ptx_fallback_sync_module`, `detect_runtime_cuda_arch`, `effective_cuda_arch`) and the search of old build folders (last in `82fceb5d2`) | `crates/visionclaw-gpu/src/ptx_loader.rs` | the build compiles; `load_ptx_module_sync` names every place it looked |
 | `SafetyStatus`, `HealthLevel`, the `legacy` type aliases | `src/gpu/visual_analytics.rs`, `src/gpu/types.rs` | nothing used them |
 
 `init_communities_kernel`, which only the Louvain conformance test called, went on 2026-12-24 (`0c68f021e` has

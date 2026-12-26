@@ -232,6 +232,10 @@ build post-processes every compiled `.ptx`: it finds `.version 9.` and rewrites 
 `.version 9.0` in place. Both a failure to launch `nvcc` and a non-zero exit reach the
 fallback to pre-compiled PTX bundled in the crate / `/app` image
 (`ptx_policy::NvccOutcome::needs_fallback`). Empty or missing PTX panics the build.
+The three files the server links and calls directly (`thrust_sort.cu`, `pagerank.cu`,
+`gpu_connected_components.cu`) have no fallback: if `nvcc` cannot compile one, the build stops and
+prints what `nvcc` said. The server never compiles kernels itself. Without a usable PTX file it
+reports every place it looked.
 
 **Runtime identity (ADR-2030, 2026-10-31).** `build.rs` also emits `<MODULE>_PTX_TAG`, the
 `ptx_policy::content_tag` of the bytes it left on disk after the rewrite. Before loading,
