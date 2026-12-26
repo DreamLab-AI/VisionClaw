@@ -46,12 +46,25 @@ export function sanitizePreferenceKey(key: string): string {
   return sanitized;
 }
 
+/** What follows `/solid/` in an address on the host this page came from, or null. */
+function ownPodPath(address: string): string | null {
+  try {
+    const { hostname, pathname, search, hash } = new URL(address);
+    return hostname === window.location.hostname && pathname.startsWith('/solid/') ? pathname.slice('/solid/'.length) + search + hash : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Resolve a pod-relative path or absolute URL to a proxy-prefixed URL.
  * Rewrites Docker-internal JSS hostnames to the proxy path.
  */
 export function resolvePath(path: string): string {
   if (path.startsWith('http://') || path.startsWith('https://')) {
+    // Our own server, by whatever scheme and port it believes to be reached at: a proxy may have dropped both.
+    const own = ownPodPath(path);
+    if (own !== null) return `${SOLID_POD_BASE_URL}/${own}`;
     const jssPattern =
       /^https?:\/\/[^/]*(?:visionclaw-jss|jss|localhost)[^/]*(?::\d+)?\/(.*)$/;
     const match = path.match(jssPattern);

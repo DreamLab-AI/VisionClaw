@@ -26,8 +26,8 @@ The public key (`npub` / hex) is the user's stable, self-certifying identifier
 across the entire system. There is no authentication server holding secrets to
 steal — a user's identity *is* their private key.
 
-**Data sovereignty.** User-generated overlays, agent memories and personal
-preferences live in the user's Solid pod, not in the shared graph store. The
+**Data sovereignty.** Saved graph views, and whatever a user puts there, live in
+the user's Solid pod, not in the shared graph store. Agents' memory does not: it is in RuVector. The
 pod's own access rules (WAC) decide who may read it, and the owner sets them.
 
 **Semantic governance.** The OWL ontology layer expresses coarse-grained access

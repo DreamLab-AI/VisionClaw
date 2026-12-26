@@ -164,8 +164,8 @@ distributed transaction and no compensating-action framework in code.
 - **Agent memory has no erasure from VisionClaw.** The browser code that kept agents'
   memory in a pod, `deleteAgentMemory` with it, was never called and has gone
   (ADR-2238, 2026-12-26). An embedding row in RuVector stays, and stays searchable,
-  until somebody deletes it there. RuVector is an external Postgres store reached
-  only via MCP, with no delete-propagation hook. This is the single largest erasure hole.
+  until somebody deletes it there. RuVector is an external Postgres store, written
+  via MCP and read by the memory cloud, with no delete-propagation hook. This is the single largest erasure hole.
 - **No estate-wide erasure design.** There is no subject-erasure orchestration
   that spans GitHub content, Oxigraph graphs, SQLite state, RuVector vectors and
   the append-only provenance graph. `GRAPH_PROVENANCE` is append-only by design

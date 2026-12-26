@@ -98,6 +98,8 @@ export function useSolidPod(): UseSolidPodReturn {
       const success = await solidPodService.deleteResource(podInfo.podUrl);
       if (success) {
         setPodInfo({ exists: false });
+      } else {
+        setError('The server did not delete the pod. Everything in it is still there.');
       }
       return success;
     } catch (err) {

@@ -141,7 +141,8 @@ The client no longer has either: nothing called them. ADR-2238 names the last co
 ## Pod Structure
 
 The server names these folders when it is asked for a pod (`pod_structure` in `src/handlers/solid_proxy_handler.rs`).
-VisionClaw writes the graph views; the others are there for their owner.
+VisionClaw writes the graph views; the others are there for their owner. `POST /pods/init`, which the app uses, puts the
+npub in front twice, so the saved views lie in `/{npub}/{npub}/preferences/graph-views/`; `GET /pods/check` names it once.
 
 ```
 /{npub}/
