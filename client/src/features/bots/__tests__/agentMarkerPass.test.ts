@@ -4,7 +4,7 @@
  * (arrival at 60 and 120 fps, never past the edge, bit-constant once there, D5 no teleport).
  */
 import { describe, it, expect } from 'vitest';
-import { AgentMarkerPass, type MarkerPassInput, type MarkerRegistry } from '../agentMarkerPass';
+import { AgentMarkerPass, type MarkerPassInput, type MarkerRegistry, SceneEdgeWatch } from '../agentMarkerPass';
 import { AgentDriftFeed } from '../agentDriftFeed';
 import { separatedFrame } from '../../graph/triLayout';
 import { VIRTUAL_HOVER_LIFT, VIRTUAL_HOVER_RADIUS, VIRTUAL_AGENT_TTL_MS } from '../virtualAgents';
@@ -150,5 +150,28 @@ describe('presence and hiding', () => {
     for (let i = 0; i < 100; i++) p.step(input(reg, { nowMs: i * 100 }));
     const a = p.positions.get(A)!, b = p.positions.get(B)!;
     expect(dist(a)).toBeGreaterThan(dist(b) + 5);
+  });
+});
+
+describe('the scene edge', () => {
+  const at = (radius: number) => ({ centre: [0, 0, 0] as [number, number, number], radius });
+
+  it('is measured only while there are agents: at once, then every 30 frames', () => {
+    const watch = new SceneEdgeWatch();
+    let n = 0;
+    const measure = () => at(++n);
+    for (let i = 0; i < 100; i++) expect(watch.step(0, measure)).toBeNull();
+    expect(n).toBe(0);
+    expect(watch.step(1, measure)!.radius).toBe(1);
+    for (let i = 0; i < 29; i++) expect(watch.step(1, measure)!.radius).toBe(1);
+    expect(watch.step(1, measure)!.radius).toBe(2);
+    expect(watch.step(0, measure)).toBeNull();
+    expect(watch.step(1, measure)!.radius, 'the next agent finds the edge of now').toBe(3);
+  });
+
+  it('keeps the last one while the scene cannot be measured', () => {
+    const watch = new SceneEdgeWatch();
+    watch.step(1, () => at(5));
+    for (let i = 0; i < 40; i++) expect(watch.step(1, () => null)!.radius).toBe(5);
   });
 });

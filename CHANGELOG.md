@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 2026-12-26: fewer hitches in large graphs
+
+- The desktop colours all nodes again only when their analysis values change, no longer twice a second, and measures the
+  whole scene only while there are agents.
+
 ### 2026-12-26: older databases opened by two at once
 
 - When two programs open a decisions or KPI database from an earlier version at the same moment, both start. They could both

@@ -36,3 +36,31 @@ describe('analytics ingestion gate without the retired cluster toggles', () => {
     expect(nodeAnalyticsStore.getIndexedBuffer(new Map([['1', 0]]))).toBeNull();
   });
 });
+
+describe('what a position frame changes', () => {
+  const map = new Map([['1', 0], ['2', 1]]);
+  const of = (id: number, more: Record<string, number>) => ({ nodeId: id, centrality: 0.5, clusterId: 2, ...more }) as unknown as BinaryNodeData;
+  beforeEach(() => { setSettings({ visualisation: {} }); nodeAnalyticsStore.ingest([of(1, {}), of(2, {})]); });
+
+  it('keeps the buffer when the values are the ones it has', () => {
+    const buf = nodeAnalyticsStore.getIndexedBuffer(map);
+    nodeAnalyticsStore.ingest([of(1, {}), of(2, {})]);
+    expect(nodeAnalyticsStore.getIndexedBuffer(map)).toBe(buf);
+  });
+
+  it.each([['clusterId', 3, 0], ['anomalyScore', 0.25, 1], ['communityId', 7, 2], ['centrality', 0.75, 3], ['ssspDistance', 4, 4]])(
+    'makes a new one when %s of one node changes', (field, value, offset) => {
+      const buf = nodeAnalyticsStore.getIndexedBuffer(map);
+      nodeAnalyticsStore.ingest([of(1, {}), of(2, { [field]: value })]);
+      const now = nodeAnalyticsStore.getIndexedBuffer(map)!;
+      expect(now).not.toBe(buf);
+      expect(now[5 + offset]).toBe(value);
+    });
+
+  it('makes a new one when a node arrives', () => {
+    const three = new Map([...map, ['3', 2]]);
+    const buf = nodeAnalyticsStore.getIndexedBuffer(three);
+    nodeAnalyticsStore.ingest([of(3, { centrality: 0, clusterId: 0 })]);
+    expect(nodeAnalyticsStore.getIndexedBuffer(three)).not.toBe(buf);
+  });
+});

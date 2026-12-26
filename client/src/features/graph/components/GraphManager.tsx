@@ -18,14 +18,13 @@ import { PathLine } from '../paths/PathLine'
 import { TransientBeamsLayer, type BeamPositionResolver } from '../../visualisation/components/TransientBeamsLayer'
 import { VirtualAgentMarkers } from '../../visualisation/components/VirtualAgentMarkers'
 import { RoomMarks } from '../../room-presence/RoomMarks'
-import { agentMarkers, agentMarkerPosition, liveMarkerDeps } from '../../bots/agentMarkerPass'
+import { agentMarkers, agentMarkerPosition, liveMarkerDeps, SceneEdgeWatch } from '../../bots/agentMarkerPass'
 import { resolveNodeWorldPosition } from '../../visualisation/cameraFocus'
 import { drawnPositions, fillLabelPositions } from '../utils/drawnPositions'
 import { lerpLayoutTransition, slotDegrees } from '../utils/layoutTransition'
 import { separatedFrame } from '../triLayout'
 import { sceneFitBounds } from '../utils/sceneFitBounds'
 import { cloudFitInput } from '../hooks/useCameraAutoFit'
-import type { SceneEdge } from '../utils/agentNudge'
 import { useGraphVisualState, type GraphVisualMode } from '../hooks/useGraphVisualState'
 import { useGraphFiltering } from '../hooks/useGraphFiltering'
 import { useFpsMonitor } from '../hooks/useFpsMonitor'
@@ -170,8 +169,7 @@ const GraphManager: React.FC<GraphManagerProps> = ({ onDragStateChange }) => {
   const triFrame = useMemo(() => separatedFrame(), [])
   // The scene's edge, where finished agents stop: the bounding sphere the camera frames, from the
   // SERVER positions (so agents moving cannot grow it), refreshed twice a second.
-  const sceneEdgeRef = useRef<SceneEdge | null>(null)
-  const sceneEdgeTickRef = useRef(0)
+  const sceneEdge = useMemo(() => new SceneEdgeWatch(), [])
 
   // === Transient agent-action beams (0x23): where a beam starts ===
   //
@@ -437,20 +435,17 @@ const GraphManager: React.FC<GraphManagerProps> = ({ onDragStateChange }) => {
         if (rawProgress >= 1.0) transitionRef.current.active = false
       }
 
-      if (sceneEdgeRef.current === null || ++sceneEdgeTickRef.current >= 30) {
-        sceneEdgeTickRef.current = 0
-        const count = Math.min(graphData.nodes.length, Math.floor(positions.length / 3))
-        const b = sceneFitBounds(positions, count, cloudFitInput())
-        if (b) sceneEdgeRef.current = { centre: b.centre, radius: b.radius }
-      }
+      const markerDeps = liveMarkerDeps()
+      const edge = sceneEdge.step(markerDeps.registry.seenAt.size, () =>
+        sceneFitBounds(positions, Math.min(graphData.nodes.length, Math.floor(positions.length / 3)), cloudFitInput()))
 
       // The marker pass, once, after the copy: every agent's drawn point (hover beside its target, drift, the
       // finished-agent run) goes into the marker map, which is the only agent position (ADR-2142 / ADR-2135).
       agentMarkers.step({
-        ...liveMarkerDeps(),
+        ...markerDeps,
         resolveNode: resolveNodePosition,
         triFrame,
-        edge: sceneEdgeRef.current,
+        edge,
         nowMs: performance.now(),
         wallMs: Date.now(),
       })
