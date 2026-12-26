@@ -192,7 +192,7 @@ pub const DECISION_RELATION_KEYS: [&str; 5] = [
 ];
 
 /// The OKF actor that stamps a drafted decision page (`okf.actors.process`).
-fn drafting_process() -> String {
+pub(crate) fn drafting_process() -> String {
     format!("process:visionclaw/{}", env!("CARGO_PKG_VERSION"))
 }
 
@@ -239,8 +239,8 @@ fn unwikilink(items: &[String]) -> Vec<String> {
 ///   * `resource` = the decision URN (the old json-ld `@id`);
 ///   * `status: draft` — an elevated decision is a proposal until a human 31403
 ///     promotes it;
-///   * `generated: {by: process:visionclaw/<version>, at: <RFC3339>}` — the OKF
-///     trust stamp, carrying the *summary* provenance only;
+///   * `generated: {by: <the agent's did:nostr>, via: process:visionclaw/<version>,
+///     at: <RFC3339>}` — the OKF trust stamp, carrying the *summary* provenance only;
 ///   * the five causal edge sets as declared relation keys
 ///     ([`DECISION_RELATION_KEYS`]);
 ///   * `public: true`, as before — without it the §V4 gate reads every drafted
@@ -291,6 +291,7 @@ pub fn draft_decision_page(dec: &ElevatedDecision) -> (String, String) {
             by: dec.agent_did.clone(),
             at: dec.generated_at.clone(),
             rule: Some(drafting_process()),
+            via: Some(drafting_process()),
         }),
         title: Some(heading.clone()),
         extra_lists,
@@ -611,6 +612,10 @@ mod tests {
         assert_eq!(stamp.by, dec.agent_did, "attributed to the principal");
         assert_eq!(stamp.at, dec.generated_at);
         assert!(stamp
+            .via
+            .as_deref()
+            .is_some_and(|v| v.starts_with("process:visionclaw/")));
+        assert!(stamp
             .rule
             .as_deref()
             .is_some_and(|r| r.starts_with("process:visionclaw/")));
@@ -882,7 +887,7 @@ mod vocabulary_conformance {
                 considered_inputs: vec!["urn:agentbox:activity:in".into()],
                 governed_by: vec!["urn:agentbox:decision:policy".into()],
             },
-            agent_did: "did:nostr:0123456789abcdef".into(),
+            agent_did: format!("did:nostr:{}", "0123456789abcdef".repeat(4)),
             generated_at: "2026-09-22T00:00:00Z".into(),
             acsp_approved: false,
         };
@@ -895,6 +900,7 @@ mod vocabulary_conformance {
                 domain: "blockchain".into(),
                 referenced_by: vec!["Consensus Layer".into()],
             },
+            &format!("did:nostr:{}", "ab".repeat(32)),
         );
         vec![
             ("decision".to_string(), decision),
@@ -986,7 +992,7 @@ mod dump_for_vault_cli {
                 considered_inputs: vec![],
                 governed_by: vec![],
             },
-            agent_did: "did:nostr:0123456789abcdef".into(),
+            agent_did: format!("did:nostr:{}", "0123456789abcdef".repeat(4)),
             generated_at: "2026-09-22T00:00:00Z".into(),
             acsp_approved: false,
         };
@@ -1004,6 +1010,7 @@ mod dump_for_vault_cli {
                 domain: "blockchain".into(),
                 referenced_by: vec!["Consensus Layer".into()],
             },
+            &format!("did:nostr:{}", "ab".repeat(32)),
         );
         let parent = std::path::Path::new(&dir).parent().unwrap().to_path_buf();
         let cout = parent.join(cpath.rsplit('/').next().unwrap());

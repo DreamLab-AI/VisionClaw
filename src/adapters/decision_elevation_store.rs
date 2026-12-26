@@ -49,6 +49,7 @@ use serde::{Deserialize, Serialize};
 use crate::adapters::sqlite_enrichment_repository::{
     CaseState, EnrichmentProposal, Result, SqliteEnrichmentRepository,
 };
+use crate::services::acsp::events::ELEVATION_RISK_TIER;
 
 /// `enrichment_proposals.category` tag marking a decision-elevation case. Read
 /// paths filter on it so decision cases and enrichment cases stay disjoint.
@@ -73,6 +74,9 @@ pub struct DecisionCase {
     /// The signed kind-31402 that opened the case, recorded once after it was
     /// published ([`DecisionElevationStore::stamp_request`]).
     pub request_event_id: Option<String>,
+    /// The tier the request declares; the decide routes ask a written reason on it. `None` on a
+    /// case opened before elevations declared one.
+    pub risk_tier: Option<String>,
 }
 
 /// The `proposal_json` body — everything not already carried by a column.
@@ -88,6 +92,8 @@ struct CaseBody {
     opened_at_s: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     request_event_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    risk_tier: Option<String>,
 }
 
 impl DecisionCase {
@@ -110,6 +116,7 @@ impl DecisionCase {
             pr_url: None,
             opened_at_s,
             request_event_id: None,
+            risk_tier: Some(ELEVATION_RISK_TIER.as_str().into()),
         }
     }
 
@@ -122,6 +129,7 @@ impl DecisionCase {
             pr_url: self.pr_url.clone(),
             opened_at_s: self.opened_at_s,
             request_event_id: self.request_event_id.clone(),
+            risk_tier: self.risk_tier.clone(),
         };
         Ok(EnrichmentProposal {
             case_id: self.case_id.clone(),
@@ -149,6 +157,7 @@ impl DecisionCase {
             status: p.status.clone(),
             pr_url: body.pr_url,
             request_event_id: body.request_event_id,
+            risk_tier: body.risk_tier,
             // Fall back to the row's own creation stamp for a body written
             // before `opened_at_s` existed, so the TTL still has an anchor.
             opened_at_s: if body.opened_at_s > 0 {
@@ -391,6 +400,16 @@ mod tests {
         assert_eq!(got, c, "the whole case must survive the round trip");
         assert_eq!(got.status, "pending");
         assert!(got.pr_url.is_none());
+        // The decide routes read the tier here; a row from before it was declared has none.
+        let row = store.repo.get("vc-decelev-alpha").await.unwrap().unwrap();
+        assert_eq!(row.proposal_json["risk_tier"], "critical");
+        let mut older = row.clone();
+        older
+            .proposal_json
+            .as_object_mut()
+            .unwrap()
+            .remove("risk_tier");
+        assert_eq!(DecisionCase::from_row(&older).unwrap().risk_tier, None);
     }
 
     #[tokio::test]

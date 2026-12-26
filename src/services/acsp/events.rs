@@ -77,25 +77,6 @@ pub use gov::ActionRequest;
 /// `DecisionOutcome` discriminant (`amend`, `delegate`).
 pub use gov::ActionResponse;
 
-/// A kind-31402 request body as VisionClaw raises it: no declared risk tier,
-/// confidence, task properties or probe (the forum computes the effective
-/// tier from the panel's declared task properties).
-pub fn action_request(
-    fields: serde_json::Value,
-    reasoning: Option<String>,
-    context_url: Option<String>,
-) -> ActionRequest {
-    ActionRequest {
-        fields,
-        reasoning,
-        context_url,
-        risk_tier: None,
-        confidence: None,
-        task_properties: None,
-        probe: None,
-    }
-}
-
 // ── Broker-case projection tags (31402) ─────────────────────────────────────
 
 /// The `category` tag vocabulary of a 31402: exactly the six values of the forum
@@ -277,11 +258,18 @@ pub struct CaseSpec {
     pub request: ActionRequest,
 }
 
-/// Build a kind-31402 ActionRequest (broker case) event.
+/// The tier an elevation declares, in its signed request and on its case row. An approval opens a
+/// pull request against the public corpus, which nothing here can take back once it is merged and
+/// read: the forum's highest tier, so whoever decides writes down why (ADR-2110).
+pub const ELEVATION_RISK_TIER: gov::RiskTier = gov::RiskTier::Critical;
+
+/// Build a kind-31402 ActionRequest (broker case) event. A declared tier is in the content and in
+/// the `risk-tier` tag, as the contract's own example has it.
 pub fn build_action_request(spec: &CaseSpec) -> UnsignedAcspEvent {
+    let tier = spec.request.risk_tier;
     UnsignedAcspEvent {
         kind: KIND_ACTION_REQUEST,
-        tags: vec![
+        tags: [
             vec!["d".into(), spec.case_id.clone()],
             vec!["priority".into(), spec.priority.as_tag_value().into()],
             vec!["category".into(), spec.category.as_tag_value().into()],
@@ -291,7 +279,10 @@ pub fn build_action_request(spec: &CaseSpec) -> UnsignedAcspEvent {
             ],
             vec!["subject-id".into(), spec.subject_id.clone()],
             vec!["title".into(), spec.title.clone()],
-        ],
+        ]
+        .into_iter()
+        .chain(tier.map(|t| vec!["risk-tier".into(), t.as_str().into()]))
+        .collect(),
         content: serde_json::to_string(&spec.request).expect("ActionRequest serialises"),
     }
 }
@@ -997,11 +988,23 @@ mod forum_contract {
         assert!(ev.tags.iter().all(|t| !t[1].is_empty()));
     }
 
-    /// VisionClaw declares no tier or task properties on its 31402s: the forum
-    /// reads none from tags (`TaskProperties::from_tags`) or content. Which to
-    /// declare is an owner decision (ER-7); this pins today's honest "absent".
+    /// A declared tier is where the relay and the forum client read it: the tag and the content.
     #[test]
-    fn action_request_declares_no_tier_or_task_properties() {
+    fn a_declared_tier_is_in_the_tag_and_the_content() {
+        let mut spec = sample_spec(CaseCategory::KnowledgeEnrichment, SubjectKind::WorkArtifact);
+        spec.request.risk_tier = Some(ELEVATION_RISK_TIER);
+        let ev = build_action_request(&spec);
+        assert_tags_strictly_in_contract(&ev);
+        assert_forum_accepts(&ev);
+        assert_eq!(forum::extract_tag(&ev.tags, "risk-tier"), Some("critical"));
+        let parsed: forum::ActionRequest = serde_json::from_str(&ev.content).unwrap();
+        assert_eq!(parsed.risk_tier, Some(forum::RiskTier::Critical));
+    }
+
+    /// A request whose tier nobody named (a spoken command: its action is not known yet) says
+    /// nothing, in tags or content, and the relay's own default applies.
+    #[test]
+    fn a_request_without_a_tier_declares_none() {
         let ev = build_action_request(&sample_spec(
             CaseCategory::KnowledgeEnrichment,
             SubjectKind::WorkArtifact,

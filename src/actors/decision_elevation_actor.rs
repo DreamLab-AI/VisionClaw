@@ -46,6 +46,7 @@ use crate::adapters::sqlite_enrichment_repository::lifecycle::{
 use crate::adapters::sqlite_enrichment_repository::{
     CaseState, EnrichmentProposal, SqliteEnrichmentRepository,
 };
+use crate::services::acsp::events::ELEVATION_RISK_TIER;
 use crate::services::acsp::events::{
     ActionDef, ActionStyle, FieldDef, FieldType, LayoutHint, PanelDefinition, PanelSchema,
 };
@@ -1161,7 +1162,7 @@ fn case_spec_for(
             fields,
             reasoning: Some(reasoning),
             context_url: None,
-            risk_tier: None,
+            risk_tier: Some(ELEVATION_RISK_TIER),
             confidence: None,
             task_properties: None,
             probe: None,
@@ -1196,6 +1197,8 @@ mod tests {
         };
         let spec = case_spec_for(&dec, "vc-decelev-x", "Adopt finality gadget", "p.md", "d");
         let ev = build_action_request(&spec);
+        let tier = crate::services::acsp::events::extract_tag(&ev.tags, "risk-tier");
+        assert_eq!(tier, Some("critical"));
         let category = crate::services::acsp::events::extract_tag(&ev.tags, "category").unwrap();
         assert_eq!(category, "knowledge_enrichment");
         serde_json::from_value::<forum::broker::CaseCategory>(category.into())

@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 8d64f72a5cd8357c15ad92a7fb57fcbf5e4851b9
+verified_commit: f14d41e594419578feb7563ecc32cf228dac3e1b
 verified_paths: [src/services/intent_match.rs, src/services/kpi_compute.rs, src/actors/elevation_actor.rs, src/adapters/sqlite_kpi_repository.rs, src/adapters/sqlite_enrichment_repository.rs, src/handlers/broker_inbox_handler.rs, client/src/features/control-center/governance/brokerCaseQueue.ts, client/src/features/control-center/governance/AcspCaseQueue.tsx]
 owner: jjohare
 review_trigger: The forum half of EXP-AC-002/004/006 landing, or the first live case queue with real decided cases
@@ -131,7 +131,7 @@ sorts oldest first and badges each case's age.
    removes the row from the scan), not tested.
 4. The forum halves of EXP-AC-002, EXP-AC-004 and EXP-AC-006 are open. This ADR
    closes only the VisionClaw clauses.
-5. The server rationale gate reads the case's *declared* `risk_tier`, so an agent
+5. *Closed for elevations on 2026-12-26: see the last amendment.* The server rationale gate reads the case's *declared* `risk_tier`, so an agent
    that under-declares its own tier escapes it. *Restated 2026-10-02 after
    tracing the data path; the earlier text assumed the forum's tier would arrive
    on the case row.* It will not arrive there unaided:
@@ -599,3 +599,11 @@ Two points above are settled. HITL Precision reads the newest decision that an a
 ## After the review, 2026-12-26 at `8d64f72a5`
 
 In `sqlite_enrichment_repository.rs` only a comment and a test changed: the figures' query ranks an unsigned administrative write above a later recommendation, and a test now says so. The clauses hold.
+
+## Elevations declare a risk tier, 2026-12-26 at `163c0f5f8`
+
+Follow-on 5 is closed for the cases VisionClaw opens itself (VC-ELEVATION-RISK-TIER, on the owner's word to follow the recommendation). Both elevation actors declare `critical` (`ELEVATION_RISK_TIER` in `src/services/acsp/events.rs`): in the content and the `risk-tier` tag of the signed 31402, and on the case row. So the rationale gate fires on all three entries, and the relay computes `critical` for the case instead of its default. The reason for the highest tier: an approval opens a pull request against the public corpus. Not included: a spoken command declares no tier, because what it will do is not known when it is sent; the task-property triple on the panels is still the owner's policy choice; rows opened before this carry no tier and keep the old behaviour. The other clauses that rest on the two actors were read again and hold.
+
+## Who is answerable for a draft, 2026-12-26 at `f14d41e59`
+
+A page drafted for a concept names the server's own `did:nostr` key as the one answerable (`generated.by`) and the program in `generated.via`. It named the program in `by`, which the corpus's check refuses (`INVALID_STAMP`), so an approved draft could not have been merged as it was. The draft that is signed for and the draft that is applied stay the same bytes. Cases opened before this keep the draft they were opened with. The clauses hold.

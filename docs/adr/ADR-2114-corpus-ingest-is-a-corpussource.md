@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: [ADR-2096]
 superseded_by: []
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: f14d41e594419578feb7563ecc32cf228dac3e1b
 verified_paths: [src/services/page_parser.rs, src/services/corpus_source/mod.rs, src/services/corpus_source/local.rs, crates/visionclaw-domain/src/vault/mod.rs]
 owner: jjohare
 review_trigger: "a second CorpusSource becoming the default; any change to services::page_parser::parse_page delegating to vault_core::page::parse_page; a request to read `key:: value` metadata again"
@@ -285,3 +285,7 @@ Where an earlier section says, in any wording, that the decision holds or is una
 - The source identity is stored as corpus_source_identity and a change of source forces a full re-sync. (`github_sync_service.rs:70`)
 - Close-out 2026-10-30: key:: value lines and json-ld fences are body text everywhere. (`crates/visionclaw-domain/src/vault/mod.rs:27-32`, `page_parser.rs:447-467`)
 - Compose defaults to the local source, with the vault mounted read-only from an external volume. (`docker-compose.unified.yml:131-133`)
+
+## Who is answerable for a draft, 2026-12-26 at `f14d41e59`
+
+`crates/visionclaw-domain/src/vault/mod.rs`: the stamp of a page gains the optional key `via`. The port, both sources, their selection and the change markers do not touch it. The clauses hold.

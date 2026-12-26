@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 36170d76ee62ae105c8cedb99769ae90ab3626e7
+verified_commit: f14d41e594419578feb7563ecc32cf228dac3e1b
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -1376,3 +1376,11 @@ A connection's end now tells the orchestrator as well as the GPU actor (`Release
 ## Merged with the vault follow-ups, 2026-12-26 at `36170d76e`
 
 The library versions and the follow-ups of `vault apply` met in a merge: the first changes versions in `Cargo.toml`, the second moves the reader of git from `vault` into `vault-core`. No allowed direction changed. The clauses hold; the points under **Differs** stand.
+
+## Elevations declare a risk tier, 2026-12-26 at `163c0f5f8`
+
+The two elevation actors in `src/actors` take one constant from `src/services/acsp/events.rs`, which they used already; `src/adapters/decision_elevation_store.rs` now takes it too. No crate dependency changed and the clauses hold; the points under **Differs** stand.
+
+## Who is answerable for a draft, 2026-12-26 at `f14d41e59`
+
+Two changes met in a merge: the risk tier of the elevation cases, and the library versions. `src/actors/elevation_actor.rs` now also hands the server's public key to the function that drafts a page, and takes the name of the drafting program from `src/services/decision_elevation.rs`; both are in the server crate already. No crate dependency changed. The clauses hold; the points under **Differs** stand.
