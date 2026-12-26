@@ -9,7 +9,7 @@ supersedes: []
 superseded_by: []
 amends: [ADR-2140]
 relates: [ADR-2028, ADR-2029, ADR-2143, ADR-2169, ADR-2173]
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: 977f325bdc3817c3881bae6a5da020f89a5fe8ac
 verified_paths: [src/adapters/sqlite_settings_repository.rs, src/handlers/api_handler/analytics/pathfinding.rs, scripts/gpu-physics-gate.sh, crates/visionclaw-gpu/tests/force_kernel_baseline/harness.rs, src/utils/unified_gpu_compute/buffers.rs, src/utils/unified_gpu_compute/construction.rs, src/utils/unified_gpu_compute/memory.rs, src/utils/unified_gpu_compute/sssp.rs, src/utils/unified_gpu_compute/community.rs, src/utils/unified_gpu_compute/execution.rs, src/utils/unified_gpu_compute/lifecycle_gpu_tests.rs, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu, crates/visionclaw-domain/src/types/physics_config.rs, src/handlers/api_handler/analytics/sssp_handlers.rs]
 owner: jjohare
 review_trigger: a new device buffer on UnifiedGPUCompute; stage S3 of the physics rework (separate path-length and stiffness buffers), which decides whether SSSP spring adjustment comes back on; any change to relaxation_step_kernel or the SSSP host loop
@@ -523,3 +523,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - 11. The registry test strips comments, splits at top-level commas, resolves aliases and requires nested holders to be listed in NESTED_DEVICE_STATE (`buffers.rs:320-325`)
 - 12. The gate cannot pass without the GPU: it fails on SKIP, on fewer than 12 lifecycle or 40 harness tests, and on too few device lines on the expected bus (`scripts/gpu-physics-gate.sh:44-45`, `crates/visionclaw-gpu/src/test_device.rs`)
 - 13 (part). A run that asks for the GPU has it or fails; any other run leaves the card alone; RUN_GPU_SMOKE is gone **But:** except the two tests named above. (`test_device.rs`, `crates/visionclaw-gpu/tests/gpu_stability.rs:18-21`)
+
+## One route for shortest paths, 2026-12-26 at `977f325bd`
+
+`src/handlers/api_handler/analytics/sssp_handlers.rs` lost `compute_sssp`, which ran on the CPU and touched no device buffer. The fallback of `/sssp/status` (decision 6) is unchanged. The clauses hold.

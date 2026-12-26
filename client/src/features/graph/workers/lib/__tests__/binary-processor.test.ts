@@ -11,7 +11,6 @@ function harness(nodeCount: number) {
     targetPositions: new Float32Array(nodeCount * 3),
     reverseNodeIdMap: new Map(ids.map((i) => [i, `n${i}`])),
     nodeIndexMap: new Map(ids.map((i) => [`n${i}`, i])),
-    pinnedNodeIds: new Set<number>(),
     heldPositions: new HeldPositions(),
   };
 }
@@ -40,27 +39,12 @@ describe('processFrameUpdates (full snapshots only)', () => {
     expect(Array.from(h.targetPositions)).toEqual([100, 200, 300]);
   });
 
-  it('leaves pinned nodes where the user put them', () => {
-    const h = harness(1);
-    h.pinnedNodeIds.add(0);
-    h.targetPositions.set([7, 8, 9]);
-    processFrameUpdates({ records: [update(0, 1, 1, 1)], ...h });
-    expect(Array.from(h.targetPositions)).toEqual([7, 8, 9]);
-  });
-
   it('counts records it cannot place and holds their last position', () => {
     const h = harness(1);
     expect(processFrameUpdates({ records: [update(0, 1, 1, 1), update(9, 2, 2, 2)], ...h })).toBe(1);
     expect(processFrameUpdates({ records: [update(9, 3, 4, 5)], ...h })).toBe(1);
     expect(h.heldPositions.take(9)).toEqual([3, 4, 5]);
     expect(h.heldPositions.take(9)).toBeUndefined();
-  });
-
-  it('a pinned node is known: it is neither counted nor held', () => {
-    const h = harness(1);
-    h.pinnedNodeIds.add(0);
-    expect(processFrameUpdates({ records: [update(0, 1, 1, 1)], ...h })).toBe(0);
-    expect(h.heldPositions.size).toBe(0);
   });
 });
 

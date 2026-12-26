@@ -48,7 +48,6 @@ pub use app_state::AppState;
 // ADR-090: model types now canonical in visionclaw-domain. Re-exports here
 // preserve the old `visionclaw_server::MetadataStore` etc. API for external callers
 // (tests, downstream binaries) without forcing them through a long import.
-pub use models::user_settings::UserSettings;
 pub use visionclaw_domain::models::metadata::MetadataStore;
 pub use visionclaw_domain::models::simulation_params::SimulationParams;
 

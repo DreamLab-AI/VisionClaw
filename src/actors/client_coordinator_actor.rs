@@ -2003,22 +2003,8 @@ impl Handler<AuthenticateClient> for ClientCoordinatorActor {
                 msg.client_id, msg.pubkey, msg.is_power_user, msg.ephemeral
             );
 
-            // Load saved filter and settings from SQLite repository if available.
-            // Phase 2: get_user_filter / get_user_settings are not yet on SqliteSettingsRepository.
-            // todo!("Phase 2: migrate user filter/settings load from Cypher to SPARQL/SQLite path")
-            if let Some(_settings_repo) = self.settings_repository.clone() {
-                // Per-user filter persistence is queued for Phase 2 (ADR-11 §D5).
-                // For now, all clients use the global default filter on auth.
-                info!(
-                    "User filter persistence pending Phase 2 SQLite migration — using defaults for pubkey {}",
-                    msg.pubkey
-                );
-            } else {
-                warn!(
-                    "Settings repository not configured, using default filter for client {}",
-                    msg.client_id
-                );
-            }
+            // The filter the person last stored is not applied: each client states its own when it
+            // connects (`filter_update`), and one that does not shows the whole view it may see.
 
             // The set was computed for the previous identity: without this an owner's own private
             // nodes would never be streamed to them.

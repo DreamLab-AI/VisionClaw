@@ -9,7 +9,7 @@ evidence_class: source+test
 acceptance_boundary: "Source present at a33927b16 and the adapters-crate tests recorded in Verification (2026-12-04, 462deb34b); the 2026-12-04 store rewrite is reported by its tool output only. Establishes neither that the deployed build reads the rewritten store nor any live acceptance."
 supersedes: []
 superseded_by: []
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: f1032502623923b655384f7221a1e837a63c88ce
 verified_paths: [crates/visionclaw-adapters/src/provenance_writer.rs, crates/visionclaw-adapters/src/corpus_history.rs, crates/visionclaw-adapters/src/temporal_rewrite.rs, crates/visionclaw-adapters/src/temporal_export.rs, crates/visionclaw-adapters/src/temporal_vocab.rs, crates/visionclaw-adapters/src/legacy_v2.rs, crates/visionclaw-adapters/tests/temporal_contract.rs, crates/visionclaw-adapters/tests/temporal_conformance.rs, scripts/check-temporal-conformance.sh]
 owner: jjohare
 review_trigger: the v2-to-v3 store rewrite being run on the live volume (amend the 2026-12-04 section with the date and figures), or a change to the contract in ontomark conformance/temporal or to upstream memory-ontology temporal terms
@@ -179,3 +179,11 @@ Where an earlier section says, in any wording, that the decision holds or is una
 - Append-only in operation, with only the named exceptions. (`src/adapters/oxigraph_graph_repository.rs:1213-1217`, `sparql_migrations.rs:128`)
 - The shared vector file and frozen store fixture are the recorded ones. (`tests/fixtures/temporal/estate-temporal-v3.json`, `crates/visionclaw-adapters/tests/temporal_contract.rs:32`)
 - Attribution to memory-ontology is in NOTICE. (by search)
+
+## Small repairs, 2026-12-26 at `6de248a30`
+
+`crates/visionclaw-adapters/src/provenance_writer.rs` changed: a version and a closure now also say that their agent is a `prov:Agent`, as an activity did. One quad more for each; none of the terms, identities, clocks or validations of decisions 1 to 6 changed, and nothing stored is rewritten. The clauses hold.
+
+## After the review, 2026-12-26 at `f10325026`
+
+The review found that decision 7's tool would have refused an old store: the builders now say that an agent is a `prov:Agent`, the old writers did not, and `temporal-refit` refuses whatever a builder writes that the store lacks. It now adds that one statement, once for each agent, and says how many; a test takes the statements out of the fixture and gets the same store as with them. Any other missing quad is still refused. The one live store was rewritten on 4 December, so this is for a restored older backup. The clauses hold.

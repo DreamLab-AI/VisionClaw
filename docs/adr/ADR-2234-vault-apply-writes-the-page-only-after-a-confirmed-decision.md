@@ -7,8 +7,8 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: e3a1adb8e9fd9c8b81956021bd4c25b97a4480ac
-verified_paths: [crates/vault-core/src/apply.rs, crates/vault-core/src/proposal.rs, crates/vault-core/src/page.rs, crates/vault-core/src/patch.rs, crates/vault-core/src/verify.rs, crates/vault/tests/apply_cli.rs, crates/vault/src/propose.rs, src/services/vault_verify.rs, crates/vault/src/nostr.rs, crates/vault/src/main.rs, src/services/vault_apply.rs, src/services/vault_files.rs, crates/vault-core/src/header_edit.rs, crates/vault-core/src/history.rs, src/adapters/sqlite_enrichment_repository/approval_rule.rs, src/actors/case_application.rs, src/services/acsp/forum_confirmation.rs, src/adapters/sqlite_enrichment_repository/lifecycle.rs]
+verified_commit: 6de248a30a399cd20df31f06eefca1435799cb38
+verified_paths: [crates/vault-core/src/apply.rs, crates/vault-core/src/proposal.rs, crates/vault-core/src/page.rs, crates/vault-core/src/patch.rs, crates/vault/src/verify.rs, crates/vault/tests/apply_cli.rs, crates/vault/src/propose.rs, src/services/vault_verify.rs, crates/vault/src/nostr.rs, crates/vault/src/main.rs, src/services/vault_apply.rs, src/services/vault_files.rs, crates/vault-core/src/header_edit.rs, crates/vault/src/history.rs, src/adapters/sqlite_enrichment_repository/approval_rule.rs, src/actors/case_application.rs, src/services/acsp/forum_confirmation.rs, src/adapters/sqlite_enrichment_repository/lifecycle.rs]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; a change to the forum's receipt endpoint (authority or stage ladder); a forum route that lists admins; grouped (multi-page) proposals becoming appliable; a demand that vault cases be applied by the server
 repo: visionclaw
@@ -336,6 +336,10 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 Change of 2026-12-26 (`b4ebfd738`): `page.rs` has a new method, `Page::credentials`. The strict reading of a page's id (`page_rel_path`, note 1 item 6) did not change.
 
 Later on 2026-12-26: The method now reads the header value by value (`3efa06635`). `page_rel_path` was read again: unchanged.
+
+## Small repairs, 2026-12-26 at `6de248a30`
+
+`crates/vault-core/src/apply.rs` and `src/services/vault_apply.rs` gained tests only: a step outside the promotion rules, a header that cannot be edited in place, a request that is gone or altered, a case that ran out, and a page that cannot be read or written are each refused, and the page stays as it was. The clauses hold.
 
 ## Note — 2026-12-22 (third): after the third read of the same review — the whole check before writing, and what it cannot prove
 

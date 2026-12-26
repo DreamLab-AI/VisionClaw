@@ -16,15 +16,13 @@ export interface ProcessFrameInput {
   reverseNodeIdMap: Map<number, string>;
   /** nodeIndexMap: string node id → array index. */
   nodeIndexMap: Map<string, number>;
-  /** Set of pinned node numeric IDs. */
-  pinnedNodeIds: Set<number>;
   /** Where the position of a node the worker does not know yet is kept. */
   heldPositions: HeldPositions;
 }
 
 /** Returns how many records named a node the worker does not know. */
 export function processFrameUpdates(input: ProcessFrameInput): number {
-  const { records, targetPositions, reverseNodeIdMap, nodeIndexMap, pinnedNodeIds, heldPositions } = input;
+  const { records, targetPositions, reverseNodeIdMap, nodeIndexMap, heldPositions } = input;
   let unknownCount = 0;
   for (const record of records) {
     // Strip flag bits (agent/knowledge/ontology type) from wire ID
@@ -36,7 +34,7 @@ export function processFrameUpdates(input: ProcessFrameInput): number {
       continue;
     }
     const nodeIndex = nodeIndexMap.get(stringNodeId);
-    if (nodeIndex === undefined || pinnedNodeIds.has(nodeId)) continue;
+    if (nodeIndex === undefined) continue;
     const i3 = nodeIndex * 3;
     targetPositions[i3]     = record.x;
     targetPositions[i3 + 1] = record.y;

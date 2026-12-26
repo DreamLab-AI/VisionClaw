@@ -63,6 +63,9 @@ pub struct ClusteringActor {
     /// search, so without this runs pile up, and an older one can finish last and take down what a
     /// newer one shows.
     turn: Arc<tokio::sync::Mutex<()>>,
+    /// What a community run answers in a test, which has no card to run it on.
+    #[cfg(test)]
+    canned: Option<CommunityDetectionResult>,
 }
 
 impl ClusteringActor {
@@ -73,6 +76,8 @@ impl ClusteringActor {
             last_community: Arc::default(),
             last_search: Arc::default(),
             turn: Arc::default(),
+            #[cfg(test)]
+            canned: None,
         }
     }
 
@@ -257,6 +262,10 @@ impl ClusteringActor {
             "ClusteringActor: Starting {:?} community detection",
             params.algorithm
         );
+        #[cfg(test)]
+        if let Some(canned) = self.canned.clone() {
+            return Ok(canned);
+        }
 
         let unified_compute_arc = match &self.shared_context {
             Some(ctx) => Arc::clone(&ctx.unified_compute),
@@ -1601,6 +1610,60 @@ mod numbering_tests {
             run("leiden", 1.0, true),
             ("Louvain".into(), Some(2.5), true)
         );
+    }
+
+    /// Both routes a person can ask by keep the choice, and an automatic run does not become one.
+    #[actix_rt::test]
+    async fn a_chosen_community_run_is_remembered_by_either_route() {
+        let answer = |modularity| CommunityDetectionResult {
+            node_labels: Vec::new(),
+            num_communities: 0,
+            modularity,
+            iterations: 1,
+            community_sizes: Vec::new(),
+            converged: true,
+            communities: Vec::new(),
+            stats: CommunityDetectionStats {
+                total_communities: 0,
+                modularity,
+                average_community_size: 0.0,
+                largest_community: 0,
+                smallest_community: 0,
+                computation_time_ms: 0,
+            },
+            algorithm: CommunityDetectionAlgorithm::Louvain,
+        };
+        let clear = MODULARITY_GATE;
+        for (detect, automatic, modularity, kept) in [
+            (true, false, clear, Some(2.5)),
+            (true, false, clear - 0.01, None),
+            (false, false, clear, Some(2.5)),
+            (false, false, clear - 0.01, None),
+            (false, true, clear, None),
+        ] {
+            let mut actor = ClusteringActor::new();
+            actor.canned = Some(answer(modularity));
+            let last = Arc::clone(&actor.last_community);
+            let actor = actor.start();
+            if detect {
+                let params = CommunityDetectionParams {
+                    algorithm: CommunityDetectionAlgorithm::Louvain,
+                    max_iterations: None,
+                    convergence_tolerance: None,
+                    synchronous: None,
+                    seed: None,
+                    resolution: Some(2.5),
+                };
+                let run = actor.send(RunCommunityDetection { params }).await;
+                assert!(run.unwrap().is_ok());
+            } else {
+                let params = serde_json::json!({ "resolution": 2.5 });
+                let run = actor.send(request("louvain", params, automatic)).await;
+                assert_eq!(run.unwrap().is_ok(), modularity >= clear);
+            }
+            let found = lock(&last).as_ref().and_then(|p| p.resolution);
+            assert_eq!(found, kept, "{detect} {automatic} {modularity}");
+        }
     }
 
     #[test]

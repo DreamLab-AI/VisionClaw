@@ -230,8 +230,8 @@ impl Roster {
     /// Resolve a `did:nostr:` DID to its canonical principal and kind. A
     /// registry entry (canonical, or listed under `also`) wins; a generator
     /// filed under a registry principal resolves to that principal but keeps its own kind (an
-    /// instrument is never human); any other generator is its own principal with
-    /// the kind it states. `None` when the
+    /// instrument is never human); any other generator is its own principal, and
+    /// is never human either. `None` when the
     /// roster knows nothing of the key.
     #[must_use]
     pub fn resolve_did(&self, did: &str) -> Option<Resolved> {
@@ -248,23 +248,23 @@ impl Roster {
         }
         let g = self.generators.get(did)?;
         let label = Some(g.label.clone()).filter(|l| !l.is_empty());
+        // Only a principal's OWN keys (its canonical key and `also`) carry its
+        // kind, and those were matched above. A generator is an instrument,
+        // filed under a principal or under nobody: it is never human, whatever
+        // it states (ADR-2221).
+        let kind = match g.kind {
+            PrincipalKind::Human => PrincipalKind::Other,
+            stated => stated,
+        };
         match &g.principal {
             Some(principal) => Some(Resolved {
                 canonical: principal.clone(),
-                // Only a principal's OWN keys (its canonical key and `also`)
-                // carry its kind, and those were matched above. A generator
-                // filed under the principal is an instrument acting for it:
-                // it keeps the kind it states, so a swarm is never human.
-                kind: if g.kind == PrincipalKind::Human {
-                    PrincipalKind::Other
-                } else {
-                    g.kind
-                },
+                kind,
                 label,
             }),
             None => Some(Resolved {
                 canonical: did.to_owned(),
-                kind: g.kind,
+                kind,
                 label,
             }),
         }
@@ -403,12 +403,16 @@ mod tests {
     }
 
     #[test]
-    fn a_generator_filed_under_nobody_keeps_its_stated_kind() {
+    fn a_generator_filed_under_nobody_is_not_human_even_if_it_says_so() {
         let r = Roster::from_yaml_str(&format!(
             "generators:\n  - did: {D59}\n    label: jjohare\n    npub: npub16kv2h3hdalphuyzj8tkycq8cm9n54ymer23558ds80afkc9e7frqwrawzj\n    kind: human\n  - did: {SWARM}\n    label: swarm\n    kind: process\n"
         ));
-        assert!(r.is_human(&actor(D59)));
-        assert!(!r.is_human(&actor(SWARM)));
+        assert!(!r.is_human(&actor(D59)) && !r.is_human(&actor(SWARM)));
+        let own = r.resolve_did(D59).unwrap();
+        assert_eq!(
+            (own.canonical.as_str(), own.kind),
+            (D59, PrincipalKind::Other)
+        );
     }
 
     #[test]

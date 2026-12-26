@@ -17,6 +17,14 @@ const STRESS: &str =
     "Stress layout was withdrawn: it was never wired to the layout on screen. Choose a \
      layout mode instead, under /api/layout.";
 
+const SSSP_COMPUTE: &str = "This address computed shortest paths and answered none of them. \
+     POST /api/analytics/pathfinding/sssp answers with the distances.";
+
+/// The answer of `/api/analytics/sssp/compute`, which the analytics scope mounts.
+pub async fn sssp_compute(req: HttpRequest) -> HttpResponse {
+    gone(&req, SSSP_COMPUTE)
+}
+
 /// The answer under `/api/analytics/stress-majorization`, which the analytics scope mounts.
 pub async fn stress_layout(req: HttpRequest) -> HttpResponse {
     gone(&req, STRESS)
@@ -74,6 +82,8 @@ mod tests {
             (Method::POST, "/api/physics/nodes/pin"),
             (Method::GET, "/api/physics/settle-mode"),
             (Method::GET, "/api/analytics/stress-majorization/stats"),
+            // A write is asked to sign in first, as everywhere in this scope.
+            (Method::GET, "/api/analytics/sssp/compute"),
         ] {
             let req = test::TestRequest::default()
                 .method(method.clone())

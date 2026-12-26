@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: e3a1adb8e9fd9c8b81956021bd4c25b97a4480ac
+verified_commit: b3e80dd779f4240e782c3d85af75563abcc1287c
 verified_paths: [crates/vault-core/src/promotion.rs, crates/vault-core/src/visibility.rs, crates/vault-core/src/page.rs, crates/vault-core/tests/ontomark_adversarial.rs, crates/vault-core/tests/visibility_rule.rs, crates/vault/src/projection.rs, crates/vault/src/build/publish.rs, crates/vault-core/src/roster.rs, crates/vault-core/src/lifecycle.rs, crates/vault-core/src/principal.rs, crates/vault-core/tests/ontomark_v3_parity.rs, crates/visionclaw-domain/tests/ontomark_v3_parity.rs, crates/vault/tests/journal_source_target.rs, crates/vault-core/src/vocabulary.rs, crates/vault-core/src/okf.rs, crates/vault/tests/vocabulary_2_refused.rs]
 owner: jjohare
 review_trigger: a vocabulary version after 3, or the corpus sync being taught to honour authored clocks
@@ -204,6 +204,12 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 Change of 2026-12-26 (`b4ebfd738`): `page.rs` has a new method, `Page::credentials`, and the staging in `publish.rs` calls it, so a page with a credential in its header is refused as one with it in the body is. Which pages are public (`is_public`, `is_held_back`) and how reviews are counted did not change.
 
 Later on 2026-12-26: The same method now reads the header value by value instead of as re-rendered text (`3efa06635`), so an escaped tab hides nothing. Which pages are public and how reviews are counted were read again: unchanged.
+
+## Decisions and backups, 2026-12-26 at `3adb41e66`
+
+The first point under **Differs** is settled: a generator is never human, filed under nobody included (`Roster::resolve_did`). The rule for one filed under a principal is the same line of code now. The corpus has no such entry today (its one generator that states `human` is filed under a principal), so no page changes. The clauses that rest on `roster.rs` were read again: a principal's own and `also` keys resolve as before, and a broken roster is still an error. They hold. The second point, the separate list of approvers of `vault apply`, stands (VC-ROSTER-GENERATOR-KIND).
+
+The two changes of this day, to `page.rs` and to `roster.rs`, met in a merge. Neither touches the other; `verified_commit` names the merge.
 
 ## Vault follow-ups, 2026-12-26 at `e3a1adb8e`
 

@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []                   # legacy ADR-142/ADR-094 distilled — not in this tree; see lineage
 superseded_by: []
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: f1032502623923b655384f7221a1e837a63c88ce
 verified_paths: [src/models/rbac.rs, src/services/role_store.rs, src/utils/auth.rs, src/handlers/admin_rbac_handler.rs, tests/rbac_concurrent_mutation_http_test.rs, tests/rbac_audit_http_test.rs, tests/wss_layout_write_roles.rs, src/handlers/socket_flow_handler/position_updates.rs]
 owner: jjohare
 review_trigger: adoption of a multi-user-locked deployment, or any change to default_authenticated() or the last-Owner guard
@@ -379,3 +379,7 @@ Where an earlier section says, in any wording, that the decision holds or is una
 - 2026-12-22: every drag and pin message on /wss reads the role first, handle_layout_write is the only way in, a refusal is answered with layoutWriteRefused, and a hold ends when its owner may no … (`src/handlers/socket_flow_handler/message_routing.rs:56`, `position_updates.rs:330-360`)
 - ADR-2245: pinning needs the Editor role, not the power-user list; a read-only demo refuses drags and pins whatever the role (`src/handlers/socket_flow_handler/ws_auth.rs:323-362`)
 - 2026-11-20: a bound session key may not change roles (`src/utils/auth.rs:223-229`)
+
+## After the review, 2026-12-26 at `f10325026`
+
+`release_holds` in `position_updates.rs` changed: when a socket closes, the orchestrator is told the holder is gone instead of being told node by node. `handle_layout_write` is still the only way in and still reads the role before every drag and pin. The clauses hold.

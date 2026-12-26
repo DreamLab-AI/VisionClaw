@@ -1459,6 +1459,41 @@ mod tests {
         );
     }
 
+    /// Steps the promotion rules do not have: a proposal in a human's name, and a
+    /// demotion of a page that is deprecated already.
+    #[test]
+    fn a_step_the_promotion_rules_do_not_have_is_refused() {
+        let mut p = amend();
+        p.proposer = format!("did:nostr:{B41}");
+        let c = citation(&p, B41, true);
+        let r = apply_bound(PAGE, Some(DRAFT), &p, &c, &roster());
+        assert_eq!(code(r), "ILLEGAL_TRANSITION");
+
+        let before = stable_page().replace("status: stable", "status: deprecated");
+        let after = before.replace("body", "body, again");
+        let p = proposal_with(Level::Demotion, swap_diff(&before, &after));
+        let c = citation(&p, B41, true);
+        let r = apply_bound(PAGE, Some(&before), &p, &c, &roster());
+        assert_eq!(code(r), "ILLEGAL_TRANSITION");
+    }
+
+    /// A header whose `status` or `verified` cannot be edited in place is refused, not rendered
+    /// again.
+    #[test]
+    fn a_header_that_cannot_be_edited_in_place_is_refused() {
+        for header in [
+            "type: &t Class\nalso: *t\n",
+            "type: Class\nverified: []\nstatus: >\n  draft\n",
+        ] {
+            let before = format!("---\n{header}---\nbody\n");
+            let after = before.replace("body", "text");
+            let p = proposal_with(Level::Content, swap_diff(&before, &after));
+            let c = citation(&p, B41, true);
+            let r = apply_bound(PAGE, Some(&before), &p, &c, &roster());
+            assert_eq!(code(r), "HEADER_NOT_EDITABLE", "{header}");
+        }
+    }
+
     #[test]
     fn a_custodial_demotion_is_refused() {
         let before = stable_page();

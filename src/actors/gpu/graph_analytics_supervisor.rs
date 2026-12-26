@@ -8,7 +8,6 @@
 
 use actix::prelude::*;
 use log::{debug, error, info, warn};
-use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -18,7 +17,6 @@ use super::shortest_path_actor::{APSPResult, ComputeAPSP, ComputeSSP, SSSPResult
 use super::supervisor_messages::*;
 use super::{ConnectedComponentsActor, ShortestPathActor};
 use crate::actors::messages::*;
-use visionclaw_domain::ports::gpu_semantic_analyzer::PathfindingResult;
 
 /// Tracks state of a supervised actor
 #[derive(Debug)]
@@ -382,12 +380,11 @@ impl Handler<RestartActor> for GraphAnalyticsSupervisor {
 /// ADR-2053 (completed by vc-core, 2026-09-05): pass-through forwards for the
 /// messages the `/api/analytics/*` pathfinding routes actually send.
 ///
-/// The supervisor already handled `ComputeShortestPaths` and
-/// `ComputeConnectedComponents`, but the HTTP handlers send `ComputeSSP`,
+/// The supervisor already handled `ComputeConnectedComponents`, but the HTTP handlers send `ComputeSSP`,
 /// `ComputeAPSP`, `GetShortestPathStats` and `GetConnectedComponentsStats`
 /// directly. Without these, retargeting those routes off the standalone
 /// (GPU-blind) actors would have left them split across two actors — worse than
-/// either end state. Each mirrors the `ComputeShortestPaths` guard above: forward
+/// either end state. Each has the same guard: forward
 /// only to a child that exists *and* is running, else return a plain error.
 impl Handler<ComputeSSP> for GraphAnalyticsSupervisor {
     type Result = ResponseActFuture<Self, Result<SSSPResult, String>>;
@@ -507,66 +504,6 @@ impl Handler<ComputeAPSP> for GraphAnalyticsSupervisor {
                     .map_err(|e| format!("Communication failed: {}", e))?
             }
             .into_actor(self),
-        )
-    }
-}
-
-impl Handler<ComputeShortestPaths> for GraphAnalyticsSupervisor {
-    type Result = ResponseActFuture<Self, Result<PathfindingResult, String>>;
-
-    fn handle(&mut self, msg: ComputeShortestPaths, _ctx: &mut Self::Context) -> Self::Result {
-        let addr = match &self.shortest_path_actor {
-            Some(a) if self.shortest_path_state.is_running => a.clone(),
-            _ => {
-                return Box::pin(
-                    async { Err("ShortestPathActor not available".to_string()) }.into_actor(self),
-                );
-            }
-        };
-
-        // Convert ComputeShortestPaths to ComputeSSP
-        let source_idx = msg.source_node_id as usize;
-
-        Box::pin(
-            async move {
-                // Send ComputeSSP to ShortestPathActor
-                let sssp_result = addr
-                    .send(ComputeSSP {
-                        source_idx,
-                        max_distance: None,
-                        delta: None,
-                        // No visibility decision is made on this path, so it never publishes.
-                    })
-                    .await
-                    .map_err(|e| format!("Communication failed: {}", e))??;
-
-                // Convert SSSPResult to PathfindingResult
-                let mut distances = HashMap::new();
-                let mut paths = HashMap::new();
-
-                for (idx, &dist) in sssp_result.distances.iter().enumerate() {
-                    if dist < f32::MAX {
-                        distances.insert(idx as u32, dist);
-                        // Paths are not computed by SSSP, just distances
-                        // An empty path indicates reachability without path reconstruction
-                        paths.insert(idx as u32, vec![]);
-                    }
-                }
-
-                Ok(PathfindingResult {
-                    source_node: sssp_result.source_idx as u32,
-                    distances,
-                    paths,
-                    computation_time_ms: sssp_result.computation_time_ms as f32,
-                })
-            }
-            .into_actor(self)
-            .map(|result, actor, _ctx| {
-                if result.is_ok() {
-                    actor.last_success = Some(Instant::now());
-                }
-                result
-            }),
         )
     }
 }

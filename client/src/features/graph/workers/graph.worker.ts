@@ -37,7 +37,6 @@ class GraphWorker {
   private currentPositions: Float32Array | null = null;
   private targetPositions: Float32Array | null = null;
   private velocities: Float32Array | null = null;
-  private pinnedNodeIds: Set<number> = new Set();
   private physicsSettings: PhysicsSettings = {
     springStrength: 0.001,
     damping: 0.98,
@@ -219,7 +218,7 @@ class GraphWorker {
     const glide = this.positionView !== null && this.tweenSettings.enabled;
     ids.forEach((id, i) => {
       const index = this.nodeIndexMap.get(id);
-      if (index === undefined || this.pinnedNodeIds.has(this.nodeIdMap.get(id)!)) return;
+      if (index === undefined) return;
       const at = positions.subarray(i * 3, i * 3 + 3);
       this.targetPositions!.set(at, index * 3);
       if (!glide) this.currentPositions!.set(at, index * 3);
@@ -294,7 +293,6 @@ class GraphWorker {
       targetPositions: this.targetPositions ?? new Float32Array(0),
       reverseNodeIdMap: this.reverseNodeIdMap,
       nodeIndexMap: this.nodeIndexMap,
-      pinnedNodeIds: this.pinnedNodeIds,
       heldPositions: this.heldPositions,
     });
     this.lastUnknownNodeAlert = warnUnknownNodes(unknown, this.lastUnknownNodeAlert);
@@ -341,9 +339,6 @@ class GraphWorker {
         tgtPos: this.targetPositions,
         vel: this.velocities,
         nodeCount: this.graphData.nodes.length,
-        pinnedNodeIds: this.pinnedNodeIds,
-        nodeIdMap: this.nodeIdMap,
-        nodeIds: this.nodeIdCache,
         tweenSettings: this.tweenSettings,
         deltaTime: dt,
       });
@@ -435,9 +430,6 @@ class GraphWorker {
     };
   }
 
-  async pinNode(nodeId: number): Promise<void> { this.pinnedNodeIds.add(nodeId); }
-  async unpinNode(nodeId: number): Promise<void> { this.pinnedNodeIds.delete(nodeId); }
-
   async setUseServerPhysics(useServer: boolean): Promise<void> {
     this.useServerPhysics = true;
     if (!useServer) {
@@ -506,9 +498,6 @@ class GraphWorker {
       tgtPos,
       vel,
       nodeCount: this.graphData.nodes.length,
-      pinnedNodeIds: this.pinnedNodeIds,
-      nodeIdMap: this.nodeIdMap,
-      nodeIds: this.nodeIdCache,
       tweenSettings: this.tweenSettings,
       deltaTime: dt,
     });
