@@ -16,6 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The sign-in card offers what works: the signing extension or one's own key. "Sign in with Passkey" could only end in an
   error, because its server was removed in May, and "Get Started" led to the same place. The card has the colours of the
   app, scrolls in a low window and carries no advertising.
+- Escape closes the corner panel one is in, and only that. Only Room did.
+- "Layout Mode" names its choices in words ("Force directed", not "ForceDirected").
 - "Label Layout Cadence" is gone: nothing had read it since labels follow a budget (ADR-2186).
 
 ### 2026-12-25: group names look like group names

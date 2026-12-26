@@ -40,6 +40,7 @@ import { RoomStrip } from '../RoomStrip';
 import { ROOM_FOCUS_EVENT } from '../roomFocus';
 import { DEFAULT_ROOM, useRoomStore } from '../roomStore';
 import { useControlCenterUI } from '../../control-center/state/useControlCenterUI';
+import { useControlCenterHotkeys } from '../../control-center/hooks/useControlCenterHotkeys';
 
 const ADA = `did:nostr:${'a'.repeat(64)}`;
 const BOB = `did:nostr:${'c'.repeat(64)}`;
@@ -234,7 +235,8 @@ describe('RoomStrip', () => {
   });
 
   it('closes on Escape, says it is open, and keeps the legend out from under it', () => {
-    render(<RoomStrip />);
+    const Keys = () => { useControlCenterHotkeys(); return null; };
+    render(<><Keys /><RoomStrip /></>);
     const chip = screen.getByTestId('room-chip');
     fireEvent.click(chip);
     const panel = screen.getByRole('region', { name: 'Shared room' });

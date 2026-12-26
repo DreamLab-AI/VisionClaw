@@ -45,6 +45,7 @@ import { useLayoutMotion, type WebSocketStatus } from './useConnectionTelemetry'
 import { usePhysicsState } from './usePhysicsState';
 import { describePhysicsState, type PhysicsTone } from './physicsState';
 import type { SpacePilotState } from './useSpacePilot';
+import { layoutModeLabel } from '../registry/physicsSettings';
 
 type BotsSummary = {
   nodeCount: number;
@@ -291,23 +292,6 @@ export const StatusFlyout: React.FC<StatusFlyoutProps> = ({ websocketStatus, spa
     </CornerPanel>
   );
 };
-
-/** Display names for the stored physics.layoutMode values (ADR-2140). */
-const LAYOUT_MODE_LABELS: Record<string, string> = {
-  forceDirected: 'Force directed',
-  hierarchical: 'Hierarchical',
-  radial: 'Radial',
-  dagLeftRight: 'DAG left-right',
-  typeClustering: 'Type clustering',
-  spectral: 'Spectral',
-  clustered: 'Clustered',
-  temporal: 'Temporal',
-};
-
-export function layoutModeLabel(mode: string | undefined): string {
-  if (!mode) return '';
-  return LAYOUT_MODE_LABELS[mode] ?? mode;
-}
 
 /**
  * Agents summary, and Initialize (the only entry point to

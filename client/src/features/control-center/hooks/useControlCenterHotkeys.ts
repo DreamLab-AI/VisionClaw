@@ -71,6 +71,17 @@ export function useControlCenterHotkeys(): void {
         // capture phase, so without this it would close the settings panel, or
         // close the drawer a second time (node tab → previous tab → closed).
         if (e.target instanceof Element && e.target.closest('[data-testid="right-drawer"]')) return;
+        // Focus in a corner chip or its panel: that panel closes, and its chip has the focus again.
+        const corner = e.target instanceof Element ? e.target.closest('[data-corner-item]') : null;
+        const side = (['left', 'right'] as const).find((s) => ui.cornerPanel[s] !== null && ui.cornerPanel[s] === corner?.getAttribute('data-corner-item'));
+        if (corner && side) {
+          if (document.querySelector('[data-radix-popper-content-wrapper], [role="listbox"]')) return;
+          e.preventDefault();
+          e.stopPropagation();
+          ui.setCornerPanel(side, null);
+          [...corner.querySelectorAll<HTMLElement>('[aria-expanded]')].find((chip) => !chip.closest('.cc-corner-panel'))?.focus();
+          return;
+        }
         if (ui.openPanel) {
           // A Radix Select dropdown (or any popper-positioned overlay) open inside
           // the panel owns Escape first — it should close only itself, not the whole

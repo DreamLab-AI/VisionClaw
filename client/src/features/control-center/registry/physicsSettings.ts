@@ -52,6 +52,23 @@ export function actingValue(zeroIs: Record<string, number> | undefined, stored: 
 /** The layout modes the server stores, in panel order. */
 export const LAYOUT_MODES = doc.layoutModes as string[];
 
+/** Display names for the stored physics.layoutMode values (ADR-2140). */
+export const LAYOUT_MODE_LABELS: Record<string, string> = {
+  forceDirected: 'Force directed',
+  hierarchical: 'Hierarchical',
+  radial: 'Radial',
+  dagLeftRight: 'Hierarchical, left to right',
+  typeClustering: 'Type clustering',
+  spectral: 'Spectral',
+  clustered: 'Clustered',
+  temporal: 'Temporal',
+};
+
+export function layoutModeLabel(mode: string | undefined): string {
+  if (!mode) return '';
+  return LAYOUT_MODE_LABELS[mode] ?? mode;
+}
+
 export function physicsField(name: string): PhysicsFieldRow {
   const row = byPath.get(name);
   if (!row) throw new Error(`physics field ${name} is not in the server's table`);
