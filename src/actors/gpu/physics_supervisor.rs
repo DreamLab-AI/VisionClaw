@@ -647,31 +647,6 @@ impl Handler<UpdateConstraints> for PhysicsSupervisor {
     }
 }
 
-impl Handler<ApplyOntologyConstraints> for PhysicsSupervisor {
-    type Result = ResponseActFuture<Self, Result<(), String>>;
-
-    fn handle(&mut self, msg: ApplyOntologyConstraints, _ctx: &mut Self::Context) -> Self::Result {
-        let addr = match &self.ontology_constraint_actor {
-            Some(a) if self.ontology_constraint_state.is_running => a.clone(),
-            _ => {
-                return Box::pin(
-                    async { Err("OntologyConstraintActor not available".to_string()) }
-                        .into_actor(self),
-                );
-            }
-        };
-
-        Box::pin(
-            async move {
-                addr.send(msg)
-                    .await
-                    .map_err(|e| format!("Communication failed: {}", e))?
-            }
-            .into_actor(self),
-        )
-    }
-}
-
 impl Handler<ApplyMaterializedAxioms> for PhysicsSupervisor {
     type Result = ResponseActFuture<Self, Result<usize, String>>;
 
@@ -808,30 +783,6 @@ impl Handler<UpdateGPUGraphData> for PhysicsSupervisor {
 
         addr.try_send(msg)
             .map_err(|e| format!("Failed to send UpdateGPUGraphData: {}", e))
-    }
-}
-
-impl Handler<UploadConstraintsToGPU> for PhysicsSupervisor {
-    type Result = ResponseActFuture<Self, Result<(), String>>;
-
-    fn handle(&mut self, msg: UploadConstraintsToGPU, _ctx: &mut Self::Context) -> Self::Result {
-        let addr = match &self.constraint_actor {
-            Some(a) if self.constraint_state.is_running => a.clone(),
-            _ => {
-                return Box::pin(
-                    async { Err("ConstraintActor not available".to_string()) }.into_actor(self),
-                );
-            }
-        };
-
-        Box::pin(
-            async move {
-                addr.send(msg)
-                    .await
-                    .map_err(|e| format!("Communication failed: {}", e))?
-            }
-            .into_actor(self),
-        )
     }
 }
 

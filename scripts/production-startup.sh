@@ -40,11 +40,16 @@ log "Starting Rust backend on port 4001..."
 SYSTEM_NETWORK_PORT=4001 RUST_LOG=${RUST_LOG:-info} /app/visionclaw-server &
 BACKEND_PID=$!
 
-terminate_backend() {
-    kill "$BACKEND_PID" 2>/dev/null || true
-    wait "$BACKEND_PID" 2>/dev/null || true
+# A stop reaches both: the server saves the layout before it ends (ADR-2252).
+NGINX_PID=
+stop_services() {
+    trap '' INT TERM
+    trap - EXIT
+    kill $NGINX_PID "$BACKEND_PID" 2>/dev/null || true
+    wait $NGINX_PID "$BACKEND_PID" 2>/dev/null || true
 }
-trap terminate_backend EXIT INT TERM
+trap stop_services EXIT
+trap 'log "Stopping"; stop_services; exit 143' INT TERM
 
 log "Waiting for backend to start..."
 for _ in {1..60}; do
@@ -65,6 +70,9 @@ if ! nc -z 127.0.0.1 4001; then
     exit 1
 fi
 
-# nginx stays in the foreground as PID 1; the EXIT trap stops the backend.
+# bash runs a trap only between commands, and `wait` lets it in at once. With nginx in the
+# foreground a stop was not passed on, and the server was killed after the grace period.
 log "Starting nginx on port 3001..."
-nginx -g "daemon off;"
+nginx -g "daemon off;" &
+NGINX_PID=$!
+wait "$NGINX_PID"

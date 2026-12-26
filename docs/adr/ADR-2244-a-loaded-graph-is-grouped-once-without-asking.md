@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: 1e686a662b5c89cc3ea84d48b04d7d30fd1b6417
 verified_paths: [src/actors/graph_service_supervisor.rs, src/actors/gpu/clustering_actor.rs, src/utils/unified_gpu_compute/leiden.rs, src/utils/unified_gpu_compute/community.rs, src/utils/unified_gpu_compute/lifecycle_gpu_tests.rs]
 relates: [ADR-2191, ADR-2206]
 owner: jjohare
@@ -218,3 +218,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - VISIONCLAW_AUTO_COMMUNITY_ENABLED=0 turns it off; =1 also adds the repeating pass every 60 s (`graph_service_supervisor.rs:56-65`)
 - PageRank, anomaly and connected components stay opt-in (`graph_service_supervisor.rs:199-240`)
 - Consequence: the repeating pass runs Leiden or the last choice, not always Louvain (by search)
+
+## What the engine keeps, 2026-12-26 at `1e686a662`
+
+The point under **Differs** is settled: a community run chosen by either route is remembered and repeated at the next load (VC-COMMUNITY-RUN-FORGOTTEN). What is kept is now the run's own parameters, so label propagation, which only the community route offers, is repeated too. A run below the quality gate is not kept, by either route. The other clauses that rest on this file were read again: the choice is in memory only, K-means and DBSCAN are not repeated, and a result below the gate changes nothing. They hold.

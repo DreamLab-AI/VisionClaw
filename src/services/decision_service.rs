@@ -407,9 +407,9 @@ use crate::adapters::whelk_inference_engine::WhelkInferenceEngine;
 use crate::services::decision_elevation::{self, DecisionElevationSink, ElevatedDecision};
 use crate::services::ontology_conflict_gate::{evaluate as evaluate_conflicts, ProposedCandidate};
 use crate::services::proposal_spine::{
-    self, canonicalize, payload_hash, verify_envelope, CommitOutcome, CommitRequest, EnvelopeError,
-    EnvelopeSig, IdempotencyStore, IntentLog, CONFLICT_BLOCKED_PREFIX, ENVELOPE_REJECTED_PREFIX,
-    IDEMPOTENCY_CONFLICT_PREFIX,
+    self, canonicalize, check_envelope, envelope_required, payload_hash, CommitOutcome,
+    CommitRequest, EnvelopeError, EnvelopeSig, IdempotencyStore, IntentLog,
+    CONFLICT_BLOCKED_PREFIX, ENVELOPE_REJECTED_PREFIX, IDEMPOTENCY_CONFLICT_PREFIX,
 };
 use crate::services::provenance_writer::{self, AssertionInput};
 use crate::types::ontology_tools::{GateOutcome, GateSummary, ProposalReceipt};
@@ -476,6 +476,8 @@ pub struct DecisionService {
     /// production so a SIGNIFICANT decision opens a broker case for corpus
     /// publication. NEVER on the fatal path — a sink outage cannot fail the write.
     elevation_sink: Option<Arc<dyn DecisionElevationSink>>,
+    /// Whether a decision without its author's signature is refused, read once at the start.
+    signature_required: bool,
 }
 
 impl DecisionService {
@@ -491,7 +493,16 @@ impl DecisionService {
             idempotency,
             intents,
             elevation_sink: None,
+            signature_required: envelope_required(),
         }
+    }
+
+    /// Accept decisions without a signature, as an operator can with
+    /// `ONTOLOGY_REQUIRE_SIGNED_ENVELOPE=0`.
+    #[cfg(test)]
+    fn accepting_unsigned(mut self) -> Self {
+        self.signature_required = false;
+        self
     }
 
     /// Attach the ADR-050 decision-elevation sink (builder). Wired in `main.rs`
@@ -557,10 +568,12 @@ impl DecisionService {
         // Stage 0: fail-closed signature-envelope precondition (shared spine seam).
         // A supplied BIP-340 envelope is verified over `sha256(canonicalize(full
         // payload))` by the authenticated principal `pubkey`; an invalid-but-present
-        // signature is rejected, and — when `ONTOLOGY_REQUIRE_SIGNED_ENVELOPE` is
-        // set — an absent one is too. Default-off preserves the unsigned authed path.
+        // signature is rejected, and so is an absent one unless
+        // `ONTOLOGY_REQUIRE_SIGNED_ENVELOPE` says no.
         let envelope = signature.map(EnvelopeSig::new);
-        verify_envelope(pubkey, &canonicalize(&full_payload), envelope.as_ref()).map_err(|e| {
+        let payload = canonicalize(&full_payload);
+        let checked = check_envelope(self.signature_required, pubkey, &payload, envelope.as_ref());
+        checked.map_err(|e| {
             let detail = match e {
                 EnvelopeError::Required => "signed envelope required but none supplied".to_string(),
                 other => format!("envelope verification failed: {other}"),
@@ -877,7 +890,7 @@ mod tests {
         let store = Arc::new(Store::new().unwrap());
         let idem: Arc<dyn IdempotencyStore> = Arc::new(InMemoryIdempotencyStore::new());
         let intents: Arc<dyn IntentLog> = Arc::new(InMemoryIntentLog::new());
-        let svc = DecisionService::new(repo, store, idem, intents);
+        let svc = DecisionService::new(repo, store, idem, intents).accepting_unsigned();
 
         let supplied = "client-supplied-key-42".to_string();
         let payload_p = record_input("adopt the delta-scoped conflict gate");
@@ -917,6 +930,30 @@ mod tests {
         );
     }
 
+    /// Without its author's signature a decision is refused and nothing is written.
+    #[tokio::test]
+    async fn an_unsigned_decision_is_refused_and_writes_nothing() {
+        use crate::test_helpers::MockOntologyRepository;
+        use proposal_spine::{InMemoryIdempotencyStore, InMemoryIntentLog};
+
+        let store = Arc::new(Store::new().unwrap());
+        let mut svc = DecisionService::new(
+            Arc::new(MockOntologyRepository::new()),
+            Arc::clone(&store),
+            Arc::new(InMemoryIdempotencyStore::new()),
+            Arc::new(InMemoryIntentLog::new()),
+        );
+        // The setting is what the service goes by.
+        assert_eq!(svc.signature_required, envelope_required());
+        svc.signature_required = true;
+        let refused = svc
+            .record_decision(PK, record_input("unsigned"), None, None)
+            .await
+            .expect_err("an unsigned decision is refused");
+        assert!(refused.starts_with(ENVELOPE_REJECTED_PREFIX), "{refused}");
+        assert_eq!(store.len().unwrap(), 0);
+    }
+
     /// A decision written through the real door comes back out of the provenance
     /// graph: the full PROV-O triad by SPARQL, and the same URN, byte for byte,
     /// from the query surface. The entity is the assertion version whose subject
@@ -934,7 +971,8 @@ mod tests {
             Arc::clone(&store),
             Arc::new(InMemoryIdempotencyStore::new()),
             Arc::new(InMemoryIntentLog::new()),
-        );
+        )
+        .accepting_unsigned();
         let urn = svc
             .record_decision(PK, record_input("keep the decision chain"), None, None)
             .await
@@ -1011,7 +1049,9 @@ mod tests {
         let store = Arc::new(Store::new().unwrap());
         let idem: Arc<dyn IdempotencyStore> = Arc::new(InMemoryIdempotencyStore::new());
         let intents: Arc<dyn IntentLog> = Arc::new(InMemoryIntentLog::new());
-        DecisionService::new(repo, store, idem, intents).with_elevation_sink(sink)
+        DecisionService::new(repo, store, idem, intents)
+            .accepting_unsigned()
+            .with_elevation_sink(sink)
     }
 
     fn significant_input(summary: &str) -> DecisionInput {

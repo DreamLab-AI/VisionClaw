@@ -79,11 +79,10 @@ pub struct RecordDecisionRequest {
     /// "receipt always shows auto:" defect).
     #[serde(default, alias = "idempotency_key")]
     pub idempotency_key: Option<String>,
-    /// PRD-022 W-D: OPTIONAL native signature envelope — a BIP-340 (secp256k1
+    /// PRD-022 W-D: native signature envelope — a BIP-340 (secp256k1
     /// Schnorr) signature, 64-byte / 128-char hex, by the authenticated principal's
     /// x-only pubkey over `sha256(canonicalize(full decision payload))`. Absent →
-    /// unchanged behaviour (verified only when present, or when
-    /// `ONTOLOGY_REQUIRE_SIGNED_ENVELOPE` demands it).
+    /// refused, unless `ONTOLOGY_REQUIRE_SIGNED_ENVELOPE` says no.
     #[serde(default)]
     pub signature: Option<String>,
 }

@@ -150,8 +150,7 @@ pub struct ForceComputeActor {
     /// (ADR-2192). `cached_constraint_buffer` is the union of the two.
     ontology_constraints: Vec<crate::models::constraints::ConstraintData>,
 
-    /// The user, analytics and orchestrator set (`UpdateConstraints`,
-    /// `UploadConstraintsToGPU`); each of those replaces this source only.
+    /// The user and analytics set (`UpdateConstraints`), which replaces this source only.
     user_constraints: Vec<crate::models::constraints::ConstraintData>,
     /// The cache holds a set the engine has not received. Set by every writer of the cache and
     /// by a new GPU context; cleared only when `set_constraints` returns `Ok`.
@@ -616,6 +615,7 @@ impl ForceComputeActor {
         // From the device, as a graph uploaded during this step has other positions than the step
         // read; after a divergence from the last good frame.
         self.publish_frozen_frame(!self.simulation_halted);
+        self.save_layout();
         self.announce_initial_layout();
     }
 
@@ -4129,47 +4129,6 @@ impl Handler<UpdateConstraints> for ForceComputeActor {
             constraints.len()
         );
         self.replace_constraint_cache(constraints);
-        Ok(())
-    }
-}
-
-impl Handler<UploadConstraintsToGPU> for ForceComputeActor {
-    type Result = Result<(), String>;
-
-    fn handle(&mut self, msg: UploadConstraintsToGPU, _ctx: &mut Self::Context) -> Self::Result {
-        // ADR-098 break #4/#5: cache the buffer through the canonical
-        // cached_constraint_buffer + UpdateOntologyConstraintBuffer seam, then
-        // upload immediately via the LOSSLESS set_constraints writer if the GPU
-        // is available; otherwise the next physics step picks it up.
-        info!(
-            "ForceComputeActor: UploadConstraintsToGPU caching {} constraints for the live constraint loop",
-            msg.constraint_data.len()
-        );
-        self.replace_constraint_cache(msg.constraint_data);
-
-        let deferred = self.apply_ontology_forces().err();
-        if let Some(ref e) = deferred {
-            warn!(
-                "ForceComputeActor: immediate constraint upload deferred: {}",
-                e
-            );
-        }
-
-        // H4: acknowledge to the orchestrator, which tracks this send. The
-        // buffer is cached either way; the next physics step uploads it.
-        if let (Some(correlation_id), Some(ref orchestrator_addr)) =
-            (msg.correlation_id, &self.physics_orchestrator_addr)
-        {
-            use crate::actors::messaging::MessageAck;
-            orchestrator_addr.do_send(
-                MessageAck::success(correlation_id)
-                    .with_metadata(
-                        "constraints",
-                        self.cached_constraint_buffer.len().to_string(),
-                    )
-                    .with_metadata("uploaded_now", deferred.is_none().to_string()),
-            );
-        }
         Ok(())
     }
 }
@@ -7885,6 +7844,35 @@ mod freeze_tests {
         assert!(actor.is_frozen(), "the breaker tripped");
     }
 
+    /// The layout that came to rest is on disk at once, marked as laid out (ADR-2252): a server
+    /// killed before the next timed save does not lay the graph out again.
+    #[test]
+    fn the_end_of_the_first_layout_saves_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("layout.json");
+        let mut actor = moving();
+        let nodes = (0..actor.last_good_positions.len())
+            .map(|i| {
+                let name = format!("page {i}");
+                visionclaw_domain::models::node::Node::new_with_id(name, Some(i as u32))
+            })
+            .collect::<Vec<_>>();
+        assert!(!nodes.is_empty());
+        let mut graph = visionclaw_domain::models::graph::GraphData::new();
+        graph.nodes = nodes;
+        actor.semantic_graph = Some(Arc::new(graph));
+        actor.layout_file = Some(file.clone());
+        actor.simulation_params.enabled = false;
+        for _ in 0..ForceComputeActor::SETTLE_FRAME_THRESHOLD {
+            assert!(!file.exists(), "saved before it came to rest");
+            actor.update_settlement(0.0);
+            actor.after_step(true);
+        }
+        let saved = saved_layout::read(&file).unwrap().expect("saved");
+        assert!(saved.frozen);
+        assert_eq!(saved.places().len(), actor.last_good_positions.len());
+    }
+
     /// An engine that stopped after errors is neither running nor merely paused, until a step runs.
     #[test]
     fn an_engine_that_keeps_failing_is_told() {
@@ -8223,9 +8211,8 @@ mod wake_tests {
         set_ontology(&a, vec![constraint(10.0)]).await;
         assert_eq!(warmup(&a).await, 0, "a repeated set must not wake");
 
-        a.send(UploadConstraintsToGPU {
-            constraint_data: vec![constraint(20.0)],
-            correlation_id: None,
+        a.send(UpdateConstraints {
+            constraint_data: serde_json::to_value([constraint(20.0)]).unwrap(),
         })
         .await
         .unwrap()

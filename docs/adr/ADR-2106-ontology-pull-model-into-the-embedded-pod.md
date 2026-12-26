@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: 9ec74c381296b904e025b776f948628e1e893a1e
 verified_paths: [src/services/ontology_generation.rs, .github/workflows/ontology-publish.yml, src/services/ontology_pull.rs, src/main.rs, scripts/ontology/pack-pod-resources.py, client/src/features/ontology/services/jss/contextLoader.ts, client/src/features/ontology/services/jss/schemaParser.ts, env.example, scripts/ontology/build-local-release.sh, docker-compose.unified.yml]
 owner: jjohare
 review_trigger: A pod that becomes reachable from CI (self-hosted runner or public endpoint); a change to the /public/ontology/ resource set; the release channel moving off GitHub (e.g. to the Loom or narrativegoldmine.com).
@@ -505,3 +505,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - Amendment 2026-11-16: the base URL is local by default, file:// is read by FileFetch, https still uses HttpFetch, and the code default stays the GitHub release **But:** in the development service only. (`docker-compose.unified.yml:141`, `ontology_pull.rs:49`)
 - Amendment 2026-11-16: build-local-release.sh builds committed HEAD in a detached worktree, runs the gates, publishes gen-<identity>, swaps `current` by renaming a relative symlink, and is a no-op … (`scripts/ontology/build-local-release.sh:39-50`)
 - Current-state note 2026-12-21: do not run the builder in agentbox; the script still calls `vault`; nothing schedules it (`scripts/ontology/build-local-release.sh:27`)
+
+## The owner's answers, 2026-12-26 at `9ec74c381`
+
+`env.example` changed in one variable: `FORCE_FULL_SYNC` is 0 and has a comment. The clause that rests on this file, that the four `ONTOLOGY_PULL_*` variables are documented there, was read again: they are. It holds.

@@ -4,13 +4,11 @@
  */
 
 import React, { useState, useCallback, useMemo } from 'react';
-import { Folder, FolderOpen, File, FileJson, ChevronRight, ChevronDown, RefreshCw, Trash2, Copy, Home } from 'lucide-react';
+import { Folder, FolderOpen, File, FileJson, ChevronRight, ChevronDown, RefreshCw, Copy, Home } from 'lucide-react';
 import { Button } from '@/features/design-system/components/Button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/features/design-system/components/Card';
 import { ScrollArea } from '@/features/design-system/components/ScrollArea';
-import { createLogger } from '@/utils/loggerConfig';
 
-const logger = createLogger('PodBrowser');
 import {
   Tooltip,
   TooltipProvider,
@@ -30,7 +28,6 @@ interface TreeNodeProps {
   isSelected: boolean;
   onToggle: () => void;
   onSelect: () => void;
-  onDelete: () => void;
   onCopy: () => void;
 }
 
@@ -41,7 +38,6 @@ const TreeNode: React.FC<TreeNodeProps> = ({
   isSelected,
   onToggle,
   onSelect,
-  onDelete,
   onCopy,
 }) => {
   const [showActions, setShowActions] = useState(false);
@@ -115,23 +111,6 @@ const TreeNode: React.FC<TreeNodeProps> = ({
               <TooltipContent>Copy URL</TooltipContent>
             </TooltipRoot>
           </TooltipProvider>
-
-          <TooltipProvider>
-            <TooltipRoot>
-              <TooltipTrigger asChild>
-                <button
-                  className="p-1 hover:bg-destructive/20 rounded"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onDelete();
-                  }}
-                >
-                  <Trash2 className="h-3 w-3 text-destructive" />
-                </button>
-              </TooltipTrigger>
-              <TooltipContent>Delete</TooltipContent>
-            </TooltipRoot>
-          </TooltipProvider>
         </div>
       )}
     </div>
@@ -145,7 +124,6 @@ interface ContainerTreeProps {
   expandedPaths: Set<string>;
   onSelect: (path: string, type: 'container' | 'resource') => void;
   onToggle: (path: string) => void;
-  onDelete: (path: string) => void;
   onCopy: (url: string) => void;
 }
 
@@ -156,7 +134,6 @@ const ContainerTree: React.FC<ContainerTreeProps> = ({
   expandedPaths,
   onSelect,
   onToggle,
-  onDelete,
   onCopy,
 }) => {
   const { items, isLoading, error } = useSolidContainer(containerPath);
@@ -192,7 +169,6 @@ const ContainerTree: React.FC<ContainerTreeProps> = ({
               isSelected={isSelected}
               onToggle={() => onToggle(item.url)}
               onSelect={() => onSelect(item.url, item.type)}
-              onDelete={() => onDelete(item.url)}
               onCopy={() => onCopy(item.url)}
             />
             {item.type === 'container' && isExpanded && (
@@ -203,7 +179,6 @@ const ContainerTree: React.FC<ContainerTreeProps> = ({
                 expandedPaths={expandedPaths}
                 onSelect={onSelect}
                 onToggle={onToggle}
-                onDelete={onDelete}
                 onCopy={onCopy}
               />
             )}
@@ -256,14 +231,6 @@ export const PodBrowser: React.FC<PodBrowserProps> = ({ onResourceSelect, classN
     },
     [onResourceSelect, rootPath]
   );
-
-  const handleDelete = useCallback((path: string) => {
-    // Confirm before delete
-    if (window.confirm(`Delete ${nameInAddress(path)}?`)) {
-      // Deletion handled by container hook
-      logger.debug('Delete requested:', path);
-    }
-  }, []);
 
   const handleCopy = useCallback((url: string) => {
     navigator.clipboard.writeText(url);
@@ -381,7 +348,6 @@ export const PodBrowser: React.FC<PodBrowserProps> = ({ onResourceSelect, classN
             expandedPaths={expandedPaths}
             onSelect={handleSelect}
             onToggle={handleToggle}
-            onDelete={handleDelete}
             onCopy={handleCopy}
           />
         </div>

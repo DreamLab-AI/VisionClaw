@@ -144,13 +144,6 @@ pub struct OntologyActor {
     /// Optional graph service address for graph operations
     graph_service_addr: Option<Addr<crate::actors::GraphStateActor>>,
 
-    /// Optional physics orchestrator for constraint propagation
-    physics_orchestrator_addr:
-        Option<Addr<crate::actors::physics_orchestrator_actor::PhysicsOrchestratorActor>>,
-
-    /// Optional GPU manager for sending ontology constraints to the physics pipeline
-    gpu_manager_addr: Option<Addr<crate::actors::gpu::gpu_manager_actor::GPUManagerActor>>,
-
     /// Optional client coordinator for broadcasting validation updates via WebSocket
     client_manager_addr:
         Option<Addr<crate::actors::client_coordinator_actor::ClientCoordinatorActor>>,
@@ -205,28 +198,12 @@ impl OntologyActor {
             statistics: ActorStatistics::default(),
             last_health_check: time::now(),
             graph_service_addr: None,
-            physics_orchestrator_addr: None,
-            gpu_manager_addr: None,
             client_manager_addr: None,
         }
     }
 
     pub fn set_graph_service_addr(&mut self, addr: Addr<crate::actors::GraphStateActor>) {
         self.graph_service_addr = Some(addr);
-    }
-
-    pub fn set_physics_orchestrator_addr(
-        &mut self,
-        addr: Addr<crate::actors::physics_orchestrator_actor::PhysicsOrchestratorActor>,
-    ) {
-        self.physics_orchestrator_addr = Some(addr);
-    }
-
-    pub fn set_gpu_manager_addr(
-        &mut self,
-        addr: Addr<crate::actors::gpu::gpu_manager_actor::GPUManagerActor>,
-    ) {
-        self.gpu_manager_addr = Some(addr);
     }
 
     pub fn set_client_manager_addr(
@@ -340,10 +317,6 @@ impl OntologyActor {
 
                     self.statistics.successful_validations += 1;
                     self.update_avg_validation_time(duration);
-
-                    if !report.violations.is_empty() {
-                        self.send_constraints_to_physics(&report);
-                    }
 
                     // Broadcast validation result to connected WebSocket clients
                     if let Some(ref client_mgr) = self.client_manager_addr {
@@ -473,54 +446,6 @@ impl OntologyActor {
             let weight = 0.1;
             self.statistics.avg_validation_time_ms =
                 (1.0 - weight) * self.statistics.avg_validation_time_ms + weight * new_time_ms;
-        }
-    }
-
-    fn send_constraints_to_physics(&self, report: &ValidationReport) {
-        // Route through GPUManagerActor which delegates to OntologyConstraintActor
-        if let Some(gpu_addr) = &self.gpu_manager_addr {
-            use crate::actors::messages::{ApplyOntologyConstraints, ConstraintMergeMode};
-            use visionclaw_domain::models::constraints::{
-                Constraint, ConstraintKind, ConstraintSet,
-            };
-
-            let mut constraint_set = ConstraintSet::new();
-            for violation in &report.violations {
-                let constraint = Constraint {
-                    kind: ConstraintKind::Semantic,
-                    node_indices: vec![],
-                    params: vec![1.0],
-                    weight: match violation.severity {
-                        crate::services::owl_validator::Severity::Error => 1.0,
-                        crate::services::owl_validator::Severity::Warning => 0.6,
-                        crate::services::owl_validator::Severity::Info => 0.3,
-                    },
-                    active: true,
-                };
-                constraint_set.add_to_group(&violation.rule, constraint);
-            }
-
-            info!(
-                "Sending {} constraints ({} violations) to GPU pipeline",
-                constraint_set.constraints.len(),
-                report.violations.len()
-            );
-
-            gpu_addr.do_send(ApplyOntologyConstraints {
-                constraint_set,
-                merge_mode: ConstraintMergeMode::Merge,
-                graph_id: 0,
-            });
-        } else if let Some(_addr) = &self.physics_orchestrator_addr {
-            debug!(
-                "PhysicsOrchestrator available but GPU manager preferred - {} violations pending",
-                report.violations.len()
-            );
-        } else {
-            warn!(
-                "No GPU pipeline available - {} violation constraints dropped",
-                report.violations.len()
-            );
         }
     }
 

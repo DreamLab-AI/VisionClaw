@@ -98,31 +98,3 @@ impl ConstraintData {
         }
     }
 }
-
-/// Extension trait that adds GPU-buffer conversion methods to the domain
-/// `Constraint` and `ConstraintSet` types.  These methods live here (not in
-/// domain) because they produce `ConstraintData`, which requires GPU-specific
-/// derives (`bytemuck::Pod/Zeroable`, `cust::DeviceCopy`) that cannot live in
-/// the pure-domain crate.
-pub trait ConstraintGpuExt {
-    fn to_gpu_format(&self) -> ConstraintData;
-}
-
-pub trait ConstraintSetGpuExt {
-    fn to_gpu_data(&self) -> Vec<ConstraintData>;
-}
-
-impl ConstraintGpuExt for Constraint {
-    fn to_gpu_format(&self) -> ConstraintData {
-        ConstraintData::from_constraint(self)
-    }
-}
-
-impl ConstraintSetGpuExt for ConstraintSet {
-    fn to_gpu_data(&self) -> Vec<ConstraintData> {
-        self.active_constraints()
-            .into_iter()
-            .map(ConstraintData::from_constraint)
-            .collect()
-    }
-}
