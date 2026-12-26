@@ -73,25 +73,9 @@ record, not to this one.
   and `domain-root-earth-observation-and-geospatial-sensing` ("Earth Observation and Geospatial Sensing").
 - The two slugs occur 1,639 and 1,171 times in that response.
 
-## Re-verified 2026-12-25 (`4aa169008`, Every kind of page reads its domain by one rule)
+## Last check
 
-Class pages read the older key source-domain too. A domain is a plain name; anything else counts as not written.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-25 (`7562b79ae`, A domain has at most 64 characters)
-
-A longer value counts as not written. The record says what a page without a domain costs in the layout.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Checked 2026-12-26 at `2092e3cfe`, clause by clause
-
-**The code differs from this record in the points below.** 7 clauses hold, 1 differ, 2 cannot be shown from the source, 1 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
-
-2 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
-
-Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+**Checked clause by clause on 2026-12-26 at `2092e3cfe`.** **The code differs from this record in the points below.** 7 clauses hold, 1 differ, 2 cannot be shown from the source, 1 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
 **Differs**
 
@@ -113,3 +97,5 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - Overview indices put domains first, then categories, from the registry length (`crates/vault/src/build/graph_tiers.rs:686`)
 - One shared registry serves publication, runtime roots and GPU class IDs (`src/services/github_sync_service.rs:3926`, `src/actors/gpu/force_compute_actor.rs:1607`)
 - A fresh store ingests (missing assert graph tolerated) and sync_corpus fails on stage errors (`crates/visionclaw-adapters/src/oxigraph_ontology_repository.rs:3622`, `src/services/github_sync_service.rs:3471`)
+
+**Earlier wording.** This entry replaced 3 sections on 2026-12-26; 2 of them said that they were not checked clause by clause or against the decision. Their full text, with test counts and moved line numbers, is in `git show 82fceb5d2:docs/adr/ADR-2118-append-space-earth-domain-identities.md`; a pointer elsewhere in this record to a re-verification means that text.

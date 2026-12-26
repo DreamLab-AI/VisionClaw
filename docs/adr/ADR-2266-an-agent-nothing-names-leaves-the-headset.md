@@ -51,85 +51,9 @@ relates: [ADR-2034, ADR-2109, ADR-2135, ADR-2142]
 ## Verification
 Unit tests in `xr-client/rust/src/render_store.rs` (`an_agent_nothing_names_any_more_leaves_the_headset`, `a_fast_producer_clock_retires_nobody`) and `binary_protocol.rs` (`a_done_real_agent_is_held_until_a_retired_frame`, an hour of keep-alives; `a_keep_alive_that_says_quiet_shows_the_agent_as_silent_and_an_action_wakes_it`, `a_blocked_agent_stays_blocked_through_the_keep_alives_until_it_acts`); in `test_agent_choreography.gd` and `test_graph_agents.gd`; in `src/actors/agent_roster_feed.rs` (`an_agent_known_only_by_its_actions_is_named_until_it_has_long_been_quiet`; `what_an_agent_said_about_its_work_is_never_repeated`; `a_finished_agent_and_one_on_a_roster_are_never_reported_silent`) and `agent_beam_actor.rs`. Not seen on a headset or against a running server.
 
-## Re-verified 2026-12-24 (`116afaf29`, review of the headset tidy)
+## Last check
 
-The changes to `agent_roster_feed.rs` are the ones this record describes. `render_store.rs`: a comment on community 0 and a test; the one-minute rule is untouched.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-24 (`f0e9e1c2c`, silent agents)
-
-The changes are the ones decision 7 describes.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-24 (`a1f28619c`, review of the headset tidy-up)
-
-`agent_roster_feed.rs` (`fb67c6e86`): the keep-alives of agents known only by their actions carry state, name and silence, never the intent (ADR-2266, decision 6). Main with the Codescape pin is merged in.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-24 (`b7f975fce`, review of the crowd branch)
-
-The changes are the ones decisions 8 and 9 describe.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-24 (`935a0726a`, hulls come back after a partial cut)
-
-`binary_protocol.rs`: the dictionary of a hull mesh says how many clusters there are. How agents' frames are read is untouched.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-24 (`d7320614c`, the headset's menus)
-
-The Agents list ranks an agent without a word after those that surely wait and before those at work, and says that it may be waiting for its user. The headset lets go of all agents when the connection is lost, as the consequences now say, where it waited a minute or for the next dial.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; `test_swarm_tab.gd` holds the order, `test_graph_agents.gd` the lost connection.
-
-## Re-verified 2026-12-24 (`f584eb300`, titles in Rust and far shapes)
-
-Decision 8 gained its last sentence: a question stays through the keep-alives and goes with the page.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-24 (`cc4cb2e7d`, the headset names the page)
-
-`binary_protocol.rs` and `render_store.rs`: outbound layout messages and one lookup. When an agent leaves is untouched.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`9ab044389`, a full room in 47 calls, and pages in layout messages)
-
-Decision 8 gained its last sentence: a question does not come back at another page after a silence. When an agent leaves is untouched.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`2a69fcffa`, pointers with the frames, a route in two calls)
-
-`binary_protocol.rs`: a test for decision 8, with the frames that can bring a question. The code is untouched.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`c3c477cb8`, figures of agents that nobody measured)
-
-`agent_roster_feed.rs`: only the record for `/api/bots/data` changed, which leaves out figures nobody told. Frames, keep-alives and when an agent leaves are untouched.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`52a604146`, agents that leave and sources that stop)
-
-One comment in `xr-client/rust/src/binary_protocol.rs` names the desktop's payload reader by its present name. No code changed. The feed is untouched; the consequences now say when MCP agents leave. What they said then of a silent source and the headset no longer holds: it reads `sourceSilent`, as written above.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Checked 2026-12-26 at `2092e3cfe`, clause by clause
-
-**Every clause in force holds in the source.** 24 clauses hold, 0 differ, 0 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
-
-12 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
-
-Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+**Checked clause by clause on 2026-12-26 at `2092e3cfe`.** **Every clause in force holds in the source.** 24 clauses hold, 0 differ, 0 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
 **Holds**
 
@@ -157,3 +81,10 @@ Where an earlier section says, in any wording, that the decision holds or is una
 - Consequence: losing the connection to the server empties the headset's agents at once (`graph_scene.gd:6010-6014`)
 - Consequence: the headset polls sourceSilent every 10 s while agents are listed; nothing in the scene marks it (`xr-client/scripts/graph_parity.gd:114-117`)
 - Consequence: the desktop also waits 60 s, and shows silent and blocked agents as not at work, blocked first (`client/src/features/bots/virtualAgents.ts:17`, `agentState.ts:13`)
+
+**Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
+
+- **2026-12-24, `d7320614c`.** The Agents list ranks an agent without a word after those that surely wait and before those at work, and says that it may be waiting for its user. The headset lets go of all agents when the connection is lost, as the consequences now say, where it waited a minute or for the next dial.
+- **2026-12-25, `52a604146`.** One comment in `xr-client/rust/src/binary_protocol.rs` names the desktop's payload reader by its present name. No code changed. The feed is untouched; the consequences now say when MCP agents leave. What they said then of a silent source and the headset no longer holds: it reads `sourceSilent`, as written above.
+
+**Earlier wording.** This entry replaced 13 sections on 2026-12-26; 12 of them said that they were not checked clause by clause or against the decision. Their full text, with test counts and moved line numbers, is in `git show 82fceb5d2:docs/adr/ADR-2266-an-agent-nothing-names-leaves-the-headset.md`; a pointer elsewhere in this record to a re-verification means that text.

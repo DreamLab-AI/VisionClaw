@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: ef9e23e50d0fb86a6c6d6a8fdeeb9122676f09f6
 verified_paths: [crates/visionclaw-gpu/build.rs, crates/visionclaw-gpu/src/ptx_policy.rs, crates/visionclaw-gpu/src/ptx_loader.rs]
 owner: jjohare
 review_trigger: host driver gains support for a newer PTX ISA, or nvcc changes its .version emission
@@ -118,87 +118,6 @@ instruction body is supported by the target driver. Implementation remains parti
 against the original compatibility promise; the build phase is now tested and
 recorded, the runtime phase is not.
 
-## Re-verification — 2026-09-05 at b0bc275f6501aae7751b85a72ce15fe1e730e7e8
-
-
-**Range note.** `bed6b617d..b0bc275f6` is `cargo fmt --all` plus the test-side
-fixes that made `--all-targets` build; **no production logic changed**. Verified,
-not assumed: comparing every changed file with all whitespace stripped leaves
-only rustfmt artefacts — struct-literal reflow, import/module reordering and
-added trailing commas. The largest single case,
-`src/models/simulation_params.rs` (+303/-70 raw), is the `SIMPARAMS_MANIFEST`
-literal reflowed one-field-per-line: its field names and byte offsets hash
-identically on both sides. Citations below are
-therefore re-derived line numbers over unchanged code, not new findings.
-
-**Governed change since `eac011303`:** `crates/visionclaw-gpu/build.rs`. The
-policy it used to inline now lives in `crates/visionclaw-gpu/src/ptx_policy.rs`,
-which is **added to `verified_paths`** — it is where the governed behaviour
-actually is, and leaving it out would let the whole policy change without
-tripping the staleness gate.
-
-**One source, compiled twice.** `build.rs:18` is `include!("src/ptx_policy.rs")`,
-with the rationale at `:16-17`; the same file is a `pub mod` of the library. A
-build script cannot depend on the crate it builds, which is why the 2026-09-04
-closeout had to test a *separate* probe with no guarantee it still matched the
-script. That gap is closed: the tests now exercise the exact code the build runs.
-
-**Three claims in the Decision were re-checked against the code, and two were
-wrong — corrected inline above:**
-
-1. `NvccOutcome` (`ptx_policy.rs:59-70`) distinguishes `LaunchFailed` from
-   `CompilerFailed`, but `needs_fallback()` at `:85-87` is
-   `!matches!(self, NvccOutcome::Succeeded)` — **both** failure modes consult the
-   fallback. The doc comment at `:55-57` states the reason explicitly: a missing
-   toolchain is the case the fallback PTX was shipped for, so panicking there
-   defeated its purpose. The old "panics before fallback" text is false at HEAD.
-2. The output gate is `validate_ptx` (`:262-293`), which rejects an empty file
-   (`:263`) **and** checks directives and required symbols, returning a typed
-   `PtxDefect` (`:159`). The closeout's "a fake compiler writing `NOT PTX` passed
-   the non-empty gate" case is closed — noted in the module header at `:22`.
-3. The version rewrite itself is unchanged in substance and now parsed rather
-   than spliced blind: `find_version_token` (`:179`), `parse_version_token`
-   (`:198`) and `rewrite_ptx_version` (`:233`). This also closes the closeout's
-   "invented two-digit minor exposes fixed-width splicing" finding, since the
-   token is parsed into a `PtxVersion` instead of overwritten at a fixed width.
-
-`PtxProvenance` (`:120-132`) additionally records which artefact was used
-(`fallback-launch-failure` vs `fallback-compiler-failure`) and `content_tag`
-(`:295`) hashes the bytes — the "record the selected runtime module and
-original/rewritten hashes" half of the acceptance condition.
-
-**Status stays `partial`, correctly.** Everything above is host-side build
-policy. No CUDA compile, driver load or kernel execution ran, so
-"exercise representative kernels on the intended driver" is still outstanding.
-
-**Commands run:** `git diff --stat eac011303..HEAD --
-crates/visionclaw-gpu/build.rs`; `grep -n 'version 9\.|ptx_policy|include!'
-crates/visionclaw-gpu/build.rs`; `grep -n` over `ptx_policy.rs` for
-`NvccOutcome|needs_fallback|validate_ptx|find_version_token|rewrite_ptx_version|
-PtxProvenance|content_tag`; `awk` dump of `ptx_policy.rs:55-97`;
-`cargo test -p visionclaw-gpu --lib ptx` → **44 passed, 0 failed** (27 filtered
-out).
-
-## Re-verification — 2026-09-21 at 997440cd0717d4c5f9341369571fc69fcf5a38d6
-
-**Governed change since `b0bc275f6`:** `crates/visionclaw-gpu/build.rs` +2/-1 —
-`src/cuda_sources/dynamic_grid.cu` was removed from the compiled list with a
-comment recording why: it contains only `__host__` helpers and no launchable
-kernel, so it must not be emitted or validated as a device PTX module.
-`crates/visionclaw-gpu/src/ptx_policy.rs` is unchanged.
-
-**Decision unaffected.** The decision is about what happens to each compiled
-`.ptx`, not about which sources are compiled. At HEAD the `.version 9.0` splice,
-the structural validation, the bundled-fallback set consulted on *both* nvcc
-failure modes and the final panic when neither compilation nor fallback yields
-PTX are all present and unchanged (`build.rs:161-240`). Dropping a kernel-free
-translation unit removes a module that could never have been a tested kernel.
-`verified_commit` moved to the CI-repair commit.
-
-## Re-verification — 2026-10-07 (clippy sweep)
-
-At f6a502e47, the `chore/clippy-sweep` branch (194ea20f0..f6a502e47) changes the governed paths for lint only: `crates/visionclaw-gpu/build.rs`: `expect(&format!(..))` becomes `unwrap_or_else(|_| panic!(..))` (same message). No decision-relevant behaviour changed. `cargo test --workspace --tests`: 3239 passed, 0 failed, 83 ignored (3260 at 194ea20f0; the 21 removed tests covered deleted dead modules outside this record). **Still holds.**
-
 ## Amendment — 2026-10-19 (host toolchain selection)
 
 `build.rs` no longer looks for the nvcc host compiler only at four fixed `/usr` paths. `NVCC_CCBIN`, then
@@ -273,27 +192,28 @@ from, including a path the operator names. A refused file is logged and named in
 checked only for the baked file: the production `cuda-ptx` stage compiles with other flags, so its tag differs by
 design. A stale copy with the right settings size but older kernels is therefore still not detected.
 
-## Re-verified 2026-12-23 (`1eb37f599`, unused kernels removed)
+## Amendment — 2026-12-26 (a GPU build that cannot compile stops)
 
-`build.rs` and `ptx_loader.rs` list five modules instead of nine. The ISA rewrite, the fallback and the validation are unchanged.
+The PTX fallback in the Decision covers PTX only. The three files the server links (`thrust_sort.cu`,
+`pagerank.cu`, `gpu_connected_components.cu`) had a second fallback this record did not describe: when `nvcc`
+failed, `build.rs` linked C functions that did nothing, so sorting and PageRank did no work and no error said so.
+That fallback is deleted. The build now stops, naming the file, `nvcc`'s own message and the settings to check.
 
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
+The loader no longer runs `nvcc`, and no longer searches old build folders by modification time. The first looked
+in a folder that holds no CUDA source, the second in one that does not exist in this workspace, so neither found
+anything. The runtime `nvcc` bypass and the modification-time scan named in the 2026-10-31 close-out are gone.
+The ISA rewrite, the PTX fallback, the validation and the identity check are unchanged.
 
-## Re-verified 2026-12-24 (`4522892bd`, one copy of each GPU kernel)
+Test: `crates/visionclaw-gpu/tests/gpu_build_fails_loudly.rs` runs the real `build.rs` and `ptx_loader.rs` with a
+fake `nvcc`.
 
-Since the last stamp, `build.rs` builds one PTX module fewer (connected components, never loaded), links `thrust_sort.cu` in place of the unified and semantic files and rebuilds the library from empty; `ptx_loader.rs` lost that module and uncalled entry points. The ISA rewrite, fallback and validation are unchanged. Decision unaffected.
+Checked at `ef9e23e50` by reading the diff of the two changed files (`build.rs`, `ptx_loader.rs`) against the clauses of
+the 2026-12-26 check above. They hold, except that no PTX is compiled at run time any more, so the clause that such PTX
+is not checked for its settings size no longer applies. Both points under **Differs** stand.
 
-## Re-verified 2026-12-24 (`84591dca9`, review fixes and the merge of main)
+## Last check
 
-Since the last stamp, `build.rs` removes the old linked library before the stub path as well as the native one, so a used output directory cannot keep old objects. The ISA rewrite, fallback and validation are unchanged. Decision unaffected.
-
-## Checked 2026-12-26 at `2092e3cfe`, clause by clause
-
-**The code differs from this record in the points below.** 9 clauses hold, 2 differ, 0 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
-
-1 earlier section above said that the decision holds without recording a check of each clause; it says so now, and what it tells of diffs and test runs stands.
-
-Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+**Checked clause by clause on 2026-12-26 at `2092e3cfe`.** **The code differs from this record in the points below.** 9 clauses hold, 2 differ, 0 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
 **Differs**
 
@@ -313,3 +233,9 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - Amended: a PTX identity mismatch stops GPU physics but not the server (`src/actors/gpu/force_compute_actor.rs:1174-1192`, `src/actors/gpu/gpu_resource_actor.rs:89-117`)
 - Amended: unified PTX loaded from a file must declare a 212-byte c_params; PTX compiled at run time is not checked for it (`crates/visionclaw-gpu/src/ptx_loader.rs:361-373`)
 - Amended: no PTX is embedded in the binary (by search)
+
+**Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
+
+- **2026-09-05, `b0bc275f6`.** **Three claims in the Decision were re-checked against the code, and two were wrong — corrected inline above:** `NvccOutcome` (`ptx_policy.rs:59-70`) distinguishes `LaunchFailed` from `CompilerFailed`, but `needs_fallback()` at `:85-87` is `!matches!(self, NvccOutcome::Succeeded)` — **both** failure modes consult the fallback. The doc comment at `:55-57` states the reason explicitly: a missing toolchain is the case the fallback PTX was shipped for, so panicking there defeated its purpose. The old "panics before fallback" text is false at HEAD. The output gate is `validate_ptx` (`:262-293`), which rejects an empty file (`:263`) **and** checks directives and required symbols, returning a typed `PtxDefect` (`:159`). The closeout's "a fake compiler writing `NOT PTX` passed the non-empty gate" case is closed — noted in the module header at `:22`. This also closes the closeout's "invented two-digit minor exposes fixed-width splicing" finding, since the token is parsed into a `PtxVersion` instead of overwritten at a fixed width. **Status stays `partial`, correctly.** Everything above is host-side build policy. No CUDA compile, driver load or kernel execution ran, so "exercise representative kernels on the intended driver" is still outstanding.
+
+**Earlier wording.** This entry replaced 7 sections on 2026-12-26; 1 of them said that they were not checked clause by clause or against the decision. Their full text, with test counts and moved line numbers, is in `git show 82fceb5d2:docs/adr/ADR-2030-ptx-isa-downgrade.md`; a pointer elsewhere in this record to a re-verification means that text.

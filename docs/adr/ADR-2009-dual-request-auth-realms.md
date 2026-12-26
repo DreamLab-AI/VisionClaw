@@ -70,96 +70,11 @@ CP-01/04/05/08. Owner remains jjohare with identity/client/release maintainers. 
 
 **Acceptance condition:** Inventory every deployed credential consumer, including sockets and external clients; choose a dated compatibility/retirement contract. Verify realm precedence, body binding, effective roles, refresh/logout/revocation, persisted-session restart and rollback through real routes. Reopen on consumer migration, session lifetime/refresh changes or deployment profile changes. See [request realm review](https://github.com/DreamLab-AI/VisionFlow/blob/main/docs/estate-review/role-authority.md#request-realms-and-deferred-delegation) and [receipt](https://github.com/DreamLab-AI/VisionFlow/blob/main/docs/estate-review/evidence/auth-realms-snapshot.json). Client mocks establish header construction only; no session or deployment was changed.
 
-## Re-verification — 2026-09-05 at b0bc275f6501aae7751b85a72ce15fe1e730e7e8
-
-
-**Range note.** `bed6b617d..b0bc275f6` is `cargo fmt --all` plus the test-side
-fixes that made `--all-targets` build; **no production logic changed**. Verified,
-not assumed: comparing every changed file with all whitespace stripped leaves
-only rustfmt artefacts — struct-literal reflow, import/module reordering and
-added trailing commas. The largest single case,
-`src/models/simulation_params.rs` (+303/-70 raw), is the `SIMPARAMS_MANIFEST`
-literal reflowed one-field-per-line: its field names and byte offsets hash
-identically on both sides. Citations below are
-therefore re-derived line numbers over unchanged code, not new findings.
-
-**Governed changes since `f326a3b11`:** `client/src/services/api/authInterceptor.ts`
-(+75/-27, the NIP-98 signing migration), `src/services/nostr_service.rs` (+79/-9,
-shared session-freshness helper) and `src/middleware/rbac_gate.rs` (+12/-11, the
-ADR-2012 report-mode de-duplication). `src/utils/auth.rs` is **unchanged** since
-`f326a3b11` (`git diff --stat` empty), so the legacy realm is untouched.
-
-**The dual-realm decision still holds — and is still the uncomfortable truth.**
-`verify_access` (`src/utils/auth.rs:142`) still carries the unconditional,
-non-`cfg`-gated legacy branch: `X-Nostr-Pubkey` at `:277`, `X-Nostr-Token` at
-`:289`, accepted via `nostr_service.validate_session(&pubkey, &token)` at `:310`.
-`RbacGate` still routes **every** non-public `/api` request through it —
-`verify_access(req.request(), &nostr_service, level.clone())` at
-`src/middleware/rbac_gate.rs:270` (was `:265`; the +3-line `security_profile`
-import shifted it — citation corrected in Context above).
-
-`validate_session` is still at `src/services/nostr_service.rs:478`, so that
-citation was already right. Its expiry check has been refactored, not relaxed:
-it now delegates to `Self::session_is_fresh(user.last_seen, now,
-self.token_expiry)` at `:486`, defined at `:597-599` as
-`now.saturating_sub(last_seen).abs() <= token_expiry`. The doc comment at
-`:593-595` states the reason — the WebSocket realm (`:585`) now shares the same
-helper, so the two cannot drift apart again. Session age is still measured from
-the mutable `last_seen` (`:505`), not an immutable issuance timestamp, exactly as
-the 2026-09-04 closeout recorded. The bearer remains replayable until expiry;
-ADR-2002's guarantees still apply to the NIP-98 realm only.
-
-**Client migration unchanged in substance:** the interceptor signs per request,
-but the server-side legacy acceptance is still live, so the review trigger
-(retiring the legacy realm) is *not* yet discharged.
-
-**Commands run:** `git diff --stat f326a3b11..HEAD -- src/utils/auth.rs
-src/services/nostr_service.rs src/middleware/rbac_gate.rs
-client/src/services/api/authInterceptor.ts`; `grep -n` over `auth.rs` for
-`X-Nostr-*`/`validate_session`/`verify_access` and over `nostr_service.rs` for
-`validate_session`/`last_seen`/`token_expiry`; `awk` line dumps of
-`rbac_gate.rs:259-274` and `auth.rs:270-315`.
-
-
 ## Source closeout verification — 2026-09-07
 
 The React graph upgrade now signs its HTTP GET URL and fails before connection if signing is unavailable or declined. The server verifies the NIP-98 carrier before upgrading and never negotiates the credential subprotocol. REST already signed requests. Opaque session issuance, validation and refresh now default off; VISIONCLAW_LEGACY_SESSIONS=1/true explicitly restores compatibility for real unexpired tokens. The dual realm is conditional, superseding earlier claims of unconditional session acceptance. Remaining MCP clients and deployed proxy/reconnect acceptance remain outstanding.
 
 Verified implementation: `1ad881cab5ed786fc112f6e50db03fd587e23ec0`. Evidence: [VisionClaw execution report](https://github.com/DreamLab-AI/VisionFlow/blob/main/docs/estate-review/closeout/2026-09-07-execution-visionclaw.md). The embedded-pod library suite passed 1,364 tests (six ignored); a subsequent focused three-test handshake suite also passes. Source verification does not assert deployment activation. Earlier dated observations remain historical.
-
-## Re-verification — 2026-09-22 at a32abac57f3a7cfe66ab68ea1b0faca013c0d6b2
-
-**Governed changes since `1ad881cab`:** `client/src/services/api/authInterceptor.ts` lost one line — an `eslint-disable-next-line no-console` directive above the release-mode `console.warn`, which ESLint reported as unused (the config allows `console.warn`). The other governed paths are unchanged.
-
-**Decision unaffected.** A comment deletion; the interceptor's realm selection and the warning it emits are byte-identical. `verified_commit` moved to the CI-repair commit.
-
-## Re-verification — 2026-10-02 at e7e6b61d8 (headset NIP-98 behind the prod nginx)
-
-**Governed changes:** `src/utils/auth.rs` gains `nip98_request_url` (`:153`), which is the URL reconstruction that `verify_access` previously did inline: `X-Forwarded-Proto`/`X-Forwarded-Host` first, then `connection_info`. Empty forwarded headers now fall through to `connection_info`. The settings extractor and the `/wss` and `/ws/speech` authenticate URLs share it, and `nip98_proxy_tests` (`:544`) were added. The change exists so that the headset's NIP-98 writes validate behind the prod nginx (owner decision 2026-10-02, Q3). **Decision unaffected.** Both request realms, and which headers each reads, are unchanged. Only the URL that a NIP-98 `u` tag is compared against is now built in one place. Line shifts: `verify_access` moved from `:142` to `:174`, and the cited `:270-315` is now `:281-326`. `verified_commit` moved to the landing commit. Source reading, plus the unit tests named in that commit.
-
-## Re-verification — 2026-10-07 at ed5644d03 (live memory cloud, ADR-2133)
-
-**Governed change:** `src/utils/auth.rs` adds `effective_access_level(pubkey, nostr)` after `resolve_access_level` (+17 lines after line 75; later citations such as `dev_bypass_permitted_for_addr`, cited at `:122`, now sit at `:139`). It resolves the role of a pubkey the gate has *already* verified, using the same `resolve_access_level` path as `verify_access`, so a handler can demand a higher level without re-verifying a single-use NIP-98 token. It maps the dev-mode sentinel to `Admin` only when `dev_full_bypass_active()` is true, which is compile-gated to dev builds. **Decision unaffected.** Both realms and their ordering are unchanged; the new function verifies nothing itself. `verified_commit` moved to `ed5644d03`. Source reading of the diff (`git diff 20499efc6..ed5644d03` on the governed paths) plus `cargo check --lib --bins` and `cargo test --lib -- auth rbac memory_cloud` (62 + 5 pass) at the landing commit.
-
-## Re-verification — 2026-10-07 at c16b25774 (NIP-98 single verification per request)
-
-**Governed change:** `verify_access` (`src/utils/auth.rs:191`) no longer verifies a NIP-98 token a second time in one request. When the request carries `Authorization: Nostr …` and an outer layer (`RbacGate`, an enclosing `RequireAuth`) already left an `AuthenticatedUser` in the request extensions, it reuses that identity and checks only the required level via `effective_access_level`; extensions are server-side and cannot be populated from headers. Before this, every `RequireAuth` scope under `/api` answered NIP-98 callers 401 "Token replayed" (proved by `tests/rbac_gate_require_auth_stacking_test.rs`, now green). Both realms are unchanged: the reuse applies only to the NIP-98 realm and only to an identity this request already proved; session bearers still verify as before. Line citations into `src/utils/auth.rs` after line 265 shift by +25 (the NIP-98 branch of `verify_access` gains the reuse block; e.g. `nip98_request_url(req)` in that branch moves from `:266` to `:291`); earlier lines are unchanged. The decision holds.
-
-## Re-verification — 2026-10-07 at e48099f28 (401 for missing credentials; dev bypass on the memory cloud)
-
-**Governed change:** in `verify_access` (`src/utils/auth.rs`, legacy-header branch) a request with no credentials at all (no `X-Nostr-Pubkey` or no `X-Nostr-Token`) now gets **401** "Authentication required" instead of 403; 403 stays for an identified caller below the required level. The memory-cloud handler admits every caller under `dev_full_bypass_active()` (ADR-2133 amendment); that predicate is unchanged, compile-gated to debug/`dev-auth` builds and refused at boot in release. Every caller in the tree accepts 401 or 403 alike (`UnifiedApiClient` retry rule, the memory-cloud client, `adr142_rbac_gate`, `rec1_route_guard`, the stacking test). Verified with `cargo test --lib -- auth rbac memory_cloud` (69 pass) and those integration tests plus `memory_cloud_auth_test` (all pass). The decision holds.
-
-## Re-verification — 2026-10-07 (clippy sweep)
-
-At f6a502e47, the `chore/clippy-sweep` branch (194ea20f0..f6a502e47) changes the governed paths for lint only: `src/services/nostr_service.rs`: `io::Error::other`. No decision-relevant behaviour changed. `cargo test --workspace --tests`: 3239 passed, 0 failed, 83 ignored (3260 at 194ea20f0; the 21 removed tests covered deleted dead modules outside this record). **Still holds.**
-
-## Re-verification — 2026-10-07 at 3b3ee7779 (clippy sweep, round 2)
-
-`chore/clippy-sweep` (merged with main at c025c1694) changes this record's governed paths only as follows:
-
-- `src/services/nostr_service.rs`: since the recorded commit: `io::Error::other` (lint), plus a repair of the `redis` feature build (cfg-gated locals that the redis path reads, a missing import); the default build is unchanged.
-
-None of these changes touches the decision this record makes. Every deletion had no caller in any build (debug, release, `--features redis`). `cargo clippy --workspace --all-targets -- -D warnings` is clean in debug and release; `cargo test --workspace --tests` on the merged tree: 3242 passed, 0 failed, 83 ignored. **Still holds.**
 
 ## Amendment — 2026-10-19
 
@@ -173,66 +88,13 @@ Re-verified at `b4a175412`. **The Decision's second realm is conditional, and th
 
 **Consequence for the record.** Where this record says the REST surface "cannot claim signature-grade non-replayability", that is now a property of a deployment that opts in, not of the default. Retiring the realm is a deletion of the legacy branch and `VISIONCLAW_LEGACY_SESSIONS`, no longer a client migration; the remaining blocker is any external or MCP consumer still presenting `X-Nostr-Token`, which no in-tree inventory covers. Not verified here: `/wss`, whose credential handling moved to ADR-2058 (signed subprotocol; `?token=` rejected in release, `http_handler.rs:151-213`) and which `IDENTITY-authority-chain.md` ("WebSocket / XR client auth") still describes in its pre-ADR-2058 form; that section needs its own pass.
 
-## Re-verification — 2026-10-31 (`493148a3c`)
-
-The only governed-path change since `2107637d6` is `493148a3c`: the `PROD_WS` nginx marker in `src/utils/auth.rs`'s `#[cfg(test)] mod nip98_proxy_tests` now includes `ws/presence`, matching `nginx.production.conf` after `6d412afa7`. It is a test-only change; production code and this record's decision are unchanged. `cargo test --lib` at `493148a3c` passed 1826, 0 failed. Re-run: `git diff 2107637d6..493148a3c -- src/utils/auth.rs`.
-
 ## Amendment — 2026-11-20
 
 Amendment 2026-11-20, re-verified at b188b0397 (`git diff 493148a3c..b188b0397` over `src/utils/auth.rs`, `src/services/nostr_service.rs`, `client/src/services/api/authInterceptor.ts`). **A third request signer exists, and the realm order and status-code evidence above are incomplete.** ADR-2205 (amends this record) lets a browser bind one ephemeral key per session with one real signature; REST calls and `/wss` upgrades are then signed by that key, which names the principal in a signed `session` tag. `verify_access` now calls `verify_nip98_identity` (`nostr_service.rs:797`), which resolves the principal before any user is created, so the session key is never a user in its own right. Consequences for the evidence above: (1) the realm is still NIP-98 `Authorization: Nostr`, each event single-use under the same freshness window and replay cache, but the signer may be the bound key; (2) there are two new refusals besides 401 and 403: `401 session_key_expired` (`auth.rs` `session_key_expired_response`, the client re-binds once) and `403 session_key_scope` (`session_key_denied`), which bars a session key from binding keys, API-key management, non-GET `/api/admin/rbac` and the Solid proxy; (3) on the client, `computeAuthHeaders` (`authInterceptor.ts`; the function the evidence above calls `getAuthHeaders`) still signs per request through `nostrAuth.signRequest` (`:76`), which now picks the bound session key (`nostrAuthService.ts:326-339`, `signWithSessionKey` `:490`) unless the route needs the real signer (`requiresRealSigner`, `:214`); the interceptor diff itself is the dev bearer read from `nostrAuth.getDevSessionToken()` (`:64`, value still `dev-session-token`), `onSessionKeyExpired` wired to `rebindSessionKey()` (`:136`) and an identity provider for GET coalescing (`:141`). Unchanged and re-checked in `nostr_service.rs`: the legacy realm is still default-off, `legacy_sessions_enabled` (`:158`, accepts only `1`/`true`) is captured once from `VISIONCLAW_LEGACY_SESSIONS` (`:297`), login returns `session_token` only when it is on (`:562`, `:1076`), and `validate_session` (`:633`), `refresh_session` (`:649`) and `get_session` (`:734`) refuse when it is off; the freshness rule is `session_is_fresh` (`:757`) over `last_seen`. The legacy anchors cited above (`:115`, `:174-175`, `:439`, `:732`, `:510-512`, `:518-519`, `:527`, `:611-613`, `:634`) have moved to the anchors given in this paragraph. Unchanged: the legacy realm stays off by default, the RBAC lattice binds to the principal pubkey, `has_permission` (`auth.rs:41`) is untouched, and a missing credential is 401. Line anchors after `auth.rs:150` have moved (`verify_access` now begins at `:260`; the dev bearer is accepted at `:307`). `docs/IDENTITY-authority-chain.md` already carries the session-key section ("Browser session keys (ADR-2205)", `:95`). Decision holds as amended by ADR-2205.
 
-## Re-verification — 2026-11-21 (`78e19c8da`)
+## Last check
 
-`git diff b188b0397..78e19c8da -- src/utils/auth.rs src/services/nostr_service.rs src/middleware/rbac_gate.rs client/src/services/api/authInterceptor.ts` touches one function: `update_user_api_keys` (`nostr_service.rs:607`) now patches the stored provider keys (absent leaves a key unchanged, empty string clears) instead of replacing the record (W3-02). No realm, freshness, session-key or RBAC line changed. Every `nostr_service.rs` anchor cited after `:607` in the amendments above has moved down by 14 lines (`validate_session` `:647`, `refresh_session` `:663`, `get_session` `:748`, `session_is_fresh` `:771`, `verify_nip98_identity` `:811`). Decision holds.
-
-## Re-verification — 2026-12-20 (`91313d934`)
-
-Governed change in `51982453a..91313d934` (branch `fix/golden-thread-2026-12-20`):
-
-- `src/utils/auth.rs` (`b4b9f7dbe`): `resolve_access_level` now delegates to a new `access_level_from(store, pubkey, is_power_user)` with the same rule (stored role, else Admin for a configured power user, else the store's default), so the `/wss` credential check in `socket_flow_handler::ws_auth` resolves roles exactly as REST does. No gate, bypass or level mapping changes.
-- `src/services/nostr_service.rs` (`b4b9f7dbe`) gains two `#[cfg(test)]` hooks (`age_session_for_test`, `token_expiry_for_test`); no production code changes.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verification — 2026-12-22 (`bf02b0977`)
-
-`src/utils/auth.rs`: `nip98_request_url` now builds the signed address from the server's configured origins (`src/utils/public_origin.rs`) instead of the request's `Host`; its proxy tests sign the address a client dials. `src/services/nostr_service.rs`: the login that mints a legacy session takes only a fresh, single-use NIP-98 event for its own address. Sessions stay off by default, and four program sockets no longer take one (ADR-2058). A session's user is now found from its token alone (`session_user`, `get_session`): `X-Nostr-Pubkey` is read nowhere, and the informational `/api/auth/nostr` reads that accepted it without proof answer 401. The decision holds.
-
-## Re-verification — 2026-12-22 (`e2d81189c`)
-
-`nostr_service.rs`: identities are the parsed, lower-case key wherever they are stored or compared; a browser session key cannot log in, whether or not its event names the user it is bound to; an open socket can ask whether a session key is still bound. `rbac_gate.rs`: as recorded in ADR-2011. Both realms and their order are unchanged. The decision holds. Checked by reading the diff; the server library tests pass except the 35 that need a GPU or freshly compiled kernels here.
-
-At `8ee26bea9` one log macro path in `nostr_service.rs` changed so that the `redis` feature compiles; `cargo check --features redis` passes. No behaviour changes.
-
-## Re-verification — 2026-12-22 (`ec434f62f`)
-
-`src/services/nostr_service.rs`: a logout now signals the open sockets to look at their caller again (`src/services/standing.rs`). One added line; both realms and their order are unchanged. The decision holds. Checked by reading the diff, and by the socket test that logs a session out.
-
-## Re-verified 2026-12-23 (`753963027`, access follows the stored role)
-
-`rbac_gate.rs`: exporting a graph now needs a signed-in caller rather than an Editor (ADR-2245). Both sign-in realms are unchanged.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`da419449e`, what waits when the person changes)
-
-`authInterceptor.ts`: when a signature cannot be had, the request still goes out without one, as before; it is now marked, so that the client does not take a 401 to it for a refusal of the person. Both sign-in realms and the headers are unchanged.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`8defe02e4`, voice on a local network)
-
-`nostr_service.rs`: the part that finds whose request a validated token makes it is its own function, now shared with the answer to a challenge. Both realms and the session-key rules are untouched.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Checked 2026-12-26 at `2092e3cfe`, clause by clause
-
-**Holds as far as the source can show.** 9 clauses hold, 0 differ, 1 cannot be shown from the source, 1 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
-
-4 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
-
-Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+**Checked clause by clause on 2026-12-26 at `2092e3cfe`.** **Holds as far as the source can show.** 9 clauses hold, 0 differ, 1 cannot be shown from the source, 1 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
 **Not shown**
 
@@ -249,3 +111,10 @@ Where an earlier section says, in any wording, that the decision holds or is una
 - Amendment of 2026-11-20 (ADR-2205): a bound session key signs as its principal; 401 session_key_expired and 403 session_key_scope (`nostr_service.rs:847-905`, `auth.rs:223-246`)
 - The browser signs per request and sends no legacy session token (`client/src/services/api/authInterceptor.ts:51-72`)
 - IDENTITY-authority-chain.md presents both realms (`docs/IDENTITY-authority-chain.md:76-90`, `nostr_service.rs`)
+
+**Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
+
+- **2026-09-05, `b0bc275f6`.** Session age is still measured from the mutable `last_seen` (`:505`), not an immutable issuance timestamp, exactly as the 2026-09-04 closeout recorded. The bearer remains replayable until expiry; ADR-2002's guarantees still apply to the NIP-98 realm only. **Client migration unchanged in substance:** the interceptor signs per request, but the server-side legacy acceptance is still live, so the review trigger (retiring the legacy realm) is *not* yet discharged.
+- **2026-12-22, `bf02b0977`.** `src/services/nostr_service.rs`: the login that mints a legacy session takes only a fresh, single-use NIP-98 event for its own address. Sessions stay off by default, and four program sockets no longer take one (ADR-2058). A session's user is now found from its token alone (`session_user`, `get_session`): `X-Nostr-Pubkey` is read nowhere, and the informational `/api/auth/nostr` reads that accepted it without proof answer 401.
+
+**Earlier wording.** This entry replaced 18 sections on 2026-12-26; 4 of them said that they were not checked clause by clause or against the decision. Their full text, with test counts and moved line numbers, is in `git show 82fceb5d2:docs/adr/ADR-2009-dual-request-auth-realms.md`; a pointer elsewhere in this record to a re-verification means that text.

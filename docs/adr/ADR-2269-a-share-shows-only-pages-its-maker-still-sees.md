@@ -52,101 +52,9 @@ Unit tests in `src/services/share_contents.rs` (each format, with and without a 
 
 **Partial**: no running server has opened a share for this record.
 
-## Re-verified 2026-12-25 (`61d9caeb2`, links in every text a reader gets)
+## Last check
 
-`src/services/share_contents.rs` also goes by the names of unpublished pages, deleted ones included; the consequence above is brought up to date. The filter it uses now goes through every text of a node.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-24 (`aea51631f`, One file has the node of a shared name)
-
-What the former file leaves behind goes with it; no decision changed.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`f8e2f39f7`, The fourth candidate)
-
-Its parts together; no decision changed.
-
-## Re-verified 2026-12-24 (`e0a99537f`, One file has the node of a shared name)
-
-Share records from before the tokens are read; no decision changed.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`0b2378ce1`, The fourth candidate)
-
-Its parts together; no decision changed.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`fcd363ca7`, The fourth candidate)
-
-Its parts together; no decision changed.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`7b9298cea`, The fourth candidate)
-
-Its parts together; no decision changed.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-25 (`52907d530`, class IRIs made of a page's name)
-
-The rule for links in a share did not change. `visibility_filter.rs` keeps more views, and has the rule for class IRIs of the ontology reads.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`2698f43e2`, the slug of a cut title)
-
-Decision 1 is extended: titles in GEXF and DOT files lose their links too, and a slug of a former title goes from a JSON file.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`7969cf708`, values checked like text)
-
-The titles and values in a share are checked like text, whatever they start with. Lists and maps come out as before.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`4761828d6`, names in every spelling)
-
-A slug that its author gave stays in a JSON file also when the title has changed since. In a DOT file a page name that stands in for a title is quoted.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`caecf5877`, quoted titles in DOT)
-
-Titles in DOT files are quoted when they are written, and read back with or without quoting. What a share shows did not change.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`1fadba4fe`, both readings of a title)
-
-Decision 1 is extended: a title in a DOT file is judged with and without quoting, and the name of the node's page stands for one that may not be shown in either.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`ce20e9f21`, links on record)
-
-The rule for class IRIs asks the links on record as well. Which pages a share shows did not change.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`ce2be27ac`, names in every spelling with main)
-
-The merge joins main's rule for values with this branch's rules for names. What a share shows follows both.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Checked 2026-12-26 at `2092e3cfe`, clause by clause
-
-**The code differs from this record in the points below.** 10 clauses hold, 1 differ, 0 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
-
-14 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
-
-Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+**Checked clause by clause on 2026-12-26 at `2092e3cfe`.** **The code differs from this record in the points below.** 10 clauses hold, 1 differ, 0 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
 **Differs**
 
@@ -167,18 +75,16 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - 7. Names in DOT are quoted safely; GraphML and CSV carry ids and weights only and are returned as stored. (`graph_serialization.rs:25`, `share_contents.rs:109`)
 - Consequences: corpus re-read through a new publication rule, and the record file is deleted with its export. (`src/services/github_sync_service.rs:92`, `share_contents.rs:81`)
 
-## Re-verified 2026-12-25 (`deabaf165`, the link on record decides)
+**Read since, on 2026-12-26 unless a line says otherwise.** Only what had changed in the cited files was read, not every clause again. What a line says of a commit holds for that commit.
 
-`visibility_filter.rs` changes how the slug of a class IRI is judged, which only the ontology reads ask. What a share shows is as before.
+- **`d40acfde3`.** `crates/visionclaw-domain/src/utils/visibility_filter.rs`: the rule for the slug of a class (`hides_slug`) changed, and a list of hidden names was added. The first is asked only by the ontology reads (`src/services/ontology_visibility.rs:541`) and the second only by the elevation actor. The code that cuts links and names out of a share did not change. The difference on the files of expired shares, recorded on 2026-12-26, stands. The other clauses hold.
 
-**Not checked clause by clause.** Checked by reading the diff.
+**Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 
-## Re-verified 2026-12-25 (`2b18d556c`, an approved case can wait)
+- **2026-12-25, `61d9caeb2`.** `src/services/share_contents.rs` also goes by the names of unpublished pages, deleted ones included; the consequence above is brought up to date. The filter it uses now goes through every text of a node.
+- **2026-12-25, `2698f43e2`.** Decision 1 is extended: titles in GEXF and DOT files lose their links too, and a slug of a former title goes from a JSON file.
+- **2026-12-25, `7969cf708`.** The titles and values in a share are checked like text, whatever they start with. Lists and maps come out as before.
+- **2026-12-25, `4761828d6`.** A slug that its author gave stays in a JSON file also when the title has changed since. In a DOT file a page name that stands in for a title is quoted.
+- **2026-12-25, `1fadba4fe`.** Decision 1 is extended: a title in a DOT file is judged with and without quoting, and the name of the node's page stands for one that may not be shown in either.
 
-The filter gained a list of hidden names in a given spelling; what a share shows did not change.
-
-**Not checked clause by clause.** Checked by reading the diff.
-
-## Re-verified, 2026-12-26 at `d40acfde3`
-
-`crates/visionclaw-domain/src/utils/visibility_filter.rs`: the rule for the slug of a class (`hides_slug`) changed, and a list of hidden names was added. The first is asked only by the ontology reads (`src/services/ontology_visibility.rs:541`) and the second only by the elevation actor. The code that cuts links and names out of a share did not change. The difference on the files of expired shares, recorded on 2026-12-26, stands. The other clauses hold.
+**Earlier wording.** This entry replaced 19 sections on 2026-12-26; 16 of them said that they were not checked clause by clause or against the decision. Their full text, with test counts and moved line numbers, is in `git show 82fceb5d2:docs/adr/ADR-2269-a-share-shows-only-pages-its-maker-still-sees.md`; a pointer elsewhere in this record to a re-verification means that text.

@@ -122,143 +122,11 @@ host-visible path by construction, but that is not asserted). Full-sync
 generation staging, and ownership of runtime assertions and agent-graph resets,
 are untouched.
 
-## Re-verification — 2026-09-05 at b0bc275f6501aae7751b85a72ce15fe1e730e7e8
-
-
-**Range note.** `bed6b617d..b0bc275f6` is `cargo fmt --all` plus the test-side
-fixes that made `--all-targets` build; **no production logic changed**. Verified,
-not assumed: comparing every changed file with all whitespace stripped leaves
-only rustfmt artefacts — struct-literal reflow, import/module reordering and
-added trailing commas. The largest single case,
-`src/models/simulation_params.rs` (+303/-70 raw), is the `SIMPARAMS_MANIFEST`
-literal reflowed one-field-per-line: its field names and byte offsets hash
-identically on both sides. Citations below are
-therefore re-derived line numbers over unchanged code, not new findings.
-
-**Governed change since `7a95e17d3`:** `scripts/backup-sqlite.sh` (+150/-10),
-landed by `f681b32da` — this record's own acceptance work (membership classes,
-off-source destination guard, application-level restore check).
-`scripts/backup-secrets.sh` is unchanged.
-
-**Backup posture re-confirmed against the current script:**
-
-- **Membership is now declared and enforced**, closing the "a missing DB is a
-  silent skip" gap: `REQUIRED_DBS="settings.sqlite3 enrichment.sqlite3
-  kpi.sqlite3"` and `OPTIONAL_DBS="liveness.sqlite3"` at `:75-76`, classified by
-  `is_required()` at `:88-92`, with a missing required member failing the run
-  (no manifest, destination removed) at `:220-227` and `:242-246`.
-- **Online backup API, not a file copy**, in both modes:
-  `sqlite3 "$src" ".backup '$tmp'"` at `:182` (docker) and `:201` (host), each
-  followed by `PRAGMA integrity_check` at `:186` / `:203`, with `die` on
-  anything but `ok` — so a corrupt snapshot is never rotated in.
-- **Application-level restore verification**, on by default:
-  `VERIFY_RESTORE="${VERIFY_RESTORE:-1}"` at `:81`, per-DB expected tables at
-  `:97-105`, `verify_restore()` at `:110-132`, invoked at `:235-238`. A
-  page-clean but schemaless file now fails.
-- **Destination is outside the source by default** (`BACKUP_ROOT` at `:72`),
-  with the inside-source refusal and its `ALLOW_BACKUP_INSIDE_DATA=1` override at
-  `:154-169`; rotation keeps `KEEP=14` (`:73`, `:266-277`).
-- **The no-cross-store-2PC / no-tombstones posture is unchanged**: the ontology
-  write path still does an atomic `CLEAR`+`INSERT` via `save_ontology_graph`
-  gated on `force_full_sync` (`src/services/github_sync_service.rs:360`,
-  `:944-995`, `:1022`), and there is still **no** Oxigraph/RocksDB backup script —
-  `ls scripts/ | grep -i backup` returns only `backup-sqlite.sh` and
-  `backup-secrets.sh`, so the no-PITR consequence stands.
-
-**One citation is now literally false but substantively sound.** The Verification
-block says a grep for `tombstone`/`2pc`/`two-phase` across `src/` and `crates/`
-"returns nothing". At HEAD it returns one hit —
-`crates/visionclaw-adapters/src/provenance_emitter.rs:128`, the doc comment for
-ADR-2016's **intra-store** two-phase write (validate, then commit in one
-`Store::transaction`). That is not a cross-store 2PC or a tombstone mechanism, so
-the invariant this ADR asserts is intact; only the grep's exactness has lapsed.
-Recorded here rather than edited into the historical block, which is honest about
-the commit it ran at.
-
-**New evidence this record did not previously have.** `ca80eafa5` added
-`crates/visionclaw-integration-tests/tests/backup_posture.rs`, which drives the
-**real script** in `MODE=host` against throwaway SQLite fixtures — not a
-re-implementation. `cargo test -p visionclaw-integration-tests --test
-backup_posture` → **10 passed, 0 failed**, covering: complete source backs up
-every declared DB; missing *required* fails the run; missing *optional* still
-succeeds; the membership declaration is authoritative; an inside-source
-destination is refused and can be explicitly overridden; the default root is
-outside the data directory; a page-clean but schemaless DB fails the restore
-check; restore reports row counts; and disabling the check is recorded in the
-manifest.
-
-**Still open, unchanged:** no production restore has been executed; the
-failure-domain separation is asserted for host mode only (docker mode is not);
-and there is still no PITR for Oxigraph/RocksDB.
-
-**Commands run:** `git diff 7a95e17d3..HEAD -- scripts/backup-sqlite.sh`
-(full patch); `sed -n` dumps of `scripts/backup-sqlite.sh` `:72-105`, `:154-206`,
-`:220-246`, `:266-277`; `grep -n` over `src/services/github_sync_service.rs`;
-`ls scripts/ | grep -i backup`; `grep -rn 'tombstone|2pc|two-phase' src/ crates/`;
-`cargo test -p visionclaw-integration-tests --test backup_posture` → **10 passed,
-0 failed**.
-
-## Landing re-verification — 2026-09-06 (2cf222406)
-
-Governed paths changed in the Wave 3 landing commit: src/services/github_sync_service.rs: the Whelk post-sync path now calls the shared inferred-edge materialiser (ADR-2071); the backup posture and write-master decision are unaffected. Decision unaffected; `verified_commit` moved to the landing commit. Gates at that commit: cargo check --workspace --all-targets exit 0, 827 crate + 1600 root + 309 xr-client tests, vitest 809, fmt and lint clean.
-
-
 ## Source closeout verification — 2026-09-07
 
 The actual open Oxigraph writer can now create an opt-in ONTOLOGY_BACKUP_DIR checkpoint outside its active data tree. An on-disk fixture inserts authored provenance, checkpoints, removes the fixture source and reopens the checkpoint with the authored quad intact. This preserves authored data that GitHub re-sync cannot reconstruct. Scheduling, off-device retention, cross-store production adapters and deployed snapshot restore remain outstanding.
 
 Verified implementation: `1ad881cab5ed786fc112f6e50db03fd587e23ec0`. Evidence: [VisionClaw execution report](https://github.com/DreamLab-AI/VisionFlow/blob/main/docs/estate-review/closeout/2026-09-07-execution-visionclaw.md). The embedded-pod library suite passed 1,364 tests (six ignored); a subsequent focused three-test handshake suite also passes. Source verification does not assert deployment activation. Earlier dated observations remain historical.
-
-## Re-verification — 2026-09-22 at a32abac57f3a7cfe66ab68ea1b0faca013c0d6b2
-
-**Governed changes since `1ad881cab`:** `src/services/github_sync_service.rs` reads the corpus through the `CorpusSource` port (ADR-2114) — a mounted vault directory by default, the GitHub repository when `CORPUS_SOURCE=github` — and selects ontology nodes by the declared frontmatter `type` rather than `owl_class_iri.is_some()`. The type keeps its historical name. `data_reconciliation.rs` and both backup scripts are unchanged.
-
-**Decision unaffected, one term refined.** The invariant — each data class has one authoritative store, the Oxigraph `:assert` projection is disposable and regenerated by full `CLEAR + INSERT DATA` from the corpus upstream, never hand-edited — holds exactly as before; `clear_graph()` on `force_full_sync` and the atomic rebuild are unchanged. What ADR-2114 changes is *which* upstream: read "the GitHub upstream" and "re-sync from GitHub" above as "the configured `CorpusSource` (the vault directory by default, GitHub when selected)". The write-master for the corpus is therefore the vault, whose own authority chain is ADR-2112/ADR-2114. `verified_commit` moved to the CI-repair commit.
-
-## Re-verification — 2026-09-22 at 853c4a069 (Sovereign Corpus landing)
-
-**Governed changes since `a32abac57`:** `src/services/github_sync_service.rs` now runs over the `CorpusSource` port (local vault by default, ADR-2114) and parses pages through `vault_core`; 541 lines removed, 340 added. **Decision unaffected.** The Oxigraph `:assert` projection is still regenerated in full from the authoritative corpus on every sync (`rebuild_assert_graph`: `CLEAR GRAPH <assert> ; INSERT DATA {…}`); the write-master and backup posture are unchanged. `verified_commit` moved to the landing commit. Gates at that commit: vault 294 + vault-core 111 + golden parity 15/15; server lib 1,444; corpus_local_sync 4, vault_gate_test 18, jsonld_validator_test 3; client tsc clean; fmt and clippy -D warnings clean on the crates.
-
-## Re-verification — 2026-10-02 at 805219679 (space/Earth domain registry)
-
-**Governed changes since `853c4a069`:** `src/services/github_sync_service.rs` `materialise_domain_roots` draws its domain list from `vault_core::domains::DOMAIN_ROOTS` (eight domains, adding space-science-and-systems and earth-observation-and-geospatial-sensing) in place of a local six-entry table. Data reconciliation and both backup scripts are unchanged. Outside the governed set, `7b6330608` changed the assert rebuild quoted in the 2026-09-22 note to `CLEAR SILENT GRAPH <assert> ; INSERT DATA {…}`. **Decision unaffected.** Domain roots are derived nodes regenerated on every sync, so they stay inside the disposable projection. The rebuild is still a full clear-and-insert from the configured `CorpusSource`. `SILENT` only makes the first ingest into an empty store succeed rather than abort. The write-master and backup posture are unchanged. `verified_commit` moved to the landing commit. Source reading only.
-
-## Re-verification — 2026-10-02 at 8bdece469 (DAG rank provenance, ADR-2035)
-
-**Governed change since `805219679`:** `src/services/github_sync_service.rs` builds each domain-root spoke through `domain_membership_edge`, now labelled `domain_member` in place of `hierarchical`. **Decision unaffected.** The spokes are still derived edges regenerated by the sync, inside the disposable projection; nothing new is written to a write-master and no backup path changed. Source reading plus `cargo test --test corpus_local_sync` (5 pass, 1 ignored), which round-trips the new label through the store.
-
-## Re-verification — 2026-10-02 at 8a501fbbce44cbb3bee0084e9a9b30abe6f46e47
-
-`8a501fbbc` changes only how `materialise_domain_roots` writes the eight
-domain navigation roots (a stable derived id and a reconcile that removes
-stale roots and spokes). It does not touch the write-master, backup or
-restore paths this record governs. The decision holds unchanged.
-
-## Re-verification — 2026-10-07 at ed5644d03 (live memory cloud, ADR-2133)
-
-**Governed change:** `scripts/backup-secrets.sh` drops `embedding-cloud.json` from `INCLUDE_NAMES`, because the file is no longer generated (`scripts/compute-umap-projection.mjs` was deleted; the cloud is served live). **Decision unaffected.** The SQLite online-backup posture and the write-master per data class are unchanged. `verified_commit` moved to `ed5644d03`. Source reading of the diff (`git diff 20499efc6..ed5644d03` on the governed paths) plus `cargo check --lib --bins` and `cargo test --lib -- auth rbac memory_cloud` (62 + 5 pass) at the landing commit.
-
-## Re-verification — 2026-10-07 (clippy sweep)
-
-At f6a502e47, the `chore/clippy-sweep` branch (194ea20f0..f6a502e47) changes the governed paths for lint only: `src/services/github_sync_service.rs`: `div_ceil`, `BoxFuture` for the fetch future, a `matches!` filter, a useless `.into()` removed. No decision-relevant behaviour changed. `cargo test --workspace --tests`: 3239 passed, 0 failed, 83 ignored (3260 at 194ea20f0; the 21 removed tests covered deleted dead modules outside this record). **Still holds.**
-
-## Re-verification — 2026-10-07 at 3b3ee7779 (clippy sweep, round 2)
-
-`chore/clippy-sweep` (merged with main at c025c1694) changes this record's governed paths only as follows:
-
-- `src/services/github_sync_service.rs`: deletes two uncalled private filter methods.
-
-None of these changes touches the decision this record makes. Every deletion had no caller in any build (debug, release, `--features redis`). `cargo clippy --workspace --all-targets -- -D warnings` is clean in debug and release; `cargo test --workspace --tests` on the merged tree: 3242 passed, 0 failed, 83 ignored. **Still holds.**
-
-## Re-checked at b4a175412 (2026-10-19)
-
-Governed change since `3b3ee7779`: `src/services/github_sync_service.rs` only. The listing is now filtered to pages that resolve to a vault identity under the configured base paths (path-layout change `knowledge/pages` to `knowledge`, `parse_page` takes the base paths); `scripts/backup-sqlite.sh`, `scripts/backup-secrets.sh` and `data_reconciliation.rs` are unchanged. **Holds.** Fresh anchors: `force_full_sync` `src/services/github_sync_service.rs:368`; `clear_graph()` on full sync `:405`; assert rebuild gated on `force_full_sync` `:623`, `rebuild_assert_graph` doc `:938-966`, `save_ontology_graph` call `:1024`. `scripts/backup-sqlite.sh` anchors are unchanged (`REQUIRED_DBS`/`OPTIONAL_DBS` `:75-76`, `VERIFY_RESTORE` `:81`, `.backup` `:182`/`:201`). `ls scripts | grep -i backup` still returns only the two scripts. The Verification grep for `tombstone|2pc|two-phase` now also hits `crates/vault-core/src/page.rs`, `crates/vault/src/projection.rs` and `crates/visionclaw-domain/tests/flat_vault_parity.rs` beside `provenance_emitter.rs`; none is a cross-store 2PC or tombstone store path.
-
-Re-verified 2026-10-30 at c75004696: `src/services/github_sync_service.rs` gains an opt-in post-node Jev ingest suggestion (`scope.jev`, VC-21-S1-01; `jev_ingest::page_facts`) whose result is discarded. It writes nothing, does not touch `clear_graph` or the backup scripts. Anchors at HEAD: `force_full_sync` `:370`, `clear_graph` `:407`. Note the suggester sends a page excerpt and frontmatter to the System One endpoint, which the Compose default now routes to the shared proxy with cloud allowed (ADR-2148 amendment); this is egress of corpus content, not a backup or write-master change. The decision holds.
-
-## Re-verified 2026-10-31 at 8775359e3
-
-`github_sync_service.rs` changed only in how legacy `urn:ngm:*` IRIs are minted (ADR-2021); backup posture is untouched. Decision holds; no re-run of this record's own tests.
 
 ## Amendment — 2026-11-07 (re-verified at `7bd25427e`)
 
@@ -273,14 +141,6 @@ The full-sync gate is unchanged: `force_full_sync` (`:389`), `clear_graph()` (`:
 
 **Decision holds; status stays `partial`.** Re-run: `git diff 8775359e3..7bd25427e -- <verified_paths>`. Checked by reading that diff; `backup_posture` was not re-run for this stamp.
 
-## Re-verification — 2026-11-10 (`7a6adcc83`, ADR-2192)
-
-Governed-path change: `src/services/github_sync_service.rs` reads the ADR-2192 sync switches, gates reasoning, domain roots and inferred edges, and can purge stored roots and inferred edges at sync. No backup, write-master or persistence posture changed. **Decision unaffected.** Checked by reading the diff.
-
-## Re-verification — 2026-11-10 (`01196ca74`, ADR-2192 review round)
-
-`github_sync_service.rs`: with `qualityGates.ontologyReasoning` off, a sync clears the shared Whelk closure and the stored inferred graph (`forget_inference`). Backup and write-master posture are unchanged. **Decision unaffected.**
-
 ## Update — 2026-11-16 (branch feat/store-backup-and-restore)
 
 The "no Oxigraph/RocksDB backup script exists" statements above are superseded on
@@ -293,18 +153,6 @@ stores; no production restore has run. The SQLite posture, including
 (`app_state.rs:417-484`), not four. See ADR-2103 and
 `docs/how-to/store-backup-restore.md`. `implementation_status` stays `partial`.
 
-## Re-verification — 2026-11-16 (periodic Oxigraph checkpoint)
-
-Governed-path change on branch `feat/store-backup-and-restore` (ADR-2103): `src/services/data_reconciliation.rs` changed only inside `checkpoint_oxigraph`. The progress note above that describes an opt-in `ONTOLOGY_BACKUP_DIR` checkpoint is now superseded in its mechanism: the server takes the checkpoint periodically (`ONTOLOGY_CHECKPOINT_DIR`, every `ONTOLOGY_CHECKPOINT_INTERVAL_SECS`, default 6 hours), builds it under a `.partial` name and keeps two; a failure is a warning, not a startup failure. The source-loss restore fixture still passes. The decision (one write-master per class, no 2PC, SQLite online backup) is unchanged; scheduling and off-device retention remain outstanding (ADR-2103). Checked by reading the diff; `cargo test -p visionclaw-backup` and the server's `services::ontology_checkpoint` and `services::data_reconciliation` tests pass. `verified_commit` is bumped on that basis.
-
-## Re-verification — 2026-11-20
-
-Re-verified 2026-11-20 at b188b0397: `git diff e1e9f9891..b188b0397 -- src/services/github_sync_service.rs`. The diff is ADR-2204 S1-S3 (relation schema replaces the predicate constants and the `FANOUT_NODE_THRESHOLD` read, edge provenance, evidence weighting) and the boot-readiness gate; it adds or removes no backup, checkpoint or delete statement. The atomic `CLEAR`+`INSERT` still gates on `force_full_sync`: the binding is at `:426`, the call at `:704`, `save_ontology_graph` at `:1034-1112` (the `:360`, `:944-995`, `:1022` anchors above predate this and earlier shifts). The no-cross-store-2PC and no-tombstone posture is unchanged; the write-master and backup decision holds.
-
-## Re-verification — 2026-11-25 (vocabulary 3 readers, review fixes)
-
-Re-verified at `7da4c1798` (`git diff b188b0397..7da4c1798` over the governed paths). `src/services/github_sync_service.rs`: the §V4 gate takes the page's `Rules` (`SyncScope::rules_for`, from the corpus vocabulary's version and the page path), and a corpus vocabulary that exists but will not load now stops the sync before anything is cleared or written (it used to record an error and continue). No other line of the file changed. Nothing this record decides (one write-master per data class, derived projections, SQLite-only online backup, `clear_graph` on a full sync only) depends on it: a failing vocabulary now fails the sync earlier, before `clear_graph`. Read the diff; not run.
-
 ## Correction — 2026-12-21 (Oxigraph is backed up)
 
 The title, the Consequences and the re-verifications that say Oxigraph has no backup, and the
@@ -315,234 +163,14 @@ What this record decides is unchanged: one write-master per data class, no cross
 transaction, and the SQLite online backup API for the SQLite databases (five, not four).
 Point-in-time recovery between checkpoints still does not exist. Checked by reading.
 
-## Re-verification — 2026-12-22 (`9f92ab6b5`)
+## Last check
 
-Governed change in `57e2960d6..9f92ab6b5` (branch `feat/visibility-conformance-2026-12-21`): `src/services/github_sync_service.rs`: an incremental sync now removes the node, edges and ontology class of a page that is held back or gone, reads every page again when the publication rule or vocabulary version changes (without clearing the store), and records a page as synced only if it was read and stored. The targeted class delete is a second writer of a deletion into `:assert` beside the full `CLEAR + INSERT`: it removes only what the corpus no longer publishes, so the projection stays derived from the corpus. The rebuild is still full-sync only. **The decision holds.**
-
-## Re-verification — 2026-12-22 (`a12e720ee`)
-
-Governed change on branch `feat/adr-followups-b-2026-12-21`, from `57e2960d6`: `src/services/github_sync_service.rs` (`6cca64519`): `SyncScope::rules_for` passes the vocabulary itself to `Rules::for_path` instead of its version number, and two comments changed. The corpus vocabulary is version 3, so every page keeps its reading; a vocabulary below 3 now stops the sync, as one that will not load already did. Which store is the write-master of each data class is untouched.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.
-
-## Re-verification — 2026-12-22 (`5b27585e1`)
-
-Governed changes in `9f92ab6b5..5b27585e1`, where the finished branches of 2026-12-21 are merged:
-
-- `src/services/github_sync_service.rs`: a page now held back or gone is withdrawn from the stores, a changed publication rule re-reads every page, and the rule takes the vocabulary itself. Both branches' changes were read together after the merge.
-
-**Not checked clause by clause** (corrected 2026-12-26). Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).
-
-## Re-verification — 2026-12-22 (`fc5075037`)
-
-The socket sign-in branch and its later tests are merged; comments, some test names and formatting followed. Governed changes in `5b27585e1..fc5075037`:
-
-- `src/services/github_sync_service.rs`: example names only: one folder and one page now have invented names.
-
-**Not checked clause by clause** (corrected 2026-12-26). At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
-
-## Re-verification — 2026-12-23 (`04e751249`)
-
-`src/services/github_sync_service.rs`: the sync statistics also list the pages stored (`processed_pages`), so the older reload routes can keep their reply shapes. Otherwise what is written, and when it commits, is unchanged. The decision holds. Checked by reading the diff.
-
-## Re-verification — 2026-12-23 (`8c2dfb76c`)
-
-`src/services/github_sync_service.rs`: `processed_pages` now names only published pages, and only once their batch is stored. What is written, and when it commits, is unchanged. The decision holds. Checked by reading the diff.
-
-## Re-verified 2026-12-24 (`cf23e9980`, the saved layout)
-
-The `:assert` rebuild also runs in an ordinary sync while the store holds no class, so a new install gets its ontology; there is nothing to lose then. Once there are classes only a forced sync rebuilds. The store is flushed after each sync. `saved-layout.json` is a cache and is not backed up (ADR-2252).
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`06efac026`, review fixes)
-
-This corrects the note above. An ordinary sync no longer rebuilds `:assert`: a store may hold properties, axioms and decisions added at run time even while it holds no class, and the rebuild cleared them. It now adds the corpus classes the store lacks, once per store, recorded by a marker in the migrations graph. Only a forced sync clears.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`40ec52979`, second review)
-
-This refines the note above. Instead of one marker for the store, each corpus class given is recorded, so a page the first sync could not read gets its class later, and a deleted class stays deleted until a forced sync. Only a forced sync clears.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`7876af483`, class record)
-
-When a page leaves the corpus, its class now goes together with the record that it was given, so the class returns with the page (ADR-2252). Only a forced sync clears `:assert`.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`b76369f1b`, no flush after a sync)
-
-The store is no longer flushed after a sync, because it could then refuse to open (ADR-2252, point 8). What a sync reads, writes and clears is unchanged.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`acb40e6c1`, no log reuse)
-
-The graph store is built from Oxigraph 0.4.11 with RocksDB's log reuse switched off, and flushed after each sync again (ADR-2253). What is read, written and served is unchanged.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`49df75006`, a node keeps its number across a reload)
-
-A node keeps its number when the graph is loaded again (ADR-2252, point 15), and the ontology constraints are mapped with the same numbers. Nothing this record describes has changed.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`21c4d32b0`, the mirror follows the corpus)
-
-`src/services/github_sync_service.rs`: after a sync that read its source completely, outdated copies are deleted from the markdown mirror (ADR-2040). What the sync writes to the stores is unchanged.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-24 (`1f53ebeae`, pages that share a node are reported)
-
-Each sync now names different pages of the corpus that share one node id. No id, node or relation changes.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`b922d77ed`, analytics follow their page)
-
-Results carry the numbering they were worked out for; values move with their pages at a renumbering (ADR-2252, point 16).
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`6a51536c7`, merge of the mirror's rule with main)
-
-The merge joins two sides that were each verified above. In `github_sync_service.rs` they are apart: main names pages that share a node before the loop over the files, this branch deletes old copies after a complete sync.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by comparing the changes of each side since `2729afd71`.
-
-## Re-verified 2026-12-24 (`2ab13a515`, analytics follow their page)
-
-Analytics are kept with the numbering they belong to and move with their pages.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`d991cd45b`, shares and the mirror follow the corpus)
-
-`src/services/github_sync_service.rs`: a page that an incomplete listing leaves out stays, syncs over one database take turns, and the markdown mirror takes the texts a sync read (ADR-2040). Each store is still written at its own commit point, and the derived graphs are still rebuilt only by a full sync that listed everything, or after a change of the source.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-24 (`1fe57eeac`, merge with main after #130)
-
-The merge joins two sides that were each verified above. In the files this record governs they touch different places: main adds the numbering that analytics follow, this branch the rules for shares, incomplete listings and the mirror.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by comparing the changes of each side.
-
-## Re-verified 2026-12-24 (`ed004f546`, links to hidden pages, shares judged by identity)
-
-`src/services/github_sync_service.rs` also puts the aliases of a page on its node, and the recorded publication rule has a new name, so the next sync reads every page once. Which pages are public is as before.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-24 (`0a2e6d2ec`, one file per node)
-
-The cited code holds.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-25 (`0223abd74`, links in every text a reader gets)
-
-## Re-verified 2026-12-25 (`61d9caeb2`, links in every text a reader gets)
-
-`src/services/github_sync_service.rs` records the names of the pages it does not publish, and reads every page once for that (ADR-2040). Which pages are public, and what is stored of them, is as before. The sync now marks that record as open before it writes the first page and as settled at the end; pages that cannot be read are counted in the log.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-24 (`aea51631f`, One file has the node of a shared name)
-
-What the former file leaves behind goes with it; no decision changed.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`f8e2f39f7`, The fourth candidate)
-
-Its parts together; no decision changed.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`fcd363ca7`, The fourth candidate)
-
-Its parts together; no decision changed.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`d16542da5`, Classes without a loaded page)
-
-ADR-2040 gains the rule; elsewhere no decision changed.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`7b935acf5`, ADR-2267)
-
-`src/services/github_sync_service.rs` works out each admitted page's approval state, writes it on the node as `approval_state` and counts the published pages. Nothing is admitted, refused or hidden by it. It writes no store the service did not write before.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-24 (`86e89e892`, ADR-2267 merged with main)
-
-The merge joins two sides that were each verified above. In `src/services/github_sync_service.rs` this branch adds the approval states, and the roster as a part of the publication rule, so that a changed roster has every page read again without a cleared graph. No other store is written.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-24 (`5576cf558`, merge with main after #130)
-
-The merge joins two sides that were each verified above. In the files this record governs they touch different places: main adds the numbering that analytics follow, this branch the approval states, the roster in the publication rule and the removals of ADR-2267.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by comparing the changes of each side.
-
-## Re-verified 2026-12-25 (`790974b74`, server-tidy with the fifth candidate)
-
-`github_sync_service.rs`: a sync reports each published page's approval state (ADR-2267), the roster is part of the publication rule, and a full sync that was stopped is done again. It adds one key to the settings database and no store to back up.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff to main.
-
-## Re-verified 2026-12-25 (`a05f10001`, Keep a page's written domain)
-
-A page's written domain stands and a guess needs a whole word (ADR-2255). What these records decide is unchanged.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-25 (`4aa169008`, Every kind of page reads its domain by one rule)
-
-Class pages read the older key source-domain too. A domain is a plain name; anything else counts as not written.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-25 (`24242e0bd`, an emptied graph store is filled again)
-
-`github_sync_service.rs`: if the graph store has none of the published pages, a sync reads every page again and fills it, without clearing. This makes the corpus restore a lost graph as this record assumes; the recorded history and what was made at run time are not restored by it. No new store and no new key in the settings database.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`0304c371c`, a refill that was stopped goes on)
-
-`github_sync_service.rs`: a sync that fills an emptied store notes it first and goes on after a stop or an error. The note is a second value of the key that marks a stopped full sync, so there is no new key and nothing more to back up.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`bcdccbb1d`, Eighth bundle: reviewed parts together)
-
-engine-breaks 030047862, spoken-replies e20b6edd2, refill-an-empty-store e957b464e
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Checked 2026-12-26 at `2092e3cfe`, clause by clause
-
-**The code differs from this record in the points below.** 8 clauses hold, 2 differ, 0 cannot be shown from the source, 2 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
-
-33 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
-
-Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+**Checked clause by clause on 2026-12-26 at `2092e3cfe`.** **The code differs from this record in the points below.** 8 clauses hold, 2 differ, 0 cannot be shown from the source, 2 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
 **Differs**
 
 - `:assert` can be edited through the ontology write routes. They are refused by default, and `VISIONCLAW_ALLOW_UNSIGNED_DECISION_WRITES=1` opens them. (VC-RECORDS-WORDING)
-- The server has six SQLite databases, not five: `headset-signer.sqlite3` is in neither backup list and is left out without a word. (VC-BACKUP-SIXTH-STORE)
+- The server has six SQLite databases, not five: `headset-signer.sqlite3` is in neither backup list and is left out without a word. (VC-BACKUP-SIXTH-STORE) *(Settled at `3adb41e66`; see "Read since".)*
 
 The decision is not changed by this note. The ids are rows of the open-work register.
 
@@ -557,6 +185,21 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - No cross-store consistent restore may be relied on (`src/services/ontology_checkpoint.rs`, `crates/visionclaw-backup/src/run.rs`)
 - RuVector delete-propagation is missing (stated as a defect) (`src/services/ontology_class_index.rs:159-200`)
 
-## Decisions and backups, 2026-12-26 at `3adb41e66`
+**Read since, on 2026-12-26 unless a line says otherwise.** Only what had changed in the cited files was read, not every clause again. What a line says of a commit holds for that commit.
 
-`scripts/backup-sqlite.sh` changed. The run now lists the databases that are in the data directory and not in the set, in its log and in `left_out=` of the manifest. `headset-signer.sqlite3` is left out on purpose: it holds each pairing's key in plain text, and a headset can be paired again. This settles the second point under **Differs** above (VC-BACKUP-SIXTH-STORE). Read against the clauses that rest on this script: it still uses the online backup and `integrity_check`, the required and optional lists are the same, and `VERIFY_RESTORE` is still on by default. They hold. The first point under **Differs** stands.
+- **`3adb41e66`, decisions and backups.** `scripts/backup-sqlite.sh` changed. The run now lists the databases that are in the data directory and not in the set, in its log and in `left_out=` of the manifest. `headset-signer.sqlite3` is left out on purpose: it holds each pairing's key in plain text, and a headset can be paired again. This settles the second point under **Differs** above (VC-BACKUP-SIXTH-STORE). Read against the clauses that rest on this script: it still uses the online backup and `integrity_check`, the required and optional lists are the same, and `VERIFY_RESTORE` is still on by default. They hold. The first point under **Differs** stands.
+
+**Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
+
+- **2026-09-05, `b0bc275f6`.** **One citation is now literally false but substantively sound.** The Verification block says a grep for `tombstone`/`2pc`/`two-phase` across `src/` and `crates/` "returns nothing". At HEAD it returns one hit — `crates/visionclaw-adapters/src/provenance_emitter.rs:128`, the doc comment for ADR-2016's **intra-store** two-phase write (validate, then commit in one `Store::transaction`). That is not a cross-store 2PC or a tombstone mechanism, so the invariant this ADR asserts is intact; only the grep's exactness has lapsed. **Still open, unchanged:** no production restore has been executed; the failure-domain separation is asserted for host mode only (docker mode is not); and there is still no PITR for Oxigraph/RocksDB.
+- **2026-09-22, `a32abac57`.** What ADR-2114 changes is *which* upstream: read "the GitHub upstream" and "re-sync from GitHub" above as "the configured `CorpusSource` (the vault directory by default, GitHub when selected)". The write-master for the corpus is therefore the vault, whose own authority chain is ADR-2112/ADR-2114.
+- **2026-10-19, `b4a175412`.** The Verification grep for `tombstone|2pc|two-phase` now also hits `crates/vault-core/src/page.rs`, `crates/vault/src/projection.rs` and `crates/visionclaw-domain/tests/flat_vault_parity.rs` beside `provenance_emitter.rs`; none is a cross-store 2PC or tombstone store path. It writes nothing, does not touch `clear_graph` or the backup scripts. Anchors at HEAD: `force_full_sync` `:370`, `clear_graph` `:407`. Note the suggester sends a page excerpt and frontmatter to the System One endpoint, which the Compose default now routes to the shared proxy with cloud allowed (ADR-2148 amendment); this is egress of corpus content, not a backup or write-master change. (The cloud default has been 0 since the owner's ruling of 2026-11-16, ADR-2148.)
+- **2026-11-16.** The progress note above that describes an opt-in `ONTOLOGY_BACKUP_DIR` checkpoint is now superseded in its mechanism: the server takes the checkpoint periodically (`ONTOLOGY_CHECKPOINT_DIR`, every `ONTOLOGY_CHECKPOINT_INTERVAL_SECS`, default 6 hours), builds it under a `.partial` name and keeps two; a failure is a warning, not a startup failure. The decision (one write-master per class, no 2PC, SQLite online backup) is unchanged; scheduling and off-device retention remain outstanding (ADR-2103).
+- **2026-12-22, `9f92ab6b5`.** Governed change in `57e2960d6..9f92ab6b5` (branch `feat/visibility-conformance-2026-12-21`): `src/services/github_sync_service.rs`: an incremental sync now removes the node, edges and ontology class of a page that is held back or gone, reads every page again when the publication rule or vocabulary version changes (without clearing the store), and records a page as synced only if it was read and stored. The targeted class delete is a second writer of a deletion into `:assert` beside the full `CLEAR + INSERT`: it removes only what the corpus no longer publishes, so the projection stays derived from the corpus.
+- **2026-12-24, `cf23e9980`.** The `:assert` rebuild also runs in an ordinary sync while the store holds no class, so a new install gets its ontology; there is nothing to lose then. Once there are classes only a forced sync rebuilds. The store is flushed after each sync. `saved-layout.json` is a cache and is not backed up (ADR-2252).
+- **2026-12-24, `06efac026`.** This corrects the note above. An ordinary sync no longer rebuilds `:assert`: a store may hold properties, axioms and decisions added at run time even while it holds no class, and the rebuild cleared them. It now adds the corpus classes the store lacks, once per store, recorded by a marker in the migrations graph. Only a forced sync clears.
+- **2026-12-24, `40ec52979`.** This refines the note above. Instead of one marker for the store, each corpus class given is recorded, so a page the first sync could not read gets its class later, and a deleted class stays deleted until a forced sync. Only a forced sync clears.
+- **2026-12-24, `d991cd45b`.** `src/services/github_sync_service.rs`: a page that an incomplete listing leaves out stays, syncs over one database take turns, and the markdown mirror takes the texts a sync read (ADR-2040). Each store is still written at its own commit point, and the derived graphs are still rebuilt only by a full sync that listed everything, or after a change of the source.
+- **2026-12-25, `24242e0bd`.** `github_sync_service.rs`: if the graph store has none of the published pages, a sync reads every page again and fills it, without clearing. This makes the corpus restore a lost graph as this record assumes; the recorded history and what was made at run time are not restored by it. No new store and no new key in the settings database.
+
+**Earlier wording.** This entry replaced 56 sections on 2026-12-26; 33 of them said that they were not checked clause by clause or against the decision. Their full text, with test counts and moved line numbers, is in `git show 82fceb5d2:docs/adr/ADR-2017-write-master-backup-posture.md`; a pointer elsewhere in this record to a re-verification means that text.

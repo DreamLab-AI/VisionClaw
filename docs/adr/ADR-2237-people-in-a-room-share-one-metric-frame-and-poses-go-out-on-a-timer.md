@@ -48,55 +48,9 @@ acceptance_boundary: Unit tests, headless scene tests, software-rendered images 
 ## Verification
 Server: `presence_actor` tests, and in `tests/xr_room_admission.rs` `two_members_see_each_other_and_a_stranger_sees_neither`, `a_client_that_stalls_comes_back_to_the_newest_pose` and `one_key_takes_one_place_and_its_newest_session_has_it`. Headset: `pose_pacer` and `presence` tests in `xr-client/rust`, and in `xr-client/tests/unit/test_scene_load.gd` the tests from `test_the_scene_sends_its_head_where_another_draws_it` on. Run at the verified commit.
 
-## Re-verified 2026-12-23 (`0c926d02b`, ADR-2246)
+## Last check
 
-`presence.rs`: a failed dial now reports its reason (a new inbox item and the `connection_failed` signal). The room frame, the pose message and its timer are untouched.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (792 passed, 3 ignored) and the GUT suite under software GL (827 of 827 passed). No headset was used.
-
-## Re-verified 2026-12-24 (`ec0f1129d`, ADR-2260)
-
-Poses, their timer, the pings and the one session of a key in a headset are untouched. People at desks take places in the room but have no pose and are sent none; a key may be at a desk and in a headset at once (ADR-2260). `presence.rs` (headset): a new inbox item, signal and call for what people point at.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the server's library tests gave 2,293 passed, 0 failed, 43 ignored, with `desk_presence` (11), `speech_socket_auth` (58) and `xr_room_admission` (14) all passing. Checked by reading the diff, with `cargo test` in `xr-client/rust` (804 passed, 3 ignored) and the GUT suite headless (870 passed, 3 pending, of 873). No headset was used.
-
-## Re-verified 2026-12-24 (`72e9c4578`, review of ADR-2260)
-
-`avatar.gd` takes invisible and reordering characters out of the name on a plate. Poses and their timer are untouched.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (804 passed, 3 ignored) and the GUT suite headless (876 passed, 3 pending, of 879). No headset was used.
-
-## Re-verified 2026-12-24 (`dfe091728`, ADR-2264)
-
-The sign-in of `/ws/presence` changes. Poses, their timer, the frame they are in and the close codes do not.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; `xr_room_admission` (14) and the headset's Rust tests (808 passed, 3 ignored) pass.
-
-## Re-verified 2026-12-24 (`5f78b4651`, review of ADR-2264 and main taken in)
-
-`presence_handler.rs`: only the reasons of a refused sign-in. `presence.rs`: only a time limit in one test. Poses, their timer, the frame and the close codes are unchanged.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; `xr_room_admission` (14) and the headset's Rust tests (828 passed, 3 ignored) pass.
-
-## Re-verified 2026-12-24 (`c0768af8e`, headset tidy)
-
-The room frame has one encoder and decoder, `room_frame.rs`, used by the actor and by the headset. The actor keeps the pose itself and no longer a copy of its bytes. Who gets which pose, the timer and the ping are unchanged, and the frame is the same byte for byte: the golden file was recorded from the old writer, and an actor test holds the new one to it. In `Avatar.tscn` the two labels joined the group that is drawn in one call.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-24 (`14e5100e0`, crowd and badges)
-
-`avatar.gd` keeps where a person is and how solid, and `crowd_view.gd` draws them. The shared frame, the poses and when they are sent are untouched.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Checked 2026-12-26 at `2092e3cfe`, clause by clause
-
-**Every clause in force holds in the source.** 19 clauses hold, 0 differ, 0 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
-
-7 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
-
-Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+**Checked clause by clause on 2026-12-26 at `2092e3cfe`.** **Every clause in force holds in the source.** 19 clauses hold, 0 differ, 0 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
 **Holds**
 
@@ -119,3 +73,10 @@ Where an earlier section says, in any wording, that the decision holds or is una
 - What a replaced headset session still sends is ignored (`presence_actor.rs`)
 - A headset closed with 4410 does not rejoin until its user asks (`xr-client/scripts/graph_scene.gd:6469-6472`)
 - The 0x43 byte layouts are unchanged by this decision (`crates/visionclaw-xr-presence/src/wire.rs:24-62`, `room_frame.rs:52-73`)
+
+**Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
+
+- **2026-12-24, `ec0f1129d`.** Poses, their timer, the pings and the one session of a key in a headset are untouched. People at desks take places in the room but have no pose and are sent none; a key may be at a desk and in a headset at once (ADR-2260). `presence.rs` (headset): a new inbox item, signal and call for what people point at.
+- **2026-12-24, `c0768af8e`.** The room frame has one encoder and decoder, `room_frame.rs`, used by the actor and by the headset. Who gets which pose, the timer and the ping are unchanged, and the frame is the same byte for byte: the golden file was recorded from the old writer, and an actor test holds the new one to it.
+
+**Earlier wording.** This entry replaced 8 sections on 2026-12-26; 7 of them said that they were not checked clause by clause or against the decision. Their full text, with test counts and moved line numbers, is in `git show 82fceb5d2:docs/adr/ADR-2237-people-in-a-room-share-one-metric-frame-and-poses-go-out-on-a-timer.md`; a pointer elsewhere in this record to a re-verification means that text.

@@ -73,10 +73,6 @@ At the commit stamped in `verified_commit`:
   `snapshot.rs:41`, `:286`; `wire.rs:121`; `src/services/memory_cloud_service.rs:637`, `:806`;
   `xr-client/scripts/hud.gd:714`.
 
-## Re-verification — 2026-10-08 at 131f06632 (Scope key, deferred-walk fix)
-
-Amendment from the live check: a typed query searched globally answered "0 of 50 in the sample" (the global top-50 lands in the thinly sampled reference corpus), so it drew no route; the `patterns` preset drew 14 hops from the query point. Typed queries are therefore scoped: the keyboard's Scope key cycles all of memory and the snapshot's eight most-sampled namespaces, starting in `project-state` when present (`xr-client/scripts/memory_search.gd:142` `scopes`, `:31` `DEFAULT_SCOPE`; `hud.gd:783`). Search sends `memory_typed:<scope>|<text>`. Test: `test_memory_search.gd:282`. The wire is unchanged. GUT on HP: 222/222. Follow-up at 0f8ea5af8: the scopes list puts the estate namespaces (`ESTATE_SCOPES`, `memory_search.gd:35`: project-state, patterns, coordination) first when present, because live the most-sampled eight left out `patterns`.
-
 ## Amendment — 2026-10-08: every hit is placed (`hit.position`)
 A global typed query drew nothing live: its top-50 were all outside the 6,000-row sample, and
 only sampled hits had a point. The server already holds the basis, so it now places every hit
@@ -118,33 +114,6 @@ On HP, GUT runs 222/222 and the guard reports 31/31; the glyph guard rejected `�
 uses `☐`. The HP benchmark query route, with half its 49 hits as ghosts, holds 34 draw calls,
 94,566 triangles and p99 2.78 ms; every gate passes.
 
-## Re-verification — 2026-10-08 at c54ab03cb (headset route line factor)
-
-`xr-client/rust/src/memory_route.rs` changed: the headset tube, beads, comet
-and guide dots draw at `XR_ROUTE_THICKNESS_SCALE` / `XR_ROUTE_GLOW_SCALE` 0.1
-(`:72`, `:75`; `build_route_mesh` `:806`, `bead_buffer` `:1130`). The route
-still runs query point → every placed hit in rank order and the caption is
-unchanged, so this decision holds as written.
-
-## Re-verification — 2026-10-08 at 43838bf00
-
-The walk fix (470dd26ae) changed `xr-client/rust/src/memory_route.rs`. It adds a separate headset scale for the animated walk (XR_WALK_THICKNESS_SCALE 1.0, XR_WALK_GLOW_SCALE 0.5, a comet minimum of 0.5° at 15 m) while settled route lines keep XR_ROUTE_THICKNESS_SCALE and XR_ROUTE_GLOW_SCALE at 0.1, and makes the walk replay for every route source (relay, preset, typed). The geometry, the query point and the rank-order route are unchanged, so this decision holds.
-
-## Re-checked at b4a175412 (2026-10-19)
-
-**Holds.** Governed changes since 43838bf00: `src/services/memory_cloud_service.rs` gains the expiry predicate on every read query (ADR-2133 amendment 2026-10-19), which only removes expired rows from what the queries return; `memory_route.rs` adds the `RouteGate` reload guard. The projection, `query.position` and `hit.position` are unchanged. Anchors at HEAD (the earlier `:637`, `:806`, `:79` citations have moved with the expiry macro):
-- **Basis kept:** `Projection::projector` (`crates/visionclaw-memory-cloud/src/pca.rs:170`), `Projector` (`:193`) and `Projector::project` (`:212`); `BuiltSnapshot::projector` (`snapshot.rs:41`), `project_literal` (`:201`), `projecting_a_sampled_rows_vector_lands_on_its_position` (`:301`).
-- **Wire:** `MemoryCloudHit.position` (`wire.rs:110`) and `QueryEcho.position` (`:127`), both `Option<[f32; 3]>`.
-- **Server:** the search queries select `embedding::text` (`memory_cloud_service.rs:98`, `:114`, `:133`); each hit is placed via `project_literal` (`:663-665`) and the query via `query_position` (`:685`, `:854`); test `:1032`.
-- **Headset:** `sidecar_route` builds origin and `hit_points` (`xr-client/rust/src/memory_query.rs:261-306`), `RouteFrame.origin` and `hit_points` (`memory_route.rs:355-360`), `ROUTE_GHOST` (`:45`), `MAX_SIDECAR` 64 (`:152`); the keyboard caps a query at 120 characters (`onscreen_keyboard.gd:28`) and sends `memory_typed:<scope>|<text>` (`hud.gd:919`); scope handling at `memory_search.gd:31`, `:35`, `:143`.
-Not re-run: no build was permitted.
-
-Re-verified 2026-10-30 at c75004696: `crates/visionclaw-memory-cloud/src/wire.rs` gains the optional `SidecarResults.jev` note (`JevRerankNote`, absent from the JSON unless a rerank was accepted) and `memory_cloud_service.rs` gains `apply_jev`; `QueryEcho.position` and `MemoryCloudHit.position` are unchanged (`wire.rs:110`, `:127`). `xr-client/scripts/memory_search.gd` gains `set_http_base` for backend switches. The query point still travels with the response. Anchors at HEAD: `project_literal` use `memory_cloud_service.rs:685`, `query_position` `:912`; `memory_search.gd` `DEFAULT_SCOPE` `:31`, `scopes` `:152`; `hud.gd` `_build_memory_keyboard` `:836`, `set_memory_scopes` `:901`, `memory_typed:` `:930`. The statement 'the wire is unchanged' in the scope amendment is now true of the position fields only: `sidecar` may also carry `jev`. The decision holds.
-
-## Re-verification — 2026-11-07 (`7bd25427e`)
-
-Governed-path change since `c75004696`: `bd170e81a` only (`cargo fmt --all`) in `crates/visionclaw-memory-cloud/src/wire.rs` and `src/services/memory_cloud_service.rs`. I re-ran `rustfmt --edition 2021` on each Rust file as of `bd170e81a^` and got byte-for-byte what `bd170e81a` committed, so no Rust token changed. Lines moved: `query_position` is now defined at `memory_cloud_service.rs:922` and called at `:714` (cited `:685`, `:854`), and `project_literal` is at `:693`. **Decision unaffected.** Re-run: `git diff c75004696..7bd25427e -- <verified_paths>`. Checked by reading that diff and re-running rustfmt; no test was re-run for this stamp.
-
 ## Note — 2026-12-21: `memory_flash` bypassed the read gate, and no longer does
 
 **The defect.** Reading the memory cloud needs `PowerUser`, but `memory_flash` frames carry the memory key and namespace and went to every connected session, whatever its role. In a debug or `dev-auth` build that included sessions that had not signed in; a release build refuses those at the upgrade.
@@ -159,55 +128,9 @@ Governed-path change since `c75004696`: `bd170e81a` only (`cargo fmt --all`) in 
 
 **Tests:** `memory_keys_reach_only_sessions_that_may_read_the_memory_cloud` and `broker_events_reach_only_sessions_that_may_read_the_broker_inbox` failed before the change. Restricted frames are also no longer buffered for a disconnected session or written to the debug log.
 
-## Re-verified 2026-12-23 (`77358b7fc`, unused headset functions removed)
+## Last check
 
-`memory_route.rs` loses the unused `query_text` getter. The query point is decoded and drawn as before.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verification 2026-12-23 (branch `revamp/quest-hands`)
-
-`xr-client/rust/src/memory_route.rs`: `77358b7fc` removes functions and signals that nothing called, here `query_text`. The query point and its parsing are untouched.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (627 library tests passed) and headless GUT (796 of 799 passed, 3 pending for want of a GL renderer). No headset was used.
-
-## Re-verified 2026-12-24 (`1c09c7041`, review of ADR-2263)
-
-`memory_route.rs`: comments and one test name. No constant or code changed.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (805 passed, 3 ignored) and the GUT suite headless (933 passed, 3 pending, of 936). No headset was used.
-
-## Re-verified 2026-12-24 (`c0768af8e`, headset tidy)
-
-`memory_route.rs` lost `held_render_priority`, a door only a constant's test used. The query response and the route built from it are unchanged.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-24 (`d7320614c`, the headset's menus)
-
-`onscreen_keyboard.gd` changes one comment.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`2a69fcffa`, pointers with the frames, a route in two calls)
-
-`memory_route.rs`: a route's rings are marked, so that they are drawn with its beads. What the response carries is untouched.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`1a1d93ddc`, the headset signs its body)
-
-`memory_search.gd` signs its query for the text of its body. The request and the response keep their shape.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Checked 2026-12-26 at `2092e3cfe`, clause by clause
-
-**The code differs from this record in the points below.** 18 clauses hold, 1 differ, 0 cannot be shown from the source, 2 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
-
-7 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
-
-Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+**Checked clause by clause on 2026-12-26 at `2092e3cfe`.** **The code differs from this record in the points below.** 18 clauses hold, 1 differ, 0 cannot be shown from the source, 2 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
 **Differs**
 
@@ -236,12 +159,13 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - Amended: enrichment and broker case frames go only to sessions the broker routes accept, development token included (`src/services/broker_events.rs:74`, `src/handlers/enrichment_proposals_handler.rs:1703`)
 - Amended: the coordinator never logs broadcast text, though the flash handler debug-logs the memory key and namespace (`src/actors/client_coordinator_actor.rs:1782-1789`, `src/handlers/memory_flash_handler.rs`)
 
-## Re-verified 2026-12-25 (`d238bd563`, one second press)
+**Read since, on 2026-12-26 unless a line says otherwise.** Only what had changed in the cited files was read, not every clause again. What a line says of a commit holds for that commit.
 
-`memory_search.gd`: a 401 and a 403 have new words, and their reason stands in the notice. The request, its answer and the route drawn from it are untouched.
+- **`d40acfde3`.** `memory_search.gd` has new words for a refused search, from `refusal.gd`, and shows them for longer. The request, the route and the reading of the answer are unchanged. The clauses hold, with the difference listed earlier.
 
-**Not checked clause by clause.** Checked by reading the diff.
+**Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 
-## Re-verified, 2026-12-26 at `d40acfde3`
+- **2026-10-08, `131f06632`.** Amendment from the live check: a typed query searched globally answered "0 of 50 in the sample" (the global top-50 lands in the thinly sampled reference corpus), so it drew no route; the `patterns` preset drew 14 hops from the query point. Typed queries are therefore scoped: the keyboard's Scope key cycles all of memory and the snapshot's eight most-sampled namespaces, starting in `project-state` when present (`xr-client/scripts/memory_search.gd:142` `scopes`, `:31` `DEFAULT_SCOPE`; `hud.gd:783`). Follow-up at 0f8ea5af8: the scopes list puts the estate namespaces (`ESTATE_SCOPES`, `memory_search.gd:35`: project-state, patterns, coordination) first when present, because live the most-sampled eight left out `patterns`.
+- **2026-10-19, `b4a175412`.** The statement 'the wire is unchanged' in the scope amendment is now true of the position fields only: `sidecar` may also carry `jev`.
 
-`memory_search.gd` has new words for a refused search, from `refusal.gd`, and shows them for longer. The request, the route and the reading of the answer are unchanged. The clauses hold, with the difference listed earlier.
+**Earlier wording.** This entry replaced 15 sections on 2026-12-26; 8 of them said that they were not checked clause by clause or against the decision. Their full text, with test counts and moved line numbers, is in `git show 82fceb5d2:docs/adr/ADR-2136-the-memory-cloud-query-response-carries-the-query-point.md`; a pointer elsewhere in this record to a re-verification means that text.

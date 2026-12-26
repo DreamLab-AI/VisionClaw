@@ -49,113 +49,9 @@ Run on 2026-12-24 at the `verified_commit`, after a review of the branch.
 
 **Partial**: no headset and no deployed server has run this, and no real desk and headset have met in one room. The marks were looked at over 4,000 nodes, not 10,000.
 
-## Re-verified 2026-12-24 (`dfe091728`, ADR-2264)
+## Last check
 
-The sign-in of `/ws/presence` changes. A desk does not use it, and joins over `/wss` as before. `participants` and `participant_state` are unchanged. An older headset can no longer enter a room at all, so what this record says of one applies only until ADR-2264.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; `desk_presence` (18) and `desk_participants` pass.
-
-## Re-verified 2026-12-24 (`5f78b4651`, review of ADR-2264 and main taken in)
-
-`presence_handler.rs`: only the reasons of a refused sign-in. Desks, `participants` and `participant_state` are unchanged.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; `desk_presence` (18) and `desk_participants` pass.
-
-## Re-verified 2026-12-24 (`c0768af8e`, headset tidy)
-
-`presence_actor.rs` writes the room frame through the shared codec and `presence_handler.rs` changes one comment. Seats, `participants` and what they point at are untouched.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-24 (`ed69d89ac`, Mute and text near the wearer)
-
-`room_marks.gd`: the name over a node somebody holds or has selected no longer grows without end when the wearer comes near it. Who is told what is untouched.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-24 (`116afaf29`, review of the headset tidy)
-
-`room_marks.gd`: the names over its marks are drawn by the text batch, still over everything. Only a comment changed in this file. What a mark says and who sees it are untouched.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-24 (`e48fe44e3`)
-
-`RoomStrip.tsx`: the open room panel is marked as covering the canvas, so labels and a framed selection stay clear of it. Joining, leaving and what is sent are unchanged.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the client suite passed (2,769 tests). No server or headset test was run again, as neither changed.
-
-## Re-verified 2026-12-24 (`1e06fe6f2`, the desktop branch with main merged in)
-
-Only what the notes above describe: `RoomStrip.tsx` marks the open panel as covering the canvas, and the server and headset files are main's. **The decision holds.** Checked by reading the diff; the client suite passed.
-
-## Re-verified 2026-12-24 (`b00727da4`, the desktop after a reconnect)
-
-`useRoomLink.ts`: when the selected page gets another number, the room is told the new one, as for any change of the selection. Joining, leaving and who is told what are unchanged.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the client suite passed.
-
-## Re-verified 2026-12-24 (`396be81c4`, script time and main with the desktop)
-
-`room_marks.gd`: a mark has its person's own colour again; it was drawn darker, because the shader converted it for a renderer that works in linear light. Who is marked, and where, is unchanged.
-
-## Re-verified 2026-12-24 (`d7320614c`, the headset's menus)
-
-`room_marks.gd`: the panel now names everybody in the room, at a desk or in a headset, not only those at desks. The node whose menu is open gets a ring among the marks, seen by the wearer only. Other people's marks and what is told to the room are untouched. While the room has not said who is in it, the panel says that this is not known instead of “nobody else”.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-24 (`5c5f84165`, the reconnect branch with main)
-
-`useRoomLink.ts` is this branch's and `room_marks.gd` main's, each as described above. Who is told what is unchanged.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-24 (`da419449e`, what waits when the person changes)
-
-`RoomStrip.tsx`, `rememberedJoin.ts`: the name and room last used are kept for the person who used them and removed when they sign out. `useRoomLink.ts`: a comment. Joining, leaving and who is told what are unchanged; the headset files are main's.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-26 (`b8f6cae05`, fix(client): the corner panels open above the dock)
-
-KPIs, Status, Governance and Headset signer lay on the dock's controls and moved the other chips. All six
-now share CornerPanel, one is open per side, and the KPIs say when they could not be loaded.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-26 (`f4be20865`, fix(client): a corner panel that gives way keeps what was typed)
-
-From the review of 339843958: the reason for a decision was lost, the left panels covered the settings, and
-in a narrow window panel and legend left the screen.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-26 (`3e62796ae`, test(client): each reason stays with its own case)
-
-From the last review of #171: words written for one case could have been signed for another without a test noticing.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-26 (`6f05b4b00`, fix(client): Escape closes the corner panel one is in)
-
-And Layout Mode names its choices in words.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-26 (`a16131db8`, fix(client): what the review of the sign-in card found)
-
-The key form stays open when an extension is found late, the texts say what is true, and an extension that does not answer no longer blocks the key.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Checked 2026-12-26 at `2092e3cfe`, clause by clause
-
-**Every clause in force holds in the source.** 10 clauses hold, 0 differ, 0 cannot be shown from the source, 1 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
-
-15 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
-
-Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+**Checked clause by clause on 2026-12-26 at `2092e3cfe`.** **Every clause in force holds in the source.** 10 clauses hold, 0 differ, 0 cannot be shown from the source, 1 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
 **Holds**
 
@@ -169,3 +65,12 @@ Where an earlier section says, in any wording, that the decision holds or is una
 - 6. Eight colours shared by both clients; same names get the end of the key; chip shows initials and a count; blank names and reordering or hidden characters removed **But:** the end of the key is always shown in the panel only. (`personLook.ts`, `person_look.gd:13-16`)
 - 7. A head's place is sent in graph coordinates; metric poses are not sent to desks (`xr-client/scripts/graph_scene.gd`, `presence_actor.rs`)
 - Later note (d7320614c): the headset panel names everybody in the room and says when that is not known; the menu's node has a ring only its wearer sees (`xr-client/scripts/room_marks.gd`, `graph_scene.gd`)
+
+**Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
+
+- **2026-12-24, `dfe091728`.** The sign-in of `/ws/presence` changes. A desk does not use it, and joins over `/wss` as before. `participants` and `participant_state` are unchanged. An older headset can no longer enter a room at all, so what this record says of one applies only until ADR-2264.
+- **2026-12-24, `b00727da4`.** `useRoomLink.ts`: when the selected page gets another number, the room is told the new one, as for any change of the selection. Joining, leaving and who is told what are unchanged.
+- **2026-12-24, `d7320614c`.** `room_marks.gd`: the panel now names everybody in the room, at a desk or in a headset, not only those at desks. The node whose menu is open gets a ring among the marks, seen by the wearer only. Other people's marks and what is told to the room are untouched. While the room has not said who is in it, the panel says that this is not known instead of “nobody else”.
+- **2026-12-24, `da419449e`.** `RoomStrip.tsx`, `rememberedJoin.ts`: the name and room last used are kept for the person who used them and removed when they sign out. `useRoomLink.ts`: a comment. Joining, leaving and who is told what are unchanged; the headset files are main's.
+
+**Earlier wording.** This entry replaced 18 sections on 2026-12-26; 15 of them said that they were not checked clause by clause or against the decision. Their full text, with test counts and moved line numbers, is in `git show 82fceb5d2:docs/adr/ADR-2260-people-at-a-desk-and-in-headsets-share-a-room.md`; a pointer elsewhere in this record to a re-verification means that text.

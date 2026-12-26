@@ -153,34 +153,6 @@ and legacy support cannot be retired on this evidence.
 - **Why:** Superseded by accepted ADR-2112, which already lists `supersedes: [ADR-2040]`, while this record still read `proposed` beside `superseded_by: [ADR-2112]`. ADR-2112 §"Supersession" closes this record's inclusion gate, its bounded Logseq tolerance and its v1.4.x closeout qualifications by replacement, not remediation. TODO-unified row N-1 records the corpus as canonical frontmatter.
 - **Next:** None. `decision_status` set to `superseded`. The validator requires a `verified_commit` on a non-proposed record, so it is stamped `95e98ab12`, the commit at which the supersession was checked. `implementation_status` and `activation_status` are unchanged.
 
-## Re-verification — 2026-10-02 at 8bdece469 (DAG rank provenance, ADR-2035)
-
-**Governed change since `95e98ab12`:** `src/services/github_sync_service.rs` relabels domain-root spokes `domain_member` (ADR-2035). No vault parsing, inclusion gate or page-identity code changed. The record remains superseded by ADR-2112; `verified_commit` moved only to clear the staleness check.
-
-## Re-verification — 2026-10-02 at 8a501fbbce44cbb3bee0084e9a9b30abe6f46e47
-
-`8a501fbbc` changes only domain-root materialisation, which runs after
-ingest over nodes already admitted. It does not touch frontmatter parsing or
-the conformance gate this record governs. The decision holds unchanged.
-
-## Re-verification — 2026-10-07 (clippy sweep)
-
-At f6a502e47, the `chore/clippy-sweep` branch (194ea20f0..f6a502e47) changes the governed paths for lint only: `src/services/file_service.rs`: `io::Error::other`, `is_some_and`, an unused import removed; `src/services/github_sync_service.rs`: `div_ceil`, `BoxFuture` for the fetch future, a `matches!` filter, a useless `.into()` removed; `src/services/ontology_mutation_service.rs`: `split(..).last()` becomes `next_back()`. No decision-relevant behaviour changed. `cargo test --workspace --tests`: 3239 passed, 0 failed, 83 ignored (3260 at 194ea20f0; the 21 removed tests covered deleted dead modules outside this record). **Still holds.**
-
-## Re-verification — 2026-10-07 at 3b3ee7779 (clippy sweep, round 2)
-
-`chore/clippy-sweep` (merged with main at c025c1694) changes this record's governed paths only as follows:
-
-- `src/services/file_service.rs`: deletes the uncalled `should_process_file`.
-- `src/services/github_sync_service.rs`: deletes two uncalled private filter methods.
-- `src/services/ontology_mutation_service.rs`: drops the never-read `whelk` field and its constructor parameter (callers updated).
-
-None of these changes touches the decision this record makes. Every deletion had no caller in any build (debug, release, `--features redis`). `cargo clippy --workspace --all-targets -- -D warnings` is clean in debug and release; `cargo test --workspace --tests` on the merged tree: 3242 passed, 0 failed, 83 ignored. **Still holds.**
-
-## Re-verification — 2026-10-08 at bb76e75bd (fix/startup-errors)
-
-`src/services/file_service.rs`: `initialize_local_storage` (`:307`) now returns `LocalStorageSync::SkippedLocalCorpus` for `CORPUS_SOURCE=local` (ADR-2114) without mirroring. This cannot route a page past the inclusion gate. Corpus pages reach the KG through `GitHubSyncService` for every `CorpusSource`, gated at `src/services/github_sync_service.rs:1662` (`process_fetched_file`) and `:1839` (`process_plain_vault_file`), both via `vault::parse(..).is_kg_included()` (`:2069`). The skipped mirror was a second, gated copy (`file_service.rs:383`), and the fallback scan still gates at `:684`. Skipping it narrows input and widens nothing; a GitHub corpus takes the unchanged path. Decision holds. Test: `the_markdown_mirror_is_skipped_for_a_local_corpus`.
-
 ## Amendment — 2026-10-19
 
 Re-verified at b4a175412. The record is superseded by ADR-2112; this amendment states where its text no longer matches the code, so it is not read as current. Governing doc `docs/VAULT-corpus-format.md` already carries the current state (§V1 layout and identity, §V4 gate, V6) and needed no further edit.
@@ -190,25 +162,6 @@ Re-verified at b4a175412. The record is superseded by ADR-2112; this amendment s
 - **Decision 6 (listing skips) holds in `github/content_enhanced.rs:130-131` and `:248-249` (`/.obsidian/`, `/.trash/`, plus `/bak/`, `/.recycle/`, `/journals/`)**, now superseded in effect by the furniture rule above for the sync path.
 - **Still true:** the gate is `public: true` or a valid `owl-class` (`vault/mod.rs:162-164`, `is_kg_included`), fail-closed; every ingest path calls it (`github_sync_service.rs:1682`, `:1864`, helper `:2098`; `file_service.rs:684`, `:776`); `PageMeta` is the single parse entry (`vault/mod.rs:49`, `:278`); writers emit frontmatter through `render_page` (`decision_elevation.rs:361`, `ontology_mutation_service.rs:1216`). `elevatedFrom` survives (`vault/mod.rs:230`, `:475`; `github_sync_service.rs:1748`).
 - Test counts and the shadow-sync figures above are historical and were not re-run.
-
-## Re-checked at 8e380aad3 (2026-10-20)
-
-Governed change since 2107637d6: `docs/VAULT-corpus-format.md` 2.4.0 adds Invariant 12 (derivation certificates, ADR-2147) and two readers/writers rows; the inclusion gate and frontmatter rules this record governed are untouched. Superseded status unchanged.
-
-Re-verified 2026-10-30 at c75004696: `src/services/github_sync_service.rs` gains the opt-in Jev ingest suggestion, which runs only after the inclusion gate: it is called inside `if page_is_kg_included(content)` (`:1675`) and `jev_ingest::page_facts` states the caller must already have applied the gate. The gate call sites are now `:1698`, `:1880` with the helper at `:2114`. No page is admitted by it. The record remains superseded by ADR-2112.
-
-## Re-verified 2026-10-31 at 8775359e3
-
-`github_sync_service.rs` changed only in how the domain-root `owl_class_iri` and test-fixture edge IRIs are minted (ADR-2021, byte-identical output); the frontmatter gate is untouched. Decision holds; no re-run of this record's own tests.
-
-## Scoped re-verification — 2026-11-01, ADR-2168
-
-This superseded record remains historical. The governing document adds ADR-2168 filesystem checks and a scoped verification field; it does not restore the old inclusion gate, legacy tolerance or page naming rules.
-
-All governed paths were byte-identical between the previous verification pin and
-the pre-change baseline `5e1bd90a4`. The reviewed delta is the shared-layout change
-through `974daf5d22d2d0ea709140777eae58d60ddb2c36`. Existing activation and acceptance limits
-remain in force; this stamp does not repeat historical runtime measurements.
 
 ## Amendment — 2026-11-07 (re-verified at `7bd25427e`)
 
@@ -220,65 +173,9 @@ Governed-path changes since `974daf5d2`:
 
 **Decision holds, with D6's folder list superseded by the one rule.** Re-run: `git diff 974daf5d2..7bd25427e -- <verified_paths>`. Checked by reading that diff; no test was re-run for this stamp.
 
-## Re-verification — 2026-11-10 (`7a6adcc83`, ADR-2192)
-
-Governed-path change: `src/services/github_sync_service.rs` (ADR-2192 sync switches). The frontmatter gate is untouched. **Decision unaffected.**
-
-## Re-verification — 2026-11-10 (`01196ca74`, ADR-2192 review round)
-
-`github_sync_service.rs`: `forget_inference` (ADR-2192). The frontmatter gate is untouched. **Decision unaffected.**
-
 ## Amendment — 2026-11-20
 
 Amendment 2026-11-20, re-verified at b188b0397 (`git diff 01196ca74..b188b0397 -- src/services/github_sync_service.rs src/services/file_service.rs src/services/parsers/knowledge_graph_parser.rs`). The gate still holds, **but the line anchors in the "Still true" bullet no longer land.** The sync rewrite (ADR-2204 S2, about 60 lines of predicate constants removed from the top of the file) moved everything down. Current anchors: `page_is_kg_included` helper `github_sync_service.rs:2455` (cited `:2098`) and its three call sites at `:1978`, `:2001` and `:2203` (`process_plain_vault_file`; cited two, `:1682` and `:1864`); `file_service.rs` helper `:776-777` and call sites `:384` and `:685` (cited `:684`, `:776`). Each of the two earlier call sites still calls the gate; the third is the plain-vault path. The added code in these files only sets the wikilink edge weight and label from the relation schema (`Producer::Wikilink`) and records `provenance: Asserted`. Decision holds.
-
-## Re-verification — 2026-11-25 (vocabulary 3 readers, review fixes)
-
-Re-verified at `7da4c1798` (`git diff b188b0397..7da4c1798` over the governed paths). Governed changes: `visionclaw-domain/src/vault/mod.rs`, `docs/VAULT-corpus-format.md`, the writers (`decision_elevation.rs`, `ontology_mutation_service.rs`), `file_service.rs`, `github_sync_service.rs`, `knowledge_graph_parser.rs`. **Two claims of this record changed in form, not in effect.** (1) `parse(content)` is now `parse(content, rules)` and `split(content, rules)`: "public" has no context-free reading, because `visibility` publishes a working page under vocabulary 3 (ADR-2221). (2) The gate is still `PageMeta.public || owl_class.is_some()` (`vault/mod.rs`, `is_kg_included`), fail-closed, and every ingest path calls it, but `public` is the answer under the page's `Rules`: `public: true` for every knowledge page and under vocabulary 2, `visibility: public` for a working page under vocabulary 3. The flat fallback (`file_service.rs`) and the writers pass `Rules::PublicFlag`; the sync passes the page's own rules. This record is superseded by ADR-2112 and its Logseq-tolerance text is history. `cargo test -p vault-core -p visionclaw-domain -p vault` passes at `bb686f270` (1,027 passed, 0 failed, 22 ignored; every `vault` test target, including `golden_parity`, `el_profile`, `defined_classes`, `probe_consistency`, `propose_cli`, `certificate_oo_cert` and `publish_gate`), and a read-only run over the 11,649 real pages with the real (vocabulary 2) vocabulary gives the same publication answer as the code before the branch for every page.
-
-## Re-verification — 2026-11-25 (roster, stamps, second pass)
-
-Re-verified at `37a08cf11` (`git diff 7da4c1798..37a08cf11` over the governed paths). `crates/visionclaw-domain/src/vault/mod.rs`: a doc comment only (`public_declared_false`: it feeds only `inclusion_reason`, never the gate; under `Rules::Visibility` a `visibility: shared|private` counts as the explicit "no"). The ADR-2014 class-marker semantics this record pins hold for a migrated page too (test `a_migrated_page_with_a_class_marker_keeps_the_adr_2014_semantics`). `cargo test -p vault-core -p visionclaw-domain -p vault` passes at `37a08cf11` (1,034 passed, 0 failed, 22 ignored).
-
-## Re-verification — 2026-12-20 (`940397126`)
-
-Governed change in `37a08cf11..940397126` (branch `fix/golden-thread-2026-12-20`, ADR-2221 amendment of 2026-12-20): `crates/visionclaw-domain/src/vault/mod.rs` and `src/services/file_service.rs` changed in doc comments only. Through `vault_core::visibility` (`14ec1ad77`) the §V4 gate now fails closed on every vocabulary: a `visibility` that is not `public` vetoes `public: true` under vocabulary 2 and on knowledge pages, and a page in a `misc`/`_misc` folder at any depth is never public. The gate is still "public, or a valid `owl-class`"; a class marker still admits a page to the graph without making it publishable, and `visibility: shared|private` now counts as the explicit "no" of the ADR-2014 label under vocabulary 2 too. `cargo test -p vault-core -p vault -p visionclaw-domain` passes. The decision holds, narrowed as ADR-2221's amendment records.
-
-## Re-verification — 2026-12-21 (`4c284ab5f`)
-
-Governed change in `11043e11f..4c284ab5f` (branch `fix/golden-thread-2026-12-20`):
-
-- `docs/VAULT-corpus-format.md` (`edeb918ea`): one sentence corrected; it said `working/` is never published, beside the vocabulary-3 rule that publishes a working page with `visibility: public`. The text now states that rule. (`82b82f2bb` also moved `vault_core::frontmatter::split` onto ontomark-parse's identical fence rule.)
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verification — 2026-12-21 (`7f7a147de`)
-
-Governed change in `723b5d747..7f7a147de` (branch `fix/golden-thread-2026-12-20`, an independent review; ADR-2233 note of the same date):
-
-- `src/services/ontology_mutation_service.rs` (`b7b9efd49`): only the pull-request call changed (a branch per proposal, independent review, H2). The vault markdown it commits, and the frontmatter gate before it, are unchanged.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verification — 2026-12-21 (`ed35652a5`)
-
-Governed change in `7f7a147de..ed35652a5`, branch `feat/adr-followups-c-2026-12-21`. `docs/VAULT-corpus-format.md` 3.1.2 names `vault apply` and `vault verify` among the readers and writers; the format did not change.
-
-The frontmatter gate is untouched. The decision holds.
-
-## Re-verification — 2026-12-22 (`9f92ab6b5`)
-
-Governed change in `57e2960d6..9f92ab6b5` (branch `feat/visibility-conformance-2026-12-21`): the inclusion gate (`public` or a valid `owl-class`) is unchanged; what counts as `public` is stricter (ADR-2221 note of the same date), and three places that served more than it allows are corrected.
-
-- `src/services/parsers/knowledge_graph_parser.rs` stamped `public: true` on every plain page the gate admitted, including one admitted only by its class marker. It now stamps the page's own answer.
-- `src/services/file_service.rs`: the flat GitHub mirror, read by `GET /api/files/get_content`, took a public page from a held-back folder (its path is lost there) and kept a page withdrawn later. It now applies the vault rule before writing and removes a refused page. A page deleted upstream still stays in the mirror.
-- `src/services/github_sync_service.rs`: an incremental sync left the node and class of a page that was edited to be held back, or deleted, until the next full sync. It now removes them; a public page of the same name under the other base path takes the node over. The class goes with the node because the ontology routes hide a class through its hidden node. A changed publication rule (`PUBLICATION_RULE`) or vocabulary version re-reads every page without clearing the store, since a clear also drops governed classes and agent nodes.
-
-**Not checked clause by clause** (corrected 2026-12-26). `cargo test --test sync_withdraws_held_back_pages`: 7 passed (6 failed before the change). Not run: a sync of the real corpus, or against GitHub.
-
-## Re-verification — 2026-12-22 (`2eceab354`)
-
-Governed change in `f812a8301..2eceab354` (branch `feat/visibility-conformance-2026-12-21`): `src/services/github/content_enhanced.rs`: the request for a page's content carried the GitHub token to whatever address `download_url` named. The address must now be https on `api.github.com` or `raw.githubusercontent.com` (default port, no user information), or nothing is sent; a redirect is an error and is not followed. **The decision holds**: which pages are read and published is unchanged.
 
 ## Note — 2026-12-22: which inclusion rule runs
 
@@ -289,131 +186,6 @@ At `2eceab354` `PageMeta::is_kg_included()` (`crates/visionclaw-domain/src/vault
 For publication the class marker has no effect, as ontomark requires; `a_node_is_public_exactly_when_ontomarks_table_publishes_its_page` checks ontomark's 38 cases with and without an `owl-class`. Archive this record and ADR-2014 when `is_kg_included()` no longer reads `owl_class`.
 
 **Who decided.** This is a recommendation, applied under the owner's general instruction; the owner did not choose it in their own words and may reverse it.
-
-## Re-verification — 2026-12-22 (`a12e720ee`)
-
-Governed change on branch `feat/adr-followups-b-2026-12-21`, from `57e2960d6`: `6cca64519` (ADR-2221, vocabulary 3 only) changes `crates/visionclaw-domain/src/vault/mod.rs` and `src/services/file_service.rs` in comments and one test fixture, `github_sync_service.rs` in the argument to `Rules::for_path`, and rewrites section V10 of `docs/VAULT-corpus-format.md`. The gate (public, or a non-empty `owl-class`) is unchanged for a source with no vocabulary and for the vocabulary 3 corpus. This record's earlier notes on vocabulary 2 no longer apply: such a vocabulary is refused.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.
-
-## Re-verification — 2026-12-22 (`5b27585e1`)
-
-Governed changes in `ed35652a5..5b27585e1`, where the finished branches of 2026-12-21 are merged:
-
-- `crates/visionclaw-domain/src/vault/mod.rs`: a page is public only when its text and its parsed header both say so, and the rules no longer describe vocabulary 2.
-- `docs/VAULT-corpus-format.md`: version 4.0.0: vocabulary 3 only; and `vault apply` named among the writers.
-- `src/services/file_service.rs`: the markdown mirror judges a page at its real path, removes a copy that may no longer be there, and holds a working page to `visibility: public`.
-- `src/services/github/content_enhanced.rs`: a request to GitHub goes only to its two hosts, so the token cannot leave them.
-- `src/services/github_sync_service.rs`: a page now held back or gone is withdrawn from the stores, a changed publication rule re-reads every page, and the rule takes the vocabulary itself. Both branches' changes were read together after the merge.
-- `src/services/parsers/knowledge_graph_parser.rs`: the parser takes the rules for the page's path instead of assuming the flat reading.
-
-**Not checked clause by clause** (corrected 2026-12-26). Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).
-
-## Re-verification — 2026-12-22 (`098625ff5`)
-
-`docs/VAULT-corpus-format.md`: one row of the version history was reworded. No rule changed. **The decision holds.**
-
-## Re-verification — 2026-12-22 (`fc5075037`)
-
-The socket sign-in branch and its later tests are merged; comments, some test names and formatting followed. Governed changes in `098625ff5..fc5075037`:
-
-- `crates/visionclaw-domain/src/vault/link.rs`: example names only: one folder and one page now have invented names.
-- `crates/visionclaw-domain/src/vault/mod.rs`: example names only: one folder and one page now have invented names.
-- `docs/VAULT-corpus-format.md`: example names only: one folder and one page now have invented names.
-- `src/services/github_sync_service.rs`: example names only: one folder and one page now have invented names.
-- `src/services/parsers/knowledge_graph_parser.rs`: formatting only; example names only: one folder and one page now have invented names.
-
-**Not checked clause by clause** (corrected 2026-12-26). At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
-
-## Re-verification — 2026-12-23 (`04e751249`)
-
-`src/services/github_sync_service.rs`: the sync statistics also list the pages stored (`processed_pages`), so the older reload routes can keep their reply shapes. Otherwise the inclusion gate is unchanged. The decision holds. Checked by reading the diff.
-
-## Re-verification — 2026-12-23 (`8c2dfb76c`)
-
-`src/services/github_sync_service.rs`: `processed_pages` now names only published pages, and only once their batch is stored. The inclusion gate is unchanged, and the list now follows it. The decision holds. Checked by reading the diff.
-
-## Re-verified 2026-12-24 (`cf23e9980`, the saved layout)
-
-The file service asks whether the graph is empty instead of loading it. The inclusion gate and the parser are untouched.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`06efac026`, review fixes)
-
-A first ordinary sync adds the corpus classes the store lacks and clears nothing (ADR-2017). The inclusion gate and the parser are untouched.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`40ec52979`, second review)
-
-An ordinary sync adds the corpus classes the store was never given, each recorded, and removes nothing (ADR-2252). The inclusion gate and the parser are untouched.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`7876af483`, class record)
-
-When a page leaves the corpus, its class now goes together with the record that it was given, so the class returns with the page (ADR-2252). Which pages are admitted is decided as before.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`b76369f1b`, no flush after a sync)
-
-The store is no longer flushed after a sync, because it could then refuse to open (ADR-2252, point 8). What a sync reads, writes and clears is unchanged.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`acb40e6c1`, no log reuse)
-
-The graph store is built from Oxigraph 0.4.11 with RocksDB's log reuse switched off, and flushed after each sync again (ADR-2253). What is read, written and served is unchanged.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`49df75006`, a node keeps its number across a reload)
-
-A node keeps its number when the graph is loaded again (ADR-2252, point 15), and the ontology constraints are mapped with the same numbers. Nothing this record describes has changed.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`21c4d32b0`, the mirror follows the corpus)
-
-The markdown mirror was filled once and did not follow the corpus afterwards. The notes above that say a refused page is removed from it describe code that no running server called. The rule now:
-
-- **The route.** `GET /api/files/get_content/{filename}` serves a copy only while the loaded graph shows the caller a node for exactly that page, under the visibility rule of the graph's own answer, and only if the copy is the page's present text: its git blob id is the change marker the last sync recorded. Everything else, a graph that is not loaded and a sync record that cannot be read included, is answered like an unknown page. A local corpus fills no mirror, so there the route serves nothing.
-- **Pages with one flat name.** The blob id says which page a copy is. When pages share an identity, a copy of the `knowledge/` page may be served, since that page holds the node, and a copy of another is not.
-- **The mirror.** A sync that read its source completely deletes the copies of pages that are withdrawn, gone or changed, and takes them off `metadata.json`. A failed listing, one GitHub cut short, the fallback listing or a page that could not be read deletes nothing. Only a regular file directly in the folder, listed with a GitHub marker and still holding the text the mirror wrote, is deleted; links are left alone.
-
-A page edited after it was mirrored was therefore not served until the mirror was emptied and filled again. The amendment below changes that: the sync that reads it writes its new text. The gate itself is unchanged.
-
-The independent review found three limits. The amendment "the mirror follows each sync" below lifts the first two: a copy listed for the other page of its name was not deleted, and one page that could not be read stopped all deletion silently. The third remains:
-
-- Until a sync has seen a change at the source, the server serves what it last knew.
-
-**The gate holds, now for the mirror too.** Tests: `tests/mirror_follows_the_corpus.rs`, each failing without the change. The independent review ran real servers against a faked GitHub: pages made private, deleted, edited and renamed answered as unknown ones after the sync, after a restart and after a full sync, for every role and signed out.
-
-## Re-verified 2026-12-24 (`1f53ebeae`, pages that share a node are reported)
-
-Each sync now names different pages of the corpus that share one node id. No id, node or relation changes.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`b922d77ed`, analytics follow their page)
-
-Results carry the numbering they were worked out for; values move with their pages at a renumbering (ADR-2252, point 16).
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`6a51536c7`, merge of the mirror's rule with main)
-
-The merge joins two sides that were each verified above. In `github_sync_service.rs` they are apart: main names pages that share a node before the loop over the files, this branch deletes old copies after a complete sync.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by comparing the changes of each side since `2729afd71`.
-
-## Re-verified 2026-12-24 (`2ab13a515`, analytics follow their page)
-
-Analytics are kept with the numbering they belong to and move with their pages.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Amended 2026-12-24 (a page that is not listed is not always gone)
 
@@ -448,34 +220,10 @@ Copies whose page was withdrawn before this change, and whose text is not that o
 
 Tests: `tests/mirror_follows_the_corpus.rs`, `src/services/markdown_mirror.rs`.
 
-## Re-verified 2026-12-24 (`d991cd45b`, shares and the mirror follow the corpus)
-
-This commit holds the four amendments of 2026-12-24 above and main as it is after #128.
-
-**The gate holds.** Checked by reading the diff.
-
-## Re-verified 2026-12-24 (`1fe57eeac`, merge with main after #130)
-
-The merge joins two sides that were each verified above. In the files this record governs they touch different places: main adds the numbering that analytics follow, this branch the rules for shares, incomplete listings and the mirror.
-
-**The gate holds.** Checked by comparing the changes of each side.
-
-## Re-verified 2026-12-24 (`ed004f546`, links to hidden pages, shares judged by identity)
-
-`src/services/github_sync_service.rs` and `src/services/parsers/knowledge_graph_parser.rs` put the aliases of a page on its node, from the frontmatter. The recorded rule has a new name, so the next sync reads every page once; the gate itself is as before.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
 ## Limits noted 2026-12-24 (independent review)
 
 - A page that was made private stays public for as long as each listing is incomplete and leaves it out: the sync cannot tell it from a page that it failed to list. The next complete listing, or an incomplete one that names the page, withdraws it.
 - Syncs run one after another, and nothing limits how many wait. Several requests from an operator are all worked off, although one waiting sync would do.
-
-## Re-verified 2026-12-24 (`0a2e6d2ec`, one file per node)
-
-The cited code holds.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Amended 2026-12-25 (the names of pages that are not published)
 
@@ -548,128 +296,15 @@ Limits: whoever can publish a page can write a link to a guessed name and see fr
 
 Tests: `tests/links_in_every_field.rs`, `tests/names_in_every_spelling.rs`, `tests/links_to_hidden_pages_at_each_door.rs`, `tests/a_sync_that_was_cut_off.rs`, `tests/the_past_of_a_withdrawn_page.rs`, `crates/visionclaw-domain/src/utils/visibility_filter.rs`.
 
-## Re-verified 2026-12-25 (`61d9caeb2`, links in every text a reader gets)
-
-The two amendments of 2026-12-25 above. The gate itself is as before. The third amendment (every field, and names in IRIs) is covered too.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-24 (`aea51631f`, One file has the node of a shared name)
-
-What the former file leaves behind goes with it; no decision changed.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`f8e2f39f7`, The fourth candidate)
-
-Its parts together; no decision changed.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`fcd363ca7`, The fourth candidate)
-
-Its parts together; no decision changed.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-25 (`52907d530`, class IRIs made of a page's name)
-
-The amendment on names in IRIs was extended: links to a part of a page, what the reads keep, and how long the record is open during a sync. The gate itself is as before.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-24 (`d16542da5`, Classes without a loaded page)
-
-ADR-2040 gains the rule; elsewhere no decision changed.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`7e56bc533`, The fifth candidate)
-
-Merged branches; the decisions are those of their records.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`73cf094e5`, ADR-2267)
-
-Governed changes (ADR-2267):
-
-- `src/services/file_service.rs`: only the filling of the GitHub mirror is left, and it still applies the vault rule before it writes (`mirror_admits`). The seed that built the graph from the mirror, the scan behind it and an uncalled second fetch loop are gone.
-- That loop held older code that removed a page from the mirror, and nothing called it. A withdrawn page leaves the mirror by the rule above, in the note on `21c4d32b0`.
-- `src/services/github_sync_service.rs`: reports each page's approval state; the gate is unchanged.
-- `src/services/ontology_mutation_service.rs` is removed, so `DecisionElevation` is the writer that remains of item 7.
-
-**The gate holds** on the one path that builds the graph. Checked by reading the diff.
-
-`docs/VAULT-corpus-format.md` names the corpus sync among the readers of the decision stamp. The format does not change.
-
-## Re-verified 2026-12-24 (`86e89e892`, ADR-2267 merged with main)
-
-The merge joins two sides that were each verified above. In `src/services/github_sync_service.rs` this branch adds the approval states, and the roster as a part of the publication rule, so that a changed roster has every page read again without a cleared graph. The gate and the rule for the mirror are main's, unchanged.
-
-**The gate holds.** Checked by reading the diff.
-
-## Re-verified 2026-12-24 (`5576cf558`, merge with main after #130)
-
-The merge joins two sides that were each verified above. In the files this record governs they touch different places: main adds the numbering that analytics follow, this branch the approval states, the roster in the publication rule and the removals of ADR-2267.
-
-**The gate holds.** Checked by comparing the changes of each side.
-
 ## Amended 2026-12-24 (`b29d9c6ac`, a full sync that was stopped)
 
 A full sync empties the graph but keeps the recorded page markers. If the server stopped before the end, the next sync took the pages as unchanged and left the graph empty or with holes until another full sync. Now the sync records `corpus_full_sync_unfinished` before it empties the store, and does not empty it if that fails. The note goes when the outcome of a sync is recorded; as long as it stands, every sync is a full one. A full sync over an incomplete listing does not empty the store. If it follows one that was stopped, it also reads the known pages the listing left out, by their path; one that cannot be read then is read again when it is listed.
 
 Tests: `an_ordinary_sync_finishes_a_full_one_that_was_stopped` in `tests/corpus_local_sync.rs`, `an_unlisted_page_comes_back_after_a_full_sync_that_was_stopped` in `tests/an_incomplete_listing_removes_nothing.rs`.
 
-## Re-verified 2026-12-25 (`790974b74`, server-tidy with the fifth candidate)
+## Last check
 
-`github_sync_service.rs`: a sync reports each published page's approval state (ADR-2267), the roster is part of the publication rule, and a full sync that was stopped is done again. `file_service.rs` only fills the mirror, by the same rule. `ontology_mutation_service.rs` is deleted and off the governed paths. The gate itself is as before.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff to main.
-
-## Re-verified 2026-12-25 (`a05f10001`, Keep a page's written domain)
-
-A page's written domain stands and a guess needs a whole word (ADR-2255). What these records decide is unchanged.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-25 (`4aa169008`, Every kind of page reads its domain by one rule)
-
-Class pages read the older key source-domain too. A domain is a plain name; anything else counts as not written.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-25 (`7562b79ae`, A domain has at most 64 characters)
-
-A longer value counts as not written. The record says what a page without a domain costs in the layout.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-25 (`24242e0bd`, an emptied graph store is filled again)
-
-`github_sync_service.rs`: a sync also reads every page if the graph store has none of the published pages, although the settings database knows them. A page counts as published if it was read and is not on the record of the unpublished ones, so a corpus without a public page is not read again at every start. Every page passes the same gate. Test: `tests/a_store_that_was_emptied.rs`.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`0304c371c`, a refill that was stopped goes on)
-
-`github_sync_service.rs`: a sync that fills an emptied store notes it first and goes on after a stop or an error. The note never empties the store. Every page passes the same gate, also one that was made private meanwhile. A store that lost only a part of its pages is not noticed; the deployment guide says what to do then.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`bcdccbb1d`, Eighth bundle: reviewed parts together)
-
-engine-breaks 030047862, spoken-replies e20b6edd2, refill-an-empty-store e957b464e
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Checked 2026-12-26 at `2092e3cfe`, clause by clause
-
-**The code differs from this record in the points below.** 14 clauses hold, 2 differ, 0 cannot be shown from the source, 5 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
-
-33 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
-
-Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+**Checked clause by clause on 2026-12-26 at `2092e3cfe`.** **The code differs from this record in the points below.** 14 clauses hold, 2 differ, 0 cannot be shown from the source, 5 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
 **Differs**
 
@@ -695,6 +330,19 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - A read overtaken by a sync that adds classes is withheld with 503, and on the socket no report (`src/middleware/classes_of_one_moment.rs:75-93`, `src/api_routes.rs:34`)
 - Views are kept, the eight asked for last, and change no answer (`visibility_filter.rs`)
 
-## Who is answerable for a draft, 2026-12-26 at `9182739f8`
+**Read since, on 2026-12-26 unless a line says otherwise.** Only what had changed in the cited files was read, not every clause again. What a line says of a commit holds for that commit.
 
-`GeneratedStamp` in `crates/visionclaw-domain/src/vault/mod.rs` reads and writes one more optional key, `via` (clauses 1 and 4: it is in the format's table of trust keys, and the parser is still the only one). `src/services/decision_elevation.rs` writes it, in frontmatter (clause 7). The gate of clause 2 is untouched: a page is let in by the same two keys. The clauses hold.
+- **`9182739f8`, who is answerable for a draft.** `GeneratedStamp` in `crates/visionclaw-domain/src/vault/mod.rs` reads and writes one more optional key, `via` (clauses 1 and 4: it is in the format's table of trust keys, and the parser is still the only one). `src/services/decision_elevation.rs` writes it, in frontmatter (clause 7). The gate of clause 2 is untouched: a page is let in by the same two keys. The clauses hold.
+
+**Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
+
+- **2026-11-25.** **Two claims of this record changed in form, not in effect.** (1) `parse(content)` is now `parse(content, rules)` and `split(content, rules)`: "public" has no context-free reading, because `visibility` publishes a working page under vocabulary 3 (ADR-2221). (2) The gate is still `PageMeta.public || owl_class.is_some()` (`vault/mod.rs`, `is_kg_included`), fail-closed, and every ingest path calls it, but `public` is the answer under the page's `Rules`: `public: true` for every knowledge page and under vocabulary 2, `visibility: public` for a working page under vocabulary 3. The flat fallback (`file_service.rs`) and the writers pass `Rules::PublicFlag`; the sync passes the page's own rules.
+- **2026-12-20, `940397126`.** Through `vault_core::visibility` (`14ec1ad77`) the §V4 gate now fails closed on every vocabulary: a `visibility` that is not `public` vetoes `public: true` under vocabulary 2 and on knowledge pages, and a page in a `misc`/`_misc` folder at any depth is never public. The gate is still "public, or a valid `owl-class`"; a class marker still admits a page to the graph without making it publishable, and `visibility: shared|private` now counts as the explicit "no" of the ADR-2014 label under vocabulary 2 too.
+- **2026-12-22, `9f92ab6b5`.** `src/services/parsers/knowledge_graph_parser.rs` stamped `public: true` on every plain page the gate admitted, including one admitted only by its class marker. It now stamps the page's own answer. `src/services/file_service.rs`: the flat GitHub mirror, read by `GET /api/files/get_content`, took a public page from a held-back folder (its path is lost there) and kept a page withdrawn later. It now applies the vault rule before writing and removes a refused page. A page deleted upstream still stays in the mirror. `src/services/github_sync_service.rs`: an incremental sync left the node and class of a page that was edited to be held back, or deleted, until the next full sync. It now removes them; a public page of the same name under the other base path takes the node over. The class goes with the node because the ontology routes hide a class through its hidden node. A changed publication rule (`PUBLICATION_RULE`) or vocabulary version re-reads every page without clearing the store, since a clear also drops governed classes and agent nodes.
+- **2026-12-22, `2eceab354`.** The address must now be https on `api.github.com` or `raw.githubusercontent.com` (default port, no user information), or nothing is sent; a redirect is an error and is not followed.
+- **2026-12-22, `a12e720ee`.** The gate (public, or a non-empty `owl-class`) is unchanged for a source with no vocabulary and for the vocabulary 3 corpus. This record's earlier notes on vocabulary 2 no longer apply: such a vocabulary is refused.
+- **2026-12-24, `21c4d32b0`.** The markdown mirror was filled once and did not follow the corpus afterwards. The notes above that say a refused page is removed from it describe code that no running server called. The rule now: **The route.** `GET /api/files/get_content/{filename}` serves a copy only while the loaded graph shows the caller a node for exactly that page, under the visibility rule of the graph's own answer, and only if the copy is the page's present text: its git blob id is the change marker the last sync recorded. Everything else, a graph that is not loaded and a sync record that cannot be read included, is answered like an unknown page. A local corpus fills no mirror, so there the route serves nothing. **Pages with one flat name.** The blob id says which page a copy is. When pages share an identity, a copy of the `knowledge/` page may be served, since that page holds the node, and a copy of another is not. **The mirror.** A sync that read its source completely deletes the copies of pages that are withdrawn, gone or changed, and takes them off `metadata.json`. A failed listing, one GitHub cut short, the fallback listing or a page that could not be read deletes nothing. Only a regular file directly in the folder, listed with a GitHub marker and still holding the text the mirror wrote, is deleted; links are left alone. A page edited after it was mirrored was therefore not served until the mirror was emptied and filled again. The amendment below changes that: the sync that reads it writes its new text. The gate itself is unchanged. The independent review found three limits. The amendment "the mirror follows each sync" below lifts the first two: a copy listed for the other page of its name was not deleted, and one page that could not be read stopped all deletion silently. The third remains: Until a sync has seen a change at the source, the server serves what it last knew.
+- **2026-12-24, `73cf094e5`.** `src/services/file_service.rs`: only the filling of the GitHub mirror is left, and it still applies the vault rule before it writes (`mirror_admits`). The seed that built the graph from the mirror, the scan behind it and an uncalled second fetch loop are gone. `src/services/ontology_mutation_service.rs` is removed, so `DecisionElevation` is the writer that remains of item 7.
+- **2026-12-25, `0304c371c`.** `github_sync_service.rs`: a sync that fills an emptied store notes it first and goes on after a stop or an error. The note never empties the store. Every page passes the same gate, also one that was made private meanwhile. A store that lost only a part of its pages is not noticed; the deployment guide says what to do then.
+
+**Earlier wording.** This entry replaced 59 sections on 2026-12-26; 33 of them said that they were not checked clause by clause or against the decision. Their full text, with test counts and moved line numbers, is in `git show 82fceb5d2:docs/adr/ADR-2040-obsidian-vault-frontmatter-gate.md`; a pointer elsewhere in this record to a re-verification means that text.

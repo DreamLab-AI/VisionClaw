@@ -132,7 +132,7 @@ unsafe extern "C" {
 // 2. edge_col_indices points to a valid device buffer of [num_edges] i32 values
 //    where num_edges = edge_row_offsets[num_nodes]
 // 3. labels points to a valid device buffer of [num_nodes] i32 values (output)
-// 4. num_components points to a valid device allocation for a single i32 (output)
+// 4. num_components points to a host i32: it receives the count, or a negative cudaError_t
 // 5. num_nodes > 0 and matches the graph size used to construct the CSR arrays
 // 6. max_iterations > 0
 // 7. stream is a valid CUDA stream handle or null for default stream

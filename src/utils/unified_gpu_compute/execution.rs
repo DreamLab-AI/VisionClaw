@@ -1,13 +1,17 @@
 //! Physics simulation execution pipeline (force computation, integration, stability).
 
+use super::buffers::REDUCTION_BLOCK;
 use super::construction::UnifiedGPUCompute;
 use super::types::{int3, thrust_sort_key_value, Aabb, ForceExtras, GridPlan, RepulsionPath};
 use crate::models::simulation_params::{SimParams, ToSimParams};
 use anyhow::{anyhow, Result};
 use cust::context::Context;
+use cust::error::CudaResult;
+use cust::event::EventStatus;
 use cust::launch;
 use cust::memory::{CopyDestination, DeviceBuffer, DevicePointer};
 use log::{debug, info, warn};
+use std::time::{Duration, Instant};
 
 /// Fraction of `viewport_bounds` at which the degree-0 peripheral shell sits.
 ///
@@ -75,6 +79,10 @@ fn peripheral_shell_radius(aabb: &Aabb, viewport_bounds: f32) -> f32 {
     diagonal.min(PERIPHERAL_SHELL_UNBOUNDED_CAP)
 }
 
+/// A synchronous copy, as is [`safe_copy_from_device`]: both run on stream 0. They are in order with
+/// the kernels only because the step stream is a blocking one. The engine asks for NON_BLOCKING, but
+/// `cust` 0.3 drops that flag. `step_truth_gpu_tests` fail if a stream that does not wait for stream 0
+/// ever takes its place; then every copy here has to be ordered by hand.
 fn safe_copy_to_device<T: cust::memory::DeviceCopy>(
     dest: &mut DeviceBuffer<T>,
     src: &[T],
@@ -103,6 +111,37 @@ fn safe_copy_from_device<T: cust::memory::DeviceCopy>(
     }
     src.copy_to(dest)
         .map_err(|e| anyhow!("copy_to failed in {}: {}", label, e))
+}
+
+/// Longest wait for queued work before a step is given up.
+const GPU_WAIT_LIMIT: Duration = Duration::from_secs(10);
+
+/// Queries asked without a pause: short work, such as a reduction, is done by then.
+const EAGER_QUERIES: u32 = 64;
+
+/// Pause between two later queries. Whole kernels take milliseconds.
+const QUERY_PAUSE: Duration = Duration::from_micros(50);
+
+/// Ask `query` until the work it watches is done. A CUDA error is an error of that work.
+fn wait_until_ready(
+    mut query: impl FnMut() -> CudaResult<EventStatus>,
+    limit: Duration,
+) -> Result<()> {
+    let start = Instant::now();
+    let mut asked = 0;
+    // Debug, not Display: without a driver the library cannot put its error into words.
+    while query().map_err(|e| anyhow!("the GPU work failed: {e:?}"))? != EventStatus::Ready {
+        if start.elapsed() > limit {
+            return Err(anyhow!("GPU kernel execution timed out after {limit:?}"));
+        }
+        if asked < EAGER_QUERIES {
+            asked += 1;
+            std::hint::spin_loop();
+        } else {
+            std::thread::sleep(QUERY_PAUSE);
+        }
+    }
+    Ok(())
 }
 
 impl UnifiedGPUCompute {
@@ -543,6 +582,103 @@ impl UnifiedGPUCompute {
             .then_some(extent))
     }
 
+    /// Whether the system is at rest, so that this step can be skipped: the kinetic energy and the
+    /// largest constraint force of the last step, reduced on the device.
+    fn system_at_rest(&mut self, params: &SimParams) -> Result<bool> {
+        // Not the tunable block size: `partial_kinetic_energy` has one slot per REDUCTION_BLOCK
+        // nodes, and smaller blocks would write past its end.
+        let block_size = REDUCTION_BLOCK as u32;
+        let num_blocks = self.num_nodes.div_ceil(REDUCTION_BLOCK);
+        let shared_mem_size =
+            block_size * (std::mem::size_of::<f32>() + std::mem::size_of::<i32>()) as u32;
+
+        safe_copy_to_device(
+            &mut self.active_node_count,
+            &[0i32],
+            "active_node_count reset",
+        )?;
+        safe_copy_to_device(
+            &mut self.should_skip_physics,
+            &[0i32],
+            "should_skip_physics reset",
+        )?;
+
+        let ke_kernel = self
+            ._module
+            .get_function("calculate_kinetic_energy_kernel")?;
+        // SAFETY: Kernel launch is safe because:
+        // 1. All DeviceBuffer pointers (vel_in_*, mass, partial_kinetic_energy, active_node_count)
+        //    are valid allocations created during UnifiedGPUCompute::new()
+        // 2. num_nodes <= allocated_nodes was verified at function entry
+        // 3. shared_mem_size is computed based on block_size and type sizes
+        // 4. self.stream is a valid CUDA stream created in UnifiedGPUCompute::new()
+        // 5. The kernel function was loaded from a valid PTX module
+        unsafe {
+            let stream = &self.stream;
+            launch!(
+                ke_kernel<<<num_blocks as u32, block_size, shared_mem_size, stream>>>(
+                    self.vel_in_x.as_device_ptr(),
+                    self.vel_in_y.as_device_ptr(),
+                    self.vel_in_z.as_device_ptr(),
+                    self.mass.as_device_ptr(),
+                    self.partial_kinetic_energy.as_device_ptr(),
+                    self.active_node_count.as_device_ptr(),
+                    self.num_nodes as i32,
+                    params.min_velocity_threshold
+                )
+            )?;
+        }
+
+        let stability_kernel = self._module.get_function("check_system_stability_kernel")?;
+        let reduction_blocks = (num_blocks as u32).min(256);
+        // ADR-070 D2.2 — constraint-force third criterion. Feed the previous
+        // tick's per-node constraint-force magnitudes plus a per-preset
+        // epsilon so a graph pinned taut by hierarchy/disjoint constraints is
+        // never mis-reported as converged. Epsilon self-scales to 1% of the
+        // per-node constraint force cap; it is disabled (0.0) when no
+        // constraints are resident so constraint-free graphs still idle.
+        let (constraint_force_ptr, constraint_force_epsilon) = if self.num_constraints > 0 {
+            (
+                self.node_constraint_force.as_device_ptr(),
+                0.01_f32 * params.constraint_max_force_per_node,
+            )
+        } else {
+            (DevicePointer::<f32>::null(), 0.0_f32)
+        };
+        // SAFETY: Kernel launch is safe because:
+        // 1. All DeviceBuffer arguments are valid allocations from UnifiedGPUCompute::new()
+        // 2. reduction_blocks is bounded to max 256 (valid CUDA block size)
+        // 3. Shared memory (reduction_blocks * 8 = 2 floats/thread: KE sum + CF max) fits GPU limits
+        // 4. This reduction kernel reads from partial_kinetic_energy computed by prior kernel
+        // 5. node_constraint_force is a valid num_nodes buffer (or null when no constraints)
+        unsafe {
+            let stream = &self.stream;
+            launch!(
+                stability_kernel<<<1, reduction_blocks, reduction_blocks * 8, stream>>>(
+                    self.partial_kinetic_energy.as_device_ptr(),
+                    self.active_node_count.as_device_ptr(),
+                    self.should_skip_physics.as_device_ptr(),
+                    self.system_kinetic_energy.as_device_ptr(),
+                    num_blocks as i32,
+                    self.num_nodes as i32,
+                    params.stability_threshold,
+                    self.iteration,
+                    constraint_force_ptr,
+                    constraint_force_epsilon
+                )
+            )?;
+        }
+
+        let mut skip_physics = vec![0i32; 1];
+        safe_copy_from_device(
+            &self.should_skip_physics,
+            &mut skip_physics,
+            "should_skip_physics read",
+        )?;
+
+        Ok(skip_physics[0] != 0)
+    }
+
     pub fn execute(&mut self, mut params: SimParams) -> Result<()> {
         // Make CUDA context current for this thread (required when called from spawn_blocking threads)
         // Context::new() on the same device retains the primary context and makes it current
@@ -581,99 +717,9 @@ impl UnifiedGPUCompute {
         let mut c_params_global = self._module.get_global(c"c_params")?;
         c_params_global.copy_from(&[params])?;
 
-        if self.num_nodes > 0 && params.stability_threshold > 0.0 {
-            let num_blocks = self.num_nodes.div_ceil(block_size as usize);
-            let shared_mem_size =
-                block_size * (std::mem::size_of::<f32>() + std::mem::size_of::<i32>()) as u32;
-
-            safe_copy_to_device(
-                &mut self.active_node_count,
-                &[0i32],
-                "active_node_count reset",
-            )?;
-            safe_copy_to_device(
-                &mut self.should_skip_physics,
-                &[0i32],
-                "should_skip_physics reset",
-            )?;
-
-            let ke_kernel = self
-                ._module
-                .get_function("calculate_kinetic_energy_kernel")?;
-            // SAFETY: Kernel launch is safe because:
-            // 1. All DeviceBuffer pointers (vel_in_*, mass, partial_kinetic_energy, active_node_count)
-            //    are valid allocations created during UnifiedGPUCompute::new()
-            // 2. num_nodes <= allocated_nodes was verified at function entry
-            // 3. shared_mem_size is computed based on block_size and type sizes
-            // 4. self.stream is a valid CUDA stream created in UnifiedGPUCompute::new()
-            // 5. The kernel function was loaded from a valid PTX module
-            unsafe {
-                let stream = &self.stream;
-                launch!(
-                    ke_kernel<<<num_blocks as u32, block_size, shared_mem_size, stream>>>(
-                        self.vel_in_x.as_device_ptr(),
-                        self.vel_in_y.as_device_ptr(),
-                        self.vel_in_z.as_device_ptr(),
-                        self.mass.as_device_ptr(),
-                        self.partial_kinetic_energy.as_device_ptr(),
-                        self.active_node_count.as_device_ptr(),
-                        self.num_nodes as i32,
-                        params.min_velocity_threshold
-                    )
-                )?;
-            }
-
-            let stability_kernel = self._module.get_function("check_system_stability_kernel")?;
-            let reduction_blocks = (num_blocks as u32).min(256);
-            // ADR-070 D2.2 — constraint-force third criterion. Feed the previous
-            // tick's per-node constraint-force magnitudes plus a per-preset
-            // epsilon so a graph pinned taut by hierarchy/disjoint constraints is
-            // never mis-reported as converged. Epsilon self-scales to 1% of the
-            // per-node constraint force cap; it is disabled (0.0) when no
-            // constraints are resident so constraint-free graphs still idle.
-            let (constraint_force_ptr, constraint_force_epsilon) = if self.num_constraints > 0 {
-                (
-                    self.node_constraint_force.as_device_ptr(),
-                    0.01_f32 * params.constraint_max_force_per_node,
-                )
-            } else {
-                (DevicePointer::<f32>::null(), 0.0_f32)
-            };
-            // SAFETY: Kernel launch is safe because:
-            // 1. All DeviceBuffer arguments are valid allocations from UnifiedGPUCompute::new()
-            // 2. reduction_blocks is bounded to max 256 (valid CUDA block size)
-            // 3. Shared memory (reduction_blocks * 8 = 2 floats/thread: KE sum + CF max) fits GPU limits
-            // 4. This reduction kernel reads from partial_kinetic_energy computed by prior kernel
-            // 5. node_constraint_force is a valid num_nodes buffer (or null when no constraints)
-            unsafe {
-                let stream = &self.stream;
-                launch!(
-                    stability_kernel<<<1, reduction_blocks, reduction_blocks * 8, stream>>>(
-                        self.partial_kinetic_energy.as_device_ptr(),
-                        self.active_node_count.as_device_ptr(),
-                        self.should_skip_physics.as_device_ptr(),
-                        self.system_kinetic_energy.as_device_ptr(),
-                        num_blocks as i32,
-                        self.num_nodes as i32,
-                        params.stability_threshold,
-                        self.iteration,
-                        constraint_force_ptr,
-                        constraint_force_epsilon
-                    )
-                )?;
-            }
-
-            let mut skip_physics = vec![0i32; 1];
-            safe_copy_from_device(
-                &self.should_skip_physics,
-                &mut skip_physics,
-                "should_skip_physics read",
-            )?;
-
-            if skip_physics[0] != 0 {
-                self.iteration += 1;
-                return Ok(());
-            }
+        if self.num_nodes > 0 && params.stability_threshold > 0.0 && self.system_at_rest(&params)? {
+            self.iteration += 1;
+            return Ok(());
         }
 
         crate::actors::gpu::force_compute_actor::kernel_stage_mark(&self.stream, 0);
@@ -932,11 +978,14 @@ impl UnifiedGPUCompute {
                     let update_kernel = self
                         .analytics_module()?
                         .get_function("update_centroids_kernel")?;
-                    let centroid_shared_memory = block_size * (3 * 4 + 4);
+                    // Not the tunable block size: this kernel halves its block width, so the
+                    // width must be a power of two. K-means launches it with the same one.
+                    let centroid_block = REDUCTION_BLOCK as u32;
+                    let centroid_shared_memory = centroid_block * (3 * 4 + 4);
                     let stream = &self.stream;
                     unsafe {
                         launch!(
-                            update_kernel<<<ncomm as u32, block_size, centroid_shared_memory, stream>>>(
+                            update_kernel<<<ncomm as u32, centroid_block, centroid_shared_memory, stream>>>(
                             self.pos_in_x.as_device_ptr(),
                             self.pos_in_y.as_device_ptr(),
                             self.pos_in_z.as_device_ptr(),
@@ -985,7 +1034,12 @@ impl UnifiedGPUCompute {
         // for isolated nodes. Only runs when degree weights have been uploaded.
         crate::actors::gpu::force_compute_actor::kernel_stage_mark(&self.stream, 6);
 
-        if self.degree_weights_available && params.center_gravity_k > 0.0 {
+        // It replaces the uniform pull, so it runs exactly when the force pass applied that pull:
+        // on its own its first term would push every node outward.
+        let centring_on = params.feature_flags
+            & crate::models::simulation_params::FeatureFlags::ENABLE_CENTERING
+            != 0;
+        if self.degree_weights_available && centring_on && params.center_gravity_k > 0.0 {
             if let Ok(dw_gravity_kernel) =
                 self._module.get_function("degree_weighted_gravity_kernel")
             {
@@ -1108,20 +1162,7 @@ impl UnifiedGPUCompute {
         let completion_event = cust::event::Event::new(cust::event::EventFlags::DEFAULT)?;
         completion_event.record(&self.stream)?;
 
-        let poll_start = std::time::Instant::now();
-        while completion_event
-            .query()
-            .unwrap_or(cust::event::EventStatus::Ready)
-            != cust::event::EventStatus::Ready
-        {
-            if poll_start.elapsed() > std::time::Duration::from_secs(10) {
-                return Err(anyhow::anyhow!("GPU kernel execution timed out after 10s"));
-            }
-            std::thread::yield_now();
-        }
-
-        self.swap_buffers();
-        self.iteration += 1;
+        self.finish_step(|| completion_event.query())?;
 
         if self.iteration % 100 == 0 {
             let (memory_used, utilization, resize_count) = self.get_memory_metrics();
@@ -1131,6 +1172,15 @@ impl UnifiedGPUCompute {
                   utilization * 100.0, grid_occupancy * 100.0, resize_count);
         }
 
+        Ok(())
+    }
+
+    /// Wait for the step's kernels, then make their output the current state. If they failed or did
+    /// not end in time, the state and the step count stay as they were.
+    fn finish_step(&mut self, query: impl FnMut() -> CudaResult<EventStatus>) -> Result<()> {
+        wait_until_ready(query, GPU_WAIT_LIMIT)?;
+        self.swap_buffers();
+        self.iteration += 1;
         Ok(())
     }
 
@@ -5581,5 +5631,292 @@ mod adr_2204_repulsion_gpu_tests {
         assert!(g.repulsion_uploaded);
         g.resize_buffers(N, g.num_edges).expect("resize");
         assert!(!g.repulsion_uploaded);
+    }
+}
+
+/// What the engine reads back is what the kernels wrote, and a step that failed changes nothing.
+#[cfg(test)]
+mod step_truth_tests {
+    use super::*;
+    use cust::error::CudaError;
+
+    /// The answer to a failed query is the failure, not "done".
+    #[test]
+    fn a_failed_query_fails_the_wait() {
+        let got = wait_until_ready(|| Err(CudaError::IllegalAddress), GPU_WAIT_LIMIT);
+        assert!(got.is_err(), "a CUDA error was taken for finished work");
+    }
+
+    #[test]
+    fn work_that_never_ends_is_given_up() {
+        let got = wait_until_ready(|| Ok(EventStatus::NotReady), Duration::from_millis(5));
+        assert!(got.is_err());
+    }
+
+    /// Waiting leaves the processor to others: about one query per sleep, after a short start.
+    #[test]
+    fn a_long_wait_does_not_spin() {
+        let (start, mut queries) = (Instant::now(), 0u32);
+        wait_until_ready(
+            || {
+                queries += 1;
+                Ok(if start.elapsed() < Duration::from_millis(40) {
+                    EventStatus::NotReady
+                } else {
+                    EventStatus::Ready
+                })
+            },
+            GPU_WAIT_LIMIT,
+        )
+        .expect("ready");
+        assert!(queries < 1000, "{queries} queries in 40 ms");
+    }
+}
+
+/// The same on the card. The step stream is held up by a sleeping host function, so a copy that
+/// does not wait for the stream always comes too early, not only now and then.
+#[cfg(test)]
+mod step_truth_gpu_tests {
+    use super::*;
+    use crate::models::simulation_params::FeatureFlags;
+    use cust::error::CudaError;
+
+    /// 12 blocks of 256: halving gives 6, 3, 1 and loses a slot at 3.
+    const N: usize = 3000;
+
+    fn engine() -> Option<(cust::context::Context, UnifiedGPUCompute)> {
+        let ctx = visionclaw_gpu::test_device::context("step_truth_gpu_tests")?;
+        let ptx = crate::utils::ptx::load_ptx_sync().expect("PTX");
+        let mut g = UnifiedGPUCompute::new(N, N, &ptx).expect("engine");
+        let at =
+            |k: usize| -> Vec<f32> { (0..N).map(|i| ((i * k) % 1009) as f32 - 504.0).collect() };
+        g.upload_positions(&at(7), &at(11), &at(13))
+            .expect("positions");
+        let offsets: Vec<i32> = (0..=N as i32).collect();
+        let cols: Vec<i32> = (0..N as i32).map(|i| (i + 1) % N as i32).collect();
+        g.upload_edges_csr(&offsets, &cols, &vec![1.0; N])
+            .expect("edges");
+        cust::context::CurrentContext::synchronize().expect("sync");
+        Some((ctx, g))
+    }
+
+    /// No force at all, and no stability check.
+    fn quiet() -> SimParams {
+        let mut p = SimParams::new();
+        p.feature_flags = 0;
+        p.stability_threshold = 0.0;
+        p.center_gravity_k = 0.0;
+        p.gravity = 0.0;
+        p.cluster_strength = 0.0;
+        p.temperature = 0.0;
+        p.viewport_bounds = 0.0;
+        p
+    }
+
+    fn hold_up(g: &UnifiedGPUCompute) {
+        g.stream
+            .add_callback(Box::new(|| std::thread::sleep(Duration::from_millis(200))))
+            .expect("host function");
+    }
+
+    fn read(buf: &DeviceBuffer<f32>) -> Vec<f32> {
+        cust::context::CurrentContext::synchronize().expect("sync");
+        let mut v = vec![0f32; buf.len()];
+        buf.copy_to(&mut v).expect("read");
+        v.truncate(N);
+        v
+    }
+
+    fn quiet_with_repel(repel_k: f32) -> SimParams {
+        let mut p = quiet();
+        p.repel_k = repel_k;
+        p
+    }
+
+    #[test]
+    #[ignore = "needs CUDA device"]
+    fn a_step_whose_wait_fails_changes_nothing() {
+        let Some((_ctx, mut g)) = engine() else {
+            return;
+        };
+        let before = (
+            g.iteration,
+            g.pos_in_x.as_device_ptr(),
+            g.vel_in_x.as_device_ptr(),
+        );
+        let got = g.finish_step(|| Err(CudaError::IllegalAddress));
+        let after = (
+            g.iteration,
+            g.pos_in_x.as_device_ptr(),
+            g.vel_in_x.as_device_ptr(),
+        );
+        assert!(got.is_err(), "the step reported success");
+        assert_eq!(before, after, "the buffers were swapped");
+    }
+
+    #[test]
+    #[ignore = "needs CUDA device"]
+    fn the_scene_box_is_read_after_its_kernel() {
+        let Some((_ctx, mut g)) = engine() else {
+            return;
+        };
+        // Once before: loading a kernel for its first launch waits for the card by itself.
+        g.reduce_scene_aabb().expect("box");
+        let one = vec![7.0; N];
+        g.upload_positions(&one, &one, &one).expect("positions");
+        hold_up(&g);
+        let scene = g.reduce_scene_aabb().expect("box");
+        assert_eq!(
+            (scene.min, scene.max),
+            ([7.0; 3], [7.0; 3]),
+            "the box of the positions before"
+        );
+    }
+
+    #[test]
+    #[ignore = "needs CUDA device"]
+    fn the_stability_answer_is_read_after_its_kernel() {
+        let Some((_ctx, mut g)) = engine() else {
+            return;
+        };
+        let mut p = quiet();
+        p.stability_threshold = 0.1;
+        // Once before, as above.
+        g.system_at_rest(&p).expect("check");
+        hold_up(&g);
+        let at_rest = g.system_at_rest(&p).expect("check");
+        assert!(
+            at_rest,
+            "no node moves, but the check was read as not at rest"
+        );
+    }
+
+    #[test]
+    #[ignore = "needs CUDA device"]
+    fn positions_are_read_after_the_work_that_writes_them() {
+        let Some((_ctx, mut g)) = engine() else {
+            return;
+        };
+        hold_up(&g);
+        // SAFETY: a memset over a whole live allocation, ordered on the step stream.
+        unsafe { g.pos_in_x.set_32_async(0, &g.stream).expect("memset") };
+        let (x, _, _) = g.get_node_positions().expect("positions");
+        assert!(x.iter().all(|&v| v == 0.0), "read before the write");
+    }
+
+    /// A step that was given up can still be running when the next one starts, and must keep the
+    /// parameters it was started with.
+    #[test]
+    #[ignore = "needs CUDA device"]
+    fn new_parameters_do_not_reach_work_already_queued() {
+        let Some((_ctx, mut g)) = engine() else {
+            return;
+        };
+        let mut old = quiet();
+        old.feature_flags = FeatureFlags::ENABLE_REPULSION;
+        old.repel_k = 100.0;
+        old.repulsion_cutoff = 400.0;
+        let queue = |g: &UnifiedGPUCompute| {
+            let kernel = g
+                ._module
+                .get_function("repulsion_all_pairs_kernel")
+                .unwrap();
+            let stream = &g.stream;
+            // SAFETY: every buffer holds N elements; the three optional inputs are null.
+            unsafe {
+                launch!(kernel<<<(N as u32).div_ceil(256), 256, 0, stream>>>(
+                    g.degree_weight.as_device_ptr(),
+                    g.spring_scale.as_device_ptr(),
+                    g.node_rank.as_device_ptr(),
+                    g.repulsion_out_x.as_device_ptr(),
+                    g.repulsion_out_y.as_device_ptr(),
+                    g.repulsion_out_z.as_device_ptr(),
+                    N as i32,
+                    DevicePointer::<i32>::null(),
+                    DevicePointer::<f32>::null(),
+                    DevicePointer::<i32>::null(),
+                    0i32
+                ))
+                .expect("launch");
+            }
+        };
+        // Three buffers no quiet step writes stand in for the positions, so that only the
+        // parameters differ between the two launches.
+        let spread: Vec<f32> = (0..g.degree_weight.len()).map(|i| i as f32).collect();
+        g.degree_weight.copy_from(&spread).expect("x");
+        g.spring_scale.copy_from(&spread).expect("y");
+        g.node_rank.copy_from(&spread).expect("z");
+        g.execute(old).expect("step");
+        queue(&g);
+        let want = read(&g.repulsion_out_x);
+        assert!(want.iter().any(|&v| v != 0.0));
+
+        hold_up(&g);
+        queue(&g);
+        g.execute(quiet_with_repel(0.0)).expect("step");
+        assert_eq!(read(&g.repulsion_out_x), want);
+    }
+
+    /// Run it with other values of VISIONCLAW_BLOCK_SIZE too.
+    #[test]
+    #[ignore = "needs CUDA device"]
+    fn the_energy_of_every_node_is_counted() {
+        let Some((_ctx, mut g)) = engine() else {
+            return;
+        };
+        // Whole numbers, so that the sum is exact in any order.
+        let v: Vec<f32> = (0..g.vel_in_x.len())
+            .map(|i| (2 * (i % 7)) as f32)
+            .collect();
+        g.vel_in_x.copy_from(&v).expect("velocities");
+        let unit = vec![1.0; g.mass.len()];
+        g.mass.copy_from(&unit).expect("mass");
+        let mut p = quiet();
+        p.stability_threshold = 0.1;
+        p.min_velocity_threshold = 0.5;
+        g.system_at_rest(&p).expect("check");
+        let want: f32 = v[..N].iter().map(|v| 0.5 * v * v).sum();
+        cust::context::CurrentContext::synchronize().expect("sync");
+        let mut got = [0f32];
+        g.system_kinetic_energy.copy_to(&mut got).expect("energy");
+        assert_eq!(got[0], want);
+    }
+
+    /// "Center Gravity" is a pull toward the origin. With it switched off nothing may push out.
+    #[test]
+    #[ignore = "needs CUDA device"]
+    fn without_centring_no_node_is_pushed_outward() {
+        let Some((_ctx, mut g)) = engine() else {
+            return;
+        };
+        // Isolated, lightly linked, and a hub.
+        let weight: Vec<f32> = (0..N).map(|i| [0.0, 0.5, 2.0][i % 3]).collect();
+        g.upload_degree_weights(&weight).expect("weights");
+        let (x, _, _) = g.get_node_positions().expect("positions");
+        let mut p = quiet();
+        p.center_gravity_k = 0.5;
+        g.execute(p).expect("step");
+        let off = read(&g.force_x);
+        let pushed = off.iter().filter(|f| **f != 0.0).count();
+        assert_eq!(
+            pushed, 0,
+            "{pushed} of {N} nodes are pushed with centring off"
+        );
+
+        // Switched on, each linked node is pulled by its own weight.
+        g.upload_positions(&x, &x, &x).expect("positions");
+        p.feature_flags = FeatureFlags::ENABLE_CENTERING;
+        g.execute(p).expect("step");
+        for (i, f) in read(&g.force_x)
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| i % 3 != 0)
+        {
+            let want = -x[i] * 0.5 * weight[i];
+            assert!(
+                (f - want).abs() < 1e-3 * want.abs().max(1.0),
+                "{i}: {f}, not {want}"
+            );
+        }
     }
 }

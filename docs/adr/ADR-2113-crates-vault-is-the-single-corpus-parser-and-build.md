@@ -456,61 +456,9 @@ The `partial` gap is unchanged. `--with-rvdb` (`crates/vault/src/build/mod.rs:49
 `build/rvdb.rs:29`) has not been run against the live Xinference endpoint. The 31402 path (`crates/vault/src/nostr.rs`)
 has not been posted to the local relay.
 
-## Re-verification — 2026-11-05 (`81e711267`)
+## Last check
 
-Governed-path change since the last stamp: `crates/vault/src/nostr.rs` (`6b811f7a1`): `action_request` refuses a grouped proposal with an actionable error and the `pages` scope tag that only grouped events carried is removed with it. Single-page events are unchanged; the tag assembly, `nostr-bbs-core` signing and the single-parser decision are not affected. **Decision unaffected.** The record's description of the 31402 path (`nostr.rs`) stays true for single-page proposals; a signed grouped 31402 is not currently produced.
-
-Re-run: `git diff 772039bd1..81e711267 -- crates/vault/src/build/mod.rs crates/vault/src/build/rvdb.rs crates/vault/src/nostr.rs crates/vault/tests/golden_parity.rs`. Read from the diff and the repair record; the repair's own test results are in that record and were not repeated here.
-
-## Re-verification — 2026-11-15
-
-The legacy builder now preserves explicit attestations and adds source review counts. Golden parity retains all legacy payload fields while allowing the named metadata additions. The portable review rules are owned by Ontomark under VisionFlow ADR-2024; this amends the historical one-crate ownership statement for that contract only.
-
-Evidence: `cargo test -p vault-core -p vault --tests` against published
-ontomark-parse 0.1.4: 520 passed, 5 existing diagnostics ignored. The source
-review contract is recorded in VisionFlow ADR-2024 and Ontomark ADR-OM-013.
-
-## Re-verification — 2026-11-25 (vocabulary 3 readers, review fixes)
-
-Re-verified at `7da4c1798` (`git diff 91fac7731..7da4c1798` over the governed paths). `vault/src/build/mod.rs`: the census and the publish staging take the `Rules` of the vault under the vocabulary (`inspect_inputs(dir, rules)`, `stage(vaults, version)`), and validation takes the roster. One parser and one build are still `crates/vault`. `cargo test -p vault-core -p visionclaw-domain -p vault` passes at `bb686f270` (1,027 passed, 0 failed, 22 ignored; every `vault` test target, including `golden_parity`, `el_profile`, `defined_classes`, `probe_consistency`, `propose_cli`, `certificate_oo_cert` and `publish_gate`), and a read-only run over the 11,649 real pages with the real (vocabulary 2) vocabulary gives the same publication answer as the code before the branch for every page.
-
-## Re-verification — 2026-11-25 (roster, stamps, second pass)
-
-Re-verified at `37a08cf11` (`git diff 7da4c1798..37a08cf11` over the governed paths). `crates/vault/src/build/mod.rs`: the build loads the roster with `Roster::load`, so a roster that exists and will not parse stops it (an absent one is empty). Still one parser and one build. `cargo test -p vault-core -p visionclaw-domain -p vault` passes at `37a08cf11` (1,034 passed, 0 failed, 22 ignored).
-
-## Re-verification — 2026-12-20 (`6a498d9a7`)
-
-`crates/vault/src/build/mod.rs` no longer writes `ns/v2.jsonld`, `context/v3.jsonld` or `ns/v3.jsonld` (ontomark is their single producer), and `golden_parity.rs`'s context test asserts that (`0db8c8d84`). The corpus parse, validation, certificate and graph outputs are unchanged; `cargo test -p vault` passes (golden parity 15/15). **Decision unaffected.**
-
-## Re-verification — 2026-12-21 (`1d2f92230`)
-
-Governed-path change on branch `fix/golden-thread-2026-12-20` (`23f4bb47a`, `710c29e15`, `1d2f92230`): `crates/vault/src/nostr.rs`: `vault propose` files requests under `vc-vault-<digest>` and no longer adds a NIP-40 `expiration` tag (ADR-2234). `vault` is still the single corpus parser and build; the governed `vault apply` writes pages through `vault-core`'s parser and renderer. **The decision holds.** Checked by reading the diff; the library tests were run at `710c29e15` and `cargo test -p vault-core -p vault -p visionclaw-domain` at `1d2f92230` (which changes only the `vault` binary and a `vault-core` test, outside the library) (ADR-2233 and ADR-2234 notes of the same date).
-
-## Re-verification — 2026-12-21 (`90bac7b14`)
-
-Governed-path change on branch `fix/golden-thread-2026-12-20` (`9d077bfd0` … `90bac7b14`; an independent review's conditions): `crates/vault/src/nostr.rs` files the 31402's `d` as `vault-<digest>` instead of `vc-vault-<digest>`; `vault-core` gains `page::page_rel_path`, the vault walk's own rules stated for a name, and `is_valid_page_filename` moves into it from `vault::propose`. Pages are still parsed by the one parser. **The decision holds.** Checked by reading the diff; `cargo test --no-fail-fast -p vault-core -p vault -p visionclaw-domain` (1092 passed, 0 failed) and `cargo test -p vault --features apply` (all passed) at `90bac7b14`, and the library tests (2174 passed; the 35 failures are the GPU modules', the same set by name as at `23a0e07b2`).
-
-## Re-verification — 2026-12-22 (`a12e720ee`)
-
-Governed change on branch `feat/adr-followups-b-2026-12-21`, from `57e2960d6`: `crates/vault/src/build/mod.rs` (`1b98e6c6b`, `6cca64519`): the published review counts are taken through the roster, and the build passes the vocabulary to the publication rules instead of its version. `crates/vault` is still the one parser and build.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.
-
-## Re-verification — 2026-12-22 (`fc5075037`)
-
-The socket sign-in branch and its later tests are merged; comments, some test names and formatting followed. Governed changes in `a12e720ee..fc5075037`:
-
-- `crates/vault/src/build/mod.rs`: comments only.
-
-**Not checked clause by clause** (corrected 2026-12-26). At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
-
-## Checked 2026-12-26 at `2092e3cfe`, clause by clause
-
-**The code differs from this record in the points below.** 16 clauses hold, 5 differ, 1 cannot be shown from the source, 4 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
-
-2 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
-
-Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+**Checked clause by clause on 2026-12-26 at `2092e3cfe`.** **The code differs from this record in the points below.** 16 clauses hold, 5 differ, 1 cannot be shown from the source, 4 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
 **Differs**
 
@@ -547,6 +495,14 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 
 Later on 2026-12-26: The search reads the header as written and value by value (`3efa06635`): a review found that an escaped tab before a key hid it from both earlier readings. What it does not cover: the names of files.
 
-## Vault follow-ups, 2026-12-26 at `e3a1adb8e`
+**Read since, on 2026-12-26 unless a line says otherwise.** Only what had changed in the cited files was read, not every clause again. What a line says of a commit holds for that commit.
 
-`crates/vault/src/nostr.rs` refuses to sign a proposal over the relay's 65,536 bytes. The tags, the kind, the id and the signature are made as before. The clauses on the crate pair and on what `vault propose` posts were read again and hold; the page check and the history reader moved from `vault` to `vault-core`, which this decision allows: `vault` still owns the commands.
+- **`e3a1adb8e`, vault follow-ups.** `crates/vault/src/nostr.rs` refuses to sign a proposal over the relay's 65,536 bytes. The tags, the kind, the id and the signature are made as before. The clauses on the crate pair and on what `vault propose` posts were read again and hold; the page check and the history reader moved from `vault` to `vault-core`, which this decision allows: `vault` still owns the commands.
+
+**Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
+
+- **2026-11-05, `81e711267`.** Governed-path change since the last stamp: `crates/vault/src/nostr.rs` (`6b811f7a1`): `action_request` refuses a grouped proposal with an actionable error and the `pages` scope tag that only grouped events carried is removed with it. The record's description of the 31402 path (`nostr.rs`) stays true for single-page proposals; a signed grouped 31402 is not currently produced.
+- **2026-11-15.** The legacy builder now preserves explicit attestations and adds source review counts. Golden parity retains all legacy payload fields while allowing the named metadata additions. The portable review rules are owned by Ontomark under VisionFlow ADR-2024; this amends the historical one-crate ownership statement for that contract only.
+- **2026-12-21, `90bac7b14`.** Governed-path change on branch `fix/golden-thread-2026-12-20` (`9d077bfd0` … `90bac7b14`; an independent review's conditions): `crates/vault/src/nostr.rs` files the 31402's `d` as `vault-<digest>` instead of `vc-vault-<digest>`; `vault-core` gains `page::page_rel_path`, the vault walk's own rules stated for a name, and `is_valid_page_filename` moves into it from `vault::propose`.
+
+**Earlier wording.** This entry replaced 11 sections on 2026-12-26; 2 of them said that they were not checked clause by clause or against the decision. Their full text, with test counts and moved line numbers, is in `git show 82fceb5d2:docs/adr/ADR-2113-crates-vault-is-the-single-corpus-parser-and-build.md`; a pointer elsewhere in this record to a re-verification means that text.

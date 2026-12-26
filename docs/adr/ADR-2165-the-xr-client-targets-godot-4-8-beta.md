@@ -61,29 +61,9 @@ Established at `verified_commit` (main, the tree synced to HP `~/mce-xr/godot48/
   - **New in 4.8:** one `Viewport marked with use_xr but current camera is not an XRCamera3D` warning, followed by a GLES3 `rb->get_view_count() != p_camera_data->view_count` error (`rasterizer_scene_gles3.cpp:2444`). It fires once, at the XRBoot→GraphScene switch before SYNCHRONIZED, and drops that one frame. The 4.6.1 log has neither.
   - `implementation_status` stays `partial` and `activation_status` stays `staged` until both eyes are confirmed in the headset.
 
-## Re-verification — 2026-11-04 (`5c94c3cbd`)
+## Last check
 
-Re-verified after merging feat/splats (ADR-2170, Gaussian splat scenes). The governed-path changes since `00669b7a2` are additive: `xr-client/rust/Cargo.toml`: the `visionclaw-splat` path dependency and a `tempfile` dev-dependency; the godot crate pin is unchanged. This record's own claims are unchanged. Evidence on the merged tree: `cargo test --lib` 1823 passed, 1 failed (`nip98_proxy_tests::prod_lan_headset_wss_authenticate_validates_through_nginx`, which reads only `nginx.*.conf` and `auth.rs`, neither touched; it fails identically at `d74b25143`); `xr-client/rust` 699 passed; XR GUT 595 of 598 passing (3 pending pixel tests); vitest 1593 passed. Re-run: `git diff 00669b7a2..5c94c3cbd -- <governed path>`.
-
-## Re-verification — 2026-11-05 (`81e711267`)
-
-Governed-path change since the last stamp: `xr-client/rust/Cargo.toml` (`6b811f7a1`) adds `base64 = "0.22"` for the signed upgrade subprotocol. The gdextension manifest and the Godot 4.8-beta target are unchanged. **Decision unaffected.**
-
-Re-run: `git diff 5c94c3cbd..81e711267 -- xr-client/visionclaw_xr_gdext.gdextension xr-client/rust/Cargo.toml`. Read from the diff and the repair record; the repair's own test results are in that record and were not repeated here.
-
-## Re-verified 2026-12-23 (`0c926d02b`, ADR-2246)
-
-`Cargo.toml`: `rustls`, `tokio-rustls`, `webpki-roots`, `x509-parser` and `bech32`, and `rcgen` for tests. The `godot` crate and the engine version are unchanged, and the library loads in 4.8-beta2.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (792 passed, 3 ignored) and the GUT suite under software GL (827 of 827 passed). No headset was used.
-
-## Checked 2026-12-26 at `2092e3cfe`, clause by clause
-
-**The code differs from this record in the points below.** 7 clauses hold, 4 differ, 2 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
-
-1 earlier section above said that the decision holds without recording a check of each clause; it says so now, and what it tells of diffs and test runs stands.
-
-Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+**Checked clause by clause on 2026-12-26 at `2092e3cfe`.** **The code differs from this record in the points below.** 7 clauses hold, 4 differ, 2 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
 **Differs**
 
@@ -108,3 +88,5 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - Engine changes are committed separately from code fixes (`docs/XR-client.md`)
 - project.godot config/features is not re-pinned and keeps its 4.3 value (by search)
 - No OpenXR Vendors plugin is added for desktop OpenXR (by search)
+
+**Earlier wording.** This entry replaced 4 sections on 2026-12-26; 1 of them said that they were not checked clause by clause or against the decision. Their full text, with test counts and moved line numbers, is in `git show 82fceb5d2:docs/adr/ADR-2165-the-xr-client-targets-godot-4-8-beta.md`; a pointer elsewhere in this record to a re-verification means that text.

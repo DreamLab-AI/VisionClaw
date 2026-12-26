@@ -63,95 +63,9 @@ Old tests that went without a replacement, each with the thing it tested:
 
 All others were rewritten for the new places.
 
-## Re-verified 2026-12-24 (`cc4cb2e7d`, the headset names the page)
+## Last check
 
-`node_menu.gd`: pins are kept by page, so a pin follows its page to a new number; only a refusal that names a role reads as a missing role, and none ends a known pin; an answer that comes late still counts, and two pages never wait for one under the same number. Places and words of the menu are as decided.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; `test_node_menu.gd` passes.
-
-## Re-verified 2026-12-25 (`9ab044389`, a full room in 47 calls, and pages in layout messages)
-
-`node_menu.gd`: a pin belongs to its page, and an unpin that is refused leaves the pin before it known. The places and their words are untouched.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`c149ba9b8`, both grips in a room again)
-
-`hud.gd`: the words of the hint on Fit view. It says that both hands' turn and scale are undone. Places, pages and buttons are unchanged.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`9f5b4b73c`, spoken replies)
-
-`hud.gd`: one line that passes the state of the new Spoken replies switch to its page. The switch stands on Settings, under Voice & beat; no place or page is added.
-
-## Re-verified 2026-12-25 (`9fa6e55b4`, one value per setting)
-
-`ia.json`: three settings left the list and the hierarchy's words changed. `hud.gd` passes on whether the hierarchy's spheres act. The six places are the same.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`e280a0d99`, merge with candidate-8)
-
-The two branches read above are joined. `hud.gd`: one side passes on whether Spheres act, the other the switch for spoken replies.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`d65fb03f0`, small truths in the headset)
-
-`hud.gd`: two small doors for the Agents page, a line of text under its list and whether that list is open. Places, pages and buttons are unchanged.
-
-## Re-verified 2026-12-25 (`d63370f06`, the size of a room is a setting)
-
-The shared section Look gains a row that the headset shows on Show › In view, as its own Room size. The six places are unchanged.
-
-## Re-verified 2026-12-25 (`b6c9fcde5`, the headset's pieces together)
-
-Several branches of the headset meet here, each verified on its own above. Where they touch the same files, both changes stand and nothing of this record is altered by their meeting.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`2d095f242`, Ninth bundle: formatting of the joined write test, records stamped)
-
-The one write that touches both rules, as cargo fmt wants it.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-25 (`2175efee9`, feat(client): page and ontology nodes shine in their own colour)
-
-The glow was a fixed blue or violet, dimmed by quality, age and authority; it hid the colour
-scale. Gem Glow and Gem Pulse act now, four controls without effect are gone, and Gem IOR is
-called Edge Reflection, since it acts on edges alone (ADR-2273).
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-25 (`4260f9274`, fix(client): one glow for pages and ontology nodes, and a touch that shows on every colour)
-
-From the review of 12d882001: the strength of the glow follows Gem Glow and Gem Pulse alone, the
-brightening by an agent's touch is no longer capped, five controls nothing reads are gone, and
-GemNodes and GlassEdges have tests that catch the reviewer's plants.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-26 (`3170d10ce`, fix(client): a setting without a value shows what acts)
-
-Edge memory budget showed 0 while the renderer used 65,536. Label Layout Cadence is removed: nothing has read it since ADR-2186.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-26 (`32872641c`, fix(settings): colour rows show the colour drawn; four that did nothing are gone)
-
-A kind of agent without a set colour shows its own colour, not white. "Default / Other" colours every kind without one. The three edge colours per mode and the agents' base colour had no effect.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Checked 2026-12-26 at `2092e3cfe`, clause by clause
-
-**The code differs from this record in the points below.** 15 clauses hold, 3 differ, 0 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
-
-11 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
-
-Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+**Checked clause by clause on 2026-12-26 at `2092e3cfe`.** **The code differs from this record in the points below.** 15 clauses hold, 3 differ, 0 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
 **Differs**
 
@@ -179,24 +93,17 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - 7. Voice shows, hides, moves, opens and mutes; it does not unmute and changes nothing that others see (`xr-client/rust/src/voice_command.rs:14-36`, `voice_control.gd`)
 - 8. Sizes are given in degrees, and a panel summoned by a bare hand stands at 0.46 m (`docs/XR-client.md:1374-1387`, `graph_scene.gd:4181-4185`)
 
-## Re-verified 2026-12-25 (`d238bd563`, one second press)
+**Read since, on 2026-12-26 unless a line says otherwise.** Only what had changed in the cited files was read, not every clause again. What a line says of a commit holds for that commit.
 
-The second press is one script for its four places and counts from when its question was drawn; a teleport reaches across the room and stays inside it; a refused write says what is missing. Nothing this record decides is altered.
+- **`d40acfde3`.** `hud.gd`, `radial_menu.gd` and `ia.json` changed without a new place or page, and the node menu's positions are the same. Clause 7 now names its one exception, a confirmed task, which puts a card on the forum's board (ADR-2262, decision 11). The other clauses hold, with the differences listed earlier.
 
-**Not checked clause by clause.** Checked by reading the diff.
+**Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 
-## Re-verified 2026-12-25 (`0c1ec6d03`, repulsion by domain as stored numbers)
+- **2026-12-24, `cc4cb2e7d`.** `node_menu.gd`: pins are kept by page, so a pin follows its page to a new number; only a refusal that names a role reads as a missing role, and none ends a known pin; an answer that comes late still counts, and two pages never wait for one under the same number. Places and words of the menu are as decided.
+- **2026-12-25, `9ab044389`.** `node_menu.gd`: a pin belongs to its page, and an unpin that is refused leaves the pin before it known. The places and their words are untouched.
+- **2026-12-25, `d63370f06`.** The shared section Look gains a row that the headset shows on Show › In view, as its own Room size. The six places are unchanged.
+- **2026-12-25, `2175efee9`.** The glow was a fixed blue or violet, dimmed by quality, age and authority; it hid the colour scale. Gem Glow and Gem Pulse act now, four controls without effect are gone, and Gem IOR is called Edge Reflection, since it acts on edges alone (ADR-2273).
+- **2026-12-25, `4260f9274`.** From the review of 12d882001: the strength of the glow follows Gem Glow and Gem Pulse alone, the brightening by an agent's touch is no longer capped, five controls nothing reads are gone, and GemNodes and GlassEdges have tests that catch the reviewer's plants.
+- **2026-12-26, `3170d10ce`.** Edge memory budget showed 0 while the renderer used 65,536. Label Layout Cadence is removed: nothing has read it since ADR-2186.
 
-Four rows were added under Forces > Advanced in `ia.json`; the six places and their mapping are the same.
-
-**Not checked clause by clause.** Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`6d39237a8`, tasks and results by headset)
-
-`hud.gd`: the card of a spoken task is an overlay of the panel, and results from the forum join the list of cases. No place or page is added.
-
-**Not checked clause by clause.** Checked by reading the diff.
-
-## Re-verified, 2026-12-26 at `d40acfde3`
-
-`hud.gd`, `radial_menu.gd` and `ia.json` changed without a new place or page, and the node menu's positions are the same. Clause 7 now names its one exception, a confirmed task, which puts a card on the forum's board (ADR-2262, decision 11). The other clauses hold, with the differences listed earlier.
+**Earlier wording.** This entry replaced 19 sections on 2026-12-26; 14 of them said that they were not checked clause by clause or against the decision. Their full text, with test counts and moved line numbers, is in `git show 82fceb5d2:docs/adr/ADR-2270-the-headset-shows-six-places-mapped-to-the-shared-sections.md`; a pointer elsewhere in this record to a re-verification means that text.

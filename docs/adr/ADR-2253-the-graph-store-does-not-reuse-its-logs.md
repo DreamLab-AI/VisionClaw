@@ -85,31 +85,9 @@ library changes among them, skipped disk syncs or ran in memory.
 
 No run lost a quad. All 52 refusing stores opened, complete, with the older log set aside.
 
-## Re-verified 2026-12-24 (`6c1981b2a`, main taken in)
+## Last check
 
-Main with one engine per start (#107), the reload that keeps places (#111) and the headset's voice (#115) taken in; none of them touches how the store is opened or flushed.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`c5db07bf0`, guide and guards)
-
-Only the operators' guide, the guard tests and the counts have changed since the last verification.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`5f78b4651`, review of ADR-2264 and main taken in)
-
-The only change to `Cargo.toml` since is the comment on `secp256k1`, which now names what still uses it (the proposal spine); no dependency, feature or profile changes. The Oxigraph version and its patch are unchanged.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Checked 2026-12-26 at `2092e3cfe`, clause by clause
-
-**Holds as far as the source can show.** 6 clauses hold, 0 differ, 2 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
-
-3 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
-
-Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+**Checked clause by clause on 2026-12-26 at `2092e3cfe`.** **Holds as far as the source can show.** 6 clauses hold, 0 differ, 2 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
 **Not shown**
 
@@ -125,22 +103,9 @@ Where an earlier section says, in any wording, that the decision holds or is una
 - 3b. Nothing bulk loads into a store in use; a restore loads into a new one (`crates/visionclaw-backup/src/oxigraph_dump.rs:111`, `run.rs:448`)
 - 4. A refusing store is recovered by hand per the guide; the server never moves or deletes a log by itself (`docs/how-to/store-backup-restore.md:166-215`, `crates/visionclaw-adapters/src/oxigraph_ontology_repository.rs:633-636`)
 
-## The estate's libraries, 2026-12-26 at `868a4db1a`
+**Read since, on 2026-12-26 unless a line says otherwise.** Only what had changed in the cited files was read, not every clause again. What a line says of a commit holds for that commit.
 
-`Cargo.toml` moves two of the estate's own libraries, `nostr-bbs-core` to 1.0.0-beta.27 and `solid-pod-rs` to 0.5.0-alpha.30. Nothing else in the file changed. The clauses hold.
+- **`868a4db1a`, the estate's libraries.** `Cargo.toml` moves two of the estate's own libraries, `nostr-bbs-core` to 1.0.0-beta.27 and `solid-pod-rs` to 0.5.0-alpha.30. Nothing else in the file changed. The clauses hold.
+- **`d40acfde3`.** `Cargo.toml` and `Cargo.lock` add `unicode-security` with `unicode-script`, and `uuid` gains its `v7` feature. The Oxigraph version, the patch entry and `crates/oxigraph` are the same. The two points that the source cannot show (the runs with unpatched versions, and that old builds are not run again) were not judged. The other clauses hold.
 
-## Re-verified 2026-12-25 (`6d39237a8`, tasks and results by headset)
-
-`nostr-bbs-core` goes from 1.0.0-beta.23 to beta.27, for the forum's own check of a card. The store's logs are untouched.
-
-**Not checked clause by clause.** Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`26c2dd004`, what became of a spoken task)
-
-`Cargo.toml` gains `unicode-security` (with `unicode-script`) and the `v7` feature of `uuid`. The graph store's version and options are untouched.
-
-**Not checked clause by clause.** Checked by reading the diff.
-
-## Re-verified, 2026-12-26 at `d40acfde3`
-
-`Cargo.toml` and `Cargo.lock` add `unicode-security` with `unicode-script`, and `uuid` gains its `v7` feature. The Oxigraph version, the patch entry and `crates/oxigraph` are the same. The two points that the source cannot show (the runs with unpatched versions, and that old builds are not run again) were not judged. The other clauses hold.
+**Earlier wording.** This entry replaced 8 sections on 2026-12-26; 5 of them said that they were not checked clause by clause or against the decision. Their full text, with test counts and moved line numbers, is in `git show 82fceb5d2:docs/adr/ADR-2253-the-graph-store-does-not-reuse-its-logs.md`; a pointer elsewhere in this record to a re-verification means that text.

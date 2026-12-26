@@ -109,34 +109,6 @@ Every finding of the independent review that blocked use (B1 to B6, B8) has a fi
 - **Nothing has been run live**: no run against a live relay, forum, signer or corpus; the fakes copy the forum's code at `d4702f65`, an unmerged branch another engineer is changing.
 - Not changed by this pass, and open: how the command takes and holds its key, which relay addresses it accepts, the state of older decided cases on the forum, whether `stale_after` is checked at apply, the store's cause names saying "pull request", and two processes on one store.
 
-## Re-verification — 2026-12-22 (`9f92ab6b5`)
-
-Governed change in `57e2960d6..9f92ab6b5` (branch `feat/visibility-conformance-2026-12-21`): `crates/vault-core/src/page.rs` adds `is_publishable_path` and makes `Page::is_public` stricter (below, ADR-2221). `vault apply` is unchanged. **The decision holds.**
-
-## Re-verification — 2026-12-22
-
-Governed change on branch `feat/revive-and-archive-2026-12-21`, up to `0e5a7247f`: `crates/vault/src/main.rs` gains the read-only `gaps` subcommand. `apply`, `verify` and the pages they read or write are untouched. What this record states still holds; it stays proposed. Checked by reading the diff; the server library tests at the same code pass except the 35 that need a GPU here and two caused by the build directory, which pass outside it.
-
-## Re-verification — 2026-12-22 (`a12e720ee`)
-
-Governed change on branch `feat/adr-followups-b-2026-12-21`, from `57e2960d6`: `6cca64519`: `apply_promotion`, `vault verify` and the server's applier call `promotion::apply` and `PromotionState::of`, the roster-taking functions under their plain names (they were `apply_with` and `of_with`); the roster-less versions are deleted. `page.rs` takes the vocabulary where it took its version, and its review counts follow the roster (`1b98e6c6b`). The order (decision admitted, confirmed with the forum, then the page written) and every refusal are unchanged; `apply_cli` passes.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.
-
-## Re-verification — 2026-12-22 (`5b27585e1`)
-
-Governed changes in `9f92ab6b5..5b27585e1`, where the finished branches of 2026-12-21 are merged:
-
-- `crates/vault-core/src/apply.rs`: human reviewers are found through the roster, under its new function names; no step of the apply order changed.
-- `crates/vault-core/src/page.rs`: the whole path rule for publication (`is_publishable_path`), and review counts that follow the roster.
-- `crates/vault/src/main.rs`: the read-only `vault gaps` command, and the visibility rules take the vocabulary itself. `certify`, `propose` and `apply` are unchanged.
-- `crates/vault/src/propose.rs`: test fixtures declare vocabulary 3.
-- `crates/vault/src/verify.rs`: the reader takes the roster under its new, plain function names.
-- `crates/vault/tests/apply_cli.rs`: fixtures declare vocabulary 3.
-- `src/services/vault_apply.rs`: fixtures and roster calls follow vocabulary 3.
-
-**Not checked clause by clause** (corrected 2026-12-26). Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).
-
 ## Note — 2026-12-22: after an independent review — what is signed is what is written, which verb applies what, and what VERIFIED means
 
 **Who decided.** The independent review found the range mergeable and `vault apply` not fit for first use on a real vault. This note records the engineering that answers its findings 1 to 12. Where a finding left a choice, the choice is an engineer's, under the owner's general instruction of 2026-12-21; the owner did not choose it in their own words and may reverse it. The record stays `proposed`. Statements above that this note replaces are named here; the original text is kept as written.
@@ -177,28 +149,6 @@ ADR-2233's note of the same date records finding 9 (`not-held`).
 
 Verified at `3c649bac5`: `cargo test -p vault -p vault-core` (default features: every unit and integration test, and the 42 doc tests, passed), `cargo test -p vault --features apply` (all passed, 21 of 21 against the built binary) and the server library tests (2180 passed; the 35 failures are the GPU modules': 32 in `utils::unified_gpu_compute`, 3 in `actors::gpu`).
 
-## Re-verification — 2026-12-22 (`94ec690d8`)
-
-Governed changes in `5b27585e1..94ec690d8`:
-
-- `crates/vault-core/src/apply.rs`: the signed change is written byte for byte. After the merge it calls the roster and promotion functions by their new names, and a retired `human:` stamp, which no longer parses, still counts as a possible human review.
-- `crates/vault-core/src/header_edit.rs`: new: header lines are edited in place.
-- `crates/vault-core/src/patch.rs`: the exact application of a signed diff.
-- `crates/vault/src/history.rs`: new: the page a signed change was made against is found in the vault's git history.
-- `crates/vault/src/main.rs`: `vault verify` loads its own pages and reports `CONTENT UNPROVEN`; after the merge it takes the publication rule from the vocabulary itself. `vault gaps` stands beside it.
-- `crates/vault/src/propose.rs`: a proposal is diffed against the page's own bytes, and one that `vault apply` could not write exactly is blocked before anyone signs it.
-- `crates/vault/src/verify.rs`: the page is compared with the signed change, under the new roster names.
-- `crates/vault/tests/apply_cli.rs`: both branches' tests, on vocabulary 3 fixtures.
-- `src/actors/case_application.rs`: the change that branch's own note (`3c649bac5`) describes; the merge altered nothing in it.
-- `src/adapters/sqlite_enrichment_repository/approval_rule.rs`: the change that branch's own note (`3c649bac5`) describes; the merge altered nothing in it.
-- `src/adapters/sqlite_enrichment_repository/lifecycle.rs`: the change that branch's own note (`3c649bac5`) describes; the merge altered nothing in it.
-- `src/services/acsp/forum_confirmation.rs`: the change that branch's own note (`3c649bac5`) describes; the merge altered nothing in it.
-- `src/services/vault_apply.rs`: the change that branch's own note (`3c649bac5`) describes; the merge altered nothing in it.
-- `src/services/vault_files.rs`: the change that branch's own note (`3c649bac5`) describes; the merge altered nothing in it.
-- `src/services/vault_verify.rs`: the change that branch's own note (`3c649bac5`) describes; the merge altered nothing in it.
-
-**Not checked clause by clause** (corrected 2026-12-26). At the merge `0a25cc90a` the workspace's tests gave 4474 passed and 36 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), and the list of process spawns, which lacked `crates/vault/src/history.rs` and passes at `94ec690d8`. `vault` passes with `apply` (438), with default features, and with none (415).
-
 ## Note — 2026-12-22 (second): after the second read of the same review — hand edits, overturned changes, exit codes
 
 **Who decided.** The second read (findings S1 to S7). Where a finding left a choice, the choice is an engineer's, under the owner's general instruction of 2026-12-21; the owner may reverse it. The record stays `proposed`.
@@ -220,81 +170,9 @@ Governed changes in `5b27585e1..94ec690d8`:
 - `OVERTURNED_BENEATH` knows only the cases in the data directory it is given.
 - The other items under "What remains" above, except the one replaced here.
 
-## Re-verification — 2026-12-22 (`527657593`)
+## Last check
 
-Governed-path change on branch `fix/vault-apply-followups-2026-12-22` (`2bec30bbf` … `527657593`): the changes are those of the second note of 2026-12-22 above. **The decision holds.** Checked by reading the diff; `cargo test -p vault -p vault-core` (default features, doc tests included: 694 passed, 0 failed), `cargo test -p vault --features apply` (all passed, 32 of 32 against the built binary) and the server library tests (the failures are the 35 device tests in `utils::unified_gpu_compute` and `actors::gpu`).
-
-## Re-verification — 2026-12-22 (`0d568ff0b`)
-
-The vault follow-ups are merged. Governed changes in `94ec690d8..0d568ff0b`:
-
-- `crates/vault-core/src/apply.rs`: that change, on the vocabulary 3 actor types: a key the roster does not list may be a person's, a process or agent never is, and a retired `human:` stamp, which does not parse, still may be.
-- `crates/vault-core/src/header_edit.rs`: the change this record's note for `527657593` describes; the merge altered nothing in it.
-- `crates/vault-core/src/patch.rs`: the change this record's note for `527657593` describes; the merge altered nothing in it.
-- `crates/vault/src/history.rs`: the change this record's note for `527657593` describes; the merge altered nothing in it.
-- `crates/vault/src/main.rs`: the change this record's note for `527657593` describes; the merge altered nothing in it.
-- `crates/vault/src/propose.rs`: the change this record's note for `527657593` describes; the merge altered nothing in it.
-- `crates/vault/src/verify.rs`: the change this record's note for `527657593` describes; the merge altered nothing in it.
-- `crates/vault/tests/apply_cli.rs`: the change this record's note for `527657593` describes; the merge altered nothing in it.
-- `src/actors/case_application.rs`: the change this record's note for `527657593` describes; the merge altered nothing in it.
-- `src/services/acsp/forum_confirmation.rs`: the change this record's note for `527657593` describes; the merge altered nothing in it.
-- `src/services/vault_apply.rs`: the change this record's note for `527657593` describes; the merge altered nothing in it.
-- `src/services/vault_files.rs`: the change this record's note for `527657593` describes; the merge altered nothing in it.
-- `src/services/vault_verify.rs`: the change this record's note for `527657593` describes; the merge altered nothing in it.
-
-**Not checked clause by clause** (corrected 2026-12-26). At the merge `a6ef16f33` the workspace's tests gave 4481 passed and 35 failed, the library tests that fail by the same name at `57e2960d6` (no GPU here). `vault` passes with `apply` (450) and with no default features (416), and `vault` with `vault-core` by default (698).
-
-## Re-verification — 2026-12-22 (`fc5075037`)
-
-The socket sign-in branch and its later tests are merged; comments, some test names and formatting followed. Governed changes in `0d568ff0b..fc5075037`:
-
-- `crates/vault-core/src/apply.rs`: formatting only; comments only.
-- `crates/vault-core/src/page.rs`: formatting only; comments only.
-- `crates/vault-core/src/proposal.rs`: comments only.
-- `crates/vault/src/main.rs`: formatting only; comments only.
-- `crates/vault/src/propose.rs`: formatting only; comments only.
-- `crates/vault/src/verify.rs`: formatting only; comments only.
-- `crates/vault/tests/apply_cli.rs`: formatting only; comments only.
-- `src/actors/case_application.rs`: formatting only; comments only.
-- `src/adapters/sqlite_enrichment_repository/lifecycle.rs`: comments, and example names in one test, only; formatting only; comments only.
-- `src/services/acsp/forum_confirmation.rs`: comments, and example names in one test, only; formatting only; comments only.
-- `src/services/vault_apply.rs`: formatting only; comments only.
-- `src/services/vault_files.rs`: comments only.
-- `src/services/vault_verify.rs`: formatting only; comments only.
-
-**Not checked clause by clause** (corrected 2026-12-26). At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
-
-## Re-verified 2026-12-24 (`bafa13cc0`, unreadable settings are named by their place)
-
-The .env reader, two argument checks and the help of the vault commands changed; no setting has another meaning.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`7b935acf5`, ADR-2267)
-
-`crates/vault-core/src/apply.rs` gains `check_latest_stamp`, moved out of `vault verify` with its messages unchanged, and `approval_state`, which names its outcome for the corpus sync. Applying a page, and what `vault verify` prints, do not change.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-24 (`86e89e892`, ADR-2267 merged with main)
-
-`crates/vault-core/src/apply.rs` and `crates/vault/src/verify.rs`: only names and wording change, from "changed since" to "does not match", because the check cannot know why. What passes and what is refused is the same.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`790974b74`, server-tidy with the fifth candidate)
-
-The offline stamp check moved from `vault verify` to `vault_core::apply::check_latest_stamp`, in the same order, so that the sync can use it. `vault apply` writes as before. The message for a stamp that does not match no longer says that the page was edited, which the check cannot know.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff to main.
-
-## Checked 2026-12-26 at `2092e3cfe`, clause by clause
-
-**The code differs from this record in the points below.** 24 clauses hold, 1 differ, 1 cannot be shown from the source, 3 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
-
-9 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
-
-Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+**Checked clause by clause on 2026-12-26 at `2092e3cfe`.** **The code differs from this record in the points below.** 24 clauses hold, 1 differ, 1 cannot be shown from the source, 3 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
 **Differs**
 
@@ -336,6 +214,18 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 Change of 2026-12-26 (`b4ebfd738`): `page.rs` has a new method, `Page::credentials`. The strict reading of a page's id (`page_rel_path`, note 1 item 6) did not change.
 
 Later on 2026-12-26: The method now reads the header value by value (`3efa06635`). `page_rel_path` was read again: unchanged.
+
+**Read since, on 2026-12-26 unless a line says otherwise.** Only what had changed in the cited files was read, not every clause again. What a line says of a commit holds for that commit.
+
+- **`d40acfde3`.** `src/adapters/sqlite_enrichment_repository/lifecycle.rs` gains a wait that keeps an approval, and a way to close a case so that its subject is proposed anew; `src/actors/case_application.rs` gains the call for the wait. Only the elevation actor calls either, so `vault apply` keeps its states, its claim and its confirmation directly before the write. `src/services/acsp/forum_confirmation.rs` changed in its stand-in for tests only. The difference in the wording of the reference, recorded on 2026-12-26, stands. The other clauses hold.
+- **`4add2aef4`, a decision in the log without its reasoning.** `case_application.rs` gains `log_decision`, which logs a decision without its reasoning. How a confirmed decision is claimed, applied, held or failed did not change.
+
+**Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
+
+- **2026-12-22, `0d568ff0b`.** `crates/vault-core/src/apply.rs`: that change, on the vocabulary 3 actor types: a key the roster does not list may be a person's, a process or agent never is, and a retired `human:` stamp, which does not parse, still may be.
+- **2026-12-25, `790974b74`.** The offline stamp check moved from `vault verify` to `vault_core::apply::check_latest_stamp`, in the same order, so that the sync can use it. `vault apply` writes as before. The message for a stamp that does not match no longer says that the page was edited, which the check cannot know.
+
+**Earlier wording.** This entry replaced 17 sections on 2026-12-26; 12 of them said that they were not checked clause by clause or against the decision. Their full text, with test counts and moved line numbers, is in `git show 82fceb5d2:docs/adr/ADR-2234-vault-apply-writes-the-page-only-after-a-confirmed-decision.md`; a pointer elsewhere in this record to a re-verification means that text.
 
 ## Small repairs, 2026-12-26 at `6de248a30`
 
@@ -405,31 +295,3 @@ Two points the reviewer left open after the fifth read. A page whose earlier sig
 ## A helper for tests, 2026-12-26 at `5c07a8e91`
 
 `lifecycle.rs` gained a helper compiled for tests only. What `vault apply` records, and when, is unchanged. The points of the record hold.
-
-## Re-verified 2026-12-25 (`2b18d556c`, an approved case can wait)
-
-The state table gained the wait of an approved application; `vault apply` still writes only after a confirmed decision.
-
-**Not checked clause by clause.** Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`659a2720a`, an elevation applies exactly what was signed)
-
-`vault apply` uses neither the wait nor the closing. The claim, the outcome in force and the refusal of a retry are the same for its cases.
-
-**Not checked clause by clause.** Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`6d39237a8`, tasks and results by headset)
-
-`forum_confirmation.rs`: only its stand-in for tests answers one more address. Applying a page is untouched.
-
-**Not checked clause by clause.** Checked by reading the diff.
-
-## Re-verified, 2026-12-26 at `d40acfde3`
-
-`src/adapters/sqlite_enrichment_repository/lifecycle.rs` gains a wait that keeps an approval, and a way to close a case so that its subject is proposed anew; `src/actors/case_application.rs` gains the call for the wait. Only the elevation actor calls either, so `vault apply` keeps its states, its claim and its confirmation directly before the write. `src/services/acsp/forum_confirmation.rs` changed in its stand-in for tests only. The difference in the wording of the reference, recorded on 2026-12-26, stands. The other clauses hold.
-
-## Re-verified, 2026-12-26 at `4add2aef4`
-
-`case_application.rs` gains `log_decision`, which logs a decision without its reasoning. How a confirmed decision is claimed, applied, held or failed did not change.
-
-**Not checked clause by clause.** Checked by reading the diff against the decision.

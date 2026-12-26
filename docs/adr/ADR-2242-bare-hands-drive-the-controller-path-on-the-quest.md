@@ -49,65 +49,13 @@ relates: [ADR-2033, ADR-2134, ADR-2236]
 ## Verification
 `rust/src/hand_gesture.rs` unit tests on synthetic joints; `xr-client/tests/unit/test_hand_input.gd` (the real GraphScene driven by synthetic `XRHandTracker`s), `test_headset_config.gd` and `test_xr_config.gd`. Images: `tests/visual/hands_capture.gd`. The arm64 library was built, and the export wrote its manifest and stopped at Gradle for want of the Android SDK. **Partial** because no APK exists and no headset has run any of this.
 
-## Re-verified 2026-12-23 (`e4744face`, review of the bare-hand change)
-
-The review of this record's first implementation: decisions 2 and 3 above now state the raised-hand, near-panel, edge and focus rules. The thresholds are still unmeasured on people.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (771 passed, 3 ignored) and the GUT suite under software GL (806 of 806 passed). No headset was used.
-
-## Re-verified 2026-12-23 (`0c926d02b`, ADR-2246)
-
-`headset_config.gd`: what the wearer chooses on the connection panel comes first until the app closes, and a test run has its own file. The old keys are read as before. ADR-2246 (proposed) adds TLS, the address panel and passthrough, which this record left open, and gives thumbstick controllers the turn and teleport.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (792 passed, 3 ignored) and the GUT suite under software GL (827 of 827 passed). No headset was used.
-
-## Re-verified 2026-12-24 (`5c73dea65`, ADR-2263)
-
-`hand_input.gd`: the palm hint draws over the panel (ADR-2263). Gestures and the virtual trackers are unchanged.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (804 passed, 3 ignored) and the GUT suite headless (898 passed, 3 pending, of 901). No headset was used.
-
-## Re-verified 2026-12-24 (`1c09c7041`, review of ADR-2263)
-
-`hand_input.gd`: the drawn joints and the palm hint come after the panels in draw order. Gestures and what counts as a bare hand are untouched.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (805 passed, 3 ignored) and the GUT suite headless (933 passed, 3 pending, of 936). No headset was used.
-
-## Re-verified 2026-12-24 (`116afaf29`, review of the headset tidy)
-
-`hand_input.gd`: both hands and both aim rays are drawn by one MultiMesh (`held_view.gd`). The cost given above, two draw calls for the hands, is now one for hands and rays together, 3 456 triangles. How a hand becomes a controller is untouched.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
 ## Note — 2026-12-24: the panel comes to 0.46 m (ADR-2270, proposed)
 
 An open palm brings the panel at 0.46 of its size and distance, not 0.55: Meta puts what is touched at 42 to 46 cm and advises against 0.5 to 0.8 m. A fist takes it within 8 cm of its face, not 10. Not tried on a person.
 
-## Re-verified 2026-12-24 (`cc4cb2e7d`, the headset names the page)
+## Last check
 
-`headset_config.gd`: under test the settings are kept in a folder of that run. The wearer's own are where they were.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`9ab044389`, a full room in 47 calls, and pages in layout messages)
-
-`hand_input.gd`: the palm gauge is drawn in the app's font, with a small dot for a step still to come. The gesture and its time are untouched.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`3f1100cc0`, the size of a room is a setting)
-
-In a room wider than 6 m a pinch at the floor teleports further (ADR-2271). The gestures and what guards them are untouched.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Checked 2026-12-26 at `2092e3cfe`, clause by clause
-
-**The code differs from this record in the points below.** 19 clauses hold, 2 differ, 2 cannot be shown from the source, 1 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
-
-8 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
-
-Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+**Checked clause by clause on 2026-12-26 at `2092e3cfe`.** **The code differs from this record in the points below.** 19 clauses hold, 2 differ, 2 cannot be shown from the source, 1 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
 **Differs**
 
@@ -143,12 +91,16 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - Quest defaults are Compatibility renderer, at most 90 Hz, foveation and low-cost visuals (`headset_config.gd:20`, `graph_scene.gd:4085-4090`)
 - The scene uses no compute, variable rate shading, debanding or depth of field (by search)
 
-## Re-verified 2026-12-25 (`d238bd563`, one second press)
+**Read since, on 2026-12-26 unless a line says otherwise.** Only what had changed in the cited files was read, not every clause again. What a line says of a commit holds for that commit.
 
-A pinch at the floor reaches as far as the room, and never outside its walls (ADR-2271). A pinch at a level or raised ray turns as before; in a room of 60 m a ray within about 1 to 3 degrees below level now goes to the floor instead. The gestures and what guards them are untouched.
+- **`d40acfde3`.** In `hand_gesture.rs` the least downward angle for aiming a teleport shrinks as the reach grows, and `graph_scene.gd` keeps the landing within the walls of an entered room. The hold of 0.25 s, turning, and a resting hand that moves nobody are unchanged. The clauses hold; how it feels in a headset cannot be judged from source.
 
-**Not checked clause by clause.** Checked by reading the diff.
+**Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 
-## Re-verified, 2026-12-26 at `d40acfde3`
+- **2026-12-23, `e4744face`.** The review of this record's first implementation: decisions 2 and 3 above now state the raised-hand, near-panel, edge and focus rules. The thresholds are still unmeasured on people.
+- **2026-12-23, `0c926d02b`.** `headset_config.gd`: what the wearer chooses on the connection panel comes first until the app closes, and a test run has its own file. The old keys are read as before. ADR-2246 (proposed) adds TLS, the address panel and passthrough, which this record left open, and gives thumbstick controllers the turn and teleport.
+- **2026-12-24, `116afaf29`.** `hand_input.gd`: both hands and both aim rays are drawn by one MultiMesh (`held_view.gd`). The cost given above, two draw calls for the hands, is now one for hands and rays together, 3 456 triangles. How a hand becomes a controller is untouched.
+- **2026-12-25, `3f1100cc0`.** In a room wider than 6 m a pinch at the floor teleports further (ADR-2271). The gestures and what guards them are untouched.
+- **2026-12-25, `d238bd563`.** A pinch at the floor reaches as far as the room, and never outside its walls (ADR-2271). A pinch at a level or raised ray turns as before; in a room of 60 m a ray within about 1 to 3 degrees below level now goes to the floor instead. The gestures and what guards them are untouched.
 
-In `hand_gesture.rs` the least downward angle for aiming a teleport shrinks as the reach grows, and `graph_scene.gd` keeps the landing within the walls of an entered room. The hold of 0.25 s, turning, and a resting hand that moves nobody are unchanged. The clauses hold; how it feels in a headset cannot be judged from source.
+**Earlier wording.** This entry replaced 11 sections on 2026-12-26; 9 of them said that they were not checked clause by clause or against the decision. Their full text, with test counts and moved line numbers, is in `git show 82fceb5d2:docs/adr/ADR-2242-bare-hands-drive-the-controller-path-on-the-quest.md`; a pointer elsewhere in this record to a re-verification means that text.

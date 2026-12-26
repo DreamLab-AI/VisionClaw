@@ -16,8 +16,8 @@ const SPAWNS: &[(&str, usize, &str)] = &[
     // The server.
     (
         "crates/visionclaw-gpu/src/ptx_loader.rs",
-        4,
-        "nvidia-smi and nvcc when the GPU actors start and load their kernels; fixed arguments",
+        2,
+        "nvidia-smi when the GPU actors start and load their kernels; fixed arguments",
     ),
     (
         "src/services/corpus_source/history.rs",
@@ -47,8 +47,8 @@ const SPAWNS: &[(&str, usize, &str)] = &[
     ("build.rs", 1, "git revision stamped into the binary"),
     (
         "crates/visionclaw-gpu/build.rs",
-        7,
-        "nvidia-smi, nvcc, ar and cc to compile the kernels",
+        5,
+        "nvidia-smi, nvcc and ar to compile the kernels",
     ),
     // Test code inside a source file.
     (

@@ -42,6 +42,24 @@ const ENUMS = {
 // from the reciprocity graph and the emitted index (id === 'ADR-NNNN').
 const TEMPLATE_ID = 'ADR-NNNN';
 
+// A record keeps one "## Last check" entry, and a new check replaces it. These headings are the
+// sections that checks used to append instead.
+const APPENDED_CHECK = /^#{2,3} +(?:(?:Landing|Scoped(?: patch)?) +)?(?:re-verif|re-checked|checked 20\d\d)/i;
+const LAST_CHECK = /^#{2,3} +Last check\b/i;
+
+/** Headings of a markdown text, without those in fenced code blocks. */
+function headings(text) {
+  const out = [];
+  let fence = null;
+  for (const line of text.split(/\r?\n/)) {
+    const m = line.match(/^ {0,3}(`{3,}|~{3,})(.*)$/);
+    if (m && !fence) { fence = m[1]; continue; }
+    if (m && m[1][0] === fence[0] && m[1].length >= fence.length && !m[2].trim()) { fence = null; continue; }
+    if (!fence && /^#{1,6} /.test(line)) out.push(line);
+  }
+  return out;
+}
+
 function fail(msg) { console.error(`error: ${msg}`); }
 function warn(msg) { console.warn(`warning: ${msg}`); }
 
@@ -150,6 +168,14 @@ function main() {
     if ('verified_paths' in fm && !Array.isArray(fm.verified_paths)) {
       fail(`${rel}: 'verified_paths' must be a list of repo-relative paths`); errors++;
     }
+    const heads = headings(text);
+    const appended = heads.filter((h) => APPENDED_CHECK.test(h));
+    if (appended.length) {
+      fail(`${rel}: '${appended[0]}'${appended.length > 1 ? ` and ${appended.length - 1} more` : ''}: a check is not appended; replace the record's one '## Last check' entry`); errors++;
+    }
+    const entries = heads.filter((h) => LAST_CHECK.test(h)).length;
+    if (entries > 1) { fail(`${rel}: ${entries} '## Last check' entries; keep one, replaced at each check`); errors++; }
+
     records.push({ file, rel, fm });
   }
 

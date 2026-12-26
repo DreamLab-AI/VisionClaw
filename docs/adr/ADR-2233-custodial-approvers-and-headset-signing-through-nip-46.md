@@ -128,18 +128,6 @@ At `aafb185d2` on `fix/golden-thread-2026-12-20`, `cargo test --lib`:
 - **Client.** vitest 69/69 in the governance suites; `tsc --noEmit` clean.
 - **Not run.** The GUT tests and `hud.gd` (no Godot binary); a live relay, a real signer, the headset, and a server start.
 
-## Re-verification — 2026-12-20 (`91313d934`)
-
-Governed change in `51982453a..91313d934` (branch `fix/golden-thread-2026-12-20`):
-
-- `src/services/kpi_compute.rs` and `src/adapters/sqlite_enrichment_repository.rs` (`88f218fce`): the KPI reads carry the approver label, and every decision-derived KPI counts human, custodial, no-human-signer, unlabelled and gate decisions apart. HITL Precision and Trust Variance now count human-labelled decisions only; unlabelled rows, which they used to count as human, are reported apart.
-- `src/services/headset_signer.rs` and `src/handlers/headset_signer_handler.rs` (`91313d934`): pairing by `nostrconnect://` (the control centre shows a code the signer scans) alongside `bunker://`, through the same `nostr` library and the same check that the signer reports the signed-in human's own key; new routes `POST /api/broker/headset-signer/nostrconnect` and `GET …/nostrconnect/{pairing_id}`.
-- `xr-client/scripts/hud.gd` (`3d0ca99fc`) gains a reasoning line and an on-screen keyboard (a second `OnscreenKeyboard` instance) in the intervention panel, so the human can type the reasoning sent with a headset decision; nothing else in the file changes. Not run (no Godot here).
-
-**Amendment of fact.** The body says only `bunker://` pairing is offered; from `91313d934` `nostrconnect://` pairing is offered too, with the same checks (the signer must report the signed-in human's key; nothing is stored otherwise). The decision itself (custodial labels, agent-only sign-off kept visible, headset decisions signed by the human's own signer through NIP-46) is unchanged.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
 ## Note — 2026-12-21: the pairing store stays unencrypted, because nothing here is encrypted at rest
 
 Register row `VC-HEADSET-PAIRING-STORE-PLAINTEXT` asked that each pairing's NIP-46 client key in `data/headset-signer.sqlite3` be brought under the protection the repository gives its other secrets at rest. Checked at `11043e11f`: the repository protects none of them by encryption.
@@ -171,14 +159,6 @@ An independent reviewer read `fix/golden-thread-2026-12-20` at `83aed36f9` and r
 7. **Items the reviewer did not reach.** `POST /api/ontology/derived` accepted quads using the decide path's provenance predicates, so a power user could write `approverLabel "human"` for a decision that never existed; those predicates (and the regeneration marker) are now refused on that route (`c7a362f84`; test `attack_a_derived_write_forges_a_human_approval_in_summary`). The relay roster refusal test did not test what its name claimed for self-approval (the panel key was never on the roster, so the case passed as off-roster); it now asserts each refusal's reason and repeats self-approval with the panel key on the roster (`b6712da9d`).
 
 Checks at the tip of these commits: library 2054 passed, 35 failed (the same 35 as before them: 33 need a CUDA device, 2 read a PTX older than the kernel change); control-centre vitest 235/235 in `src/features/control-center` and `tsc --noEmit` clean. Not run: the headset GUT tests (no Godot), a live relay, a real signer, a server start.
-
-## Re-verification — 2026-12-21 (`c7a362f84`)
-
-Governed change in `83aed36f9..c7a362f84` (branch `fix/golden-thread-2026-12-20`, fixes after an independent review):
-
-- The changes in this range are the fixes described in the note of 2026-12-21 above (`d46365b1a`, `eec89ba15`, `6913b069b`, `f8c55fa0f`, `b6712da9d`, `c7a362f84`).
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
 
 ## Note — 2026-12-21: an independent review — one admission, no reopened cases, supersessions recorded, the profile stated
 
@@ -302,10 +282,6 @@ An independent review read the redesign at `723b5d747` and would not merge it un
 **Open, pending the owner (M3): how case ids are chosen and protected.** The id scheme is not changed here: it interacts with the forum contract and with the owner's open decision on per-agent case-id namespaces (`FORUM-H-0151`; register VC-H-0877). A conflict is now classified and shown distinctly on the lifecycle view.
 
 **What remains.** Reversing an applied change, a supersession that brings an approval back into force, and timing around the pull-request call (register VC-H-0826) stay for a person (pending review). Two VisionClaw processes on one data directory are still not supported. Not run: a live relay, forum, signer, GitHub, server start, or the actors' message ordering.
-
-## Re-verification — 2026-12-21 (`adc4ba296`)
-
-`adc4ba296` removes a needless `mut` from the single-writer scan (`writer_scan.rs`); behaviour is unchanged. The note above holds.
 
 ## Note — 2026-12-21: an independent review — unconfirmed requests, reinstated approvals, one successor per decision
 
@@ -551,20 +527,6 @@ A module-level type and functions in `services::acsp::forum_confirmation`: `Fail
 
 **Not established.** Nobody has run this against a live relay or forum.
 
-## Re-verification — 2026-12-21 (`ed35652a5`)
-
-Governed change in `90bac7b14..ed35652a5`, branch `feat/adr-followups-c-2026-12-21`. `enrichment_proposals_handler.rs`: the decision broadcast names its audience (ADR-2136); two tests were added. `sqlite_enrichment_repository.rs`: one test was added (ADR-2006); no other line changed. `xr-client`: buttons take their press mode from `XRTheme.press_fire`, five scene buttons carry `action_mode = 0`, and the hand that clicked the radial menu stays claimed until its trigger is released (ADR-2033).
-
-Approver labels and headset signing are untouched. Approve and Deny on the headset now fire on press. The decision holds.
-
-## Re-verification — 2026-12-22 (`9f92ab6b5`)
-
-Governed change in `57e2960d6..9f92ab6b5` (branch `feat/visibility-conformance-2026-12-21`): `src/services/headset_signer.rs`: the relays of a `bunker://` URI or a `nostrconnect://` code come from the caller, and the server opened a connection to whatever they named. `RelayTransport` now refuses a relay unless every address of its host is public (`solid_pod_rs`'s address classes); `FORUM_RELAY_URL` and `NOSTR_RELAY_URL` are exempt. A build without `solid-pod-embed` has no classifier and reaches only those two.
-
-**Behaviour change.** Pairing over a private relay needs that relay to be one of the two configured ones, and a stored pairing over another private relay stops working. **Not covered:** the address is looked up again when the library connects, so a name whose answer changes in between is not caught.
-
-**Not checked clause by clause** (corrected 2026-12-26). `a_relay_at_an_internal_address_is_refused_before_connecting` and the loopback pairing tests pass.
-
 ## Note — 2026-12-22: the relay connection is pinned (`2eceab354`)
 
 Governed change in `f812a8301..2eceab354` (branch `feat/visibility-conformance-2026-12-21`): `src/services/headset_signer.rs`, `RelayTransport`. This closes the gap the note above records as "Not covered".
@@ -574,15 +536,6 @@ A relay's name is now looked up once, by the check, and the connection is made t
 **To maintain:** `async-wsocket` and `tokio-tungstenite` 0.26 are now direct dependencies and must move together with `nostr-sdk`; a mismatch does not compile.
 
 **The decision holds.** `the_connection_goes_to_the_address_that_was_checked` (one lookup for each connection; the pairing timed out before, because the library looked the name up itself), `a_pinned_tls_connection_names_the_relay`, `a_relay_at_an_internal_address_is_refused_before_connecting` and the loopback pairing tests pass. **Not established:** nobody has paired through a live relay with this transport.
-
-## Re-verification — 2026-12-22 (`5b27585e1`)
-
-Governed changes in `ed35652a5..5b27585e1`, where the finished branches of 2026-12-21 are merged:
-
-- `src/services/headset_signer.rs`: a signer's relay must resolve to public addresses, and the connection goes to the address that was checked.
-- `xr-client/scripts/hud.gd`: Approve and Deny need a second press within six seconds (ADR-2033); the two buttons change their text while waiting. No tab, colour, layout or render setting changed.
-
-**Not checked clause by clause** (corrected 2026-12-26). Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).
 
 ## Note — 2026-12-22: `not-held` is bounded, and narrower
 
@@ -596,19 +549,6 @@ Governed changes in `ed35652a5..5b27585e1`, where the finished branches of 2026-
 
 Verified at `3c649bac5`: `cargo test -p vault -p vault-core` (default features: every unit and integration test, and the 42 doc tests, passed), `cargo test -p vault --features apply` (all passed, 21 of 21 against the built binary) and the server library tests (2180 passed; the 35 failures are the GPU modules': 32 in `utils::unified_gpu_compute`, 3 in `actors::gpu`).
 
-## Re-verification — 2026-12-22 (`94ec690d8`)
-
-Governed changes in `5b27585e1..94ec690d8`:
-
-- `src/actors/case_application.rs`: the change that branch's own note (`3c649bac5`) describes; the merge altered nothing in it.
-- `src/adapters/sqlite_enrichment_repository.rs`: the change that branch's own note (`3c649bac5`) describes; the merge altered nothing in it.
-- `src/adapters/sqlite_enrichment_repository/lifecycle.rs`: the change that branch's own note (`3c649bac5`) describes; the merge altered nothing in it.
-- `src/adapters/sqlite_enrichment_repository/lifecycle_properties.rs`: the change that branch's own note (`3c649bac5`) describes; the merge altered nothing in it.
-- `src/handlers/enrichment_proposals_handler.rs`: the change that branch's own note (`3c649bac5`) describes; the merge altered nothing in it.
-- `src/services/acsp/forum_confirmation.rs`: the change that branch's own note (`3c649bac5`) describes; the merge altered nothing in it.
-
-**Not checked clause by clause** (corrected 2026-12-26). At the merge `0a25cc90a` the workspace's tests gave 4474 passed and 36 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), and the list of process spawns, which lacked `crates/vault/src/history.rs` and passes at `94ec690d8`. `vault` passes with `apply` (438), with default features, and with none (415).
-
 ## Note — 2026-12-22 (second): a forum API behind its relay is `not-yet-consistent`
 
 **Who decided.** The second read of an independent review, under the owner's general instruction of 2026-12-21. This replaces the "Consequence" of the note above, and "a decision on the relay the API omits" in the class table.
@@ -618,375 +558,14 @@ Governed changes in `5b27585e1..94ec690d8`:
 
 **Tests.** `an_omission_is_not_taken_for_not_held`, `a_change_is_not_written_over_an_overturned_one`. Nobody has run this against a live relay or forum.
 
-## Re-verification — 2026-12-22 (`527657593`)
+## Last check
 
-Governed-path change on branch `fix/vault-apply-followups-2026-12-22` (`2bec30bbf` … `527657593`): `not-yet-consistent` as in the note above, and the subject check of a vault case reads the signed bytes strictly. Who may decide, and how a decision is confirmed, are otherwise unchanged. **The decision holds.** Checked by reading the diff; `cargo test -p vault -p vault-core` (default features, doc tests included: 694 passed, 0 failed), `cargo test -p vault --features apply` (all passed, 32 of 32 against the built binary) and the server library tests (the failures are the 35 device tests in `utils::unified_gpu_compute` and `actors::gpu`).
-
-## Re-verification — 2026-12-22 (`0d568ff0b`)
-
-The vault follow-ups are merged. Governed changes in `94ec690d8..0d568ff0b`:
-
-- `src/actors/case_application.rs`: the change this record's note for `527657593` describes; the merge altered nothing in it.
-- `src/handlers/enrichment_proposals_handler.rs`: the change this record's note for `527657593` describes; the merge altered nothing in it.
-- `src/services/acsp/forum_confirmation.rs`: the change this record's note for `527657593` describes; the merge altered nothing in it.
-
-**Not checked clause by clause** (corrected 2026-12-26). At the merge `a6ef16f33` the workspace's tests gave 4481 passed and 35 failed, the library tests that fail by the same name at `57e2960d6` (no GPU here). `vault` passes with `apply` (450) and with no default features (416), and `vault` with `vault-core` by default (698).
-
-## Re-verification — 2026-12-22 (`bf02b0977`)
-
-`src/actors/elevation_actor.rs`: a transcript now names its speaker, a spoken reply goes to that user only, and speech may neither open nor rank a case (`src/services/voice_authority.rs`). The roster, the labels and headset signing are unchanged. The decision holds.
-
-## Re-verification — 2026-12-22 (`e2d81189c`)
-
-`headset_signer.rs` gains two tests, that pairing and request tables hold a user's key in one spelling. No code changes. The decision holds. Checked by reading the diff; the server library tests pass except the 35 that need a GPU or freshly compiled kernels here.
-
-## Re-verification — 2026-12-22 (`fc5075037`)
-
-The socket sign-in branch and its later tests are merged; comments, some test names and formatting followed. Governed changes in `0d568ff0b..fc5075037`:
-
-- `client/src/features/control-center/governance/decisionHistory.ts`: comments only.
-- `src/actors/case_application.rs`: formatting only; comments only.
-- `src/actors/decision_elevation_actor.rs`: formatting only; comments only.
-- `src/actors/elevation_actor.rs`: the socket branch's change, which its own note in this record describes; the merge altered nothing in it; comments, and example names in one test, only; formatting only; comments only.
-- `src/adapters/sqlite_enrichment_repository.rs`: formatting only; comments only.
-- `src/adapters/sqlite_enrichment_repository/lifecycle.rs`: comments, and example names in one test, only; formatting only; comments only.
-- `src/adapters/sqlite_enrichment_repository/lifecycle_properties.rs`: formatting only; a test message only; comments only.
-- `src/adapters/sqlite_enrichment_repository/writer_scan.rs`: formatting only; comments only.
-- `src/config/security_profile.rs`: formatting only; comments only.
-- `src/handlers/enrichment_proposals_handler.rs`: formatting only; a test message only; comments only.
-- `src/services/acsp/client.rs`: formatting only; comments only.
-- `src/services/acsp/forum_confirmation.rs`: comments, and example names in one test, only; formatting only; comments only.
-- `src/services/github_pr_service.rs`: formatting only; comments only.
-- `src/services/headset_signer.rs`: the socket branch's change, which its own note in this record describes; the merge altered nothing in it; comments, and example names in one test, only; formatting only; comments only.
-- `src/services/signed_decision.rs`: formatting only; comments only.
-
-**Not checked clause by clause** (corrected 2026-12-26). At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
-
-## Re-verification — 2026-12-23 (`3cfb03d1c`)
-
-The XR branch `revamp/xr-legible-hands` changes governed files:
-
-- `xr-client/scripts/hud.gd`: the case panel grows upwards. Before this, the reasoning line pushed Approve and Deny below the edge of the HUD, where they could be neither seen nor pressed. The rest is rail width and Key, Help and Pins text.
-
-**Not checked clause by clause** (corrected 2026-12-26). The two presses, the reasoning line, the pairing page and the signer states are unchanged.
-
-Checked by reading the change against the Decision, with `cargo test` in `xr-client/rust` (724 passed, 3 ignored) and headless GUT (731 of 740 passed; 6 fail on this machine's fonts, as they do without the change). No headset, real GPU or live server was used, so the acceptance boundary is unchanged.
-
-## Re-verification — 2026-12-23 (`8c2dfb76c`)
-
-`src/handlers/enrichment_proposals_handler.rs`: a write-back holds a lock from its append until its commit mark, so a regeneration cannot erase it. Who may decide, how a decision is verified and how it is labelled are unchanged. The decision holds. Checked by reading the diff.
-
-## Re-verification — 2026-12-23 (`79ce9dde5`)
-
-The merged tree of the revamp branches. `src/handlers/enrichment_proposals_handler.rs`: the lock described above, and nothing else. Who may decide, and how a decision is verified, are unchanged.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; no test was run for this stamp.
-
-## Re-verified 2026-12-23 (`753963027`, access follows the stored role)
-
-`security_profile.rs` gains one flag (ADR-2245). Approver labels and headset signing are untouched.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verification 2026-12-23 (branch `revamp/quest-hands`)
-
-`xr-client/scripts/hud.gd`: help text and hints for bare hands (ADR-2242). Pairing, signing and the second press on Approve and Deny are untouched. The headset's own device key is still only a device key: it must be paired or given a role.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (627 library tests passed) and headless GUT (796 of 799 passed, 3 pending for want of a GL renderer). No headset was used.
-
-## Re-verified 2026-12-23 (`e4744face`, review of the bare-hand change)
-
-`hud.gd`: wording of the bare-hand Help rows only. Signing and approval are untouched.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (771 passed, 3 ignored) and the GUT suite under software GL (806 of 806 passed). No headset was used.
-
-## Re-verified 2026-12-23 (`0c926d02b`, ADR-2246)
-
-`hud.gd`: a Server… button and the server's name on the Connection page, a "See the room" switch on the Headset page, two Help rows for the thumbstick, and a way to put the connection panel over the pages. Pairing, its page and its message format are untouched.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (792 passed, 3 ignored) and the GUT suite under software GL (827 of 827 passed). No headset was used.
-
-## Re-verified 2026-12-23 (`753963027`, access follows the stored role)
-
-## Re-verified 2026-12-23 (`6581f3852`, withdrawn features)
-
-The features withdrawn by ADR-2247 left these paths, and `revamp/land` was merged. What this decision relies on is still there; this branch only deletes in these files.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the server, GPU and client suites pass.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-23 (`ac6e13bec`, presence and the access rules together)
-
-`hud.gd` has the bare-hand Help wording and hints (ADR-2242). The signing controls are untouched.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading both sides' diffs in the merged tree; the server workspace tests gave 4,674 passed, 0 failed, 162 ignored.
-
-## Re-verified 2026-12-24 (`2a3f96328`, the headset connection on main)
-
-The headset's server panel and certificate checks (ADR-2246) meet main's access rules (ADR-2245) in `security_profile.rs`, which this branch does not change. The signing controls and the approver rules are untouched.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the merged tree, with its tests: `cargo test` in `xr-client/rust` (798 passed, 3 ignored) and the GUT suite (861 of 864 passed, 3 pending for want of a GL renderer). No headset was used.
-
-## Re-verified 2026-12-24 (`ec0f1129d`, ADR-2260)
-
-`hud.gd`: the Room row of the Session page also names the people at desks. Approving and signing are untouched.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (804 passed, 3 ignored) and the GUT suite headless (870 passed, 3 pending, of 873). No headset was used.
-
-## Re-verified 2026-12-24 (`1de00147b`, ADR-2262)
-
-`hud.gd`: the Headset page gains two voice buttons and a line of text, and the microphone badge serves two uses. The approval path and the signer are untouched, and no spoken command reaches them.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (818 passed, 3 ignored) and the GUT suite headless (900 passed, 3 pending, of 903). No headset was used.
-
-## Re-verified 2026-12-24 (`5c73dea65`, ADR-2263)
-
-`hud.gd`: only the Reset Layout and Unpin All buttons changed; the approval card is now drawn over every node (ADR-2263). Approving and signing logic is untouched.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (804 passed, 3 ignored) and the GUT suite headless (898 passed, 3 pending, of 901). No headset was used.
-
-## Re-verified 2026-12-24 (`1c09c7041`, review of ADR-2263)
-
-`hud.gd`: Approve and Deny still take two presses, now 0.6 s apart; none counts until the card has been up for 0.8 s, nor while it is out of view or covered; and reasoning written for one case is no longer sent with another. What is sent, pairing and the signer states are untouched.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff, with `cargo test` in `xr-client/rust` (805 passed, 3 ignored) and the GUT suite headless (933 passed, 3 pending, of 936). No headset was used.
-
-## Re-verified 2026-12-24 (`b1228a888`, merge of ADR-2262 with ADR-2263)
-
-Each side was verified on its own above. In the scripts both changed, the one function touched by both is `_apply_hands_focus`: losing focus now lets go of a held node and stops a recording. The merge adds one rule: no decision counts while the voice card shows.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by comparing what each side changed since `df7996110`, and by the full headset suite on the merge.
-
-## Re-verified 2026-12-24 (`c0768af8e`, headset tidy)
-
-`hud.gd` lost two variables that were written and never read. The approval page and its signing are untouched.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-24 (`ed69d89ac`, Mute and text near the wearer)
-
-`hud.gd`: the Mute button works and names what it covers, and the header's microphone badge says when it is on. The signing and decision paths are untouched.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-24 (`116afaf29`, review of the headset tidy)
-
-`hud.gd`: the Key says "No community" for community 0, and that links lose a little strength as they breathe. The signing and decision paths are untouched.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-24 (`f0e9e1c2c`, silent agents)
-
-`hud.gd`: the Key and the Swarm tab have a row and a colour for "No word". The signing and decision paths are untouched.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-24 (`14e5100e0`, crowd and badges)
-
-`hud.gd`: one more row in the Key. The signing and decision paths are untouched.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-24 (`d7320614c`, the headset's menus)
-
-The card, its signer states and the reasoning keys have moved from `hud.gd` to `hud_decisions.gd` without a change to what is sent or shown of it. New is Later, which closes the card and decides nothing; the case waits in the Agents list, and a case decided elsewhere leaves it. Another server clears the list.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; `test_decisions.gd` and `test_hud_intervention.gd` pass.
-
-## Re-verified 2026-12-24 (`e6e9cdf85`, the signature setting is strict)
-
-The first start-up check refuses the same variables as the profile check. The cited code holds.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`cde8366c5`, reading the environment)
-
-The cited code holds.
-
-## Re-verified 2026-12-24 (`2faff63d8`, half-written work at sign-out)
-
-`AcspCaseQueue.tsx`: a case with a reason typed but not sent is reported, without its words, as unsaved work when the person signs out. What is shown, signed and sent for a decision is unchanged.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the client suite passed.
-
-## Re-verified 2026-12-24 (`bcca246df`, third candidate)
-
-Merging #148, #150, #151 and #154 onto main changes the files this record cites only as those reviewed pull requests do.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`bafa13cc0`, unreadable settings are named by their place)
-
-The .env reader, two argument checks and the help of the vault commands changed; no setting has another meaning.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-25 (`9ab044389`, a full room in 47 calls, and pages in layout messages)
-
-`hud.gd`: a notice's end is timed by a clock that a test can replace. Who approves and how a decision is signed are untouched.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-24 (`f8e2f39f7`, The fourth candidate)
-
-Its parts together; no decision changed.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`7b935acf5`, ADR-2267)
-
-`src/services/github_pr_service.rs` loses `PrOwner::Proposal`, whose only user was `OntologyMutationService`. The elevation branch names are unchanged.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-24 (`86e89e892`, ADR-2267 merged with main)
-
-The merge joins two sides that were each verified above. `src/services/github_pr_service.rs` has only this branch's removals (ADR-2267). No approval or signing step changes.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`790974b74`, server-tidy with the fifth candidate)
-
-`PrOwner` loses the kind for unsigned proposals, which nothing made. Cases keep their branches; signing is as before.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff to main.
-
-## Re-verified 2026-12-25 (`c149ba9b8`, both grips in a room again)
-
-`hud.gd`: the words of the hint on Fit view. Approvals and signing are untouched.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`5f65ac7d8`, both grips in a room, merged with main)
-
-The merge joins two sides that were each verified above: `hud.gd` has only the hint's words, `github_pr_service.rs` only main's removal. No approval or signing step changes.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`9f5b4b73c`, spoken replies)
-
-`hud.gd`: one line that passes the state of the new Spoken replies switch to its page. No approval or signing step changes.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`4aa169008`, Every kind of page reads its domain by one rule)
-
-Class pages read the older key source-domain too. A domain is a plain name; anything else counts as not written.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-25 (`9326305c2`, Restamp the decision records for the seventh bundle)
-
-All seven reviewed branches are in.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-25 (`d65fb03f0`, small truths in the headset)
-
-`hud.gd`: two small doors for the Agents page, a line of text under its list and whether that list is open. Approvals and signing are untouched.
-
-## Re-verified 2026-12-25 (`d63370f06`, the size of a room is a setting)
-
-`hud.gd` passes the words of the new Room size row to its page. Approval and signing are untouched.
-
-## Re-verified 2026-12-25 (`1a1d93ddc`, the headset signs its body)
-
-`hud_decisions.gd` signs the decision and the cancel request for their bodies, with the same device key. The intent itself and the server's steps are untouched.
-
-## Re-verified 2026-12-25 (`b6c9fcde5`, the headset's pieces together)
-
-Several branches of the headset meet here, each verified on its own above. Where they touch the same files, both changes stand and nothing of this record is altered by their meeting.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`16cbfaa71`, Eighth bundle: reviewed parts together)
-
-engine-breaks e59177741 and spoken-replies e20b6edd2
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-25 (`1f4fa7b12`, Ninth bundle: reviewed parts together)
-
-names-in-every-spelling c1857c582, headset-eight 5b63fba11
-
-## Re-verified 2026-12-25 (`b9c407c9c`, Every SQLite store waits for who writes to its new file)
-
-A file that is not in WAL mode yet, while another connection writes to it, refused the switch at once: SQLite
-does not ask the busy handler there, whatever the timeout. Two parts that open a new store together could
-meet that. All five stores now set the wait and try the switch again through one helper, for ten seconds at
-most. The tests hold the lock from a second connection; without the cure both fail.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-25 (`65f22efc1`, Ninth bundle: reviewed parts together)
-
-names c1857c582, headset-eight 5b63fba11, stores-wait-to-open 1daa805e0
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-25 (`9fa6e55b4`, one value per setting)
-
-`hud.gd` passes on whether the hierarchy's spheres act. Signing is untouched.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`e280a0d99`, merge with candidate-8)
-
-The two branches read above are joined. `hud.gd`: one side passes on whether Spheres act, the other the switch for spoken replies.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`2d095f242`, Ninth bundle: formatting of the joined write test, records stamped)
-
-The one write that touches both rules, as cargo fmt wants it.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-26 (`b8f6cae05`, fix(client): the corner panels open above the dock)
-
-KPIs, Status, Governance and Headset signer lay on the dock's controls and moved the other chips. All six
-now share CornerPanel, one is open per side, and the KPIs say when they could not be loaded.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-26 (`f4be20865`, fix(client): a corner panel that gives way keeps what was typed)
-
-From the review of 339843958: the reason for a decision was lost, the left panels covered the settings, and
-in a narrow window panel and legend left the screen.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-26 (`a16131db8`, fix(client): what the review of the sign-in card found)
-
-The key form stays open when an extension is found late, the texts say what is true, and an extension that does not answer no longer blocks the key.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-26 (`b40f8c7e8`, fix(store): older databases can be opened by two at once)
-
-Missing columns are looked for and added under the write lock, in one transaction, by one shared function. Two openers of an older KPI or decisions file collided with 'duplicate column name'.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-26 (`fc096c60d`, fix(store): a KPI database of the first version opens again)
-
-The schema script made an index on agent_did before the migration added that column. The index is made with the columns now, as in the decisions store.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Checked 2026-12-26 at `2092e3cfe`, clause by clause
-
-**The code differs from this record in the points below.** 15 clauses hold, 2 differ, 0 cannot be shown from the source, 3 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
-
-54 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
-
-Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+**Checked clause by clause on 2026-12-26 at `2092e3cfe`.** **The code differs from this record in the points below.** 15 clauses hold, 2 differ, 0 cannot be shown from the source, 3 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
 **Differs**
 
 - A paired headset cannot decide with its own key unless that key is an admin or power user: the scope refuses it before the pairing is looked up (`broker_inbox_handler.rs:375`). It errs on the closed side. (VC-HEADSET-DECIDE-SCOPE)
-- `GET /api/trace` leaves out the approver's label and the mark that no human signed. The stored rows have both. (VC-TRACE-APPROVER-LABEL)
+- `GET /api/trace` leaves out the approver's label and the mark that no human signed. The stored rows have both. (VC-TRACE-APPROVER-LABEL) *(Settled at `3adb41e66`; see "Read since".)*
 
 The decision is not changed by this note. The ids are rows of the open-work register.
 
@@ -1008,39 +587,30 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - POST /api/ontology/derived refuses decision predicates, wasGeneratedBy, ownerDid and decision subjects; the write-back route refuses elevation cases (`src/handlers/ontology_derived_handler.rs:40-66`, `src/handlers/ingest_writeback_handler.rs:201-211`)
 - Custodial and no-human decisions are not counted as human review in the KPIs (originally listed as not done) (`src/services/kpi_compute.rs:60-62`)
 
-## Decisions and backups, 2026-12-26 at `3adb41e66`
+**Read since, on 2026-12-26 unless a line says otherwise.** Only what had changed in the cited files was read, not every clause again. What a line says of a commit holds for that commit.
 
-The second point under **Differs** is settled: a decision in `GET /api/trace` carries `approver_label` and `no_human_signer` (VC-TRACE-APPROVER-LABEL). A decision without a known approver has no label. The clauses that rest on the two changed files were read again. D2: the stored row, the answer, the broadcast and the write-back are untouched. D3 and the single admission: untouched; `is_human_outcome` only asks a rationale of two more verbs. They hold. The first point stands.
+- **`3adb41e66`, decisions and backups.** The second point under **Differs** is settled: a decision in `GET /api/trace` carries `approver_label` and `no_human_signer` (VC-TRACE-APPROVER-LABEL). A decision without a known approver has no label. The clauses that rest on the two changed files were read again. D2: the stored row, the answer, the broadcast and the write-back are untouched. D3 and the single admission: untouched; `is_human_outcome` only asks a rationale of two more verbs. They hold. The first point stands.
+- **`8d64f72a5`, after the review.** The review found the new trace field saying `false` where nobody signed at all, which reads as if a human had. `no_human_signer` keeps the meaning of clause **Marking** (a custodial key approved a proposal no human signed) and is left out of the trace where the decision itself is unsigned; `attributed=false` says that. The clauses hold.
+- **`163c0f5f8`, elevations declare a risk tier.** The two elevation actors changed in one field: the request they raise, and its case row, declare a risk tier (ADR-2110). Who may approve, the label, the marking and the single admission did not change. The clauses hold.
+- **`f14d41e59`, who is answerable for a draft.** `elevation_actor.rs`: a drafted page names the server's own key as answerable for the draft. That is authorship, not approval: `verified` is not written, the label and the marking of who approved are as they were, and the server's key gains no right. The clauses hold.
+- **`3014b05ef`, one poll, and two points of the vault review.** The poll of open pull requests is one function for both actors (`src/actors/pull_request_poll.rs`). It does what each copy did: it needs no confirmation for a merge, asks the forum again about a pull request that is still open, marks an outcome that is no longer an approval for a person, and never runs twice at once. New: a test drives every state of a pull request, a failed receipt among them. The clauses hold.
+- **`502303799`, the poll after its review.** The first form of the shared poll read the list of approvers and the time once for a whole run, where each copy read them for each case; it reads them for each case again. A test now holds that the receipt goes out before the store closes the case, and that a case the store could not close is asked about again. `src/services/signed_decision.rs` changed in one comment of a test: elevations declare a tier now. The clauses hold.
+- **`5c07a8e91`, a helper for tests.** `lifecycle.rs` gained a helper compiled for tests only, which makes the store refuse to change one case. The state machine, its transitions and the single writer of the case tables are untouched. The clauses hold.
+- **`d40acfde3`.** The person's signer now also signs the card and intent of a spoken task and the decision on an agent's result, each compared with what was asked for (`forum_task.rs`, `forum_result.rs`), and every decision in `hud_decisions.gd` takes the shared second press and signs the hash of its body. In `elevation_actor.rs` an approved case waits or closes if not everybody may see its text; it is still claimed from the store and confirmed with the forum directly before the pull request. The clauses hold.
+- **`4add2aef4`, a decision in the log without its reasoning.** `elevation_actor.rs` changes the reason stored for a request that is not sent again, and no longer logs the reasoning of a decision. This makes the note "an elevation applies exactly what was signed" true for such a request too. `decision_elevation_actor.rs` logged the reasoning until this revision; both actors now share one line without it (`log_decision` in `case_application.rs`). D2 holds: the line in the log still has the approver's label. How a decision is signed, admitted and applied did not change. A decision is printed without the words of its reasoning (`RecordedDecision`'s `Debug`).
 
-## After the review, 2026-12-26 at `8d64f72a5`
+**Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 
-The review found the new trace field saying `false` where nobody signed at all, which reads as if a human had. `no_human_signer` keeps the meaning of clause **Marking** (a custodial key approved a proposal no human signed) and is left out of the trace where the decision itself is unsigned; `attributed=false` says that. The clauses hold.
+- **2026-12-20, `91313d934`.** `src/services/headset_signer.rs` and `src/handlers/headset_signer_handler.rs` (`91313d934`): pairing by `nostrconnect://` (the control centre shows a code the signer scans) alongside `bunker://`, through the same `nostr` library and the same check that the signer reports the signed-in human's own key; new routes `POST /api/broker/headset-signer/nostrconnect` and `GET …/nostrconnect/{pairing_id}`. `xr-client/scripts/hud.gd` (`3d0ca99fc`) gains a reasoning line and an on-screen keyboard (a second `OnscreenKeyboard` instance) in the intervention panel, so the human can type the reasoning sent with a headset decision; nothing else in the file changes. Not run (no Godot here). **Amendment of fact.** The body says only `bunker://` pairing is offered; from `91313d934` `nostrconnect://` pairing is offered too, with the same checks (the signer must report the signed-in human's key; nothing is stored otherwise). The decision itself (custodial labels, agent-only sign-off kept visible, headset decisions signed by the human's own signer through NIP-46) is unchanged.
+- **2026-12-22, `9f92ab6b5`.** **Behaviour change.** Pairing over a private relay needs that relay to be one of the two configured ones, and a stored pairing over another private relay stops working. **Not covered:** the address is looked up again when the library connects, so a name whose answer changes in between is not caught. (Closed on 2026-12-22 at `5b27585e1`: the connection goes to the address that was checked.)
+- **2026-12-22, `5b27585e1`.** `src/services/headset_signer.rs`: a signer's relay must resolve to public addresses, and the connection goes to the address that was checked.
+- **2026-12-23, branch `revamp/quest-hands`.** `xr-client/scripts/hud.gd`: help text and hints for bare hands (ADR-2242). Pairing, signing and the second press on Approve and Deny are untouched. The headset's own device key is still only a device key: it must be paired or given a role.
+- **2026-12-24, `1c09c7041`.** `hud.gd`: Approve and Deny still take two presses, now 0.6 s apart; none counts until the card has been up for 0.8 s, nor while it is out of view or covered; and reasoning written for one case is no longer sent with another. What is sent, pairing and the signer states are untouched.
+- **2026-12-24, `d7320614c`.** The card, its signer states and the reasoning keys have moved from `hud.gd` to `hud_decisions.gd` without a change to what is sent or shown of it. New is Later, which closes the card and decides nothing; the case waits in the Agents list, and a case decided elsewhere leaves it. Another server clears the list.
+- **2026-12-25, `103423c7e`.** A request that not everybody may see is only looked up at the relay and not sent again. How a decision is signed and admitted did not change.
+- **2026-12-25, `659a2720a`.** The state table in `lifecycle.rs` has the same twenty moves; closing a case to propose it anew uses two of them. The note on applying exactly what was signed describes the code. Admission, approver labels and headset signing are unchanged.
 
-## Elevations declare a risk tier, 2026-12-26 at `163c0f5f8`
-
-The two elevation actors changed in one field: the request they raise, and its case row, declare a risk tier (ADR-2110). Who may approve, the label, the marking and the single admission did not change. The clauses hold.
-
-## Who is answerable for a draft, 2026-12-26 at `f14d41e59`
-
-`elevation_actor.rs`: a drafted page names the server's own key as answerable for the draft. That is authorship, not approval: `verified` is not written, the label and the marking of who approved are as they were, and the server's key gains no right. The clauses hold.
-
-## One poll, and two points of the vault review, 2026-12-26 at `3014b05ef`
-
-The poll of open pull requests is one function for both actors (`src/actors/pull_request_poll.rs`). It does what each copy did: it needs no confirmation for a merge, asks the forum again about a pull request that is still open, marks an outcome that is no longer an approval for a person, and never runs twice at once. New: a test drives every state of a pull request, a failed receipt among them. The clauses hold.
-
-## The poll after its review, 2026-12-26 at `502303799`
-
-The first form of the shared poll read the list of approvers and the time once for a whole run, where each copy read them for each case; it reads them for each case again. A test now holds that the receipt goes out before the store closes the case, and that a case the store could not close is asked about again. `src/services/signed_decision.rs` changed in one comment of a test: elevations declare a tier now. The clauses hold.
-
-## A helper for tests, 2026-12-26 at `5c07a8e91`
-
-`lifecycle.rs` gained a helper compiled for tests only, which makes the store refuse to change one case. The state machine, its transitions and the single writer of the case tables are untouched. The clauses hold.
-
-## Re-verified 2026-12-25 (`d238bd563`, one second press)
-
-`hud_decisions.gd`: Approve and Deny still take two presses, and the second now counts from when its question has been drawn. What is signed and sent is untouched.
-
-**Not checked clause by clause.** Checked by reading the diff.
+**Earlier wording.** This entry replaced 79 sections on 2026-12-26; 58 of them said that they were not checked clause by clause or against the decision. Their full text, with test counts and moved line numbers, is in `git show 82fceb5d2:docs/adr/ADR-2233-custodial-approvers-and-headset-signing-through-nip-46.md`; a pointer elsewhere in this record to a re-verification means that text.
 
 ## Note — 2026-12-25: an elevation applies exactly what was signed
 
@@ -1053,37 +623,3 @@ The elevation actor publishes the draft an approval was signed for, byte for byt
 - The log says less too. The id of a case holds the name of its class, so the log's writer puts a reference in its place (`vc-elev-` and `vc-decelev-` ids; `without_case_names` in `src/utils/log_filter.rs`). A case keeps its reference until the server stops. The words of a decision's reasoning are not logged, at any level, only how many characters there are.
 
 A case that closed only because its request may not be sent again does not keep its class from being proposed again, as a new case.
-
-## Re-verified 2026-12-25 (`103423c7e`, the sight of the elevation actor)
-
-A request that not everybody may see is only looked up at the relay and not sent again. How a decision is signed and admitted did not change.
-
-**Not checked clause by clause.** Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`2b18d556c`, an approved case can wait)
-
-The new transitions and the text made anew are described in the note of this day; how a decision is signed and admitted did not change.
-
-**Not checked clause by clause.** Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`659a2720a`, an elevation applies exactly what was signed)
-
-The state table in `lifecycle.rs` has the same twenty moves; closing a case to propose it anew uses two of them. The note on applying exactly what was signed describes the code. Admission, approver labels and headset signing are unchanged.
-
-**Not checked clause by clause.** Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`6d39237a8`, tasks and results by headset)
-
-The human's own signer (D5) now also signs the card and the intent of a spoken task and the decision on an agent's result, each compared with what was shown after it is signed (ADR-2262, decisions 12 and 14; the dated note above). The routes for cases, their states and their checks are as before. `client.rs` can hand the relay an event once, read stored ones, and ask the forum.
-
-**Not checked clause by clause.** Checked by reading the diff.
-
-## Re-verified, 2026-12-26 at `d40acfde3`
-
-The person's signer now also signs the card and intent of a spoken task and the decision on an agent's result, each compared with what was asked for (`forum_task.rs`, `forum_result.rs`), and every decision in `hud_decisions.gd` takes the shared second press and signs the hash of its body. In `elevation_actor.rs` an approved case waits or closes if not everybody may see its text; it is still claimed from the store and confirmed with the forum directly before the pull request. The clauses hold.
-
-## Re-verified, 2026-12-26 at `4add2aef4`
-
-`elevation_actor.rs` changes the reason stored for a request that is not sent again, and no longer logs the reasoning of a decision. This makes the note "an elevation applies exactly what was signed" true for such a request too. `decision_elevation_actor.rs` logged the reasoning until this revision; both actors now share one line without it (`log_decision` in `case_application.rs`). D2 holds: the line in the log still has the approver's label. How a decision is signed, admitted and applied did not change. A decision is printed without the words of its reasoning (`RecordedDecision`'s `Debug`).
-
-**Not checked clause by clause.** Checked by reading the diff against the decision.

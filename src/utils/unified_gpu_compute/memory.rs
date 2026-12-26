@@ -5,6 +5,7 @@ use super::construction::UnifiedGPUCompute;
 use crate::models::constraints::ConstraintData;
 use crate::models::simulation_params::SimParams;
 use anyhow::{anyhow, Result};
+use cust::context::Context;
 use cust::memory::{CopyDestination, DeviceBuffer};
 use log::{debug, error, info, warn};
 use visionclaw_domain::weighting::{strength_minus_one, RepulsionMode};
@@ -366,6 +367,8 @@ impl UnifiedGPUCompute {
     }
 
     pub fn download_positions(&self, x: &mut [f32], y: &mut [f32], z: &mut [f32]) -> Result<()> {
+        let _ctx = Context::new(self.device)
+            .map_err(|e| anyhow!("Failed to set CUDA context for the positions: {}", e))?;
         // Device buffers may be overallocated (allocated_nodes > num_nodes).
         // Download the full buffer then truncate, or download exactly num_nodes.
         if x.len() == self.pos_in_x.len() {
@@ -389,6 +392,8 @@ impl UnifiedGPUCompute {
     }
 
     pub fn download_velocities(&self, x: &mut [f32], y: &mut [f32], z: &mut [f32]) -> Result<()> {
+        let _ctx = Context::new(self.device)
+            .map_err(|e| anyhow!("Failed to set CUDA context for the velocities: {}", e))?;
         if x.len() == self.vel_in_x.len() {
             checked_copy_to(&self.vel_in_x, x, "vel_in_x")?;
             checked_copy_to(&self.vel_in_y, y, "vel_in_y")?;

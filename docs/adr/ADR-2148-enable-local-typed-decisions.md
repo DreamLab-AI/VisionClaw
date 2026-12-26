@@ -103,42 +103,15 @@ after `client.ask(...)` has returned a model answer, either an `unsupported` cho
 (`crates/visionclaw-jev/src/lib.rs:89-97`). The model was therefore reached and its advice withheld, which is the
 advisory behaviour this record decides. Usefulness still awaits calibration (`review_trigger`).
 
-## Re-verification — 2026-11-05 (`81e711267`)
-
-Governed-path change since the last stamp: `src/handlers/jev_handler.rs` (`6b811f7a1`): `debug_assert!(MAX_PALETTE_CANDIDATES > 0)` becomes a `const { assert!(..) }` compile-time check; behaviour is identical. `docker-compose.unified.yml` and the `visionclaw-jev` wire and edge sources are unchanged. **Decision unaffected.**
-
-Re-run: `git diff 772039bd1..81e711267 -- docker-compose.unified.yml crates/visionclaw-jev/src/edge.rs src/handlers/jev_handler.rs crates/visionclaw-jev/src/wire.rs`. Read from the diff and the repair record; the repair's own test results are in that record and were not repeated here.
-
-## Re-verification — 2026-11-07 (`7bd25427e`)
-
-Governed-path change since `81e711267`: `bd170e81a` only (`cargo fmt --all`) in `crates/visionclaw-jev/src/edge.rs`, `crates/visionclaw-jev/src/wire.rs` and `src/handlers/jev_handler.rs`. I re-ran `rustfmt --edition 2021` on each Rust file as of `bd170e81a^` and got byte-for-byte what `bd170e81a` committed, so no Rust token changed. The `low-confidence` path cited at `edge.rs:191-204` is now `:207-222`: `client.ask(Item::EdgeMeaning, …)` is at `:207-209`, and `Fallback::LowConfidence` is returned on an `unsupported` choice or a domain/range rejection at `:218-222`. **Decision unaffected.** Re-run: `git diff 81e711267..7bd25427e -- <verified_paths>`. Checked by reading that diff and re-running rustfmt; no test was re-run for this stamp.
-
-**Owner ruling (2026-11-16).** `VISIONCLAW_JEV_ALLOW_CLOUD`, `LOOM_JEV_ALLOW_CLOUD` and `CODESCAPE_JEV_ALLOW_CLOUD` now default to 0 in `docker-compose.unified.yml`, `env.example` and `env.development.template`, reversing the default of 1 recorded above. With the default, an item marked local-only resolves no endpoint unless the backend is declared local (`AGENTBOX_SYSTEM_ONE_BACKEND_LOCAL=1` or `VISIONCLAW_JEV_LOCAL=1`) and takes its non-judge fallback (`crates/visionclaw-jev/src/config.rs`, `resolve`); items that are not local-only are unaffected. Setting a variable to 1 restores the earlier behaviour. The change takes effect at the next rebuild of the dev stack.
-
-
 ## Scoped source review — 2026-11-16 (local ontology feed)
 
 Reviewed the governed-path delta through `a45077526e9bad84163ccd0883c2fd1ff8a9378a`. `docker-compose.unified.yml` gains one environment default on the dev service, `ONTOLOGY_PULL_URL: "${ONTOLOGY_PULL_URL:-file:///vault/.ontology-release/current}"` (`:134`), with its comment (ADR-2106 amendment 2026-11-16). No service, profile, port, mount, build target or image changes. The Jev variables and the owner ruling recorded above are untouched. Decision intact.
 
 Re-verified 2026-11-17 at c143ef890: `docker-compose.unified.yml` dev service: `VISIONCLAW_DEV_MODE` default `:-0` and dev ports bound to `${VISIONCLAW_BIND:-127.0.0.1}`; the System One and JEV variables are untouched; this record makes no claim about it.
 
-## Re-verification — 2026-12-20 (`94038d579`)
+## Last check
 
-**Re-verified 2026-12-20 at `94038d579`.** `git diff c143ef890..a33927b16 -- docker-compose.unified.yml` (commits `fbb46da25`, `e067fac18`). The compose changes are the removal of the dev service's `agentbox/schema` bind mount, the `loom` port bind `${LOOM_BIND:-127.0.0.1}` and the `codescape` estate-scene repoint from `agentbox` to `stratum-extensions`; the System One and JEV settings are untouched. Anchors at `a33927b16`: the shared `x-system-one-environment` block (`AGENTBOX_SYSTEM_ONE_PROXY:-1`, endpoint `http://agentbox:8094/v1/systemone`, model `jev-latest`, `BACKEND_LOCAL:-0`) `docker-compose.unified.yml:7-11`, merged into the common block (`:14`), `loom` (`:400`) and `codescape` (`:488`); `VISIONCLAW_JEV:-1` `:24`, `VISIONCLAW_JEV_ALLOW_CLOUD:-0` `:25`, `VISIONCLAW_JEV_AUTO_MIN_CONFIDENCE` empty `:31`; `LOOM_JEV_ALLOW_CLOUD:-0` `:408`, `CODESCAPE_JEV:-1` `:517`, `CODESCAPE_JEV_ALLOW_CLOUD:-0` `:518`; the common block is applied to both application services (`:93`, `:279`). `crates/visionclaw-jev/src/edge.rs`, `wire.rs` and `src/handlers/jev_handler.rs` are unchanged in the range (`Fallback::LowConfidence` returns at `edge.rs:219`, `:222`). The decision (flags on, advisory `authority: none` edge route, automatic thresholds unset) holds. One related change sits outside the governed diff and is recorded because of the `review_trigger` "System One route moving off the shared agentbox proxy": `scripts/launch.sh` now lets `STRATUM_DECISIONS=local|openjev` overlay `stratum/providers/system-one/consumers.yaml` (`docker_compose`, `:412-430`) and checks the private decision network first (`check_decision_route`, `:826-855`); the default is `external`, so the compose route above is still the default and the trigger is not met. That overlay file is not tracked at `a33927b16` (no `stratum/` directory in `git ls-tree`), so the opt-in route cannot start from a clean checkout. Read from the diff and source only; no test or runtime check. Nothing in `a33927b16..94038d579` is the golden-thread branch `fix/golden-thread-2026-12-20` (2026-12-20) touches these governed paths.
-
-## Re-verified 2026-12-23 (`753963027`, access follows the stored role)
-
-Compose now gives a signed-in key with no stored role the Viewer role by default (ADR-2245). Nothing this record governs changed. Checked by reading the diff.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Checked 2026-12-26 at `2092e3cfe`, clause by clause
-
-**Holds as far as the source can show.** 13 clauses hold, 0 differ, 2 cannot be shown from the source, 2 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
-
-1 earlier section above said that the decision holds without recording a check of each clause; it says so now, and what it tells of diffs and test runs stands.
-
-Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+**Checked clause by clause on 2026-12-26 at `2092e3cfe`.** **Holds as far as the source can show.** 13 clauses hold, 0 differ, 2 cannot be shown from the source, 2 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
 **Not shown**
 
@@ -160,3 +133,10 @@ Where an earlier section says, in any wording, that the decision holds or is una
 - Neither the route nor the configuration creates graph writes or approves proposals (`jev_handler.rs`, `src/services/github_sync_service.rs:2866`)
 - Automatic thresholds remain unset pending calibration (`docker-compose.unified.yml:31`)
 - Model failures fall open (`jev_handler.rs`)
+
+**Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
+
+- **2026-11-07, `7bd25427e`.** **Owner ruling (2026-11-16).** `VISIONCLAW_JEV_ALLOW_CLOUD`, `LOOM_JEV_ALLOW_CLOUD` and `CODESCAPE_JEV_ALLOW_CLOUD` now default to 0 in `docker-compose.unified.yml`, `env.example` and `env.development.template`, reversing the default of 1 recorded above. With the default, an item marked local-only resolves no endpoint unless the backend is declared local (`AGENTBOX_SYSTEM_ONE_BACKEND_LOCAL=1` or `VISIONCLAW_JEV_LOCAL=1`) and takes its non-judge fallback (`crates/visionclaw-jev/src/config.rs`, `resolve`); items that are not local-only are unaffected. Setting a variable to 1 restores the earlier behaviour. The change takes effect at the next rebuild of the dev stack.
+- **2026-12-20, `94038d579`.** One related change sits outside the governed diff and is recorded because of the `review_trigger` "System One route moving off the shared agentbox proxy": `scripts/launch.sh` now lets `STRATUM_DECISIONS=local|openjev` overlay `stratum/providers/system-one/consumers.yaml` (`docker_compose`, `:412-430`) and checks the private decision network first (`check_decision_route`, `:826-855`); the default is `external`, so the compose route above is still the default and the trigger is not met. That overlay file is not tracked at `a33927b16` (no `stratum/` directory in `git ls-tree`), so the opt-in route cannot start from a clean checkout.
+
+**Earlier wording.** This entry replaced 5 sections on 2026-12-26; 1 of them said that they were not checked clause by clause or against the decision. Their full text, with test counts and moved line numbers, is in `git show 82fceb5d2:docs/adr/ADR-2148-enable-local-typed-decisions.md`; a pointer elsewhere in this record to a re-verification means that text.

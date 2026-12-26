@@ -103,8 +103,11 @@ pub struct PhysicsStats {
     pub nodes_count: u32,
     pub edges_count: u32,
 
+    /// Mean speed and summed kinetic energy (`0.5·|v|²`): read from the card now, or from the
+    /// last good frame while the card is busy. NaN if neither is there.
     pub average_velocity: f32,
     pub kinetic_energy: f32,
+    /// NaN: nobody measures it.
     pub total_forces: f32,
 
     pub last_step_duration_ms: f32,
@@ -2012,7 +2015,7 @@ impl ForceComputeActor {
     }
 
     fn get_physics_stats(&self) -> PhysicsStats {
-        let (average_velocity, kinetic_energy, total_forces) = self.calculate_physics_metrics();
+        let (average_velocity, kinetic_energy) = self.calculate_physics_metrics();
 
         let fps = if self.last_step_duration_ms > 0.0 {
             1000.0 / self.last_step_duration_ms
@@ -2030,7 +2033,7 @@ impl ForceComputeActor {
 
             average_velocity,
             kinetic_energy,
-            total_forces,
+            total_forces: f32::NAN,
 
             last_step_duration_ms: self.last_step_duration_ms,
             fps,
@@ -2039,80 +2042,27 @@ impl ForceComputeActor {
         }
     }
 
-    /// Calculate physics metrics from GPU state
-    /// Uses try_lock() to avoid blocking Tokio threads - returns estimates if GPU is busy
-    fn calculate_physics_metrics(&self) -> (f32, f32, f32) {
-        // Use try_lock() to avoid blocking - if GPU is busy, return estimates
-        if let Some(ctx) = &self.shared_context {
-            if let Ok(unified_compute) = ctx.unified_compute.try_lock() {
-                return self.extract_gpu_metrics(&unified_compute);
-            }
-            // GPU mutex busy, fall through to estimates
-        }
-
-        // Return estimates when GPU access not available
-        let estimated_velocity = self.simulation_params.max_velocity * 0.3;
-        let estimated_kinetic_energy =
-            0.5 * (self.gpu_state.num_nodes as f32) * estimated_velocity.powi(2);
-        let estimated_total_forces =
-            self.simulation_params.spring_k * (self.gpu_state.num_edges as f32) * 0.5;
-
-        (
-            estimated_velocity,
-            estimated_kinetic_energy,
-            estimated_total_forces,
-        )
+    /// Mean speed and summed kinetic energy, as measured: from the card, or from the last good
+    /// frame if the card is busy or cannot be read, or NaN if there is none. Never waits.
+    fn calculate_physics_metrics(&self) -> (f32, f32) {
+        let now = self
+            .shared_context
+            .as_ref()
+            .and_then(|ctx| lock_unless_busy(&ctx.unified_compute))
+            .and_then(|engine| Self::extract_gpu_metrics(&engine));
+        now.or_else(|| speed_and_energy(self.last_good_positions.iter().map(|&(_, _, v)| v)))
+            .unwrap_or((f32::NAN, f32::NAN))
     }
 
     fn extract_gpu_metrics(
-        &self,
-        unified_compute: &crate::utils::unified_gpu_compute::UnifiedGPUCompute,
-    ) -> (f32, f32, f32) {
-        let num_nodes = unified_compute.num_nodes;
-
-        let mut vel_x = vec![0.0f32; num_nodes];
-        let mut vel_y = vec![0.0f32; num_nodes];
-        let mut vel_z = vec![0.0f32; num_nodes];
-
-        if unified_compute
-            .download_velocities(&mut vel_x, &mut vel_y, &mut vel_z)
-            .is_ok()
-        {
-            let total_velocity: f32 = vel_x
-                .iter()
-                .zip(&vel_y)
-                .zip(&vel_z)
-                .map(|((vx, vy), vz)| (vx * vx + vy * vy + vz * vz).sqrt())
-                .sum();
-            let average_velocity = if num_nodes > 0 {
-                total_velocity / num_nodes as f32
-            } else {
-                0.0
-            };
-
-            let kinetic_energy: f32 = vel_x
-                .iter()
-                .zip(&vel_y)
-                .zip(&vel_z)
-                .map(|((vx, vy), vz)| 0.5 * (vx * vx + vy * vy + vz * vz))
-                .sum();
-
-            let estimated_total_forces =
-                total_velocity * self.simulation_params.damping * num_nodes as f32;
-
-            (average_velocity, kinetic_energy, estimated_total_forces)
-        } else {
-            let estimated_velocity = self.simulation_params.max_velocity * 0.3;
-            let estimated_kinetic_energy = 0.5 * (num_nodes as f32) * estimated_velocity.powi(2);
-            let estimated_total_forces =
-                self.simulation_params.spring_k * (self.gpu_state.num_edges as f32) * 0.5;
-
-            (
-                estimated_velocity,
-                estimated_kinetic_energy,
-                estimated_total_forces,
-            )
-        }
+        engine: &crate::utils::unified_gpu_compute::UnifiedGPUCompute,
+    ) -> Option<(f32, f32)> {
+        let [mut x, mut y, mut z] = [0; 3].map(|_| vec![0.0f32; engine.num_nodes]);
+        engine
+            .download_velocities(&mut x, &mut y, &mut z)
+            .inspect_err(|e| warn!("ForceComputeActor: velocities not read: {e:#}"))
+            .ok()?;
+        speed_and_energy((0..x.len()).map(|i| Vec3::new(x[i], y[i], z[i])))
     }
 
     fn calculate_gpu_utilization(&self, execution_time_ms: f64) -> f32 {
@@ -4375,8 +4325,8 @@ impl Handler<crate::actors::messages::ResetPositions> for ForceComputeActor {
 // Phase 5: GPU Backpressure - Token Bucket Flow Control Handler
 // =============================================================================
 
-/// Handler for RunAnomalyDetection - delegates anomaly detection to GPU compute
-/// Supports LocalOutlierFactor (LOF) and ZScore methods via the unified GPU compute engine
+/// The same detection as `AnomalyDetectionActor`, which the server asks. Only that actor writes
+/// the scores to the shared node analytics.
 impl Handler<RunAnomalyDetection> for ForceComputeActor {
     type Result = ResponseActFuture<Self, Result<AnomalyResult, String>>;
 
@@ -4404,190 +4354,13 @@ impl Handler<RunAnomalyDetection> for ForceComputeActor {
         }
 
         let params = msg.params;
-        let num_nodes = self.gpu_state.num_nodes;
-        let start_time = Instant::now();
-
-        let fut = async move {
-            let unified_compute_arc = shared_context.unified_compute.clone();
-
-            type AnomalyBlockingResult = (
-                Option<Vec<f32>>,
-                Option<Vec<f32>>,
-                Vec<crate::actors::gpu::anomaly_detection_actor::AnomalyNode>,
-                f32,
-                AnomalyDetectionMethod,
-            );
-
-            let blocking_result = tokio::task::spawn_blocking(move || -> Result<AnomalyBlockingResult, String> {
-                let mut unified_compute = match unified_compute_arc.lock() {
-                    Ok(guard) => guard,
-                    Err(poisoned) => {
-                        error!("ForceComputeActor: GPU mutex was POISONED — recovering for anomaly detection. GPU state may be corrupt.");
-                        poisoned.into_inner()
-                    }
-                };
-
-                match params.method {
-                    AnomalyMethod::LocalOutlierFactor => {
-                        // An all-pairs step builds no grid, and LOF reads one.
-                        unified_compute
-                            .ensure_spatial_grid()
-                            .map_err(|e| format!("spatial grid for LOF: {e}"))?;
-                        let lof_result = unified_compute
-                            .run_lof_anomaly_detection(params.k_neighbors, params.threshold)
-                            .map_err(|e| format!("GPU LOF detection failed: {}", e))?;
-
-                        let lof_scores = lof_result.0;
-                        let mut anomalies = Vec::new();
-
-                        for (node_id, &score) in lof_scores.iter().enumerate() {
-                            if score > params.threshold {
-                                anomalies.push(
-                                    crate::actors::gpu::anomaly_detection_actor::AnomalyNode {
-                                        node_id: node_id as u32,
-                                        anomaly_score: score,
-                                        reason: format!(
-                                            "LOF score {:.3} exceeds threshold {:.3}",
-                                            score, params.threshold
-                                        ),
-                                        anomaly_type: "outlier".to_string(),
-                                        severity: if score > params.threshold * 3.0 {
-                                            "high"
-                                        } else {
-                                            "medium"
-                                        }
-                                        .to_string(),
-                                        explanation: format!(
-                                            "LOF anomaly detected with score {:.3}",
-                                            score
-                                        ),
-                                        features: vec![
-                                            "lof_score".to_string(),
-                                            "local_density".to_string(),
-                                        ],
-                                    },
-                                );
-                            }
-                        }
-
-                        Ok((
-                            Some(lof_scores),
-                            None::<Vec<f32>>,
-                            anomalies,
-                            params.threshold,
-                            AnomalyDetectionMethod::LOF,
-                        ))
-                    }
-                    AnomalyMethod::ZScore => {
-                        let feature_data = params.feature_data.unwrap_or_else(|| {
-                            (0..num_nodes)
-                                .map(|i| {
-                                    (i as f32 + 1.0) / num_nodes as f32
-                                        + (i as f32).sin() * 0.1
-                                        + (i as f32).cos() * 0.05
-                                })
-                                .collect()
-                        });
-
-                        let z_scores = unified_compute
-                            .run_zscore_anomaly_detection(&feature_data)
-                            .map_err(|e| format!("GPU Z-Score detection failed: {}", e))?;
-
-                        let mut anomalies = Vec::new();
-
-                        for (node_id, &score) in z_scores.iter().enumerate() {
-                            let abs_score = score.abs();
-                            if abs_score > params.threshold {
-                                anomalies.push(
-                                    crate::actors::gpu::anomaly_detection_actor::AnomalyNode {
-                                        node_id: node_id as u32,
-                                        anomaly_score: abs_score,
-                                        reason: format!(
-                                            "Z-score {:.3} exceeds threshold {:.3}",
-                                            abs_score, params.threshold
-                                        ),
-                                        anomaly_type: "statistical_outlier".to_string(),
-                                        severity: if abs_score > params.threshold * 2.0 {
-                                            "high"
-                                        } else {
-                                            "medium"
-                                        }
-                                        .to_string(),
-                                        explanation: format!(
-                                            "Statistical anomaly detected with Z-score {:.3}",
-                                            score
-                                        ),
-                                        features: vec![
-                                            "z_score".to_string(),
-                                            "statistical_deviation".to_string(),
-                                        ],
-                                    },
-                                );
-                            }
-                        }
-
-                        Ok((
-                            None::<Vec<f32>>,
-                            Some(z_scores),
-                            anomalies,
-                            params.threshold,
-                            AnomalyDetectionMethod::ZScore,
-                        ))
-                    }
-                }
-            })
-            .await;
-
-            match blocking_result {
-                Ok(inner_result) => {
-                    let (lof_scores, zscore_values, anomalies, threshold, method) = inner_result?;
-                    let computation_time = start_time.elapsed();
-                    let anomalies_count = anomalies.len();
-                    let avg_score = if !anomalies.is_empty() {
-                        anomalies.iter().map(|a| a.anomaly_score).sum::<f32>()
-                            / anomalies.len() as f32
-                    } else {
-                        0.0
-                    };
-                    let max_score = anomalies
-                        .iter()
-                        .map(|a| a.anomaly_score)
-                        .fold(0.0f32, f32::max);
-                    let min_score = anomalies
-                        .iter()
-                        .map(|a| a.anomaly_score)
-                        .fold(f32::INFINITY, f32::min);
-
-                    Ok(AnomalyResult {
-                        lof_scores,
-                        local_densities: None,
-                        zscore_values,
-                        anomaly_threshold: threshold,
-                        num_anomalies: anomalies_count,
-                        anomalies,
-                        stats: AnomalyDetectionStats {
-                            total_nodes_analyzed: num_nodes,
-                            anomalies_found: anomalies_count,
-                            detection_threshold: threshold,
-                            computation_time_ms: computation_time.as_millis() as u64,
-                            method: method.clone(),
-                            average_anomaly_score: avg_score,
-                            max_anomaly_score: max_score,
-                            min_anomaly_score: if min_score == f32::INFINITY {
-                                0.0
-                            } else {
-                                min_score
-                            },
-                        },
-                        method,
-                        threshold,
-                    })
-                }
-                Err(join_err) => Err(format!("GPU blocking task panicked: {}", join_err)),
-            }
+        let threshold = params.threshold;
+        let started = Instant::now();
+        let detection = async move {
+            let detection = super::anomaly_detection_actor::detect(shared_context, params).await?;
+            Ok(detection.into_result(threshold, started.elapsed().as_millis() as u64))
         };
-
-        Box::pin(fut.into_actor(self).map(|result, _actor, _ctx| result))
+        Box::pin(detection.into_actor(self))
     }
 }
 
@@ -5246,6 +5019,15 @@ mod changed_fields_tests {
         new.force_settings.repulsion_cross_domain += 1.0;
         assert_eq!(changed_gpu_fields(&cur, &new), ["repulsion_cross_domain"]);
     }
+}
+
+/// The mean speed and the summed kinetic energy (`0.5·|v|²`). `None` without any node.
+fn speed_and_energy(velocities: impl ExactSizeIterator<Item = Vec3>) -> Option<(f32, f32)> {
+    let nodes = velocities.len();
+    let (speed, energy) = velocities.fold((0.0, 0.0), |(speed, energy), v| {
+        (speed + v.length(), energy + 0.5 * v.length_squared())
+    });
+    (nodes > 0).then(|| (speed / nodes as f32, energy))
 }
 
 /// The lock, or `None` while another thread holds it. A panic elsewhere poisons a lock for good,
@@ -8264,6 +8046,115 @@ mod wake_tests {
             .await
             .unwrap();
             assert!(warmup(&a).await > 0);
+        }
+    }
+}
+
+#[cfg(test)]
+mod measured_figures_tests {
+    use super::super::clustering_actor::gpu_fixture::{context, lcg};
+    use super::*;
+
+    fn figures(actor: &mut ForceComputeActor) -> [f32; 3] {
+        let stats = actor.get_physics_stats();
+        [
+            stats.average_velocity,
+            stats.kinetic_energy,
+            stats.total_forces,
+        ]
+    }
+
+    #[test]
+    fn without_a_reading_the_last_frame_is_reported_or_nothing() {
+        let mut actor = ForceComputeActor::headless();
+        actor.gpu_state.num_nodes = 2;
+        actor.gpu_state.num_edges = 2;
+        let unmeasured = figures(&mut actor);
+        assert!(
+            unmeasured.iter().all(|f| f.is_nan()),
+            "nothing was measured, yet: {unmeasured:?}"
+        );
+
+        actor.last_good_positions = vec![
+            (0, Vec3::ZERO, Vec3::new(3.0, 4.0, 0.0)),
+            (1, Vec3::ZERO, Vec3::new(0.0, 0.0, 1.0)),
+        ];
+        let last = figures(&mut actor);
+        assert_eq!(last[..2], [3.0, 13.0], "speeds 5 and 1");
+        assert!(last[2].is_nan(), "nobody measures the forces");
+    }
+
+    /// The card is read from a thread that never used it, then is busy, then is read again.
+    #[test]
+    #[ignore = "needs a CUDA device: run with --ignored on a GPU"]
+    fn a_busy_card_gives_the_last_frame_and_a_free_one_its_own_figures() {
+        use cust::memory::CopyDestination;
+        let engine = context(&[7, 9], &[[0.0; 3], [9.0; 3]], &[(0, 1)]);
+        {
+            let mut gpu = engine.unified_compute.lock().unwrap();
+            let mut speeds = vec![0.0f32; gpu.vel_in_x.len()];
+            speeds[..2].copy_from_slice(&[2.0, 4.0]);
+            gpu.vel_in_x.copy_from(&speeds).unwrap();
+        }
+        let mut actor = ForceComputeActor::headless();
+        actor.gpu_state.num_nodes = 2;
+        actor.shared_context = Some(engine.clone());
+        actor.last_good_positions = vec![(7, Vec3::ZERO, Vec3::X), (9, Vec3::ZERO, Vec3::X)];
+        let read = |actor: &mut ForceComputeActor| {
+            std::thread::scope(|s| s.spawn(|| figures(actor)).join().unwrap())
+        };
+        let free = read(&mut actor);
+        let busy = {
+            let _held = engine.unified_compute.lock().unwrap();
+            read(&mut actor)
+        };
+        println!("free {free:?}, busy {busy:?}");
+        assert_eq!(free[..2], [3.0, 10.0], "speeds 2 and 4");
+        assert_eq!(busy[..2], [1.0, 1.0], "the last frame's speeds, 1 and 1");
+    }
+
+    /// The same request to this actor and to the one the server asks.
+    #[actix::test]
+    #[ignore = "needs a CUDA device: run with --ignored on a GPU"]
+    async fn both_anomaly_routes_find_the_same_node() {
+        use super::super::anomaly_detection_actor::AnomalyDetectionActor;
+        let mut seed = 3u64;
+        let mut points: Vec<[f32; 3]> = (0..400)
+            .map(|_| [0; 3].map(|_: i32| (lcg(&mut seed) - 0.5) * 200.0))
+            .collect();
+        points[7] = [390.0; 3];
+        let ids: Vec<u32> = (0..400).map(|slot| 5_000 + slot * 3).collect();
+        let engine = context(&ids, &points, &[(0, 1)]);
+        let mut actor = ForceComputeActor::headless();
+        actor.gpu_state.num_nodes = 400;
+        actor.shared_context = Some(engine.clone());
+        let actor = actor.start();
+        let other = AnomalyDetectionActor::new().start();
+        let given = other.send(SetSharedGPUContext {
+            context: engine,
+            graph_service_addr: None,
+            correlation_id: None,
+        });
+        given.await.unwrap().unwrap();
+        for method in [AnomalyMethod::LocalOutlierFactor, AnomalyMethod::ZScore] {
+            let request = || RunAnomalyDetection {
+                params: AnomalyParams {
+                    method: method.clone(),
+                    k_neighbors: 20,
+                    radius: None,
+                    feature_data: None,
+                    threshold: 2.0,
+                },
+            };
+            let nodes = |result: AnomalyResult| -> Vec<(u32, f32)> {
+                let found = result.anomalies.iter();
+                found.map(|a| (a.node_id, a.anomaly_score)).collect()
+            };
+            let here = nodes(actor.send(request()).await.unwrap().unwrap());
+            let there = nodes(other.send(request()).await.unwrap().unwrap());
+            println!("{method:?}: here {here:?}, there {there:?}");
+            assert!(there.iter().any(|&(id, _)| id == 5_021), "{method:?}");
+            assert_eq!(here, there, "{method:?}");
         }
     }
 }

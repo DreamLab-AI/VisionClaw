@@ -114,110 +114,9 @@ consistency and stale-map retirement across clients remain unaddressed; those ar
 allocator and session-lifecycle concerns rather than encoder-boundary ones.
 `implementation_status` is unchanged.
 
-## Re-verification — 2026-09-05 at b0bc275f6501aae7751b85a72ce15fe1e730e7e8
+## Last check
 
-
-**Range note.** `bed6b617d..b0bc275f6` is `cargo fmt --all` plus the test-side
-fixes that made `--all-targets` build; **no production logic changed**. Verified,
-not assumed: comparing every changed file with all whitespace stripped leaves
-only rustfmt artefacts — struct-literal reflow, import/module reordering and
-added trailing commas. The largest single case,
-`src/models/simulation_params.rs` (+303/-70 raw), is the `SIMPARAMS_MANIFEST`
-literal reflowed one-field-per-line: its field names and byte offsets hash
-identically on both sides. Citations below are
-therefore re-derived line numbers over unchanged code, not new findings.
-
-**Governed change since `eac011303`:** `src/utils/binary_protocol.rs` only.
-
-**The 26-bit contract is unchanged.** `NODE_ID_MASK = 0x03FFFFFF` at `:29` with
-the ceiling documented at `:27-28`; `AGENT_NODE_FLAG = 0x80000000` (`:18`),
-`KNOWLEDGE_NODE_FLAG = 0x40000000` (`:19`), ontology subtypes on bits 26-28
-(`:21`). Decode still strips flags via `& NODE_ID_MASK` (`:241`, `:253`).
-
-**The Verification block above is now understated and is corrected here.** It
-says "the five `set_*_flag` setters" carry the overflow guard. At HEAD there are
-**six** guarded branches, all routed through one helper
-`enforce_wire_id_bounds(node_id, WireIdClass)` (`:192-213`), whose behaviour is
-identical in debug and release — `debug_assert!` at `:194-199`, then
-`remap_wire_id` (`:224-226`) and an unconditional `log::error!` at `:204` naming
-the class and both ids before masking:
-
-| Branch | Site | Class |
-|---|---|---|
-| `set_agent_flag` | `:229` | `WireIdClass::Agent` |
-| `set_knowledge_flag` | `:233` | `WireIdClass::Knowledge` |
-| `set_ontology_class_flag` | `:283` | `WireIdClass::OntologyClass` |
-| `set_ontology_individual_flag` | `:287` | `WireIdClass::OntologyIndividual` |
-| `set_ontology_property_flag` | `:291` | `WireIdClass::OntologyProperty` |
-| untyped encoder branch | `:470` | `WireIdClass::Untyped` |
-
-The sixth row is the release-build gap the 2026-09-04 closeout identified — the
-untyped branch previously `debug_assert!`ed and then forwarded an over-range id
-**unchanged** onto the wire. It is closed: the untyped path now masks and logs
-like every other class. `WireIdClass` is defined at `:145-165`.
-
-**Consequences text still accurate:** the release guard logs and truncates; it
-does not reject. A hard `Result`-returning setter remains the open hardening
-tracked by `review_trigger`, and the node count is nowhere near 2^26.
-
-**Commands run:** `git diff --stat eac011303..HEAD -- src/utils/binary_protocol.rs`;
-`grep -n 'NODE_ID_MASK|AGENT_NODE_FLAG|KNOWLEDGE_NODE_FLAG|enforce_wire_id_bounds|
-remap_wire_id|WireIdClass|fn set_.*flag' src/utils/binary_protocol.rs`;
-`cargo test --lib --no-default-features binary_protocol` → **38 passed, 0
-failed**, including the `remap_wire_id` all-classes suite at `:785-800`.
-
-## Re-verification — 2026-09-21 at 997440cd0717d4c5f9341369571fc69fcf5a38d6
-
-**Governed change since `b0bc275f6`:** `src/utils/binary_protocol.rs` (+64) —
-`encode_node_data_extended_with_sssp` gained an arm before the untyped branch:
-an id whose bits 26-31 already form a recognised class pattern
-(`get_node_type(id) != NodeType::Unknown`) is forwarded unchanged. Callers that
-stamp the class flag themselves (`position_updates.rs`, `actor_messages.rs`)
-pass empty class sets, so their ids reached the over-range check with the flag
-bits set: that panicked every broadcast in debug builds (each XR client saw a
-2 s "connection reset" loop, 2026-09-08) and would have stripped the class flag
-in release.
-
-**Decision refined, not contradicted.** A stamped id is not an over-range id, so
-excluding it from the ceiling check is the ceiling being applied correctly.
-`NODE_ID_MASK = 0x03FFFFFF` is unchanged (`:29`); a compact raw id never carries
-bits 26-31, and a raw id with a high bit that is *not* a class pattern still
-takes the loud path — the added test asserts `get_node_type(0x2000_0001)` is
-`Unknown` and that `remap_wire_id` still reports the overflow. The
-debug_assert-plus-`log::error!`-then-mask behaviour for genuine over-range ids
-stands. `verified_commit` moved to the CI-repair commit.
-
-## Re-verification — 2026-10-07 (clippy sweep)
-
-At f6a502e47, the `chore/clippy-sweep` branch (194ea20f0..f6a502e47) changes the governed paths for lint only: `src/utils/binary_protocol.rs`: `encode_node_data_extended_with_sssp` takes the five class-id sets as one `NodeClassIds` struct; the flag precedence and encoded bytes are unchanged. No decision-relevant behaviour changed. `cargo test --workspace --tests`: 3239 passed, 0 failed, 83 ignored (3260 at 194ea20f0; the 21 removed tests covered deleted dead modules outside this record). **Still holds.**
-
-## Re-verification — 2026-10-07 at 3b3ee7779 (clippy sweep, round 2)
-
-`chore/clippy-sweep` (merged with main at c025c1694) changes this record's governed paths only as follows:
-
-- `src/utils/binary_protocol.rs`: deletes the unused V2 item-size and alias constants; the V3 52-byte `const` assertion and all encoders/decoders are untouched.
-
-None of these changes touches the decision this record makes. Every deletion had no caller in any build (debug, release, `--features redis`). `cargo clippy --workspace --all-targets -- -D warnings` is clean in debug and release; `cargo test --workspace --tests` on the merged tree: 3242 passed, 0 failed, 83 ignored. **Still holds.**
-
-## Re-checked at b4a175412 (2026-10-19)
-
-Governed change since `3b3ee7779`: `src/utils/binary_protocol.rs` gains test code only (`broadcast_ack_wire_tests`); no production line of the ID path changed. **Holds.** Fresh anchors in `src/utils/binary_protocol.rs`: `AGENT_NODE_FLAG` `:17`, `KNOWLEDGE_NODE_FLAG` `:18`, ontology flags `:21-24`, `NODE_ID_MASK = 0x03FFFFFF` `:28`; `WireIdClass` `:138`; `enforce_wire_id_bounds` `:184-208` (`debug_assert!` then unconditional `error!` then mask via `remap_wire_id` `:217-219`); typed setters `set_agent_flag` `:221`, `set_knowledge_flag` `:225`, `set_ontology_class/individual/property_flag` `:275-285`; `clear_all_flags` `:233`, `get_actual_node_id` `:245`; encoder stamped-id arm `:470-479` and untyped branch `:486-491`; `to_wire_id_v2` `:310` (identity). The remap-not-reject behaviour and the six guarded branches are as recorded. No hard-reject has landed; that hardening stays open.
-
-## Re-verification — 2026-12-23 (`1b3873f23`)
-
-Branch `revamp/stream-delivery`. Governed changes since `2107637d6`:
-
-- `src/utils/binary_protocol.rs`: ids are stamped by `NodeClassFlags::stamp`, which calls the same five typed setters in the same order of precedence, forwards an id its caller already stamped, and otherwise applies `enforce_wire_id_bounds`. The masks, the setters and the bound check are untouched.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff of the governed paths. At this commit the server library's tests gave 2322 passed, 0 failed, 30 ignored.
-
-## Checked 2026-12-26 at `2092e3cfe`, clause by clause
-
-**Holds as far as the source can show.** 11 clauses hold, 0 differ, 1 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
-
-1 earlier section above said that the decision holds without recording a check of each clause; it says so now, and what it tells of diffs and test runs stands.
-
-Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+**Checked clause by clause on 2026-12-26 at `2092e3cfe`.** **Holds as far as the source can show.** 11 clauses hold, 0 differ, 1 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
 **Not shown**
 
@@ -236,3 +135,10 @@ Where an earlier section says, in any wording, that the decision holds or is una
 - An unclassified id whose high bits look like a class is forwarded unchanged and unlogged (`graph_state_actor.rs:217-251`)
 - An over-range id is remapped, not rejected; no hard reject has landed (by search)
 - No URN travels in a position record (`src/actors/client_coordinator_actor.rs:770`)
+
+**Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
+
+- **2026-09-05, `b0bc275f6`.** **The Verification block above is now understated and is corrected here.** It says "the five `set_*_flag` setters" carry the overflow guard. At HEAD there are **six** guarded branches, all routed through one helper `enforce_wire_id_bounds(node_id, WireIdClass)` (`:192-213`), whose behaviour is identical in debug and release — `debug_assert!` at `:194-199`, then `remap_wire_id` (`:224-226`) and an unconditional `log::error!` at `:204` naming the class and both ids before masking: **Consequences text still accurate:** the release guard logs and truncates; it does not reject. A hard `Result`-returning setter remains the open hardening tracked by `review_trigger`, and the node count is nowhere near 2^26.
+- **2026-09-21, `997440cd0`.** **Governed change since `b0bc275f6`:** `src/utils/binary_protocol.rs` (+64) — `encode_node_data_extended_with_sssp` gained an arm before the untyped branch: an id whose bits 26-31 already form a recognised class pattern (`get_node_type(id) != NodeType::Unknown`) is forwarded unchanged. **Decision refined, not contradicted.** A stamped id is not an over-range id, so excluding it from the ceiling check is the ceiling being applied correctly. `NODE_ID_MASK = 0x03FFFFFF` is unchanged (`:29`); a compact raw id never carries bits 26-31, and a raw id with a high bit that is *not* a class pattern still takes the loud path — the added test asserts `get_node_type(0x2000_0001)` is `Unknown` and that `remap_wire_id` still reports the overflow.
+
+**Earlier wording.** This entry replaced 7 sections on 2026-12-26; 1 of them said that they were not checked clause by clause or against the decision. Their full text, with test counts and moved line numbers, is in `git show 82fceb5d2:docs/adr/ADR-2024-wire-node-id-26bit.md`; a pointer elsewhere in this record to a re-verification means that text.

@@ -11,14 +11,10 @@ fn ptx_module_loads_and_kernels_present() {
         return;
     };
 
-    // 1) Load PTX (build-time path or runtime nvcc fallback)
+    // 1) Load PTX (the build's own, or a shipped copy)
     let ptx = match visionclaw_server::utils::ptx::load_ptx_sync() {
         Ok(s) => {
-            println!(
-                "[PTX-SMOKE] PTX loaded ({} bytes), arch=sm_{}",
-                s.len(),
-                visionclaw_server::utils::ptx::effective_cuda_arch()
-            );
+            println!("[PTX-SMOKE] PTX loaded ({} bytes)", s.len());
             s
         }
         Err(e) => {

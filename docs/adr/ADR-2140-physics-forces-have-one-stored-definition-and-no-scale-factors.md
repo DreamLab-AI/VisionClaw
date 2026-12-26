@@ -9,7 +9,7 @@ evidence_class: source+test
 acceptance_boundary: local runs only, not deployed to any running server or headset. The GPU receipt (adr_2140_layout_mode_gpu_tests) drives merge_physics_patch, not the HTTP handler, because apply_physics_patch needs a live AppState; no test builds an AppState, so the quality-gate handler's decision is tested as a pure function (layout_mode_to_forward) and reset_layout's as reset_document_for, not through the HTTP handlers. The boot path is tested at the repository load (load_all_settings against a store holding only the physics row, and one with frozen leaves) which is what the settings actor calls at startup; OptimizedSettingsActor and AppState::new are not booted. The client round trip is pinned by unit tests, not a browser against a live backend; the removed sssp/params routes are shown absent by a routing test, not by a deployed 404.
 supersedes: []
 superseded_by: []
-verified_commit: d40acfde3d141ee112a87db48bd6075e6cb61342
+verified_commit: 69b3c73b471d37fc97a2db14a1dc114a74eb3879
 verified_paths: [src/handlers/layout_handler.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_restore.rs, crates/visionclaw-domain/src/types/layout.rs, src/utils/unified_gpu_compute/execution.rs, src/adapters/sqlite_settings_repository.rs, src/handlers/api_handler/analytics/sssp_handlers.rs, src/settings/api/settings_routes.rs, crates/visionclaw-domain/src/types/physics_config.rs, src/models/simulation_params.rs, crates/visionclaw-domain/src/models/simulation_params.rs, docs/reference/physics-parameters.md]
 owner: jjohare
 review_trigger: any new force, any new place that holds a physics value, any multiplier or clamp between the settings store and the GPU
@@ -179,27 +179,9 @@ Not reachable on the live store (one full `physics` row, written whole by `AppSt
 
 Item 2 ("applied exactly as stored") does not apply while a node is held or for the 2 s settle window after a release: ADR-2169 floors `global_speed` at 2.0 for that span (owner-accepted 2026-11-01). `damping` is never overridden; the owner dropped the settle-window damping cap on 2026-11-01. `get_layout_status` now reports the GPU actor's iterations, settled flag and kinetic energy. While a node is held the spring term also runs with `spring_k` and `max_force` multiplied by `HOLD_SPRING_GAIN` (20) and the Verlet integrator, and through the settle window Verlet alone; the springs end at release so a dropped node is placed (ADR-2169 items 8 and 9, owner 2026-11-01). The held gain is not only a raised cap: `max_force` is also the coefficient of the hard overlap push and the boundary force, so while a node is held those are multiplied by the gain too, and in Hooke mode so are the stored springs. Constraints are untouched by a hold: they act at their stored strength through holds, the settle window and warm-up (ADR-2173). The stored document is untouched. Re-verified at `e2afd65d6` for the paths ADR-2169 and ADR-2173 changed (`force_compute_actor.rs`, `layout_handler.rs`, `execution.rs`).
 
-## Re-verification — 2026-10-31 (`f1fa1862c`)
-
-Re-verified 2026-11-01 after merging xr/grab-server (ADR-2169), xr/grab-client (ADR-2172), client/three-0187 and docs/splat-adr, each Opus-reviewed (R15/R16/R17). The governed-path changes are those merges: drag holds and release in the GPU actor and socket handler, the held-only global_speed floor, two-hand grab and the edge breathe in the XR client, and the ADR 2168->2172 comment renames. This record's own claims are unchanged. Evidence on the merged tree: `cargo test --lib` 1768 passed, 0 failed (GPU 1); vitest 142 files / 1468 (installed three 0.183; the 0.187 run is on client/three-0187); XR GUT 522 passing on 4.6.1 and 4.8 at the grab-client head. Re-run: `git diff 2257ee7fa..f1fa1862c -- <governed path>`.
-
 ## Re-stamp — 2026-11-01 (`e2afd65d6`)
 
 Re-verified after the phys/integrate branch: the governed-path changes since `f1fa1862c` are the branch's hold-spring and constraint-index work plus the change-only constraint upload. This record's claims are unchanged apart from the wording in "Amended by ADR-2169": the held gain also scales the overlap push, the boundary force and, in Hooke mode, the stored springs, and constraints are not part of the hold. Re-run: `git diff --stat f1fa1862c e2afd65d6 -- src/actors/gpu/force_compute_actor.rs src/utils/unified_gpu_compute/execution.rs`.
-
-## Re-verification — 2026-11-07 (`7bd25427e`)
-
-Governed-path changes since `e2afd65d6`:
-- **`bounds_size` default 400 → 1600** (`b11d8cba1`, `crates/visionclaw-domain/src/types/physics_config.rs:112-114` and `:548`). The reason is measured on main, as Decision 6 requires: a 10k-node graph had its p5/p95 pinned at ±400 and read as an edge slab, and at 1600 the layout settled into a round cloud. The commit records the measurement, and ADR-2181 carries the note. The value is still applied as stored, with no scale factor. **Drift, reported, not fixed here:** the calibration comment beside the default (`physics_config.rs:546-547`) still says the graph sits "well inside the ~400u soft-cube bounds". The commit also raised the client default and the registry slider by hand (`client/src/api/settings/defaults.ts`, `registry/groups/motion.ts`, `settings-manifest.json`). Those are copies of the default, not stored values, so Decision 1 is not breached, but nothing outside the Rust test pins them to the Rust value.
-- `src/actors/gpu/force_compute_actor.rs` (`7c58d3e6e`, `ab05ee9d6`, `405edcfe1`): `GetCurrentPositions` skips unmapped GPU slots (`slot_node_id`, `:3226`), and the refusing `RunCommunityDetection` stub is deleted. No parameter path changes.
-- `src/settings/api/settings_routes.rs`, `src/adapters/sqlite_settings_repository.rs` (`0cf6e0848`, `30b1e8de2`, `f93b560dd`, `bd170e81a`): rendering settings persist in their own `rendering` row (`RENDERING_ROW`); the node filter gains `serverRemove`, `minConnections` and `minMaturity` (validated); `maxNodeCount` leaves the quality-gate log. The physics write path is unchanged: `apply_physics_patch` is still `settings_routes.rs:617`.
-- `src/handlers/api_handler/analytics/sssp_handlers.rs` (`61115d43e`, `84ccd9aaa`): access gating and one shared error reply. `src/handlers/layout_handler.rs`: the layout is placed over the caller's view.
-
-**Decision unaffected.** Re-run: `git diff e2afd65d6..7bd25427e -- <verified_paths>`. Checked by reading that diff; no test was re-run for this stamp.
-
-## Re-verification — 2026-11-07 (`adf382ea4`)
-
-**Governed change:** `crates/visionclaw-domain/src/types/physics_config.rs` (`adf382ea4`): a comment-only change in `PhysicsSettings::default`. The note said the graph sits "well inside the ~400u soft-cube bounds", but the default has been `bounds_size: 1600.0` since `b11d8cba1`. It now says the ~45u centroid measurement was taken under the earlier 400u bounds and that the cube is 1600u (`:547-550`). No value or parameter path changed. **Decision unaffected.** Re-run: `git diff 7bd25427e..adf382ea4 -- crates/visionclaw-domain/src/types/physics_config.rs`. Checked by reading that diff; server `cargo test -p visionclaw-server --lib` 1972 passed, 0 failed, 15 ignored at `adf382ea4`.
 
 ## Amended by ADR-2191 (2026-11-10, code at `212465a0d`, stamped at `5589cfec2`)
 
@@ -222,69 +204,11 @@ The operator decided that stored settings are migrated, with the old row archive
 - **Residual clamp, listed.** `scale_constraint_buffer` still clamps to the stored bound, and maps a non-finite value to 0. The route already refuses out-of-range values; the clamp guards only a boot row that was never validated. It is in the S-15 class: harmless while the bound matches.
 - **Re-verification of the governed paths.** `physics_config.rs` adds the two fields with serde defaults. A stored row without them loads (domain test, and the captured live row in `physics_restore::policy_key_compat_tests`). `force_compute_actor.rs` clears the device on an emptied cache. `settings_routes.rs` validates the strength and sends the policy. `physics_restore.rs` adds the compat test. Decisions 1 to 6 are unaffected.
 
-## Re-verification — 2026-11-10 (`01196ca74`, ADR-2192 review round)
-
-Further ADR-2192 changes:
-- The policy is now sent on every physics write, before `SimParams`, because the constraint actor answers an unchanged policy without re-uploading. A write naming a policy key reports a failed application.
-- `physics_restore.rs` migrates the retired `qualityGates.ontologyStrength` into `ontologyConstraintStrength`, when it was in force, archiving the quality-gate row first. This is the second stored-settings migration, alongside ADR-2191 decision 10.
-- The merge with main keeps both `physics_config.rs` changes: ADR-2191's `ssspEnabled` default and ADR-2192's two keys.
-- Decisions 1 to 6 are unaffected.
-
 ## Amendment — 2026-11-20
 
 Amendment 2026-11-20, re-verified at b188b0397 (`git diff 01196ca74..b188b0397` over the governed paths and the ADR-2204 commits). The structural decisions hold (one stored document, one write path, per-force `enabled`), but three statements need correcting. **(1) Defaults.** `scalingRatio` is now **0.1** (was 10.0) and `globalSpeed` **1.0** (was 0.4 in `PhysicsSettings`, 0.16 in `SimulationParams`) in `physics_config.rs`, `simulation_params.rs` and `data/settings.yaml` (`c4c2f47e1`; at 10 the repulsion swamped LinLog attraction and the layout was a random walk, now pinned by `layout_balance_gpu_tests`). The scaling-ratio slider floor is 0.01. `docs/reference/physics-parameters.md` listed 10.0 and 0.4 and is corrected in this change (governing doc). **(2) Scope of decision 2.** Besides the three code-held constants the 2026-10-19 amendment lists, edge weights now pass through a host-side weighting stage before upload (`physics_pairs`, `weighting.rs`): in the default `weightingMode: legacy`, `hierarchyAffinity: 0` and `repulsionMode: uniform` it leaves the values unchanged (PROTOCOL-registry 0.1.24; the S2 golden pins the legacy weights), but `evidence` mode, a non-zero `hierarchyAffinity` and `strength` repulsion are stored, opt-in settings (`physics.weightingMode`, `hubDamping`, `weightMin`, `weightMax`, `hierarchyAffinity`, `repulsionMode`; validated in `settings_routes.rs`) that change what the device receives from a stored weight. They are a stored definition, not a hidden multiplier, but "applied exactly as stored" is then true of the stored settings, not of each edge weight; ADR-2204 (proposed, amends this record) is where that is decided. **(3)** `repulsionMode` and `hierarchyAffinity` are host-side only and not `SimParams` fields. A hidden second owner of repulsion remains `domain_charge.rs`, unchanged. Not run: GPU tests. Whether ADR-2204 should supersede decision 2 is the owner's call.
 
 Stamp moved 2026-11-20 to `2212136f2` (the commit that carries the `docs/reference/physics-parameters.md` correction above; code verified against `b188b0397`). A record cannot name the commit that stamps it, so the stamp follows the doc edit as in `c45b758ef`.
-
-## Re-verification — 2026-12-21 (`ed35652a5`)
-
-Governed change in `2212136f2..ed35652a5`, branch `feat/adr-followups-c-2026-12-21`. `settings_routes.rs`: its two broadcasts are declared for everyone, as before.
-
-The stored force definitions are untouched. The decision holds.
-
-## Re-verification — 2026-12-22 (`9f92ab6b5`)
-
-Governed change in `57e2960d6..9f92ab6b5` (branch `feat/visibility-conformance-2026-12-21`): `src/adapters/sqlite_settings_repository.rs` gains `remove_file_sha1s` (sync markers). No physics setting is touched. **The decision holds.**
-
-## Re-verification — 2026-12-22 (`5b27585e1`)
-
-Governed changes in `ed35652a5..5b27585e1`, where the finished branches of 2026-12-21 are merged:
-
-- `src/adapters/sqlite_settings_repository.rs`: a sync record can be removed when its page leaves the corpus; the physics rows are unchanged.
-
-**Not checked clause by clause** (corrected 2026-12-26). Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).
-
-## Re-verification — 2026-12-22 (`e2d81189c`)
-
-`sqlite_settings_repository.rs`: the owner key of a per-user settings row is lower-cased before use, so one user has one set of rows. No physics value, default or query changes. The decision holds. Checked by reading the diff; the server library tests pass except the 35 that need a GPU or freshly compiled kernels here.
-
-## Re-verification — 2026-12-22 (`fc5075037`)
-
-The socket sign-in branch and its later tests are merged; comments, some test names and formatting followed. Governed changes in `5b27585e1..fc5075037`:
-
-- `src/adapters/sqlite_settings_repository.rs`: the socket branch's change, which its own note in this record describes; the merge altered nothing in it.
-
-**Not checked clause by clause** (corrected 2026-12-26). At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
-
-## Re-verification — 2026-12-22 (`24013ddff`)
-
-The pod, socket and command changes of `fix/socket-followups-2026-12-22` are merged with the published main. Governed changes:
-
-- `src/adapters/sqlite_settings_repository.rs`: the table that keeps replaced rows is defined in one constant, which `fold-respelt-keys` uses too. The migrations do what they did.
-
-**Not checked clause by clause** (corrected 2026-12-26). At this commit the server library's tests gave 2273 passed and 35 failed, the tests that need a GPU and fail by the same name before this work.
-
-## Re-verification — 2026-12-23 (`f6ab36f32`)
-
-`src/models/simulation_params.rs`: one comment now names `StressMajorizationActor` where it named the deleted `SemanticProcessorActor`. No field, conversion or assertion changed. **The decision holds.** Checked by reading the change; no test was run for this stamp.
-
-## Re-verification — 2026-12-23 (`1b3873f23`)
-
-Branch `revamp/stream-delivery`. Governed changes since `24013ddff`:
-
-- `src/settings/api/settings_routes.rs`: saving the node filter also hands `includeLinkedPages` to the client coordinator. It is not a physics value; the physics write path, its validator and the stored definition are untouched.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff of the governed paths. At this commit the server library's tests gave 2322 passed, 0 failed, 30 ignored.
 
 ## Amendment — 2026-12-23: `enabled` and `temperature` now act as stored (re-verified at `79ce9dde5`)
 
@@ -296,106 +220,6 @@ Two stored values did not do what this record says of every value. Both do now:
 An identical write no longer keeps the engine awake. The new repulsion path computes the same stored force, chosen by grid shape and node count, not by a setting. `docs/reference/physics-parameters.md` describes both values. No scale factor, clamp or second copy was added.
 
 **Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; no test was run for this stamp.
-
-## Re-verified 2026-12-23 (node holds while physics is off)
-
-`force_compute_actor.rs` changes in one comment only. No behaviour changes, and no value between the store and the GPU is touched.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-23 (`1eb37f599`, unused kernels removed)
-
-No force, setting or range changes. Community cohesion now fails with an error when its kernel is missing instead of skipping the step in silence, which is what item 4 asks for.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-23 (`65727989b`, neighbours follow a held node)
-
-While a node is held, the force pass shares out its neighbours' spring stiffness differently (ADR-2169 item 11, `HOLD_FOLLOW_SHARE`). Like item 9's gain, this is a hold-only overlay outside the stored settings; with nothing held, every stored value is applied as stored. Item 11 is proposed and awaits the owner.
-
-**The decision holds** outside a hold; inside one, ADR-2169 is the exception. Checked by reading the diff. On an RTX A6000 the 44 force-kernel tests and the hold and pin tests passed.
-
-## Re-verified 2026-12-23 (`19e100494`, the revamp branches together)
-
-The unused-kernel removal (`1eb37f599`) and the held-node change (`65727989b`) were each checked against this record on their own branches; the notes above say how.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-23 (initial layout while physics is off)
-
-The amendment above says that `physics.enabled` off means no step runs, at boot included. ADR-2241 (proposed) narrows that: a graph that was never laid out first gets one initial layout, then freezes. The stored value is not changed, and no scale factor, clamp or floor was added. `docs/reference/physics-parameters.md` says the same.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the server library's tests gave 2329 passed, 0 failed, 45 ignored.
-
-## Re-verified 2026-12-23 (review of the initial layout)
-
-`force_compute_actor.rs` changes in tests only since `ba2996527`. No force, parameter or stored key changes.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the server library's tests gave 2335 passed, 0 failed, 46 ignored.
-
-## Re-verified 2026-12-23 (`a034ffa42`, the revamp branches on main)
-
-The held-node change and the kernel clean-up from main now stand beside the initial layout (ADR-2241). Each was checked against this record on its own branch; no text of theirs overlaps. A held node's followers and the initial layout both leave the stored values as they are.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the merged tree, with its tests: the server workspace (4,669 passed; the one failure was the process-spawn list, corrected in `a034ffa42`) and the GPU tests on an RTX A6000 (160 passed).
-
-## Re-verified 2026-12-23 (`6581f3852`, withdrawn features)
-
-The features withdrawn by ADR-2247 left these paths, and `revamp/land` was merged. What this decision relies on is still there; this branch only deletes in these files.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; the server, GPU and client suites pass.
-
-## Re-verified 2026-12-24 (`cf23e9980`, the saved layout)
-
-Node positions are saved and restored by page identity (ADR-2252). No force, stored key or default changed; `physics-parameters.md` describes the saved layout.
-
-## Re-verified 2026-12-24 (`5f09541aa`, a comment)
-
-Only a comment in `layout_handler.rs` changed: the client now repeats the call on page load for the one-shot modes only.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`06efac026`, review fixes)
-
-A position read-back from before a graph change is dropped, and a renamed page re-uploads the graph (ADR-2252). No force, stored key or default changed.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`680eb6aad`, test change)
-
-Only tests in the engine and its supervisor changed since the last check.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`4522892bd`, one copy of each GPU kernel)
-
-Since the last stamp, `execution.rs` passes a null filter to the bounding-box kernel and lost the uncalled `execute_physics_step` wrapper. Force definitions are applied as before. Decision unaffected.
-
-## Re-verified 2026-12-24 (`84591dca9`, review fixes and the merge of main)
-
-Since the last stamp, `execution.rs` changed in one test comment only. The merge of main brought one comment in `layout_handler.rs`, noted above. Decision unaffected.
-
-## Re-verified 2026-12-24 (`40ec52979`, second review)
-
-The GPU clean-up on main (#106, ADR-2238) is merged in; its own check is above. A mostly new graph that replaces a restored one before the stored "physics off" arrives is laid out (ADR-2252). No force, stored key or default changed here.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`c3b1e7c09`, one engine per start)
-
-Only when and where the layout engine is built changed: the supervisor's is waited for, and an engine that replaces another gets the resident graph with its present positions (ADR-2053). The GPU gate gained the first-engine tests. What a step computes, the buffers, the constraints, the labels, the switches and what is saved are as this record says.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`15ef25cd6`, one engine per start, with main)
-
-The physics actor keeps the clustering settings for whichever engine arrives, and its own engine, built only if none does, knows where to publish positions. What a step computes and what is stored are unchanged.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`c7a4b36ae`, pins follow their node, and the first graph waits for the engine)
-
-Pins and holds follow their node through a renumbering, and the graph is served once the engine has placed it (ADR-2252, points 13 and 14). Nothing else this record describes has changed.
 
 ## Amendment — 2026-12-24: the community detector's settings
 
@@ -413,408 +237,19 @@ route stored any value and the engine quietly used another.
 Tests: `a_single_community_is_detected_once` (GPU; fails with the old rule),
 `detector_settings_are_bounded_and_stored_ones_repaired`.
 
-## Re-verified 2026-12-24 (`37953a886`, community detection once)
-
-Community detection runs once per graph and settings, and the route refuses detector values that the engine cannot use (ADR-2140, amendment of 2026-12-24). Nothing else here changes.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`ca540a85d`, linear Louvain pass)
-
-Community detection reads each link once and is otherwise unchanged (ADR-2061, amendment of 2026-12-24). Nothing this record describes has changed.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`cc342282a`, new link weights detect communities again)
-
-The engine detects communities again when the links' weights change (ADR-2061), and the merge of a settings patch repairs stored detector settings in one function. Nothing this record describes has changed.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`35c228cfa`, community weights added up on the host)
-
-The host adds up community weights between Louvain passes, in node order (ADR-2061). Nothing this record describes has changed.
-
-## Re-verified 2026-12-24 (`81bb5b6fa`, main with room sign-in and single detection)
-
-Main brought room sign-in (ADR-2264) and one community detection per graph (ADR-2061). Pins and holds follow their page as before. Nothing this record describes has changed.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`45242ca9a`, the review's findings)
-
-A pin that ends frees its index on the device, a hold ends with physics off too, and a first load that succeeds after a failed one says it is loading (ADR-2252, points 13 and 14). Nothing else this record describes has changed.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`eaf3fd247`, communities contracted on the host, main taken in)
-
-Communities are contracted on the host in node order, and two clustering kernels are gone (ADR-2061, ADR-2238). Main with pins that follow their page (#117) is in. What this record describes has not changed.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`b7daef001`, communities found on the host)
-
-Louvain and Leiden run on the host (ADR-2061, amendment of 2026-12-24); their kernel and its buffer are gone. Nothing else this record describes has changed.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`799f2324b`, community search beside the layout)
-
-The community search runs on a copy of the links while the layout goes on (ADR-2061, amendment of 2026-12-24). Nothing else this record describes has changed.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`26581b016`, one community search at a time)
-
-A community search keeps its place until its thread ends, an unchanged graph is not searched again, and detection runs take turns (ADR-2061, amendment of 2026-12-24). What this record describes is as it was.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`8dd1d2bca`, steady groups with one search at a time)
-
-Community searches start from the previous groups, one at a time, and a community goes on the wire under its stable id (ADR-2061 and ADR-2206, amendments of 2026-12-24). No frame, force or stored setting changes; what this record describes is as it was.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`a37812d82`, two more assertions in tests)
-
-## Re-verified 2026-12-24 (`1aeb50316`, two more assertions in tests)
-
-Only tests changed. What this record describes is as it was.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`489ad61d2`, a test allows for a better grouping)
-
-Only a test changed. What this record describes is as it was.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`07e1482a1`, searches go on until nothing is gained)
-
-Only when a community search ends has changed, as ADR-2061 says.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`2479c8201`, GPU tests do not skip unseen)
-
-Tests only: a GPU test fails when a card is required and says so when it skips.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`8980050aa`, GPU tests run on request)
-
-The cited tests ask for the GPU through test_device; the cited code is unchanged.
-
-## Re-verified 2026-12-24 (`b922d77ed`, analytics follow their page)
-
-Results carry the numbering they were worked out for; values move with their pages at a renumbering (ADR-2252, point 16).
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`d6d762b00`, main with #130)
-
-Main merged; GPU tests ask for their device through test_device.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`29dd105c5`, the layout is saved first at a stop)
-
-## Re-verified 2026-12-24 (`aa3aea1f7`, a pin that changes nothing gives no impulse)
-
-The cited code holds.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`85ab3f562`, the second candidate)
-
-## Re-verified 2026-12-24 (`30743e646`, sizes told by the caller's view)
-
-The cited code holds.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`d991cd45b`, shares and the mirror follow the corpus)
-
-`src/adapters/sqlite_settings_repository.rs` gains a query for the sync records of one file name and a lock that lets one corpus sync run at a time. No settings row, default, bound or migration changes.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-24 (`1fe57eeac`, merge with main after #130)
-
-The merge joins two sides that were each verified above. In the files this record governs they touch different places: main adds the numbering that analytics follow, this branch the rules for shares, incomplete listings and the mirror.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by comparing the changes of each side.
-
-## Re-verified 2026-12-24 (`ed004f546`, links to hidden pages, shares judged by identity)
-
-Main and this branch are joined; `src/adapters/sqlite_settings_repository.rs` is as each side verified it above.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-24 (`bcca246df`, third candidate)
-
-Merging #148, #150, #151 and #154 onto main changes the files this record cites only as those reviewed pull requests do.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-25 (`61d9caeb2`, links in every text a reader gets)
-
-`src/adapters/sqlite_settings_repository.rs` has a new table for the names of unpublished pages (ADR-2040). The settings and their migrations are untouched. The same database now also says whether a sync has left that record open.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-24 (`aea51631f`, One file has the node of a shared name)
-
-What the former file leaves behind goes with it; no decision changed.
-
-## Re-verified 2026-12-24 (`4237fed0b`, ontology totals)
-
-Totals over the whole ontology store go to those who see all of it.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`f8e2f39f7`, The fourth candidate)
-
-Its parts together; no decision changed.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`fcd363ca7`, The fourth candidate)
-
-Its parts together; no decision changed.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-24 (`69ff58e4d`, Say nothing about what nobody measures)
-
-Unmeasured GPU, frame and network figures and the inference depth are null instead of zero or made up; the fields stay. The ontology browser no longer asks for ever when there is nothing or an error, and the inferred links stay when the server cannot answer.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-25 (`8325de27e`, Try for an engine ever more rarely)
-
-Without a card the attempts have a growing pause, the log stays quiet and the desktop says that the layout stands still. What these records decide is unchanged.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-25 (`42b26ed65`, Try for an engine ever more rarely)
-
-The pause grows to a minute also where the supervisor sends the same address again. What these records decide is unchanged.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-25 (`844e6761b`, A replaced engine actor is asked at once, and the log says less)
-
-The stored address goes to debug; the document says what the log has; the test covers a GPU actor the supervisor replaced.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-25 (`14608fccb`, An engine that stops is told, and a changed force starts it again)
-
-After five failed steps in a row, or a layout that ran away, the settlement answer has engineFailed and the desktop says Layout stopped. A changed force now clears the failed mark; before, it gave one step and the layout stood still for good.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-25 (`5c1bbf186`, Whatever wakes a layout gives a stopped one a new attempt)
-
-A layout that ran away or whose engine kept failing stays stopped until something is changed. Two ways to
-change something did not reach it: a write of the damping alone, and parameters that reached the
-orchestrator before the card. Now every wake lets it start again from its last good positions, and new
-positions (a reset, an upload, another graph) are kept. The card's actor is told when the orchestrator
-gives up, so there is one count, and with physics switched off the status says paused. Not run on a card.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-25 (`18d6610f7`, A layout that ran away gets its good positions back before it steps again)
-
-When the card was busy at the moment of recovery, the halt was cleared and the layout went on from the bad
-positions. The recovery now stays due until it is done.
-A changed setting starts the count of failed steps and of bad frames again; a moved pin does not, or frequent
-wakes would keep the breaker from tripping. The desktop says "Standing still" where nobody paused anything.
-A card test holds new positions, the last good ones and a busy card. It has not run on a card yet.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-25 (`b00545810`, A start without a driver does no harm, and every changed setting gives a stopped layout its full attempts)
-
-Where the CUDA toolkit is installed without a driver, its stub library cannot put an error into words, and
-formatting one panicked: the layout actor was restarted for ever and engineMissing stayed false. The first call
-now prints its error by name.
-From the review: a poisoned lock is not a busy one, so a recovery cannot be put off for ever; the orchestrator
-and the GPU actor share one answer to "does this setting change the layout"; a changed repulsion mode or edge
-weighting starts the count of bad frames again; a step between the arrival of new positions and their upload
-does not put the old ones over them.
-Not run on a card yet: the two card tests of a layout that ran away.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-25 (`086b6828d`, Remove two messages to the layout engine that nobody sent)
-
-UploadPositions had a handler and no sender; UpdateGPUPositions had neither. ADR-2238 says where to read
-them. The card test of a layout that ran away sets the far positions on the engine itself, and new positions
-are tested by the reset. The repulsion mode is now covered in the orchestrator's test of a new attempt.
-
-## Re-verified 2026-12-25 (`dafad6819`, DAG and maturity layering read what the graph stores)
-
-DAG Layering took its levels from links of type hierarchy, which no sync writes, so it moved nothing on a
-real graph. It now uses the ranks the radial layout has, from the subclass links. Maturity Layering knew
-three of the vocabulary's words; established, draft, stub and deprecated had no stage. Both forces are off
-by default. Not run on a card.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-25 (`e867a419e`, Every class lies below all its parents, and an old switch that did nothing is turned off once)
-
-A level is the longest way down through subclass links, with the most general classes on top. A public page
-counts public parents only, in the height and in the answer of the route, so neither tells of a hidden page.
-The kernel gets the nodes grouped by level. Levels that do not fit the world bounds are told in the log.
-A stored "DAG Layering: on" from before is archived and turned off once, so that an update moves no layout.
-Not run on a card yet: the new card test, and the goldens semantic_dag and semantic_production, which have to
-be recorded anew because the force changed.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-25 (`29a4bf375`, Measure a step with and without the hierarchy levels)
-
-At the live graph size, with levels as large as those of knowledge/ on made-up nodes, off and on in turn. It
-fails if the force did not separate the levels, so that a force that did nothing cannot pass for a cheap one.
-It ran on the HP's GPU 0 at `4f3d8d33f`: 6.45 and 6.50 ms a step without the levels, 7.12 and 7.18 ms with
-them.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-25 (`b741917a7`, No height tells of a hidden page, and the order of the graph decides no level)
-
-From the review. The level at height 0 comes from the public levels only. Cycles are opened by a walk in the
-order of the node ids, which no hidden page changes. Publishing or withdrawing a page, a new maturity and a
-changed relation of a link give the running layout the graph again. The warning about levels that do not fit
-comes only when the bounds act. The measurement runs off, on, on, off.
-GET /api/semantic-forces/hierarchy-levels derives the levels for every caller from one snapshot of what they
-see; GetHierarchyLevels through three actors is gone (ADR-2238 says where to read it).
-Not run on a card yet.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-25 (`8b8ea8053`, The two references of the hierarchy force, recorded anew)
-
-semantic_dag agrees with its reference on the processor. semantic_production has none: its change equals that
-of semantic_dag node by node. Both approved by an independent reader by checksum.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
 ## Amendment (2026-12-25)
 [ADR-2272](ADR-2272-one-value-per-setting.md) extends decision 2 to every setting, visual ones included, and gives the ranges of the physics numbers one table that both panels read.
 
 The repulsion charge by domain (1.2 / 0.6) and the kernel's factors for pairs of domains (0.1 and 3) are no longer code constants: they are the four stored numbers `repulsionSameDomain`, `repulsionCrossDomain`, `repulsionOneWithoutDomain` and `repulsionBothWithoutDomain`, and `domain_charge.rs` is gone. Class mass stays derived.
 
-## Re-verified 2026-12-25 (`9fa6e55b4`, one value per setting)
+## Last check
 
-ADR-2272 extends this record. The ranges moved to `physics_fields.rs`; a row the simulation refuses is replaced by what acted; `clusterStrength` lost its clamp; `numbers_for_a_stored_zero` states what a stored 0 stands for, taken from `resolve_mode_defaults`, which is unchanged.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`cf2fbcf26`, one value per setting, second part)
-
-`physics_restore.rs`, `settings_routes.rs`: a row that does not say what runs is archived before anything replaces it. One stored definition per force, and no scale factors.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`e280a0d99`, merge with candidate-8)
-
-The two branches read above are joined. `execution.rs`: one side applies the community pull as stored, so it also runs between 0 and 0.0001; the other only adds a measurement. `sqlite_settings_repository.rs`: the seed of the snapshot and the one-time switch-off of the levels meet; each is as it was on its side.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`3f1100cc0`, the size of a room is a setting)
-
-`settings_routes.rs` checks the headset's room size before it merges a patch into the `visual` document. The room's size is stored in metres with its own range and is no force. The forces' definition is untouched. The largest room is 66 m instead of 96, and only a test in `settings_routes.rs` changes for it.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`b6c9fcde5`, the headset's pieces together)
-
-Several branches of the headset meet here, each verified on its own above. Where they touch the same files, both changes stand and nothing of this record is altered by their meeting.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`a343fa5ea`, links on record)
-
-The settings store has a table for these targets. No physics setting moved.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`ce2be27ac`, names in every spelling with main)
-
-The merge joins main's changes to the layout with a table in the settings store. They do not touch each other.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`4484092e0`, Ninth bundle: reviewed parts together)
-
-names-in-every-spelling c1857c582
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-25 (`1f4fa7b12`, Ninth bundle: reviewed parts together)
-
-names-in-every-spelling c1857c582, headset-eight 5b63fba11
-
-## Re-verified 2026-12-25 (`b9c407c9c`, Every SQLite store waits for who writes to its new file)
-
-A file that is not in WAL mode yet, while another connection writes to it, refused the switch at once: SQLite
-does not ask the busy handler there, whatever the timeout. Two parts that open a new store together could
-meet that. All five stores now set the wait and try the switch again through one helper, for ten seconds at
-most. The tests hold the lock from a second connection; without the cure both fail.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-25 (`65f22efc1`, Ninth bundle: reviewed parts together)
-
-names c1857c582, headset-eight 5b63fba11, stores-wait-to-open 1daa805e0
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-25 (`2d095f242`, Ninth bundle: formatting of the joined write test, records stamped)
-
-The one write that touches both rules, as cargo fmt wants it.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-26 (`462254797`, feat(gpu): a level alone decides the height of its nodes)
-
-The pull of a hierarchy level was added to the other forces, and the links drew the levels together and out
-of order. sf_scatter_add_forces, the last step before the integration, now sets the vertical force of a node with
-a level to that pull. Default pull 0.5 instead of 0.03 (1.0 since `aff2c40ff`). Goldens semantic_dag and semantic_production recorded anew
-on the HP's RTX 6000 Ada.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-26 (`aff2c40ff`, fix(gpu): the pull of the levels is measured with the masses of the server)
-
-Default 1.0. The most linked nodes are up to five times as heavy as the test had them, so 0.5 was too slow.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-26 (`b40f8c7e8`, fix(store): older databases can be opened by two at once)
-
-Missing columns are looked for and added under the write lock, in one transaction, by one shared function. Two openers of an older KPI or decisions file collided with 'duplicate column name'.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Checked 2026-12-26 at `2092e3cfe`, clause by clause
-
-**The code differs from this record in the points below.** 7 clauses hold, 5 differ, 1 cannot be shown from the source, 1 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
-
-70 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
-
-Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+**Checked clause by clause on 2026-12-26 at `2092e3cfe`.** **The code differs from this record in the points below.** 7 clauses hold, 5 differ, 1 cannot be shown from the source, 1 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
 **Differs**
 
 - Some values that reach the card are not in the stored settings: thresholds, world bounds and caps come from `data/dev_config.toml`. (VC-FORCES-OUTSIDE-SETTINGS)
-- Code still holds factors: repulsion of 0.1 and 3.0 for same and different domains with linLog off, and an isolated spring of 0.01. (VC-FORCES-OUTSIDE-SETTINGS)
+- Code still holds factors: repulsion of 0.1 and 3.0 for same and different domains with linLog off, and an isolated spring of 0.01. (VC-FORCES-OUTSIDE-SETTINGS) *(The repulsion was settled at `d40acfde3`, the isolated spring was not; see "Read since".)*
 - Three stored values of "Cross-Domain Links" (its switch, strength and rest length) are uploaded and used by no force. (VC-CROSS-DOMAIN-LINKS-SWITCH)
 - The force of the typed links has no switch in the store. Its values come from a table in the code. (VC-FORCES-OUTSIDE-SETTINGS)
 - That table has a write route of its own, which passes by the settings store and their ranges. (VC-FORCES-OUTSIDE-SETTINGS)
@@ -835,30 +270,26 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - Mode defaults: a stored 0 means the mode's default, resolved in one place (rulings of 2026-10-31) (`crates/visionclaw-domain/src/models/simulation_params.rs:513-542`)
 - 2026-12 amendments: detector settings checked and repaired, enabled freezes, temperature anneals (`physics_fields.rs:70-76`, `settings_routes.rs:162`)
 
-## What the engine keeps, 2026-12-26 at `1e686a662`
+**Read since, on 2026-12-26 unless a line says otherwise.** Only what had changed in the cited files was read, not every clause again. What a line says of a commit holds for that commit.
 
-`src/actors/gpu/force_compute_actor.rs` changed: the end of the first layout saves it, and one unused handler is gone. No force, value or default changed. The clauses on the forces were read against that change and are unaffected by it; the points under **Differs** stand.
+- **`1e686a662`, what the engine keeps.** `src/actors/gpu/force_compute_actor.rs` changed: the end of the first layout saves it, and one unused handler is gone. No force, value or default changed. The clauses on the forces were read against that change and are unaffected by it; the points under **Differs** stand.
+- **`977f325bd`, one route for shortest paths.** `src/handlers/api_handler/analytics/sssp_handlers.rs` lost `compute_sssp`, which wrote no parameter. The toggle still writes the stored physics document and the status reads it; decisions 1 to 3 were read against both and hold.
+- **`d244bb982`, one writer for the constraints on the card.** `/api/settings/constraints` is not a physics parameter: no force reads it. Its values were sent to an actor that refused them, and the log said they had arrived; they are only stored now. The one path from the physics settings to the card is unchanged. The clauses hold.
+- **`d40acfde3`.** The factors for repulsion by domain (0.1, 3, and the charges 1.2 and 0.6) left the kernel and the deleted `domain_charge.rs`; they are four stored numbers that take the one write path, are applied as stored and are compared by the change checks of both actors. That settles the first half of the second point under **Differs**. Decision 2 still does not hold in full: the spring of isolated nodes is 0.01 in code (`src/utils/unified_gpu_compute/execution.rs:1005`), and thresholds and world bounds come from `data/dev_config.toml` (`src/models/simulation_params.rs:834-844`). The points on cross-domain links and on the table of typed links stand, as their code did not change; the other clauses hold. On an RTX 6000 Ada at `b3c7a4f9d` the 45 tests of the force kernels and the server's 40 card tests of this module passed, after three references of the classic repulsion were recorded anew.
+- **`69b3c73b4`, GPU errors, contexts and reductions.** `execution.rs` skips the correction of the pull to the centre while centring is off, and the energy check always uses blocks of 256. `force_compute_actor.rs` no longer makes up a speed or an energy from the settings. No stored value, factor or cap was added. The clauses hold as before; the points under **Differs** stand, apart from what is settled above.
 
-## One route for shortest paths, 2026-12-26 at `977f325bd`
+**Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 
-`src/handlers/api_handler/analytics/sssp_handlers.rs` lost `compute_sssp`, which wrote no parameter. The toggle still writes the stored physics document and the status reads it; decisions 1 to 3 were read against both and hold.
+- **2026-11-07, `7bd25427e`.** **`bounds_size` default 400 → 1600** (`b11d8cba1`, `crates/visionclaw-domain/src/types/physics_config.rs:112-114` and `:548`). The reason is measured on main, as Decision 6 requires: a 10k-node graph had its p5/p95 pinned at ±400 and read as an edge slab, and at 1600 the layout settled into a round cloud. The commit records the measurement, and ADR-2181 carries the note. The value is still applied as stored, with no scale factor.
+- **2026-11-10, `01196ca74`.** The policy is now sent on every physics write, before `SimParams`, because the constraint actor answers an unchanged policy without re-uploading. A write naming a policy key reports a failed application. `physics_restore.rs` migrates the retired `qualityGates.ontologyStrength` into `ontologyConstraintStrength`, when it was in force, archiving the quality-gate row first. This is the second stored-settings migration, alongside ADR-2191 decision 10.
+- **2026-12-23, `1eb37f599`.** No force, setting or range changes. Community cohesion now fails with an error when its kernel is missing instead of skipping the step in silence, which is what item 4 asks for.
+- **2026-12-23, `65727989b`.** While a node is held, the force pass shares out its neighbours' spring stiffness differently (ADR-2169 item 11, `HOLD_FOLLOW_SHARE`). Like item 9's gain, this is a hold-only overlay outside the stored settings; with nothing held, every stored value is applied as stored. Item 11 is proposed and awaits the owner. **The decision holds** outside a hold; inside one, ADR-2169 is the exception. On an RTX A6000 the 44 force-kernel tests and the hold and pin tests passed.
+- **2026-12-23.** The amendment above says that `physics.enabled` off means no step runs, at boot included. ADR-2241 (proposed) narrows that: a graph that was never laid out first gets one initial layout, then freezes. The stored value is not changed, and no scale factor, clamp or floor was added. `docs/reference/physics-parameters.md` says the same.
+- **2026-12-25, `18d6610f7`.** A card test holds new positions, the last good ones and a busy card. It has not run on a card yet.
+- **2026-12-25, `b00545810`.** Not run on a card yet: the two card tests of a layout that ran away.
+- **2026-12-25, `29a4bf375`.** At the live graph size, with levels as large as those of knowledge/ on made-up nodes, off and on in turn. It fails if the force did not separate the levels, so that a force that did nothing cannot pass for a cheap one. It ran on the HP's GPU 0 at `4f3d8d33f`: 6.45 and 6.50 ms a step without the levels, 7.12 and 7.18 ms with them.
+- **2026-12-25, `9fa6e55b4`.** ADR-2272 extends this record. The ranges moved to `physics_fields.rs`; a row the simulation refuses is replaced by what acted; `clusterStrength` lost its clamp; `numbers_for_a_stored_zero` states what a stored 0 stands for, taken from `resolve_mode_defaults`, which is unchanged.
+- **2026-12-26, `462254797`.** The pull of a hierarchy level was added to the other forces, and the links drew the levels together and out of order. sf_scatter_add_forces, the last step before the integration, now sets the vertical force of a node with a level to that pull. Default pull 0.5 instead of 0.03 (1.0 since `aff2c40ff`). Goldens semantic_dag and semantic_production recorded anew on the HP's RTX 6000 Ada.
+- **2026-12-26, `aff2c40ff`.** Default 1.0. The most linked nodes are up to five times as heavy as the test had them, so 0.5 was too slow.
 
-## One writer for the constraints on the card, 2026-12-26 at `d244bb982`
-
-`/api/settings/constraints` is not a physics parameter: no force reads it. Its values were sent to an actor that refused them, and the log said they had arrived; they are only stored now. The one path from the physics settings to the card is unchanged. The clauses hold.
-
-## Re-verified 2026-12-25 (`61caeab54`, one second press)
-
-`settings_routes.rs`: line breaks in one test. No code changed.
-
-**Not checked clause by clause.** Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`0c1ec6d03`, repulsion by domain as stored numbers)
-
-The repulsion by domain, which this record left as code constants, is now stored as well. The spring of isolated nodes (0.01) is still in the code; see the amendment of the same day. One conversion still serves both paths, and the new numbers go through it.
-
-**Not checked clause by clause.** Checked by reading the diff.
-
-## Re-verified, 2026-12-26 at `d40acfde3`
-
-The factors for repulsion by domain (0.1, 3, and the charges 1.2 and 0.6) left the kernel and the deleted `domain_charge.rs`; they are four stored numbers that take the one write path, are applied as stored and are compared by the change checks of both actors. That settles the first half of the second point under **Differs**. Decision 2 still does not hold in full: the spring of isolated nodes is 0.01 in code (`src/utils/unified_gpu_compute/execution.rs:1005`), and thresholds and world bounds come from `data/dev_config.toml` (`src/models/simulation_params.rs:834-844`). The points on cross-domain links and on the table of typed links stand, as their code did not change; the other clauses hold. On an RTX 6000 Ada at `b3c7a4f9d` the 45 tests of the force kernels and the server's 40 card tests of this module passed, after three references of the classic repulsion were recorded anew.
+**Earlier wording.** This entry replaced 98 sections on 2026-12-26; 72 of them said that they were not checked clause by clause or against the decision. Their full text, with test counts and moved line numbers, is in `git show 82fceb5d2:docs/adr/ADR-2140-physics-forces-have-one-stored-definition-and-no-scale-factors.md`; a pointer elsewhere in this record to a re-verification means that text.

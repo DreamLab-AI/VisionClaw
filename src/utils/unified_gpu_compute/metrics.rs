@@ -2,15 +2,46 @@
 
 use super::construction::UnifiedGPUCompute;
 use crate::utils::advanced_logging::log_gpu_kernel;
-use anyhow::Result;
+use anyhow::{anyhow, Result};
+use cust::context::Context;
 use cust::memory::{CopyDestination, DeviceBuffer};
 use log::info;
+
+/// Written to the component count before the call, so that a call which writes none is an error.
+const NOT_RUN: i32 = i32::MIN;
+
+/// The component count, or the CUDA error that `compute_connected_components_gpu` gives as a
+/// negative one.
+fn component_count(raw: i32) -> Result<i32> {
+    match raw {
+        NOT_RUN => Err(anyhow!(
+            "connected components did not run: no count was written"
+        )),
+        1.. => Ok(raw),
+        _ => Err(anyhow!(
+            "connected components: CUDA error {}",
+            -i64::from(raw)
+        )),
+    }
+}
+
+/// The change of one iteration, or the CUDA error that `pagerank_check_convergence` gives as a
+/// negative one, for itself and for every call before it.
+fn pagerank_delta(raw: f32) -> Result<f32> {
+    if raw >= 0.0 {
+        Ok(raw)
+    } else if raw.is_nan() {
+        Err(anyhow!("PageRank: the scores are not numbers"))
+    } else {
+        Err(anyhow!("PageRank: CUDA error {}", -raw))
+    }
+}
 
 impl UnifiedGPUCompute {
     /// Run PageRank centrality computation on the graph using GPU kernels.
     ///
     /// Uses the linked CUDA PageRank kernels from `pagerank.cu` for GPU-accelerated
-    /// power iteration. Falls back to CPU computation if GPU execution fails.
+    /// power iteration. A failed CUDA call is an error; there is no CPU computation behind it.
     ///
     /// # Parameters
     /// - `damping`: Damping factor (typically 0.85)
@@ -30,6 +61,9 @@ impl UnifiedGPUCompute {
         if num_nodes == 0 {
             return Ok((vec![], 0, true, 0.0));
         }
+
+        let _ctx = Context::new(self.device)
+            .map_err(|e| anyhow!("Failed to set CUDA context for PageRank: {}", e))?;
 
         info!("Running GPU-accelerated PageRank on {} nodes", num_nodes);
 
@@ -145,13 +179,13 @@ impl UnifiedGPUCompute {
                 );
 
                 // Check convergence
-                let delta = super::types::pagerank_check_convergence(
+                let delta = pagerank_delta(super::types::pagerank_check_convergence(
                     d_pagerank_old.as_device_ptr().as_raw() as *const f32,
                     d_pagerank_new.as_device_ptr().as_raw() as *const f32,
                     d_diff_buffer.as_device_ptr().as_raw() as *mut f32,
                     num_nodes as ::std::os::raw::c_int,
                     stream_ptr,
-                );
+                ))?;
 
                 final_delta = delta;
 
@@ -178,13 +212,16 @@ impl UnifiedGPUCompute {
         let mut scores = vec![0.0f32; num_nodes];
         d_pagerank_old.copy_to(&mut scores)?;
 
+        // The scores share out a total of 1, so none at all means that nothing ran.
+        let sum: f32 = scores.iter().sum();
+        if !(sum.is_finite() && sum > 0.0) {
+            return Err(anyhow!("PageRank gave no scores: their sum is {sum}"));
+        }
+
         // Normalize if requested
         if normalize {
-            let sum: f32 = scores.iter().sum();
-            if sum > 0.0 {
-                for score in scores.iter_mut() {
-                    *score /= sum;
-                }
+            for score in scores.iter_mut() {
+                *score /= sum;
             }
         }
 
@@ -215,22 +252,25 @@ impl UnifiedGPUCompute {
             return Ok((vec![], 0));
         }
 
+        let _ctx = Context::new(self.device)
+            .map_err(|e| anyhow!("Failed to set CUDA context for connected components: {}", e))?;
+
         info!(
             "Running GPU-accelerated connected components on {} nodes",
             num_nodes
         );
 
-        // Allocate output buffers on device
         let d_labels = DeviceBuffer::<i32>::zeroed(num_nodes)?;
-        let d_num_components = DeviceBuffer::<i32>::zeroed(1)?;
+        // On the host: the wrapper copies the count off the device itself.
+        let mut num_components = NOT_RUN;
 
         let stream_ptr = self.stream.as_inner() as *mut ::std::os::raw::c_void;
 
-        // SAFETY: All device pointers are valid DeviceBuffers:
+        // SAFETY: All device pointers are valid DeviceBuffers and the count is on this stack:
         // - edge_row_offsets: [num_nodes+1] i32 in CSR format
         // - edge_col_indices: [num_edges] i32 column indices
         // - d_labels: [num_nodes] i32 output labels
-        // - d_num_components: single i32 output count
+        // - num_components: host i32, written before the call returns
         // - num_nodes matches the graph size
         // - max_iterations > 0
         // - stream_ptr is a valid CUDA stream handle
@@ -239,27 +279,187 @@ impl UnifiedGPUCompute {
                 self.edge_row_offsets.as_device_ptr().as_raw() as *const ::std::os::raw::c_int,
                 self.edge_col_indices.as_device_ptr().as_raw() as *const ::std::os::raw::c_int,
                 d_labels.as_device_ptr().as_raw() as *mut ::std::os::raw::c_int,
-                d_num_components.as_device_ptr().as_raw() as *mut ::std::os::raw::c_int,
+                &mut num_components,
                 num_nodes as ::std::os::raw::c_int,
                 max_iterations as ::std::os::raw::c_int,
                 stream_ptr,
             );
         }
 
+        let num_components = component_count(num_components)?;
         self.stream.synchronize()?;
 
         // Download results
         let mut labels = vec![0i32; num_nodes];
         d_labels.copy_to(&mut labels)?;
 
-        let mut num_components = vec![0i32; 1];
-        d_num_components.copy_to(&mut num_components)?;
-
         info!(
             "GPU connected components: found {} components",
-            num_components[0]
+            num_components
         );
 
-        Ok((labels, num_components[0]))
+        Ok((labels, num_components))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_cuda_error_is_told_from_a_figure() {
+        assert_eq!(component_count(3).unwrap(), 3);
+        let error = |raw| component_count(raw).unwrap_err().to_string();
+        assert_eq!(error(-201), "connected components: CUDA error 201");
+        assert!(error(NOT_RUN).contains("did not run"));
+        assert!(component_count(0).is_err(), "a graph has a component");
+
+        assert_eq!(pagerank_delta(0.0).unwrap(), 0.0);
+        assert_eq!(pagerank_delta(0.25).unwrap(), 0.25);
+        let error = |raw| pagerank_delta(raw).unwrap_err().to_string();
+        assert_eq!(error(-2.0), "PageRank: CUDA error 2");
+        assert!(error(f32::NAN).contains("not numbers"));
+    }
+}
+
+#[cfg(test)]
+mod gpu_tests {
+    //! Against a real device.
+    use super::super::types::{
+        compute_connected_components_gpu, pagerank_check_convergence, pagerank_init,
+        pagerank_iterate,
+    };
+    use super::*;
+    use crate::utils::ptx::{load_ptx_module_sync, PTXModule};
+
+    /// Two chains, 0-1-2 and 3-4: unit weights, both directions of every link.
+    const OFFSETS: [i32; 6] = [0, 1, 3, 4, 5, 6];
+    const LINKS: [i32; 6] = [1, 0, 2, 1, 4, 3];
+    const NODES: usize = 5;
+
+    fn engine(test: &str) -> Option<UnifiedGPUCompute> {
+        // Kept for the life of the process, as on a server: the engine owns buffers in it.
+        std::mem::forget(visionclaw_gpu::test_device::context(test)?);
+        let ptx = load_ptx_module_sync(PTXModule::VisionflowUnified).expect("unified PTX");
+        let mut gpu = UnifiedGPUCompute::new(NODES, LINKS.len(), &ptx).expect("engine");
+        let x = [1.0, 2.0, 3.0, 4.0, 5.0];
+        gpu.upload_positions(&x, &x, &x).expect("positions");
+        gpu.upload_edges_csr(&OFFSETS, &LINKS, &[1.0; 6])
+            .expect("links");
+        let mut speeds = vec![0.0f32; gpu.vel_in_x.len()];
+        speeds[..NODES].copy_from_slice(&x);
+        gpu.vel_in_x.copy_from(&speeds).expect("velocities");
+        Some(gpu)
+    }
+
+    /// Each call on a thread of its own that has never used CUDA, as a blocking worker may be.
+    #[test]
+    #[ignore = "needs GPU: real CUDA device + compiled PTX (run with --ignored)"]
+    fn analytics_run_on_a_thread_that_has_no_context() {
+        type Call = fn(&mut UnifiedGPUCompute) -> Result<Vec<f32>>;
+        let calls: [(&str, Call, [f32; NODES]); 5] = [
+            (
+                "PageRank",
+                |gpu| Ok(gpu.run_pagerank_centrality(0.85, 200, 1e-7, true)?.0),
+                // The middle of a chain of three is worth 0.6 * 0.486486, its ends 0.6 * 0.256757.
+                [0.154054, 0.291892, 0.154054, 0.2, 0.2],
+            ),
+            (
+                "connected components",
+                |gpu| {
+                    let labels = gpu.run_connected_components_gpu(100)?.0;
+                    Ok(labels.into_iter().map(|l| l as f32).collect())
+                },
+                [0.0, 0.0, 0.0, 3.0, 3.0],
+            ),
+            (
+                "shortest paths",
+                |gpu| gpu.run_sssp(0, None),
+                [0.0, 1.0, 2.0, f32::INFINITY, f32::INFINITY],
+            ),
+            (
+                "download_velocities",
+                |gpu| {
+                    let [mut x, mut y, mut z] = [0; 3].map(|_| vec![0.0; NODES]);
+                    gpu.download_velocities(&mut x, &mut y, &mut z)?;
+                    Ok(x)
+                },
+                [1.0, 2.0, 3.0, 4.0, 5.0],
+            ),
+            (
+                "download_positions",
+                |gpu| {
+                    let [mut x, mut y, mut z] = [0; 3].map(|_| vec![0.0; NODES]);
+                    gpu.download_positions(&mut x, &mut y, &mut z)?;
+                    Ok(x)
+                },
+                [1.0, 2.0, 3.0, 4.0, 5.0],
+            ),
+        ];
+        let Some(mut gpu) = engine("analytics_run_on_a_thread_that_has_no_context") else {
+            return;
+        };
+        let mut wrong = Vec::new();
+        for (name, call, want) in calls {
+            let gpu = &mut gpu;
+            let got = std::thread::scope(|s| s.spawn(move || call(gpu)).join().expect(name));
+            println!("{name} on a fresh thread: {got:?}");
+            let right = got.is_ok_and(|got| {
+                got.len() == NODES
+                    && got
+                        .iter()
+                        .zip(&want)
+                        .all(|(g, w)| g == w || (g - w).abs() < 1e-4)
+            });
+            if !right {
+                wrong.push(name);
+            }
+        }
+        assert!(wrong.is_empty(), "wrong on a fresh thread: {wrong:?}");
+    }
+
+    #[test]
+    #[ignore = "needs GPU: real CUDA device + compiled PTX (run with --ignored)"]
+    fn the_component_count_reaches_the_caller() {
+        let Some(mut gpu) = engine("the_component_count_reaches_the_caller") else {
+            return;
+        };
+        let (labels, count) = gpu.run_connected_components_gpu(100).expect("components");
+        assert_eq!(labels, [0, 0, 0, 3, 3]);
+        assert_eq!(count, 2);
+    }
+
+    /// CUDA refuses to launch a kernel over nothing. That harms nothing on the card, so it stands
+    /// in here for any call that fails.
+    #[test]
+    #[ignore = "needs GPU: real CUDA device + compiled PTX (run with --ignored)"]
+    fn a_refused_cuda_call_reaches_the_caller() {
+        let Some(gpu) = engine("a_refused_cuda_call_reaches_the_caller") else {
+            return;
+        };
+        let stream = gpu.stream.as_inner() as *mut std::os::raw::c_void;
+        let labels = DeviceBuffer::<i32>::zeroed(NODES).unwrap();
+        let offsets = gpu.edge_row_offsets.as_device_ptr().as_raw() as *const i32;
+        let links = gpu.edge_col_indices.as_device_ptr().as_raw() as *const i32;
+        let mut count = 0;
+        let ranks = [0; 2].map(|_| DeviceBuffer::<f32>::zeroed(NODES).unwrap());
+        let [old, new] = [&ranks[0], &ranks[1]].map(|b| b.as_device_ptr().as_raw() as *mut f32);
+        let diff = DeviceBuffer::<f32>::zeroed(1).unwrap();
+        let diff = diff.as_device_ptr().as_raw() as *mut f32;
+        let degrees = DeviceBuffer::from_slice(&[1, 2, 1, 1, 1]).unwrap();
+        let degrees = degrees.as_device_ptr().as_raw() as *const i32;
+        let n = NODES as i32;
+        // SAFETY: the buffers hold NODES elements (`diff` one per block of 256) and outlive the
+        // calls, which synchronise the stream; with no nodes nothing is read or written.
+        let delta = unsafe {
+            let labels = labels.as_device_ptr().as_raw() as *mut i32;
+            compute_connected_components_gpu(offsets, links, labels, &mut count, 0, 100, stream);
+            pagerank_init(old, 0, stream);
+            pagerank_iterate(old, new, offsets, links, degrees, n, 0.85, stream);
+            pagerank_check_convergence(old, new, diff, n, stream)
+        };
+        println!("after a refused launch: components {count}, PageRank delta {delta}");
+        assert!(count < 0, "connected components: {count}");
+        assert!(delta < 0.0, "PageRank: {delta}");
     }
 }

@@ -115,15 +115,6 @@ never overrides a fence.
 - That boot loaded 9,244 classes into Whelk. `GET /api/graph/data` serves 9,688 nodes.
 - The corpus carries no `key::` lines (ADR-2112 close-out).
 
-## Scoped re-verification — 2026-11-01, ADR-2168
-
-ADR-2168 amends local ingestion: default-enabled shared root checks refuse aliases, overlap and escapes; prefixes/fetches are bounded and child links skipped. The port, source selection, page markers, downstream parser and GitHub source are unchanged. The current flat defaults remain knowledge,working. Thirteen actual-module tests and the server compile check pass; this is not a fresh live-sync or deployment receipt.
-
-All governed paths were byte-identical between the previous verification pin and
-the pre-change baseline `5e1bd90a4`. The reviewed delta is the shared-layout change
-through `974daf5d22d2d0ea709140777eae58d60ddb2c36`. Existing activation and acceptance limits
-remain in force; this stamp does not repeat historical runtime measurements.
-
 ## Amendment 2026-11-06 — one ingest-exclusion rule
 
 The listing exclusions were written four times and disagreed: the local walk's
@@ -147,123 +138,9 @@ Row-by-row table: `crates/visionclaw-domain/src/vault/mod.rs`
 `the_ingest_exclusion_table`; local walk: `the_walk_uses_the_shared_exclusion_rule`.
 **Decision unaffected:** the port, the two sources and their selection are unchanged.
 
-## Re-verification — 2026-11-25 (vocabulary 3 readers, review fixes)
+## Last check
 
-Re-verified at `7da4c1798` (`git diff 809a859aa..7da4c1798` over the governed paths). `page_parser.rs`: the canonical entity's `public` is read with `Rules::PublicFlag` (only a `knowledge/` page reaches it) and `vault/mod.rs` gains the `Rules` argument on `parse`/`split`. The `CorpusSource` port, `local.rs` and `corpus_source/mod.rs` are unchanged, and the vocabulary the port supplies is now also what chooses a page's publication key. Decision unaffected. `cargo test -p vault-core -p visionclaw-domain -p vault` passes at `bb686f270` (1,027 passed, 0 failed, 22 ignored; every `vault` test target, including `golden_parity`, `el_profile`, `defined_classes`, `probe_consistency`, `propose_cli`, `certificate_oo_cert` and `publish_gate`), and a read-only run over the 11,649 real pages with the real (vocabulary 2) vocabulary gives the same publication answer as the code before the branch for every page.
-
-## Re-verification — 2026-11-25 (roster, stamps, second pass)
-
-Re-verified at `37a08cf11` (`git diff 7da4c1798..37a08cf11` over the governed paths). `crates/visionclaw-domain/src/vault/mod.rs`: a doc comment only; the `CorpusSource` port is untouched. `cargo test -p vault-core -p visionclaw-domain -p vault` passes at `37a08cf11` (1,034 passed, 0 failed, 22 ignored).
-
-## Re-verification — 2026-12-20 (`940397126`)
-
-Governed change in `37a08cf11..940397126` (branch `fix/golden-thread-2026-12-20`): `crates/visionclaw-domain/src/vault/mod.rs` and `src/services/page_parser.rs` changed in doc comments only (the publication rule they describe moved in `vault_core::visibility`, ADR-2221 amendment of 2026-12-20). The `CorpusSource` port and the ingest-exclusion rule are untouched: a `misc`/`_misc` page is still ingested, and is never public. The decision holds.
-
-## Re-verification — 2026-12-22 (`9f92ab6b5`)
-
-Governed change in `57e2960d6..9f92ab6b5` (branch `feat/visibility-conformance-2026-12-21`): `crates/visionclaw-domain/src/vault/mod.rs`: a page is public only if its own text says so as well as its mapping (`source_is_public`). `src/services/github_sync_service.rs`: an incremental sync now removes the node, edges and ontology class of a page that is held back or gone, reads every page again when the publication rule or vocabulary version changes (without clearing the store), and records a page as synced only if it was read and stored. The `CorpusSource` boundary is unchanged; a base path that lists no pages is treated as not mounted, so nothing is withdrawn for it. **The decision holds.**
-
-## Re-verification — 2026-12-22 (`a12e720ee`)
-
-Governed change on branch `feat/adr-followups-b-2026-12-21`, from `57e2960d6`: `crates/visionclaw-domain/src/vault/mod.rs` changed in comments and one test fixture, `src/services/page_parser.rs` in one test's vocabulary version (`6cca64519`). The `CorpusSource` port and its default are untouched.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff and by the runs recorded in ADR-2221's amendment of 2026-12-22.
-
-## Re-verification — 2026-12-22 (`5b27585e1`)
-
-Governed changes in `9f92ab6b5..5b27585e1`, where the finished branches of 2026-12-21 are merged:
-
-- `crates/visionclaw-domain/src/vault/mod.rs`: a page is public only when its text and its parsed header both say so, and the rules no longer describe vocabulary 2.
-- `src/services/page_parser.rs`: fixtures and comments written in vocabulary 3.
-
-**Not checked clause by clause** (corrected 2026-12-26). Read as a diff after the merge. At the merged code the workspace's tests gave 4455 passed and 37 failed: 35 library tests that fail by the same name at `57e2960d6` (no GPU here), one timing test that passes when run alone, and the crate-layer check (ADR-2005).
-
-## Re-verification — 2026-12-22 (`fc5075037`)
-
-The socket sign-in branch and its later tests are merged; comments, some test names and formatting followed. Governed changes in `5b27585e1..fc5075037`:
-
-- `crates/visionclaw-domain/src/vault/mod.rs`: example names only: one folder and one page now have invented names.
-- `src/services/corpus_source/local.rs`: example names only: one folder and one page now have invented names.
-
-**Not checked clause by clause** (corrected 2026-12-26). At `fc5075037` the workspace's tests gave 4565 passed and 35 failed, the library tests that need a GPU and fail by the same name before this work; `vault` passes with `apply` (450) and with no default features (416).
-
-## Re-verified 2026-12-24 (`21c4d32b0`, the mirror follows the corpus)
-
-`src/services/corpus_source/mod.rs`: the port can say that a listing may lack pages (`incomplete_listings`, none by default); the GitHub source says so for a tree GitHub cut short and for its fallback listing. Which pages are listed is unchanged.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-24 (`d991cd45b`, shares and the mirror follow the corpus)
-
-The port gains `page_at(path)`, by which a sync reads a known page that an incomplete listing left out. Its default is `None`; the GitHub source implements it, the local source does not, and a base path it cannot read is still taken as not mounted. The sync still reads the corpus only through the port.
-
-## Re-verified 2026-12-24 (`7b935acf5`, ADR-2267)
-
-The `CorpusSource` port gains `roster()`, with a default of none; `LocalDirectorySource` reads `ontology/attribution.yaml`. The start-up path that built the graph beside the port, from the markdown mirror, is removed, so the port is now the only corpus ingest.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-24 (`86e89e892`, ADR-2267 merged with main)
-
-The merge joins two sides that were each verified above. The source port has the roster and the vocabulary of this branch; the corpus is read only through it.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`0223abd74`, links in every text a reader gets)
-
-The port has one more method, `files_left_out`: the markdown files a source knows of and does not offer as pages, by path only. `list_pages` and `fetch_page` are as before.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`52907d530`, class IRIs made of a page's name)
-
-`page_parser.rs` still has one seam, `parse_page`, and it did not change. The projection of `load_ontology` names the page where a relation is written with a heading, a block or `.md`.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`790974b74`, server-tidy with the fifth candidate)
-
-The port gains `roster()`, which the local source reads from the vault and GitHub does not supply. It is still the one way into the corpus.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff to main.
-
-## Re-verified 2026-12-25 (`4aa169008`, Every kind of page reads its domain by one rule)
-
-Class pages read the older key source-domain too. A domain is a plain name; anything else counts as not written.
-
-**Not checked against the decision.** Written by a script when a cited file changed (corrected 2026-12-26).
-
-## Re-verified 2026-12-25 (`4761828d6`, names in every spelling)
-
-The projection for `load_ontology` gives a private page its own name in an IRI, however a link spells it (ADR-2040). Pages are read through the same source and parser as before.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`1fadba4fe`, both readings of a title)
-
-A relation that may lead to a private page gets an IRI of its own if other folders stand before the name (ADR-2040). Pages are read through the same source and parser as before.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`a343fa5ea`, links on record)
-
-The projection returns the link targets it made IRIs of. What a corpus source is did not change.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Re-verified 2026-12-25 (`ce2be27ac`, names in every spelling with main)
-
-The merge joins the page domains of main with the link targets the projection returns. They touch different places of the parser.
-
-**Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff.
-
-## Checked 2026-12-26 at `2092e3cfe`, clause by clause
-
-**Holds as far as the source can show.** 14 clauses hold, 0 differ, 1 cannot be shown from the source, 2 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
-
-14 earlier sections above said that the decision holds without recording a check of each clause; they say so now, and what they tell of diffs and test runs stands.
-
-Where an earlier section says, in any wording, that the decision holds or is unaffected, only the cited change was read. This section replaces it.
+**Checked clause by clause on 2026-12-26 at `2092e3cfe`.** **Holds as far as the source can show.** 14 clauses hold, 0 differ, 1 cannot be shown from the source, 2 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
 **Not shown**
 
@@ -286,6 +163,18 @@ Where an earlier section says, in any wording, that the decision holds or is una
 - Close-out 2026-10-30: key:: value lines and json-ld fences are body text everywhere. (`crates/visionclaw-domain/src/vault/mod.rs:27-32`, `page_parser.rs:447-467`)
 - Compose defaults to the local source, with the vault mounted read-only from an external volume. (`docker-compose.unified.yml:131-133`)
 
-## Who is answerable for a draft, 2026-12-26 at `f14d41e59`
+**Read since, on 2026-12-26 unless a line says otherwise.** Only what had changed in the cited files was read, not every clause again. What a line says of a commit holds for that commit.
 
-`crates/visionclaw-domain/src/vault/mod.rs`: the stamp of a page gains the optional key `via`. The port, both sources, their selection and the change markers do not touch it. The clauses hold.
+- **`f14d41e59`, who is answerable for a draft.** `crates/visionclaw-domain/src/vault/mod.rs`: the stamp of a page gains the optional key `via`. The port, both sources, their selection and the change markers do not touch it. The clauses hold.
+
+**Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
+
+- **2026-11-01.** ADR-2168 amends local ingestion: default-enabled shared root checks refuse aliases, overlap and escapes; prefixes/fetches are bounded and child links skipped. The current flat defaults remain knowledge,working. Thirteen actual-module tests and the server compile check pass; this is not a fresh live-sync or deployment receipt.
+- **2026-12-22, `9f92ab6b5`.** The `CorpusSource` boundary is unchanged; a base path that lists no pages is treated as not mounted, so nothing is withdrawn for it.
+- **2026-12-24, `21c4d32b0`.** `src/services/corpus_source/mod.rs`: the port can say that a listing may lack pages (`incomplete_listings`, none by default); the GitHub source says so for a tree GitHub cut short and for its fallback listing. Which pages are listed is unchanged.
+- **2026-12-24, `d991cd45b`.** The port gains `page_at(path)`, by which a sync reads a known page that an incomplete listing left out. Its default is `None`; the GitHub source implements it, the local source does not, and a base path it cannot read is still taken as not mounted. The sync still reads the corpus only through the port.
+- **2026-12-24, `7b935acf5`.** The `CorpusSource` port gains `roster()`, with a default of none; `LocalDirectorySource` reads `ontology/attribution.yaml`. The start-up path that built the graph beside the port, from the markdown mirror, is removed, so the port is now the only corpus ingest.
+- **2026-12-25, `0223abd74`.** The port has one more method, `files_left_out`: the markdown files a source knows of and does not offer as pages, by path only. `list_pages` and `fetch_page` are as before.
+- **2026-12-25, `790974b74`.** The port gains `roster()`, which the local source reads from the vault and GitHub does not supply. It is still the one way into the corpus.
+
+**Earlier wording.** This entry replaced 22 sections on 2026-12-26; 14 of them said that they were not checked clause by clause or against the decision. Their full text, with test counts and moved line numbers, is in `git show 82fceb5d2:docs/adr/ADR-2114-corpus-ingest-is-a-corpussource.md`; a pointer elsewhere in this record to a re-verification means that text.
