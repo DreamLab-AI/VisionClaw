@@ -13,9 +13,7 @@
 //! - `actor_graph_repository` — depends on `crate::actors::graph_state_actor`
 //! - `oxigraph_graph_repository` — depends on `crate::actors::graph_actor` + socket_flow_messages
 //!
-//! `gpu_semantic_analyzer` and `sqlite_settings_repository` were unblocked by Phase 1b
-//! and moved to `visionclaw-domain` (port trait) and `visionclaw-gpu` / `visionclaw-adapters`
-//! respectively. They no longer live in webxr.
+//! `sqlite_settings_repository` was unblocked by Phase 1b and moved here.
 //!
 //! DAG position: `contracts → domain → adapters`
 

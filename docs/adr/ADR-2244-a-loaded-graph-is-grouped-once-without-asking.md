@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 1e686a662b5c89cc3ea84d48b04d7d30fd1b6417
+verified_commit: 977f325bdc3817c3881bae6a5da020f89a5fe8ac
 verified_paths: [src/actors/graph_service_supervisor.rs, src/actors/gpu/clustering_actor.rs, src/utils/unified_gpu_compute/leiden.rs, src/utils/unified_gpu_compute/community.rs, src/utils/unified_gpu_compute/lifecycle_gpu_tests.rs]
 relates: [ADR-2191, ADR-2206]
 owner: jjohare
@@ -222,3 +222,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 ## What the engine keeps, 2026-12-26 at `1e686a662`
 
 The point under **Differs** is settled: a community run chosen by either route is remembered and repeated at the next load (VC-COMMUNITY-RUN-FORGOTTEN). What is kept is now the run's own parameters, so label propagation, which only the community route offers, is repeated too. A run below the quality gate is not kept, by either route. The other clauses that rest on this file were read again: the choice is in memory only, K-means and DBSCAN are not repeated, and a result below the gate changes nothing. They hold.
+
+## One route for shortest paths, 2026-12-26 at `977f325bd`
+
+`src/actors/graph_service_supervisor.rs` lost a forwarded message that has nothing to do with the grouping. `clustering_actor.rs` gained the test that was missing: a run asked for by either route is remembered when it found clear groups, and an automatic one is not. It fails when the route from the browser forgets. The clauses hold.

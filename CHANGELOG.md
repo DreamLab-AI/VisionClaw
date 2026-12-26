@@ -16,6 +16,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A process in the roster is never taken for a human, filed under nobody included. No page of the corpus changes.
 - A backup names every `*.sqlite3` file of the data directory that it does not copy. The store of paired headsets is one of them, on purpose: it holds keys.
 
+### 2026-12-26: one route for shortest paths
+
+- `POST /api/analytics/sssp/compute` is withdrawn and answers 410. It ran over the whole graph, held up the graph's own actor
+  for that time and threw the result away. `POST /api/analytics/pathfinding/sssp` answers with the distances.
+
 ### 2026-12-26: the layout keeps what it was given
 
 - Validating the ontology no longer takes the reasoner's constraints off the layout until the next sync.
