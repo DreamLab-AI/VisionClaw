@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: 3adb41e664c8da390ed60e6a84a78b5d6d83fb7b
 verified_paths: [src/services/acsp/forum_confirmation.rs, src/services/signed_decision.rs, src/services/headset_signer.rs, src/handlers/headset_signer_handler.rs, src/handlers/enrichment_proposals_handler.rs, src/adapters/sqlite_enrichment_repository.rs, migrations/sqlite/0008_decision_approver_label.sql, migrations/sqlite/0009_decision_supersessions.sql, migrations/sqlite/0010_case_lifecycle.sql, src/adapters/sqlite_enrichment_repository/lifecycle.rs, src/actors/case_application.rs, src/services/acsp/client.rs, src/actors/elevation_actor.rs, src/actors/decision_elevation_actor.rs, src/services/github_pr_service.rs, src/adapters/sqlite_enrichment_repository/lifecycle_properties.rs, src/adapters/sqlite_enrichment_repository/writer_scan.rs, src/config/security_profile.rs, xr-client/scripts/hud.gd, xr-client/scripts/hud_decisions.gd, client/src/features/control-center/governance/decisionHistory.ts, client/src/features/control-center/governance/AcspCaseQueue.tsx]
 owner: jjohare
 review_trigger: a change to VISIONCLAW_DECISION_APPROVERS labels or to the agent-only sign-off default; leaving development (see the checklist); a `nostr` or `nostr-sdk` version change (NIP-44 properties below); a headset that can hold a signer itself; a request to offer nostrconnect:// pairing
@@ -1009,3 +1009,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - Each case has its own pull-request branch, reused only when it carries that case's draft (`src/services/github_pr_service.rs:88-101`)
 - POST /api/ontology/derived refuses decision predicates, wasGeneratedBy, ownerDid and decision subjects; the write-back route refuses elevation cases (`src/handlers/ontology_derived_handler.rs:40-66`, `src/handlers/ingest_writeback_handler.rs:201-211`)
 - Custodial and no-human decisions are not counted as human review in the KPIs (originally listed as not done) (`src/services/kpi_compute.rs:60-62`)
+
+## Decisions and backups, 2026-12-26 at `3adb41e66`
+
+The second point under **Differs** is settled: a decision in `GET /api/trace` carries `approver_label` and `no_human_signer` (VC-TRACE-APPROVER-LABEL). A decision without a known approver has no label. The clauses that rest on the two changed files were read again. D2: the stored row, the answer, the broadcast and the write-back are untouched. D3 and the single admission: untouched; `is_human_outcome` only asks a rationale of two more verbs. They hold. The first point stands.

@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: 3adb41e664c8da390ed60e6a84a78b5d6d83fb7b
 verified_paths: [src/services/intent_match.rs, src/services/kpi_compute.rs, src/actors/elevation_actor.rs, src/adapters/sqlite_kpi_repository.rs, src/adapters/sqlite_enrichment_repository.rs, src/handlers/broker_inbox_handler.rs, client/src/features/control-center/governance/brokerCaseQueue.ts, client/src/features/control-center/governance/AcspCaseQueue.tsx]
 owner: jjohare
 review_trigger: The forum half of EXP-AC-002/004/006 landing, or the first live case queue with real decided cases
@@ -591,3 +591,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - AgentContext.confidence is Option<f32>; absence is representable and never fabricated (`crates/visionclaw-ontology/src/types/ontology_tools.rs:384`, `src/actors/elevation_actor.rs:1798`)
 - The queue sorts oldest first and badges each case's age (`brokerCaseQueue.ts:243-250`, `AcspCaseQueue.tsx:676`)
 - Notes 2026-12-20 closing follow-ons 6 and 7: write-back needs an Admin or Owner caller; a decision is attributed only through a verified signed kind-31403 (`src/handlers/ingest_writeback_handler.rs:63`, `enrichment_proposals_handler.rs:313-340`)
+
+## Decisions and backups, 2026-12-26 at `3adb41e66`
+
+Two points above are settled. HITL Precision reads the newest decision that an approver, an administrator or the gate made, and a recommendation only where a case has nothing else (VC-HITL-PRECISION-ROWS, `decided_cases_since`). An approval worded `promote`, and a `demote`, need a rationale at a high or critical tier like every other decision (VC-PROMOTE-WITHOUT-RATIONALE, `is_human_outcome`); a test holds the rule against the forum's own list. The other clauses that rest on `src/adapters/sqlite_enrichment_repository.rs` (the stored label and the gate's name as the decider) were read: only this one query and its tests changed. They hold. The point on the review card stands.
