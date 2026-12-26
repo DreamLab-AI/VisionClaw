@@ -17,7 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   being asked for.
 - Listing the saved views asked for an address that does not exist, and on localhost so did saving and loading.
 - Opened by an IP address with a port, the page looked for the pod at the address without the port, and found nothing.
-- When the server does not delete a pod, the panel says so.
+- When the server does not delete a pod, the dialog says so.
+- A saved view with `%` in its name no longer hides the whole list.
 - Keys that older versions left in the tab's storage are wiped at the start. They used to be read back.
 
 ### 2026-12-26: the graph in levels

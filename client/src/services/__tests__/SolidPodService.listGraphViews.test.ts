@@ -21,6 +21,11 @@ describe('listGraphViews', () => {
     expect(await solidPod.listGraphViews()).toEqual(['alpha']);
   });
 
+  it('one odd name does not hide the others', async () => {
+    fetchWithAuth.mockResolvedValue(new Response(JSON.stringify({ 'ldp:contains': [{ '@id': '/x/100%.jsonld' }, { '@id': '/x/AI%20Research.jsonld' }] })));
+    expect(await solidPod.listGraphViews()).toEqual(['100%', 'AI Research']);
+  });
+
   it('a folder that was never created holds no views', async () => {
     fetchWithAuth.mockResolvedValue(new Response('', { status: 404 }));
     expect(await solidPod.listGraphViews()).toEqual([]);

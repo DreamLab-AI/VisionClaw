@@ -99,7 +99,7 @@ export function useSolidPod(): UseSolidPodReturn {
       if (success) {
         setPodInfo({ exists: false });
       } else {
-        setError('The server did not delete the pod. Everything in it is still there.');
+        setError('The server did not confirm that the pod was deleted.');
       }
       return success;
     } catch (err) {

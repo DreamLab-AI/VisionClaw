@@ -473,7 +473,7 @@ draft contributions remain pod-local; agents' memory is in RuVector, not in a po
 | Data | Pod (canonical) | Triple store |
 |------|-----------------|--------------|
 | WebID / profile, inbox | Yes | No |
-| Preferences | Yes | Mirrored via sync |
+| Preferences | No: SQLite, by public key | No |
 | Ontology contributions (draft) | Yes | No |
 | Ontology contributions (approved) | Archived | Yes — `owl:Class` |
 | Graph node RDF | Overlay | Canonical |

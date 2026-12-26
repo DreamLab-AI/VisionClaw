@@ -24,6 +24,6 @@ it('says so when the server does not delete the pod, and keeps showing it', asyn
   await waitFor(() => expect(result.current.podInfo?.exists).toBe(true));
   await act(async () => { expect(await result.current.deletePod()).toBe(false); });
   expect(pod.deleteResource).toHaveBeenCalledWith('/solid/npub1p/');
-  expect(result.current.error).toMatch(/did not delete/);
+  expect(result.current.error).toMatch(/did not confirm/);
   expect(result.current.podInfo?.exists).toBe(true);
 });
