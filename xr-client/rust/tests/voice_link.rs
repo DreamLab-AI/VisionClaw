@@ -217,7 +217,8 @@ fn without_encryption_only_this_connections_challenge_is_signed() {
         events,
         [LinkEvent::Ready {
             configured: true,
-            speaks: false
+            speaks: false,
+            tasks: false
         }]
     );
     assert_eq!(seen[0], "visionclaw", "the upgrade is not signed");
