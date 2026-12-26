@@ -3694,8 +3694,6 @@ impl Handler<SetRelationshipTable> for ForceComputeActor {
     }
 }
 
-// Position upload support for external updates
-// Uses ResponseActFuture to allow spawn_blocking without blocking Tokio threads
 impl Handler<SaveLayout> for ForceComputeActor {
     type Result = ();
 

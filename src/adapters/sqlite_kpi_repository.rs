@@ -28,6 +28,7 @@
 //! `Arc<Connection>` sharing. Lives in its OWN file (`data/kpi.sqlite3`) so its
 //! single-writer constraint stays isolated.
 
+use super::sqlite_wal::add_column_if_missing;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -152,33 +153,6 @@ fn apply_additive_migrations(c: &rusqlite::Connection) -> rusqlite::Result<()> {
     Ok(())
 }
 
-/// Add `column` to `table` iff not already present (SQLite `ADD COLUMN` has no
-/// `IF NOT EXISTS`).
-fn add_column_if_missing(
-    c: &rusqlite::Connection,
-    table: &str,
-    column: &str,
-    decl: &str,
-) -> rusqlite::Result<()> {
-    let present = {
-        let mut stmt = c.prepare(&format!("PRAGMA table_info({table})"))?;
-        let mut rows = stmt.query([])?;
-        let mut found = false;
-        while let Some(r) = rows.next()? {
-            let name: String = r.get(1)?;
-            if name == column {
-                found = true;
-                break;
-            }
-        }
-        found
-    };
-    if !present {
-        c.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {column} {decl}"))?;
-    }
-    Ok(())
-}
-
 // ---------------------------------------------------------------------------
 // Records
 // ---------------------------------------------------------------------------
@@ -282,8 +256,7 @@ impl SqliteKpiRepository {
         conn.call(|c| -> rusqlite::Result<_> {
             super::sqlite_wal::wait_and_use_wal(c)?;
             c.execute_batch(CREATE_SCHEMA)?;
-            apply_additive_migrations(c)?;
-            Ok(())
+            super::sqlite_wal::migrate_in_turn(c, apply_additive_migrations)
         })
         .await
         .map_err(map_db_err)?;

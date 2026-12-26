@@ -29,6 +29,7 @@
 //! is one transaction (INSERT decision + UPDATE proposal) so the lifecycle
 //! stays atomic — never split across two `call` closures.
 
+use super::sqlite_wal::add_column_if_missing;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -373,34 +374,6 @@ fn row_to_decision(r: &rusqlite::Row<'_>) -> rusqlite::Result<StoredDecision> {
     })
 }
 
-/// Add `column` to `table` iff it is not already present. `ALTER TABLE … ADD
-/// COLUMN` cannot express `IF NOT EXISTS` in SQLite, so the presence check is
-/// explicit.
-fn add_column_if_missing(
-    c: &rusqlite::Connection,
-    table: &str,
-    column: &str,
-    decl: &str,
-) -> rusqlite::Result<()> {
-    let present = {
-        let mut stmt = c.prepare(&format!("PRAGMA table_info({table})"))?;
-        let mut rows = stmt.query([])?;
-        let mut found = false;
-        while let Some(r) = rows.next()? {
-            let name: String = r.get(1)?;
-            if name == column {
-                found = true;
-                break;
-            }
-        }
-        found
-    };
-    if !present {
-        c.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {column} {decl}"))?;
-    }
-    Ok(())
-}
-
 /// The action a proposal requested, read from its body.
 ///
 /// A proposal IS a request to approve it, so a body that names no
@@ -708,8 +681,7 @@ impl SqliteEnrichmentRepository {
             // connections of their own to this file.
             super::sqlite_wal::wait_and_use_wal(c)?;
             c.execute_batch(CREATE_SCHEMA)?;
-            apply_additive_migrations(c)?;
-            Ok(())
+            super::sqlite_wal::migrate_in_turn(c, apply_additive_migrations)
         })
         .await
         .map_err(map_db_err)?;
