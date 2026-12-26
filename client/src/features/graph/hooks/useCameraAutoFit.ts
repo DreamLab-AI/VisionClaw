@@ -26,7 +26,7 @@ import {
   type FitPose,
 } from '../utils/sceneFitBounds';
 import { occluderKey, occluderRects } from '../utils/sceneOccluders';
-import { highlightMask } from '../state/highlightMask';
+import { exploreStore } from '../explore/exploreStore';
 
 const logger = createLogger('CameraAutoFit');
 
@@ -75,7 +75,7 @@ function fitFor(
   const free = unoccludedRect(view, occluderRects(canvas));
   const lens = { fovDeg: camera.fov, aspect: camera.aspect > 0 ? camera.aspect : view.width / view.height };
   const points = target === 'knowledge' ? focusBodyPoints(positions, count)
-    : target === 'matches' ? matchPoints(positions, count, highlightMask.getMask()) : null;
+    : target === 'matches' ? matchPoints(positions, count, exploreStore.litRows()) : null;
   const outline = points && fitPosePoints(points, lens, view, free);
   if (points && outline) {
     const [x, y, z] = outline.position;
@@ -177,9 +177,11 @@ export function useCameraAutoFit(
   const nodeCountRef = useRef(nodeCount);
   nodeCountRef.current = nodeCount;
   // Where the last fit left the camera, while the user has not pressed or scrolled since.
-  const fittedRef = useRef<{ target: FitRequestTarget; at: THREE.Vector3; facing: THREE.Quaternion } | null>(null);
+  const fittedRef = useRef<{ target: FitRequestTarget; at: THREE.Vector3; facing: THREE.Quaternion; lit: number } | null>(null);
   const untouched = useCallback(() => {
     const fitted = fittedRef.current;
+    // Other matches are another question: the camera waits until Fit is pressed again.
+    if (fitted?.target === 'matches' && fitted.lit !== exploreStore.litVersion) return false;
     return fitted !== null && camera.position.distanceTo(fitted.at) < 0.5
       && camera.quaternion.angleTo(fitted.facing) < 0.005;
   }, [camera]);
@@ -205,7 +207,7 @@ export function useCameraAutoFit(
     };
     const at = new THREE.Vector3();
     const facing = new THREE.Quaternion();
-    const fitted = { target, at, facing };
+    const fitted = { target, at, facing, lit: exploreStore.litVersion };
     const apply = (fit: { pose: FitPose; reach: number }) => {
       applyFit(camera, controls as Controls, fit);
       at.copy(camera.position);

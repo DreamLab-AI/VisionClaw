@@ -23,5 +23,5 @@
 export { requestFit } from '../graph/hooks/useCameraAutoFit';
 export type { FitTarget } from '../graph/utils/sceneFitBounds';
 export { OverviewEdgeNotice } from '../graph/overview/OverviewEdgeNotice';
-export { ExplorePanel, GraphLegend, clearAllFilters, useActiveFilterCount } from '../graph/explore';
+export { ExplorePanel, GraphLegend, clearAllFilters, useActiveFilterCount, useMatchCount } from '../graph/explore';
 export { HIDE_FILTERED_SETTING_PATH as HIDE_FILTERED_PATH } from '../graph/hooks/useGraphFiltering';

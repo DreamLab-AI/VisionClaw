@@ -260,7 +260,14 @@ describe('ControlCenter shell', () => {
 
   it('while a filter is on, Fit frames what passes it; its menu still has the whole', () => {
     render(<ControlCenter />);
-    act(() => exploreStore.setClause('search', { predicate: { op: 'isIn', column: 'label', values: ['x'] } } as never));
+    const nodes = ['xylem', 'root'].map((label, i) => ({ id: String(i), label, position: { x: 0, y: 0, z: 0 }, metadata: { type: 'page' } }));
+    act(() => {
+      exploreStore.setTable({ nodes, indexMap: new Map(nodes.map((n, i) => [n.id, i])) } as never);
+      exploreStore.setClause('search', { kind: 'search', query: 'nothing has this' });
+    });
+    expect(screen.getByTestId('dock-fit')).toBeDisabled();
+    expect(screen.getByTestId('dock-fit').title).toBe('No node passes the filters');
+    act(() => exploreStore.setClause('search', { kind: 'search', query: 'xylem' }));
     const onFit = vi.fn();
     window.addEventListener('visionclaw:camera-fit', onFit);
     expect(screen.getByTestId('dock-fit')).toHaveTextContent('Fit matches');

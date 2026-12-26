@@ -20,7 +20,6 @@
  * `cloudFitKey`): the cloud turning on, a new snapshot, or a new radiusInGraphs.
  */
 
-import { HIGHLIGHT_FILTERED_OUT } from '../state/highlightMask';
 import { robustBounds, type RobustBounds } from '../../../utils/robustBounds';
 import { separatedFrame, place, Vertex, isMerged, nearestGraphVertex, unplace, type Vec3 } from '../triLayout';
 import { cloudPlacement, graphBoundsFor } from '../../visualisation/memoryCloud/cloudFrame';
@@ -71,16 +70,18 @@ export function normaliseFitTarget(value: unknown): FitTarget {
 /** What one fit may frame: a stored scope, or for this once the nodes that pass the active filters. */
 export type FitRequestTarget = FitTarget | 'matches';
 
-/** Positions of the nodes no filter greys out; null where no filter is active or nothing passes. */
-export function matchPoints(positions: ArrayLike<number>, count: number, mask: Uint8Array): Float32Array | null {
+/**
+ * Positions of `rows`, without those the layout has not placed yet (the origin); null if none is
+ * left. Every match counts, a stray too: whoever filters is looking for exactly these.
+ */
+export function matchPoints(positions: ArrayLike<number>, count: number, rows: readonly number[]): Float32Array | null {
   const out: number[] = [];
-  let filtered = false;
-  for (let i = 0; i < count && i < mask.length; i++) {
-    if (mask[i] & HIGHLIGHT_FILTERED_OUT) { filtered = true; continue; }
+  for (const i of rows) {
+    if (i >= count) continue;
     const x = positions[i * 3], y = positions[i * 3 + 1], z = positions[i * 3 + 2];
-    if (Number.isFinite(x + y + z)) out.push(x, y, z);
+    if (Number.isFinite(x + y + z) && (x !== 0 || y !== 0 || z !== 0)) out.push(x, y, z);
   }
-  return filtered && out.length ? new Float32Array(out) : null;
+  return out.length ? new Float32Array(out) : null;
 }
 
 /** Whether the memory cloud joins the frame under this scope (ADR-2180 D2/D3). */
