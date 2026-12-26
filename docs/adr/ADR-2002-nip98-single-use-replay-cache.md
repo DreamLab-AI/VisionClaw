@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: c808f2c0ac6d42f800ffdcb70b2e54934acbd722
 verified_paths: [src/utils/nip98.rs, docs/SECURITY-profiles.md]
 owner: jjohare
 review_trigger: horizontal scaling of the backend (replicas/load balancer), or any change to TOKEN_MAX_AGE_SECONDS
@@ -554,3 +554,5 @@ Nothing answers /idp since 5b8fc5797, so passkey sign-in and registration always
 - The conformance corpus (17 vectors) runs through the production validator (`tests/fixtures/nip98/v1/vectors.json`, `src/utils/nip98/conformance.rs`)
 - Every signed POST and PUT of the headset names its body's SHA-256; reads name none (2026-12-25) (`xr-client/rust/src/signer.rs:169-172`, `graph_scene.gd:3470`)
 - SECURITY-profiles invariant 4 records the scheme (`docs/SECURITY-profiles.md:294-300`, `auth.rs:412-416`)
+
+Since that check `docs/SECURITY-profiles.md` alone changed among the cited files (`c808f2c0a`): a version line and a table of questions for the owner. No clause above rests on either.
