@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: e3a1adb8e9fd9c8b81956021bd4c25b97a4480ac
+verified_commit: 36170d76ee62ae105c8cedb99769ae90ab3626e7
 verified_paths: [crates/vault/Cargo.toml, crates/vault-core/Cargo.toml, crates/vault/src/certificate.rs, crates/vault/src/propose.rs, crates/vault/src/main.rs, crates/vault-core/src/proposal.rs, crates/vault/tests/certificate_oo_cert.rs, crates/visionclaw-ontology/shapes/ontology-class.shacl.ttl, crates/visionclaw-ontology/src/services/jsonld_validator/shacl.rs]
 owner: jjohare
 review_trigger: "Activation (staged → live): the `vault certify` step of ontology-publish.yml exiting 0 on a published generation. Review: the emitter putting a restriction or an equivalence on the subclass side of rdfs:subClassOf (Whelk parity would no longer be structural), a new release of the oo-cert checker changing the oo-cert/1 grammar, or `vault certify` exiting 1 on a published generation"
@@ -243,3 +243,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 ## The estate's libraries, 2026-12-26 at `868a4db1a`
 
 `crates/vault/Cargo.toml` moves `nostr-bbs-core` to 1.0.0-beta.27. The certificate engine and its version are untouched, and `vault propose` signs and carries `consequences` as before: its tests pass. The clauses hold.
+
+## Merged with the vault follow-ups, 2026-12-26 at `36170d76e`
+
+The library versions met the checks of `vault apply` in a merge. The two libraries are used there for verifying events and for the request a proposal is signed into, and both do what they did except for refusing upper-case keys and signatures (read by the reviewer in the published sources too). The certificate and the consequence delta use neither. The clauses hold.

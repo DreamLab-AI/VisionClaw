@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: e3a1adb8e9fd9c8b81956021bd4c25b97a4480ac
+verified_commit: 36170d76ee62ae105c8cedb99769ae90ab3626e7
 verified_paths: [Cargo.toml, Cargo.lock, crates/vault/Cargo.toml, crates/vault/src/main.rs, crates/vault/tests/shared_layout.rs, src/services/corpus_source/local.rs]
 owner: jjohare
 review_trigger: a layout or discovery change, Ontomark dependency upgrade, or producer cutover
@@ -314,3 +314,7 @@ Where an earlier section says, in any wording, that the decision holds or is una
 ## The estate's libraries, 2026-12-26 at `868a4db1a`
 
 `Cargo.toml` moves two of the estate's own libraries, `nostr-bbs-core` to 1.0.0-beta.27 and `solid-pod-rs` to 0.5.0-alpha.30; `Cargo.lock` follows with `ipnet`, which the pod library now asks for, and nothing else. `ontomark-compile` stays at 0.6.3 without its reasoner, and the two features are as they were. The clauses hold.
+
+## Merged with the vault follow-ups, 2026-12-26 at `36170d76e`
+
+The library versions met the checks of `vault apply` in a merge. The two libraries are used there for verifying events and for the request a proposal is signed into, and both do what they did except for refusing upper-case keys and signatures (read by the reviewer in the published sources too). The filesystem layout checks come from ontomark's crates, whose pins did not move. The clauses hold.

@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: f1032502623923b655384f7221a1e837a63c88ce
+verified_commit: 36170d76ee62ae105c8cedb99769ae90ab3626e7
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -1372,3 +1372,7 @@ A connection's end now tells the orchestrator as well as the GPU actor (`Release
 ## The estate's libraries, 2026-12-26 at `868a4db1a`
 
 `Cargo.toml` moves two of the estate's own libraries, `nostr-bbs-core` to 1.0.0-beta.27 and `solid-pod-rs` to 0.5.0-alpha.30. No workspace crate, dependency between them or allowed direction changed. The clauses on the crates hold; the points under **Differs** stand.
+
+## Merged with the vault follow-ups, 2026-12-26 at `36170d76e`
+
+The library versions and the follow-ups of `vault apply` met in a merge: the first changes versions in `Cargo.toml`, the second moves the reader of git from `vault` into `vault-core`. No allowed direction changed. The clauses hold; the points under **Differs** stand.
