@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 24242e0bdd5e669d1592631e159b98c27e88d144
+verified_commit: f51dc8a0d04ae204f92b5399a7812050175f7ec3
 verified_paths: [src/services/file_service.rs, src/services/corpus_source/mod.rs, src/services/corpus_source/local.rs, src/handlers/admin_sync_handler.rs, crates/vault-core/src/apply.rs, src/services/proposal_spine.rs, client/src/features/graph/components/NodeDetailPanel.tsx]
 owner: jjohare
 review_trigger: a second way to build the graph from the corpus, or a proposal that a sync refuse or hide pages by their approval state
@@ -107,3 +107,9 @@ Main changed some of these files as well: how the setting for signed proposals i
 The answer of a sync also says whether the store was built anew and why every page was read. It is still the one ingest path, and approval states are reported and not enforced.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-26 (`f51dc8a0d`, fix(client): the keyboard goes on from the node a link led to)
+
+The delete dialog stays in place while the server is asked, so its message is read out.
+
+**The decision holds.**
