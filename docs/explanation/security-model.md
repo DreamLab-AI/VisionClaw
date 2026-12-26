@@ -251,7 +251,7 @@ cross-user settings leakage.
 | Knowledge / ontology nodes | Shared in-process Oxigraph + SQLite | Public or organisation-wide |
 | Physics / UI preferences | Settings, keyed by pubkey | Per-user preference |
 | Agent episodic / semantic memory | RuVector (`ruvector-postgres`), through the MCP tools | Shared by the agents; not in the pod (ADR-2238) |
-| Session summaries, WebID profile | User's Solid pod | Personal / self-sovereign |
+| Saved graph views, images an agent makes for a user, WebID profile | User's Solid pod | Personal / self-sovereign |
 
 ### Web Access Control
 
@@ -283,7 +283,7 @@ NIP-26 delegation is **not implemented**: no request can be attributed to a user
 Personal data lives in the user's pod, so VisionClaw need not service deletion
 requests for pod content — the user deletes it. The shared store holds only
 public knowledge nodes. Server-side settings are keyed by a pseudonymous
-`pubkey` and purgeable via `DELETE /api/settings/user`. The server **must not**
+`pubkey`; there is no route that purges them (see [DATA-authority-erasure](../DATA-authority-erasure.md)). The server **must not**
 log pod payloads or setting values (§8).
 
 ---
@@ -496,7 +496,7 @@ GDPR Art. 9 special-category data: **none are persisted or transmitted
 server-side by default**, and enabling any requires explicit consent and a
 documented DPIA. Data minimisation holds — the server stores only the
 pseudonymous membership ledger; right-to-erasure inherits the §4 posture and
-extends `DELETE /api/settings/user` to purge the ledger.
+needs the same purge, which does not exist yet, to cover the ledger.
 
 ---
 

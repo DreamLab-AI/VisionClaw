@@ -227,6 +227,12 @@ describe('SolidPodService', () => {
       }
     });
 
+    it('reaches the pod server of a container by our own address', async () => {
+      const { resolvePath } = await import('../solidPod/ldpClient');
+      expect(resolvePath('http://visionclaw-jss:3030/solid/npub1p/solid/x')).toBe('/solid/npub1p/solid/x');
+      expect(resolvePath('http://visionclaw-jss:3030/npub1p/solid/x')).toBe('/solid/npub1p/solid/x');
+    });
+
     it('cleans the name it loads too, and calls an impossible one not found', async () => {
       const { default: solidPodService } = await import('../SolidPodService');
       mockFetch.mockReset().mockResolvedValueOnce(pod).mockResolvedValueOnce({ ok: true, json: async () => ({}) }).mockResolvedValueOnce(pod);

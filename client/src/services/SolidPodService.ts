@@ -76,6 +76,9 @@ export interface PodInitResult {
   error?: string;
 }
 
+/** A view's name from its file name. One with a lone `%` in it is shown as it is stored. */
+const viewName = (file: string): string => { try { return decodeURIComponent(file); } catch { return file; } };
+
 // ---------------------------------------------------------------------------
 // Service
 // ---------------------------------------------------------------------------
@@ -207,7 +210,7 @@ class SolidPodService {
         const contains = data['ldp:contains'] || data['contains'] || [];
         const items: Array<{ '@id'?: string; url?: string }> = Array.isArray(contains) ? contains : [contains];
         return items
-          .map((item) => { const url = item['@id'] || item.url || ''; const m = url.match(/\/([^/]+)\.jsonld$/); return m ? decodeURIComponent(m[1]) : ''; })
+          .map((item) => { const url = item['@id'] || item.url || ''; const m = url.match(/\/([^/]+)\.jsonld$/); return m ? viewName(m[1]) : ''; })
           .filter(Boolean);
       } catch { return null; }
     });

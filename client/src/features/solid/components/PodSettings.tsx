@@ -106,6 +106,7 @@ export const PodSettings: React.FC<PodSettingsProps> = ({ className }) => {
   const [podName, setPodName] = useState('');
   const [isCreating, setIsCreating] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [deleteFailed, setDeleteFailed] = useState(false);
 
   // Storage quota not available via Solid Pod API — omit fake data
   const storageAvailable = false;
@@ -127,6 +128,7 @@ export const PodSettings: React.FC<PodSettingsProps> = ({ className }) => {
     setIsDeleting(true);
     try {
       const success = await deletePod();
+      setDeleteFailed(!success);
       if (success) {
         setShowDeleteDialog(false);
       }
@@ -306,7 +308,7 @@ export const PodSettings: React.FC<PodSettingsProps> = ({ className }) => {
                   variant="ghost"
                   size="sm"
                   className="text-destructive hover:text-destructive"
-                  onClick={() => setShowDeleteDialog(true)}
+                  onClick={() => { setDeleteFailed(false); setShowDeleteDialog(true); }}
                 >
                   <Trash2 className="h-4 w-4 mr-2" />
                   Delete
@@ -348,6 +350,7 @@ export const PodSettings: React.FC<PodSettingsProps> = ({ className }) => {
                 <li>All access permissions</li>
               </ul>
             </div>
+            {deleteFailed && error && <p role="alert" className="mt-4 text-sm text-destructive">{error}</p>}
           </div>
 
           <DialogFooter>
