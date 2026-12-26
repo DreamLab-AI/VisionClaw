@@ -231,7 +231,7 @@ tiers; the cryptographic primitive is the coordination primitive.
 |---|---|
 | Backend source | 428 `.rs` files, ~178K LOC |
 | Client source | 465 `.ts`/`.tsx` (422 non-test), ~103K LOC, 16 modules |
-| Actor types | 33 service spine (18 service + 15 GPU); 43 incl. WS sessions |
+| Actor types | 27 long-lived (14 service + 13 GPU); 39 incl. WebSocket sessions |
 | Hexser handlers | 44 (19 Directive / 25 Query), no CQRS bus (ADR-089) |
 | Ports / adapters | 7 ports, 10 adapters |
 | Workspace members | 19: the root package and 18 crates |
