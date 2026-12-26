@@ -20,6 +20,7 @@ import React, { useState } from 'react';
 import { Activity, Bot } from 'lucide-react';
 import { useWebSocketStatus } from './useConnectionTelemetry';
 import { useSpacePilot } from './useSpacePilot';
+import { useCornerPanel } from '../primitives/CornerPanel';
 import { StatusFlyout } from './StatusFlyout';
 import { useBotsDataOptional } from '../../bots/contexts/BotsDataContext';
 import { useAgentRows } from '../../bots/hooks/useAgentRows';
@@ -36,7 +37,7 @@ export const StatusSurface: React.FC = () => {
   // handler would fight the button's own click — focus fires first on click,
   // toggling open, then the click toggles it straight back shut. The chip is a
   // real <button>, so Enter/Space activate it and keyboard operation is intact.
-  const [expanded, setExpanded] = useState(false);
+  const { open: expanded, setOpen: setExpanded, toggle } = useCornerPanel('right', 'status');
 
   const websocketStatus = useWebSocketStatus();
   const spacePilot = useSpacePilot();
@@ -67,7 +68,7 @@ export const StatusSurface: React.FC = () => {
         data-testid="status-surface"
         aria-label={label}
         aria-expanded={expanded}
-        onClick={() => setExpanded((v) => !v)}
+        onClick={toggle}
         className="cc-glass flex items-center gap-2 px-3 py-1.5 rounded-full text-xs text-foreground hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <span

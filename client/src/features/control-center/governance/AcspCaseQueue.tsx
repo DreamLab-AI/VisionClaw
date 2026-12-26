@@ -36,7 +36,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Scale } from 'lucide-react';
 import { useUnsavedWork } from '../../../services/unsavedWork';
-import { GlassPanel } from '../primitives/GlassPanel';
+import { CornerPanel, useCornerPanel } from '../primitives/CornerPanel';
 import { useBrokerCaseQueue, type DecideResult } from './useBrokerCaseQueue';
 import { rationaleShortfall } from './signedDecision';
 import { retryCase, useAgentOnlyDecisions, useCaseHistory, useCaseLifecycle, useSupersessions } from './useDecisionHistory';
@@ -786,7 +786,7 @@ const CaseCard: React.FC<CaseCardProps> = ({ view, busy, now, error, onDecide })
 
 export const AcspCaseQueue: React.FC = () => {
   const { cases, openCount, loading, decide } = useBrokerCaseQueue();
-  const [expanded, setExpanded] = useState(false);
+  const { open: expanded, setOpen: setExpanded, toggle } = useCornerPanel('left', 'governance');
   const [busyId, setBusyId] = useState<string | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [view, setView] = useState<'pending' | 'agent-only' | 'superseded' | 'lifecycle'>('pending');
@@ -821,12 +821,10 @@ export const AcspCaseQueue: React.FC = () => {
   return (
     <div className="relative flex flex-col items-start gap-2" data-corner-item="governance">
       {expanded && (
-        <GlassPanel
-          elevation="overlay"
+        <CornerPanel
+          side="left"
           data-testid="acsp-case-queue"
-          role="region"
           aria-label="Broker case queue"
-          className="w-80 max-h-[60vh] overflow-y-auto p-3 text-foreground"
         >
           <div className="flex items-center justify-between mb-2">
             <span className="text-sm font-semibold">Governance Queue</span>
@@ -886,7 +884,7 @@ export const AcspCaseQueue: React.FC = () => {
               ))}
             </ul>
           )}
-        </GlassPanel>
+        </CornerPanel>
       )}
 
       <button
@@ -894,7 +892,7 @@ export const AcspCaseQueue: React.FC = () => {
         data-testid="acsp-indicator"
         aria-label={`Governance queue — ${openCount} open case${openCount === 1 ? '' : 's'}`}
         aria-expanded={expanded}
-        onClick={() => setExpanded((v) => !v)}
+        onClick={toggle}
         className="cc-glass flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs text-foreground hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <Scale size={13} aria-hidden="true" />

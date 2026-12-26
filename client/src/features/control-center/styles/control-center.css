@@ -266,6 +266,7 @@
   --cc-chip-row: 2.25rem;
   --cc-dock-bottom: calc(var(--cc-edge) + var(--cc-chip-row) + 0.5rem);
   --cc-dock-clearance: 9rem;
+  --cc-corner-panel-width: min(20rem, calc(100vw - 2 * var(--cc-edge)));
   --cc-drawer-width: min(380px, calc(100vw - 2 * var(--cc-edge)));  /* right-hand drawer (explore, memory, node) */
   --cc-z-chrome: 40;   /* dock, rail, panels at rest */
   --cc-z-corner: 42;   /* corner chips and the flyouts they open, above the dock */
@@ -284,12 +285,10 @@
   pointer-events: none;
 }
 .cc-corner > * { pointer-events: auto; }
-/* A chip whose panel opens above the dock instead of over its first controls. The space between the
-   panel and the chip belongs to the dock, so the wrapper takes no clicks there. */
-.cc-corner > .cc-corner-raised { pointer-events: none; }
-.cc-corner-raised > * { pointer-events: auto; }
-.cc-corner-raised > .cc-corner-raised__panel {
-  margin-bottom: max(0px, calc(var(--cc-dock-clearance) - var(--cc-edge) - var(--cc-chip-row)));
+/* What a chip opens (CornerPanel.tsx): above the dock, never on its controls. */
+.cc-corner-panel {
+  bottom: var(--cc-dock-clearance);
+  width: var(--cc-corner-panel-width);
   max-height: min(70vh, calc(100vh - var(--cc-dock-clearance) - 2 * var(--cc-edge)));
 }
 .cc-corner--left { left: var(--cc-edge); }

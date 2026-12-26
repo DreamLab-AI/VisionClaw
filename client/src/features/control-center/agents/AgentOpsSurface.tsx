@@ -25,7 +25,7 @@ import { isAgentNodeDetail, resolveSelectedAgentId, type NodeSelectedDetail } fr
 import { useAgentRows } from '../../bots/hooks/useAgentRows';
 import type { AgentRow } from '../../bots/agentRows';
 import { useAgentDemo } from '../../bots/agentDemo';
-import { GlassPanel } from '../primitives/GlassPanel';
+import { CornerPanel, useCornerPanel } from '../primitives/CornerPanel';
 
 /** Dock/other surfaces can summon the AgentOps panel with this event. */
 export const OPEN_AGENT_OPS_EVENT = 'visionclaw:open-agent-ops';
@@ -34,7 +34,7 @@ export const AgentOpsSurface: React.FC = () => {
   const bots = useBotsDataOptional();
   const botsData = bots?.botsData ?? null;
   const notice = rosterNotice(bots?.pollingStatus);
-  const [open, setOpen] = useState(false);
+  const { open, setOpen, toggle, offer } = useCornerPanel('left', 'agents');
   const [selectedKey, setSelectedKey] = useState<string | undefined>(undefined);
   const agents = botsData?.agents;
   const rows = useAgentRows();
@@ -57,19 +57,20 @@ export const AgentOpsSurface: React.FC = () => {
       const row = marked ?? (rosterId ? rowsRef.current.find(r => r.rosterId === rosterId) : undefined);
       if (row) {
         setSelectedKey(row.key);
-        setOpen(true);
+        // Never in place of a panel somebody is working in, such as a decision.
+        offer();
       }
     };
     window.addEventListener('visionclaw:node-selected', onSelected);
     return () => window.removeEventListener('visionclaw:node-selected', onSelected);
-  }, [agents]);
+  }, [agents, offer]);
 
   // Open on the explicit summon event (the dock affordance / ambient pill).
   useEffect(() => {
     const onOpen = () => setOpen(true);
     window.addEventListener(OPEN_AGENT_OPS_EVENT, onOpen);
     return () => window.removeEventListener(OPEN_AGENT_OPS_EVENT, onOpen);
-  }, []);
+  }, [setOpen]);
 
   const demo = useAgentDemo();
   const selectRow = useCallback((row: AgentRow) => setSelectedKey(k => (k === row.key ? undefined : row.key)), []);
@@ -79,15 +80,12 @@ export const AgentOpsSurface: React.FC = () => {
   );
 
   return (
-    <div className="cc-corner-raised relative flex flex-col items-start gap-2" data-corner-item="agents">
+    <div className="relative flex flex-col items-start gap-2" data-corner-item="agents">
       {open && (
-        <GlassPanel
-          elevation="overlay"
+        <CornerPanel
+          side="left"
           data-testid="agent-ops-panel"
-          data-scene-occluder=""
-          role="region"
           aria-label="Agent operations"
-          className="cc-corner-raised__panel w-80 overflow-y-auto p-3 text-foreground"
         >
           <div className="flex items-center justify-between mb-2">
             <span className="text-sm font-semibold">Agent Ops</span>
@@ -150,7 +148,7 @@ export const AgentOpsSurface: React.FC = () => {
               />
             )}
           </div>
-        </GlassPanel>
+        </CornerPanel>
       )}
 
       <button
@@ -158,7 +156,7 @@ export const AgentOpsSurface: React.FC = () => {
         data-testid="agent-ops-toggle"
         aria-label="Agent operations"
         aria-expanded={open}
-        onClick={() => setOpen((v) => !v)}
+        onClick={toggle}
         className="cc-glass flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs text-foreground hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <Bot size={13} aria-hidden="true" />
