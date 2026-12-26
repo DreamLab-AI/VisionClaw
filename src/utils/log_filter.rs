@@ -43,12 +43,15 @@ pub fn without_messages(rust_log: &str) -> FilterFn<impl Fn(&Metadata<'_>) -> bo
     .with_max_level_hint(LevelFilter::TRACE)
 }
 
-/// The id of an elevation case: a prefix and the name of its class. The name goes on up to a
+/// The id of an elevation case: a prefix and the name of its class, or the title of its decision.
+/// The name goes on up to a
 /// character that ends an id in a log line. To list letters instead would miss those that Rust
 /// knows and this expression does not. `\u{345}` is how `{:?}` writes some letters.
 static CASE_ID: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"vc-elev-((?:\\u\{[0-9a-f]+\}|[^\s\x00-\x1f"'`\\/:,;()\[\]{}<>|?&=#])+)"#)
-        .expect("a fixed expression")
+    Regex::new(
+        r#"(vc-(?:dec)?elev-)((?:\\u\{[0-9a-f]+\}|[^\s\x00-\x1f"'`\\/:,;()\[\]{}<>|?&=#])+)"#,
+    )
+    .expect("a fixed expression")
 });
 
 /// Made anew at every start, so that a log cannot be searched for a name by itself. Somebody who
@@ -59,7 +62,7 @@ static KEY: LazyLock<RandomState> = LazyLock::new(RandomState::new);
 /// the server stops, so its lines can still be told from those of others.
 pub(crate) fn unnamed(line: &str) -> Cow<'_, str> {
     CASE_ID.replace_all(line, |id: &Captures<'_>| {
-        format!("vc-elev-#{:016x}", KEY.hash_one(&id[1]))
+        format!("{}#{:016x}", &id[1], KEY.hash_one(&id[2]))
     })
 }
 
@@ -156,6 +159,8 @@ pub(crate) mod tests {
             assert!(!told.contains(name) && !told.contains("3d-and"), "{told}");
             assert!(told.contains("vc-elev-#"), "{told}");
         }
+        assert!(unnamed("case vc-decelev-tide: a").starts_with("case vc-decelev-#"));
+        assert!(!unnamed("case vc-decelev-tide: a").contains("tide"));
         assert!(unnamed("GET /cases/vc-elev-tide/retry 200").ends_with("/retry 200"));
         // Every letter that `slugify` keeps, as it is and as `{:?}` writes it.
         for c in (char::MIN..=char::MAX).filter(|c| c.is_alphanumeric()) {
@@ -166,7 +171,7 @@ pub(crate) mod tests {
         }
         let once = unnamed("case vc-elev-tide: a").into_owned();
         assert_eq!(unnamed(&once), once);
-        for line in ["cases of vc-elev- unreadable", "case vc-decelev-12", "tide"] {
+        for line in ["cases of vc-elev- unreadable", "vc-elevation", "tide"] {
             assert_eq!(unnamed(line), line);
         }
     }
@@ -176,6 +181,82 @@ pub(crate) mod tests {
         assert_eq!(unnamed("vc-elev-tide: a"), unnamed("vc-elev-tide: a"));
         assert_ne!(unnamed("vc-elev-tide"), unnamed("vc-elev-moon"));
         assert_ne!(unnamed("vc-elev-tide"), unnamed("vc-elev-tide--2"));
+    }
+
+    /// What stands between the bracket that `code` begins after and the one that closes it.
+    fn in_brackets(code: &str) -> &str {
+        let (mut depth, mut quoted) = (1, false);
+        let mut chars = code.char_indices().peekable();
+        while let Some((at, c)) = chars.next() {
+            match c {
+                '\\' => {
+                    chars.next();
+                }
+                '"' => quoted = !quoted,
+                // A bracket or a quote as a character, such as '('.
+                '\'' if !quoted && code[at..].chars().nth(2) == Some('\'') => {
+                    chars.next();
+                    chars.next();
+                }
+                '(' if !quoted => depth += 1,
+                ')' if !quoted => depth -= 1,
+                _ => {}
+            }
+            if depth == 0 {
+                return &code[..at];
+            }
+        }
+        code
+    }
+
+    /// Reading the log calls missed one twice.
+    #[test]
+    fn no_log_call_has_the_words_of_a_decision() {
+        let call = Regex::new(r"\b(?:info|warn|error|debug|trace|event)!\s*\(").unwrap();
+        // The value, and not the word in a message about the ontology's reasoner.
+        let text = Regex::new(r#"(?s)"(?:\\.|[^"\\])*""#).unwrap();
+        let value = Regex::new(r"\breasoning\b").unwrap();
+        let in_text = Regex::new(r"\{reasoning\b").unwrap();
+        let has = |code: &str| {
+            call.find_iter(code)
+                .map(|c| in_brackets(&code[c.end()..]))
+                .filter(|c| in_text.is_match(c) || value.is_match(&text.replace_all(c, "")))
+                .map(str::to_string)
+                .collect::<Vec<_>>()
+        };
+        for bad in [
+            "info!(\n \"{} {}\",\n f(v.id),\n v.reasoning\n);",
+            "warn!(\"{reasoning}\");",
+            "log::error!(\"a ) \\\" {}\", x.trim_matches(')'), reasoning)",
+        ] {
+            assert_eq!(has(bad).len(), 1, "{bad}");
+        }
+        for good in [
+            "info!(\"{}\", f(v.id)); let a = v.reasoning;",
+            "info!(\"the reasoning took {}\", s.ontology_reasoning);",
+        ] {
+            assert!(has(good).is_empty(), "{good}");
+        }
+
+        let mut dirs = vec![std::path::PathBuf::from(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/src"
+        ))];
+        let (mut files, mut found) = (0, Vec::new());
+        while let Some(dir) = dirs.pop() {
+            for entry in std::fs::read_dir(dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    dirs.push(path);
+                } else if path.extension().is_some_and(|e| e == "rs") && !path.ends_with(file!()) {
+                    files += 1;
+                    let code = std::fs::read_to_string(&path).unwrap();
+                    found.extend(has(&code).into_iter().map(|c| (path.clone(), c)));
+                }
+            }
+        }
+        assert!(files > 100, "only {files} files were read");
+        assert!(found.is_empty(), "{found:#?}");
     }
 
     /// The tests here make their own log, so this looks at the one the server makes.

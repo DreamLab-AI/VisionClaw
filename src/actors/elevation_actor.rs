@@ -1775,19 +1775,6 @@ impl Handler<Reconcile> for ElevationActor {
     }
 }
 
-/// The reasoning stays out: it can name pages that not everybody may see, and nobody has judged
-/// it. The log's writer takes the name out of the case id
-/// ([`crate::utils::log_filter::without_case_names`]).
-fn log_decision(v: &crate::services::signed_decision::VerifiedDecision) {
-    info!(
-        "[Elevation] case {} decided '{}' by {} ({})",
-        v.case_id,
-        v.action,
-        v.signer,
-        v.approver_label.as_str()
-    );
-}
-
 impl Handler<Decision> for ElevationActor {
     type Result = ();
 
@@ -1796,7 +1783,7 @@ impl Handler<Decision> for ElevationActor {
     /// [`Drive`] from the store, like one from any other path.
     fn handle(&mut self, Decision(d): Decision, ctx: &mut Self::Context) {
         let v = d.verified();
-        log_decision(v);
+        case_application::log_decision("Elevation", v);
         if crate::adapters::sqlite_enrichment_repository::status_for_outcome(&v.action)
             == "approved"
         {
@@ -3081,7 +3068,10 @@ mod tests {
                 assert_eq!(id, "vc-elev-qzplan");
                 assert!(world.repo.stamp_request(id, &request_id).await.unwrap());
                 let decided = world.decide(id, &request, "Fits what Qzsecret says.").await;
-                log_decision(decided.unwrap().verified());
+                let decided = decided.unwrap();
+                for actor in ["Elevation", "DecisionElevation"] {
+                    case_application::log_decision(actor, decided.verified());
+                }
                 let unknown = Views::of([None::<Everybody>]);
                 let (status, _, _) = world.apply(&world.case(id).await, &unknown).await;
                 assert_eq!(status, "approved");
