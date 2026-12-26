@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: [ADR-2014]
 superseded_by: [ADR-2112]
-verified_commit: f14d41e594419578feb7563ecc32cf228dac3e1b
+verified_commit: 9182739f81a0bb5e94a3852dfa1c54b1fdd8ed6b
 verified_paths: [crates/visionclaw-domain/src/vault/mod.rs, crates/visionclaw-domain/src/vault/link.rs, src/services/file_service.rs, src/services/github_sync_service.rs, src/services/parsers/knowledge_graph_parser.rs, src/services/github/content_enhanced.rs, src/services/decision_elevation.rs, docs/VAULT-corpus-format.md, src/services/markdown_mirror.rs]
 owner: jjohare
 review_trigger: "the first GitHub sync run after the corpus repo is converted in place, or 2026-12-01, whichever is earlier — at which point the Logseq `key:: value` tolerance is removed"
@@ -688,6 +688,6 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - A read overtaken by a sync that adds classes is withheld with 503, and on the socket no report (`src/middleware/classes_of_one_moment.rs:75-93`, `src/api_routes.rs:34`)
 - Views are kept, the eight asked for last, and change no answer (`visibility_filter.rs`)
 
-## Who is answerable for a draft, 2026-12-26 at `f14d41e59`
+## Who is answerable for a draft, 2026-12-26 at `9182739f8`
 
 `GeneratedStamp` in `crates/visionclaw-domain/src/vault/mod.rs` reads and writes one more optional key, `via` (clauses 1 and 4: it is in the format's table of trust keys, and the parser is still the only one). `src/services/decision_elevation.rs` writes it, in frontmatter (clause 7). The gate of clause 2 is untouched: a page is let in by the same two keys. The clauses hold.
