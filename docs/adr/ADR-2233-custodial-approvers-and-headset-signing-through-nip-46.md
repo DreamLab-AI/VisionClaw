@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 502303799e812037312e9f344ec43cacd133bdd4
+verified_commit: 5c07a8e919bd83d59bd585964cd16816a2023de4
 verified_paths: [src/services/acsp/forum_confirmation.rs, src/services/signed_decision.rs, src/services/headset_signer.rs, src/handlers/headset_signer_handler.rs, src/handlers/enrichment_proposals_handler.rs, src/adapters/sqlite_enrichment_repository.rs, migrations/sqlite/0008_decision_approver_label.sql, migrations/sqlite/0009_decision_supersessions.sql, migrations/sqlite/0010_case_lifecycle.sql, src/adapters/sqlite_enrichment_repository/lifecycle.rs, src/actors/case_application.rs, src/services/acsp/client.rs, src/actors/elevation_actor.rs, src/actors/decision_elevation_actor.rs, src/services/github_pr_service.rs, src/adapters/sqlite_enrichment_repository/lifecycle_properties.rs, src/adapters/sqlite_enrichment_repository/writer_scan.rs, src/config/security_profile.rs, xr-client/scripts/hud.gd, xr-client/scripts/hud_decisions.gd, client/src/features/control-center/governance/decisionHistory.ts, client/src/features/control-center/governance/AcspCaseQueue.tsx]
 owner: jjohare
 review_trigger: a change to VISIONCLAW_DECISION_APPROVERS labels or to the agent-only sign-off default; leaving development (see the checklist); a `nostr` or `nostr-sdk` version change (NIP-44 properties below); a headset that can hold a signer itself; a request to offer nostrconnect:// pairing
@@ -1033,3 +1033,7 @@ The poll of open pull requests is one function for both actors (`src/actors/pull
 ## The poll after its review, 2026-12-26 at `502303799`
 
 The first form of the shared poll read the list of approvers and the time once for a whole run, where each copy read them for each case; it reads them for each case again. A test now holds that the receipt goes out before the store closes the case, and that a case the store could not close is asked about again. `src/services/signed_decision.rs` changed in one comment of a test: elevations declare a tier now. The clauses hold.
+
+## A helper for tests, 2026-12-26 at `5c07a8e91`
+
+`lifecycle.rs` gained a helper compiled for tests only, which makes the store refuse to change one case. The state machine, its transitions and the single writer of the case tables are untouched. The clauses hold.
