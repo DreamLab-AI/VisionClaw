@@ -80,8 +80,8 @@ CREATE TABLE IF NOT EXISTS kpi_agent_events (
 CREATE INDEX IF NOT EXISTS kpi_agent_events_time_idx
     ON kpi_agent_events(observed_at_ms);
 
-CREATE INDEX IF NOT EXISTS kpi_agent_events_agent_idx
-    ON kpi_agent_events(agent_did, observed_at_ms);
+-- The index on `agent_did` is created by `apply_additive_migrations`, NOT here: in
+-- a pre-REC-11 store this batch runs before the column is there, and would fail.
 
 CREATE TABLE IF NOT EXISTS kpi_snapshots (
     id               INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -135,7 +135,7 @@ fn map_db_err<E: std::fmt::Display>(e: E) -> KpiStoreError {
 /// Idempotent additive migrations for a store created before the REC-11
 /// identity and CTC columns existed. `CREATE_SCHEMA`'s `IF NOT EXISTS` cannot
 /// alter an existing table, so a pre-REC-11 `kpi.sqlite3` needs them added
-/// explicitly. Guarded by a `PRAGMA table_info` check so it is a no-op once applied.
+/// explicitly, and then the index on one of them. A no-op once applied.
 fn apply_additive_migrations(c: &rusqlite::Connection) -> rusqlite::Result<()> {
     for (col, decl) in [
         ("agent_did", "TEXT"),
@@ -150,7 +150,10 @@ fn apply_additive_migrations(c: &rusqlite::Connection) -> rusqlite::Result<()> {
     ] {
         add_column_if_missing(c, "kpi_agent_events", col, decl)?;
     }
-    Ok(())
+    c.execute_batch(
+        "CREATE INDEX IF NOT EXISTS kpi_agent_events_agent_idx
+             ON kpi_agent_events(agent_did, observed_at_ms);",
+    )
 }
 
 // ---------------------------------------------------------------------------
@@ -551,6 +554,75 @@ mod tests {
                 .as_nanos()
         ));
         SqliteKpiRepository::open(&path).await.expect("open")
+    }
+
+    /// The table as the first version made it (4aca6f729, 8 July 2026), with a row in it.
+    #[tokio::test]
+    async fn a_store_of_the_first_version_opens_and_keeps_its_rows() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("kpi.sqlite3");
+        rusqlite::Connection::open(&path)
+            .unwrap()
+            .execute_batch(
+                "CREATE TABLE kpi_agent_events (
+                     id               INTEGER PRIMARY KEY AUTOINCREMENT,
+                     event_id         INTEGER NOT NULL,
+                     source_agent_id  INTEGER NOT NULL,
+                     action_type      INTEGER NOT NULL,
+                     observed_at_ms   INTEGER NOT NULL
+                 );
+                 CREATE INDEX kpi_agent_events_time_idx ON kpi_agent_events(observed_at_ms);
+                 INSERT INTO kpi_agent_events
+                     (event_id, source_agent_id, action_type, observed_at_ms)
+                     VALUES (1, 7, 1, 10000);",
+            )
+            .unwrap();
+
+        let old = SqliteKpiRepository::open(&path).await.unwrap();
+        assert_eq!(old.count_agent_events_since(0).await.unwrap(), 1);
+        old.record_agent_trajectory(&NewAgentTrajectory {
+            event_id: 2,
+            source_agent_id: 7,
+            action_type: 1,
+            action_type_name: None,
+            agent_did: Some("did:nostr:aaaa".into()),
+            source_urn: None,
+            target_urn: None,
+            handoff_id: None,
+            token_count: None,
+            verification: None,
+            intent: None,
+            observed_at_ms: 20_000,
+        })
+        .await
+        .unwrap();
+        assert_eq!(old.count_agent_events_since(0).await.unwrap(), 2);
+
+        let new = SqliteKpiRepository::open(&dir.path().join("new"))
+            .await
+            .unwrap();
+        let now = columns_and_indexes(&old).await;
+        assert!(now
+            .last()
+            .unwrap()
+            .starts_with("kpi_agent_events_agent_idx "));
+        assert_eq!(now, columns_and_indexes(&new).await);
+    }
+
+    async fn columns_and_indexes(repo: &SqliteKpiRepository) -> Vec<String> {
+        repo.conn
+            .call(|c| -> rusqlite::Result<_> {
+                c.prepare(
+                    "SELECT name || ' ' || type FROM pragma_table_info('kpi_agent_events')
+                     UNION ALL
+                     SELECT * FROM (SELECT name || ' ' || sql FROM sqlite_master
+                         WHERE type = 'index' AND name = 'kpi_agent_events_agent_idx')",
+                )?
+                .query_map([], |r| r.get(0))?
+                .collect()
+            })
+            .await
+            .unwrap()
     }
 
     #[tokio::test]
