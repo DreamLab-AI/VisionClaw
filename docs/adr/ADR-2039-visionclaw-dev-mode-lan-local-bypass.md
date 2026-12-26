@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: [ADR-2108]
 superseded_by: []
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: 9ec74c381296b904e025b776f948628e1e893a1e
 verified_paths: [src/utils/auth.rs, src/settings/auth_extractor.rs, src/handlers/socket_flow_handler/filter_auth.rs, src/main.rs, docker-compose.unified.yml, env.example, env.development.template]
 owner: jjohare
 review_trigger: any change to verify_access, the dev-auth feature gates, enforce_release_env_hygiene, the WS authenticate handler, or the dev compose environment block
@@ -456,3 +456,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - The variable is set in the dev service only, not in the common anchor or the production service (`scripts/launch.sh:205`)
 - A loud multi-line boot banner when armed (`src/main.rs:322-334`)
 - Env files document the two opt-in lines for the LAN headset loop (by search)
+
+## The owner's answers, 2026-12-26 at `9ec74c381`
+
+`env.example` changed in one variable: `FORCE_FULL_SYNC` is 0 and has a comment. The clause that rests on this file, that it documents the two opt-in lines for the headset on the local network, was read again: those lines are unchanged. It holds.

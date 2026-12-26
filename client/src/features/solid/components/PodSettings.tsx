@@ -4,7 +4,7 @@
  */
 
 import React, { useState, useCallback } from 'react';
-import { Database, Copy, Check, User, HardDrive, Trash2, Plus, RefreshCw, ExternalLink, AlertTriangle } from 'lucide-react';
+import { Database, Copy, Check, User, HardDrive, Plus, RefreshCw, ExternalLink, AlertTriangle } from 'lucide-react';
 import { Button } from '@/features/design-system/components/Button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/features/design-system/components/Card';
 import { Badge } from '@/features/design-system/components/Badge';
@@ -98,15 +98,11 @@ export const PodSettings: React.FC<PodSettingsProps> = ({ className }) => {
     error,
     checkPod,
     createPod,
-    deletePod,
   } = useSolidPod();
 
   const [showCreateDialog, setShowCreateDialog] = useState(false);
-  const [showDeleteDialog, setShowDeleteDialog] = useState(false);
   const [podName, setPodName] = useState('');
   const [isCreating, setIsCreating] = useState(false);
-  const [isDeleting, setIsDeleting] = useState(false);
-  const [deleteFailed, setDeleteFailed] = useState(false);
 
   // Storage quota not available via Solid Pod API — omit fake data
   const storageAvailable = false;
@@ -124,21 +120,7 @@ export const PodSettings: React.FC<PodSettingsProps> = ({ className }) => {
     }
   }, [createPod, podName]);
 
-  const handleDeletePod = useCallback(async () => {
-    setIsDeleting(true);
-    try {
-      const success = await deletePod();
-      setDeleteFailed(!success);
-      if (success) {
-        setShowDeleteDialog(false);
-      }
-    } finally {
-      setIsDeleting(false);
-    }
-  }, [deletePod]);
-
-  // While it deletes, the dialog stays: put back afterwards with the message in it, it would not be read out.
-  if (isLoading && !isDeleting) {
+  if (isLoading) {
     return (
       <Card className={cn('w-full', className)}>
         <CardContent className="py-8 flex items-center justify-center">
@@ -301,23 +283,6 @@ export const PodSettings: React.FC<PodSettingsProps> = ({ className }) => {
               </TooltipRoot>
             </TooltipProvider>
           )}
-
-          <TooltipProvider>
-            <TooltipRoot>
-              <TooltipTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="text-destructive hover:text-destructive"
-                  onClick={() => { setDeleteFailed(false); setShowDeleteDialog(true); }}
-                >
-                  <Trash2 className="h-4 w-4 mr-2" />
-                  Delete
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>Delete pod</TooltipContent>
-            </TooltipRoot>
-          </TooltipProvider>
         </div>
 
         {error && (
@@ -327,52 +292,6 @@ export const PodSettings: React.FC<PodSettingsProps> = ({ className }) => {
           </div>
         )}
       </CardContent>
-
-      {/* Delete Pod Dialog */}
-      {/* Closing it does not stop the deletion, so it cannot be closed while that runs. */}
-      <Dialog open={showDeleteDialog} onOpenChange={(open) => { if (!isDeleting) setShowDeleteDialog(open); }}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2 text-destructive">
-              <AlertTriangle className="h-5 w-5" />
-              Delete Pod
-            </DialogTitle>
-            <DialogDescription>
-              This action cannot be undone. All data stored in your pod will be
-              permanently deleted.
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="py-4">
-            <div className="p-4 rounded-md bg-destructive/10 border border-destructive/20">
-              <p className="text-sm font-medium">This will delete:</p>
-              <ul className="mt-2 text-sm text-muted-foreground list-disc list-inside">
-                <li>All stored files and resources</li>
-                <li>Your WebID profile</li>
-                <li>All access permissions</li>
-              </ul>
-            </div>
-            {deleteFailed && error && <p role="alert" className="mt-4 text-sm text-destructive">{error}</p>}
-          </div>
-
-          <DialogFooter>
-            <Button
-              variant="outline"
-              onClick={() => setShowDeleteDialog(false)}
-              disabled={isDeleting}
-            >
-              Cancel
-            </Button>
-            <Button
-              variant="destructive"
-              onClick={handleDeletePod}
-              loading={isDeleting}
-            >
-              Delete Pod
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </Card>
   );
 };

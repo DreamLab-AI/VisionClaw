@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 2026-12-26: the owner's answers
+
+- Decisions recorded through the API must be signed unless `ONTOLOGY_REQUIRE_SIGNED_ENVELOPE` says no. Unset used to mean
+  optional. The route is off by default, so only an installation that switched it on notices (ADR-2274).
+- Signed pod requests work on an address with a port: the proxy passes it on for `/solid/` and `/pods/` too.
+- Stopping the production container stops the server properly, so that it saves the layout. It was killed before.
+- "Delete pod" and "Delete" in the pod browser are gone. Neither ever deleted anything.
+- `env.example` no longer reads the whole corpus again at every start.
+
 ### 2026-12-26: credentials in a page's header
 
 - `vault validate` and `vault build` look for credentials in the header of a page too, and there also for a word under a
@@ -423,7 +432,6 @@ here is deployed — `activation_status: inactive`.
   badge. The fabricated `operator {outcome} via control centre` rationale is
   deleted, and `AgentContext.confidence` is `Option<f32>` so the hardcoded `0.5`
   no longer reaches a reviewer as the agent's own judgement.
-
 
 ### 2026-09-05 sprint, diagrams-as-code overhaul and Wave 3 remediation
 

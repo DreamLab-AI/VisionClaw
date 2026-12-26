@@ -1,10 +1,11 @@
 ---
 title: Data Authority & Erasure
 doc_id: VC-DATA
-version: 0.2.15
+version: 0.2.16
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.2.16 (2026-12-26): the controls to delete a pod or a file in it are gone, and saved views stay where they are (ADR-2274)."
   - "0.2.15 (2026-12-26): the questions that wait for the owner are listed, with their register ids. No rule changed."
   - "0.2.14 (2026-12-25): what a headset has spoken goes to the speech service and is not kept (ADR-2262, proposed). No invariant changed."
   - "0.2.13 (2026-12-24): one ingest path: the graph is built by the corpus sync alone and never from the markdown mirror (ADR-2267, proposed). No invariant changed."
@@ -279,12 +280,12 @@ Nothing below exists at `e74bcddc7`, and the ownership matrix above is deliberat
 
 ## Questions for the owner — 2026-12-26
 
-Open when work stopped on 26 December. Nothing below has been changed on an assumption. The register in VisionFlow (`docs/open-work/register.jsonl`; this repository's rows in [TODO-unified.md](TODO-unified.md)) keeps their state under the id given.
+Nothing below has been changed on an assumption; an answer names the record that carries it. The register in VisionFlow (`docs/open-work/register.jsonl`; this repository's rows in [TODO-unified.md](TODO-unified.md)) keeps their state under the id given.
 
 | Question | Today, and what is recommended | Id |
 |---|---|---|
-| Do "Delete pod" and the pod browser's "Delete" for a file stay? | Neither works: the server answers the first with an error, and the second does nothing after its question. Recommended: remove both. | VC-POD-DELETE-CONTROLS |
-| Do saved views stay in the folder that names the member twice? | `/pods/init` names the member twice, `/pods/check` once. Recommended: leave them. A correction would move people's files or read both places. | VC-POD-VIEWS-DOUBLE-FOLDER |
+| Do "Delete pod" and the pod browser's "Delete" for a file stay? | **Answered 2026-12-26 (ADR-2274):** both are removed. The server cannot delete a whole pod. | VC-POD-DELETE-CONTROLS |
+| Do saved views stay in the folder that names the member twice? | **Answered 2026-12-26 (ADR-2274):** they stay. Nobody's files move. | VC-POD-VIEWS-DOUBLE-FOLDER |
 | Do journal entries belong in the memory cloud? | By default admins and power users see them, and personal notes are left out. The list of what is left out is a setting, and a development build with the full bypass shows the cloud to everybody. No recommendation recorded. | VC-MEMORY-CLOUD-JOURNALS |
 
 ## Invariants

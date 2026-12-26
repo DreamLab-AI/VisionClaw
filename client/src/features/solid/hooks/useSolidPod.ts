@@ -1,6 +1,6 @@
 /**
  * Hook for Solid Pod management
- * Provides pod state, auto-provisioning, and deletion functionality.
+ * Provides pod state and auto-provisioning.
  * Uses initPod() which auto-creates the pod if it doesn't exist.
  */
 
@@ -22,7 +22,6 @@ export interface UseSolidPodReturn {
   error: string | null;
   checkPod: () => Promise<void>;
   createPod: (name?: string) => Promise<PodCreationResult>;
-  deletePod: () => Promise<boolean>;
 }
 
 export function useSolidPod(): UseSolidPodReturn {
@@ -89,27 +88,6 @@ export function useSolidPod(): UseSolidPodReturn {
     }
   }, []);
 
-  const deletePod = useCallback(async (): Promise<boolean> => {
-    if (!podInfo?.podUrl) return false;
-
-    setIsLoading(true);
-    setError(null);
-    try {
-      const success = await solidPodService.deleteResource(podInfo.podUrl);
-      if (success) {
-        setPodInfo({ exists: false });
-      } else {
-        setError('The server did not confirm that the pod was deleted.');
-      }
-      return success;
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to delete pod');
-      return false;
-    } finally {
-      setIsLoading(false);
-    }
-  }, [podInfo?.podUrl]);
-
   useEffect(() => {
     // Only check/init pod if user is authenticated — otherwise we get 401s
     // from the backend and the NIP-07 extension can't sign without a session.
@@ -124,7 +102,6 @@ export function useSolidPod(): UseSolidPodReturn {
     error,
     checkPod,
     createPod,
-    deletePod,
   };
 }
 
