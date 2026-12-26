@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: 9ec74c381296b904e025b776f948628e1e893a1e
 verified_paths: [src/services/nostr_identity_verifier.rs, src/handlers/presence_handler.rs, src/utils/public_origin.rs, crates/visionclaw-xr-presence/src/ports/mod.rs, xr-client/rust/src/presence.rs, xr-client/rust/src/signer.rs, xr-client/rust/src/transport.rs, tests/presence_relay.rs, tests/presence_sign_in.rs]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first session of a headset with a deployed server; a remote signer (ADR-2233) signing in to rooms; a change to how the server knows its own addresses
@@ -101,3 +101,7 @@ Where an earlier section says, in any wording, that the decision holds or is una
 - 6. The member is the key that signed; did and signature fields no longer authenticate (`src/handlers/presence_handler.rs:154-169`)
 - 7. No way back: the server announces sign_in nip98, refuses the old answer, and the headset signs nothing for a server that does not announce it; no setting (`src/handlers/presence_handler.rs:82`, `xr-client/rust/src/presence.rs:229-237`)
 - A dishonest server cannot relay a visitor into another server's room (`tests/presence_relay.rs`)
+
+## The owner's answers, 2026-12-26 at `9ec74c381`
+
+`tests/presence_sign_in.rs` gained one test, `nginx_never_drops_the_dialled_port`: every proxied route of both nginx files passes the host as it was dialled, the pod routes included (ADR-2274). The tests of this record's clauses are unchanged and pass. They hold.

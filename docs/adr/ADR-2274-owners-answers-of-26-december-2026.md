@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 668755f401ebca7e8b4629c4d5be11169a148545
+verified_commit: 9ec74c381296b904e025b776f948628e1e893a1e
 verified_paths: [nginx.dev.conf, nginx.production.conf, scripts/production-startup.sh, scripts/tests/test-production-startup-stop.sh, src/services/proposal_spine.rs, src/services/decision_service.rs, tests/startup_refusals.rs, client/src/features/solid/components/PodSettings.tsx, client/src/features/solid/components/PodBrowser.tsx]
 owner: jjohare
 review_trigger: a client that records decisions without a signature, a server that can delete a whole pod, or a GPU runner for hosted checks
