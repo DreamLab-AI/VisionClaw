@@ -61,7 +61,9 @@ export const NodeDetailPanel: React.FC<NodeDetailPanelProps> = ({ embedded = fal
   const rootRef = useRef<HTMLDivElement>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
-  const focusWasHere = useRef(false);
+  /** Set when a node is chosen, until the panel has shown it: whether focus was in the panel then. */
+  const chosen = useRef<{ focusWasHere: boolean } | null>(null);
+  const shownId = useRef<string | undefined>(undefined);
   // W-G phase-1 client-only flag (default-off). When off, the attribution
   // section renders nothing even if the payload carries attribution.
   const showAttribution = useSettingsStore(
@@ -71,8 +73,8 @@ export const NodeDetailPanel: React.FC<NodeDetailPanelProps> = ({ embedded = fal
   const handleNodeSelected = useCallback((event: Event) => {
     const customEvent = event as CustomEvent<NodeSelectionDetail | null>;
     const payload = customEvent.detail;
-    focusWasHere.current = !!rootRef.current?.contains(document.activeElement);
     if (payload) {
+      chosen.current = { focusWasHere: !!rootRef.current?.contains(document.activeElement) };
       // Not every producer sends the full shape: an agent-marker selection
       // (bots/agentSelection.ts) has no connections or connectionCount.
       setDetail({
@@ -106,11 +108,16 @@ export const NodeDetailPanel: React.FC<NodeDetailPanelProps> = ({ embedded = fal
   }, [handleNodeSelected, handleNodeUpdated]);
 
   // Another node starts at its top. Following a link takes the link away, and focus with it: the new name gets it.
+  // New data for the node shown, even under another number, moves nothing.
   useLayoutEffect(() => {
-    if (contentRef.current) contentRef.current.scrollTop = 0;
-    if (focusWasHere.current && document.activeElement === document.body) titleRef.current?.focus({ preventScroll: true });
-    focusWasHere.current = false;
-  }, [detail?.nodeId]);
+    const choice = chosen.current;
+    chosen.current = null;
+    const another = shownId.current !== detail?.nodeId;
+    shownId.current = detail?.nodeId;
+    if (!choice) return;
+    if (another && contentRef.current) contentRef.current.scrollTop = 0;
+    if (choice.focusWasHere && document.activeElement === document.body) titleRef.current?.focus({ preventScroll: true });
+  }, [detail]);
 
   const handleClose = useCallback(() => {
     setVisible(false);

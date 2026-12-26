@@ -16,7 +16,16 @@ it('keeps the dialog in place while the server is asked, and closes it when the 
   fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
   const dialog = screen.getByRole('dialog');
 
-  fireEvent.click(within(dialog).getByRole('button', { name: /Delete Pod/ }));
+  const button = within(dialog).getByRole('button', { name: /Delete Pod/ });
+  fireEvent.click(button);
+  expect(screen.getByRole('dialog')).toBe(dialog);
+  // It runs once, and nothing here looks as if it could be called back.
+  expect(button).toBeInTheDocument();
+  fireEvent.click(button);
+  expect(pod.deleteResource).toHaveBeenCalledOnce();
+  expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeDisabled();
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+  fireEvent.keyDown(dialog, { key: 'Escape' });
   expect(screen.getByRole('dialog')).toBe(dialog);
   await act(async () => answer(false));
   // The same dialog, with the message added to it: that is what a screen reader reads out.
@@ -32,4 +41,16 @@ it('keeps the dialog in place while the server is asked, and closes it when the 
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /Create Pod/ }));
   expect(await screen.findByRole('button', { name: 'Delete' })).toBeTruthy();
   expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+it('shows that a refresh is running', async () => {
+  pod.initPod.mockResolvedValue({ success: true, podUrl: '/solid/npub1p/' });
+  render(<PodSettings />);
+  const refresh = await screen.findByRole('button', { name: /Refresh/ });
+  let done!: (v: unknown) => void;
+  pod.initPod.mockImplementation(() => new Promise((resolve) => { done = resolve; }));
+  fireEvent.click(refresh);
+  expect(screen.queryByRole('button', { name: /Refresh/ })).toBeNull();
+  await act(async () => done({ success: true, podUrl: '/solid/npub1p/' }));
+  expect(screen.getByRole('button', { name: /Refresh/ })).toBeTruthy();
 });
