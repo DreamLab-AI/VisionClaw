@@ -28,7 +28,8 @@ VisionClaw client now enforces Nostr authentication before allowing access to th
 ### 2. **SignInCard Component** (`/client/src/components/SignInCard.tsx`)
 - Shown to anybody who is not signed in
 - Offers the NIP-07 signing extension where the browser has one, and one's own key (`nsec1…` or 64 hex characters)
-- Keeps an entered key in the memory of the tab only (`nostrAuthService.loginWithPasskey`, which kept its name)
+- Keeps an entered key in the memory of the tab only (`nostrAuthService.loginWithKey`)
+- `nostr_user` in localStorage notes `signer: 'key'` for such a person: after a reload they sign in again, also when an extension is there
 - There is no passkey sign-in: its server is gone (ADR-2238)
 
 ### 3. **LoadingScreen Component** (`/client/src/components/LoadingScreen.tsx`)

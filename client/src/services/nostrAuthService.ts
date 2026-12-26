@@ -8,46 +8,6 @@ import type {} from '../types/nip07';
 
 const logger = createLogger('NostrAuthService');
 
-// --- Module-scoped key storage ---
-// Private key held in memory only, never persisted to sessionStorage.
-// This reduces the attack surface vs sessionStorage (which is queryable by
-// any same-origin JS).  nostr-tools still needs raw bytes for signing, so
-// this is the best we can do without a native secp256k1 WebCrypto curve.
-let _localKeyHex: string | null = null;
-
-/**
- * Store a hex-encoded Nostr private key in the module-scoped closure.
- * Call this instead of writing the key to sessionStorage.
- */
-export function setLocalKey(hexKey: string): void {
-  _localKeyHex = hexKey;
-}
-
-/**
- * Wipe the module-scoped private key and remove any legacy sessionStorage
- * entries that may still exist from older code paths.
- */
-export function clearLocalKey(): void {
-  if (_localKeyHex) {
-    _localKeyHex = '';
-  }
-  _localKeyHex = null;
-  try {
-    sessionStorage.removeItem('nostr_passkey_key');
-    sessionStorage.removeItem('nostr_privkey');
-  } catch { /* sessionStorage may be unavailable */ }
-}
-
-// Clear key material when the tab / window is closed
-if (typeof window !== 'undefined') {
-  window.addEventListener('beforeunload', () => {
-    if (_localKeyHex) {
-      _localKeyHex = '';
-    }
-    _localKeyHex = null;
-  });
-}
-
 // --- NIP-07 Extension Detection ---
 // Adapted from nip07-awaiter (https://github.com/penpenpng/nip07-awaiter)
 // Uses dual-strategy: Object.defineProperty setter hook (instant) + heuristic
@@ -241,6 +201,13 @@ function isLoopbackHostname(hostname: string): boolean {
   return hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '[::1]' || hostname === '::1';
 }
 
+/** Older versions left keys in the tab's storage. Nothing reads them any more. */
+const dropOldKeys = (): void => {
+  try {
+    for (const name of ['nostr_passkey_key', 'nostr_privkey', 'nostr_passkey_pubkey', 'nostr_prf']) sessionStorage.removeItem(name);
+  } catch { /* sessionStorage may be unavailable */ }
+};
+
 const storedPubkey = (json: string | null): string | undefined => {
   try { return (JSON.parse(json ?? 'null') as { pubkey?: string } | null)?.pubkey; } catch { return undefined; }
 };
@@ -318,7 +285,7 @@ class NostrAuthService {
    * Dev-token mode: a dev build with VITE_DEV_MODE_AUTH=true AND a loopback
    * page origin. The server honours the dev bearer only from true loopback, so
    * off loopback (e.g. the LAN) a dev build behaves like production: no
-   * auto-login, NIP-07/passkey sign-in and NIP-98 request signing.
+   * auto-login, sign-in by extension or key and NIP-98 request signing.
    * This is the single decision point; every dev-token path goes through it.
    */
   public isDevMode(): boolean {
@@ -337,20 +304,20 @@ class NostrAuthService {
   /**
    * Sign an HTTP request using NIP-98 (kind 27235).
    * Returns base64-encoded signed event for the Authorization header.
-   * Prefers local passkey-derived key, falls back to NIP-07 extension.
+   * Prefers the entered key, falls back to NIP-07 extension.
    */
   public async signRequest(target: string, method: string, body?: string): Promise<string> {
     if (this.followOtherTabs()) throw new Error('The person signed in has changed.');
     // The server refuses a signature that does not name the host it is for.
     const url = new URL(target, window.location.origin).href;
-    // Prefer local key (passkey-derived) over NIP-07 extension
+    // Prefer the entered key over NIP-07 extension
     if (this.localPrivateKey) {
       recordSignature(method, url);
       return this.signWithLocalKey(url, method, body);
     }
 
     if (!this.hasNip07Provider()) {
-      throw new Error('No signing method available (no passkey session or NIP-07 provider)');
+      throw new Error('No signing method available (no key entered, no NIP-07 provider)');
     }
 
     // ADR-2205: requests the server refuses a session key stay on the real
@@ -371,7 +338,7 @@ class NostrAuthService {
   }
 
   /**
-   * Sign an arbitrary Nostr event as the human: the passkey-derived key when
+   * Sign an arbitrary Nostr event as the human: the entered key when
    * one is held, otherwise the NIP-07 extension (which shows its own prompt).
    *
    * Never the ADR-2205 session key: that key is a delegate for NIP-98 request
@@ -592,7 +559,7 @@ class NostrAuthService {
   }
 
   /**
-   * Sign a NIP-98 request using the local passkey-derived private key.
+   * Sign a NIP-98 request using the entered private key.
    */
   public async signWithLocalKey(url: string, method: string, body?: string): Promise<string> {
     if (!this.localPrivateKey) {
@@ -654,9 +621,12 @@ class NostrAuthService {
 
     // Restore cached user from localStorage (no server verification — NIP-98 is per-request)
     const storedUserJson = localStorage.getItem('nostr_user');
+    let cameWithKey = false;
     if (storedUserJson) {
       try {
-        this.currentUser = JSON.parse(storedUserJson);
+        const { signer, ...user } = JSON.parse(storedUserJson);
+        cameWithKey = signer === 'key';
+        this.currentUser = user;
         this.shared = true;
         logger.info(`Restored user from localStorage: ${this.currentUser?.pubkey}`);
       } catch (e) {
@@ -667,8 +637,14 @@ class NostrAuthService {
       logger.info('No stored session found.');
     }
 
-    // Restore passkey session from in-memory key (if available)
-    this.restorePasskeySession();
+    // Whoever came with a key of their own has to enter it again: it is gone with the page. An extension
+    // that is here would otherwise sign for them, perhaps as somebody else. It stays stored, since another
+    // tab may still hold the key.
+    if (cameWithKey) {
+      this.currentUser = null;
+      this.shared = false;
+    }
+    dropOldKeys();
 
     // Detect stale session: user in localStorage but no signing capability.
     // Use dual-strategy NIP-07 detection (Object.defineProperty + heuristic
@@ -688,10 +664,7 @@ class NostrAuthService {
           );
           this.currentUser = null;
           this.shared = false;
-          // Stays stored: another tab may hold a passkey, and would take the removal for a sign-out.
-          try {
-            sessionStorage.removeItem('nostr_passkey_pubkey');
-          } catch { /* sessionStorage unavailable */ }
+          // Stays stored: another tab may hold a key, and would take the removal for a sign-out.
           this.notifyListeners(this.getCurrentAuthState());
         }
       });
@@ -800,7 +773,6 @@ class NostrAuthService {
       this.bindInFlight = null;
       this.discardSessionKey();
       this.localPrivateKey = null;
-      _localKeyHex = null;
     }
     if (privateKey) this.localPrivateKey = privateKey;
     this.currentUser = user;
@@ -808,7 +780,7 @@ class NostrAuthService {
 
   private storeCurrentUser(): void {
     if (this.currentUser) {
-      localStorage.setItem('nostr_user', JSON.stringify(this.currentUser));
+      localStorage.setItem('nostr_user', JSON.stringify({ ...this.currentUser, ...(this.localPrivateKey && { signer: 'key' }) }));
     } else {
       localStorage.removeItem('nostr_user');
     }
@@ -825,20 +797,11 @@ class NostrAuthService {
       this.localPrivateKey.fill(0);
     }
     this.localPrivateKey = null;
-    if (_localKeyHex) {
-      _localKeyHex = '';
-    }
-    _localKeyHex = null;
     // Another tab's sign-in is not this one's to remove.
     if (alsoStored) localStorage.removeItem('nostr_user');
     // Clean up legacy key if present
     localStorage.removeItem('nostr_session_token');
-    // Clear legacy sessionStorage entries
-    try {
-      sessionStorage.removeItem('nostr_privkey');
-      sessionStorage.removeItem('nostr_passkey_pubkey');
-      sessionStorage.removeItem('nostr_prf');
-    } catch { /* sessionStorage may be unavailable */ }
+    dropOldKeys();
   }
 
   public onAuthStateChanged(listener: AuthStateListener): () => void {
@@ -902,23 +865,12 @@ class NostrAuthService {
   }
 
   /**
-   * Login using a passkey-derived private key.
+   * Sign in with the person's own private key.
    * Key is held in memory only and does not survive page reloads.
    */
-  public async loginWithPasskey(pubkey: string, privateKey: Uint8Array): Promise<AuthState> {
-    logger.info('Passkey login...');
+  public async loginWithKey(pubkey: string, privateKey: Uint8Array): Promise<AuthState> {
+    logger.info('Signing in with a key...');
     this.arrive({ pubkey, npub: this.hexToNpub(pubkey), isPowerUser: false }, privateKey);
-
-    // Keep hex form in module closure for signing
-    const hexKey = Array.from(privateKey).map(b => b.toString(16).padStart(2, '0')).join('');
-    _localKeyHex = hexKey;
-
-    // Persist the (non-sensitive) pubkey so an in-session restorePasskeySession()
-    // can verify the in-memory key derives to the same identity. The private key
-    // is NEVER written to sessionStorage.
-    try {
-      sessionStorage.setItem('nostr_passkey_pubkey', pubkey);
-    } catch { /* sessionStorage may be unavailable */ }
 
     // Persist user in localStorage for cross-reload
     this.storeCurrentUser();
@@ -926,87 +878,8 @@ class NostrAuthService {
 
     const newState = this.getCurrentAuthState();
     this.notifyListeners(newState);
-    logger.info(`Passkey login complete: ${pubkey}`);
+    logger.info(`Signed in with a key: ${pubkey}`);
     return newState;
-  }
-
-  /**
-   * Check if a passkey session exists. Prefers the in-memory key, but also
-   * recognises a legacy sessionStorage key written by older code paths so a
-   * restorePasskeySession() call can migrate it.
-   */
-  public hasPasskeySession(): boolean {
-    if (!!_localKeyHex || this.localPrivateKey !== null) {
-      return true;
-    }
-    try {
-      return sessionStorage.getItem('nostr_passkey_key') !== null;
-    } catch {
-      return false;
-    }
-  }
-
-  /**
-   * Restore passkey session from the module-scoped in-memory key.
-   * Returns early if no in-memory key is available (e.g. after page reload).
-   */
-  public restorePasskeySession(): void {
-    try {
-      // Prefer the in-memory key; fall back to a legacy sessionStorage copy
-      // written by older, less secure code paths.
-      let hexKey = _localKeyHex;
-      let fromLegacyStorage = false;
-      if (!hexKey) {
-        try {
-          const legacyKey = sessionStorage.getItem('nostr_passkey_key');
-          if (legacyKey) {
-            hexKey = legacyKey;
-            fromLegacyStorage = true;
-          }
-        } catch { /* sessionStorage may be unavailable */ }
-      }
-
-      if (!hexKey) {
-        // No key material anywhere — cannot restore session
-        return;
-      }
-
-      const pubkey = sessionStorage.getItem('nostr_passkey_pubkey');
-      // Clean nostr_privkey if present (older legacy path)
-      sessionStorage.removeItem('nostr_privkey');
-
-      if (hexKey && pubkey) {
-        this.localPrivateKey = new Uint8Array(
-          hexKey.match(/.{1,2}/g)!.map(byte => parseInt(byte, 16))
-        );
-        // Verify the key matches by deriving pubkey
-        const derivedPubkey = getPublicKey(this.localPrivateKey);
-        if (derivedPubkey !== pubkey) {
-          logger.warn('Passkey session pubkey mismatch, clearing');
-          this.localPrivateKey = null;
-          _localKeyHex = null;
-          sessionStorage.removeItem('nostr_passkey_pubkey');
-          sessionStorage.removeItem('nostr_passkey_key');
-          return;
-        }
-        // Migrate the key into memory and drop the insecure sessionStorage copy
-        _localKeyHex = hexKey;
-        if (fromLegacyStorage) {
-          sessionStorage.removeItem('nostr_passkey_key');
-        }
-        // Set current user if not already set from localStorage
-        if (!this.currentUser) {
-          this.currentUser = {
-            pubkey,
-            npub: this.hexToNpub(pubkey),
-            isPowerUser: false,
-          };
-        }
-        logger.info(`Restored passkey session: ${pubkey}`);
-      }
-    } catch (e) {
-      logger.warn('Failed to restore passkey session:', createErrorMetadata(e));
-    }
   }
 
   /**
@@ -1026,11 +899,11 @@ class NostrAuthService {
     const devPowerUserPubkey = import.meta.env.VITE_DEV_POWER_USER_PUBKEY ||
       'bfcf20d472f0fb143b23cb5be3fa0a040d42176b71f73ca272f6912b1d62a452';
 
-    this.currentUser = {
+    this.arrive({
       pubkey: devPowerUserPubkey,
       npub: this.hexToNpub(devPowerUserPubkey),
       isPowerUser: true,
-    };
+    }, null);
 
     this.storeCurrentUser();
     this.shared = false;

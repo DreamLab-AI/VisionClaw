@@ -75,8 +75,8 @@ maturity the force did not know (4,304 `established`, 2,108 `draft`).
 
   At 1.0 the median node is there after 2,000 steps. From far away `maxForce` sets the pace, not the pull, which is why
   2.0 gains little; and within the ranges of the panel a pull of up to 1.0 does not
-  overshoot while adaptive speed is on. Without it the lightest nodes can swing by a few hundredths at the longest time step and settle; at a
-  damping of 1.0 they never settle, as nothing does there. A lower global speed takes longer in
+  overshoot while adaptive speed is on. Without it, at the longest time step (0.1), the lightest nodes do: a node 100 away overshoots by about 13 to 27 at a
+  damping of 0.9 and by 43 to 52 at 0.95, then settles (calculated, not measured). At the default time step of 0.016 none does. A lower global speed takes longer in
   proportion: at 0.4 the furthest node is still 114 away after 6,000 steps. **With physics off** the first layout of a new graph ends after 2,400 steps,
   before the last general classes have arrived; switching physics on for a while completes it.
   A stored 0.03 stays as it is, and with it a node takes tens of thousands of steps. The panel changes it.

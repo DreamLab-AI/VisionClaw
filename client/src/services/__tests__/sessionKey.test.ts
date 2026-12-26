@@ -361,14 +361,14 @@ describe('bound session key (ADR-2205)', () => {
     it('ends a passkey sign-in too, also in a development build', async () => {
       vi.stubEnv('DEV', true);
       vi.stubEnv('VITE_DEV_MODE_AUTH', 'true');
-      await nostrAuth.loginWithPasskey(realPub, realSecret.slice()); // wiped at sign-out
+      await nostrAuth.loginWithKey(realPub, realSecret.slice()); // wiped at sign-out
       expect(nostrAuth.isAuthenticated()).toBe(true);
       elsewhere(null);
       await vi.waitFor(() => expect(nostrAuth.getCurrentUser()).toBeNull());
     });
 
     it.each(['extension', 'passkey'])('is noticed before the next signature, though the event has not come yet (%s)', async (how) => {
-      if (how === 'passkey') await nostrAuth.loginWithPasskey(realPub, realSecret.slice()); else await nostrAuth.login();
+      if (how === 'passkey') await nostrAuth.loginWithKey(realPub, realSecret.slice()); else await nostrAuth.login();
       localStorage.setItem('nostr_user', JSON.stringify({ pubkey: 'ef'.repeat(32) }));
       signEvent.mockClear();
       await expect(nostrAuth.signRequest(`${ORIGIN}/api/settings/physics`, 'PUT', '{}')).rejects.toThrow(/changed/);
@@ -398,7 +398,7 @@ describe('bound session key (ADR-2205)', () => {
       await nostrAuth.login();
       localStorage.removeItem('nostr_user');
       expect(nostrAuth.followOtherTabs()).toBe(true);
-      await nostrAuth.loginWithPasskey('ef'.repeat(32), realSecret.slice());
+      await nostrAuth.loginWithKey('ef'.repeat(32), realSecret.slice());
       await new Promise((r) => setTimeout(r, 20));
       expect(nostrAuth.getCurrentUser()?.pubkey).toBe('ef'.repeat(32));
     });

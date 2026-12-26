@@ -7,7 +7,7 @@ import { getPublicKey } from 'nostr-tools/pure';
 
 const auth = vi.hoisted(() => ({ hasNip07: false, isDevLoginAvailable: false, login: vi.fn(), devLogin: vi.fn(), withKey: vi.fn() }));
 vi.mock('../../hooks/useNostrAuth', () => ({ useNostrAuth: () => auth }));
-vi.mock('../../services/nostrAuthService', () => ({ nostrAuth: { loginWithPasskey: auth.withKey } }));
+vi.mock('../../services/nostrAuthService', () => ({ nostrAuth: { loginWithKey: auth.withKey } }));
 import { SignInCard, readSecretKey } from '../SignInCard';
 
 // Made up for this test.

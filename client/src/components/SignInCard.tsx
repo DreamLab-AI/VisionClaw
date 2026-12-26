@@ -63,7 +63,7 @@ export const SignInCard: React.FC = () => {
       return;
     }
     void signIn('key', async () => {
-      await nostrAuth.loginWithPasskey(getPublicKey(read.key), read.key);
+      await nostrAuth.loginWithKey(getPublicKey(read.key), read.key);
       setText('');
     });
   };

@@ -75,7 +75,7 @@ class StubSocket extends EventTarget {
 }
 
 const ANNE = 'aa'.repeat(32), BEN = 'bb'.repeat(32);
-const signIn = (pubkey: string) => act(async () => { await nostrAuth.loginWithPasskey(pubkey, new Uint8Array(32).fill(7)); });
+const signIn = (pubkey: string) => act(async () => { await nostrAuth.loginWithKey(pubkey, new Uint8Array(32).fill(7)); });
 const tick = (ms = 50) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 const graphOf = (...names: string[]) => ({
   nodes: names.map((name, i) => ({ id: String(i + 1), metadataId: name, label: name, position: { x: 1, y: 1, z: 1 } })), edges: [],

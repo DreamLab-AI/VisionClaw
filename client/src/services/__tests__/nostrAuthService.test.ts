@@ -30,16 +30,12 @@ vi.mock('nostr-tools/pure', () => ({
 
 // We need to re-import fresh module for each test to reset singleton
 let nostrAuth: Awaited<typeof import('../nostrAuthService')>['nostrAuth'];
-let setLocalKey: Awaited<typeof import('../nostrAuthService')>['setLocalKey'];
-let clearLocalKey: Awaited<typeof import('../nostrAuthService')>['clearLocalKey'];
 
 async function loadModule() {
   // Reset module registry so the singleton resets
   vi.resetModules();
   const mod = await import('../nostrAuthService');
   nostrAuth = mod.nostrAuth;
-  setLocalKey = mod.setLocalKey;
-  clearLocalKey = mod.clearLocalKey;
 }
 
 describe('NostrAuthService', () => {
@@ -290,6 +286,12 @@ describe('NostrAuthService', () => {
       await expect(nostrAuth.login()).rejects.toThrow('rejected');
     });
 
+    it('says so when the browser cannot store who signed in', async () => {
+      window.nostr = { getPublicKey: vi.fn().mockResolvedValue('a'.repeat(64)), signEvent: vi.fn() };
+      vi.mocked(localStorage.setItem).mockImplementation(() => { throw new Error('storage is full'); });
+      await expect(nostrAuth.login()).rejects.toThrow('storage is full');
+    });
+
     describe('an extension that answers late', () => {
       const [EXTENSION, OWN] = ['a'.repeat(64), 'c'.repeat(64)];
       const waiting = () => {
@@ -301,21 +303,27 @@ describe('NostrAuthService', () => {
 
       it.each(['approves', 'refuses'])('%s after a key sign-in: that person stays in, and signs', async (answer) => {
         const { login, approve, refuse } = waiting();
-        await nostrAuth.loginWithPasskey(OWN, new Uint8Array(32).fill(7));
+        await nostrAuth.loginWithKey(OWN, new Uint8Array(32).fill(7));
         const told: unknown[] = [];
         nostrAuth.onAuthStateChanged((s) => told.push(s.user?.pubkey));
         if (answer === 'approves') approve(EXTENSION); else refuse(new Error('User rejected'));
         expect((await login).user?.pubkey).toBe(OWN);
         expect(nostrAuth.getCurrentUser()?.pubkey).toBe(OWN);
         expect(nostrAuth.isAuthenticated()).toBe(true);
-        expect(nostrAuth.hasPasskeySession()).toBe(true);
         expect(told.every((p) => p === OWN)).toBe(true);
         expect(JSON.parse(mockLocalStorage.nostr_user).pubkey).toBe(OWN);
       });
 
+      it('leaves a development sign-in alone', async () => {
+        const { login, refuse } = waiting();
+        const { user } = await nostrAuth.devLogin();
+        refuse(new Error('User rejected'));
+        expect((await login).user?.pubkey).toBe(user?.pubkey);
+      });
+
       it('does not bring back somebody who has signed out', async () => {
         const { login, approve } = waiting();
-        await nostrAuth.loginWithPasskey(OWN, new Uint8Array(32).fill(7));
+        await nostrAuth.loginWithKey(OWN, new Uint8Array(32).fill(7));
         await nostrAuth.logout();
         approve(EXTENSION);
         expect((await login).authenticated).toBe(false);
@@ -352,110 +360,59 @@ describe('NostrAuthService', () => {
     });
   });
 
-  // --- loginWithPasskey ---
+  // --- loginWithKey ---
 
-  describe('loginWithPasskey', () => {
+  describe('loginWithKey', () => {
     it('should set user and local private key', async () => {
       const pubkey = 'c'.repeat(64);
       const privkey = new Uint8Array(32).fill(0xab);
       mockNpubEncode.mockReturnValue('npub1passkey');
 
-      const state = await nostrAuth.loginWithPasskey(pubkey, privkey);
+      const state = await nostrAuth.loginWithKey(pubkey, privkey);
       expect(state.authenticated).toBe(true);
       expect(state.user?.pubkey).toBe(pubkey);
       expect(nostrAuth.getCurrentUser()?.pubkey).toBe(pubkey);
     });
 
-    it('should store pubkey in sessionStorage but not private key', async () => {
-      const pubkey = 'd'.repeat(64);
-      const privkey = new Uint8Array(32).fill(0x01);
-      mockNpubEncode.mockReturnValue('npub1pk');
-
-      await nostrAuth.loginWithPasskey(pubkey, privkey);
-
-      expect(sessionStorage.setItem).toHaveBeenCalledWith('nostr_passkey_pubkey', pubkey);
-      // private key should NOT be stored in sessionStorage
-      expect(sessionStorage.setItem).not.toHaveBeenCalledWith('nostr_passkey_key', expect.anything());
+    it('writes the key nowhere', async () => {
+      const key = new Uint8Array(32).fill(0xab);
+      await nostrAuth.loginWithKey('d'.repeat(64), key);
+      expect(JSON.stringify([mockSessionStorage, mockLocalStorage])).not.toContain('abab');
+      expect(mockSessionStorage).toEqual({});
     });
   });
 
-  // --- hasPasskeySession ---
+  // --- after a reload ---
 
-  describe('hasPasskeySession', () => {
-    it('should return false when no passkey session', () => {
-      expect(nostrAuth.hasPasskeySession()).toBe(false);
-    });
+  describe('after a reload', () => {
+    const [OWN, OTHER] = ['c'.repeat(64), 'a'.repeat(64)];
+    const extension = () => { window.nostr = { getPublicKey: vi.fn().mockResolvedValue(OTHER), signEvent: vi.fn() }; };
 
-    it('should return true after loginWithPasskey', async () => {
-      const pubkey = 'e'.repeat(64);
-      const privkey = new Uint8Array(32).fill(0x02);
-      mockNpubEncode.mockReturnValue('npub1has');
-      await nostrAuth.loginWithPasskey(pubkey, privkey);
-      expect(nostrAuth.hasPasskeySession()).toBe(true);
-    });
-
-    it('should return true if legacy sessionStorage key exists', () => {
-      mockSessionStorage['nostr_passkey_key'] = 'aa'.repeat(32);
-      expect(nostrAuth.hasPasskeySession()).toBe(true);
-    });
-  });
-
-  // --- restorePasskeySession ---
-
-  describe('restorePasskeySession', () => {
-    it('should restore from legacy sessionStorage and remove it', () => {
-      const hexKey = 'ab'.repeat(32);
-      const pubkey = 'f'.repeat(64);
-      mockSessionStorage['nostr_passkey_key'] = hexKey;
-      mockSessionStorage['nostr_passkey_pubkey'] = pubkey;
-      mockGetPublicKey.mockReturnValue(pubkey);
-      mockNpubEncode.mockReturnValue('npub1restored');
-
-      nostrAuth.restorePasskeySession();
-
-      // Legacy key should be removed
-      expect(sessionStorage.removeItem).toHaveBeenCalledWith('nostr_passkey_key');
-      // User should be set
-      expect(nostrAuth.getCurrentUser()?.pubkey).toBe(pubkey);
-    });
-
-    it('should clear session on pubkey mismatch', () => {
-      const hexKey = 'cd'.repeat(32);
-      const pubkey = '0'.repeat(64);
-      mockSessionStorage['nostr_passkey_key'] = hexKey;
-      mockSessionStorage['nostr_passkey_pubkey'] = pubkey;
-      mockGetPublicKey.mockReturnValue('1'.repeat(64)); // different pubkey
-
-      nostrAuth.restorePasskeySession();
-
-      expect(sessionStorage.removeItem).toHaveBeenCalledWith('nostr_passkey_pubkey');
+    it('somebody who came with a key signs in again: an extension does not sign for them', async () => {
+      await nostrAuth.loginWithKey(OWN, new Uint8Array(32).fill(7));
+      await loadModule();
+      extension();
+      await nostrAuth.initialize();
+      expect(nostrAuth.isAuthenticated()).toBe(false);
       expect(nostrAuth.getCurrentUser()).toBeNull();
+      expect(JSON.parse(mockLocalStorage.nostr_user).pubkey).toBe(OWN); // another tab may hold the key
     });
 
-    it('should do nothing when no keys in storage', () => {
-      nostrAuth.restorePasskeySession();
+    it('somebody who came with an extension stays in', async () => {
+      extension();
+      await nostrAuth.login();
+      await loadModule();
+      await nostrAuth.initialize();
+      expect(nostrAuth.isAuthenticated()).toBe(true);
+      expect(nostrAuth.getCurrentUser()?.pubkey).toBe(OTHER);
+    });
+
+    it('keys that older versions left in the tab are wiped, not used', async () => {
+      mockSessionStorage.nostr_passkey_key = 'ab'.repeat(32);
+      mockSessionStorage.nostr_passkey_pubkey = OWN;
+      await nostrAuth.initialize();
       expect(nostrAuth.getCurrentUser()).toBeNull();
-    });
-  });
-
-  // --- setLocalKey / clearLocalKey ---
-
-  describe('setLocalKey / clearLocalKey', () => {
-    it('setLocalKey should enable hasPasskeySession', () => {
-      setLocalKey('aa'.repeat(32));
-      expect(nostrAuth.hasPasskeySession()).toBe(true);
-    });
-
-    it('clearLocalKey should disable hasPasskeySession', () => {
-      setLocalKey('bb'.repeat(32));
-      clearLocalKey();
-      expect(nostrAuth.hasPasskeySession()).toBe(false);
-    });
-
-    it('clearLocalKey should remove legacy sessionStorage entries', () => {
-      clearLocalKey();
-      expect(sessionStorage.removeItem).toHaveBeenCalledWith('nostr_passkey_key');
-      expect(sessionStorage.removeItem).toHaveBeenCalledWith('nostr_privkey');
+      expect(mockSessionStorage).toEqual({});
     });
   });
 
@@ -531,7 +488,7 @@ describe('NostrAuthService', () => {
       mockNpubEncode.mockReturnValue('npub1local');
       mockFinalizeEvent.mockReturnValue({ id: 'local', sig: 'localsig', pubkey, kind: 27235, tags: [], content: '', created_at: 0 });
 
-      await nostrAuth.loginWithPasskey(pubkey, privkey);
+      await nostrAuth.loginWithKey(pubkey, privkey);
       const result = await nostrAuth.signWithLocalKey('https://example.com/api', 'PUT');
 
       expect(mockFinalizeEvent).toHaveBeenCalledWith(
