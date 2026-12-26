@@ -38,6 +38,15 @@ governing document **in the same change**, and regenerate this index
 edges, and stale `verified_commit`+`verified_paths` claims all fail the
 build).
 
+**Checking a record again:** replace the record's one `## Last check` entry; do not
+append a section. The entry says when and at which commit the record was last checked
+clause by clause, what has only been read since, and which clauses differ or could not
+be shown. Carry over every finding that still holds. A reading of a diff is not a check
+of the clauses, so never word it as one. What changes the decision goes in an
+`## Amendment` section. `--check` refuses a second entry and any appended
+re-verification section. Until 2026-12-26 checks were appended; that text is in git at
+`82fceb5d2`, and each entry names the command that shows it.
+
 The [historical closeout routing note](../adr-history-closeout.md) points each frozen archive record at the estate section-level review and the complete VisionClaw historical map; a lineage mention there does not supersede every section of a predecessor.
 
 The [estate status/evidence contract](../../../VisionFlow/docs/architecture/adr-status-contract.md) defines the independent decision, implementation and activation axes and distinguishes lineage from supersession (2026-09-07).
