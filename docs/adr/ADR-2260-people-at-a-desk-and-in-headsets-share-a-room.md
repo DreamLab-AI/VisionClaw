@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: b8f6cae05bea314e15f842d5c477c4877abbe9ac
+verified_commit: f4be208656de0d1ac8cb1c5a944f19d372896a78
 verified_paths: [crates/visionclaw-xr-presence/src/participants.rs, src/actors/presence_actor.rs, src/actors/room_roster.rs, src/handlers/presence_handler.rs, src/handlers/socket_flow_handler/desk_seat.rs, src/services/node_sight.rs, client/src/features/room-presence, xr-client/scripts/room_marks.gd]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the presence sign-in changes; the first session with a real headset and a desk
@@ -121,5 +121,12 @@ Only what the notes above describe: `RoomStrip.tsx` marks the open panel as cove
 
 KPIs, Status, Governance and Headset signer lay on the dock's controls and moved the other chips. All six
 now share CornerPanel, one is open per side, and the KPIs say when they could not be loaded.
+
+**The decision holds.**
+
+## Re-verified 2026-12-26 (`f4be20865`, fix(client): a corner panel that gives way keeps what was typed)
+
+From the review of 339843958: the reason for a decision was lost, the left panels covered the settings, and
+in a narrow window panel and legend left the screen.
 
 **The decision holds.**
