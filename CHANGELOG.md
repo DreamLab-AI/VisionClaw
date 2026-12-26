@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 2026-12-26: the fog nobody saw
+
+- The background fog is computed only while it is switched on, and then ten times a second. It was computed in full for every
+  frame also while off, as it is by default, and twice while on. The desktop's own work for a frame of a 10,000-node graph
+  falls from 9.4 to 2.5 ms on the bench. Switched on, the fog drifts at half its former speed: the speed it was given.
+
 ### 2026-12-26: colours in the settings
 
 - The colour of a kind of agent shows the colour that kind is drawn in, not white, while nobody has set one. "Default / Other"

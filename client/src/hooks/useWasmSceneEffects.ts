@@ -31,7 +31,8 @@ export interface WasmSceneEffectsState {
   /** The energy wisps instance (null until ready). */
   wisps: WispFieldBridge | null;
   /**
-   * Call each frame with delta time and camera position.
+   * Call each frame with delta time and camera position: moves the particles and the wisps.
+   * Not the atmosphere: whoever draws it advances it, as every step paints the whole texture.
    * `particleDrift` scales the particles' clock only (1 = as simulated).
    * No-op if WASM is not loaded.
    */
@@ -75,7 +76,6 @@ export function useWasmSceneEffects(
   const update = useCallback(
     (dt: number, cameraX: number, cameraY: number, cameraZ: number, particleDrift = 1) => {
       particlesRef.current?.update(dt * particleDrift, cameraX, cameraY, cameraZ);
-      atmosphereRef.current?.update(dt);
       wispsRef.current?.update(dt, cameraX, cameraY, cameraZ);
     },
     [],

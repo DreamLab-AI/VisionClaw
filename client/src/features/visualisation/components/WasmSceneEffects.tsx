@@ -304,6 +304,9 @@ interface WasmAtmosphereProps {
   opacity: number;
 }
 
+/** Seconds between two paintings of the fog: it drifts too slowly to see a step, and each one paints every texel. */
+const FOG_EVERY_S = 0.1;
+
 const WasmAtmosphereBackground: React.FC<WasmAtmosphereProps> = ({
   atmosphere,
   opacity,
@@ -329,15 +332,20 @@ const WasmAtmosphereBackground: React.FC<WasmAtmosphereProps> = ({
 
   useEffect(() => () => { texture.dispose(); }, [texture]);
 
+  /** The texture last painted, and the time not yet painted into it. */
+  const painted = useRef<{ of: THREE.DataTexture | null; due: number }>({ of: null, due: 0 });
+
   useFrame((_state, delta) => {
     if (atmosphere.isDisposed) return;
-    const dt = Math.min(delta, 0.05);
-    atmosphere.update(dt);
-
-    const wasmPixels = atmosphere.getPixels();
-    const texData = texture.image.data as Uint8Array;
-    texData.set(wasmPixels);
-    texture.needsUpdate = true;
+    const p = painted.current;
+    p.due += Math.min(delta, 0.05);
+    if (p.of !== texture || p.due >= FOG_EVERY_S) {
+      atmosphere.update(p.due);
+      (texture.image.data as Uint8Array).set(atmosphere.getPixels());
+      texture.needsUpdate = true;
+      p.of = texture;
+      p.due = 0;
+    }
 
     const mesh = meshRef.current;
     if (mesh) {
