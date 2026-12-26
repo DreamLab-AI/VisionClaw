@@ -49,6 +49,6 @@ mod sqlite_snapshot;
 pub use manifest::{Artefact, ArtefactKind, CheckpointRecord, Manifest, MANIFEST_FILE};
 pub use run::{
     backup, backup_at, latest_run, restore, verify, BackupOutcome, BackupRequest, OxigraphSource,
-    OPTIONAL_SQLITE, REQUIRED_SQLITE,
+    EXCLUDED_SQLITE, OPTIONAL_SQLITE, REQUIRED_SQLITE,
 };
 pub use sqlite_snapshot::sqlite_content_digest;

@@ -22,6 +22,11 @@ pub const REQUIRED_SQLITE: [&str; 4] = [
 /// SQLite databases the server recreates on boot; absence is recorded, not fatal.
 pub const OPTIONAL_SQLITE: [&str; 1] = ["liveness.sqlite3"];
 
+/// SQLite databases a run leaves out on purpose and says so. The store of paired
+/// headsets holds each pairing's key in plain text; a backup would spread them.
+/// After a restore a headset is paired again.
+pub const EXCLUDED_SQLITE: [&str; 1] = ["headset-signer.sqlite3"];
+
 /// Name of the Oxigraph dump inside a run folder.
 const OXIGRAPH_ARTEFACT: &str = "oxigraph.nq";
 /// Directory name the Oxigraph store takes inside a restore target.
@@ -191,6 +196,7 @@ fn write_run(
         Err(err) => failures.push(format!("oxigraph: {err:#}")),
     }
 
+    let left_out = left_out(data_dir)?;
     let members = REQUIRED_SQLITE
         .iter()
         .map(|n| (*n, true))
@@ -240,6 +246,7 @@ fn write_run(
         created_utc: started.to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
         artefacts,
         absent_optional,
+        left_out,
         oxigraph_checkpoint,
     };
     let path = partial.join(MANIFEST_FILE);
@@ -247,6 +254,23 @@ fn write_run(
     File::open(&path)?.sync_all()?;
     sync_dir(partial)?;
     Ok(manifest)
+}
+
+/// The SQLite files in `data_dir` that this run does not copy, in name order: those of
+/// [`EXCLUDED_SQLITE`] that are there, and any that no list names.
+fn left_out(data_dir: &Path) -> Result<Vec<String>> {
+    let mut names = Vec::new();
+    for entry in fs::read_dir(data_dir).with_context(|| format!("read {}", data_dir.display()))? {
+        let entry = entry?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let copied =
+            REQUIRED_SQLITE.contains(&name.as_str()) || OPTIONAL_SQLITE.contains(&name.as_str());
+        if name.ends_with(".sqlite3") && !copied && entry.path().is_file() {
+            names.push(name);
+        }
+    }
+    names.sort();
+    Ok(names)
 }
 
 /// Dumps the Oxigraph part of a run from a store or from the latest checkpoint.

@@ -82,3 +82,7 @@ no longer without a backup: `crates/visionclaw-backup` (ADR-2103, on `main` sinc
 and the same four databases required and `liveness` optional
 (`crates/visionclaw-backup/src/run.rs:16-24`). The membership decision holds in both tools.
 There is still no cross-store consistent restore. Checked by reading.
+
+## Amendment, 2026-12-26
+
+A run names what it leaves out: in the log and as `left_out=` in the script's manifest, as `left_out` in the manifest of `visionclaw-backup`. `headset-signer.sqlite3` is in neither list **on purpose**. It holds the key of each pairing in plain text (ADR-2233), and a headset can be paired again, so a backup would only spread the keys. A new database that nobody lists is named in the same way. The other half of the note at the top stands: `DBS=` limits the run and the check of required members.

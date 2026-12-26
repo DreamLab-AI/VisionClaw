@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 2026-12-26: decisions and backups
+
+- "Promote" and "demote" at a high or critical risk need a written reason, like every other decision and as the forum asks.
+- The trail of a page (`GET /api/trace`) says whether a human or an agent's key decided, and whether no human signed at all.
+- HITL Precision reads the decision that closed a case, not a later recommendation nobody signed.
+- A process in the roster is never taken for a human, filed under nobody included. No page of the corpus changes.
+- A backup names every database it does not copy. The store of paired headsets is one of them, on purpose: it holds keys.
+
 ### 2026-12-26: decision records checked, questions listed
 
 - 99 decision records said "The decision holds" in some 2,200 places, most of them written by scripts, that record no check of
