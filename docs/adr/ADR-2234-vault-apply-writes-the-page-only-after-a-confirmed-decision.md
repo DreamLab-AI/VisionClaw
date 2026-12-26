@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 38d8389ec93f140f6acb8901cbc919ae7bedd210
+verified_commit: 3014b05ef1a04210c630d5fc209b77467f73a6f1
 verified_paths: [crates/vault-core/src/apply.rs, crates/vault-core/src/proposal.rs, crates/vault-core/src/page.rs, crates/vault-core/src/patch.rs, crates/vault/src/verify.rs, crates/vault/tests/apply_cli.rs, crates/vault/src/propose.rs, src/services/vault_verify.rs, crates/vault/src/nostr.rs, crates/vault/src/main.rs, src/services/vault_apply.rs, src/services/vault_files.rs, crates/vault-core/src/header_edit.rs, crates/vault/src/history.rs, src/adapters/sqlite_enrichment_repository/approval_rule.rs, src/actors/case_application.rs, src/services/acsp/forum_confirmation.rs, src/adapters/sqlite_enrichment_repository/lifecycle.rs]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; a change to the forum's receipt endpoint (authority or stage ladder); a forum route that lists admins; grouped (multi-page) proposals becoming appliable; a demand that vault cases be applied by the server
@@ -397,3 +397,7 @@ An independent read of the points above found two ways past them. Both are close
 Egyptian hieroglyph and shorthand format controls and the object replacement character are now named as characters not shown. Wide and no-break spaces are not, and the README says so.
 
 Tests: `apply_cli.rs` runs the command against a repository with both settings on, and with five altered checks; `vault-core` covers a signed commit and output that is not understood. Undoing each repair makes a test fail. The other points of the record hold.
+
+## One poll, and two points of the vault review, 2026-12-26 at `3014b05ef`
+
+Two points the reviewer left open after the fifth read. A page whose earlier signer the operator still trusts, but the corpus no longer lists, may be written over as before, and no longer when its new signer was told that it is `VERIFIED`: that arm was missing from point 2 of the note above. When git cannot list the commits, the reason it gives is shown. Each has a test. The other points of the record hold.

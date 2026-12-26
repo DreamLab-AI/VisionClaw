@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: f1032502623923b655384f7221a1e837a63c88ce
+verified_commit: 3014b05ef1a04210c630d5fc209b77467f73a6f1
 verified_paths: [src/actors/mod.rs, src/actors/graph_service_supervisor.rs, tests/orchestration_improvements_test.rs]
 owner: jjohare
 review_trigger: a new supervision requirement that GraphServiceSupervisor cannot express
@@ -412,3 +412,7 @@ Where an earlier section says, in any wording, that the decision holds or is una
 ## After the review, 2026-12-26 at `f10325026`
 
 `graph_service_supervisor.rs` gained one forwarding handler (`ReleaseHolder`, to the orchestrator, beside the one for `NodeInteractionMessage`). It does not restart, buffer or escalate anything, which is what this record removed. The clauses hold.
+
+## One poll, and two points of the vault review, 2026-12-26 at `3014b05ef`
+
+`src/actors/mod.rs` gained one line, the module of the shared poll. Neither of the two mechanisms came back. The clauses hold.
