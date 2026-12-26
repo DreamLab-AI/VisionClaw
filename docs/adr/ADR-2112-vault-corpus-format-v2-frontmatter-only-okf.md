@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: [ADR-2040]
 superseded_by: []
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: b4ebfd738e37c49b5f880fe8049061cb1fd389e7
 verified_paths: [crates/vault/src/validate.rs, crates/vault-core/src/vocabulary.rs, crates/vault/tests/golden_parity.rs]
 owner: jjohare
 review_trigger: "Activation (staged → live): PRD acceptance 2, one class count across Loom, VisionClaw and `vault build --stats` for the same generation; or the first Schema-level proposal against ontology/vocabulary.yaml, whichever is earlier"
@@ -320,3 +320,5 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - D9a: an unknown key fails in knowledge/ and is tolerated in working/ (`crates/vault-core/src/page.rs:157-159`, `validate.rs:305-316`)
 - D12a: `inverse:` never becomes an owl:inverseOf axiom (`crates/vault-core/src/vocabulary.rs`)
 - Consequence: crates/vault-migrate and the server's `logseq` serde alias are deleted; the client still maps old saved settings (`client/src/api/settings/schemaMappings.ts:197`, `client/src/store/settingsStore.ts:53`)
+
+Change of 2026-12-26 (`b4ebfd738`): the credential loop of `validate.rs` now asks the page for its credentials, header included. Read against the clauses above that rest on this file (D1a, D5a and D9a among those that hold, D5b, D7b, D7c and D9b among those that differ): none of their lines changed.

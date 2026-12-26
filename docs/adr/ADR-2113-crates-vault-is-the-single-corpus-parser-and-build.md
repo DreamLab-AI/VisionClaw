@@ -518,7 +518,7 @@ Where an earlier section says, in any wording, that the decision holds or is una
 - Ingest has a second reader of page headers (`crates/visionclaw-domain/src/vault/mod.rs:596`). (VC-VAULT-RULES-NOT-ENFORCED)
 - `overview.json` and `stats.json` are compared after known differences are taken out, not byte for byte. (VC-RECORDS-WORDING)
 - Findings that were there before a change do not block it. (VC-RECORDS-WORDING)
-- The search for credentials before publishing does not cover every part of a page. (VC-PUBLISH-CREDENTIAL-SCAN)
+- The search for credentials before publishing does not cover every part of a page. (VC-PUBLISH-CREDENTIAL-SCAN) **Corrected the same day** (`b4ebfd738`): the header is searched as the body is.
 
 The decision is not changed by this note. The ids are rows of the open-work register.
 

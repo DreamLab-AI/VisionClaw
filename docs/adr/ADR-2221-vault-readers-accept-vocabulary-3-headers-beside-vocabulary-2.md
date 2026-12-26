@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: b4ebfd738e37c49b5f880fe8049061cb1fd389e7
 verified_paths: [crates/vault-core/src/promotion.rs, crates/vault-core/src/visibility.rs, crates/vault-core/src/page.rs, crates/vault-core/tests/ontomark_adversarial.rs, crates/vault-core/tests/visibility_rule.rs, crates/vault/src/projection.rs, crates/vault/src/build/publish.rs, crates/vault-core/src/roster.rs, crates/vault-core/src/lifecycle.rs, crates/vault-core/src/principal.rs, crates/vault-core/tests/ontomark_v3_parity.rs, crates/visionclaw-domain/tests/ontomark_v3_parity.rs, crates/vault/tests/journal_source_target.rs, crates/vault-core/src/vocabulary.rs, crates/vault-core/src/okf.rs, crates/vault/tests/vocabulary_2_refused.rs]
 owner: jjohare
 review_trigger: a vocabulary version after 3, or the corpus sync being taught to honour authored clocks
@@ -200,3 +200,5 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - Vocabulary 2 paths (list working_types, npub conversion, bech32, roster-less certification) are gone (`vocabulary.rs:401-412`, `xr-client/rust/Cargo.toml:52`)
 - Fixtures from ontomark are vendored unchanged and disagreements are named; the domain reader holds back pages with a BOM (`golden.json`, `vault-core/tests/ontomark_v3_parity.rs`)
 - The corpus sync does not honour authored clocks (declared not done) (by search)
+
+Change of 2026-12-26 (`b4ebfd738`): `page.rs` has a new method, `Page::credentials`, and the staging in `publish.rs` calls it, so a page with a credential in its header is refused as one with it in the body is. Which pages are public (`is_public`, `is_held_back`) and how reviews are counted did not change.
