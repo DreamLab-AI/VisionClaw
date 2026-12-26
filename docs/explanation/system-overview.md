@@ -31,7 +31,7 @@ flowchart TB
     end
     subgraph Backend["Actix backend (:4000)"]
         API["HTTP + WebSocket API"]
-        ACT["Actor system<br/>(33 Actix actors)"]
+        ACT["Actor system<br/>(27 Actix actors)"]
         HEX["Hexser handlers<br/>(44: 19 write / 25 read)"]
     end
     subgraph Data["Data layer"]
@@ -93,13 +93,13 @@ JSON: it is the only representation that sustains interactive frame rates at
 The backend is a single Rust binary, `visionclaw-server` — 428 `.rs` files,
 about 178K lines — built on Actix. Two mechanisms carry the work.
 
-**Actors (33).** Long-lived, stateful, message-driven units: 18 service actors
-(graph state, settings, metadata, GitHub sync, ontology, semantic processing,
-client coordination, presence, and supervisors) plus 15 GPU actors
-(force compute, clustering, PageRank, shortest-path,
-constraint and ontology-constraint actors under their supervisors). A further
-10 short-lived WebSocket session actors spin up per connection — 43 actor types
-in total, but 33 form the persistent service spine. Actors own all mutable
+**Actors (27).** Long-lived, stateful, message-driven units: 14 service actors
+(graph state, settings, ontology, elevation, voice, client coordination,
+presence, and a supervisor) plus 13 GPU actors
+(force compute, ontology constraints, clustering, anomalies, PageRank,
+shortest path and components, with the resource actor, the GPU manager and
+four supervisors). A further
+12 short-lived WebSocket session actors spin up per connection. Actors own all mutable
 runtime state; nothing else holds an `Arc<RwLock<T>>` over graph or physics
 data.
 

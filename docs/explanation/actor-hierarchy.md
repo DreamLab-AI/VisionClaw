@@ -603,7 +603,7 @@ A failed attempt is repeated after 1 s, 2 s, 4 s and so on, at most a minute apa
 tells `PhysicsOrchestratorActor`: `GPUInitialized` once the graph is on the card, `GPUInitFailed` while
 there is no engine. The layout stands still until then.
 
-On CUDA OOM mid-simulation, `ForceComputeActor` emits `ctx.stop()`. The `PhysicsSupervisor` AllForOne strategy restarts all five physics actors, which hands the GPU context to the new actors and re-uploads the current constraint set from `OntologyConstraintActor`.
+On CUDA OOM mid-simulation, `ForceComputeActor` emits `ctx.stop()`. The `PhysicsSupervisor` AllForOne strategy restarts both physics actors, which hands the GPU context to the new actors and re-uploads the current constraint set from `OntologyConstraintActor`.
 
 ### Kernel Inventory
 
@@ -651,14 +651,13 @@ impl GraphStateActor {
 
 ### Coordination (Join)
 
-`PhysicsOrchestratorActor` runs force computation in parallel, then sequences constraints:
+`PhysicsOrchestratorActor` runs force computation in parallel:
 
 ```rust
 let forces_future = self.force_compute.send(ComputeForces);
 let semantic_future = self.semantic_forces.send(ComputeSemanticForces);
 let (forces, semantic) = join!(forces_future, semantic_future);
 let combined = self.merge_forces(forces?, semantic?);
-let constrained = self.constraint_actor.send(ApplyConstraints(combined)).await?;
 ```
 
 ---
