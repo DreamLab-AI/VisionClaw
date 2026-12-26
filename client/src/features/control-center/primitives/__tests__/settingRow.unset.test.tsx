@@ -7,7 +7,7 @@ import { ALL_FIELDS } from '../../registry/settingsRegistry';
 import { applySettingWrites } from '../../state/settingWrites';
 import { useSettingsStore } from '../../../../store/settingsStore';
 import { DEFAULT_EDGE_CEILING } from '../../../graph/utils/edgeCeiling';
-import { generateAgentTypeColor } from '../../../bots/agentColours';
+import { agentTypeColour, generateAgentTypeColor } from '../../../bots/agentColours';
 
 const PATH = 'visualisation.rendering.maxEdgesCeiling';
 const row = ALL_FIELDS.find((f) => f.path === PATH)!;
@@ -38,4 +38,17 @@ it('a colour nobody set shows the colour drawn, or says that none is set', () =>
   cleanup();
   applySettingWrites([{ path: others, value: '#040506' }]);
   expect(colourRow(others)).toEqual({ swatch: '#040506', readout: '#040506' });
+  // every kind without its own is drawn in that one now, and its row says so; one with its own is not
+  applySettingWrites([{ path: 'visualisation.rendering.agentColors.tester', value: '#070809' }]);
+  const set = useSettingsStore.getState().settings.visualisation.rendering?.agentColors;
+  const kinds = ALL_FIELDS.filter((f) => f.path?.startsWith('visualisation.rendering.agentColors.') && f.path !== others);
+  expect(kinds).toHaveLength(10);
+  for (const { path } of kinds) {
+    cleanup();
+    expect(colourRow(path!).readout, path).toBe(agentTypeColour(set)(path!.split('.').pop()!));
+  }
+  cleanup();
+  expect(colourRow(coder).readout).toBe('#040506');
+  cleanup();
+  expect(colourRow('visualisation.rendering.agentColors.tester').readout).toBe('#070809');
 });

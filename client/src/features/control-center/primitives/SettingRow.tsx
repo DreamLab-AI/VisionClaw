@@ -77,6 +77,7 @@ export const SettingRow: React.FC<SettingRowProps> = ({ field: declared, groupId
   // calling useSettingField unconditionally (with '' when unused) never
   // changes the number/order of hooks across renders.
   const [storeValue, setStoreValue] = useSettingField<unknown>(field.path ?? '');
+  const [elseValue] = useSettingField<unknown>(field.elseFrom ?? '');
   // Power-user gating mirrors UnifiedSettingsTabContent.canWrite() exactly:
   // power-user-only fields are read-only until an authenticated power user
   // is present; local settings are otherwise always writable.
@@ -95,7 +96,7 @@ export const SettingRow: React.FC<SettingRowProps> = ({ field: declared, groupId
   }
 
   const isLocal = !!field.localKey;
-  const value = isLocal ? localValues?.[field.localKey as string] : storeValue ?? field.default;
+  const value = isLocal ? localValues?.[field.localKey as string] : storeValue ?? (elseValue || field.default);
   const setValue = isLocal
     ? (v: unknown) => onLocalChange?.(field.localKey as string, v)
     : setStoreValue;

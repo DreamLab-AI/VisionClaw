@@ -151,7 +151,7 @@ Two bespoke panels open from a launcher in their section: the **Ontology browser
 Ontology (`panel-ontology`), and the **Solid Pod** in System › Account & sync (`panel-solid`).
 
 Of the agents' look, the panel offers a colour per kind of agent (`visualisation.rendering.agentColors.*`,
-in the `visual` bucket; a row shows the colour the kind has while none is set), and trails, action beams and nameplates (`visualisation.graphTypeVisuals.agent.*`).
+in the `visual` bucket; while none is set, a row shows the colour the kind is drawn in), and trails, action beams and nameplates (`visualisation.graphTypeVisuals.agent.*`).
 
 ## Component map
 
@@ -397,7 +397,7 @@ single-VBox that stacked 34 controls past the 640 px fold. The tab order
 Every control carries a minimum 56 px wand hit-target height (`BTN_H`). The Agents
 section of the *desktop* Control Center (`6`, above) and this XR Swarm tab are
 siblings: the desktop section owns agent look-and-feel *settings*
-(`visualisation.graphs.visionclaw.*` / `graphTypeVisuals.agent.*`, including the
+(`visualisation.rendering.agentColors.*` / `graphTypeVisuals.agent.*`, including the
 action-beam radius/opacity fed to `TransientBeamsLayer` for the `0x23 AGENT_ACTION`
 beams), while the XR Swarm tab is a live *roster and teleport* surface. Full XR
 detail — embodiment, work beams, the RenderStore offload — is in

@@ -108,9 +108,10 @@ const OLD_BLOB = {
           },
         },
         graphTypeVisuals: {
-          ontology: { ringTintByClass: true, glowStrength: 1.8 },
+          knowledgeGraph: { edgeColor: '#111111' },
+          ontology: { ringTintByClass: true, glowStrength: 1.8, edgeColor: '#222222' },
           agent: {
-            swarmTint: true, membraneOpacity: 0.7, showHealthBar: true, beamRadius: 0.35,
+            edgeColor: '#333333', swarmTint: true, membraneOpacity: 0.7, showHealthBar: true, beamRadius: 0.35,
             healthColors: { excellent: '#0f0', good: '#2c7', warning: '#f90', critical: '#e00' },
           },
         },
@@ -141,6 +142,11 @@ describe('ADR-2189: an old persisted settings blob still loads', () => {
       expect(get(settings, p), p).toBeUndefined();
       expect(get(partialSettings, p), p).toBeUndefined();
       expect(loadedPaths.has(p), p).toBe(false);
+    }
+    // colours that changed nothing (2026-12-26), by name: the list above would not miss one taken off it
+    for (const p of ['graphTypeVisuals.knowledgeGraph.edgeColor', 'graphTypeVisuals.ontology.edgeColor', 'graphTypeVisuals.agent.edgeColor', 'graphs.visionclaw.nodes.baseColor']) {
+      expect(get(settings, `visualisation.${p}`), p).toBeUndefined();
+      expect(get(partialSettings, `visualisation.${p}`), p).toBeUndefined();
     }
     // live values survive untouched
     expect(get(settings, 'visualisation.graphs.knowledge.nodes.baseColor')).toBe('#c25b5b');

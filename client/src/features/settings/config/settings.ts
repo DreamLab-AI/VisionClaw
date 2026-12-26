@@ -356,7 +356,6 @@ export interface OntologyVisualSettings {
 }
 
 export interface AgentVisualSettings {
-  /** The one edge colour for agent mode (ADR-2189; was the generic knowledge edges.color). */
   workloadInfluence?: number;
   tokenRateInfluence?: number;
   tokenRateCap?: number;
