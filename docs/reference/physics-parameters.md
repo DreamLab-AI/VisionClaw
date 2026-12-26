@@ -280,12 +280,13 @@ and XR HUD load that file.
 
 Defaults were calibrated against the live force field (9.5k nodes, median |f| about 36, p95 about
 50; the ignored test `semantic_force_magnitudes_against_the_live_force_field`): each enabled force
-sits at or below the field's median at its p95. The two forces that pull nodes onto horizontal
+sits at or below the field's median at its p95. `dag.levelAttraction` is not measured against the field: the level
+alone decides the height of its nodes, and the value is how quickly they go there (ADR-2256). The two forces that pull nodes onto horizontal
 planes (`dag`, `maturityLayout`) ship **off**.
 
 | Force (`physics.semantic.*`) | Enabled | Defaults |
 |---|---|---|
-| `dag` | **off** | `verticalSpacing` 100, `horizontalSpacing` 50, `levelAttraction` 0.03, `siblingRepulsion` 0.05 |
+| `dag` | **off** | `verticalSpacing` 100, `horizontalSpacing` 50, `levelAttraction` 1.0, `siblingRepulsion` 0.05 |
 | `typeCluster` | on | `clusterAttraction` 0.4, `clusterRadius` 150, `interClusterRepulsion` 0.2 |
 | `collision` | on | `minDistance` 5, `collisionStrength` 0.2, `nodeRadius` 10 |
 | `attributeSpring` | on | `baseSpringK` 0.01, `weightMultiplier` 0.5, `restLengthMin` 30, `restLengthMax` 200 |

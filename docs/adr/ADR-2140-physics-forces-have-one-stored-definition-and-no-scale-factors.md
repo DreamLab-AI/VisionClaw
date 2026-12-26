@@ -9,7 +9,7 @@ evidence_class: source+test
 acceptance_boundary: local runs only, not deployed to any running server or headset. The GPU receipt (adr_2140_layout_mode_gpu_tests) drives merge_physics_patch, not the HTTP handler, because apply_physics_patch needs a live AppState; no test builds an AppState, so the quality-gate handler's decision is tested as a pure function (layout_mode_to_forward) and reset_layout's as reset_document_for, not through the HTTP handlers. The boot path is tested at the repository load (load_all_settings against a store holding only the physics row, and one with frozen leaves) which is what the settings actor calls at startup; OptimizedSettingsActor and AppState::new are not booted. The client round trip is pinned by unit tests, not a browser against a live backend; the removed sssp/params routes are shown absent by a routing test, not by a deployed 404.
 supersedes: []
 superseded_by: []
-verified_commit: 2d095f2424adac2bb7c76c363826c3bc50f3b1af
+verified_commit: aff2c40ff47874cb1b32fa73851a9c370cf8175b
 verified_paths: [src/handlers/layout_handler.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_restore.rs, crates/visionclaw-domain/src/types/layout.rs, src/utils/unified_gpu_compute/execution.rs, src/adapters/sqlite_settings_repository.rs, src/handlers/api_handler/analytics/sssp_handlers.rs, src/settings/api/settings_routes.rs, crates/visionclaw-domain/src/types/physics_config.rs, src/models/simulation_params.rs, crates/visionclaw-domain/src/models/simulation_params.rs, docs/reference/physics-parameters.md]
 owner: jjohare
 review_trigger: any new force, any new place that holds a physics value, any multiplier or clamp between the settings store and the GPU
@@ -777,5 +777,20 @@ The two branches read above are joined. `execution.rs`: one side applies the com
 ## Re-verified 2026-12-25 (`2d095f242`, Ninth bundle: formatting of the joined write test, records stamped)
 
 The one write that touches both rules, as cargo fmt wants it.
+
+**The decision holds.**
+
+## Re-verified 2026-12-26 (`462254797`, feat(gpu): a level alone decides the height of its nodes)
+
+The pull of a hierarchy level was added to the other forces, and the links drew the levels together and out
+of order. sf_scatter_add_forces, the last step before the integration, now sets the vertical force of a node with
+a level to that pull. Default pull 1.0 instead of 0.03. Goldens semantic_dag and semantic_production recorded anew
+on the HP's RTX 6000 Ada.
+
+**The decision holds.**
+
+## Re-verified 2026-12-26 (`aff2c40ff`, fix(gpu): the pull of the levels is measured with the masses of the server)
+
+Default 1.0. The most linked nodes are up to five times as heavy as the test had them, so 0.5 was too slow.
 
 **The decision holds.**

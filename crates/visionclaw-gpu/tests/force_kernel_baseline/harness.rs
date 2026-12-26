@@ -851,7 +851,7 @@ impl Gpu {
                     let k = k("apply_dag_force");
                     launch!(k<<<grid(n), BLOCK, 0, stream>>>(
                         levels.as_device_ptr(), members.as_device_ptr(), starts.as_device_ptr(),
-                        fx.middle_level() as f32, p, f, ni))
+                        p, f, ni))
                     .expect("apply_dag_force");
                 }
                 SemanticKernel::TypeCluster => {
@@ -987,7 +987,7 @@ impl Gpu {
             let k_dag = k("apply_dag_force");
             launch!(k_dag<<<grid(n), BLOCK, 0, stream>>>(
                 levels.as_device_ptr(), members.as_device_ptr(), starts.as_device_ptr(),
-                fx.middle_level() as f32, pf3, f, ni))
+                pf3, f, ni))
             .expect("dag");
             let k_type = k("apply_type_cluster_force");
             launch!(k_type<<<grid(n), BLOCK, 0, stream>>>(
@@ -1027,7 +1027,8 @@ impl Gpu {
             }
             let scatter = k("sf_scatter_add_forces");
             launch!(scatter<<<grid(n), BLOCK, 0, stream>>>(
-                f, out[0].as_device_ptr(), out[1].as_device_ptr(), out[2].as_device_ptr(), ni))
+                f, out[0].as_device_ptr(), out[1].as_device_ptr(), out[2].as_device_ptr(), ni,
+                levels.as_device_ptr(), fx.middle_level() as f32, py.as_device_ptr()))
             .expect("scatter");
         }
         stream.synchronize().expect("production sequence");

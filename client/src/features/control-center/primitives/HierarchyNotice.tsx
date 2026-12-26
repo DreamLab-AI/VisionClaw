@@ -16,7 +16,7 @@ export const HierarchyNotice: React.FC = () => {
     <div role="status" data-testid="hierarchy-conflict" className="cc-row rounded-md border border-amber-500/40 px-2 py-1.5">
       <p className="text-[11px] text-foreground">
         {`${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`.replace(/^./, (c) => c.toUpperCase())} are on
-        together and pull the same nodes to different places. One at a time gives a clear shape.
+        together and arrange the same nodes in different ways. One at a time gives a clear shape.
       </p>
       <div className="mt-1 flex flex-wrap gap-1.5">
         {conflict.keep.map(({ shape, writes }) => (

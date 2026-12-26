@@ -13,7 +13,9 @@
 //! With no scale or cap downstream, the defaults below are the only thing bounding these
 //! forces, so they were measured (`semantic_force_magnitudes_against_the_live_force_field`,
 //! 9.5k nodes, live field median |f| ~36, p95 ~50): each enabled force sits at or below the
-//! live field's median at its p95. The two forces that work by pulling nodes onto horizontal
+//! live field's median at its p95. The exception is `dag.levelAttraction`: a level alone decides the
+//! height of its nodes, so it is no force among others but how quickly they go there (ADR-2256).
+//! The two forces that work by pulling nodes onto horizontal
 //! planes (`dag`, `maturityLayout`) ship OFF: they are meaningful only for hierarchical or
 //! staged corpora, and switching them on is a deliberate act in the control panel.
 //!
@@ -50,7 +52,7 @@ impl Default for DagForce {
         Self {
             vertical_spacing: 100.0,
             horizontal_spacing: 50.0,
-            level_attraction: 0.03,
+            level_attraction: 1.0,
             sibling_repulsion: 0.05,
             enabled: false,
         }
@@ -459,10 +461,10 @@ const fn toggle(
 }
 
 pub const FIELDS: &[FieldSpec] = &[
-    toggle("dag.enabled", "Levels", "Levels", "Arranges the hierarchy as flat levels: the most general on top, every class below all its parents. Pushes the nodes of a level apart. Meaningful only for hierarchical corpora"),
+    toggle("dag.enabled", "Levels", "Levels", "Arranges the hierarchy as flat levels: the most general on top, every class below all its parents. The level alone decides the height of a node; all other forces act sideways. Meaningful only for hierarchical corpora"),
     slider("dag.verticalSpacing", "Levels", "Levels: height between levels", "From one level to the next. Acts while Levels is on. If all levels together are taller than the world bounds, the outer ones press against the edge: lower it, or raise the bounds", 10.0, 1000.0, 10.0),
     slider("dag.horizontalSpacing", "Levels", "Levels: room between neighbours", "Nodes of one level closer than this are pushed apart. Acts while Levels is on", 10.0, 1000.0, 10.0),
-    slider("dag.levelAttraction", "Levels", "Levels: pull", "How strongly a node is drawn to its level. Acts while Levels is on", 0.0, 1.0, 0.005),
+    slider("dag.levelAttraction", "Levels", "Levels: pull", "How quickly a node goes to its level. At 0 the other forces decide the height again. Acts while Levels is on", 0.0, 1.0, 0.005),
     slider("dag.siblingRepulsion", "Levels", "Levels: push between neighbours", "How strongly the nodes of one level push each other apart. Acts while Levels is on", 0.0, 5.0, 0.01),
     toggle("typeCluster.enabled", "Type Clustering", "Type Clustering", "Gather nodes of the same ontology type around the type centroid"),
     slider("typeCluster.clusterAttraction", "Type Clustering", "Attraction", "Pull toward the type centroid beyond the cluster radius", 0.0, 2.0, 0.01),

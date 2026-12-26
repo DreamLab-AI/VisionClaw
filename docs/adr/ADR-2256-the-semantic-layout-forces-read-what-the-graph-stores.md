@@ -56,17 +56,40 @@ maturity the force did not know (4,304 `established`, 2,108 `draft`).
 ## Consequences
 - An update leaves a layout with "DAG Layering" as it was. A server with "Maturity Layering" on gets a new
   layout: the force had an effect before and now reaches more pages. It is off by default.
-- **Open since 25 December 2026:** on the live graph the levels do not form properly. With the pull at its largest
-  the upper ones lay close together and out of order. The engine alone, on a made-up graph of that size and with
-  those settings, brings every level to its place within 2,000 steps. The cause is not found: the live graph has
-  far larger hubs than the made-up one, and the running server does more than the engine alone.
-- To switch the levels on: Control Center, "DAG Layering", or `PUT /api/settings/physics` with
+- **The level alone decides the height (26 December 2026).** The pull used to be added to the other forces. On
+  the live graph the upper levels lay close together and out of order: the classes with the most links are the
+  general ones, and the links drew them towards the rest. A made-up graph of that size showed the same as soon as
+  its links pulled, and formed every level without them. `sf_scatter_add_forces`, the last step before the
+  integration, now sets the vertical force of a node that has a level to the pull of that level; sideways the
+  other forces act. So `levelAttraction` says how quickly a node goes there and no longer how it fares against the
+  links; at 0 the levels leave the height alone. A node without a level is free, as before.
+- **The default pull is 1.0**, the end of the slider, instead of 0.03, which had been chosen as a weak force among others.
+  Measured at the live size with the default motion, a spacing of 100 and the masses the server gives (up to 5 for the
+  nodes with the most links, which are the general classes), distance of the furthest node from its level:
+
+  | Pull | 2,000 steps | 3,000 | 4,000 |
+  |---|---|---|---|
+  | 0.5 | 426 | 127 | 31 |
+  | 1.0 | 367 | 47 | 3 |
+  | 2.0 | 296 | 8 | 0 |
+
+  At 1.0 the median node is there after 2,000 steps. From far away `maxForce` sets the pace, not the pull, which is why
+  2.0 gains little; and within the ranges of the panel a pull of up to 1.0 does not overshoot. A lower global speed takes longer in
+  proportion: at 0.4 the furthest node is still 114 away after 6,000 steps. **With physics off** the first layout of a new graph ends after 2,400 steps,
+  before the last general classes have arrived; switching physics on for a while completes it.
+  A stored 0.03 stays as it is, and with it a node takes tens of thousands of steps. The panel changes it.
+- While a node is far from its level, its pull takes most of what `maxForce` allows, so the forces to the sides act on it
+  more weakly until it is near.
+- A dragged node stays where it is held and goes back to its level when let go. Neighbours that have a level follow the
+  hand to the sides only. Ontology constraints also act to the sides only; what they ask for in height still counts where
+  the engine decides whether it may rest.
+- To switch the levels on: Control Center, "Levels", or `PUT /api/settings/physics` with
   `{"semantic":{"dag":{"enabled":true}}}`. Switching it off ends the pull; the graph then settles anew from
   where it is, and not into the places it had. Who wants those back keeps a copy of the saved layout.
 - The hierarchy in `knowledge/` has 19 levels. At the default spacing of 100 it reaches 900 up and down: that
   fits bounds of 1,600, and not of 400, where a spacing of 35 does.
-- "DAG Layering" (planes, `semantic.dag.verticalSpacing`) and the radial layout (shells,
-  `dagLevelDistance`) are two shapes for one hierarchy. With both on they pull against each other.
+- "Levels" (planes, `semantic.dag.verticalSpacing`), "Floors" (`layerBiasK`) and "Spheres" (shells, `dagLevelDistance`) are
+  shapes for one hierarchy. With Levels on, Floors do nothing to a node that has a level, and Spheres act sideways only.
 - An import of settings saved earlier, and a physics profile, bring their own "on" with them.
 - "Cross-Domain Links" has a like fault: it counts links called `bridges-to`, stored as `bridge`. It is on by
   default, so correcting it would move every layout. That is left for a decision of its own.
@@ -88,7 +111,13 @@ to the force; without a card it says that it was skipped. It passed on the HP's 
 2026. The goldens
 `semantic_dag` and `semantic_production` in `crates/visionclaw-gpu/tests/force_kernel_baseline` are of the
 present kernel, recorded anew on that card. The first agrees with its reference on
-the processor; the second has none, and its change equals that of the first node by node.
+the processor; the second has none for
+the clusters, and its heights are checked against the rule. The first lost its vertical part; the second changed from the
+sum to the pull alone.
+`every_level_lies_at_its_height_while_the_links_pull` runs the whole step at the live size, with the most linked
+classes on top, and measures every node; `semantic_production` checks the height on every fixture with all
+semantic forces on.
 `semantic_force_magnitudes_against_the_live_force_field` prints the time of each force.
 `a_step_with_and_without_the_hierarchy_levels` measures a whole step at the live graph size, with levels as
-large as those of `knowledge/`: 6.45 ms without the levels and 7.14 ms with them on that card.
+large as those of `knowledge/`: 6.45 ms without the levels, and with them 7.3 ms at first and 12.1 ms once the levels have begun to form (that card,
+26 December 2026, pull 1.0).

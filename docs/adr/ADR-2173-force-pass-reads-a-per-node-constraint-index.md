@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: e280a0d99afbeae5ab295d0d24032f3220bca2e5
+verified_commit: aff2c40ff47874cb1b32fa73851a9c370cf8175b
 relates: [ADR-2169]
 verified_paths: [src/utils/unified_gpu_compute/constraint_index.rs, src/utils/unified_gpu_compute/memory.rs, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu, src/utils/unified_gpu_compute/execution.rs, src/actors/gpu/force_compute_actor.rs]
 owner: jjohare
@@ -448,3 +448,18 @@ of semantic_dag node by node. Both approved by an independent reader by checksum
 The two branches read above are joined. `execution.rs`: one side applies the community pull as stored, so it also runs between 0 and 0.0001; the other only adds a measurement.
 
 **The decision holds.** Checked by reading the diff.
+
+## Re-verified 2026-12-26 (`462254797`, feat(gpu): a level alone decides the height of its nodes)
+
+The pull of a hierarchy level was added to the other forces, and the links drew the levels together and out
+of order. sf_scatter_add_forces, the last step before the integration, now sets the vertical force of a node with
+a level to that pull. Default pull 1.0 instead of 0.03. Goldens semantic_dag and semantic_production recorded anew
+on the HP's RTX 6000 Ada.
+
+**The decision holds.**
+
+## Re-verified 2026-12-26 (`aff2c40ff`, fix(gpu): the pull of the levels is measured with the masses of the server)
+
+Default 1.0. The most linked nodes are up to five times as heavy as the test had them, so 0.5 was too slow.
+
+**The decision holds.**

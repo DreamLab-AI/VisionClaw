@@ -151,6 +151,25 @@ impl UnifiedGPUCompute {
         Ok(())
     }
 
+    /// Upload the mass of every node from its median-normalised degree weight: 0.5 for a node without
+    /// links, 2.5 for the median, at most 5. Hubs have more inertia, so they resist sudden changes of
+    /// position and settle more smoothly.
+    pub fn upload_node_masses(&mut self, normalized_weights: &[f32]) -> Result<()> {
+        if normalized_weights.len() != self.num_nodes {
+            return Err(anyhow!(
+                "Node mass array size mismatch: expected {} nodes, got {}",
+                self.num_nodes,
+                normalized_weights.len()
+            ));
+        }
+        let mut masses: Vec<f32> = normalized_weights
+            .iter()
+            .map(|w| (0.5 + w * 2.0).min(5.0))
+            .collect();
+        masses.resize(self.class_mass.len(), 1.0);
+        checked_copy_from(&mut self.class_mass, &masses, "class_mass")
+    }
+
     /// Upload per-population spring strength multipliers (Knowledge/Ontology/Agent).
     /// Value 1.0 == identity (current LinLog coefficient); higher == stronger springs
     /// for that node. Read in both spring paths of the force kernels.

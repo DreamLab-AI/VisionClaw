@@ -2295,6 +2295,7 @@ mod grid_gpu_tests {
         let norm = 1.0 / sorted[sorted.len() / 2];
         let dw: Vec<f32> = dw.iter().map(|&x| x * norm).collect();
         gpu.upload_degree_weights(&dw).expect("degree weights");
+        gpu.upload_node_masses(&dw).expect("node masses");
         gpu.upload_repulsion(visionclaw_domain::weighting::RepulsionMode::Uniform)
             .expect("repulsion");
         gpu
@@ -2446,6 +2447,82 @@ mod grid_gpu_tests {
         assert!(
             apart[2] > apart[0] + 1.0,
             "the force did not act: {apart:?}"
+        );
+    }
+
+    /// ADR-2256: at the live size, with the links pulling and the classes with the most links on top
+    /// as in a real hierarchy, every node comes to lie at the height of its level.
+    #[test]
+    #[ignore = "needs a CUDA device; run explicitly with --ignored"]
+    fn every_level_lies_at_its_height_while_the_links_pull() {
+        // The largest levels first and small ones below, as in `knowledge/`.
+        const LEVELS: [usize; 18] = [
+            436, 1601, 1958, 1144, 683, 629, 657, 476, 413, 290, 371, 144, 96, 57, 49, 30, 5, 5,
+        ];
+        let _ctx = cust::quick_init().expect("cuda");
+        let mut gpu = live_shape_graph();
+        let mut actor = crate::actors::gpu::force_compute_actor::ForceComputeActor::headless();
+        // The motion a new installation has.
+        let mut p = crate::models::simulation_params::SimulationParams::from(
+            &visionclaw_domain::types::PhysicsSettings::default(),
+        );
+        p.cluster_strength = 0.0; // no Louvain refresh: it takes time and moves no level
+        p.viewport_bounds = 1600.0;
+
+        // The same links `live_shape_graph` made.
+        let mut links = vec![0usize; LIVE_NODES];
+        for (a, b) in synthetic_edges(&mut BenchRng(0x9E37_79B9_7F4A_7C15)) {
+            links[a] += 1;
+            links[b] += 1;
+        }
+        let mut by_links: Vec<usize> = (0..LIVE_NODES).collect();
+        by_links.sort_by_key(|&i| std::cmp::Reverse(links[i]));
+        let counted: usize = LEVELS.iter().sum();
+        let mut sorted: Vec<i32> = (0..)
+            .zip(LEVELS)
+            .flat_map(|(level, size)| vec![level; size * LIVE_NODES / counted])
+            .collect();
+        // What rounding left has no level, and is free to lie at any height.
+        sorted.resize(LIVE_NODES, -1);
+        let mut levels = vec![-1; LIVE_NODES];
+        for (&node, &level) in by_links.iter().zip(&sorted) {
+            levels[node] = level;
+        }
+
+        let middle_level = (LEVELS.len() - 1) as f32 / 2.0;
+        let inputs = super::super::semantic::SemanticInputs {
+            node_types: vec![0; LIVE_NODES],
+            hierarchy_levels: levels.clone(),
+            middle_level,
+            physicality: vec![0; LIVE_NODES],
+            role: vec![0; LIVE_NODES],
+            maturity: vec![0; LIVE_NODES],
+            cross_domain: vec![0; LIVE_NODES],
+            edge_src: vec![],
+            edge_dst: vec![],
+            edge_type: vec![],
+            edge_weight: vec![],
+        };
+        let semantic_ptx = visionclaw_gpu::ptx_loader::load_ptx_module_sync(
+            visionclaw_gpu::ptx_loader::PTXModule::SemanticForces,
+        )
+        .expect("semantic ptx");
+        let mut config = visionclaw_domain::types::SemanticForces::default();
+        config.dag.enabled = true;
+        gpu.enable_semantic(&semantic_ptx, &inputs, &config)
+            .expect("upload");
+        timed_steps(&mut gpu, &mut actor, &p, true, 4500);
+
+        let y = gpu.get_node_positions().unwrap().1;
+        let mut furthest = 0f32;
+        for (i, &level) in levels.iter().enumerate().filter(|(_, l)| **l >= 0) {
+            let height = (middle_level - level as f32) * config.dag.vertical_spacing;
+            furthest = furthest.max((y[i] - height).abs());
+        }
+        println!("LEVELS the furthest node lies {furthest:.2} from its level");
+        assert!(
+            furthest < config.dag.vertical_spacing / 20.0,
+            "a node lies {furthest} from the height of its level"
         );
     }
 

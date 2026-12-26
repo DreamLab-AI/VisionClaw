@@ -442,17 +442,13 @@ pub fn semantic(
     let pos: Vec<[f64; 3]> = fx.pos.iter().map(|p| p64(*p)).collect();
     match which {
         SemanticKernel::Dag if cfg.dag_enabled => {
-            let [vs, hs, la, sr] = cfg.dag.map(|v| v as f64);
-            // Level 0 on top, the levels centred about height 0.
-            let middle = fx.middle_level();
+            // The pull to the level's height is in `sf_scatter_add_forces`, not in this kernel.
+            let [_, hs, _, sr] = cfg.dag.map(|v| v as f64);
             for i in 0..n {
                 let level = fx.hierarchy_level[i];
                 if level < 0 {
                     continue;
                 }
-                let target = (middle - level as f64) * vs;
-                let dy = target - pos[i][1];
-                out[i].add([0.0, dy * la, 0.0], la * (target.abs() + pos[i][1].abs()));
                 for j in 0..n {
                     if j == i || fx.hierarchy_level[j] != level {
                         continue;
