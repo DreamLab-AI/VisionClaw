@@ -327,16 +327,13 @@ mod tests {
 
         // Send 10, succeed 8, fail 2
         for _ in 0..10 {
-            metrics.record_sent(MessageKind::UploadConstraintsToGPU);
+            metrics.record_sent(MessageKind::InitializeGPU);
         }
         for _ in 0..8 {
-            metrics.record_success(
-                MessageKind::UploadConstraintsToGPU,
-                Duration::from_millis(50),
-            );
+            metrics.record_success(MessageKind::InitializeGPU, Duration::from_millis(50));
         }
         for _ in 0..2 {
-            metrics.record_failure(MessageKind::UploadConstraintsToGPU);
+            metrics.record_failure(MessageKind::InitializeGPU);
         }
 
         // Wait for async updates

@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: 1e686a662b5c89cc3ea84d48b04d7d30fd1b6417
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -1356,3 +1356,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - Amendment 2026-12-22: no member depends on visionclaw-server, except vault as an optional dependency no default feature turns on (`crates/vault/Cargo.toml:20`, `layer_direction.rs:91-118`)
 - Amendment 2026-12-22: visionclaw-domain may depend on vault-core, which is a leaf (`crates/visionclaw-domain/Cargo.toml:22`, `layer_direction.rs:41`)
 - Remaining work stated by the record: actor move, reconciling the duplicated voice_commands.rs, incremental-build timing (`src/actors/voice_commands.rs`, `crates/visionclaw-actors/src/voice_commands.rs`)
+
+## What the engine keeps, 2026-12-26 at `1e686a662`
+
+`src/actors` and `crates/visionclaw-actors/src` changed: some messages and handlers without a sender are gone (ADR-2192, ADR-2238). No crate, dependency or allowed direction changed. The clauses on the crates hold; the points under **Differs** stand, with about 1,500 lines less in the root crate.

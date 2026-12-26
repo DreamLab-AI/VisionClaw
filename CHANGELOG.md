@@ -15,6 +15,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A process in the roster is never taken for a human, filed under nobody included. No page of the corpus changes.
 - A backup names every database it does not copy. The store of paired headsets is one of them, on purpose: it holds keys.
 
+### 2026-12-26: the layout keeps what it was given
+
+- Validating the ontology no longer takes the reasoner's constraints off the layout until the next sync.
+- When the part of the server that holds the ontology's constraints restarts, the user's own constraints stay.
+- A layout that has just come to rest for the first time is saved at once, not up to 30 seconds later.
+- A community run chosen through `/api/analytics/community/detect` is repeated when a graph is loaded, like one chosen in the
+  panel.
+- About 1,500 lines that only the removed path used are gone (ADR-2238).
+
 ### 2026-12-26: the owner's answers
 
 - Decisions recorded through the API must be signed unless `ONTOLOGY_REQUIRE_SIGNED_ENVELOPE` says no. Unset used to mean
