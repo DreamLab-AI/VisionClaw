@@ -1018,6 +1018,6 @@ The second point under **Differs** is settled: a decision in `GET /api/trace` ca
 
 The review found the new trace field saying `false` where nobody signed at all, which reads as if a human had. `no_human_signer` keeps the meaning of clause **Marking** (a custodial key approved a proposal no human signed) and is left out of the trace where the decision itself is unsigned; `attributed=false` says that. The clauses hold.
 
-## Elevations declare a risk tier, 2026-12-26, 2026-12-26 at `163c0f5f8`
+## Elevations declare a risk tier, 2026-12-26 at `163c0f5f8`
 
 The two elevation actors changed in one field: the request they raise, and its case row, declare a risk tier (ADR-2110). Who may approve, the label, the marking and the single admission did not change. The clauses hold.

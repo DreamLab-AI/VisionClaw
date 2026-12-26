@@ -1361,6 +1361,6 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 
 `src/actors` and `crates/visionclaw-actors/src` changed: some messages and handlers without a sender are gone (ADR-2192, ADR-2238). No crate, dependency or allowed direction changed. The clauses on the crates hold; the points under **Differs** stand, with about 1,500 lines less in the root crate.
 
-## Elevations declare a risk tier, 2026-12-26, 2026-12-26 at `163c0f5f8`
+## Elevations declare a risk tier, 2026-12-26 at `163c0f5f8`
 
 The two elevation actors in `src/actors` take one constant from `src/services/acsp/events.rs`, which they used already; `src/adapters/decision_elevation_store.rs` now takes it too. No crate dependency changed and the clauses hold; the points under **Differs** stand.

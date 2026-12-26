@@ -272,6 +272,6 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 
 Change of 2026-12-26 (`b4ebfd738`): the credential loop of `validate.rs` now asks the page for its credentials, header included. 1d, the refusal of members without a shared parent, is the clause that rests on this file, and its lines did not change.
 
-## Elevations declare a risk tier, 2026-12-26, 2026-12-26 at `163c0f5f8`
+## Elevations declare a risk tier, 2026-12-26 at `163c0f5f8`
 
 `elevation_actor.rs` changed in one field of the request and of the case row (`risk_tier`, ADR-2110). Nothing this record decides rests on it. The clauses hold.
