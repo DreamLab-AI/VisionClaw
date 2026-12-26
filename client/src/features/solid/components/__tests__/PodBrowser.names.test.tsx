@@ -19,11 +19,14 @@ it('asks for the file picked, and calls it by its name', async () => {
   expect(picked).toHaveBeenCalledWith('/p/what%3F.jsonld');
   expect(screen.getByRole('button', { name: 'what?.jsonld' })).toBeTruthy(); // the breadcrumb
 
-  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
   const row = screen.getAllByText('what?.jsonld').find((e) => e.tagName === 'SPAN')!.parentElement!;
   fireEvent.mouseEnter(row);
-  fireEvent.click([...row.querySelectorAll('button')].pop()!);
-  expect(confirm).toHaveBeenCalledWith('Delete what?.jsonld?');
+  // Copying its address is all that a row offers; nothing here deletes a file.
+  const copy = vi.fn();
+  Object.defineProperty(navigator, 'clipboard', { value: { writeText: copy }, configurable: true });
+  const buttons = [...row.querySelectorAll('button')];
+  buttons.forEach((b) => fireEvent.click(b));
+  expect(copy).toHaveBeenCalledExactlyOnceWith('/p/what%3F.jsonld');
 });
 
 it('goes back to a folder by its address, not by its name', async () => {

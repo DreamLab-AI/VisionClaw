@@ -358,7 +358,7 @@ pub fn recover(log: &dyn IntentLog) -> Vec<WriteAheadIntent> {
 ///
 /// The wire form is a **64-byte / 128-char lowercase hex** string — the raw
 /// BIP-340 signature, no `0x` prefix, no DER wrapping. It is verified against the
-/// principal's x-only public key ([`verify_envelope`]).
+/// principal's x-only public key ([`check_envelope`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EnvelopeSig {
     /// 128-char hex of the 64-byte BIP-340 signature.
@@ -367,7 +367,7 @@ pub struct EnvelopeSig {
 
 impl EnvelopeSig {
     /// Wrap a hex signature string. Well-formedness (length/parse/verify) is
-    /// checked by [`verify_envelope`], not here, so an ill-formed sig still
+    /// checked by [`check_envelope`], not here, so an ill-formed sig still
     /// fails closed rather than being dropped silently at construction.
     pub fn new(signature_hex: impl Into<String>) -> Self {
         Self {
@@ -416,18 +416,19 @@ impl std::error::Error for EnvelopeError {}
 
 const SIGNED_ENVELOPE_SETTING: &str = "ONTOLOGY_REQUIRE_SIGNED_ENVELOPE";
 
-/// Is a signed envelope mandatory? `ONTOLOGY_REQUIRE_SIGNED_ENVELOPE` decides. Unset it is not,
-/// which keeps the behaviour of the authenticated routes. A value that does not clearly say no
-/// means yes: a misspelt setting must not leave signatures optional without a word.
-fn envelope_required() -> bool {
-    std::env::var_os(SIGNED_ENVELOPE_SETTING).is_some_and(|v| reads_as(&v.to_string_lossy()).0)
+/// Is a signed envelope mandatory? Yes, unless `ONTOLOGY_REQUIRE_SIGNED_ENVELOPE` clearly says no
+/// (owner decision 2026-12-26). A missing, empty or misspelt setting never leaves signatures
+/// optional.
+pub(crate) fn envelope_required() -> bool {
+    let value = std::env::var_os(SIGNED_ENVELOPE_SETTING).unwrap_or_default();
+    reads_as(&value.to_string_lossy()).0
 }
 
 /// Whether a value asks for signatures, and whether it is one of the usual ways to say so.
 fn reads_as(value: &str) -> (bool, bool) {
     match value.trim().to_ascii_lowercase().as_str() {
-        "" | "0" | "false" | "no" | "off" => (false, true),
-        "1" | "true" | "yes" | "on" => (true, true),
+        "0" | "false" | "no" | "off" => (false, true),
+        "" | "1" | "true" | "yes" | "on" => (true, true),
         _ => (true, false),
     }
 }
@@ -442,8 +443,8 @@ pub fn log_signature_setting() {
     );
     if !usual {
         log::warn!(
-            "{SIGNED_ENVELOPE_SETTING} is neither yes (1, true, yes, on) nor no (0, false, no, \
-             off, empty), so signatures are required"
+            "{SIGNED_ENVELOPE_SETTING} is neither yes (1, true, yes, on, empty) nor no (0, false, \
+             no, off), so signatures are required"
         );
     }
 }
@@ -470,22 +471,14 @@ pub fn log_signature_setting() {
 /// | required                           | present  | verify → `Ok` iff valid, else `Err` |
 /// | required                           | absent   | `Err(Required)` (fail-closed)    |
 /// | not required                       | present  | verify → `Ok` iff valid, else `Err` |
-/// | not required                       | absent   | `Ok` (default-off, unsigned authed write) |
+/// | not required                       | absent   | `Ok` (unsigned authed write) |
 ///
 /// A *present* signature is ALWAYS verified regardless of the requirement flag —
 /// an invalid-but-present envelope is never silently accepted. Keeping the policy
-/// here means the two write doors can never drift apart (reuse, not clone).
-pub fn verify_envelope(
-    pubkey_hex: &str,
-    canonical_payload: &str,
-    envelope: Option<&EnvelopeSig>,
-) -> Result<(), EnvelopeError> {
-    check_envelope(envelope_required(), pubkey_hex, canonical_payload, envelope)
-}
-
-/// The policy of [`verify_envelope`] with the requirement given, so that tests need not change the
-/// environment of the whole process.
-fn check_envelope(
+/// here means the two write doors can never drift apart (reuse, not clone). The caller gives the
+/// requirement ([`envelope_required`]), so that tests need not change the environment of the whole
+/// process.
+pub(crate) fn check_envelope(
     required: bool,
     pubkey_hex: &str,
     canonical_payload: &str,
@@ -496,7 +489,7 @@ fn check_envelope(
         Some(sig) => verify_schnorr_envelope(pubkey_hex, canonical_payload, sig),
         // Absent + required → fail closed.
         None if required => Err(EnvelopeError::Required),
-        // Absent + not required → preserves the default-off authenticated-route path.
+        // Absent + not required → the operator allowed unsigned writes.
         None => Ok(()),
     }
 }
@@ -1012,8 +1005,7 @@ mod tests {
 
     #[test]
     fn envelope_absent_and_not_required_is_ok() {
-        // Default-off + no envelope → Ok. Preserves the current
-        // unsigned authenticated-route behaviour.
+        // The operator allowed unsigned writes.
         assert!(check_envelope(false, "", "{\"a\":1}", None).is_ok());
     }
 
@@ -1025,10 +1017,10 @@ mod tests {
 
     #[test]
     fn an_unclear_setting_requires_signatures() {
-        for value in ["1", "true", "TRUE", "True", "yes", "on", " 1 "] {
+        for value in ["", " ", "1", "true", "TRUE", "True", "yes", "on", " 1 "] {
             assert_eq!(reads_as(value), (true, true), "{value:?}");
         }
-        for value in ["", " ", "0", "false", "False", "NO", "off"] {
+        for value in ["0", "false", "False", "NO", "off"] {
             assert_eq!(reads_as(value), (false, true), "{value:?}");
         }
         for value in ["ture", "2", "\u{fffd}"] {
@@ -1042,15 +1034,14 @@ mod tests {
     fn envelope_requirement_comes_from_the_environment() {
         const VAR: &str = "ONTOLOGY_REQUIRE_SIGNED_ENVELOPE";
         if let Ok(want) = std::env::var("ENVELOPE_CHILD_EXPECTS") {
-            let refused = verify_envelope("", "{}", None) == Err(EnvelopeError::Required);
-            assert_eq!(refused, want == "refused");
+            assert_eq!(envelope_required(), want == "refused");
             return;
         }
         let module = module_path!().split_once("::").unwrap().1;
         let name = format!("{module}::envelope_requirement_comes_from_the_environment");
-        let off = ["", "0", "false", "No"];
-        let on = ["1", "True", "on", " 1 ", "ture"];
-        let cases = std::iter::once((None, "accepted"))
+        let off = ["0", "false", "No"];
+        let on = ["", "1", "True", "on", " 1 ", "ture"];
+        let cases = std::iter::once((None, "refused"))
             .chain(off.map(|v| (Some(v), "accepted")))
             .chain(on.map(|v| (Some(v), "refused")));
         for (value, want) in cases {

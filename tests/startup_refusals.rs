@@ -246,7 +246,8 @@ const SIGNED: &str = "ONTOLOGY_REQUIRE_SIGNED_ENVELOPE";
 #[test]
 fn the_server_says_whether_signatures_are_required() {
     for (set, word, warned) in [
-        (&[][..], "optional", false),
+        (&[][..], "required", false),
+        (&[(SIGNED, &b""[..])], "required", false),
         (&[(SIGNED, &b"off"[..])], "optional", false),
         (&[(SIGNED, b"on")], "required", false),
         (&[(SIGNED, b"ture")], "required", true),
@@ -255,7 +256,7 @@ fn the_server_says_whether_signatures_are_required() {
         let out = first_words(b"", set);
         let said = format!("Signatures on ontology proposals and decisions are {word}");
         assert!(out.contains(&said), "{set:?}: {out}");
-        let warning = "neither yes (1, true, yes, on) nor no (0, false, no, off, empty)";
+        let warning = "neither yes (1, true, yes, on, empty) nor no (0, false, no, off)";
         assert_eq!(out.contains(warning), warned, "{set:?}: {out}");
     }
 }
@@ -264,22 +265,22 @@ fn the_server_says_whether_signatures_are_required() {
 #[cfg(unix)]
 #[test]
 fn a_line_in_the_env_file_that_cannot_be_read_is_told_by_its_number() {
-    let file = format!("LOG_DIR=logs\nMY KEY=hunter2\n{SIGNED}=1\n");
+    let file = format!("LOG_DIR=logs\nMY KEY=hunter2\n{SIGNED}=off\n");
     let out = first_words(file.as_bytes(), &[]);
     assert!(
         out.contains("WARN: .env: line 2 cannot be understood"),
         "{out}"
     );
     assert!(!out.contains("hunter2"), "{out}");
-    assert!(out.contains("decisions are optional"), "not read: {out}");
+    assert!(out.contains("decisions are required"), "not read: {out}");
 
     let out = first_words(b"JWT_SECRET=hunter2\0tail\n", &[]);
     assert!(out.contains("WARN: .env: line 1 cannot be"), "NUL: {out}");
     assert!(!out.contains("hunter2"), "{out}");
 
-    let out = first_words(format!("{SIGNED}=1\n").as_bytes(), &[]);
+    let out = first_words(format!("{SIGNED}=off\n").as_bytes(), &[]);
     assert!(!out.contains(".env"), "{out}");
-    assert!(out.contains("decisions are required"), "read: {out}");
+    assert!(out.contains("decisions are optional"), "read: {out}");
 }
 
 /// Also when the real variable cannot be read, which then means what an unknown spelling does.

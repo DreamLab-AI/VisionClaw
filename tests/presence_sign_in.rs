@@ -385,6 +385,29 @@ fn nginx_tells_the_room_which_address_was_dialled() {
     }
 }
 
+/// No route of either file drops the port: a request is signed for the address with it.
+#[test]
+fn nginx_never_drops_the_dialled_port() {
+    for conf in [
+        include_str!("../nginx.production.conf"),
+        include_str!("../nginx.dev.conf"),
+    ] {
+        let lines = conf.lines().map(str::trim);
+        let hosts: Vec<&str> = lines
+            .filter(|l| l.starts_with("proxy_set_header X-Forwarded-Host "))
+            .collect();
+        assert!(hosts.len() >= 5, "{hosts:?}");
+        for line in hosts {
+            assert!(line.contains(" $http_host;"), "{line}");
+        }
+        for route in ["/solid/ {", "/solid/.notifications {", "/pods/ {"] {
+            let from = conf.find(&format!("location ^~ {route}")).expect(route);
+            let block = &conf[from..from + conf[from..].find("\n        }").unwrap()];
+            assert!(block.contains("X-Forwarded-Host $http_host;"), "{route}");
+        }
+    }
+}
+
 /// Neither a key nor a signed event, which is as good as one for a minute, is logged.
 #[actix_web::test]
 async fn the_log_holds_no_key_and_no_signature() {
