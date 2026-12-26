@@ -209,5 +209,10 @@ it('colours again when another cycle report names as many other nodes', () => {
     rerender(<GemNodes ref={ref} {...p} selectedNodeId={null} settings={{} as never} />);
     tick();
     expect([colourOf(0), colourOf(1)]).toEqual([off, on]);
+    // The same report again colours nothing: a colour put there by hand stays.
+    ref.current!.getMesh()!.setColorAt(0, new THREE.Color('#123456'));
+    rerender(<GemNodes ref={ref} {...p} selectedNodeId={null} settings={{} as never} />);
+    tick(); tick();
+    expect(colourOf(0)).toBe('123456');
   } finally { cyclic.ids = null; useSettingsStore.setState({ get }); cleanup(); }
 });

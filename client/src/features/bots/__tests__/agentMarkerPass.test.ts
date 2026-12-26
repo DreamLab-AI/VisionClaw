@@ -4,7 +4,7 @@
  * (arrival at 60 and 120 fps, never past the edge, bit-constant once there, D5 no teleport).
  */
 import { describe, it, expect } from 'vitest';
-import { AgentMarkerPass, type MarkerPassInput, type MarkerRegistry, SceneEdgeWatch } from '../agentMarkerPass';
+import { AgentMarkerPass, type MarkerPassInput, type MarkerRegistry, SceneEdgeWatch, anyAgentPresent } from '../agentMarkerPass';
 import { AgentDriftFeed } from '../agentDriftFeed';
 import { separatedFrame } from '../../graph/triLayout';
 import { VIRTUAL_HOVER_LIFT, VIRTUAL_HOVER_RADIUS, VIRTUAL_AGENT_TTL_MS } from '../virtualAgents';
@@ -154,6 +154,16 @@ describe('presence and hiding', () => {
 });
 
 describe('the scene edge', () => {
+  it('there are agents while any of them is heard, whichever is listed first', () => {
+    const now = 10 * VIRTUAL_AGENT_TTL_MS;
+    const silent: [number, number] = [0x82000001, now - VIRTUAL_AGENT_TTL_MS - 1];
+    const live: [number, number] = [0x82000002, now];
+    expect(anyAgentPresent(new Map([silent, live]), now)).toBe(true);
+    expect(anyAgentPresent(new Map([live, silent]), now)).toBe(true);
+    expect(anyAgentPresent(new Map([silent]), now)).toBe(false);
+    expect(anyAgentPresent(new Map(), now)).toBe(false);
+  });
+
   const at = (radius: number) => ({ centre: [0, 0, 0] as [number, number, number], radius });
 
   it('is measured only while there are agents: at once, then every 30 frames', () => {
