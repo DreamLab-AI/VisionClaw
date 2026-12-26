@@ -67,8 +67,7 @@ JSS creates the following structure:
 │   ├── contributions/          # User's ontology additions
 │   ├── proposals/              # Pending proposals for review
 │   └── annotations/            # Comments on public ontology
-├── preferences/
-│   └── visionclaw.ttl          # App settings (theme, layout, etc.)
+├── preferences/                # Saved graph views, in graph-views/
 ├── inbox/                      # Notifications and messages
 └── .acl                        # Access control list
 ```
@@ -87,9 +86,7 @@ The profile card contains the user's WebID:
     foaf:name "Anonymous Nostr User";
     nostr:pubkey "npub1abc123...";
     nostr:hexPubkey "abc123...";
-    solid:account </pods/{npub}/>;
-    solid:privateTypeIndex </pods/{npub}/settings/privateTypeIndex.ttl>;
-    solid:publicTypeIndex </pods/{npub}/settings/publicTypeIndex.ttl>.
+    solid:account </pods/{npub}/>.
 ```
 
 ## Access Control

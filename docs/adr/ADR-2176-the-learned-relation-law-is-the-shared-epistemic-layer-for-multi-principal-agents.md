@@ -7,7 +7,7 @@ implementation_status: none
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 6614cc3f073bbe3a9bd0c646075b0928502bc746
+verified_commit: b1381d6adce52894ab6bb1a7464aed54f3f08553
 relates: [ADR-2174, ADR-2139, ADR-2157, ADR-2160, ADR-2170, ADR-2022, ADR-2115]
 verified_paths: [crates/relational-field/src/lib.rs, crates/relational-field/src/bin/h1.rs, crates/relational-field/results/h1/summary.json, crates/relational-field/Cargo.toml, crates/relational-field/PREREGISTRATION.md, crates/relational-field/PREREGISTRATION-D2.md, src/services/semantic_type_registry.rs, crates/visionclaw-domain/src/utils/visibility_filter.rs, src/handlers/api_handler/graph/mod.rs, docs/DATA-authority-erasure.md]
 owner: jjohare
@@ -392,5 +392,11 @@ Several branches of the headset meet here, each verified on its own above. Where
 ## Re-verified 2026-12-26 (`6614cc3f0`, fix(client): saved views are looked for where the server says the pod is)
 
 The server's whole address got a second /solid. What is read for one person is not given to the next. The governing documents no longer name the removed agent memory.
+
+**The decision holds.**
+
+## Re-verified 2026-12-26 (`b1381d6ad`, fix(client): the pod is asked for where the page came from)
+
+The server may name itself without the port. A pod it does not delete is reported. The documents say where agents' memory and saved views lie.
 
 **The decision holds.**

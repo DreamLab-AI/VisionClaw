@@ -213,6 +213,28 @@ describe('SolidPodService', () => {
       expect(await asked(() => solidPodService.listGraphViews(), {})).toBe(folder);
     });
 
+    it.each(['http://192.0.2.7', 'http://192.0.2.7:3001', 'https://192.0.2.7'])('asks the server the page came from, though it calls itself %s', async (named) => {
+      const { resolvePath } = await import('../solidPod/ldpClient');
+      vi.stubGlobal('location', { ...window.location, hostname: '192.0.2.7', origin: 'http://192.0.2.7:3001' });
+      try {
+        expect(resolvePath(`${named}/solid/npub1p/preferences/`)).toBe('/solid/npub1p/preferences/');
+        expect(resolvePath(`${named}/solid/npub1p/solid/x`)).toBe('/solid/npub1p/solid/x');
+        expect(resolvePath(`${named}/other/x`)).toBe(`${named}/other/x`);
+        expect(resolvePath('http://192.0.2.8/solid/npub1q/')).toBe('http://192.0.2.8/solid/npub1q/');
+      } finally {
+        vi.unstubAllGlobals();
+        vi.stubGlobal('fetch', mockFetch);
+      }
+    });
+
+    it('cleans the name it loads too, and calls an impossible one not found', async () => {
+      const { default: solidPodService } = await import('../SolidPodService');
+      mockFetch.mockReset().mockResolvedValueOnce(pod).mockResolvedValueOnce({ ok: true, json: async () => ({}) }).mockResolvedValueOnce(pod);
+      await solidPodService.loadGraphView('a/../b');
+      expect(mockFetch.mock.calls[1][0]).toMatch(/graph-views\/[^/]+\.jsonld$/);
+      expect(await solidPodService.loadGraphView('..')).toBeNull();
+    });
+
     it('gives nobody what the person before them asked for', async () => {
       const { default: solidPodService } = await import('../SolidPodService');
       const { nostrAuth } = await import('../nostrAuthService');
