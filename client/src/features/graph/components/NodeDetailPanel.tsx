@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useLayoutEffect, useRef } from 'react';
 import { useSettingsStore } from '../../../store/settingsStore';
 import { nodePageUrl } from '../utils/pageLinks';
 import { domainWords } from '../utils/domainColors';
@@ -58,6 +58,10 @@ export interface NodeDetailPanelProps {
 export const NodeDetailPanel: React.FC<NodeDetailPanelProps> = ({ embedded = false }) => {
   const [detail, setDetail] = useState<NodeSelectionDetail | null>(null);
   const [visible, setVisible] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const focusWasHere = useRef(false);
   // W-G phase-1 client-only flag (default-off). When off, the attribution
   // section renders nothing even if the payload carries attribution.
   const showAttribution = useSettingsStore(
@@ -67,6 +71,7 @@ export const NodeDetailPanel: React.FC<NodeDetailPanelProps> = ({ embedded = fal
   const handleNodeSelected = useCallback((event: Event) => {
     const customEvent = event as CustomEvent<NodeSelectionDetail | null>;
     const payload = customEvent.detail;
+    focusWasHere.current = !!rootRef.current?.contains(document.activeElement);
     if (payload) {
       // Not every producer sends the full shape: an agent-marker selection
       // (bots/agentSelection.ts) has no connections or connectionCount.
@@ -99,6 +104,13 @@ export const NodeDetailPanel: React.FC<NodeDetailPanelProps> = ({ embedded = fal
       window.removeEventListener('visionclaw:node-updated', handleNodeUpdated);
     };
   }, [handleNodeSelected, handleNodeUpdated]);
+
+  // Another node starts at its top. Following a link takes the link away, and focus with it: the new name gets it.
+  useLayoutEffect(() => {
+    if (contentRef.current) contentRef.current.scrollTop = 0;
+    if (focusWasHere.current && document.activeElement === document.body) titleRef.current?.focus({ preventScroll: true });
+    focusWasHere.current = false;
+  }, [detail?.nodeId]);
 
   const handleClose = useCallback(() => {
     setVisible(false);
@@ -143,6 +155,7 @@ export const NodeDetailPanel: React.FC<NodeDetailPanelProps> = ({ embedded = fal
 
   return (
     <div
+      ref={rootRef}
       role={embedded ? undefined : 'complementary'}
       aria-label={embedded ? undefined : 'Node details'}
       data-testid="node-detail-panel"
@@ -183,7 +196,7 @@ export const NodeDetailPanel: React.FC<NodeDetailPanelProps> = ({ embedded = fal
         padding: '16px 16px 12px',
         borderBottom: '1px solid rgba(255, 255, 255, 0.08)',
       }}>
-        <h2 style={{
+        <h2 ref={titleRef} tabIndex={-1} style={{
           margin: 0,
           fontSize: 15,
           fontWeight: 600,
@@ -220,7 +233,7 @@ export const NodeDetailPanel: React.FC<NodeDetailPanelProps> = ({ embedded = fal
       </div>
 
       {/* Content */}
-      <div style={{ flex: 1, overflowY: 'auto', padding: '12px 16px' }}>
+      <div ref={contentRef} style={{ flex: 1, overflowY: 'auto', padding: '12px 16px' }}>
         {/* Attribution (ADR-049 assertion-version provenance) */}
         {showAttribution && detail.attribution && (
           <div style={{ marginBottom: 14 }}>

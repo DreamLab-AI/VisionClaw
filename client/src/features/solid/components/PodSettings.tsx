@@ -137,7 +137,8 @@ export const PodSettings: React.FC<PodSettingsProps> = ({ className }) => {
     }
   }, [deletePod]);
 
-  if (isLoading) {
+  // While it deletes, the dialog stays: put back afterwards with the message in it, it would not be read out.
+  if (isLoading && !isDeleting) {
     return (
       <Card className={cn('w-full', className)}>
         <CardContent className="py-8 flex items-center justify-center">
