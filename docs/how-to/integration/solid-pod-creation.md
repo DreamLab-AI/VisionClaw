@@ -67,7 +67,7 @@ JSS creates the following structure:
 │   ├── contributions/          # User's ontology additions
 │   ├── proposals/              # Pending proposals for review
 │   └── annotations/            # Comments on public ontology
-├── preferences/                # Saved graph views, in graph-views/
+├── preferences/                # Yours; the app's saved views lie one npub deeper, see solid-integration.md
 ├── inbox/                      # Notifications and messages
 └── .acl                        # Access control list
 ```

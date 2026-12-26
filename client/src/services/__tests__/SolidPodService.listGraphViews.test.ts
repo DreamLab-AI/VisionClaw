@@ -26,6 +26,11 @@ describe('listGraphViews', () => {
     expect(await solidPod.listGraphViews()).toEqual(['100%', 'AI Research']);
   });
 
+  it('names a view once that is kept under its old and its new file name', async () => {
+    fetchWithAuth.mockResolvedValue(new Response(JSON.stringify({ 'ldp:contains': [{ '@id': '/x/100%.jsonld' }, { '@id': '/x/100%25.jsonld' }, { '@id': '/x/what?.jsonld' }, { '@id': '/x/a#b.jsonld' }] })));
+    expect(await solidPod.listGraphViews()).toEqual(['100%', 'what?', 'a#b']);
+  });
+
   it('a folder that was never created holds no views', async () => {
     fetchWithAuth.mockResolvedValue(new Response('', { status: 404 }));
     expect(await solidPod.listGraphViews()).toEqual([]);

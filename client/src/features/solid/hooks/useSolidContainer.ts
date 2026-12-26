@@ -57,7 +57,8 @@ export function useSolidContainer(containerPath: string): UseSolidContainerRetur
 
       result.push({
         name: name.replace(/\/$/, ''),
-        url,
+        // The server lists file names as they are; in an address `?` and `#` would end them, and name another file.
+        url: url.replace(/[?#]/g, (c: string) => encodeURIComponent(c)),
         type: isContainer ? 'container' : 'resource',
         modified: item['dcterms:modified'] || item['modified'],
       });

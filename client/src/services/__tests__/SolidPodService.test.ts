@@ -233,6 +233,39 @@ describe('SolidPodService', () => {
       expect(resolvePath('http://visionclaw-jss:3030/npub1p/solid/x')).toBe('/solid/npub1p/solid/x');
     });
 
+    describe('a view name with a sign that means something in an address', () => {
+      const answer = (status: number, body: unknown = {}) => ({ ok: status < 400, status, json: async () => body });
+      const files = () => mockFetch.mock.calls.map(([url]) => String(url).split('/graph-views/')[1]).filter(Boolean);
+      /** The pod is there; its files answer as told, in turn, the last answer for good. */
+      const views = async (...answers: ReturnType<typeof answer>[]) => {
+        const { default: service } = await import('../SolidPodService');
+        mockFetch.mockReset().mockImplementation(async (url: string) =>
+          String(url).includes('/graph-views/') ? (answers.length > 1 ? answers.shift() : answers[0]) : pod);
+        return service;
+      };
+
+      it.each([['100%', '100%25'], ['what?', 'what%3F'], ['a#b', 'a%23b'], ['50%25', '50%2525'], ['Q&A, v1.2', 'Q&A, v1.2']])('saves and loads "%s" in one file of its own', async (name, file) => {
+        const service = await views(answer(200));
+        expect(await service.saveGraphView(name, {})).toBe(true);
+        expect(await service.loadGraphView(name)).toEqual({});
+        expect(files()).toEqual([`${file}.jsonld`, `${file}.jsonld`]);
+        const put = mockFetch.mock.calls.find(([, init]) => init?.method === 'PUT');
+        expect(JSON.parse(put![1].body).name).toBe(name);
+      });
+
+      it('still finds a view with % saved before names were escaped', async () => {
+        const service = await views(answer(404), answer(200, { name: '100%' }));
+        expect(await service.loadGraphView('100%')).toEqual({ name: '100%' });
+        expect(files()).toEqual(['100%25.jsonld', '100%.jsonld']);
+      });
+
+      it.each([['100%', 500], ['what?', 404], ['50% of what?', 404], ['mine', 404]])('looks nowhere else for "%s" after a %i', async (name, status) => {
+        const service = await views(answer(status));
+        expect(await service.loadGraphView(name)).toBeNull();
+        expect(files()).toHaveLength(1);
+      });
+    });
+
     it('cleans the name it loads too, and calls an impossible one not found', async () => {
       const { default: solidPodService } = await import('../SolidPodService');
       mockFetch.mockReset().mockResolvedValueOnce(pod).mockResolvedValueOnce({ ok: true, json: async () => ({}) }).mockResolvedValueOnce(pod);
