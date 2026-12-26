@@ -45,6 +45,7 @@ use crate::ports::ontology_repository::{AxiomType, OntologyRepository, OwlAxiom,
 use crate::services::acsp::client::RequestPublication;
 use crate::services::acsp::events::{
     ActionDef, ActionStyle, FieldDef, FieldType, LayoutHint, PanelDefinition, PanelSchema,
+    ELEVATION_RISK_TIER,
 };
 use crate::services::acsp::{
     build_action_request, build_case_status_update, build_panel_definition, build_panel_state,
@@ -488,7 +489,7 @@ impl ElevationActor {
                 fields,
                 reasoning: Some(reasoning),
                 context_url: None,
-                risk_tier: None,
+                risk_tier: Some(ELEVATION_RISK_TIER),
                 confidence: None,
                 task_properties: None,
                 probe: None,
@@ -519,6 +520,7 @@ impl ElevationActor {
                 "content": pending.draft,
                 "enrichment_type": "class_elevation",
                 "reasoning_summary": spec.request.reasoning,
+                "risk_tier": spec.request.risk_tier,
                 "proposed_by": format!("elevation-{}", slugify(&pending.label)),
                 "title": spec.title,
                 "label": pending.label,
@@ -2516,6 +2518,7 @@ mod tests {
     /// The concept-elevation 31402 stays inside the forum contract.
     #[test]
     fn elevation_case_spec_is_inside_the_forum_contract() {
+        use crate::handlers::enrichment_proposals_handler::{check_rationale, declared_tier_of};
         use crate::services::acsp::events::extract_tag;
         use nostr_bbs_core::governance as forum;
         let c = FrontierCandidate {
@@ -2524,8 +2527,14 @@ mod tests {
             domain: "bc".into(),
             referenced_by: vec!["A".into()],
         };
-        let (spec, _) = ElevationActor::case_for(&c, None, ActionPriority::High, 1);
+        let (spec, pending) = ElevationActor::case_for(&c, None, ActionPriority::High, 1);
         let ev = build_action_request(&spec);
+        // The signed request and the case row name the same tier, and it asks for a reason.
+        assert_eq!(extract_tag(&ev.tags, "risk-tier"), Some("critical"));
+        let row = ElevationActor::pending_proposal(&spec, &pending);
+        let tier = declared_tier_of(&row.proposal_json);
+        assert_eq!(tier.as_deref(), Some("critical"));
+        assert!(check_rationale(tier.as_deref(), "approve", None).is_err());
         let category = extract_tag(&ev.tags, "category").unwrap();
         serde_json::from_value::<forum::broker::CaseCategory>(category.into())
             .expect("category is in the forum enum");
