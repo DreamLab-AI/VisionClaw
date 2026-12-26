@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: d40acfde3d141ee112a87db48bd6075e6cb61342
 verified_paths: [xr-client/scenes/GraphScene.tscn, xr-client/scenes/HUD.tscn, xr-client/scripts/spatial_environment.gd, xr-client/scripts/xr_theme.gd, xr-client/scripts/hud.gd, xr-client/scripts/radial_menu.gd, xr-client/scripts/dwell_reticle.gd, xr-client/scripts/agent_avatar.gd, xr-client/materials/spatial_floor.gdshader, xr-client/materials/edge_flow.gdshader, xr-client/tests/spatial_visual_fixture.gd, xr-client/tests/unit/test_xr_visual_accessibility.gd]
 owner: jjohare
 review_trigger: Headset acceptance, a renderer change, or a change to graph instance channels and world-radius compensation.
@@ -432,3 +432,7 @@ The second press is one script for its four places and counts from when its ques
 `hud.gd`: the card of a spoken task is an overlay of the panel, and results from the forum join the list of cases. Both use the panel's colours and sizes.
 
 **Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified, 2026-12-26 at `d40acfde3`
+
+`hud.gd` and `radial_menu.gd` take their second press from the shared `second_press.gd`, and a card for a spoken task can cover the panel, in the existing theme's colours. No scene, material or environment file changed. The clauses hold, with the difference listed earlier.

@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 9ec74c381296b904e025b776f948628e1e893a1e
+verified_commit: d40acfde3d141ee112a87db48bd6075e6cb61342
 verified_paths: [src/utils/nip98.rs, docs/SECURITY-profiles.md]
 owner: jjohare
 review_trigger: horizontal scaling of the backend (replicas/load balancer), or any change to TOKEN_MAX_AGE_SECONDS
@@ -571,3 +571,7 @@ Since that check `docs/SECURITY-profiles.md` alone changed among the cited files
 `SECURITY-profiles.md` says that the older voice ways give no agent work (ADR-2262, decision 15). Sign-in and its replay cache are untouched.
 
 **Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified, 2026-12-26 at `d40acfde3`
+
+`src/utils/nip98.rs`: `urls_match` can now be called from other modules, and its code is the same; the gate for spoken tasks (`src/services/voice_task.rs`) uses it to compare the server's address. That confirmation is not a sign-in: it has its own event kind, and its proposal is taken out before use, so it works once. `docs/SECURITY-profiles.md` gains two paragraphs on tasks and results and a version line. The freshness window, the single-use cache and the point at which an id is claimed did not change. The clauses hold.

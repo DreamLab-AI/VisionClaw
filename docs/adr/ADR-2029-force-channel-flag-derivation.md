@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: d40acfde3d141ee112a87db48bd6075e6cb61342
 verified_paths: [src/models/force_channels.rs, src/utils/unified_gpu_compute/execution.rs, src/models/simulation_params.rs]
 owner: jjohare
 review_trigger: array-backed force-term refactor (deferred step 2), or any new host→GPU conversion path
@@ -488,3 +488,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 The feature flags are derived as before; none of the four new numbers sets or clears one.
 
 **Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified, 2026-12-26 at `d40acfde3`
+
+`execution.rs` takes the four new factors from the settings of the step and writes them to the card before the forces run; `simulation_params.rs` only carries them. The feature flags are built as before, none of the new numbers sets one, and `force_channels.rs` did not change. The clauses hold; the point under **Differs** stands. On an RTX 6000 Ada at `b3c7a4f9d` the 45 tests of the force kernels and the server's 40 card tests of this module passed, after three references of the classic repulsion were recorded anew.

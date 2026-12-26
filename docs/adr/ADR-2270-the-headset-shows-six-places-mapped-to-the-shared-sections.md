@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: d40acfde3d141ee112a87db48bd6075e6cb61342
 verified_paths: [xr-client/scripts/hud_ia.gd, xr-client/scripts/hud.gd, xr-client/scripts/hud_widgets.gd, xr-client/scripts/hud_state_button.gd, xr-client/scripts/node_menu.gd, xr-client/scripts/radial_menu.gd, xr-client/scripts/back_history.gd, xr-client/scripts/voice_card.gd, xr-client/data/ia.json]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first person to use the panel in a headset; a section added to or taken from ia.json; a control that finds no place
@@ -196,3 +196,7 @@ Four rows were added under Forces > Advanced in `ia.json`; the six places and th
 `hud.gd`: the card of a spoken task is an overlay of the panel, and results from the forum join the list of cases. No place or page is added.
 
 **Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified, 2026-12-26 at `d40acfde3`
+
+`hud.gd`, `radial_menu.gd` and `ia.json` changed without a new place or page, and the node menu's positions are the same. Clause 7 now names its one exception, a confirmed task, which puts a card on the forum's board (ADR-2262, decision 11). The other clauses hold, with the differences listed earlier.

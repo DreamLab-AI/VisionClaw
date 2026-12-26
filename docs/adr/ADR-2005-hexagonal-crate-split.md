@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: d244bb9822ff6fb67e2c839d1d85eef132e50adb
+verified_commit: d40acfde3d141ee112a87db48bd6075e6cb61342
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -1444,3 +1444,7 @@ The new struct `ForceSettings` lives in the domain crate and the server re-expor
 Three unused voice modules are deleted (ADR-2238). They were in the root crate. `ConversationContext` loses the field that only they filled, here and in `visionclaw-actors`.
 
 **Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified, 2026-12-26 at `d40acfde3`
+
+No manifest of a workspace crate changed, `Cargo.toml` of the root gains only `unicode-security` and a `uuid` feature, and the new `ForceSettings` lies in `visionclaw-domain`, which the server re-exports; so no dependency or allowed direction changed (read in the manifests, the layer test was not run). The clause that new code lands in the crate of its layer does not hold for this change: `src/actors/elevation_sight.rs:1`, `src/services/forum_task.rs:1`, `src/services/forum_result.rs:1` and `src/services/voice_task.rs:1` are new in the root crate. That adds to the points under **Differs**, which stand. The other clauses hold.

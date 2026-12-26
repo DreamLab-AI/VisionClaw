@@ -9,7 +9,7 @@ supersedes: []
 superseded_by: []
 amends: [ADR-2140]
 relates: [ADR-2141, ADR-2172]
-verified_commit: d244bb9822ff6fb67e2c839d1d85eef132e50adb
+verified_commit: d40acfde3d141ee112a87db48bd6075e6cb61342
 verified_paths: [src/utils/unified_gpu_compute/hold_overlay.rs, src/utils/unified_gpu_compute/execution.rs, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu, src/actors/gpu/hold_registry.rs, src/actors/gpu/force_compute_actor.rs, src/actors/physics_orchestrator_actor.rs, src/handlers/socket_flow_handler/position_updates.rs, src/handlers/socket_flow_handler/types.rs, src/handlers/layout_handler.rs, scripts/drag-physics-acceptance.mjs]
 owner: jjohare
 review_trigger: the first headset session after the server carrying this change is deployed (does the graph answer the hand, does it rest about two seconds after release), or any change to the FA2 integrator or the stored `globalSpeed`.
@@ -697,3 +697,7 @@ Decision 3 again. With holds counted by holder and node, a release that was neve
 The factors by domain act on the classic repulsion alone; the hold, its springs and its force gain are untouched. A change of the new numbers wakes the layout like any other.
 
 **Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified, 2026-12-26 at `d40acfde3`
+
+`visionclaw_unified.cu` and `execution.rs` read the repulsion by domain from stored numbers, and both physics actors compare these when settings change; the hold's springs, gain, lead share and speed floor, and the handling of holds and pins, did not change. The log of changed settings names the new numbers too (`changed_gpu_fields`, with a test). The clauses hold; speeds were not measured again.

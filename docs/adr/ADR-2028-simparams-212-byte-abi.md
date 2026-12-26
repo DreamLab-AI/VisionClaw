@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: d40acfde3d141ee112a87db48bd6075e6cb61342
 verified_paths: [src/models/simulation_params.rs, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu]
 owner: jjohare
 review_trigger: any new SimParams field, or a driver/toolkit change altering the 212-byte size
@@ -303,3 +303,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 `SimParams` keeps its 212 bytes, fields and offsets. The new stored numbers were put into a global of their own for that reason.
 
 **Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified, 2026-12-26 at `d40acfde3`
+
+`visionclaw_unified.cu` and `src/models/simulation_params.rs` gain four stored factors for the repulsion by domain, in a struct and a device global of their own (`g_force_settings`). No field of `SimParams` was added, moved or retyped, and both size checks still say 212 (`src/models/simulation_params.rs:239`, `visionclaw_unified.cu:118`). The clauses hold; the point under **Differs** (copies of the struct in the test harness and in Codescape) stands. On an RTX 6000 Ada at `b3c7a4f9d` the 45 tests of the force kernels and the server's 40 card tests of this module passed, after three references of the classic repulsion were recorded anew.

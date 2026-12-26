@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: a9a594029de16100a30715665d80e65424d6f34d
+verified_commit: d40acfde3d141ee112a87db48bd6075e6cb61342
 verified_paths: [Cargo.toml, Cargo.lock, crates/vault/Cargo.toml, crates/vault/src/main.rs, crates/vault/tests/shared_layout.rs, src/services/corpus_source/local.rs]
 owner: jjohare
 review_trigger: a layout or discovery change, Ontomark dependency upgrade, or producer cutover
@@ -336,3 +336,7 @@ The library versions met the repairs after the fifth read. `Cargo.lock` differs 
 `Cargo.toml` gains `unicode-security` (with `unicode-script`) and the `v7` feature of `uuid`. The Ontomark dependency and its features are untouched.
 
 **Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified, 2026-12-26 at `d40acfde3`
+
+`Cargo.toml` and `Cargo.lock` add `unicode-security` with `unicode-script`, and `uuid` gains its `v7` feature. `ontomark-compile` stays at 0.6.3 without its default features, both layout features are still on by default, and the code of the layout checks did not change. The clauses hold.

@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2166]
-verified_commit: d244bb9822ff6fb67e2c839d1d85eef132e50adb
+verified_commit: d40acfde3d141ee112a87db48bd6075e6cb61342
 verified_paths: [crates/visionclaw-domain/src/types/headset_config.rs, crates/visionclaw-domain/src/config/xr.rs, src/settings/api/settings_routes.rs, client/src/features/control-center/registry/groups/headset.ts, client/src/features/control-center/registry/headsetFields.json, xr-client/data/headset_fields.json, xr-client/scripts/room_size.gd, xr-client/scripts/space_portals.gd]
 owner: jjohare
 review_trigger: the first headset session in a room at the default size (frame rate, the dim, half of the graph below the floor); unease in fast flight
@@ -137,3 +137,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 Decision 5's teleport reaches from wall to wall, and two known limits are gone, as written above. The setting, its range, its default and who sets it are untouched.
 
 **Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified, 2026-12-26 at `d40acfde3`
+
+A teleport by stick or hand now lands within the walls of an entered room (`_landing` in `graph_scene.gd`), and the least angle for aiming shrinks with the reach in both `stick_travel.gd` and `hand_gesture.rs`. In `settings_routes.rs` only the names of physics fields are handled differently; the check of the room's size is untouched. The clauses hold, with the difference listed earlier; how well one can aim cannot be judged from source.

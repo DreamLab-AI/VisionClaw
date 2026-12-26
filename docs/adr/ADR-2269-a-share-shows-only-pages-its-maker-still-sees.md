@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: d40acfde3d141ee112a87db48bd6075e6cb61342
 verified_paths: [src/services/share_contents.rs, src/handlers/graph_export_handler.rs, src/services/graph_serialization.rs, crates/visionclaw-domain/src/utils/visibility_filter.rs]
 owner: jjohare
 review_trigger: the owner wants shares frozen again; a new export format; a change to what identifies a page in the graph; a change to who may see a node
@@ -178,3 +178,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 The filter gained a list of hidden names in a given spelling; what a share shows did not change.
 
 **Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified, 2026-12-26 at `d40acfde3`
+
+`crates/visionclaw-domain/src/utils/visibility_filter.rs`: the rule for the slug of a class (`hides_slug`) changed, and a list of hidden names was added. The first is asked only by the ontology reads (`src/services/ontology_visibility.rs:541`) and the second only by the elevation actor. The code that cuts links and names out of a share did not change. The difference on the files of expired shares, recorded on 2026-12-26, stands. The other clauses hold.

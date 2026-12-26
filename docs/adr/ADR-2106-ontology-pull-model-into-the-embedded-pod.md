@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 9ec74c381296b904e025b776f948628e1e893a1e
+verified_commit: d40acfde3d141ee112a87db48bd6075e6cb61342
 verified_paths: [src/services/ontology_generation.rs, .github/workflows/ontology-publish.yml, src/services/ontology_pull.rs, src/main.rs, scripts/ontology/pack-pod-resources.py, client/src/features/ontology/services/jss/contextLoader.ts, client/src/features/ontology/services/jss/schemaParser.ts, env.example, scripts/ontology/build-local-release.sh, docker-compose.unified.yml]
 owner: jjohare
 review_trigger: A pod that becomes reachable from CI (self-hosted runner or public endpoint); a change to the /public/ontology/ resource set; the release channel moving off GitHub (e.g. to the Loom or narrativegoldmine.com).
@@ -516,3 +516,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 Three unused voice modules are deleted (ADR-2238). `env.example` no longer names their Jev item in two comments; no variable changed.
 
 **Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified, 2026-12-26 at `d40acfde3`
+
+`src/main.rs` adds one filter to the log and `env.example` changes comments on Jev only; the pull, its variables and its place after the pod state did not change. In `src/services/mod.rs` two feature gates had changed places in a merge; `ontology_pull` needs `solid-pod-embed` again and `ontology_checkpoint` does not, and the server builds without that feature. The clauses hold, and the difference recorded on 2026-12-26 (the browser does not fetch the ontology) stands.

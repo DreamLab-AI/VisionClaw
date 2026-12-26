@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: d244bb9822ff6fb67e2c839d1d85eef132e50adb
+verified_commit: d40acfde3d141ee112a87db48bd6075e6cb61342
 verified_paths: [src/actors/gpu/gpu_manager_actor.rs, src/actors/gpu/mod.rs, src/actors/gpu/context_bus.rs, docs/GPU-wire-abi.md]
 owner: jjohare
 review_trigger: a new GPU subsystem that does not fit the four-supervisor split, or a change to SharedGPUContext distribution
@@ -340,3 +340,7 @@ The physics supervisor now runs `ForceComputeActor` and `OntologyConstraintActor
 `mod.rs` loses one helper module (`domain_charge`), the governing document gains the global `g_force_settings`. The coordinators and their supervision are untouched.
 
 **Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified, 2026-12-26 at `d40acfde3`
+
+`src/actors/gpu/mod.rs` loses the module `domain_charge`, and `docs/GPU-wire-abi.md` describes the new global `g_force_settings`. The manager, its four supervisors and the hand-over of the shared context did not change. That each supervisor isolates its own failures still cannot be judged from the source. The other clauses hold.

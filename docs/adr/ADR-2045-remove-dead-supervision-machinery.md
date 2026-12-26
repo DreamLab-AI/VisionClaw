@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 3014b05ef1a04210c630d5fc209b77467f73a6f1
+verified_commit: d40acfde3d141ee112a87db48bd6075e6cb61342
 verified_paths: [src/actors/mod.rs, src/actors/graph_service_supervisor.rs, tests/orchestration_improvements_test.rs]
 owner: jjohare
 review_trigger: a new supervision requirement that GraphServiceSupervisor cannot express
@@ -428,3 +428,7 @@ One module was added to the list. No supervision came back.
 The actor module list has the elevation actor's view and otherwise main's; no supervisor came back.
 
 **Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified, 2026-12-26 at `d40acfde3`
+
+`src/actors/mod.rs` declares one more module, `elevation_sight`, which holds no actor and no supervision. Nothing that was removed came back. The clauses hold.

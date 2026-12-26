@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: c72761509d08873d363204325c047cda223eb4ef
+verified_commit: d40acfde3d141ee112a87db48bd6075e6cb61342
 verified_paths: [src/services/nostr_identity_verifier.rs, src/handlers/presence_handler.rs, src/utils/public_origin.rs, crates/visionclaw-xr-presence/src/ports/mod.rs, xr-client/rust/src/presence.rs, xr-client/rust/src/signer.rs, xr-client/rust/src/transport.rs, tests/presence_relay.rs, tests/presence_sign_in.rs]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first session of a headset with a deployed server; a remote signer (ADR-2233) signing in to rooms; a change to how the server knows its own addresses
@@ -115,3 +115,7 @@ Where an earlier section says, in any wording, that the decision holds or is una
 `signer.rs` signs one more kind of event, the confirmation of a spoken task (27262). It is no sign-in, and a sign-in is none; the sign-in is made by the same code as before, from the same parts.
 
 **Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified, 2026-12-26 at `d40acfde3`
+
+`signer.rs` builds the sign-in event and the new confirmation of a task (kind 27262) with one function; the sign-in's tags are unchanged. The server checks the kind, so neither passes for the other. The clauses hold.

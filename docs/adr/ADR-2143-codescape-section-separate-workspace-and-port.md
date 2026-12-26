@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: d40acfde3d141ee112a87db48bd6075e6cb61342
 verified_paths: [codescape, docs/PROTOCOL-registry.md]
 owner: jjohare
 review_trigger: a graphicle rev bump; any change to the V3 record, the V5 envelope or 0x23; Codescape gaining a compose service, a published port or a new egress target; a proposal to merge the workspace into the root
@@ -798,3 +798,7 @@ The registry gains `warning` in a proposed `task` and two codes for `task_cancel
 The registry has both changes of today: older voice ways send nothing, and a proposed `task` says what is odd about a name. Nothing about Codescape changed; its own `jev.rs` stays.
 
 **Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified, 2026-12-26 at `d40acfde3`
+
+Of what this record covers only `docs/PROTOCOL-registry.md` changed (0.1.44 to 0.1.46: task frames, routes for results, `voice_command` no longer sends). The `codescape` submodule and the position wire are unchanged. The clauses hold, with the differences listed earlier.

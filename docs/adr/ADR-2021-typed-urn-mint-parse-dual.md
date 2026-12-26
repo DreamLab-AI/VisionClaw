@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: d40acfde3d141ee112a87db48bd6075e6cb61342
 verified_paths: [src/uri/mod.rs, crates/visionclaw-domain/src/uri.rs, src/services/github_sync_service.rs, src/adapters/oxigraph_graph_repository.rs]
 owner: jjohare
 review_trigger: any new persisted identifier namespace, or a decision to rewrite/retire the legacy urn:ngm:* scheme
@@ -420,3 +420,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 `is_canonical_did` moved to `src/uri/mod.rs` unchanged, from a deleted voice module. It asks `parse`, so what counts as a `did:nostr` is still decided in one place.
 
 **Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified, 2026-12-26 at `d40acfde3`
+
+`src/uri/mod.rs` gains `is_canonical_did`, which asks `parse` whether a text is `did:nostr:` with a whole key, and a test. The constructors, `parse` and `parse_dual` did not change. The two differences recorded on 2026-12-26 (ids put together by hand) are neither mended nor added to in this file. The other clauses hold as recorded.

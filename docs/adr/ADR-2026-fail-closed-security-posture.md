@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: d40acfde3d141ee112a87db48bd6075e6cb61342
 verified_paths: [src/middleware/rbac_gate.rs, src/main.rs, src/services/role_store.rs]
 owner: jjohare
 review_trigger: any new security-relevant env flag, or a request to soften the release boot-abort to a warning
@@ -502,3 +502,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 `main.rs` puts one more filter on the log (`log_filter.rs`), which only takes lines away. It comes after the check of the release environment, whose message goes to stderr as before.
 
 **Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified, 2026-12-26 at `d40acfde3`
+
+`src/main.rs` adds one filter to the log (`src/utils/log_filter.rs`), which keeps debug and trace lines of two libraries out unless `RUST_LOG` names them. The defaults of the flags, the refusal of a store without an owner and the check of the release environment did not change, and no variable left the startup checks. The difference recorded on 2026-12-26 stands. The other clauses hold.

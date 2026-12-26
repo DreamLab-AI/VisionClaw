@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: d40acfde3d141ee112a87db48bd6075e6cb61342
 verified_paths: [src/services/speech_recogniser.rs, src/services/speech_upload.rs, src/services/speech_service.rs, src/services/spoken_reply.rs, src/services/voice_task.rs, src/services/forum_task.rs, src/services/forum_result.rs, src/handlers/speech_socket_handler.rs, xr-client/rust/src/voice_command.rs, xr-client/rust/src/voice_link.rs, xr-client/scripts/voice_control.gd, xr-client/scripts/voice_mic.gd, xr-client/scripts/voice_reply.gd, xr-client/scripts/voice_tasks.gd, xr-client/scripts/hud_task.gd, xr-client/scripts/hud_results.gd]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first session on a headset; a spoken command that would write anything; a second recogniser protocol
@@ -258,3 +258,7 @@ The corrections of decisions 3, 11, 13 and 14 are merged in, and the modules tha
 - `cargo test -p visionclaw-domain`: one fails, the list of process spawns, for a test of spoken replies. The branch that lists it is not merged here yet.
 
 **The decision holds.**
+
+## Re-verified, 2026-12-26 at `d40acfde3`
+
+A spoken task is sent only after a confirmation signed by the person (`voice_task.rs`), and without encryption both ends refuse one (`WITHOUT_ENCRYPTION` in `voice_control.gd:57`, `BY_ANSWER` in `speech_socket_handler.rs:65`). Between the merge and `b3c7a4f9d` a server with a task board offered tasks on such a connection too, the headset asked about its last one, and the refusal turned Voice off; they are no longer offered or asked for there. Decision 11 now says so. That the server refuses every `task_*` frame there is tested at the socket. The clauses hold.

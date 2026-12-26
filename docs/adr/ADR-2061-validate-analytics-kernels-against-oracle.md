@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: d40acfde3d141ee112a87db48bd6075e6cb61342
 verified_paths: [crates/visionclaw-gpu/src/cuda_sources/gpu_clustering_kernels.cu, crates/visionclaw-gpu/tests/analytics_oracle_conformance.rs, docs/GPU-wire-abi.md]
 owner: jjohare
 review_trigger: Before any claim that Louvain, PageRank or DBSCAN output is trustworthy, or before a release that surfaces community/centrality/cluster values to users; activates when a rebuilt running backend serves Louvain/PageRank/DBSCAN output that is checked against the CPU oracle
@@ -563,3 +563,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 The document changed for the force kernels only; no analytics kernel and no row of the trust table did.
 
 **Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified, 2026-12-26 at `d40acfde3`
+
+Of the cited files only `docs/GPU-wire-abi.md` changed: it describes the global `g_force_settings` and the unread `class_charge`. No analytics kernel, conformance test or row of the trust table changed. The clauses hold; the point under **Differs** (no test of the exact set for LOF) stands.

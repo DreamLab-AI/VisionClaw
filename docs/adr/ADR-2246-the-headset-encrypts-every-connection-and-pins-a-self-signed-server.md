@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: d40acfde3d141ee112a87db48bd6075e6cb61342
 verified_paths: [xr-client/rust/src/secure.rs, xr-client/rust/src/transport.rs, xr-client/scripts/net_trust.gd, xr-client/scripts/connection_guide.gd, xr-client/scripts/connection_panel.gd, xr-client/scripts/passthrough.gd, xr-client/scripts/stick_travel.gd]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first session on a Quest 3; the OpenXR Vendors plugin is added; a new kind of connection in the headset client
@@ -174,3 +174,7 @@ Where an earlier section says, in any wording, that the decision holds or is una
 `transport.rs` gives the address of a socket to whoever signs for it. Encryption and pinning are untouched; without them a result is not decided on, and over a network no task is taken (ADR-2262).
 
 **Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified, 2026-12-26 at `d40acfde3`
+
+`connection_panel.gd` takes the shared second press and keeps its 0.8 s, and `transport.rs` gives the address to sign; encryption and pinning are untouched. Between the merge and `b3c7a4f9d` rule 5 failed on a server with a task board: over an unencrypted home network the headset asked about its last task, the server refused, and Voice went off. Tasks are no longer offered or asked for there. The clauses hold.

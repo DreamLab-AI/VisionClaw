@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 868a4db1a93200ed8314755d4f718c29d10228d2
+verified_commit: d40acfde3d141ee112a87db48bd6075e6cb61342
 verified_paths: [Cargo.toml, scripts/rust-backend-wrapper.sh, build.rs]
 owner: jjohare
 review_trigger: a runtime-performance regression traced to the dev-runtime profile, or a move to pre-baked dev binaries (ADR-2008)
@@ -204,3 +204,7 @@ Where an earlier section says, in any wording, that the decision holds or is una
 `Cargo.toml` gains `unicode-security` (with `unicode-script`) and the `v7` feature of `uuid`. The build profiles are untouched.
 
 **Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified, 2026-12-26 at `d40acfde3`
+
+`Cargo.toml` adds the crate `unicode-security` and the `v7` feature of `uuid`. `[profile.release]` and `[profile.dev-runtime]` are the same, and neither the build wrapper nor `build.rs` changed. The clauses hold.

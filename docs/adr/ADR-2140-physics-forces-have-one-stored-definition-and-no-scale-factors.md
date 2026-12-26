@@ -9,7 +9,7 @@ evidence_class: source+test
 acceptance_boundary: local runs only, not deployed to any running server or headset. The GPU receipt (adr_2140_layout_mode_gpu_tests) drives merge_physics_patch, not the HTTP handler, because apply_physics_patch needs a live AppState; no test builds an AppState, so the quality-gate handler's decision is tested as a pure function (layout_mode_to_forward) and reset_layout's as reset_document_for, not through the HTTP handlers. The boot path is tested at the repository load (load_all_settings against a store holding only the physics row, and one with frozen leaves) which is what the settings actor calls at startup; OptimizedSettingsActor and AppState::new are not booted. The client round trip is pinned by unit tests, not a browser against a live backend; the removed sssp/params routes are shown absent by a routing test, not by a deployed 404.
 supersedes: []
 superseded_by: []
-verified_commit: d244bb9822ff6fb67e2c839d1d85eef132e50adb
+verified_commit: d40acfde3d141ee112a87db48bd6075e6cb61342
 verified_paths: [src/handlers/layout_handler.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_restore.rs, crates/visionclaw-domain/src/types/layout.rs, src/utils/unified_gpu_compute/execution.rs, src/adapters/sqlite_settings_repository.rs, src/handlers/api_handler/analytics/sssp_handlers.rs, src/settings/api/settings_routes.rs, crates/visionclaw-domain/src/types/physics_config.rs, src/models/simulation_params.rs, crates/visionclaw-domain/src/models/simulation_params.rs, docs/reference/physics-parameters.md]
 owner: jjohare
 review_trigger: any new force, any new place that holds a physics value, any multiplier or clamp between the settings store and the GPU
@@ -858,3 +858,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 The repulsion by domain, which this record left as code constants, is now stored as well. The spring of isolated nodes (0.01) is still in the code; see the amendment of the same day. One conversion still serves both paths, and the new numbers go through it.
 
 **Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified, 2026-12-26 at `d40acfde3`
+
+The factors for repulsion by domain (0.1, 3, and the charges 1.2 and 0.6) left the kernel and the deleted `domain_charge.rs`; they are four stored numbers that take the one write path, are applied as stored and are compared by the change checks of both actors. That settles the first half of the second point under **Differs**. Decision 2 still does not hold in full: the spring of isolated nodes is 0.01 in code (`src/utils/unified_gpu_compute/execution.rs:1005`), and thresholds and world bounds come from `data/dev_config.toml` (`src/models/simulation_params.rs:834-844`). The points on cross-domain links and on the table of typed links stand, as their code did not change; the other clauses hold. On an RTX 6000 Ada at `b3c7a4f9d` the 45 tests of the force kernels and the server's 40 card tests of this module passed, after three references of the classic repulsion were recorded anew.

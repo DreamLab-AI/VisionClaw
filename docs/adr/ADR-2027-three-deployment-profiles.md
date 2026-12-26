@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: f1032502623923b655384f7221a1e837a63c88ce
+verified_commit: d40acfde3d141ee112a87db48bd6075e6cb61342
 verified_paths: [src/config/security_profile.rs, src/middleware/rbac_gate.rs, src/main.rs, src/services/role_store.rs, src/handlers/socket_flow_handler/position_updates.rs, docker-compose.unified.yml]
 owner: jjohare
 review_trigger: adding a fourth profile, machine-selecting a profile at boot, or changing a compose security default
@@ -726,3 +726,7 @@ In `position_updates.rs` only what is sent when a socket closes changed. No prof
 `main.rs` puts one more filter on the log (`log_filter.rs`), which only takes lines away. The profiles are untouched.
 
 **Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified, 2026-12-26 at `d40acfde3`
+
+`src/main.rs` adds one filter to the log and nothing else. The three profiles, their flags and the check before the listener opens are in files that did not change. The clauses hold.

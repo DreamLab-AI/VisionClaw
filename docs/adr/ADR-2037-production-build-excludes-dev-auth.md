@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: d40acfde3d141ee112a87db48bd6075e6cb61342
 verified_paths: [src/config/security_profile.rs, src/main.rs, .github/workflows/ci.yml, Dockerfile.production]
 owner: jjohare
 review_trigger: any change to the production Dockerfile build line, the dev-auth feature gates, or enforce_release_env_hygiene
@@ -462,3 +462,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 `main.rs` puts one more filter on the log (`log_filter.rs`), which only takes lines away. No feature is added or read.
 
 **Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified, 2026-12-26 at `d40acfde3`
+
+`src/main.rs` adds one filter to the log and nothing else. The `dev-auth` feature and the real check in a build without it did not change. The two differences recorded on 2026-12-26 (no build step inspects the binary) stand. The other clauses hold as recorded.

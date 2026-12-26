@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: d244bb9822ff6fb67e2c839d1d85eef132e50adb
+verified_commit: d40acfde3d141ee112a87db48bd6075e6cb61342
 verified_paths: [Cargo.toml, src/app_state.rs]
 owner: jjohare
 review_trigger: a scale requirement that exceeds a single-node embedded store, or any proposal to reintroduce a networked graph database
@@ -588,3 +588,7 @@ Where an earlier section says, in any wording, that the decision holds or is una
 Three unused voice modules are deleted (ADR-2238). `app_state.rs` loses their fields. The canary store keeps the rows and fires of their two canaries; `LivenessHarness` no longer lists them.
 
 **Not checked clause by clause.** Checked by reading the diff.
+
+## Re-verified, 2026-12-26 at `d40acfde3`
+
+`Cargo.toml` adds the crate `unicode-security` and the `v7` feature of `uuid`; the Oxigraph version and its patch are the same. `src/app_state.rs` loses the fields of the deleted voice modules and gains the two parts that send spoken tasks and read agents' results, neither of which opens a store or a file. Oxigraph is still opened once and shared, and each SQLite file is opened where it was. The clauses hold.
