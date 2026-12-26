@@ -624,7 +624,7 @@ The two branches read above are joined. `execution.rs`: one side applies the com
 
 The pull of a hierarchy level was added to the other forces, and the links drew the levels together and out
 of order. sf_scatter_add_forces, the last step before the integration, now sets the vertical force of a node with
-a level to that pull. Default pull 1.0 instead of 0.03. Goldens semantic_dag and semantic_production recorded anew
+a level to that pull. Default pull 0.5 instead of 0.03 (1.0 since `aff2c40ff`). Goldens semantic_dag and semantic_production recorded anew
 on the HP's RTX 6000 Ada.
 
 **The decision holds.**

@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 22ff4355b0b634d3659f55f05853ea6d67b1acf8
+verified_commit: e4fea534341deddcae0c27215e74ed4422d32920
 verified_paths: []
 owner: jjohare
 review_trigger: Somebody gives pages a physicality or a role, or wants a stage of its own for a maturity.
@@ -74,7 +74,9 @@ maturity the force did not know (4,304 `established`, 2,108 `draft`).
   | 2.0 | 296 | 8 | 0 |
 
   At 1.0 the median node is there after 2,000 steps. From far away `maxForce` sets the pace, not the pull, which is why
-  2.0 gains little; and within the ranges of the panel a pull of up to 1.0 does not overshoot. A lower global speed takes longer in
+  2.0 gains little; and within the ranges of the panel a pull of up to 1.0 does not
+  overshoot while adaptive speed is on. Without it the lightest nodes can swing by a few hundredths at the longest time step and settle; at a
+  damping of 1.0 they never settle, as nothing does there. A lower global speed takes longer in
   proportion: at 0.4 the furthest node is still 114 away after 6,000 steps. **With physics off** the first layout of a new graph ends after 2,400 steps,
   before the last general classes have arrived; switching physics on for a while completes it.
   A stored 0.03 stays as it is, and with it a node takes tens of thousands of steps. The panel changes it.

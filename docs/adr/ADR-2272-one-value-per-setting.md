@@ -93,7 +93,8 @@ This amends ADR-2140 and extends its first decision to all settings.
    height alone (ADR-2256). With two on, the panel says so and offers a button for each that keeps it alone. Nothing is switched unasked. None is
    removed here. **`layerBiasK` should survive `semantic.dag`**: both draw a node to rank x spacing on the
    y axis, but `layerBiasK` is what the hierarchical layout modes set, and it needs no level computation of
-   its own. What only `semantic.dag` has is the repulsion between nodes of one level; that would have to
+   its own. What only `semantic.dag` has is the repulsion between nodes of one level, and since 26 December 2026
+   that it decides the height alone (ADR-2256); both would have to
    move first.
 10. **The headset's Spread moves what the desktop's Spread dial moves**: with LinLog on, the scaling ratio
    and the centre pull; `repelK`, which it moved before, is not read then.
