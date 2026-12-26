@@ -80,6 +80,28 @@ describe('WasmSceneEffects settings', () => {
     expect({ ...b, particles: a.particles }).toEqual(a);
   });
 
+  it('paints the fog at once, then about ten times a second, and never while it is off', () => {
+    const run = (atmosphereEnabled: boolean) => {
+      field.update.mockClear();
+      const { container } = render(<WasmSceneEffects particleCount={1} wispCount={1} {...base} atmosphereEnabled={atmosphereEnabled} />);
+      const plane = container.querySelector('mesh');
+      if (plane) Object.assign(plane, { position: new THREE.Vector3(), quaternion: new THREE.Quaternion() });
+      const calls: number[] = [];
+      for (let k = 0; k < 101; k++) { for (const f of frames) f(); if (k === 0) calls.push(field.update.mock.calls.length); }
+      calls.push(field.update.mock.calls.length);
+      const time = field.update.mock.calls.reduce((a, c) => a + (c[0] as number), 0);
+      cleanup();
+      return { calls, time };
+    };
+    expect(run(false).calls).toEqual([0, 0]);
+    const on = run(true); // 101 frames of 20 ms
+    expect(on.calls[0]).toBe(1);
+    expect(on.calls[1]).toBeGreaterThanOrEqual(17);
+    expect(on.calls[1]).toBeLessThanOrEqual(21);
+    expect(on.time).toBeGreaterThan(1.9); // it drifts by the clock, not by the number of paintings
+    expect(on.time).toBeLessThanOrEqual(2.021);
+  });
+
   it('particleDrift scales the particle clock: the default is the old pace, 0 holds still', () => {
     expect([0, 0.5, 2].map((particleDrift) => look({ ...base, particleDrift }).drift)).toEqual([0, 1, 4]);
   });

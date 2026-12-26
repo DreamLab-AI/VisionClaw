@@ -221,7 +221,7 @@ export class AtmosphereFieldBridge {
   /** True after dispose() has been called. */
   get isDisposed(): boolean { return this._disposed; }
 
-  /** Advance the atmosphere texture. Call once per frame. */
+  /** Advance the atmosphere by `dt` seconds and paint its whole texture (milliseconds: not for every frame). */
   update(dt: number): void {
     if (this._disposed) return;
     this.inner.update(dt);
