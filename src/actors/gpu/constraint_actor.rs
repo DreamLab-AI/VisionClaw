@@ -227,37 +227,6 @@ impl Handler<GetConstraints> for ConstraintActor {
     }
 }
 
-impl Handler<UploadConstraintsToGPU> for ConstraintActor {
-    type Result = Result<(), String>;
-
-    fn handle(&mut self, msg: UploadConstraintsToGPU, _ctx: &mut Self::Context) -> Self::Result {
-        info!(
-            "ConstraintActor: UploadConstraintsToGPU received - {} constraint entries",
-            msg.constraint_data.len()
-        );
-
-        let mut unified_compute = match &self.shared_context {
-            Some(ctx) => ctx
-                .unified_compute
-                .lock()
-                .map_err(|e| format!("Failed to acquire GPU compute lock: {}", e))?,
-            None => {
-                return Err("GPU context not initialized".to_string());
-            }
-        };
-
-        unified_compute
-            .upload_constraints(&msg.constraint_data)
-            .map_err(|e| format!("Failed to upload constraints to GPU: {}", e))?;
-
-        info!(
-            "ConstraintActor: Successfully uploaded {} constraint entries to GPU",
-            msg.constraint_data.len()
-        );
-        Ok(())
-    }
-}
-
 // Custom message handlers for constraint management
 impl Handler<ClearConstraints> for ConstraintActor {
     type Result = Result<(), String>;

@@ -111,7 +111,6 @@ pub use physics_messages::{
     UpdateOntologyConstraintBuffer,
     UpdateSimulationParams,
     UpdateVisualAnalyticsParams,
-    UploadConstraintsToGPU,
 };
 #[cfg(any(debug_assertions, feature = "dev-auth"))]
 pub use physics_messages::{GetLayoutExperiment, LayoutExperimentReport, SetLayoutExperiment};
@@ -125,12 +124,10 @@ pub use settings_messages::{
 
 // --- ontology_messages ---
 pub use ontology_messages::{
-    ApplyInferences, ApplyMaterializedAxioms, ApplyOntologyConstraints, CachedOntologyInfo,
-    ClearOntologyCaches, ConstraintMergeMode, ConstraintStats, GetCachedOntologies,
-    GetConstraintStats, GetOntologyConstraintStats, GetOntologyHealth, GetOntologyHealthLegacy,
+    ApplyInferences, ApplyMaterializedAxioms, CachedOntologyInfo, ClearOntologyCaches,
+    GetCachedOntologies, GetOntologyConstraintStats, GetOntologyHealth, GetOntologyHealthLegacy,
     GetOntologyReport, GetValidationReport, LoadOntologyAxioms, OntologyConstraintStats,
-    OntologyHealth, SetConstraintGroupActive, UpdateOntologyMapping, ValidateGraph,
-    ValidateOntology, ValidationMode,
+    OntologyHealth, UpdateOntologyMapping, ValidateGraph, ValidateOntology, ValidationMode,
 };
 
 // --- client_messages ---

@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: 1e686a662b5c89cc3ea84d48b04d7d30fd1b6417
 relates: [ADR-2169]
 verified_paths: [src/utils/unified_gpu_compute/constraint_index.rs, src/utils/unified_gpu_compute/memory.rs, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu, src/utils/unified_gpu_compute/execution.rs, src/actors/gpu/force_compute_actor.rs]
 owner: jjohare
@@ -502,3 +502,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - Constraints act on every step taken, bypass and stability alike (`semantic_forces.cu:723-739`)
 - ADR-2192 amendment: the device is cleared only when a writer emptied both sources; an empty cache that is not pending never clears **But:** the compute actor's own rule; the constraint actor's stop is the exception above. (`force_compute_actor.rs`)
 - Still open: ConstraintActor writes the engine directly (`src/actors/gpu/constraint_actor.rs`)
+
+## What the engine keeps, 2026-12-26 at `1e686a662`
+
+The first point under **Differs** is settled: when the constraint actor stops, it hands over an empty set of its own, and the user's constraints stay on the card (VC-CONSTRAINT-SET-SIDE-WAYS). `UploadConstraintsToGPU` had no sender but an unused path of the orchestrator and is gone, so two messages put a set in the cache now: `UpdateConstraints` and `UpdateOntologyConstraintBuffer`. The clauses on uploading only on change and on clearing only when both sources are empty were read again; the exception named there no longer exists. They hold. Still open: `ConstraintActor` writes the engine directly for `UpdateConstraints` sent through the GPU manager.

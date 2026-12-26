@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: 1e686a662b5c89cc3ea84d48b04d7d30fd1b6417
 verified_paths: [src/actors/gpu/gpu_manager_actor.rs, src/actors/gpu/mod.rs, src/actors/gpu/context_bus.rs, docs/GPU-wire-abi.md]
 owner: jjohare
 review_trigger: a new GPU subsystem that does not fit the four-supervisor split, or a change to SharedGPUContext distribution
@@ -323,3 +323,7 @@ Where an earlier section says, in any wording, that the decision holds or is una
 - Each supervisor reports health independently (`physics_supervisor.rs:527`, `analytics_supervisor.rs:368`)
 - Shared context ownership and recovery still couple subsystem behaviour (`resource_supervisor.rs`)
 - Restart policies are organised per supervisor (`physics_supervisor.rs:139`, `analytics_supervisor.rs:104`)
+
+## What the engine keeps, 2026-12-26 at `1e686a662`
+
+`src/actors/gpu/gpu_manager_actor.rs` lost two delegations whose messages nobody sent (`ApplyOntologyConstraints`, `UploadConstraintsToGPU`). It still spawns the same four supervisors and registers them for the shared context: read again, those clauses hold.

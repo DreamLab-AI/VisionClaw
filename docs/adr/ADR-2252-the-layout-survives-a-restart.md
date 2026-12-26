@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2241]
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: 1e686a662b5c89cc3ea84d48b04d7d30fd1b6417
 verified_paths: [src/actors/gpu/saved_layout.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_supervisor.rs, src/services/github_sync_service.rs, src/actors/graph_state_actor.rs, src/services/node_analytics.rs, src/actors/node_numbers.rs]
 owner: jjohare
 review_trigger: a layout file above about 20 MB, more than one layout per server, or a move of the positions into the graph store
@@ -614,3 +614,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - 14. While the graph is loading, REST and the socket say so instead of sending an empty graph (`graph_state_actor.rs:104-107`, `api_handler/graph/mod.rs:233-264`)
 - 15. Node numbers stay with the page and are not given to another; constraints follow the same rule (`node_numbers.rs:43-91`, `graph_state_actor.rs:193-198`)
 - 16. Analytics results carry the numbering they were computed for and are published only if it still holds; GPU analytics take turns (`node_analytics.rs:58-95`, `clustering_actor.rs:230`)
+
+## What the engine keeps, 2026-12-26 at `1e686a662`
+
+The point under **Differs** is settled: the layout is saved in the step in which it comes to rest, marked as laid out (VC-LAYOUT-SAVE-AT-FREEZE). A layout that the divergence breaker ended is still not saved. The clauses that rest on `force_compute_actor.rs` were read again: 2b keeps its other moments of saving, and restoring, resetting and re-numbering are untouched. They hold. `physics_supervisor.rs` lost two unused delegations only.
