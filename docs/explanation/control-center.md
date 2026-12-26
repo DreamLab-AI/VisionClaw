@@ -14,7 +14,7 @@ Solid Pod and Ontology panels, but gave every field equal visual weight regardle
 of how often it was touched, and its `buttonKey` tab-shortcut badges were dead —
 nothing bound the keys they displayed.
 
-`client/src/features/control-center/` (~40 files, none over 500 lines) replaces it
+`client/src/features/control-center/` replaces it
 with a re-imagined shell: the canvas is the hero, controls are a glass DOM overlay
 that appears on demand, and the fields are organised by **user intent** instead
 of by implementation area. This page explains the design thesis, the component map,
@@ -120,11 +120,12 @@ committed manifest from the registry, and `ia.json` for the headset; CI fails if
 | Path prefix | Bucket |
 |---|---|
 | `visualisation.graphs.*.physics.*` | `physics` |
-| `visualisation.rendering.*` | `rendering` |
+| `visualisation.rendering.*`, the fields the server's `RenderingSettings` has (lights, shadows, background and the like) | `rendering` |
 | `qualityGates.*` | `qualityGates` |
 | `nodeFilter.*` | `nodeFilter` |
 | `constraints.*` | `constraints` |
-| any other `visualisation.*` | `visual` |
+| `visualisation.rendering.maxEdgesCeiling`, `.softwareFallback` | `null`: budgets of this device, kept in this browser |
+| any other `visualisation.*`, `rendering.agentColors.*` too | `visual` |
 | everything else (or no `path` — a `localKey`/`action` field) | `null` — client/localStorage-only |
 
 The manifest's `server`/`clientOnly` fields let the browser-automation coverage
@@ -150,7 +151,7 @@ Two bespoke panels open from a launcher in their section: the **Ontology browser
 Ontology (`panel-ontology`), and the **Solid Pod** in System › Account & sync (`panel-solid`).
 
 Of the agents' look, the panel offers the base colour (`visualisation.graphs.visionclaw.nodes.baseColor`),
-a colour per kind of agent (`visualisation.rendering.agentColors.*`, in the `rendering` bucket), and
+a colour per kind of agent (`visualisation.rendering.agentColors.*`, in the `visual` bucket), and
 trails, action beams and nameplates (`visualisation.graphTypeVisuals.agent.*`).
 
 ## Component map
@@ -174,13 +175,13 @@ Five dials write to *existing* frozen paths through a transfer function over
 `t ∈ [0..1]` and read them back for their at-rest position — no macro introduces
 a new path:
 
-| Dial | Drives | At `t=1` | Whose |
+| Dial | Drives | At `t=1` | Whom it changes |
 |---|---|---|---|
-| Spread | what the layout mode reads: repulsion and spacing, or repulsion ratio and centre gravity (`registry/spread.ts`) | Looser, more spread-out layout | Everyone |
-| Motion | `…physics.globalSpeed` (0.05→2.0), inverse damping, temperature | Faster, livelier simulation | Everyone |
-| Glow | `visualisation.glow.intensity` (0→1.5), the gems' own glow and pulse, ambient light | Brighter scene; what glows is Look › Emphasis glow | This browser |
-| Labels | `visualisation.graphView.labels.budget` (0→120) | More of the most important nodes carry a label | This browser |
-| Atmosphere | `…sceneEffects.particleOpacity` and wisps (0→0.8), fog (0→0.12) | Denser particles, wisps, fog | This browser |
+| Spread | what the layout mode reads: repulsion and spacing, or repulsion ratio and centre gravity (`registry/spread.ts`) | Looser, more spread-out layout | The layout, for everyone |
+| Motion | `…physics.globalSpeed` (0.05→2.0), inverse damping, temperature | Faster, livelier simulation | The layout, for everyone |
+| Glow | `visualisation.glow.intensity` (0→1.5), the gems' own glow and pulse, ambient light | Brighter scene; what glows is Look › Emphasis glow | The picture, saved on the server for every viewer |
+| Labels | `visualisation.graphView.labels.budget` (0→120) | More of the most important nodes carry a label | The picture, saved on the server for every viewer |
+| Atmosphere | `…sceneEffects.particleOpacity` and wisps (0→0.8), fog (0→0.12) | Denser particles, wisps, fog | The picture, saved on the server for every viewer |
 
 ## Interaction model
 
@@ -285,7 +286,7 @@ widgets — four sections:
   agent and of no other, and *Start a new agent* starts another agent with the text: no agent
   already at work receives an instruction from the panel. The multi-agent lifecycle affordances
   ported out of the deleted `BotsStatusPanel` live here: **Initialize** (the only
-  entry point to `MultiAgentInitializationPrompt`) and **Disconnect**.
+  entry point to `MultiAgentInitializationPrompt`), offered while the server reports no agents.
   Either order takes the Editor role. After a timeout or a failed server the panel says that it is
   not known whether the order was carried out, and an order is not sent twice by itself. The box
   for commands says the same of a request to the settings assistant. Orders outlive the panel: one
@@ -325,16 +326,6 @@ polls while collapsed. Everything is read directly from stores/services, so
 - **DEV-only globals**: `window.__settingsStore` (the Zustand settings store) and
   `window.__controlCenterUI` (the shell's UI store), set only under
   `import.meta.env.DEV`, for CDP-driven test automation.
-
-## Known gaps
-
-- **`GET /api/settings/rendering` serialisation gap.** The client-side
-  `RenderingSettings` type carries `maxEdgesCeiling` and `softwareFallback`
-  (`client/src/api/settings/types.ts`), but no Rust handler serialises either
-  field back on a read — writes are accepted and persist through the normal
-  `localStorage` overlay, but a fresh session cannot recover them from the
-  server. Confirmed by the absence of any `max_edges_ceiling`/`maxEdgesCeiling`
-  reference anywhere in the Rust backend.
 
 ## The desktop graph-interaction trio
 
@@ -419,7 +410,7 @@ detail — embodiment, work beams, the RenderStore offload — is in
   the embodied agent-swarm work the Swarm tab surfaces.
 - [Client Architecture](client-architecture.md) — the renderer, WASM bridge, and
   binary position pipeline this UI sits on top of; unchanged by this rebuild.
-- [Physics & GPU Engine](physics-gpu-engine.md) — what the Motion & Forces group's
+- [Physics & GPU Engine](physics-gpu-engine.md) — what the Layout section's
   48 fields actually drive on the GPU.
 - [Agent Control Surface](agent-control-surface.md) — the ACSP governance-panel
   protocol, a separate concern from the client-side agent status/spawner surface
@@ -430,7 +421,7 @@ detail — embodiment, work beams, the RenderStore offload — is in
   and [ADR-140: XR agent-swarm visualisation](../archive/adr/ADR-140-xr-agent-swarm-visualisation.md)
   — the desktop trio and the XR HUD control centre (including the Swarm tab).
 - [ADR-141: Constrained-layout engine programme](../archive/adr/ADR-141-constrained-layout-engine-programme.md)
-  — the layout modes the HUD Graph tab and the Motion & Forces group both drive.
+  — the layout modes the HUD Graph tab and the Layout section both drive.
 - [ADR-046: Enterprise UI Architecture](../archive/adr/ADR-046-enterprise-ui-architecture.md)
   — a historical, superseded-by-removal (ADR-103) enterprise sidebar proposal;
   unrelated to this rebuild but referenced here because it describes the same

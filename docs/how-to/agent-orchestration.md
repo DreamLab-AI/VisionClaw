@@ -438,8 +438,8 @@ On the desktop, agents are handled in three places of the
 
 - **Agent Ops**, from the Agents chip at the bottom left: who is at work, what they do, stopping
   one agent, and starting a new one.
-- The **status chip** at the bottom right: how many agents there are, *Initialize* for a whole
-  swarm (`MultiAgentInitializationPrompt`), and *Disconnect*.
+- The **status chip** at the bottom right: how many agents there are and, while there are
+  none, *Initialize multi-agent* for a whole swarm (`MultiAgentInitializationPrompt`).
 - **Agents & Governance** in the settings (`6`): how agents look, and what was decided.
 
 | Look | Settings path |
@@ -449,8 +449,8 @@ On the desktop, agents are handled in three places of the
 | Colour by kind of agent | `visualisation.rendering.agentColors.{coordinator,coder,architect,analyst,tester,researcher,reviewer,optimizer,documenter,queen,default}` |
 | Trails, action beams, nameplates | `visualisation.graphTypeVisuals.agent.*` |
 
-How many agents may start, their provider and their time limits are the server's concern and have
-no setting here.
+How many agents a swarm may have is chosen in that dialog. Their provider and time limits are the
+server's concern.
 
 ### Graph Integration
 
