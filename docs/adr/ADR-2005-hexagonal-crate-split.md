@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 4add2aef4c9961434e9402482869bdd2ac02be29
+verified_commit: 69b3c73b471d37fc97a2db14a1dc114a74eb3879
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -174,6 +174,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - **`d244bb982`, one writer for the constraints on the card.** `src/actors/gpu/`: `ConstraintActor` is gone, with its messages through the GPU manager and the physics supervisor. No dependency or direction changed. The clauses hold; the points under **Differs** stand.
 - **`d40acfde3`.** No manifest of a workspace crate changed, `Cargo.toml` of the root gains only `unicode-security` and a `uuid` feature, and the new `ForceSettings` lies in `visionclaw-domain`, which the server re-exports; so no dependency or allowed direction changed (read in the manifests, the layer test was not run). The clause that new code lands in the crate of its layer does not hold for this change: `src/actors/elevation_sight.rs:1`, `src/services/forum_task.rs:1`, `src/services/forum_result.rs:1` and `src/services/voice_task.rs:1` are new in the root crate. That adds to the points under **Differs**, which stand. The other clauses hold.
 - **`4add2aef4`, a decision in the log without its reasoning.** `elevation_actor.rs` changes the reason stored for a request that is not sent again, and no longer logs the reasoning of a decision. Both elevation actors log a decision through `log_decision` in `case_application.rs`. No file moves between crates.
+- **`69b3c73b4`, GPU errors, contexts and reductions.** `src/actors/gpu/anomaly_detection_actor.rs` lends its detection to `force_compute_actor.rs`, which had a second one. Both are in the root crate already. No crate dependency or allowed direction changed. The clauses hold; the points under **Differs** stand.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

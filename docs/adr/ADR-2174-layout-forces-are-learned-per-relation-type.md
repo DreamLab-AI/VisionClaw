@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: d40acfde3d141ee112a87db48bd6075e6cb61342
+verified_commit: 69b3c73b471d37fc97a2db14a1dc114a74eb3879
 relates: [ADR-2028, ADR-2029, ADR-2035, ADR-2143]
 verified_paths: [crates/relational-field/PREREGISTRATION.md, crates/relational-field/results/h1/summary.json, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu, crates/visionclaw-gpu/src/cuda_sources/semantic_forces.cu, crates/visionclaw-domain/src/types/physics_config.rs, src/utils/unified_gpu_compute/execution.rs]
 owner: jjohare
@@ -98,6 +98,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 **Read since, on 2026-12-26 unless a line says otherwise.** Only what had changed in the cited files was read, not every clause again. What a line says of a commit holds for that commit.
 
 - **`d40acfde3`.** The kernel source and `physics_config.rs` did change, for four stored factors of the repulsion by domain (ADR-2272). No learned stiffness, rest length or offset came with them, `SimParams` keeps its 212 bytes, and `crates/relational-field` did not change, so the clause that this decision leaves kernel, settings and wire alone still holds. The other clauses hold; the points under **Differs** stand.
+- **`69b3c73b4`, GPU errors, contexts and reductions.** `visionclaw_unified.cu` and `execution.rs` change reductions, the wait for a step and the condition of the centring correction. No learned stiffness, rest length or offset came with them. The clauses hold; the points under **Differs** stand.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2140, ADR-2169]
-verified_commit: d40acfde3d141ee112a87db48bd6075e6cb61342
+verified_commit: 69b3c73b471d37fc97a2db14a1dc114a74eb3879
 verified_paths: [src/actors/gpu/force_compute_actor.rs, src/actors/physics_orchestrator_actor.rs, src/actors/messages/physics_messages.rs]
 owner: jjohare
 review_trigger: node positions being saved across restarts (the seed would then be an arrangement), or a graph on which 2,400 steps are visibly too few
@@ -108,6 +108,7 @@ positions for ever: a tangle that looks like a fault.
 **Read since, on 2026-12-26 unless a line says otherwise.** Only what had changed in the cited files was read, not every clause again. What a line says of a commit holds for that commit.
 
 - **`1e686a662`, what the engine keeps.** The end of the first layout now also saves it (ADR-2252); `after_step` is otherwise the same, and so is the message to the orchestrator. Clauses 1 to 5 were read against that, and 6 to 8 rest on lines that did not change. They hold. In `physics_messages.rs` and the orchestrator only the unused constraint upload went.
+- **`69b3c73b4`, GPU errors, contexts and reductions.** `force_compute_actor.rs` changes how speed, energy and anomalies are read. The initial layout, its bound of steps and what ends it did not change. The rest check on the card now counts all of the energy, so a graph may reach rest later; the bound holds as before. The clauses hold.
 
 - **`6de248a30`, small repairs.** `src/actors/physics_orchestrator_actor.rs` changed in how it counts who holds a node (ADR-2169). The initial layout, its bound and what ends it are other code, unchanged; decision 5 (a hold acts as with physics on, within the same bound) holds as before.
 

@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2241]
-verified_commit: d40acfde3d141ee112a87db48bd6075e6cb61342
+verified_commit: 69b3c73b471d37fc97a2db14a1dc114a74eb3879
 verified_paths: [src/actors/gpu/saved_layout.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_supervisor.rs, src/services/github_sync_service.rs, src/actors/graph_state_actor.rs, src/services/node_analytics.rs, src/actors/node_numbers.rs]
 owner: jjohare
 review_trigger: a layout file above about 20 MB, more than one layout per server, or a move of the positions into the graph store
@@ -189,6 +189,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - **`977f325bd`, one route for shortest paths.** `src/actors/graph_state_actor.rs` lost its shortest-path handler, which only read. What is saved, restored and re-numbered is untouched. The clauses hold.
 - **`d244bb982`, one writer for the constraints on the card.** `force_compute_actor.rs` changed in one error text, and the physics supervisor starts one actor less. What is saved, when, and who takes it up are untouched. The clauses hold.
 - **`d40acfde3`.** `force_compute_actor.rs` uploads each node's domain without a charge and compares the four new repulsion factors when settings change. Saving, restoring and forgetting the layout, and the numbering of nodes, did not change. The clauses hold.
+- **`69b3c73b4`, GPU errors, contexts and reductions.** `force_compute_actor.rs` changes how speed, energy and anomalies are read. What is saved, when, and what is taken back at a start did not change. The clauses hold.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 
