@@ -8,7 +8,7 @@ prints JSON. Nothing from VisionClaw is involved, which is the point.
 
 1. Make a scratch directory with the two files below (`Cargo.toml`, `src/main.rs`)
    and copy ontomark's `Cargo.lock` next to `Cargo.toml` so the dependency
-   versions match ontomark's. Replace `<ontomark checkout at v0.10.0>` in the `ontomark-compile` path with the
+   versions match ontomark's. Replace `<ontomark checkout at v0.17.2>` in the `ontomark-compile` path with the
    checkout's directory.
 2. Build and run it against this fixture, once per vocabulary version, at the
    fixed clock used by the tests (`now = 1794961600`, 2026-11-18T00:26:40Z):
@@ -21,8 +21,8 @@ om-oracle <this fixture dir> 2 1794961600 > g2.json
 
 3. Merge into `golden.json` as `{"now": 1794961600, "ontomark": "<commit>",
    "pages": {"<vault>/<page id>": {"v2": <g2 entry>, "v3": <g3 entry>}}}`,
-   keys sorted. (`golden.json` was produced from ontomark `v0.10.0`, commit
-   `fa173a183e65a29944becb6eb4d55b52b9ba6b06`. A journal's key is `working/<date>`.)
+   keys sorted. (`golden.json` was produced from ontomark `v0.17.2`, commit
+   `fc466f9894d293e226663f8ba352abec42c39cba`. A journal's key is `working/<date>`.)
    The `human_certified` line must call `is_human_verified_under(&vocab, …)`: the
    older `is_human_verified_with` is the vocabulary 2 reading and still accepts
    the `human:` prefix under 3.
@@ -40,7 +40,7 @@ edition = "2021"
 publish = false
 
 [dependencies]
-ontomark-compile = { path = "<ontomark checkout at v0.10.0>/crates/ontomark-compile" }
+ontomark-compile = { path = "<ontomark checkout at v0.17.2>/crates/ontomark-compile" }
 serde_json = "1"
 
 [workspace]

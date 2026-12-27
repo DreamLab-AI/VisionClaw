@@ -1,6 +1,6 @@
 {
  "now": 1794961600,
- "ontomark": "fa173a183e65a29944becb6eb4d55b52b9ba6b06",
+ "ontomark": "fc466f9894d293e226663f8ba352abec42c39cba",
  "pages": {
   "knowledge/BadTime": {
    "v2": {
@@ -387,7 +387,7 @@
     "generated_readable": true,
     "human_certified": false,
     "principal": "did:nostr:b41654017f6850b13857d19d8ae0e3f88f1365600cab0321e8101c9e92682f7a",
-    "public": true,
+    "public": false,
     "recallable": false,
     "verified_principals": [],
     "verified_readable": 0
@@ -396,7 +396,7 @@
     "generated_readable": true,
     "human_certified": false,
     "principal": "did:nostr:b41654017f6850b13857d19d8ae0e3f88f1365600cab0321e8101c9e92682f7a",
-    "public": true,
+    "public": false,
     "recallable": false,
     "verified_principals": [],
     "verified_readable": 0
@@ -1072,7 +1072,7 @@
     "generated_readable": true,
     "human_certified": false,
     "principal": "did:nostr:b41654017f6850b13857d19d8ae0e3f88f1365600cab0321e8101c9e92682f7a",
-    "public": true,
+    "public": false,
     "recallable": false,
     "verified_principals": [],
     "verified_readable": 0
@@ -1083,7 +1083,7 @@
     "generated_readable": true,
     "human_certified": false,
     "principal": "did:nostr:b41654017f6850b13857d19d8ae0e3f88f1365600cab0321e8101c9e92682f7a",
-    "public": true,
+    "public": false,
     "recallable": false,
     "verified_principals": [],
     "verified_readable": 0
@@ -1243,7 +1243,7 @@
     "generated_readable": true,
     "human_certified": false,
     "principal": "did:nostr:b41654017f6850b13857d19d8ae0e3f88f1365600cab0321e8101c9e92682f7a",
-    "public": true,
+    "public": false,
     "recallable": false,
     "verified_principals": [],
     "verified_readable": 0

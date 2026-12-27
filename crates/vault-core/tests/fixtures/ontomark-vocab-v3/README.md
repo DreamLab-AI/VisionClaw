@@ -1,7 +1,7 @@
 # ontomark vocabulary 3 fixture, shared with VisionClaw
 
 Upstream: `crates/ontomark-cli/tests/vocab-v3-vault` of DreamLab-AI/ontomark at
-tag `v0.10.0` (commit `fa173a183e65a29944becb6eb4d55b52b9ba6b06`). The 39 upstream files are vendored byte-for-byte; `UPSTREAM.sha256`
+tag `v0.17.2` (commit `fc466f9894d293e226663f8ba352abec42c39cba`). The 39 upstream files are vendored byte-for-byte; `UPSTREAM.sha256`
 lists their hashes and `tests/ontomark_v3_parity.rs` fails if one is edited. To
 update, replace the whole tree from a newer ontomark commit and regenerate
 `golden.json`.
@@ -11,16 +11,13 @@ not reach (a working page public under each spelling, the two keys disagreeing,
 the recall window, every principal spelling, human certification on a knowledge
 page). They are not in `UPSTREAM.sha256`.
 
-`golden.json`: produced by ontomark `v0.10.0` (commit `fa173a183e65a29944becb6eb4d55b52b9ba6b06`), SHA-256 `d315cc618c4a414e4ed7bc6496bb1f3fd10a5ef5ffd08e4e5635664df0e71e95`.
+`golden.json`: produced by ontomark `v0.17.2` (commit `fc466f9894d293e226663f8ba352abec42c39cba`), SHA-256 `513cc21e30a593d26f2c0f880a64b55c33e7739cff954322a1a4a49079d9bcaf`.
 
 That line is the provenance of the answers, and `tests/ontomark_v3_parity.rs`
 (`golden_answers_name_the_release_that_produced_them`) names the same release,
 commit and digest: regenerating `golden.json` fails the test until both say
 which ontomark produced it. Regenerate only from a released ontomark (a tag),
-never from a branch. Since v0.10.0 ontomark's publication rule has tightened
-(`decide_public`, ontomark `86196d8`); the cells where that matters are the
-`FAIL_CLOSED` list in the test, and they come off it when the answers are
-regenerated from the release that carries the rule.
+never from a branch.
 
 `golden.json` is **ontomark's** answer for every page, under vocabulary 2 and 3,
 at `now = 1794961600` (2026-11-18T00:26:40Z). It is produced by calling
@@ -42,5 +39,7 @@ without a disagreeing `public`) were added with the visibility fix. Since the v0
 Re-vendored at `79ffafb` (2026-11-25): three pages added (`SwarmVerified`: not certified; `OperatorVerified`: certified; `EmptyStamp`) and `ontology/attribution.yaml` gained a generator filed under the operator. `golden.json` was regenerated with the oracle against that checkout; no earlier entry changed.
 
 Re-vendored at `v0.10.0` (`fa173a1`, 2026-11-25): three pages added (`knowledge/HumanPrefixVerified`, `working/JournalProposal`, `working/journals/2026-11-25`; 39 files, `UPSTREAM.sha256` regenerated, no earlier file changed). `golden.json` was regenerated with the oracle against that checkout. One earlier answer changed: `knowledge/VcVerifiedNpub`, vocabulary 3, `human_certified` true -> false (the `human:` spelling no longer certifies there), which VisionClaw already read; the `NOT_CERTIFIED_HERE` exception it needed is gone. A journal is keyed `working/<date>` in `golden.json`. The only remaining named difference is the fail-closed `working/VcConflictPublic` under vocabulary 3 (in the tests, not an oracle exception).
+
+Answers regenerated at `v0.17.2` (`fc466f9`, 2026-12-27): the upstream pages had not changed. Five answers did, all on `public`, all from yes to no: the pages where one field says public and another does not. VisionClaw already read them so, and the lists of exceptions in both parity tests are gone.
 
 VisionClaw has no notion of resolving a `sources` target, so ontomark's journal-as-source-target rule has no counterpart: a journal is `journals/` furniture, and `crates/vault/tests/journal_source_target.rs` and `a_journal_is_furniture_and_a_source_citing_it_is_kept_not_resolved` pin what it does instead.
