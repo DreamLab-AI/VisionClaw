@@ -33,7 +33,7 @@ The CLI reads five keys from the supplied `.env` file:
 
 | Key                | Example                                               | Notes |
 |--------------------|-------------------------------------------------------|-------|
-| `GITHUB_OWNER`     | `jjohare`                                             | GitHub login |
+| `GITHUB_OWNER`     | `DreamLab-AI`                                         | GitHub owner of the vault |
 | `GITHUB_REPO`      | `visionGraph`                                         | Repository name — the corpus is the `DreamLab-AI/visionGraph` Obsidian vault ([`VAULT-corpus-format.md`](../../VAULT-corpus-format.md)); the former `jjohare/logseq` repository is archived |
 | `GITHUB_BRANCH`    | `main`                                                | Branch to track |
 | `GITHUB_BASE_PATH` | `knowledge,working`                                   | The vault roots (pages sit at each root). Comma-separated **or** repeated over multiple lines |

@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: [ADR-2108]
 superseded_by: []
-verified_commit: 530709ae76e8990342f58e0067a5c5d7692399cc
+verified_commit: 24ceabf03ead60f0604126ee8cb71d79adf55895
 verified_paths: [src/utils/auth.rs, src/settings/auth_extractor.rs, src/handlers/socket_flow_handler/filter_auth.rs, src/main.rs, docker-compose.unified.yml, env.example, env.development.template]
 owner: jjohare
 review_trigger: any change to verify_access, the dev-auth feature gates, enforce_release_env_hygiene, the WS authenticate handler, or the dev compose environment block
@@ -177,6 +177,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - **`9ec74c381`, the owner's answers.** `env.example` changed in one variable: `FORCE_FULL_SYNC` is 0 and has a comment. The clause that rests on this file, that it documents the two opt-in lines for the headset on the local network, was read again: those lines are unchanged. It holds.
 - **`d40acfde3`.** `src/main.rs` adds one filter to the log, and `env.example` drops the voice item from comments on Jev. The bypass, its compile-time gate and the refusal at the start did not change; the speech socket keeps its own grant behind the same gate. The two differences recorded on 2026-12-26 stand. The other clauses hold.
 - **`530709ae7`, the class of a case leaves the log.** `main.rs` gives the log's writer one more step (`log_filter::without_case_names`), which replaces the class in the id of an elevation case. The bypass and its banner did not change.
+- **`24ceabf03`, the vault's owner in the example (read on 2026-12-27).** `env.example` gives `DreamLab-AI` as `GITHUB_OWNER` and names the new address in the comment on the token. Nothing on `VISIONCLAW_DEV_MODE` changed, there or in the other governed files.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 
