@@ -80,7 +80,7 @@ echo "$OO_CERT_SHA256  $oo" | sha256sum --check --strict --quiet
 python3 -I -c "import json,sys;sys.exit(0 if json.load(open(sys.argv[1])).get('ok') else 1)" \
   "$work/certificate/oo-cert.json"
 
-ONTOLOGY_SOURCE_REPO=jjohare/visionGraph ONTOLOGY_SOURCE_SHA="$src_sha" \
+ONTOLOGY_SOURCE_REPO=DreamLab-AI/visionGraph ONTOLOGY_SOURCE_SHA="$src_sha" \
 GITHUB_SHA="$ident" GITHUB_RUN_NUMBER=local GITHUB_OUTPUT= \
   python3 -I "$PACK" "$work/vault" "$work/pod" >"$work/pack.log"
 

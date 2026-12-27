@@ -235,7 +235,7 @@ from the source repo into Oxigraph. The source is the authored **Obsidian
 vault** — plain markdown with YAML frontmatter, specified in
 [`VAULT-corpus-format.md`](VAULT-corpus-format.md), read through the
 `CorpusSource` port — the mounted local vault (`VAULT_ROOT`, default) or the
-GitHub repo `jjohare/visionGraph` (`CORPUS_SOURCE=github`, ADR-2114) — with base
+GitHub repo `DreamLab-AI/visionGraph` (`CORPUS_SOURCE=github`, ADR-2114) — with base
 paths `knowledge,working` (pages sit at each vault root; `templates/`, `bases/`,
 `assets/`, `journals/` and dot-folders are furniture and never pages). A page is
 ingested as a KG node iff its
