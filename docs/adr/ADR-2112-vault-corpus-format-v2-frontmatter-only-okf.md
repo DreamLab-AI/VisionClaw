@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: [ADR-2040]
 superseded_by: []
-verified_commit: b4ebfd738e37c49b5f880fe8049061cb1fd389e7
+verified_commit: 6791e1e6eb2eb4af64437185dd16b118556b6f7a
 verified_paths: [crates/vault/src/validate.rs, crates/vault-core/src/vocabulary.rs, crates/vault/tests/golden_parity.rs]
 owner: jjohare
 review_trigger: "Activation (staged → live): PRD acceptance 2, one class count across Loom, VisionClaw and `vault build --stats` for the same generation; or the first Schema-level proposal against ontology/vocabulary.yaml, whichever is earlier"
@@ -258,7 +258,7 @@ At `2eceab354` `PageMeta::is_kg_included()` (`crates/visionclaw-domain/src/vault
 **Differs**
 
 - The vault build does not carry provisional predicates or `same-as` values. (VC-VAULT-RULES-NOT-ENFORCED)
-- `maturity: mature` still becomes `draft` in the OWL output (`turtle.rs:65`). (VC-VAULT-RULES-NOT-ENFORCED)
+- `maturity: mature` still becomes `draft` in the OWL output (`turtle.rs:65`). (VC-VAULT-RULES-NOT-ENFORCED) **Corrected on 2026-12-27** (`6791e1e6e`).
 - `validate` does not look for `a___b.md` names, journals of Logseq, task markers or tags of several words. (VC-VAULT-RULES-NOT-ENFORCED)
 - `validate` accepts keys with a namespace, such as `owl:class::`, which it should reject like other `key::` lines. (VC-VAULT-RULES-NOT-ENFORCED)
 - That `resource` does not change is checked by `propose` only. (VC-VAULT-RULES-NOT-ENFORCED)
@@ -299,3 +299,7 @@ Change of 2026-12-26 (`b4ebfd738`): the credential loop of `validate.rs` now ask
 - **2026-12-22, `a12e720ee`.** Governed change on branch `feat/adr-followups-b-2026-12-21`, from `57e2960d6`: `crates/vault-core/src/vocabulary.rs` and `crates/vault/src/validate.rs` (`6cca64519`): `Vocabulary::from_yaml_str` refuses a version below 3, the list form of `working_types` is gone, and `INVALID_STAMP` and `INVALID_SOURCE` are always errors (they were warnings under vocabulary 2). The corpus is still frontmatter-only and governed by the versioned `ontology/vocabulary.yaml`; this makes that version binding.
 
 **Earlier wording.** This entry replaced 6 sections on 2026-12-26; 1 of them said that they were not checked clause by clause or against the decision. Their full text, with test counts and moved line numbers, is in `git show 82fceb5d2:docs/adr/ADR-2112-vault-corpus-format-v2-frontmatter-only-okf.md`; a pointer elsewhere in this record to a re-verification means that text.
+
+**Read since, on 2026-12-26 unless a line says otherwise.** Only what had changed in the cited files was read, not every clause again. What a line says of a commit holds for that commit.
+
+- **`6791e1e6e`, `mature` stays `mature` (read on 2026-12-27).** The vault build writes the maturity `mature` as its own level, as this record decided; the list had never been given it. The comparison with the old reference names the difference and pins it: three triples that declare the level and seven pages of the fixture.

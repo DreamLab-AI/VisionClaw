@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: 6791e1e6eb2eb4af64437185dd16b118556b6f7a
 verified_paths: [crates/vault/src/build/turtle.rs, crates/vault/src/build/generation.rs, crates/vault/src/build/mod.rs, crates/vault-core/src/vocabulary.rs, crates/vault/tests/golden_parity.rs, crates/vault/tests/golden/README.md]
 owner: jjohare
 review_trigger: the first consumer pinning a versionIRI (agentbox ADR-2129); the first property given a non-Thing domain or range; any change to the ontology IRI itself
@@ -108,3 +108,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - **2026-10-19, `b4a175412`.** **D2, VisionClaw half, now partly landed:** `AnswerScope.generation` reports the bundle's `owl:versionIRI` (`crates/visionclaw-ontology/src/types/ontology_tools.rs:75`; `open_world.rs:451` `version_iri_from_turtle`, `:777` `generation_from_location`; wired at `src/services/ontology_query_service.rs:190-206`). That is the ADR-2127 answer surface, not a status endpoint; the Loom side and the EXP-V08 "same version IRI" check remain open, so decision 2 stays not done, as the Implementation evidence says. **Still not done:** D3's "report newly entailed classes before the change is accepted".
 
 **Earlier wording.** This entry replaced 9 sections on 2026-12-26; 2 of them said that they were not checked clause by clause or against the decision. Their full text, with test counts and moved line numbers, is in `git show 82fceb5d2:docs/adr/ADR-2128-published-ontology-carries-a-version-iri-and-scoped-property-signatures.md`; a pointer elsewhere in this record to a re-verification means that text.
+
+**Read since, on 2026-12-26 unless a line says otherwise.** Only what had changed in the cited files was read, not every clause again. What a line says of a commit holds for that commit.
+
+- **`6791e1e6e`, `mature` stays `mature` (read on 2026-12-27).** `turtle.rs` writes one more maturity level, so the content digest in `owl:versionIRI` changes at the next build of a vault that has `mature` pages. How the digest is made and which properties are signed did not change.
