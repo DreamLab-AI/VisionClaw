@@ -27,8 +27,8 @@ om-oracle <this fixture dir> 2 1794961600 > g2.json
    older `is_human_verified_with` is the vocabulary 2 reading and still accepts
    the `human:` prefix under 3.
 4. `cargo test -p vault-core --test ontomark_v3_parity -p visionclaw-domain --test ontomark_v3_parity`.
-   A difference that is not a bug in VisionClaw goes into `EXCEPTIONS` in the
-   vault-core test with its reason.
+   Only the retired `human:` spelling may differ (`RETIRED_SPELLING` in both
+   parity tests). A difference on `public` is a bug in one of the two.
 
 ## `Cargo.toml`
 
