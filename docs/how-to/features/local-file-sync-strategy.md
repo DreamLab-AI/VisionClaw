@@ -228,7 +228,7 @@ SYNC_BATCH_SIZE=50
 # GITHUB_REPO is the corpus repo NAME on GitHub (unchanged); its contents are an
 # Obsidian vault — see docs/VAULT-corpus-format.md. GITHUB_BASE_PATH lists the
 # vault roots; pages sit at each root.
-GITHUB_OWNER=jjohare
+GITHUB_OWNER=DreamLab-AI
 GITHUB_REPO=visionGraph
 GITHUB_BRANCH=main
 GITHUB_BASE_PATH=knowledge,working
