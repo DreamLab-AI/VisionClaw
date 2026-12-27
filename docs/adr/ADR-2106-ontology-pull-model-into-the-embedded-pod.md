@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 530709ae76e8990342f58e0067a5c5d7692399cc
+verified_commit: 5f7f83fd1f65849e3289052b26693120ba1cd510
 verified_paths: [src/services/ontology_generation.rs, .github/workflows/ontology-publish.yml, src/services/ontology_pull.rs, src/main.rs, scripts/ontology/pack-pod-resources.py, client/src/features/ontology/services/jss/contextLoader.ts, client/src/features/ontology/services/jss/schemaParser.ts, env.example, scripts/ontology/build-local-release.sh, docker-compose.unified.yml]
 owner: jjohare
 review_trigger: A pod that becomes reachable from CI (self-hosted runner or public endpoint); a change to the /public/ontology/ resource set; the release channel moving off GitHub (e.g. to the Loom or narrativegoldmine.com).
@@ -188,6 +188,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - **`9ec74c381`, the owner's answers.** `env.example` changed in one variable: `FORCE_FULL_SYNC` is 0 and has a comment. The clause that rests on this file, that the four `ONTOLOGY_PULL_*` variables are documented there, was read again: they are. It holds.
 - **`d40acfde3`.** `src/main.rs` adds one filter to the log and `env.example` changes comments on Jev only; the pull, its variables and its place after the pod state did not change. In `src/services/mod.rs` two feature gates had changed places in a merge; `ontology_pull` needs `solid-pod-embed` again and `ontology_checkpoint` does not, and the server builds without that feature. The clauses hold, and the difference recorded on 2026-12-26 (the browser does not fetch the ontology) stands.
 - **`530709ae7`, the class of a case leaves the log.** `main.rs` gives the log's writer one more step (`log_filter::without_case_names`), which replaces the class in the id of an elevation case. The pull of the ontology did not change.
+- **`5f7f83fd1`, the vault's new address (read on 2026-12-27).** `ontology-publish.yml` and `build-local-release.sh` take visionGraph from DreamLab-AI by default. The name goes into the manifest as a label (`pack-pod-resources.py:116`); the server compares `buildSha` and `sourceSha`, not the name, so the pull is as decided. Not run since the move: whether `ONTOLOGY_SOURCE_TOKEN` can read the new address is not known.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 
