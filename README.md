@@ -15,23 +15,25 @@ VisionClaw turns an identified Markdown-ontology corpus into a queryable, spatia
 Use it for ontology exploration, reviewing corpus changes, following agent activity or immersive discussion of a complex domain. The corpus, agent runtime, community review surface and grounding server have separate owners and deployment requirements in the [VisionFlow estate](https://github.com/DreamLab-AI/VisionFlow).
 
 <p align="center">
-  <img src="docs/assets/media/2026-10-31-headset-portals.gif" alt="Headset view of the VisionClaw XR client: a knowledge graph inside a spatial volume, with the other volumes visible as portals, under a starfield sky" width="432">
+  <img src="docs/assets/media/2026-10-31-headset-portals.gif" alt="Headset view of the VisionClaw XR client: a knowledge graph inside a spatial volume, with the other volumes visible as portals, under a starfield sky" width="520">
 </p>
 
-Headset session from 31 October 2026, sped up about 8× (6 minutes 15 seconds shown in 45). It is one eye from the desktop mirror of the Godot 4.8 OpenXR client, showing the enterable spatial volumes and portals ([ADR-2166](docs/adr/ADR-2166-spatial-volumes-can-be-entered-the-others-become-portals.md)) and the budgeted visual extras ([ADR-2167](docs/adr/ADR-2167-the-headsets-visual-extras-are-the-allocators-last-budgeted-layer.md)). It is a demonstration, not stereo or frame-rate acceptance evidence.
+*Godot 4.8 OpenXR headset session (31 October 2026, ~8× speed) showing enterable spatial volumes, portals ([ADR-2166](docs/adr/ADR-2166-spatial-volumes-can-be-entered-the-others-become-portals.md)) and budgeted visual extras ([ADR-2167](docs/adr/ADR-2167-the-headsets-visual-extras-are-the-allocators-last-budgeted-layer.md)).*
 
 <details>
-<summary><strong>Recorded immersive graph walkthrough, September 2026</strong></summary>
+<summary><strong>Desktop screenshots &amp; immersive walkthrough video</strong></summary>
+
+| Desktop ontology panel | Knowledge graph view |
+|---|---|
+| ![Desktop ontology panel showing classes, hierarchy and reasoning state](docs/screenshots/2026-09-02-desktop-ontology-panel.jpg) | ![Knowledge graph view showing connected concepts](docs/screenshots/2026-09-02-obsidian-graph-view.jpg) |
 
 https://github.com/user-attachments/assets/ffb75de6-8961-40f7-b73d-847c8ec8bb50
 
-109 seconds, no audio. It shows an earlier immersive graph session. It is historical media, not acceptance evidence for today's source, a particular headset model or every agent integration.
+*109-second immersive walkthrough (September 2026, no audio).*
 
 </details>
 
-**Review a change before it reaches the graph.** Inspect the proposed relationships, compare the named conclusions gained or lost and follow the proposal to its review record. Use the spatial view to discuss the affected concepts with colleagues.
-
-With the optional Stratum packages, members can follow backlinks in Rune Notes, edit code in a private browser session or inspect an approved Gaussian splat scene in SuperSplat.
+With optional [Stratum](https://github.com/DreamLab-AI/stratum) packages, members can also follow VisionGraph backlinks in Rune Notes, edit code in a private browser session or inspect an approved Gaussian splat scene in SuperSplat.
 
 ## Quick start
 
@@ -99,18 +101,16 @@ Desktop and Godot XR are **different clients** consuming shared wire contracts. 
 
 ## From a corpus to a reviewed change
 
-Start with a query you can repeat. If a thermometer appears among cameras, open the parent links that led there. Save the corpus generation and the query before changing the source.
+The [vault CLI](crates/vault/src) separates **proposing**, **certifying**, **applying** and **verifying** corpus edits so human reviewers and agents can inspect every semantic consequence before a note changes:
 
-| Question | Evidence to inspect |
+| Command | What it does |
 |---|---|
-| Why did the graph return this class? | Follow the supporting statements in the source notes. Use `vault certify` for derivations within the supported RDFS rules. |
-| What else would change? | Compare the named conclusions gained and lost with the proposed edit. Check the count of consequences excluded from the comparison. |
-| Who agreed to these bytes? | Match the signed decision to the proposal. A development record marked **no human signer** identifies an agent-held key. |
-| Did the correction reach readers? | Check the applied page or merged pull request, then repeat the query against the refreshed generation. |
+| `vault certify` | Produces an independent RDFS derivation certificate (`rdfs-certificate`) and compares named subclass closure against Whelk |
+| `vault propose` | Computes the consequence delta (named conclusions gained or lost) and submits a signed proposal + case ID to the forum |
+| `vault apply` | Checks that a valid signed decision stands for that proposal, then writes the page citing both events |
+| `vault verify` | Re-checks the cryptographic stamp on the applied note against the decision record |
 
-The [vault commands](https://github.com/DreamLab-AI/VisionClaw/tree/main/crates/vault/src) separate `propose`, `apply` and `verify`. The forum can accept a proposal before anyone reviews it. A reviewer can approve it before the writer runs. A page can pass verification while a reader still has the previous generation loaded.
-
-The current elevation queue is a specific ontology workflow, not a universal agent-control system. [Authority chain](docs/IDENTITY-authority-chain.md) and [data authority/erasure](docs/DATA-authority-erasure.md) explain how identity, policy and lifecycle constrain it.
+The current elevation queue is a dedicated ontology workflow governed by [authority chain](docs/IDENTITY-authority-chain.md) and [data authority/erasure](docs/DATA-authority-erasure.md) policies. A development record marked **no human signer** identifies an agent-held key and does not substitute for human approval.
 
 <details>
 <summary><strong>Certificates and proposal consequences</strong></summary>
@@ -186,7 +186,15 @@ The [work register](docs/TODO-unified.md), [known issues](docs/KNOWN_ISSUES.md) 
 
 ## Where it sits in VisionFlow
 
-[VisionFlow](https://github.com/DreamLab-AI/VisionFlow) owns the ecosystem map and compatibility records. [Ontomark](https://github.com/DreamLab-AI/ontomark) owns shared compilation; [knowledgeGraph](https://github.com/DreamLab-AI/knowledgeGraph) distributes the public corpus; [Loom](https://github.com/DreamLab-AI/loom) serves grounding. [Stratum](https://github.com/DreamLab-AI/stratum) runs agents (it replaced Agentbox, now a private repository, on 19 December 2026); [the forum kit](https://github.com/DreamLab-AI/nostr-rust-forum) supplies communication/review contracts; [solid-pod-rs](https://github.com/DreamLab-AI/solid-pod-rs) supplies tier-specific pod primitives. Shared identifiers do not make these one runtime or one licence scope.
+| Sibling | Relationship |
+|---|---|
+| [VisionFlow](https://github.com/DreamLab-AI/VisionFlow) | Ecosystem canon, compatibility matrix and cross-repo diagrams |
+| [Stratum](https://github.com/DreamLab-AI/stratum) (`0.1.0-alpha.31`, submodule pinned at `alpha.30`) | Sovereign multi-tenant agent runtime and coding workspaces (replaced private `agentbox` in December 2026) |
+| [Ontomark](https://github.com/DreamLab-AI/ontomark) (`0.17.2`) | Shared Markdown-to-RDF compiler, reasoner and `rdfs-certificate` crate |
+| [Codescape](https://github.com/DreamLab-AI/codescape) | Separate 3D code-graph sibling mounted as the `codescape/` submodule, sharing `visionclaw-wire` and CUDA PTX |
+| [nostr-rust-forum](https://github.com/DreamLab-AI/nostr-rust-forum) (`1.0.0-beta.29`) | Communication and signed governance event contract (`31400`–`31405`) |
+| [Loom](https://github.com/DreamLab-AI/loom) & [knowledgeGraph](https://github.com/DreamLab-AI/knowledgeGraph) | Generation-pinned grounding server and public corpus distribution |
+| [solid-pod-rs](https://github.com/DreamLab-AI/solid-pod-rs) (`0.5.0-alpha.30`) | Solid storage, WAC and `did:nostr` pod primitives |
 
 ## Documentation, contribution and licence
 
