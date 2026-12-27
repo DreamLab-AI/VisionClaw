@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 4f0f2d92a7e5e87e69e95ff4fddbcb4d982433e4
+verified_commit: fa820b71f71e8af6ab64c221d3f048fa6775bba2
 verified_paths: [crates/vault-core/src/promotion.rs, crates/vault-core/src/visibility.rs, crates/vault-core/src/page.rs, crates/vault-core/tests/ontomark_adversarial.rs, crates/vault-core/tests/visibility_rule.rs, crates/vault/src/projection.rs, crates/vault/src/build/publish.rs, crates/vault-core/src/roster.rs, crates/vault-core/src/lifecycle.rs, crates/vault-core/src/principal.rs, crates/vault-core/tests/ontomark_v3_parity.rs, crates/visionclaw-domain/tests/ontomark_v3_parity.rs, crates/vault/tests/journal_source_target.rs, crates/vault-core/src/vocabulary.rs, crates/vault-core/src/okf.rs, crates/vault/tests/vocabulary_2_refused.rs]
 owner: jjohare
 review_trigger: a vocabulary version after 3, or the corpus sync being taught to honour authored clocks
@@ -145,6 +145,7 @@ Later on 2026-12-26: The same method now reads the header value by value instead
 **Read since, on 2026-12-26 unless a line says otherwise.** Only what had changed in the cited files was read, not every clause again. What a line says of a commit holds for that commit.
 
 - **`3adb41e66`, decisions and backups.** The first point under **Differs** is settled: a generator is never human, filed under nobody included (`Roster::resolve_did`). The rule for one filed under a principal is the same line of code now. The corpus has no such entry today (its one generator that states `human` is filed under a principal), so no page changes. The clauses that rest on `roster.rs` were read again: a principal's own and `also` keys resolve as before, and a broken roster is still an error. They hold. The second point, the separate list of approvers of `vault apply`, stands (VC-ROSTER-GENERATOR-KIND).
+- **`fa820b71f`, ontomark's answers at v0.17.2 (read on 2026-12-27).** `golden.json` comes from ontomark v0.17.2 (`fc466f9`); its 39 pages are those already vendored. Five answers changed, all on what is public, all from yes to no: the pages where one field says public and another does not. VisionClaw read them so already, so both parity tests now ask for the same answer on every page, with no exceptions. The retired `human:` spelling is still a named difference.
 
   The two changes of this day, to `page.rs` and to `roster.rs`, met in a merge. Neither touches the other; `verified_commit` names the merge.
 
