@@ -99,11 +99,16 @@ Desktop and Godot XR are **different clients** consuming shared wire contracts. 
 
 ## From a corpus to a reviewed change
 
-1. Configure a corpus source and load the intended generation/projection. Markdown/frontmatter defines the authored ontology; runtime stores are derived application state.
-2. Query or explore the graph. GPU position and graph topology help inspection; layout does not prove a relationship or an assertion is correct.
-3. Prepare a change through the supported proposal path. Integrity checks, reasoning and authorisation have different purposes and produce different outcomes.
-4. Review the proposed bytes and consequences. The configured broker/forum path carries a signed decision; a permission decision is not a receipt that the mutation was applied.
-5. Apply through the owning workflow and observe its receipt or pull-request lifecycle. Merge observation requires the relevant credentials and polling configuration; creating a PR does not mean its contents are already in canon.
+Start with a query you can repeat. If a thermometer appears among cameras, open the parent links that led there. Save the corpus generation and the query before changing the source.
+
+| Question | Evidence to inspect |
+|---|---|
+| Why did the graph return this class? | Follow the supporting statements in the source notes. Use `vault certify` for derivations within the supported RDFS rules. |
+| What else would change? | Compare the named conclusions gained and lost with the proposed edit. Check the count of consequences excluded from the comparison. |
+| Who agreed to these bytes? | Match the signed decision to the proposal. A development record marked **no human signer** identifies an agent-held key. |
+| Did the correction reach readers? | Check the applied page or merged pull request, then repeat the query against the refreshed generation. |
+
+The [vault commands](https://github.com/DreamLab-AI/VisionClaw/tree/main/crates/vault/src) separate `propose`, `apply` and `verify`. The forum can accept a proposal before anyone reviews it. A reviewer can approve it before the writer runs. A page can pass verification while a reader still has the previous generation loaded.
 
 The current elevation queue is a specific ontology workflow, not a universal agent-control system. [Authority chain](docs/IDENTITY-authority-chain.md) and [data authority/erasure](docs/DATA-authority-erasure.md) explain how identity, policy and lifecycle constrain it.
 
