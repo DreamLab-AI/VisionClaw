@@ -284,6 +284,25 @@ fn prose_index_matches_the_python_pipeline_but_for_landscape_superset() {
     }
 }
 
+/// The class addresses of the fixture's pages whose header says
+/// `maturity: mature`.
+fn mature_pages_of_the_fixture() -> BTreeSet<String> {
+    let pages = std::fs::read_dir(golden_dir().join("fixture/knowledge")).expect("fixture");
+    pages
+        .map(|entry| entry.expect("entry").path())
+        .filter(|path| path.extension().is_some_and(|e| e == "md"))
+        .map(|path| read(&path))
+        .filter(|page| page.lines().any(|l| l.trim_end() == "maturity: mature"))
+        .map(|page| {
+            let slug = page
+                .lines()
+                .find_map(|l| l.strip_prefix("resource: urn:ngm:class:"))
+                .expect("a page of the fixture has its address");
+            format!("<https://narrativegoldmine.com/class/{}>", slug.trim())
+        })
+        .collect()
+}
+
 #[test]
 fn the_asserted_turtle_has_the_same_triples() {
     let (_scratch, out) = fixture_and_build();
@@ -313,29 +332,51 @@ fn the_asserted_turtle_has_the_same_triples() {
     actual.retain(|t| !t.starts_with("<http://www.w3.org/ns/prov#wasAttributedTo> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type>"));
 
     // The vocabulary allows `mature`; the reference did not know it and wrote
-    // `draft`. The level's own three triples go, and the pages that carry it
-    // are set back to what the reference wrote. Both are pinned by count.
-    let (level, instead) = ("individual/maturity-mature>", "individual/maturity-draft>");
-    let before = actual.len();
-    actual.retain(|t| !t.starts_with(&format!("<https://narrativegoldmine.com/{level}")));
-    assert_eq!(
-        before - actual.len(),
-        3,
-        "`mature` is declared as the other levels are ({DIVERGENCES})"
-    );
-    let kept: Vec<String> = actual
+    // `draft`. The level's three triples are compared as text, and so is the
+    // set of pages that carry it, which comes from their own headers. Only then
+    // is each page set back to what the reference wrote; `insert` refuses a page
+    // that says `draft` as well.
+    const MATURE: &str = "<https://narrativegoldmine.com/individual/maturity-mature>";
+    const HAS_MATURITY: &str = "<https://narrativegoldmine.com/ns/v1#hasMaturity>";
+    let declared: BTreeSet<String> = actual
         .iter()
-        .filter(|t| t.ends_with(level))
+        .filter(|t| t.starts_with(MATURE))
         .cloned()
         .collect();
+    let established = MATURE.replace("maturity-mature", "maturity-established");
+    let as_the_others: BTreeSet<String> = expected
+        .iter()
+        .filter(|t| t.starts_with(&established))
+        .map(|t| {
+            t.replace(&established, MATURE)
+                .replace("Established", "Mature")
+        })
+        .collect();
+    assert_eq!(as_the_others.len(), 3);
     assert_eq!(
-        kept.len(),
-        7,
-        "the fixture has seven mature pages ({DIVERGENCES})"
+        declared, as_the_others,
+        "`mature` is declared as the other levels are ({DIVERGENCES})"
     );
-    for triple in kept {
+    actual.retain(|t| !t.starts_with(MATURE));
+
+    let pages = mature_pages_of_the_fixture();
+    assert_eq!(pages.len(), 7, "the fixture has seven mature pages");
+    let carry: BTreeSet<String> = actual
+        .iter()
+        .filter(|t| t.ends_with(MATURE))
+        .cloned()
+        .collect();
+    let should: BTreeSet<String> = pages
+        .iter()
+        .map(|page| format!("{page} {HAS_MATURITY} {MATURE}"))
+        .collect();
+    assert_eq!(carry, should, "mature pages, and only those, say so");
+    for triple in carry {
         actual.remove(&triple);
-        actual.insert(triple.replace(level, instead));
+        assert!(
+            actual.insert(triple.replace("maturity-mature", "maturity-draft")),
+            "a page has two maturity levels: {triple}"
+        );
     }
 
     let missing: Vec<&String> = expected.difference(&actual).take(5).collect();

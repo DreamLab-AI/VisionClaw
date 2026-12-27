@@ -78,7 +78,8 @@ because they contradict v1.4.2:
 - **The `definition` is the content.** For 5,053 classes the fence is the only
   place the prose exists. It becomes the page's leading body paragraph, not a
   frontmatter key.
-- **The current build silently loses data.** 955 classes declare
+- **The build of that date silently lost data** (the first is fixed since
+  2026-12-27, `6791e1e6e`). 955 classes declare
   `maturity: mature`, which the Turtle emitter coerces to `draft`; 744 classes
   carry a `qualityScore` the parser never reads and publish `quality 0.0`; and 75
   relation edges across 34 predicates are dropped because `rel_map` has twelve
