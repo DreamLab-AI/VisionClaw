@@ -37,6 +37,7 @@ const DIVERGENCES: &str =
     "search-index labels (superset); ontology-inferred (Whelk, by contract); \
      prose-index cl (superset: markdown-form Current Landscape headings); \
      ontology.ttl drops owl:Thing property domain/range (ADR-2128); \
+     ontology.ttl keeps maturity `mature`, which the reference turned into `draft` (ADR-2112); \
      ontology.ttl declares prov:wasAttributedTo (per-class attribution, 2026-10-11); \
      attributedTo is the human director's real did:nostr, not the golden placeholder";
 
@@ -310,6 +311,33 @@ fn the_asserted_turtle_has_the_same_triples() {
     // per-class attribution it emits stays EL-conformant; the Python reference never
     // attributed classes, so the golden lacks the declaration.
     actual.retain(|t| !t.starts_with("<http://www.w3.org/ns/prov#wasAttributedTo> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type>"));
+
+    // The vocabulary allows `mature`; the reference did not know it and wrote
+    // `draft`. The level's own three triples go, and the pages that carry it
+    // are set back to what the reference wrote. Both are pinned by count.
+    let (level, instead) = ("individual/maturity-mature>", "individual/maturity-draft>");
+    let before = actual.len();
+    actual.retain(|t| !t.starts_with(&format!("<https://narrativegoldmine.com/{level}")));
+    assert_eq!(
+        before - actual.len(),
+        3,
+        "`mature` is declared as the other levels are ({DIVERGENCES})"
+    );
+    let kept: Vec<String> = actual
+        .iter()
+        .filter(|t| t.ends_with(level))
+        .cloned()
+        .collect();
+    assert_eq!(
+        kept.len(),
+        7,
+        "the fixture has seven mature pages ({DIVERGENCES})"
+    );
+    for triple in kept {
+        actual.remove(&triple);
+        actual.insert(triple.replace(level, instead));
+    }
+
     let missing: Vec<&String> = expected.difference(&actual).take(5).collect();
     let extra: Vec<&String> = actual.difference(&expected).take(5).collect();
     assert!(

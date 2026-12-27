@@ -63,6 +63,7 @@ pub use vault_core::consistency::{CATEGORY_SLUGS, DOMAIN_ROOT_SLUGS};
 /// The maturity levels declared as named individuals, so downstream code
 /// matches an IRI rather than a string.
 pub const MATURITY_LEVELS: &[(&str, &str)] = &[
+    ("mature", "Mature"),
     ("established", "Established"),
     ("emerging", "Emerging"),
     ("draft", "Draft"),
@@ -1193,6 +1194,33 @@ relations:
         assert!(ttl.contains("vc:sourceDomain \"spatial-computing\""));
         assert!(ttl.contains("vc:hasMaturity ngmi:maturity-established"));
         assert!(ttl.contains("vc:qualityScore \"0.35\"^^xsd:float"));
+    }
+
+    /// The six values the vocabulary allows (`ontology/vocabulary.yaml`,
+    /// `maturity`). `mature` was missing here, so those pages came out as
+    /// `draft`.
+    #[test]
+    fn every_maturity_the_vocabulary_allows_is_written_as_it_is() {
+        for level in [
+            "emerging",
+            "established",
+            "mature",
+            "draft",
+            "stub",
+            "deprecated",
+        ] {
+            let mut page = record("Knowledge Graph");
+            page.maturity = level.into();
+            let ttl = serialise(&build_graph(&corpus_of(vec![page]), &vocab(), true));
+            assert!(
+                ttl.contains(&format!("vc:hasMaturity ngmi:maturity-{level}")),
+                "{level}"
+            );
+            assert!(
+                ttl.contains(&format!("ngmi:maturity-{level} a owl:NamedIndividual")),
+                "{level} is not declared"
+            );
+        }
     }
 
     #[test]
