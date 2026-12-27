@@ -3,7 +3,7 @@
 //! The vault is read by two independent toolchains, so every rule that a
 //! header carries can drift between them. This test pins the two together over
 //! a shared fixture vault: ontomark's own vocabulary-3 fixture
-//! (`crates/ontomark-cli/tests/vocab-v3-vault` at ontomark `v0.10.0`, vendored byte-for-byte; see
+//! (`crates/ontomark-cli/tests/vocab-v3-vault` at ontomark `v0.17.2`, vendored byte-for-byte; see
 //! `tests/fixtures/ontomark-vocab-v3/README.md`) plus pages VisionClaw added for
 //! the cases the fixture does not reach. `golden.json` holds **ontomark's**
 //! answers for every page, produced by calling its predicates
@@ -12,7 +12,9 @@
 //! off the page. The test asserts VisionClaw's readers return the same.
 //!
 //! Where VisionClaw is deliberately different, the difference is named in
-//! [`FAIL_CLOSED`] or [`RETIRED_SPELLING`] with its reason; any other difference fails the build.
+//! [`RETIRED_SPELLING`] with its reason; any other difference fails the build.
+//! On what is public there is no exception: both give the same answer for
+//! every page.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -52,49 +54,6 @@ fn readings(vocab: &Vocabulary) -> [(&'static str, Option<&Vocabulary>); 2] {
 fn vocab() -> Vocabulary {
     Vocabulary::from_yaml_str("version: 3\n").unwrap()
 }
-
-/// Pages whose publication VisionClaw reads as NOT public where ontomark
-/// v0.10.0 (the release `golden.json` was produced by) reads them as public.
-/// `(page, golden column, reason)`. The reverse (public in VisionClaw,
-/// private in ontomark) is never allowed, with no exception list.
-///
-/// Every entry is a page where a field says "not public" beside one that says
-/// "public". ontomark's own rule now agrees with VisionClaw on all of them
-/// (`decide_public`, ontomark `86196d8`, 2026-12-20: a page is public only if
-/// no field says otherwise); they stay listed because the golden answers are
-/// v0.10.0's and are vendored, not regenerated here.
-const FAIL_CLOSED: &[(&str, &str, &str)] = &[
-    (
-        "working/VcConflictPublic",
-        "v3",
-        "`public: false` with `visibility: public`: ontomark v0.10.0 let `visibility` decide; \
-         VisionClaw fails closed and reports a conflict.",
-    ),
-    (
-        "knowledge/VcKnowledgePublicShared",
-        "v2",
-        "`public: true` with `visibility: shared` on a knowledge page: ontomark v0.10.0 ignored \
-         `visibility` there; VisionClaw (and ontomark since 86196d8) fails closed.",
-    ),
-    (
-        "knowledge/VcKnowledgePublicShared",
-        "v3",
-        "As with no vocabulary: a knowledge page is published by `public`, and `visibility: \
-         shared` vetoes it.",
-    ),
-    (
-        "working/VcConflictShared",
-        "v2",
-        "`public: true` with `visibility: shared` and no vocabulary: ontomark v0.10.0 ignored \
-         `visibility` there; VisionClaw (and ontomark since 86196d8) fails closed.",
-    ),
-    (
-        "working/VcUnknownVis",
-        "v2",
-        "`public: true` with `visibility: world` and no vocabulary: an unreadable \
-         `visibility` vetoes everywhere.",
-    ),
-];
 
 fn fixture() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/ontomark-vocab-v3")
@@ -137,9 +96,9 @@ fn roster() -> Roster {
 /// until these constants and that line name the new release, so a
 /// regeneration is always a visible diff. Do not regenerate from an unreleased
 /// ontomark.
-const GOLDEN_ONTOMARK_RELEASE: &str = "v0.10.0";
-const GOLDEN_ONTOMARK_COMMIT: &str = "fa173a183e65a29944becb6eb4d55b52b9ba6b06";
-const GOLDEN_SHA256: &str = "d315cc618c4a414e4ed7bc6496bb1f3fd10a5ef5ffd08e4e5635664df0e71e95";
+const GOLDEN_ONTOMARK_RELEASE: &str = "v0.17.2";
+const GOLDEN_ONTOMARK_COMMIT: &str = "fc466f9894d293e226663f8ba352abec42c39cba";
+const GOLDEN_SHA256: &str = "513cc21e30a593d26f2c0f880a64b55c33e7739cff954322a1a4a49079d9bcaf";
 
 #[test]
 fn golden_answers_name_the_release_that_produced_them() {
@@ -201,11 +160,9 @@ fn golden_covers_every_page_and_only_those() {
 }
 
 #[test]
-fn visibility_is_never_public_where_ontomark_keeps_a_page_private() {
+fn a_page_is_public_exactly_where_ontomark_says_so() {
     // Every page, with a vocabulary and without, in its own vault: the reader
-    // is given the rules ontomark's `is_public_under` applies, and must not
-    // read as public anything ontomark does not. Where it reads LESS (the
-    // fail-closed conflict) the page is named in FAIL_CLOSED.
+    // is given the rules ontomark's `is_public_under` applies.
     let (g, vocab) = (golden(), vocab());
     let mut compared = 0;
     for (id, fm) in pages() {
@@ -213,16 +170,7 @@ fn visibility_is_never_public_where_ontomark_keeps_a_page_private() {
             let rules = Rules::for_path(&id, vocabulary);
             let ours = visibility::is_public(&fm.map, rules);
             let want = g["pages"][&id][column]["public"].as_bool().unwrap();
-            assert!(
-                !ours || want,
-                "{id} ({column}): VisionClaw reads it as public, ontomark does not"
-            );
-            if ours != want {
-                assert!(
-                    FAIL_CLOSED.iter().any(|(p, v, _)| *p == id && *v == column),
-                    "{id} ({column}): ontomark says {want}, VisionClaw {ours}"
-                );
-            }
+            assert_eq!(ours, want, "{id} ({column}): VisionClaw, then ontomark");
             compared += 1;
         }
     }
@@ -382,7 +330,7 @@ fn every_stamp_in_the_retired_spelling_is_named_and_reported() {
 }
 
 /// What VisionClaw does with a journal named as a source target. ontomark
-/// (v0.10.0) resolves `urn:visionflow:page:<id>` and `[[2026-11-25]]` to the
+/// (v0.17.2) resolves `urn:visionflow:page:<id>` and `[[2026-11-25]]` to the
 /// journal; VisionClaw has no source-target resolution at all. A journal is
 /// `journals/` furniture: [`Vault::load`] keeps it in `journals`, outside the
 /// ontology `pages`, so it has no id a link or an urn could reach, and nothing

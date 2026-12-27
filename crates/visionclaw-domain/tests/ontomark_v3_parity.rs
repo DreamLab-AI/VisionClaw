@@ -37,21 +37,6 @@ fn golden() -> Value {
     serde_json::from_str(&std::fs::read_to_string(fixture().join("golden.json")).unwrap()).unwrap()
 }
 
-/// `(page, golden column)` where VisionClaw reads a page as NOT public
-/// although ontomark v0.10.0, which produced `golden.json`, read it as public.
-/// The reverse is never allowed. Each is a page where one field says "not
-/// public" beside one that says "public"; ontomark's own rule agrees with
-/// VisionClaw on all of them since its 2026-12-20 fail-closed ruling
-/// (`decide_public`, ontomark `86196d8`). The same list, with reasons, is
-/// `FAIL_CLOSED` in `vault-core/tests/ontomark_v3_parity.rs`.
-const FAIL_CLOSED: &[(&str, &str)] = &[
-    ("working/VcConflictPublic", "v3"),
-    ("knowledge/VcKnowledgePublicShared", "v2"),
-    ("knowledge/VcKnowledgePublicShared", "v3"),
-    ("working/VcConflictShared", "v2"),
-    ("working/VcUnknownVis", "v2"),
-];
-
 /// Pages with one stamp in the retired `human:` spelling, which ontomark still
 /// parses and VisionClaw reports as unreadable (`RETIRED_SPELLING` in the same
 /// vault-core test).
@@ -84,16 +69,7 @@ fn the_kg_gate_and_the_publisher_predicate_match_ontomark() {
                 "{id} {column}"
             );
             let ours = meta.is_kg_included();
-            assert!(
-                !ours || want,
-                "{id} ({column}): VisionClaw publishes a page ontomark keeps private"
-            );
-            if ours != want {
-                assert!(
-                    FAIL_CLOSED.contains(&(id.as_str(), column)),
-                    "{id} ({column}): ontomark {want}, VisionClaw {ours}"
-                );
-            }
+            assert_eq!(ours, want, "{id} ({column}): VisionClaw, then ontomark");
             public += usize::from(ours);
         }
     }
