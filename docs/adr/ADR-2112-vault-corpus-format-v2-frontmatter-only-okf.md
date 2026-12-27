@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: [ADR-2040]
 superseded_by: []
-verified_commit: 6791e1e6eb2eb4af64437185dd16b118556b6f7a
+verified_commit: adda41d9d06a8da73126c8d38e7842f612c4f260
 verified_paths: [crates/vault/src/validate.rs, crates/vault-core/src/vocabulary.rs, crates/vault/tests/golden_parity.rs]
 owner: jjohare
 review_trigger: "Activation (staged → live): PRD acceptance 2, one class count across Loom, VisionClaw and `vault build --stats` for the same generation; or the first Schema-level proposal against ontology/vocabulary.yaml, whichever is earlier"
@@ -303,3 +303,4 @@ Change of 2026-12-26 (`b4ebfd738`): the credential loop of `validate.rs` now ask
 **Read since, on 2026-12-26 unless a line says otherwise.** Only what had changed in the cited files was read, not every clause again. What a line says of a commit holds for that commit.
 
 - **`6791e1e6e`, `mature` stays `mature` (read on 2026-12-27).** The vault build writes the maturity `mature` as its own level, as this record decided; the list had never been given it. The comparison with the old reference names the difference and pins it: three triples that declare the level and seven pages of the fixture.
+- **`adda41d9d`, after review (read on 2026-12-27).** The comparison with the old reference takes the `mature` pages from their own headers and reads the three declaring triples as text.

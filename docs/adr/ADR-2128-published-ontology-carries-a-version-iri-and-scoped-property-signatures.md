@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 6791e1e6eb2eb4af64437185dd16b118556b6f7a
+verified_commit: adda41d9d06a8da73126c8d38e7842f612c4f260
 verified_paths: [crates/vault/src/build/turtle.rs, crates/vault/src/build/generation.rs, crates/vault/src/build/mod.rs, crates/vault-core/src/vocabulary.rs, crates/vault/tests/golden_parity.rs, crates/vault/tests/golden/README.md]
 owner: jjohare
 review_trigger: the first consumer pinning a versionIRI (agentbox ADR-2129); the first property given a non-Thing domain or range; any change to the ontology IRI itself
@@ -112,3 +112,4 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 **Read since, on 2026-12-26 unless a line says otherwise.** Only what had changed in the cited files was read, not every clause again. What a line says of a commit holds for that commit.
 
 - **`6791e1e6e`, `mature` stays `mature` (read on 2026-12-27).** `turtle.rs` writes one more maturity level, so the content digest in `owl:versionIRI` changes at the next build of a vault that has `mature` pages. How the digest is made and which properties are signed did not change.
+- **`adda41d9d`, after review (read on 2026-12-27).** Correction to the line above on `6791e1e6e`: the ontology digest, the tail of `owl:versionIRI`, changes at the next build of every vault, with `mature` pages or not, because the level is always declared. The digest over the pages does not change. The golden README names the difference.
