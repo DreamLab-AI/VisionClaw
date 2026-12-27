@@ -50,7 +50,7 @@ normative vocabulary) and `visionGraph/vault.toml` (the manifest).
 ### Corpus census (2026-09-22, `/home/devuser/workspace/visionGraph`)
 
 Measured by a pipeline-independent parse; full evidence in
-[`visionGraph/docs/fence-census-2026-09-22.md`](https://github.com/jjohare/visionGraph/blob/main/docs/fence-census-2026-09-22.md).
+[`visionGraph/docs/fence-census-2026-09-22.md`](https://github.com/DreamLab-AI/visionGraph/blob/main/docs/fence-census-2026-09-22.md).
 
 | Statistic | knowledge/ | working/ |
 |---|---|---|
