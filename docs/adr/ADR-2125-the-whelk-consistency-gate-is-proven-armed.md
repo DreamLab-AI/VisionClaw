@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 4add2aef4c9961434e9402482869bdd2ac02be29
+verified_commit: 6791e1e6eb2eb4af64437185dd16b118556b6f7a
 verified_paths: [crates/vault-core/src/consistency.rs, crates/vault-core/src/lib.rs, crates/vault/src/model.rs, crates/vault/src/build/turtle.rs, crates/vault/src/whelk.rs, crates/vault/src/validate.rs, crates/vault/src/build/mod.rs, crates/vault/src/propose.rs, crates/vault/tests/probe_consistency.rs, src/actors/elevation_actor.rs]
 owner: jjohare
 review_trigger: the `disjoint-with` key entering ontology/vocabulary.yaml; any proposal to re-enable domain-root disjointness; a WHELK_INCONSISTENT blocker firing on a real proposal
@@ -102,6 +102,7 @@ Change of 2026-12-26 (`b4ebfd738`): the credential loop of `validate.rs` now ask
 - **`3014b05ef`, one poll, and two points of the vault review.** `elevation_actor.rs` lost its copy of the pull-request poll. The consistency gate and its probe are untouched. The clauses hold.
 - **`d40acfde3`.** `src/actors/elevation_actor.rs`: applying a case moved into a method, and `run_consistency_gate` is still called on the signed draft before the pull request, with a block ending the case as failed (line 1998). A case whose text not everybody may see now ends or waits before it reaches the gate. The gate, its codes, the sibling rule and its probes did not change. The two differences recorded on 2026-12-26 stand. The other clauses hold.
 - **`4add2aef4`, a decision in the log without its reasoning.** `elevation_actor.rs` changes the reason stored for a request that is not sent again, and no longer logs the reasoning of a decision. The consistency gate and its probes did not change. The gate's own warning gives the number of classes that were already unsatisfiable, not their names; what it refuses did not change.
+- **`6791e1e6e`, `mature` stays `mature` (read on 2026-12-27).** `turtle.rs` changed in the list of maturity levels and in a test. The lists of roots and categories, the disjointness axioms and the reasoner's gate did not change.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

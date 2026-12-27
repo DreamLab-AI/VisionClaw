@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: e3a1adb8e9fd9c8b81956021bd4c25b97a4480ac
+verified_commit: 6791e1e6eb2eb4af64437185dd16b118556b6f7a
 verified_paths: [crates/vault-core/src/definition.rs, crates/vault-core/src/lib.rs, crates/vault-core/src/vocabulary.rs, crates/vault/src/whelk.rs, crates/vault/src/build/turtle.rs, crates/vault/src/build/mod.rs, crates/vault/src/validate.rs, crates/vault/src/model.rs, crates/vault/src/projection.rs, crates/vault/tests/defined_classes.rs]
 owner: jjohare
 review_trigger: the first `defines-as` key accepted into ontology/vocabulary.yaml; a corpus build whose wall time with Restrictions::Relevant exceeds the CI budget; any proposal to emit a non-EL class expression
@@ -130,6 +130,7 @@ Change of 2026-12-26 (`b4ebfd738`): the credential loop of `validate.rs` now ask
 **Read since, on 2026-12-26 unless a line says otherwise.** Only what had changed in the cited files was read, not every clause again. What a line says of a commit holds for that commit.
 
 - **`e3a1adb8e`, vault follow-ups.** `crates/vault-core/src/lib.rs` declares two modules, `history` and `verify`. Defined classes, the vocabulary and the reasoner are untouched. The clauses hold.
+- **`6791e1e6e`, `mature` stays `mature` (read on 2026-12-27).** `turtle.rs` changed in the list of maturity levels and in a test. How defined classes are written did not change.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 
