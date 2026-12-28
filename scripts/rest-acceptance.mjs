@@ -89,7 +89,9 @@ async function starts(name, change) {
   const before = await steps();
   await change();
   await sleep(1500);
-  const ran = (await steps()) - before;
+  // A reset counts from 0 again.
+  const after = await steps();
+  const ran = after < before ? after : after - before;
   check(`${name} starts it`, ran > 20, `${ran} steps`);
   await comesToRest(`after ${name}`);
 }

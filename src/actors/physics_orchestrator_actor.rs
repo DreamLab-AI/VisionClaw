@@ -2864,6 +2864,7 @@ mod freeze_switch_tests {
 
     /// Steps that left the graph still, as the GPU actor reports them.
     async fn finish_steps(addr: &Addr<PhysicsOrchestratorActor>, times: u32, may_rest: bool) {
+        use crate::actors::messages::PhysicsStepCompleted;
         for _ in 0..times {
             addr.send(PhysicsStepCompleted {
                 step_duration_ms: 1.0,
