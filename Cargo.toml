@@ -19,6 +19,7 @@ members = [
     "crates/visionclaw-jev",
     "crates/visionclaw-splat",
     "crates/visionclaw-backup",
+    "crates/visionclaw-candidate",
 ]
 # PRD-008: the Godot gdext client (xr-client/rust) is its own workspace context
 # (cdylib for the Quest APK, separate target). Exclude it from the server

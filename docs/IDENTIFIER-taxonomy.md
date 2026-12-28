@@ -1,10 +1,11 @@
 ---
 title: Identifier Taxonomy
 doc_id: VC-IDENTIFIERS
-version: 0.1.6
+version: 0.1.7
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.7 (2026-12-28): new kind `candidate` (ADR-2280, proposed; ADR-2021), an unscoped question about public pages, with its row and paragraph in section 1. No other grammar changed."
   - "0.1.6 (2026-12-24): `OntologyMutationService` is removed (ADR-2267), and with it its `execution:propose-*` mint. No grammar changed."
   - "0.1.5 (2026-12-24): stored node ids described; each sync reports different pages that share one. No id changes."
   - "0.1.4 (2026-12-23): line citations refreshed on the merged tree; no rule changed."
@@ -51,9 +52,13 @@ There is deliberately **no** `urn:visionclaw:agent` kind — an agent's identity
 | `kg` | `urn:visionclaw:kg:<hex-pubkey>:<sha256-12>` | owner-scoped, content-addressed KG node | `kg()` `:242`, `kg_with_address()` `:255` |
 | `bead` | `urn:visionclaw:bead:<hex-pubkey>:<sha256-12>` | owner-scoped, content-addressed | `bead()` `:265`, `bead_with_address()` `:284` |
 | `execution` | `urn:visionclaw:execution:<sha256-12>` | **unscoped** — owner travels in `owner_did` | `execution()` `:293` |
+| `candidate` | `urn:visionclaw:candidate:<sha256-12>` | unscoped question about public pages; not a graph node; never sent to anyone who may not see the candidate (ADR-2280) | `candidate()` |
 | `group` | `urn:visionclaw:group:<team>#members` | team-scoped membership ref | `group_members()` `:298` |
 | `room` | `urn:visionclaw:room:<sha256-12>` | unscoped XR presence room | `room()` `:308` |
 | `avatar` | `urn:visionclaw:avatar:<hex-pubkey>` | identity-bound 1:1 with a DID | `avatar()` `:313` |
+
+`candidate` hashes the versioned, length-prefixed bytes that ADR-2280 sets out: kind, pages and subject, never the
+generation or the method. The store keeps the full SHA-256 and refuses two questions under one id.
 
 Content addressing is `sha256-12-<12 lowercase hex>` — the first 6 bytes of a
 SHA-256 digest, byte-identical to the agentbox `sha12()` helper
@@ -87,7 +92,7 @@ named graphs remain the persistence named-graph IRIs and are not rewritten
 **Reconciliation with the §1 kind table (2026-09-05, ADR-2105 pass).** The two
 sections describe different planes and must not be read as competing kind lists.
 **No row of the §1 kind table mints `vc:{domain}/{slug}`, and none ever will**: §1
-enumerates the seven typed constructors of the durable persistence plane, and the
+enumerates the eight typed constructors of the durable persistence plane, and the
 only concept-bearing member is `concept` →
 `urn:visionclaw:concept:<domain>:<slug>`. §2 is a *rendering* plane, not a minting
 one — a `vc:` CURIE is produced by JSON-LD `@context` expansion at presentation

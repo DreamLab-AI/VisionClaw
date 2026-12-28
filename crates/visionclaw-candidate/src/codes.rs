@@ -1,0 +1,287 @@
+//! Closed lists of codes. Each code has a written form and one English wording,
+//! so that the desktop and the headset say the same (ADR-2282, point 1).
+
+use crate::CandidateError;
+
+/// A closed list: `ALL`, `as_str`, `wording`, `Display`, `FromStr`, and serde
+/// that refuses what is not in the list.
+macro_rules! codes {
+    ($(#[$meta:meta])* $name:ident, $what:literal {
+        $($(#[$vmeta:meta])* $variant:ident = $wire:literal, $words:literal;)+
+    }) => {
+        $(#[$meta])*
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+        pub enum $name {
+            $($(#[$vmeta])* $variant,)+
+        }
+
+        impl $name {
+            /// Every code, in the order of the list.
+            pub const ALL: &'static [Self] = &[$(Self::$variant,)+];
+
+            /// The written form, as in JSON.
+            #[must_use]
+            pub fn as_str(self) -> &'static str {
+                match self { $(Self::$variant => $wire,)+ }
+            }
+
+            /// The wording to show. Words in braces, such as `{first}`, are
+            /// for the reader to fill in from the question or the note.
+            #[must_use]
+            pub fn wording(self) -> &'static str {
+                match self { $(Self::$variant => $words,)+ }
+            }
+        }
+
+        impl std::fmt::Display for $name {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str(self.as_str())
+            }
+        }
+
+        impl std::str::FromStr for $name {
+            type Err = CandidateError;
+            fn from_str(s: &str) -> Result<Self, Self::Err> {
+                Self::ALL.iter().copied().find(|code| code.as_str() == s).ok_or_else(|| {
+                    CandidateError::UnknownCode {
+                        what: $what,
+                        got: s.chars().take(40).collect(),
+                        known: [$($wire),+].join(", "),
+                    }
+                })
+            }
+        }
+
+        impl serde::Serialize for $name {
+            fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+                serializer.serialize_str(self.as_str())
+            }
+        }
+
+        impl<'de> serde::Deserialize<'de> for $name {
+            fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+                <String as serde::Deserialize>::deserialize(deserializer)?
+                    .parse()
+                    .map_err(serde::de::Error::custom)
+            }
+        }
+    };
+}
+
+codes! {
+    /// The five kinds of candidate, (a) to (e) of ADR-2275. The written form is
+    /// part of the hashed bytes, so it never changes.
+    Kind, "kind of candidate" {
+        /// (a) Passages that disagree about one claim.
+        ConflictingEvidence = "conflicting-evidence", "Conflicting evidence";
+        /// (b) A step that may be missing between two linked pages.
+        MissingStep = "missing-step", "Missing step";
+        /// (c) A link that is not recorded.
+        MissingLink = "missing-link", "Missing link";
+        /// (d) A recorded link that is unexpected.
+        UnexpectedLink = "unexpected-link", "Unexpected link";
+        /// (e) A chain A–B–C whose ends are not linked.
+        OpenChain = "open-chain", "Open chain";
+    }
+}
+
+codes! {
+    /// What a person says about a candidate (ADR-2275, point 5). A verdict
+    /// changes nothing in the graph.
+    Verdict, "verdict" {
+        /// Worth following up. It approves nothing.
+        WorthPursuing = "worth-pursuing", "Worth pursuing";
+        /// Known already, here or elsewhere.
+        AlreadyKnown = "already-known", "Already known";
+        /// The answer to the question is no.
+        Wrong = "wrong", "Wrong";
+        /// The evidence does not settle it.
+        CannotTell = "cannot-tell", "Cannot tell";
+    }
+}
+
+codes! {
+    /// How a question is worded. It follows from the question
+    /// ([`Question::code`](crate::Question::code)); no method chooses it.
+    ///
+    /// `{first}`, `{step}`, `{middle}` and `{other}` are pages of the question
+    /// in their order; `{relation}` is its relation; `{subject}` and `{object}`
+    /// belong to a claim.
+    QuestionCode, "question code" {
+        /// A conflict about a relation.
+        ConflictOnRelation = "conflict-on-relation",
+            "Do these pages disagree about \u{201c}{subject} {relation} {object}\u{201d}?";
+        /// A conflict about a claim in words, of which only the digest is kept.
+        ConflictOnText = "conflict-on-text", "Do these passages disagree?";
+        /// A missing step that no page is proposed for.
+        StepUnknown = "step-unknown",
+            "{first} and {other} are linked by \u{201c}{relation}\u{201d}. Is there a step missing between them?";
+        /// A missing step with a proposed page.
+        StepProposed = "step-proposed",
+            "{first} and {other} are linked by \u{201c}{relation}\u{201d}. Is {step} a missing step between them?";
+        /// Two pages and no relation.
+        LinkUnstated = "link-unstated", "Is something missing between {first} and {other}?";
+        /// Two pages and a relation that is not recorded.
+        LinkNamed = "link-named",
+            "\u{201c}{relation}\u{201d} is not recorded between {first} and {other}. Should it be?";
+        /// A recorded link that is in question.
+        RecordedLink = "recorded-link",
+            "\u{201c}{relation}\u{201d} is recorded between {first} and {other}. Does it hold?";
+        /// A chain, and no relation for its ends.
+        ChainUnstated = "chain-unstated",
+            "{middle} is linked with {first} and with {other}. Is something missing between {first} and {other}?";
+        /// A chain, and a relation asked about between its ends.
+        ChainNamed = "chain-named",
+            "{middle} is linked with {first} and with {other}. \u{201c}{relation}\u{201d} is not recorded between {first} and {other}. Should it be?";
+    }
+}
+
+codes! {
+    /// Evidence against a candidate that is no passage. `{pages}` are the pages
+    /// of the note.
+    CounterCode, "counter-evidence code" {
+        /// What joins the ends are pages that link to very many others.
+        JoinedByHubs = "joined-by-hubs",
+            "What joins these pages links to very many others: {pages}.";
+        /// The pages are linked already, by another relation.
+        LinkedOtherwise = "linked-otherwise",
+            "These pages are already linked by another relation: {pages}.";
+        /// The passages rest on one source, so they are not independent.
+        OneSource = "one-source", "The passages on these pages rest on one source: {pages}.";
+        /// The pages may use one word for different things.
+        DifferentMeaning = "different-meaning",
+            "These pages may use the same word for different things: {pages}.";
+        /// The passages may speak of different times or conditions.
+        DifferentScope = "different-scope",
+            "These pages may speak of different times or conditions: {pages}.";
+    }
+}
+
+codes! {
+    /// What would show that the answer to the question is no. `{pages}` are the
+    /// pages of the note.
+    DisproofCode, "disproof code" {
+        /// A source that denies the relation.
+        SourceDenies = "source-denies",
+            "A reliable source that says the relation does not hold: {pages}.";
+        /// The pages are about different things after all.
+        MeaningsDiffer = "meanings-differ",
+            "Showing that the pages use one word for different things: {pages}.";
+        /// Nothing lies between the pages: the link is direct.
+        LinkIsDirect = "link-is-direct",
+            "Showing that nothing lies between these pages: {pages}.";
+        /// The passages can both be true.
+        BothCanHold = "both-can-hold", "Showing that both passages can be true: {pages}.";
+        /// The recorded link has a good source.
+        LinkIsSourced = "link-is-sourced",
+            "A reliable source for the recorded link: {pages}.";
+    }
+}
+
+codes! {
+    /// A part of the evidence that is missing. Worked out from the evidence
+    /// ([`Evidence::missing`](crate::Evidence::missing)), never stated by a method.
+    MissingCode, "missing-part code" {
+        /// No passage for it.
+        NoPassageFor = "no-passage-for", "No passage for it was found.";
+        /// No passage and no note against it.
+        NoEvidenceAgainst = "no-evidence-against", "No evidence against it was found.";
+        /// No path of recorded links.
+        NoPath = "no-path", "No path of recorded links is given.";
+        /// Every passage is from the corpus itself.
+        NoOutsideSource = "no-outside-source", "No source outside the corpus is given.";
+        /// A web address that the run held no copy of.
+        UrlNotChecked = "url-not-checked", "A web source was not checked.";
+        /// Nothing says what would disprove it.
+        NoDisproof = "no-disproof", "What would disprove it is not stated.";
+    }
+}
+
+codes! {
+    /// The level of novelty of ADR-2276, point 8.
+    Novelty, "novelty level" {
+        /// Stated in the material.
+        D0 = "D0", "Stated in the material";
+        /// Reworded.
+        D1 = "D1", "Reworded";
+        /// Follows by logic.
+        D2 = "D2", "Follows by logic";
+        /// Confirmed by a source outside the corpus.
+        D3 = "D3", "Confirmed by a source outside the corpus";
+        /// Supported but not confirmed.
+        D4 = "D4", "Supported but not confirmed";
+        /// New and independently confirmed.
+        D5 = "D5", "New and independently confirmed";
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn written_forms_that_are_hashed_or_stored() {
+        let kinds: Vec<_> = Kind::ALL.iter().map(|k| k.as_str()).collect();
+        assert_eq!(
+            kinds,
+            [
+                "conflicting-evidence",
+                "missing-step",
+                "missing-link",
+                "unexpected-link",
+                "open-chain"
+            ]
+        );
+        let verdicts: Vec<_> = Verdict::ALL.iter().map(|v| v.as_str()).collect();
+        assert_eq!(
+            verdicts,
+            ["worth-pursuing", "already-known", "wrong", "cannot-tell"]
+        );
+    }
+
+    /// Reads back every code of a list and refuses another.
+    macro_rules! round_trips {
+        ($($name:ident),+) => {$(
+            for &code in $name::ALL {
+                assert_eq!(code.as_str().parse(), Ok(code));
+                let json = serde_json::to_string(&code).unwrap();
+                assert_eq!(serde_json::from_str::<$name>(&json).unwrap(), code);
+                assert!(!code.wording().is_empty());
+            }
+            assert!(serde_json::from_str::<$name>("\"no such code\"").is_err());
+        )+};
+    }
+
+    #[test]
+    fn every_code_reads_back() {
+        round_trips!(
+            Kind,
+            Verdict,
+            QuestionCode,
+            CounterCode,
+            DisproofCode,
+            MissingCode,
+            Novelty
+        );
+    }
+
+    #[test]
+    fn an_unknown_code_is_named() {
+        let error = serde_json::from_str::<Kind>("\"shared-structure\"").unwrap_err();
+        let text = error.to_string();
+        assert!(
+            text.contains(r#"unknown kind of candidate "shared-structure""#),
+            "{text}"
+        );
+        assert!(text.contains("open-chain"), "{text}");
+    }
+
+    /// ADR-2127: what is not recorded is never called false.
+    #[test]
+    fn no_wording_calls_a_missing_link_false() {
+        for code in QuestionCode::ALL {
+            assert!(!code.wording().to_lowercase().contains("false"), "{code}");
+            assert!(code.wording().ends_with('?'), "{code}");
+        }
+    }
+}
