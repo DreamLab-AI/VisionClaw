@@ -668,3 +668,9 @@ and eight choices made exact, all found while the synthetic tests of section 14 
 
 *Generator, not the test:* the below-δ synthetic vault was retuned against the registered scoring code, because its
 SN gain had come out at 0.0035 where the row asks for about 0.01.
+
+**D3 (28 December 2026; no score seen).** An addition to the prior exposure of section 16, found while the write-up
+was drafted. Reported, not verified: on 19 November one language model judged 12 proposed pairs per method on an
+earlier snapshot, and all 12 proposals of a text-similarity method were duplicate or alias pages. It is part of the
+unrecorded internal check of item 3. It bears on TS and on the exclusion of equivalents (4.2), and changed nothing
+in this protocol.
