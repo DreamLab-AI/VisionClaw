@@ -1,7 +1,7 @@
 ---
 title: VisionClaw Current Architecture Baseline
 doc_id: VC-BASELINE
-version: 0.4.16
+version: 0.4.17
 status: draft-for-ratification
 verified_commit: 
 date: 2026-08-31
@@ -20,6 +20,7 @@ sources:
   - crates/visionclaw-protocol/src/lib.rs
   - src/utils/binary_protocol.rs
 changelog:
+  - "0.4.17 (2026-12-28): the co-analysis interface may be built and tested before a method passes, off by default and never on in production (ADR-2279 to ADR-2282, proposed). No invariant changed."
   - "0.4.16 (2026-12-28): typed decisions never go to the cloud vendor; every item needs a backend declared local (ADR-2148 amendment)."
   - "0.4.15 (2026-12-28): the citation of the V5 envelope points at the server encoder; the settings codec it named is deleted (ADR-2238)."
   - "0.4.14 (2026-12-28): proposed co-analysis and lexical-hygiene pack noted (ADR-2275 to ADR-2278, proposed, not built). No invariant changed."
@@ -488,7 +489,11 @@ Nothing below exists in code, and no invariant above changes.
 - **Layout value is tested against a meaningless decoy** ([ADR-2277](adr/ADR-2277-whether-the-picture-helps-is-tested-against-a-meaningless-layout.md)): desk study comparing search/tables, normal layout and the same picture with positions swapped, on valid and false finds per hour, with bounds set beforehand, followed by headset and nominal-pair collaboration studies only if prior stages justify them.
 - **Lexical variants and homonyms are separated from concepts** ([ADR-2278](adr/ADR-2278-lexical-variants-and-homonyms-are-separated-from-concepts.md)): visionGraph's own check already refuses unreviewed title collisions; if the census shows that names still cost enough, one table and one rule for "same name" separate names from OWL classes before candidates are generated.
 
-No product interface is built before a method passes ADR-2276; store ownership, URN registration, multi-principal ownership and any cross-node federation key custody remain gated follow-on records.
+The interface is built and tested before a method passes ADR-2276, by the owner's decision of 28 December 2026
+([ADR-2279](adr/ADR-2279-the-co-analysis-interface-is-built-before-a-method-passes-and-stays-off.md)). It is off by
+default and always off in production. Store, identifier and erasure are in ADR-2280, routes and the blind rule in
+ADR-2281, both clients in ADR-2282. Delegated agent identity, private or team pages and key custody between nodes stay
+gated follow-on records.
 
 ## Invariants (must not silently change)
 

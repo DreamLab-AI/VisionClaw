@@ -9,7 +9,7 @@ supersedes: []
 superseded_by: []
 verified_commit:
 verified_paths: []
-relates: [ADR-2147, ADR-2113, ADR-2174, ADR-2204, ADR-2206, ADR-2275, ADR-2277, ADR-2278]
+relates: [ADR-2147, ADR-2113, ADR-2174, ADR-2204, ADR-2206, ADR-2275, ADR-2277, ADR-2278, ADR-2279]
 owner: jjohare
 review_trigger: "The census is published, the first scored run ends, or the corpus gains links from a new bulk import."
 repo: visionclaw
@@ -44,8 +44,8 @@ against 3% for similar unlinked pairs. "Finding" such a link again may only repe
    useful gain. Intervals use a paired page-cluster bootstrap (resampling pages, not pairs, with induced-pair
    weights defined without self-pairs), widened by Bonferroni's correction for the methods registered within the
    kind. That interval decides. One corrected for all kinds together is reported beside it, and a method that
-   passes only the first is provisional: it may be run again on a new snapshot, but opens no way to an
-   interface. If the simple method does as well, it is used.
+   passes only the first is provisional: it may be run again on a new snapshot, but does not allow the
+   interface of ADR-2279 to be switched on for users. If the simple method does as well, it is used.
 4. **Chance is measured** where links are the evidence. Inverse and repeated links are merged into one record per
    pair, and pairs are shuffled with their relations, keeping each page's number of neighbours. Further shuffles
    keep the pair of domains, or of stamped tools. The report shows what each shuffle kept. An effect that vanishes

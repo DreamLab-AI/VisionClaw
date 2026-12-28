@@ -9,7 +9,7 @@ supersedes: []
 superseded_by: []
 verified_commit:
 verified_paths: []
-relates: [ADR-2010, ADR-2021, ADR-2110, ADR-2113, ADR-2116, ADR-2127, ADR-2147, ADR-2204, ADR-2206, ADR-2234, ADR-2236, ADR-2260, ADR-2262, ADR-2276, ADR-2277, ADR-2278]
+relates: [ADR-2010, ADR-2021, ADR-2110, ADR-2113, ADR-2116, ADR-2127, ADR-2147, ADR-2204, ADR-2206, ADR-2234, ADR-2236, ADR-2260, ADR-2262, ADR-2276, ADR-2277, ADR-2278, ADR-2279, ADR-2280, ADR-2281, ADR-2282]
 owner: jjohare
 review_trigger: "The first discovery method passes the tests of ADR-2276, or none does and work stops."
 repo: visionclaw
@@ -59,10 +59,10 @@ It may be true and unrecorded, false, unknown, recorded elsewhere, too weak to s
      page is withdrawn or made private, every candidate naming it is erased with no trace, so that its absence
      says nothing. The id could be matched to a page by guessing, so it stays in the store and its replies to
      those who may see the candidate.
-   - The store, its owner, retention and backups enter `DATA-authority-erasure.md` before the first run.
+   - The store, its owner, retention and backups enter `DATA-authority-erasure.md` before the first candidate is stored.
 5. **Investigating together.** A candidate opens in the shared room (ADR-2260), at a desk or in a headset, drawn
-   so that it cannot be taken for a recorded link. An agent may gather passages for and against, each backed by
-   a verifiable `(page_id or URL, location, content_digest)` reference rather than an ungrounded summary. Only a
+   so that it cannot be taken for a recorded link. In a later version, under its own record, an agent may gather
+   passages for and against, each backed by a verifiable `(page_id or URL, location, content_digest)` reference rather than an ungrounded summary. Only a
    signed-in person whom an administrator has given a role of `Editor` or above gives a verdict; in a private
    room they must also be on its list. The default role, `PRESENCE_ADMIT_ANY_KEY` and a place on a list do not
    count by themselves (ADR-2010, ADR-2236). The verdicts are: worth pursuing, already known, wrong, or cannot
@@ -84,12 +84,12 @@ It may be true and unrecorded, false, unknown, recorded elsewhere, too weak to s
   one panel. The routes enter `PROTOCOL-registry.md` when they are built. Existing GPU results are reused where a
   CPU reference confirms them; Python is allowed for one-off analysis, not in the product.
 - Only 2,783 of 9,900 public pages list a source. Most candidates will need reading outside the corpus.
-- No product interface is built before a method passes ADR-2276; a provisional pass is not enough. If none does,
-  this record is rejected.
-- If a method passes ADR-2276, follow-on ADRs (not drafted before that gate) settle: (i) the candidate store,
-  URN grammar, erasure path and mounted proposal-handoff UI; (ii) per-node ownership, session scoping and
-  delegated agent identity for private/team co-analysis; and (iii) federation key custody if cross-node
-  co-analysis is adopted.
+- The interface may be built and tested before a method passes ADR-2276, but stays off by default and is never on in
+  production until one does (owner decision of 28 December 2026, ADR-2279). A provisional pass is not enough. If none
+  passes, this record is rejected and the interface is deleted.
+- The store, identifier, erasure, routes and interface are settled in ADR-2280 to ADR-2282. If a method passes
+  ADR-2276, follow-on ADRs settle: (i) per-node ownership, session scoping and delegated agent identity for private or
+  team co-analysis; and (ii) federation key custody if cross-node co-analysis is adopted.
 
 ## Verification
 Nothing is built. Counts are from the public pages of visionGraph `2ca362545`, taken on 28 December 2026 with a

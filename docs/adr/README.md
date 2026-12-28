@@ -54,7 +54,7 @@ The [estate status/evidence contract](../../../VisionFlow/docs/architecture/adr-
 **Looking for a feature that is gone?** [ADR-2238](ADR-2238-retired-code-is-deleted-and-indexed-by-commit.md)
 lists retired code by feature, for every domain, with what replaced it and the commit to mine.
 
-_198 record(s). Regenerate with_ `node scripts/adr-index-gen.js docs/adr`.
+_202 record(s). Regenerate with_ `node scripts/adr-index-gen.js docs/adr`.
 
 | ID | Title | Domain | Date | Decision | Impl | Activation | Supersedes | Superseded by | Owner | Repo |
 |----|-------|--------|------|----------|------|------------|------------|---------------|-------|------|
@@ -256,3 +256,7 @@ _198 record(s). Regenerate with_ `node scripts/adr-index-gen.js docs/adr`.
 | [ADR-2276](ADR-2276-a-discovery-method-must-beat-the-simplest-one.md) | A discovery method must beat the simplest method that could have found the same thing | BASELINE-architecture | 2026-12-28 | proposed | none | inactive | — | — | jjohare | visionclaw |
 | [ADR-2277](ADR-2277-whether-the-picture-helps-is-tested-against-a-meaningless-layout.md) | Whether the picture helps people discover is tested against a meaningless layout | BASELINE-architecture | 2026-12-28 | proposed | none | inactive | — | — | jjohare | visionclaw |
 | [ADR-2278](ADR-2278-lexical-variants-and-homonyms-are-separated-from-concepts.md) | Lexical variants and homonyms are separated from concepts before analysis | BASELINE-architecture | 2026-12-28 | proposed | none | inactive | — | — | jjohare | visionclaw |
+| [ADR-2279](ADR-2279-the-co-analysis-interface-is-built-before-a-method-passes-and-stays-off.md) | The co-analysis interface is built and tested before a method passes, and stays off | BASELINE-architecture | 2026-12-28 | proposed | none | inactive | — | — | jjohare | visionclaw |
+| [ADR-2280](ADR-2280-candidates-have-their-own-store-identifier-and-erasure.md) | Candidates have their own store, identifier and erasure | DATA-authority-erasure | 2026-12-28 | proposed | none | inactive | — | — | jjohare | visionclaw |
+| [ADR-2281](ADR-2281-candidate-routes-are-for-editors-and-blind-until-a-verdict.md) | Candidate routes are for Editors, and blind until a verdict | IDENTITY-authority-chain | 2026-12-28 | proposed | none | inactive | — | — | jjohare | visionclaw |
+| [ADR-2282](ADR-2282-a-candidate-is-shown-as-a-question-at-the-desk-and-in-the-headset.md) | A candidate is shown as a question, at the desk and in the headset | XR-client | 2026-12-28 | proposed | none | inactive | — | — | jjohare | visionclaw |
