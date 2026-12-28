@@ -875,17 +875,6 @@ impl ForceComputeActor {
             .collect()
     }
 
-    /// Compute per-node DAG hierarchy ranks via cycle-safe multi-source BFS over
-    /// the directed hierarchy edges (PHASE 2). `hierarchy_edges` are `(parent_idx,
-    /// child_idx)` pairs (for `subClassOf`: parent = superclass = edge.target,
-    /// child = subclass = edge.source). Roots (rank 0) are hierarchy nodes that
-    /// are never a child; BFS assigns rank = depth from the nearest root. Back- and
-    /// cross-edges are ignored via the visited set (cycle-safe). Nodes not in any
-    /// hierarchy edge, or unreachable, get rank `-1.0` (no radial bias applied).
-    ///
-    /// If the hierarchy is non-empty but has no natural root (a pure cycle), the
-    /// lowest-index participating node is seeded as a root so the layer assignment
-    /// is deterministic rather than empty. Pure/actor-free for unit testing.
     /// The `(parent_idx, child_idx)` pairs the DAG ranker layers, mapped from
     /// graph node IDs to GPU indices. An edge whose endpoint is not on the GPU
     /// is skipped. Pure/actor-free for unit testing.
@@ -916,6 +905,37 @@ impl ForceComputeActor {
             .collect()
     }
 
+    /// The links the radial shells go by and the shell of each node: the links of the heights
+    /// ([`SemanticForcesEngine::hierarchy`]), ranked by the shortest way from a root.
+    ///
+    /// [`SemanticForcesEngine::hierarchy`]: crate::gpu::semantic_forces::SemanticForcesEngine::hierarchy
+    pub(crate) fn radial_ranks(
+        graph: &visionclaw_domain::models::graph::GraphData,
+        node_indices: &std::collections::HashMap<u32, usize>,
+        num_nodes: usize,
+    ) -> (Vec<(usize, usize)>, Vec<f32>) {
+        let (pairs, linked) = crate::gpu::semantic_forces::SemanticForcesEngine::hierarchy(
+            graph,
+            node_indices,
+            num_nodes,
+        );
+        let mut ranks = Self::compute_dag_ranks(num_nodes, &pairs);
+        for (rank, _) in ranks.iter_mut().zip(linked).filter(|(_, linked)| !linked) {
+            *rank = -1.0;
+        }
+        (pairs, ranks)
+    }
+
+    /// Compute per-node DAG hierarchy ranks via cycle-safe multi-source BFS over
+    /// the directed hierarchy edges (PHASE 2). `hierarchy_edges` are `(parent_idx,
+    /// child_idx)` pairs (for `subClassOf`: parent = superclass = edge.target,
+    /// child = subclass = edge.source). Roots (rank 0) are hierarchy nodes that
+    /// are never a child; BFS assigns rank = depth from the nearest root. Back- and
+    /// cross-edges are ignored via the visited set (cycle-safe). Nodes not in any
+    /// hierarchy edge, or unreachable, get rank `-1.0` (no radial bias applied).
+    ///
+    /// A cycle no root leads to is entered at its lowest index, so its ranks are
+    /// deterministic rather than empty. Pure/actor-free for unit testing.
     fn compute_dag_ranks(num_nodes: usize, hierarchy_edges: &[(usize, usize)]) -> Vec<f32> {
         let mut ranks = vec![-1.0f32; num_nodes];
         if num_nodes == 0 || hierarchy_edges.is_empty() {
@@ -944,25 +964,28 @@ impl ForceComputeActor {
             }
         }
 
-        // Pure-cycle fallback: no natural root but edges exist → seed the lowest
-        // participating index so the layout still gets a deterministic layering.
-        if queue.is_empty() {
-            if let Some(seed) = (0..num_nodes).find(|&i| in_hierarchy[i]) {
-                ranks[seed] = 0.0;
-                queue.push_back(seed);
-            }
-        }
-
         // Multi-source BFS: first visit fixes the (shortest-depth) rank; the
         // visited guard (rank already set) skips back-/cross-edges → cycle-safe.
-        while let Some(node) = queue.pop_front() {
-            let next_rank = ranks[node] + 1.0;
-            for &child in &children[node] {
-                if ranks[child] < 0.0 {
-                    ranks[child] = next_rank;
-                    queue.push_back(child);
+        // What only a cycle leads to has no root: its lowest index becomes one, whatever other
+        // roots the graph has, so that one part of the graph never decides about another.
+        let mut next_seed = 0;
+        loop {
+            while let Some(node) = queue.pop_front() {
+                let next_rank = ranks[node] + 1.0;
+                for &child in &children[node] {
+                    if ranks[child] < 0.0 {
+                        ranks[child] = next_rank;
+                        queue.push_back(child);
+                    }
                 }
             }
+            let Some(seed) = (next_seed..num_nodes).find(|&i| in_hierarchy[i] && ranks[i] < 0.0)
+            else {
+                break;
+            };
+            next_seed = seed + 1;
+            ranks[seed] = 0.0;
+            queue.push_back(seed);
         }
 
         ranks
@@ -1658,9 +1681,9 @@ impl ForceComputeActor {
                 // itself stays inert until dagBiasK > 0, so uploading ranks
                 // unconditionally is safe and keeps them ready for a later toggle.
                 if let Some(ref graph_data) = self.pending_graph_data {
-                    let hierarchy_edges = Self::hierarchy_pairs(&graph_data.edges, &node_indices);
+                    let (hierarchy_edges, ranks) =
+                        Self::radial_ranks(graph_data, &node_indices, num_nodes);
                     if !hierarchy_edges.is_empty() {
-                        let ranks = Self::compute_dag_ranks(num_nodes, &hierarchy_edges);
                         let ranked = ranks.iter().filter(|&&r| r >= 0.0).count();
                         let max_rank = ranks.iter().cloned().fold(-1.0f32, f32::max);
                         // ADR-141 P3: cache ranks so SetRadialLayout { DagRank } can
@@ -5795,6 +5818,10 @@ mod dag_rank_tests {
         assert_eq!(ranks[1], 1.0);
         assert_eq!(ranks[2], 2.0);
         assert!(ranks.iter().all(|r| *r >= 0.0), "no node left unranked");
+
+        // Another part of the graph, with a root of its own, changes nothing about it.
+        let ranks = FCA::compute_dag_ranks(5, &[(0, 1), (1, 2), (2, 0), (3, 4)]);
+        assert_eq!(ranks, vec![0.0, 1.0, 2.0, 0.0, 1.0]);
     }
 }
 

@@ -272,23 +272,40 @@ impl SemanticForcesEngine {
     pub(crate) fn levels(graph: &GraphData) -> Vec<i32> {
         let index_of = graph.nodes.iter().enumerate();
         let index_of = index_of.map(|(i, n)| (n.id, i)).collect();
-        let public = graph.nodes.iter().map(|n| node_is_visible(n, None));
-        let public: Vec<bool> = public.collect();
-        let mut pairs = ForceComputeActor::hierarchy_pairs(&graph.edges, &index_of);
-        pairs.retain(|&(parent, child)| parent != child && (public[parent] || !public[child]));
+        let (pairs, linked) = Self::hierarchy(graph, &index_of, graph.nodes.len());
         let ids: Vec<u32> = graph.nodes.iter().map(|n| n.id).collect();
         let mut levels = Self::longest_ways_down(&ids, &pairs);
-        // A public class whose only subclasses are hidden has no level, for the owner too: 0 where
-        // a stranger's graph gives -1 would say that they are there.
+        for (level, _) in levels.iter_mut().zip(linked).filter(|(_, linked)| !linked) {
+            *level = -1;
+        }
+        levels
+    }
+
+    /// The links both layouts of the hierarchy go by, the heights and the radial shells: the
+    /// `(parent, child)` pairs by `index_of`, and for each of the `count` places whether its node
+    /// may have a level at all.
+    ///
+    /// A public class whose only subclasses are hidden has none, for the owner too: 0 where a
+    /// stranger's graph gives -1 would say that they are there.
+    pub(crate) fn hierarchy(
+        graph: &GraphData,
+        index_of: &HashMap<u32, usize>,
+        count: usize,
+    ) -> (Vec<(usize, usize)>, Vec<bool>) {
+        let mut public = vec![false; count];
+        for node in &graph.nodes {
+            if let Some(&i) = index_of.get(&node.id) {
+                public[i] = node_is_visible(node, None);
+            }
+        }
+        let mut pairs = ForceComputeActor::hierarchy_pairs(&graph.edges, index_of);
+        pairs.retain(|&(parent, child)| parent != child && (public[parent] || !public[child]));
         let mut linked: Vec<bool> = public.iter().map(|public| !public).collect();
         for &(parent, child) in pairs.iter().filter(|(_, child)| public[*child]) {
             linked[parent] = true;
             linked[child] = true;
         }
-        for (level, _) in levels.iter_mut().zip(linked).filter(|(_, linked)| !linked) {
-            *level = -1;
-        }
-        levels
+        (pairs, linked)
     }
 
     /// [`Self::levels`] from `(parent, child)` pairs of node indices. A walk down from the roots,
@@ -567,7 +584,15 @@ mod tests {
         assert_eq!(SemanticForcesEngine::levels(&graph), [-1, 1]);
     }
 
-    /// The rule itself, on small graphs of every kind: loops, cycles, double links, hidden classes
+    /// The radial shell of each node in `seen`.
+    fn shells(graph: &GraphData, seen: &[u32]) -> Vec<f32> {
+        let places = graph.nodes.iter().enumerate();
+        let places = places.map(|(i, n)| (n.id, i)).collect();
+        let (_, ranks) = ForceComputeActor::radial_ranks(graph, &places, graph.nodes.len());
+        seen.iter().map(|id| ranks[places[id]]).collect()
+    }
+
+    /// The rule itself, for heights and shells, on small graphs of every kind: loops, cycles, double links, hidden classes
     /// above, below and between.
     #[test]
     fn hidden_classes_change_nothing_in_any_small_graph() {
@@ -602,6 +627,11 @@ mod tests {
             assert_eq!(
                 with_hidden,
                 without.hierarchy_levels(),
+                "{round}: {whole:?}"
+            );
+            assert_eq!(
+                shells(&whole, &seen),
+                shells(&public, &seen),
                 "{round}: {whole:?}"
             );
             if with_hidden.iter().any(|level| *level >= 0) {

@@ -9,12 +9,8 @@
 //! 2. the forces match the committed golden for that scenario (`golden.rs`);
 //! 3. separately, repeated runs are compared for determinism.
 //!
-//! Where the kernel departs from its own stated law, the as-implemented test
-//! passes (it pins today's behaviour) and a second test named
-//! `intended_law_*` asserts the stated law and is marked as an expected
-//! failure with `#[should_panic(expected = "INTENDED-LAW DEPARTURE")]`. When
-//! the rework fixes the kernel, that test starts failing; flip it to a plain
-//! test and regenerate the affected goldens in the same change.
+//! Small tests with two nodes state the laws of the typed and weighted links in numbers. A change
+//! to a law changes them and regenerates the affected goldens in the same commit.
 //!
 //! Everything is `#[ignore]`d so a CPU-only `cargo test` stays green. Run on
 //! a CUDA host as described in `README.md` in this directory. Without a
@@ -687,7 +683,7 @@ semantic!(
     SemanticKernel::Collision
 );
 semantic!(
-    /// `apply_attribute_spring_force` as implemented (rest length unclamped).
+    /// `apply_attribute_spring_force`: the rest length stays between its bounds.
     semantic_attribute_spring,
     SemanticKernel::AttributeSpring
 );
@@ -707,8 +703,7 @@ semantic!(
     SemanticKernel::Maturity
 );
 semantic!(
-    /// `apply_dynamic_relationship_force` over the relationship table, as
-    /// implemented (including the double division by distance).
+    /// `apply_dynamic_relationship_force` over the relationship table: a pull that levels off.
     semantic_dynamic,
     SemanticKernel::Dynamic
 );
@@ -915,9 +910,7 @@ fn two_nodes(a: [f32; 3], b: [f32; 3], weight: f32, kind: i32) -> Fixture {
 }
 
 fn require_gpu(name: &str) -> Gpu {
-    gpu(name).unwrap_or_else(|| {
-        panic!("{name}: no CUDA device, so this expected-failure test cannot run")
-    })
+    gpu(name).unwrap_or_else(|| panic!("{name}: no CUDA device, so this test cannot run"))
 }
 
 fn dynamic_only(fx: &Fixture, g: &Gpu, rel: Relationship) -> Forces {
@@ -932,98 +925,87 @@ fn dynamic_only(fx: &Fixture, g: &Gpu, rel: Relationship) -> Forces {
     )
 }
 
-/// EXPECTED FAILURE. `semantic_forces.cu` lines 560-563 state Hooke's law
-/// `F = -k (x - x0)`, but compute `strength * (d - rest) / d` and then
-/// multiply by the unit vector, dividing by distance twice. Case: k = 1,
-/// rest 5, d = 10: Hooke gives |F| = 5 on each end; the kernel gives 0.5.
+/// The pull of a typed link is `strength * (1 - rest / d)`: nothing at the rest length, a push
+/// below it, and beyond it a pull that levels off at the stored strength.
 #[test]
 #[ignore = "needs a CUDA device; see README.md"]
-#[should_panic(expected = "INTENDED-LAW DEPARTURE")]
-fn intended_law_dynamic_spring_is_hookean() {
-    let g = require_gpu("intended_law_dynamic_spring_is_hookean");
-    let fx = two_nodes([0.0, 0.0, 0.0], [6.0, 8.0, 0.0], 1.0, 0);
+fn a_typed_link_pulls_no_harder_than_its_strength() {
+    let g = require_gpu("a_typed_link_pulls_no_harder_than_its_strength");
     let rel = Relationship {
-        strength: 1.0,
-        rest_length: 5.0,
+        strength: 0.8,
+        rest_length: 60.0,
         directional: false,
         force_type: 0,
     };
-    let f = dynamic_only(&fx, &g, rel);
-    let got = (f[0][0].powi(2) + f[0][1].powi(2) + f[0][2].powi(2)).sqrt();
-    let want = 5.0f32;
-    println!("dynamic spring k=1 rest=5 d=10: kernel |F| = {got}, Hooke |F| = {want}");
-    assert!(
-        (got - want).abs() <= 1e-4 * want,
-        "INTENDED-LAW DEPARTURE: dynamic spring |F| = {got}, Hooke's law gives {want} \
-         (extra 1/d factor, semantic_forces.cu:561-563)"
-    );
+    for (d, want) in [
+        (30.0f32, -0.8f32),
+        (60.0, 0.0),
+        (120.0, 0.4),
+        (6000.0, 0.792),
+    ] {
+        let fx = two_nodes([0.0, 0.0, 0.0], [d, 0.0, 0.0], 1.0, 0);
+        let f = dynamic_only(&fx, &g, rel);
+        assert!(
+            (f[0][0] - want).abs() <= 1e-4,
+            "d {d}: {} for {want}",
+            f[0][0]
+        );
+        assert!((f[1][0] + want).abs() <= 1e-4, "d {d}: the other end");
+    }
 }
 
-/// EXPECTED FAILURE. `force_type 3` is documented as repulsion ("Negative
-/// strength creates repulsion. Only apply when distance is less than
-/// rest_length"; the registry ships `strength: -0.3 // Repulsive`). Inside
-/// the rest length `d - rest < 0`, and a negative strength flips it back
-/// positive, so the source is pulled TOWARD the target. Case: k = -0.3,
-/// rest 150, d = 50: intended a push apart of |k| (rest - d) = 30; the kernel
-/// gives an attraction of 0.6.
+/// `force_type 3` pushes apart inside the rest length, whichever sign its strength is stored
+/// with, and does nothing beyond it.
 #[test]
 #[ignore = "needs a CUDA device; see README.md"]
-#[should_panic(expected = "INTENDED-LAW DEPARTURE")]
-fn intended_law_dynamic_repulsion_type_pushes_apart() {
-    let g = require_gpu("intended_law_dynamic_repulsion_type_pushes_apart");
-    let fx = two_nodes([0.0, 0.0, 0.0], [30.0, 40.0, 0.0], 1.0, 0);
-    let rel = Relationship {
-        strength: -0.3,
-        rest_length: 150.0,
-        directional: false,
-        force_type: 3,
-    };
-    let f = dynamic_only(&fx, &g, rel);
-    // Component of the source's force along source -> target.
-    let along = (f[0][0] * 30.0 + f[0][1] * 40.0) / 50.0;
-    println!(
-        "repulsion type k=-0.3 rest=150 d=50: kernel force on source along source->target = \
-         {along} (positive = attraction); intended -30"
-    );
-    assert!(
-        (along + 30.0).abs() <= 1e-4 * 30.0,
-        "INTENDED-LAW DEPARTURE: force_type 3 gives {along} along source->target (attraction); \
-         the stated law is a repulsion of 30"
-    );
+fn a_repelling_link_pushes_apart() {
+    let g = require_gpu("a_repelling_link_pushes_apart");
+    for strength in [-0.3, 0.3] {
+        let rel = Relationship {
+            strength,
+            rest_length: 150.0,
+            directional: false,
+            force_type: 3,
+        };
+        for (d, want) in [(50.0f32, -0.6f32), (149.0, -0.3 / 149.0), (151.0, 0.0)] {
+            let fx = two_nodes([0.0, 0.0, 0.0], [d, 0.0, 0.0], 1.0, 0);
+            let f = dynamic_only(&fx, &g, rel);
+            assert!(
+                (f[0][0] - want).abs() <= 1e-4,
+                "strength {strength}, d {d}: {} for {want}",
+                f[0][0]
+            );
+        }
+    }
 }
 
-/// EXPECTED FAILURE. `apply_attribute_spring_force` documents
-/// `rest_length_min` / `rest_length_max` as the minimum and maximum rest
-/// length, but `rest = max - w (max - min)` is unclamped, so a weight above
-/// 1 drives it below the minimum (negative here). Case: min 10, max 50,
-/// w = 2, d = 20, k = 1: rest becomes -30 and |F| = 50; with the rest length
-/// held to its documented bound (10) |F| = 10.
+/// The rest length of a weighted link stays between its stored bounds, whatever its weight.
 #[test]
 #[ignore = "needs a CUDA device; see README.md"]
-#[should_panic(expected = "INTENDED-LAW DEPARTURE")]
-fn intended_law_attribute_spring_rest_length_stays_in_bounds() {
-    let g = require_gpu("intended_law_attribute_spring_rest_length_stays_in_bounds");
-    let fx = two_nodes([0.0, 0.0, 0.0], [12.0, 16.0, 0.0], 2.0, 0);
+fn the_rest_length_of_a_weighted_link_stays_in_its_bounds() {
+    let g = require_gpu("the_rest_length_of_a_weighted_link_stays_in_its_bounds");
     let cfg = SemanticConfig {
         attribute_spring: [1.0, 0.0, 10.0, 50.0],
         attribute_spring_enabled: true,
         ..SemanticConfig::default()
     };
-    let f = g.semantic(
-        &fx,
-        &cfg,
-        &[],
-        false,
-        &centroids_for(&fx),
-        SemanticKernel::AttributeSpring,
-    );
-    let got = (f[0][0].powi(2) + f[0][1].powi(2)).sqrt();
-    println!("attribute spring w=2 min=10 max=50 d=20: kernel |F| = {got}, in-bounds law 10");
-    assert!(
-        (got - 10.0).abs() <= 1e-4 * 10.0,
-        "INTENDED-LAW DEPARTURE: attribute spring |F| = {got}; with rest held to [min, max] it \
-         is 10 (rest = max - w(max - min) = -30 for w = 2)"
-    );
+    for (weight, want) in [(0.5f32, -10.0f32), (1.0, 10.0), (2.0, 10.0), (40.0, 10.0)] {
+        let fx = two_nodes([0.0, 0.0, 0.0], [20.0, 0.0, 0.0], weight, 0);
+        let cents = centroids_for(&fx);
+        let f = g.semantic(
+            &fx,
+            &cfg,
+            &[],
+            false,
+            &cents,
+            SemanticKernel::AttributeSpring,
+        );
+        assert!(
+            (f[0][0] - want).abs() <= 1e-3,
+            "weight {weight}: {} for {want}",
+            f[0][0]
+        );
+    }
 }
 
 /// Both force kernels give the same forces, node by node, for `setup` on every fixture. The

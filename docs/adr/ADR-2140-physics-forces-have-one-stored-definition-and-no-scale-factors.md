@@ -242,6 +242,17 @@ Tests: `a_single_community_is_detected_once` (GPU; fails with the old rule),
 
 The repulsion charge by domain (1.2 / 0.6) and the kernel's factors for pairs of domains (0.1 and 3) are no longer code constants: they are the four stored numbers `repulsionSameDomain`, `repulsionCrossDomain`, `repulsionOneWithoutDomain` and `repulsionBothWithoutDomain`, and `domain_charge.rs` is gone. Class mass stays derived.
 
+## Amendment (2026-12-28): what stays outside the store
+
+- The four domain weights of the repulsion are stored settings since ADR-2272.
+- Three values of the development file `data/dev_config.toml` are read by kernels and stay there. They are limits of the
+  engine, not dials of the layout: `norm_delta_cap` (how far a distance in links may stretch a spring, only with
+  `ssspEnabled`), `weight_precision_multiplier` (fixed-point precision when communities are counted) and
+  `position_constraint_attraction` (the unit of a position constraint's own weight).
+- The force of each relation type belongs to the relation schema (ADR-2204), which is its store.
+  `PUT` and `POST /api/semantic-forces/relationship-types` change the running copy until the server stops, for trying
+  a value out. `PUT` now has the bounds `POST` had.
+
 ## Last check
 
 **Checked clause by clause on 2026-12-26 at `2092e3cfe`.** **The code differs from this record in the points below.** 7 clauses hold, 5 differ, 1 cannot be shown from the source, 1 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.

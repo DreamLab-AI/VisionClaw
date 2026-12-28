@@ -99,6 +99,19 @@ maturity the force did not know (4,304 `established`, 2,108 `draft`).
 - "Physicality Clustering" and "Role Clustering" still have nothing to work on: no page property in the
   vocabulary gives either. Their settings stay as they are.
 
+## Amendment (2026-12-28): the laws of the links, and one set of links for both layouts
+
+- A typed link pulls with `strength · (1 − rest / distance)`: nothing at its rest length, a push below it, and beyond it
+  a pull that levels off at the stored strength. The code called this Hooke's law, which it never was. The levelling-off
+  is kept as the law: the stored strengths, and every layout made with them, rest on it, and one long link cannot
+  drag a page across the graph.
+- A repelling link (`disjoint-with`) pushes apart inside its rest length. It used to pull together.
+- The rest length of a weighted link stays between its stored minimum and maximum. A weight above 1 used to take it
+  below the minimum.
+- The heights and the radial shells of the class hierarchy go by the same links (`SemanticForcesEngine::hierarchy`). They still count
+  differently on purpose: a height is the longest way down, a shell the shortest. A cycle that no root leads to is entered at
+  its first node in both.
+
 ## Verification
 Without a card: `levels_come_from_the_subclass_links_a_sync_writes`,
 `a_class_lies_below_all_its_parents`, `a_public_class_does_not_count_a_hidden_parent`,
