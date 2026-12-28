@@ -255,7 +255,12 @@ impl SqliteShareRepository {
             .map_err(map_db_err)?;
         Ok(records
             .iter()
-            .filter_map(|r| serde_json::from_str::<SharedGraph>(r).ok())
+            .filter_map(|r| {
+                serde_json::from_str::<SharedGraph>(r)
+                    // Neither the record nor the parser's message, which quotes it.
+                    .map_err(|_| log::warn!("an expired share record cannot be read and is kept"))
+                    .ok()
+            })
             .collect())
     }
 
