@@ -373,6 +373,7 @@ fn colours_copied_in_gdscript_match_their_source() {
 
     let avatar = read("scripts/agent_avatar.gd");
     for (name, status) in [
+        ("COLOR_IDLE", 0),
         ("COLOR_WORKING", 1),
         ("COLOR_DONE", 3),
         ("COLOR_NO_WORD", 4),

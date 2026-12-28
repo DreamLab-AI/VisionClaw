@@ -12,7 +12,7 @@ extends RefCounted
 ## part of the look: changing it changes everybody's colour.
 const COLOURS: Array[Color] = [
 	Color("c7feab"), Color("2cd308"), Color("f5b0f0"), Color("890659"),
-	Color("b47a99"), Color("5223b8"), Color("5d6ffb"), Color("c9130a"),
+	Color("481000"), Color("5223b8"), Color("5d6ffb"), Color("c9130a"),
 ]
 ## A second cue, for people whose colours are the same or hard to tell apart: none to three pale
 ## bands round the body, and from 4 on the same again with a pale crown to the head.

@@ -72,6 +72,8 @@ func test_colours_are_nobody_elses() -> void:
 	for role: String in AgentRole.ROLES:
 		taken.append(AgentRole.ROLES[role]["color"])
 	for mine: Color in PersonLook.COLOURS:
+		assert_gt(_seen(mine, SIGHT["ordinary"]).distance_to(_seen(AgentAvatar.COLOR_IDLE, SIGHT["ordinary"])), 10.0,
+				"%s and the idle agents' slate" % mine.to_html(false))
 		for other: Color in taken:
 			assert_gt(_seen(mine, SIGHT["ordinary"]).distance_to(_seen(other, SIGHT["ordinary"])), 9.9,
 					"%s and %s" % [mine.to_html(false), other.to_html(false)])

@@ -10,7 +10,7 @@ import { sha256 } from '@noble/hashes/sha256';
 export type Surface = 'desk' | 'headset';
 
 export const PERSON_COLOURS = [
-  '#c7feab', '#2cd308', '#f5b0f0', '#890659', '#b47a99', '#5223b8', '#5d6ffb', '#c9130a',
+  '#c7feab', '#2cd308', '#f5b0f0', '#890659', '#481000', '#5223b8', '#5d6ffb', '#c9130a',
 ] as const;
 export const PALE = '#f2f5fa';
 export const DARK = '#10141c';

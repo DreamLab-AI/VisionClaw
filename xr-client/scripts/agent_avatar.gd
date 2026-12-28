@@ -29,7 +29,7 @@ const FEAT_CORE_BILLBOARD: int = 8
 # Legible-not-realistic state palette (copresence brief §1). Idle reads calm,
 # working reads active, awaiting-approval reads a saturated amber that demands
 # attention — the state the operator must act on.
-const COLOR_IDLE: Color = Color(0.42, 0.6, 0.9)
+const COLOR_IDLE: Color = Color(0.50, 0.58, 0.68)
 const COLOR_WORKING: Color = Color(0.3, 0.9, 0.72)
 const COLOR_AWAITING: Color = Color(1.0, 0.62, 0.12)
 const COLOR_SPEAKING: Color = Color(0.7, 0.85, 1.0)
