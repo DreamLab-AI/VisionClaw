@@ -1,7 +1,7 @@
 ---
 title: VisionClaw Current Architecture Baseline
 doc_id: VC-BASELINE
-version: 0.4.16
+version: 0.4.17
 status: draft-for-ratification
 verified_commit: 
 date: 2026-08-31
@@ -20,6 +20,7 @@ sources:
   - crates/visionclaw-protocol/src/lib.rs
   - src/utils/binary_protocol.rs
 changelog:
+  - "0.4.17 (2026-12-28): what watches readiness after a graph actor stops, and what `GET /pay/{resource}` does when payments are on (external review of 2026-12-28). The two healthcheck citations are refreshed, ADR-2111 is cited as `partial` (it said `none`), and the Codescape section says what `VISIONCLAW_BIND` publishes. No invariant changed."
   - "0.4.16 (2026-12-28): typed decisions never go to the cloud vendor; every item needs a backend declared local (ADR-2148 amendment)."
   - "0.4.15 (2026-12-28): the citation of the V5 envelope points at the server encoder; the settings codec it named is deleted (ADR-2238)."
   - "0.4.14 (2026-12-28): proposed co-analysis and lexical-hygiene pack noted (ADR-2275 to ADR-2278, proposed, not built). No invariant changed."
@@ -102,10 +103,10 @@ server behind nginx:
 
 - **actix backend** — `SYSTEM_NETWORK_PORT` default `4000`
   (`docker-compose.unified.yml:8`); health `GET /api/health`
-  (`docker-compose.unified.yml:26,215`). Started via `HttpServer::new`,
+  (`docker-compose.unified.yml:48,243`). Started via `HttpServer::new`,
   `src/main.rs:948`.
 - **nginx** — dev `3001` (`DEV_NGINX_PORT`, `docker-compose.unified.yml:204`);
-  production readiness `GET /readyz` on `3001` (`:304`).
+  production readiness `GET /readyz` on `3001` (`:335`).
 - **Vite** — dev server `5173` (`VITE_DEV_SERVER_PORT`,
   `docker-compose.unified.yml:70`), proxying the API on `4000` (`:71`).
 
@@ -119,7 +120,14 @@ which Cargo would unify into every root build. It runs as its own compose servic
 (`docker-compose.unified.yml`, profiles `codescape`, chosen in the `launch.sh` sidecar menu or with `--sidecars=codescape`), on
 port `4100` for clients (loopback by default) and `4101` for token-authenticated hook ingest (never
 published), and is reached through the dev nginx at `/codescape/` on `3001` as a network peer
-(`nginx.dev.conf`, ADR-2143 A4). It produces the frozen V3/V5 contract unchanged (see
+(`nginx.dev.conf`, ADR-2143 A4). Both ports are published on loopback unless told otherwise, each
+by its own variable: `3001` by `VISIONCLAW_BIND` and `4100` by `CODESCAPE_PUBLISH_ADDR`
+(`docker-compose.unified.yml:232`, `:649`). Because the proxy forwards `/codescape/` over the
+compose network (`nginx.dev.conf:74-77`), `VISIONCLAW_BIND=0.0.0.0` alone publishes Codescape on the
+LAN through `3001` when the `codescape` service is up, and the compose file calls its authentication "open" until its verifier lands
+(`:646-648`). The comment at `nginx.dev.conf:63-65`, that `3001` is already LAN-published in
+development, records an owner decision of 2026-10-18; its premise changed with `c1a407a42` on 2026-11-15, when the default became loopback. The production proxy has no Codescape location. Read
+at `80f844877`, [external review of 2026-12-28](reference/external-review-2026-12-28.md). It produces the frozen V3/V5 contract unchanged (see
 `PROTOCOL-registry.md`, "Second producer: Codescape"). **Isolation** from the ontology,
 memory-cloud, vault, Oxigraph, RuVector/Postgres and Solid stores is enforced in four layers: the
 build graph (`codescape/crates/codescape-server/tests/isolation.rs`, where `visionclaw-wire` is the
@@ -210,6 +218,16 @@ anywhere and was removed entirely.
 `GraphServiceSupervisor` reports, it does not restart (ADR-2045 amendment, 2026-12-23). Every 30 s
 it checks that each child's address is still connected. A child that has stopped is logged once and
 added to `AppState::degraded_reason`, so `/readyz` answers 503 until the server is restarted.
+
+Nothing in the repository restarts it (read at `80f844877`,
+[external review of 2026-12-28](reference/external-review-2026-12-28.md)). The development
+service's healthcheck asks `GET /api/health` (`docker-compose.unified.yml:243`), which answers
+200 whenever the process is up (`src/handlers/api_handler/mod.rs:30-37`), as `/healthz` does, so
+that container stays healthy with a child lost. The production service's healthcheck asks
+`/readyz` (`:335`) and turns unhealthy, but its `restart: unless-stopped` (`:333`) acts when the
+process exits, and the compose file names nothing that restarts an unhealthy container. Until
+something watches `/readyz` and acts on it, a lost child means degraded service until a person
+restarts the server.
 
 **GPU tree** — root `GPUManagerActor` (`src/actors/gpu/gpu_manager_actor.rs:57`,
 `impl Actor` at `:146`), started at `src/app_state.rs:988` when GPU is enabled.
@@ -432,8 +450,16 @@ read-only guard defaults off (`public_demo.rs:29-33`, `unwrap_or(false)`).
   only by test doubles (`src/web_contract/ritual.rs:182`; the captured-testnet4 double at
   `:527`). Since 2026-10-03 `verify` walks every trail link with solid-pod-rs's Blocktrails
   walker (ADR-2111, S4 amendment), but no confirmer answers from a node yet. ADR-2111 therefore
-  remains `proposed / none / inactive`: the host still needs the authenticated agentbox proxy
+  remains `proposed / partial / inactive`: the host still needs the authenticated agentbox proxy
   and a real sidestr-backed confirmer. The master estate board tracks this as N-3.
+  What the routes do today (read at `80f844877`,
+  [external review of 2026-12-28](reference/external-review-2026-12-28.md)): with `PAY_ENABLED`
+  unset, the default, every gated `/pay/*` route answers 403 (`pay_handler.rs:99-101`, `:541-545`).
+  With it set, `GET /pay/{resource}` verifies the caller, debits the price from the local ledger
+  and answers 200 with a receipt; it fetches and forwards nothing (`:532-562`), so the caller pays
+  and receives no resource. `POST /pay/.deposit` answers 501 (`:509-522`), so the ledger cannot be
+  funded by this route (`.sell`, `.swap` and `.pool` were not traced). Whether the store and the routes stay is the owner's open choice
+  (ADR-2111, D1).
 
 - **Security fixes landing 2026-08-31** (write-up reflects post-fix state):
   (1) `PUBKEY_VISIBILITY_FILTER` default flipped ON (encoder existed but was

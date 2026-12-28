@@ -1,10 +1,11 @@
 ---
 title: Protocol Registry — Wire Frames, Endpoints & Version Policy
 doc_id: VC-PROTOCOL
-version: 0.1.51
+version: 0.1.52
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.52 (2026-12-28): three routes that answer success and change nothing, and three layout writes that rely on the gate alone, are listed as open items; an unassigned signer is a Viewer, not an Editor (external review of 2026-12-28). No frame or endpoint changed."
   - "0.1.51 (2026-12-28): two connections that hold the same node: the first keeps it, no longer the last (ADR-2169 item 15). `layoutWriteRefused` gains `requires: free_node`, additive."
   - "0.1.50 (2026-12-28): `/ws/mcp-relay` and `/api/multi-mcp/ws` are withdrawn (ADR-2238); they answer 410 and upgrade nobody."
   - "0.1.49 (2026-12-28): `0x44` and `agent_presence_expired` are listed as superseded by ADR-2142: nothing sends `0x44` and the handler refuses it. No frame changes."
@@ -398,7 +399,8 @@ startup **aborts** with no Owner assigned unless `RBAC_ALLOW_OWNERLESS=1` (`main
 `RBAC_ALLOW_OWNERLESS_ENV` at `src/services/role_store.rs:33`). The permissive posture is therefore
 a *deployment* choice, not a structural code default: the shipped compose sets reads default-on via
 `RBAC_PUBLIC_READS: "${RBAC_PUBLIC_READS:-1}"` (`docker-compose.unified.yml:78`), and an unassigned
-authenticated pubkey resolves to Editor. `RBAC_PUBLIC_READS` appears **nowhere** in `src/main.rs`.
+authenticated pubkey resolves to Viewer unless the deployment sets `RBAC_DEFAULT_ROLE=editor`
+(`src/services/role_store.rs:294-309`; it was Editor until 2026-12-20). `RBAC_PUBLIC_READS` appears **nowhere** in `src/main.rs`.
 This is a deliberate compatibility trade-off; see [VC-SECURITY] for the named profile that must gate
 a public deployment. Legacy: ADR-142.
 
@@ -463,6 +465,24 @@ already versions itself via the leading tag byte, and the decoder branches on it
 
 ## Known divergences & open items
 
+- **Three routes answer success and change nothing** (read at `80f844877`,
+  [external review of 2026-12-28](reference/external-review-2026-12-28.md)).
+  `POST /api/analytics/params` and `POST /api/analytics/focus`
+  (`src/handlers/api_handler/analytics/params_handlers.rs:52`, `:169`) send
+  `UpdateVisualAnalyticsParams`, whose only handler logs "no-op" and returns `Ok`
+  (`src/actors/gpu/force_compute_actor.rs:4114-4125`), and the caller is told `success: true`;
+  where there is no GPU actor they answer 503 (`params_handlers.rs:96-103`).
+  `POST /api/layout/zones` answers `success: true` with the number of zones it was sent and
+  forwards none; `GET /api/layout/zones` always answers an empty list
+  (`src/handlers/layout_handler.rs:311-326`). The same fault in `/api/constraints/apply` and
+  `/remove` was settled on 2026-12-28 by answering 410 (`src/handlers/retired_handler.rs:66-76`, `cb1c345ca`);
+  these three have had no such decision.
+- **Three writes under `/api/layout` name no caller of their own.** `set_zones`,
+  `set_radial_layout` and `reset_layout` take no authenticated-user extractor
+  (`src/handlers/layout_handler.rs:311`, `:196`, `:328`); only `set_layout_mode` does (`:45-46`).
+  They are held to `WriteGraph` by `RbacGate` alone, which the route-table test checks
+  (`src/api_routes.rs:436-452`), so none is open today. A handler-level check would be a second
+  guard, and `/zones` would need the caller if it is ever given an effect. Read at `80f844877`.
 - **28B and 48B figures are retired.** Legacy ADR-061 ("28B forever") and ADR-031 ("48B") are both
   stale prose. 28 bytes survives only as the *internal* server-side `BinaryNodeData` struct,
   never on the wire; 48 was an interim analytics count. The wire is **52 bytes/node**, now locked

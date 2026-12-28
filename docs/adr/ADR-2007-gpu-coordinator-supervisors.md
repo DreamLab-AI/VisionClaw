@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 7e3f4b48eb2754f1f1d01fb30622f603f84175a9
+verified_commit: d1fc671fd1aecefbed5b110c0397f83950ad1d1c
 verified_paths: [src/actors/gpu/gpu_manager_actor.rs, src/actors/gpu/mod.rs, src/actors/gpu/context_bus.rs, docs/GPU-wire-abi.md]
 owner: jjohare
 review_trigger: a new GPU subsystem that does not fit the four-supervisor split, or a change to SharedGPUContext distribution
@@ -111,6 +111,7 @@ Governed-path change (server consolidation, 2026-11-06, `923feef34..b5200feb4`):
 - **`d40acfde3`.** `src/actors/gpu/mod.rs` loses the module `domain_charge`, and `docs/GPU-wire-abi.md` describes the new global `g_force_settings`. The manager, its four supervisors and the hand-over of the shared context did not change. That each supervisor isolates its own failures still cannot be judged from the source. The other clauses hold.
 - **`ef9e23e50`, a GPU build stops when nvcc fails.** Of the cited files only `docs/GPU-wire-abi.md` changed: it now says that a GPU build stops when `nvcc` cannot compile a linked file. No actor changed. What the lines above say still stands.
 - **`7e3f4b48e`, no fallback kernels (read on 2026-12-28).** `docs/GPU-wire-abi.md` alone changed among the cited files: a GPU build no longer falls back to pre-compiled PTX, the production image loads what its own build compiled, and the compute mask is gone from the list of graph-sized results. No clause about the coordinator or its four supervisors rests on those lines. What was read earlier stands.
+- **`d1fc671fd`, notes from an external review (read on 2026-12-28).** `docs/GPU-wire-abi.md` alone changed among the cited files (0.1.14 to 0.1.15): the sentence on `layout_mode` lists eight discriminants, and an open item says that no kernel reads the field. No clause about the coordinator or its four supervisors rests on those lines. Only that diff was read, not every clause again.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

@@ -17,6 +17,15 @@ domain: BASELINE-architecture
 
 # ADR-2111 — Re-sequence ADR-124/128 for the bridged-asset case only, delete FsPaymentStore and /pay/* in favour of a proxy to agentbox /v1/wallet, implement AnchorConfirmer against sidestr-node, delete the empty extraction/solid-pod-rs mirror, and disambiguate visionclaw-contracts
 
+## External review note, 2026-12-28
+
+The [reconciliation](../reference/external-review-2026-12-28.md) records, from source at
+`80f844877`, what D1's subject does while it waits for the owner's choice. `PAY_ENABLED` defaults
+to false and the gated routes then answer 403 (`src/handlers/pay_handler.rs:99-101`). With it
+set, `GET /pay/{resource}` debits the caller's balance in `FsPaymentStore` and answers 200 with a
+receipt, forwarding nothing (`:532-562`), and `POST /pay/.deposit` answers 501 (`:509-522`). This
+bears on D1 and decides nothing. Nothing was run for this note.
+
 ## Context
 
 This repo runs a third `did:nostr`-keyed sats ledger, `FsPaymentStore`

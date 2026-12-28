@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 7e3f4b48eb2754f1f1d01fb30622f603f84175a9
+verified_commit: d1fc671fd1aecefbed5b110c0397f83950ad1d1c
 verified_paths: [crates/visionclaw-gpu/src/cuda_sources/gpu_clustering_kernels.cu, crates/visionclaw-gpu/tests/analytics_oracle_conformance.rs, docs/GPU-wire-abi.md]
 owner: jjohare
 review_trigger: Before any claim that Louvain, PageRank or DBSCAN output is trustworthy, or before a release that surfaces community/centrality/cluster values to users; activates when a rebuilt running backend serves Louvain/PageRank/DBSCAN output that is checked against the CPU oracle
@@ -460,6 +460,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - **`69b3c73b4`, GPU errors, contexts and reductions.** A border point of DBSCAN no longer joins two clusters, and takes the lowest cluster that reaches it, which is what the oracle does; a new card test compares them on made-up points. A failed CUDA call of PageRank or of connected components is now an error, not a result. Known limits, which the fixtures do not reach: 64 neighbours a point and 100 sweeps. The clauses hold; the point under **Differs** stands.
 - **`c31695307`.** Both limits of the line above are gone: DBSCAN counts and keeps every neighbour, its labels and those of connected components are swept until they settle, and either answers with an error if they do not. Only the card tests for this were added; no conformance test or row of the trust table changed.
 - **`7e3f4b48e`, the outlier set and the build text (2026-12-28).** The conformance suite gains the comparison of the whole set above the 95th percentile, and a host test of that helper; `docs/GPU-wire-abi.md` now says there is no PTX fallback and drops the compute mask. The kernel change in this range is the neighbour count already read above. No row of the trust table changed. The clauses hold; the point under **Differs** is settled as marked there, not run on a card.
+- **`d1fc671fd`, notes from an external review (read on 2026-12-28).** Of the cited files only `docs/GPU-wire-abi.md` changed (0.1.14 to 0.1.15): the sentence on `layout_mode` lists eight discriminants, and an open item says that no kernel reads the field. No analytics kernel, conformance test or row of the trust table changed; the table stands two lines lower. Only that diff was read, not every clause again.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 
