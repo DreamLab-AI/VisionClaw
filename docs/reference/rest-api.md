@@ -717,6 +717,7 @@ Full list registered by `settings_routes.rs:1404-1430` (`configure_routes`). GET
 | GET / PUT | `/api/settings/node-filter` | Global node filter |
 | GET / PUT | `/api/settings/quality-gates` | Quality gate thresholds |
 | GET / PUT | `/api/settings/visual` | Visual settings |
+| DELETE | `/api/settings/visual/{key}` | Put one agent colour back to "not set" (`rendering.agentColors.<kind>`); signed in, as for the write |
 | GET | `/api/settings/all` | Full settings object |
 | POST | `/api/settings/profiles` | Save a named settings profile |
 | GET | `/api/settings/profiles` | List saved profiles |

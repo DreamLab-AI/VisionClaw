@@ -96,6 +96,24 @@ describe('settings load precedence', { timeout: 60000 }, () => {
     expect(s.get<number>('visualisation.rendering.ambientLightIntensity')).toBe(0.5);
   });
 
+  it('a colour put back to "not set" elsewhere does not return from this browser\'s copy', async () => {
+    (server.doc.visualisation as { rendering: Record<string, unknown> }).rendering.agentColors = { queen: '#445566' };
+    const local = { visualisation: { rendering: { agentColors: { coder: '#112233', queen: '#000000' } } } };
+    const s = await reload(local);
+    expect(s.get<string>('visualisation.rendering.agentColors.coder')).toBeUndefined();
+    expect(s.get<string>('visualisation.rendering.agentColors.queen')).toBe('#445566');
+  });
+
+  it('keeps a colour, set or unset, that this browser could not save', async () => {
+    (server.doc.visualisation as { rendering: Record<string, unknown> }).rendering.agentColors = { queen: '#445566' };
+    const s = await reload(
+      { visualisation: { rendering: { agentColors: { coder: '#112233' } } } },
+      { 'visualisation.rendering.agentColors.coder': 'failed', 'visualisation.rendering.agentColors.queen': 'failed' },
+    );
+    expect(s.get<string>('visualisation.rendering.agentColors.coder')).toBe('#112233');
+    expect(s.get<string>('visualisation.rendering.agentColors.queen')).toBeUndefined();
+  });
+
   it('a retired path in an old browser blob is dropped on load (node opacity has no renderer)', async () => {
     const s = await reload({ visualisation: { graphs: { knowledge: { nodes: { opacity: 0.4, nodeSize: 2 } } } } });
     expect(s.get<number>('visualisation.graphs.knowledge.nodes.opacity')).toBeUndefined();

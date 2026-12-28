@@ -28,6 +28,7 @@ import { NostrAuthControl } from './NostrAuthControl';
 import { RendererInfo } from './RendererInfo';
 import { NodeFilterCount } from './NodeFilterCount';
 import '../styles/control-center.css';
+import { isUnsettablePath } from '../../../api/settings/schemaMappings';
 
 export interface SettingRowProps {
   field: RegistryField;
@@ -157,6 +158,9 @@ export const SettingRow: React.FC<SettingRowProps> = ({ field: declared, groupId
             value={typeof value === 'string' && value ? value : undefined}
             onChange={(v) => setValue(v)}
             disabled={disabled}
+            onClear={field.path && isUnsettablePath(field.path) && typeof storeValue === 'string' && storeValue
+              ? () => setValue(undefined)
+              : undefined}
           />
         );
       case 'select':

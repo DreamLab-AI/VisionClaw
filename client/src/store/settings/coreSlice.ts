@@ -8,7 +8,7 @@ import { settingsApi } from '../../api/settingsApi'
 import { nostrAuth } from '../../services/nostrAuthService'
 import { autoSaveManager } from '../autoSaveManager'
 import { isUnsyncedPath } from '../settingsSyncStatus'
-import { serverBucketForPath } from '../../api/settings/schemaMappings'
+import { serverBucketForPath, UNSETTABLE_MAPS } from '../../api/settings/schemaMappings'
 import { Settings, SettingsPath } from '../../features/settings/config/settings'
 import { SettingsState, ConstraintConfig } from './settingsTypes'
 import {
@@ -132,6 +132,21 @@ export const createCoreSlice: StateCreator<SettingsState, [], [], CoreSlice> = (
           if (!storedOnServer.has(path) || !serverBucketForPath(path) || isUnsyncedPath(path)) continue;
           const serverValue = getValueFromPathLocal(essRec, path);
           if (serverValue !== undefined) setNestedValue(mergedRec, path, serverValue);
+        }
+
+        // A map whose keys may be "not set": where the server stores it, what it lacks is not set,
+        // so this browser's copy must not bring a key back. Unsaved changes of this browser stand.
+        for (const map of UNSETTABLE_MAPS) {
+          const served = getValueFromPathLocal(essRec, map) as Record<string, unknown> | undefined;
+          if (!served) continue;
+          const local = (getValueFromPathLocal(state.partialSettings as Record<string, unknown>, map) ?? {}) as Record<string, unknown>;
+          const own = { ...served };
+          for (const key of new Set([...Object.keys(local), ...Object.keys(served)])) {
+            if (!isUnsyncedPath(`${map}.${key}`)) continue;
+            if (local[key] === undefined) delete own[key];
+            else own[key] = local[key];
+          }
+          setNestedValue(mergedRec, map, own);
         }
 
         // Physics: the server document is authoritative as a whole (ADR-2140, shared layout).
