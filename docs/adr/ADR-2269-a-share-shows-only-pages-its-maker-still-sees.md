@@ -59,6 +59,7 @@ Unit tests in `src/services/share_contents.rs` (each format, with and without a 
 **Differs**
 
 - The file of an expired share is removed within an hour of expiring, or at the next start of the server if that comes first (changed 2026-12-28). Opening it is refused at once. (VC-SHARE-EXPIRY-SWEEP)
+- Deleting a share expires it first, then removes its file, then its record. A file that cannot be removed keeps the record for the hourly sweep, and the caller is told the share was not deleted (changed 2026-12-28).
 
 The decision is not changed by this note. The ids are rows of the open-work register.
 
