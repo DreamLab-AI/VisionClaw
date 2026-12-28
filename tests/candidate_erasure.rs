@@ -418,6 +418,20 @@ async fn an_incomplete_listing_erases_only_what_was_judged() {
     assert!(h.has("Kettle", "Teapot").await);
 }
 
+/// T9. The sync's own record of its pages may be lost, so that it cannot tell what the listing left
+/// out. An incomplete listing still says of no page that it is gone.
+#[actix_rt::test]
+async fn an_incomplete_listing_says_nothing_of_a_page_nobody_has_on_record() {
+    let h = Harness::new(&["knowledge/Left Out.md"], true).await;
+    let of = asked(between("Kettle", "Left Out"), Evidence::default());
+    h.load_judged(vec![of]).await;
+    let left_out = "knowledge/Left Out.md";
+    let forgotten = [left_out.to_string()];
+    h.settings.remove_file_sha1s(&forgotten).await.unwrap();
+    h.sync_without(&[left_out]).await;
+    assert!(h.has("Kettle", "Left Out").await);
+}
+
 /// T9. A listing with nothing in it, and a vault that is not mounted, erase nothing.
 #[actix_rt::test]
 async fn an_empty_corpus_or_vault_erases_nothing() {
