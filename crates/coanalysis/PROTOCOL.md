@@ -633,3 +633,38 @@ stop rule. The code follows each point.
 
 *Kept as registered, though questioned:* a bracketed abbreviation becomes a name of every page whose name ends at the
 bracket, not only of the longest such name.
+
+**D2 (28 December 2026, after commit `b908e030d`; no score seen, no real pair drawn or matched).** One rule corrected
+and eight choices made exact, all found while the synthetic tests of section 14 were made to pass on invented vaults.
+
+*Rule corrected: the trace mark (sections 2 and 8.3).*
+1. The mark "a trace of how the corpus was made" is decided by the **all-links** version under S3 only. The
+   eligible-links version is still computed and reported with its difference, interval and label, and gives no mark.
+   Reason: 4.3 (5) removes pairs with many shared neighbours from the eligible links but not from the shuffled graphs,
+   so that comparison is biased downwards. On synthetic vaults with no signal it stood at about −0.09, and in three of
+   three vaults with planted communities and no tool effect SN was marked a trace although its all-links version
+   exceeded S3. As registered, the rule would have reported a trace where there was none. This change is more lenient
+   towards SN. Its cost is the one the review named: the all-links version includes derivable links, so a trace
+   confined to eligible links could go unmarked. Both versions are printed so that a reader can see it.
+
+*Choices made exact.*
+2. 7.2: overlapping name matches become one `PAGENAME`, and the labels of links to public pages are masked. Token
+   counts use names as written.
+3. 7.4, gap plants: *place* moves gaps and keeps their neighbouring words; *words* adds one made-up token after the
+   first gap; *number* lengthens the body by one unit. Each strength restarts its seed stream.
+4. 7.4, *name*: a form is planted only where section 3 counts it as a name. A form that no page has is reported as
+   untested, not as failed. Titles whose plural the folds do not undo are counted as a blind spot that remover and
+   search share. Invented words take no spelling fold, so the UK/US form is tested on a small vault of its own.
+5. 7.4, *content*: the three words have at least 4 characters, occur on at most 10% of pages and are not in the title,
+   so KW cannot react to this plant.
+6. 8.3: if this run's linked pairs run out when an eligible edge must be replaced, the edge is dropped and counted. A
+   graph with fewer than 10,000 allowed edges uses all of them.
+7. Small numbers: fewer than 5,000 matches is logged as `checks-failed`. A subset with fewer than 5 matches gets no
+   figures. Counts of 1 to 4 are printed as "<5", and 0 as 0.
+8. Run log (section 12): the local head must equal the remote tip. One rerun is allowed per freeze. The run is refused
+   on a `scoring` line under another freeze, on a second `checks-failed` under the same freeze, or on three
+   `checks-failed` lines in all. `prepared` is pushed together with the next line.
+9. Freeze (section 12): it also covers the crate's tests and `build.rs`.
+
+*Generator, not the test:* the below-δ synthetic vault was retuned against the registered scoring code, because its
+SN gain had come out at 0.0035 where the row asks for about 0.01.
