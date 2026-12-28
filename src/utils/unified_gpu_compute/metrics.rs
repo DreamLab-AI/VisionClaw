@@ -458,8 +458,6 @@ mod gpu_tests {
         assert_eq!(count, 2);
     }
 
-    /// CUDA refuses to launch a kernel over nothing. That harms nothing on the card, so it stands
-    /// in here for any call that fails.
     /// The graph is a path of five nodes, so one sweep cannot settle it and see that it did.
     #[test]
     #[ignore = "needs GPU: real CUDA device + compiled PTX (run with --ignored)"]
@@ -473,6 +471,55 @@ mod gpu_tests {
         assert!(count >= 1 && sweeps >= 1);
     }
 
+    /// A path through 10,000 nodes numbered at random: far more sweeps than the 100 that used to
+    /// be the limit.
+    #[test]
+    #[ignore = "needs GPU: real CUDA device + compiled PTX (run with --ignored)"]
+    fn a_shuffled_path_of_ten_thousand_nodes_is_one_component() {
+        const N: usize = 10_000;
+        let Some(cuda) = visionclaw_gpu::test_device::context(
+            "a_shuffled_path_of_ten_thousand_nodes_is_one_component",
+        ) else {
+            return;
+        };
+        std::mem::forget(cuda);
+        let mut path: Vec<i32> = (0..N as i32).collect();
+        let mut seed = 29u64;
+        for i in (1..N).rev() {
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+            path.swap(i, (seed >> 33) as usize % (i + 1));
+        }
+        let mut links = vec![Vec::new(); N];
+        for pair in path.windows(2) {
+            links[pair[0] as usize].push(pair[1]);
+            links[pair[1] as usize].push(pair[0]);
+        }
+        let mut offsets = vec![0i32];
+        for of in &links {
+            offsets.push(offsets[offsets.len() - 1] + of.len() as i32);
+        }
+        let columns: Vec<i32> = links.concat();
+        let ptx = load_ptx_module_sync(PTXModule::VisionflowUnified).expect("unified PTX");
+        let mut gpu = UnifiedGPUCompute::new(N, columns.len(), &ptx).expect("engine");
+        let x: Vec<f32> = (0..N).map(|i| i as f32).collect();
+        gpu.upload_positions(&x, &x, &x).expect("positions");
+        gpu.upload_edges_csr(&offsets, &columns, &vec![1.0; columns.len()])
+            .expect("links");
+
+        let started = std::time::Instant::now();
+        let (labels, count, sweeps) = gpu.run_connected_components_gpu(None).expect("components");
+        println!(
+            "shuffled path of {N} nodes: {sweeps} sweeps, {:?}",
+            started.elapsed()
+        );
+
+        assert_eq!(count, 1);
+        assert!(labels.iter().all(|&label| label == labels[0]));
+        assert!(sweeps > 100, "{sweeps} sweeps");
+    }
+
+    /// CUDA refuses to launch a kernel over nothing. That harms nothing on the card, so it stands
+    /// in here for any call that fails.
     #[test]
     #[ignore = "needs GPU: real CUDA device + compiled PTX (run with --ignored)"]
     fn a_refused_cuda_call_reaches_the_caller() {

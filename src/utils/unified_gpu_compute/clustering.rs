@@ -620,6 +620,45 @@ mod gpu_tests {
         assert!(got.iter().all(|&label| label == 1), "{got:?}");
     }
 
+    /// The heaviest list a graph of this size can ask for: every point a neighbour of every
+    /// other, 99,990,000 entries.
+    #[test]
+    #[ignore = "needs GPU: real CUDA device + compiled PTX (run with --ignored)"]
+    fn dbscan_over_ten_thousand_points_in_one_dense_cluster() {
+        const N: usize = 10_000;
+        let points: Vec<[f32; 3]> = (0..N).map(|i| [i as f32 * 1e-5, 0.0, 0.0]).collect();
+        let mut gpu = engine(&points, true);
+        let (free, total) = cust::memory::mem_get_info().expect("card memory");
+        let started = std::time::Instant::now();
+        let got = gpu.run_dbscan_clustering(1.0, 8).expect("DBSCAN");
+        println!(
+            "{N} dense points: {:?}; neighbour list {} MiB, card free before it {} MiB of {} MiB",
+            started.elapsed(),
+            (N * (N - 1) * 4) >> 20,
+            free >> 20,
+            total >> 20
+        );
+        assert!(got.iter().all(|&label| label == 1));
+    }
+
+    /// Ten thousand links long, the points numbered at random.
+    #[test]
+    #[ignore = "needs GPU: real CUDA device + compiled PTX (run with --ignored)"]
+    fn dbscan_follows_a_shuffled_chain_of_ten_thousand_points() {
+        const N: usize = 10_000;
+        let mut order: Vec<usize> = (0..N).collect();
+        let mut seed = 29u64;
+        for i in (1..N).rev() {
+            order.swap(i, (lcg(&mut seed) * (i + 1) as f32) as usize % (i + 1));
+        }
+        let points: Vec<[f32; 3]> = order.iter().map(|&i| [i as f32, 0.0, 0.0]).collect();
+        let mut gpu = engine(&points, true);
+        let started = std::time::Instant::now();
+        let got = gpu.run_dbscan_clustering(1.5, 1).expect("DBSCAN");
+        println!("shuffled chain of {N} points: {:?}", started.elapsed());
+        assert!(got.iter().all(|&label| label == 1));
+    }
+
     #[test]
     #[ignore = "needs GPU: real CUDA device + compiled PTX (run with --ignored)"]
     fn dbscan_does_not_join_clusters_through_a_border_point() {
