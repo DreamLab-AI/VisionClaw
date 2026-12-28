@@ -108,9 +108,13 @@ pub(crate) fn load(dump: &Path, store_dir: &Path) -> Result<u64> {
     let store = Store::open(store_dir)
         .with_context(|| format!("creating Oxigraph store {}", store_dir.display()))?;
     let reader = BufReader::new(File::open(dump)?);
+    // Parsed here and handed over as quads: the store's own loaders give blank nodes new
+    // labels, and the restored graph has to be the dumped one.
     store
         .bulk_loader()
-        .load_from_reader(RdfFormat::NQuads, reader)
+        .load_ok_quads::<_, anyhow::Error>(
+            RdfParser::from_format(RdfFormat::NQuads).for_reader(reader),
+        )
         .context("loading N-Quads")?;
     check_provenance(&store, dump)?;
     Ok(store.len()? as u64)
@@ -153,7 +157,7 @@ fn check_provenance(store: &Store, dump: &Path) -> Result<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use oxigraph::model::{GraphNameRef, Literal, NamedNode, Quad};
+    use oxigraph::model::{BlankNode, GraphNameRef, Literal, NamedNode, Quad};
 
     fn statement(graph: &str, subject: &str, value: &str) -> Quad {
         Quad::new(
@@ -218,5 +222,29 @@ mod tests {
             .count();
         assert_eq!(held, 3);
         assert!(check_provenance(&store, &dump).is_err());
+    }
+
+    /// A blank node keeps its label through a restore, so a faithful one is not taken for a
+    /// change. Oxigraph's own loaders give blank nodes new labels.
+    #[test]
+    fn a_blank_node_in_the_provenance_graph_is_restored_under_its_label() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = Store::new().unwrap();
+        let node = BlankNode::new_unchecked("record1");
+        let graph = NamedNode::new_unchecked(GRAPH_PROVENANCE);
+        let said = Quad::new(
+            node,
+            NamedNode::new_unchecked("urn:test:said"),
+            Literal::new_simple_literal("first"),
+            graph,
+        );
+        source.insert(&said).unwrap();
+        let dumped = dir.path().join("oxigraph.nq");
+        source
+            .dump_to_writer(RdfFormat::NQuads, File::create(&dumped).unwrap())
+            .unwrap();
+        let target = dir.path().join("restored");
+        assert_eq!(load(&dumped, &target).unwrap(), 1);
+        assert!(Store::open(&target).unwrap().contains(&said).unwrap());
     }
 }
