@@ -10,7 +10,7 @@ import { Atom } from 'lucide-react';
 import { Sun, Wind, Tags, CloudFog } from 'lucide-react';
 import type { MacroDef } from './types';
 import { physicsField } from './physicsSettings';
-import { spreadPosition, spreadStep, spreadWrites } from './spread';
+import { spreadPosition, spreadStep, spreadTravel, spreadWrites } from './spread';
 import { scopeFor, strongestScope } from './manifest';
 import { ADAPTIVE_SPEED_PATH, LIN_LOG_PATH, adaptiveSpeedOn, linLogOn, type SettingGetter } from './layoutModes';
 
@@ -44,8 +44,9 @@ const MACRO_DEFS: Array<Omit<MacroDef, 'scope'>> = [
     label: 'Spread',
     icon: Atom,
     // Moves the stored numbers the current mode reads; registry/spread.ts has the rule.
-    apply: (t, get) => spreadWrites(t - spreadPosition(get), get, 'stop'),
+    apply: (t, get) => spreadWrites(t - spreadTravel(get).at, get, 'stop'),
     step: spreadStep,
+    travel: spreadTravel,
     derive: spreadPosition,
     describe: (get) =>
       linLogOn(get)
