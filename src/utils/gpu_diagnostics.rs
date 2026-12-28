@@ -1,4 +1,4 @@
-use log::{error, info, warn};
+use log::{debug, error, info, warn};
 
 pub fn validate_ptx_content(ptx_content: &str) -> Result<(), String> {
     if ptx_content.trim().is_empty() {
@@ -86,7 +86,7 @@ pub fn validate_kernel_launch(
         );
     }
 
-    info!(
+    debug!(
         "Kernel launch validation passed: {} (grid: {}, block: {}, nodes: {})",
         kernel_name, grid_size, block_size, num_nodes
     );

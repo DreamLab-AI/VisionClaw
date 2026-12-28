@@ -17,6 +17,20 @@ domain: BASELINE-architecture
 
 # ADR-2045 — Remove the dead ActorLifecycleManager supervision machinery
 
+## External review note, 2026-12-28
+
+The [reconciliation](../reference/external-review-2026-12-28.md) confirms, from source at
+`80f844877`, what the amendment of 2026-12-23 decided: a child that stops is reported, `/readyz`
+answers 503 and nothing restarts it. That amendment tells operators that an orchestrator which
+restarts on failed readiness will restart the server. The repository's own compose file does not
+do so: the development service's healthcheck asks `/api/health`, which answers 200 whenever the
+process is up (`docker-compose.unified.yml:243`, `src/handlers/api_handler/mod.rs:30-37`), and the
+production service asks `/readyz` (`:335`) with nothing that restarts an unhealthy container.
+The review's suggestion, to restart or re-wire the child, is not adopted; leaving the process on
+a lost child so that the restart policy acts is the smaller alternative, and the choice is the
+owner's. Recorded in [BASELINE-architecture](../BASELINE-architecture.md). Nothing was run for
+this note.
+
 ## Context
 
 Diagrams VC-02.4/2.5/2.6/2.7 flag two complete supervision mechanisms alongside the live

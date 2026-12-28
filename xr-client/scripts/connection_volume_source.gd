@@ -221,11 +221,10 @@ func pack(cam_world: Vector3, node_ratio: float, edge_ratio: float, gem_cap: int
 	_share_sort_box(wpg)
 
 
+## The box comes with the pack, a dragged node included, so that it is not culled with the layer.
+## `content_aabb` would look every node up again in each frame.
 func _share_sort_box(wpg: float) -> void:
-	var box: AABB = content_aabb()
-	for id: int in grabbed_ids:
-		box = box.expand(position_of(id))  # a dragged node is not culled with the layer
-	sort_box = box.grow(SORT_MARGIN_M / wpg)
+	sort_box = conn.aabb_from_flat(conn.client.drawn_aabb()).grow(SORT_MARGIN_M / wpg)
 	for role: String in instances:
 		(instances[role] as MultiMeshInstance3D).custom_aabb = sort_box
 

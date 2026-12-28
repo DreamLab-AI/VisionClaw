@@ -2607,7 +2607,7 @@ impl Handler<ComputeForces> for ForceComputeActor {
         let iteration = self.iteration_count();
 
         if iteration.is_multiple_of(60) {
-            info!(
+            debug!(
                 "ForceComputeActor: Computing forces (iteration {}), nodes: {}",
                 iteration, self.gpu_state.num_nodes
             );
@@ -2883,7 +2883,7 @@ impl Handler<ComputeForces> for ForceComputeActor {
                                 );
                                 // Once-per-300-iter diagnostic to verify the params reach this site.
                                 if actor.gpu_state.iteration_count % 300 == 0 && !actor.node_population.is_empty() {
-                                    info!(
+                                    debug!(
                                         "ForceComputeActor: triangle projection iter={} separation={:.1} face_scale={:.2} dual_disc={} populations={}",
                                         actor.gpu_state.iteration_count, visionclaw_tri_layout::SEPARATION, layout.face_scale,
                                         layout.dual_disc, actor.node_population.len()

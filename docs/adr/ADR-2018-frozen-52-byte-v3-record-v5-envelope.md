@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: 49bc08afa33498cb4ab8ba1fb319e9638b679568
 verified_paths: [src/utils/binary_protocol.rs, xr-client/rust/src/binary_protocol.rs]
 owner: jjohare
 review_trigger: a new GPU analytics field that cannot fit an existing slot, or any need to change the 52-byte node-record layout
@@ -175,6 +175,10 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - The XR client alone gates freshness: lower or equal sequences are rejected, and bare V3 is accepted (`xr-client/rust/src/binary_protocol.rs:919-960`)
 - On the XR client a reconnect re-baselines the sequence at the first sequenced frame (`xr-client/rust/src/binary_protocol.rs:914`)
 - The XR client acknowledges (0x34) only sequenced frames it applied (`xr-client/rust/src/binary_protocol.rs:983-993`)
+
+**Read since.** Only what had changed in the cited files was read, not every clause again.
+
+- **`49bc08afa`, the box of a graph and quieter logs (read 2026-12-28).** `binary_protocol.rs`: the box that orders a graph's layers comes from the positions the last pack wrote (`drawn_aabb`), a held node included. What is drawn, decoded and sent is the same. The clauses hold as before.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

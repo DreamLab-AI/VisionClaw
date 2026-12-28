@@ -6,6 +6,7 @@ status: draft-for-ratification
 verified_commit: 
 changelog:
   - "0.3.0 (2026-12-28): co-analysis candidates and verdicts: their owner and store, their erasure at the end of a sync and at a person's request, and their optional backup (ADR-2280, proposed; off by default). Invariant 7 added."
+  - "0.2.19 (2026-12-28): expired shares are removed at start and every hour, not only at the next start; a share restored without its file answers 500 (external review of 2026-12-28). No invariant changed."
   - "0.2.18 (2026-12-28): a restore compares the provenance graph with the dump, statement by statement (ADR-2103)."
   - "0.2.17 (2026-12-25): the words of a recording reach no agent, voice loop or Jev (ADR-2262, decision 15, proposed). No invariant changed."
   - "0.2.16 (2026-12-26): the controls to delete a pod or a file in it are gone, and saved views stay where they are (ADR-2274)."
@@ -228,9 +229,10 @@ distributed transaction and no compensating-action framework in code.
   actix worker and vanished on restart, leaving the file orphaned under `data/shared/`;
   share creation also always failed (the export file was looked up under the wrong
   name). The record now lives in `data/shares.sqlite3`, one store for every worker,
-  built once (`src/app_state.rs:542-548`, `src/main.rs:926-946`). Retention: a share
-  with `expires_in_hours` is answered 410 after expiry and its row and file are removed
-  at the next start-up (`remove_expired`); `ShareRequest::default` sets 7 days, but a
+  built once (`src/app_state.rs:509`, `src/main.rs:895-904`). Retention: a share
+  with `expires_in_hours` is answered 410 after expiry, and its file and then its row are
+  removed at start-up and every hour after (`sweep_expired_shares`,
+  `src/services/share_contents.rs:113-146`, `src/main.rs:896-899`); `ShareRequest::default` sets 7 days, but a
   request may omit the expiry, and such a share is kept until its creator deletes it.
   Only the recorded creator may delete (`withdraw_owned`). **Accepted (2026-11-06):** a
   share is the creator's own view (`caller_view` in `get_current_graph`),
@@ -242,8 +244,12 @@ distributed transaction and no compensating-action framework in code.
   closed as accepted, not fixed. **Open:** no per-user erasure
   path reaches shares, so erasing a user leaves the shares they created (rows carry
   `creator_id`) and their files. `scripts/backup-sqlite.sh` backs up `shares.sqlite3`
-  since 2026-11-06, but not `data/shared/`, so a restore keeps the share rows and loses
-  their files (content is not lost: a share is a copy).
+  since 2026-11-06 (a required member, `scripts/backup-sqlite.sh:81`), but not `data/shared/`,
+  so a restore keeps the share rows and loses
+  their files (content is not lost: a share is a copy). Such a share is still listed as live:
+  `GET /api/graph-export/shared/{id}` answers 500, not 404 or 410, because the row is found
+  and the file is not (`src/handlers/graph_export_handler.rs:473-475`; read at `80f844877`,
+  [external review of 2026-12-28](reference/external-review-2026-12-28.md)).
 - **Credentials.** SOPS (legacy ADR-109, VisionClaw) was accepted 2026-05-09 but
   NEVER EXECUTED — `.env` is plaintext, no SOPS artifacts in tree. Open.
 - **Open-by-default posture is a compose choice, not a code default.** The code

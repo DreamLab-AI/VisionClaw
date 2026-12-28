@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: 49bc08afa33498cb4ab8ba1fb319e9638b679568
 verified_paths: [src/utils/binary_protocol.rs, xr-client/rust/src/binary_protocol.rs, crates/visionclaw-xr-presence/src/wire.rs, crates/visionclaw-xr-presence/src/agent_presence.rs]
 owner: jjohare
 review_trigger: allocation of a new opcode/version tag on any binary socket, or a proposal to share one demultiplexer across sockets
@@ -160,6 +160,10 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - The server 0x23 batch decoder, called only by tests, refuses a truncated or over-counted batch whole (`src/utils/binary_protocol.rs:1730-1764`, `client_coordinator_actor.rs:2724`)
 - The browser position decoder declines 0x23, 0x43 and 0x44 outright (`client/src/types/binaryProtocol.ts:78`, `client/src/store/websocket/binaryProtocol.ts:257-259`)
 - Browser and XR decoders are tested against fixtures pinned to the server encoder (`client/src/types/__tests__/wireFixtures.test.ts`, `xr-client/rust/tests/wire_freshness_and_frame_policy.rs`)
+
+**Read since.** Only what had changed in the cited files was read, not every clause again.
+
+- **`49bc08afa`, the box of a graph and quieter logs (read 2026-12-28).** `binary_protocol.rs`: the box that orders a graph's layers comes from the positions the last pack wrote (`drawn_aabb`), a held node included. What is drawn, decoded and sent is the same. The clauses hold as before.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 
