@@ -29,16 +29,18 @@ pub(super) async fn stats_for(
         // Adjacency entries, as the engine counts.
         stats.edges_count = 2 * view.edges as u32;
         stats.num_edges = stats.edges_count;
+        // Summed over every node on the card, those hidden from this caller among them.
+        stats.kinetic_energy = f32::NAN;
     }
     Ok(stats)
 }
 
 /// The physics part of the stats reply: what the force actor measured, and by name what it did
-/// not. Its kinetic energy and total force are left out because it answers with estimates from
-/// the settings while the GPU is busy, and nothing in the answer says which kind it is.
+/// not. It gives no kinetic energy when neither the card nor a last good frame has one, and nobody
+/// measures the total force.
 fn physics_stats_from(stats: &PhysicsStats, gpu_enabled: bool) -> GPUPhysicsStats {
-    let unavailable = [
-        "kinetic_energy",
+    let kinetic_energy = Some(stats.kinetic_energy).filter(|energy| energy.is_finite());
+    let never_measured = [
         "total_forces",
         "kernel_mode",
         "num_constraints",
@@ -50,11 +52,18 @@ fn physics_stats_from(stats: &PhysicsStats, gpu_enabled: bool) -> GPUPhysicsStat
         "has_visual_analytics_features",
         "stress_safety_stats",
     ];
+    let unavailable = kinetic_energy
+        .is_none()
+        .then_some("kinetic_energy")
+        .into_iter()
+        .chain(never_measured)
+        .map(str::to_string)
+        .collect();
     GPUPhysicsStats {
         iteration_count: stats.iteration_count,
         nodes_count: stats.nodes_count,
         edges_count: edge_count(stats),
-        kinetic_energy: 0.0,
+        kinetic_energy: kinetic_energy.unwrap_or(0.0),
         total_forces: 0.0,
         gpu_enabled,
         compute_mode: format!("{:?}", stats.compute_mode),
@@ -73,7 +82,7 @@ fn physics_stats_from(stats: &PhysicsStats, gpu_enabled: bool) -> GPUPhysicsStat
             unavailable: true,
             ..Default::default()
         },
-        unavailable: unavailable.map(str::to_string).to_vec(),
+        unavailable,
     }
 }
 
@@ -407,6 +416,19 @@ mod tests {
         ]
         .map(kernel_mode_name);
         assert_eq!(told, ["legacy", "dual_graph", "advanced"]);
+    }
+
+    #[test]
+    fn a_measured_kinetic_energy_is_shown_and_a_missing_one_is_named() {
+        let measured = physics_stats_from(&physics_stats_fixture(100, 1_462), true);
+        assert_eq!(measured.kinetic_energy, 9.0);
+        assert!(!measured.unavailable.iter().any(|n| n == "kinetic_energy"));
+
+        let mut stats = physics_stats_fixture(100, 1_462);
+        stats.kinetic_energy = f32::NAN;
+        let missing = physics_stats_from(&stats, true);
+        assert_eq!(missing.kinetic_energy, 0.0);
+        assert!(missing.unavailable.iter().any(|n| n == "kinetic_energy"));
     }
 
     #[test]

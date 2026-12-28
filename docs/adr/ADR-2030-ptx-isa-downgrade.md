@@ -208,7 +208,7 @@ Test: `crates/visionclaw-gpu/tests/gpu_build_fails_loudly.rs` runs the real `bui
 fake `nvcc`.
 
 Checked at `ef9e23e50` by reading the diff of the two changed files (`build.rs`, `ptx_loader.rs`) against the clauses of
-the 2026-12-26 check above. They hold, except that no PTX is compiled at run time any more, so the clause that such PTX
+the 2026-12-26 check below. They hold, except that no PTX is compiled at run time any more, so the clause that such PTX
 is not checked for its settings size no longer applies. Both points under **Differs** stand.
 
 ## Amendment — 2026-12-28 (nvcc is required; there is no PTX fallback)
