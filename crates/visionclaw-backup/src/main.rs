@@ -70,9 +70,12 @@ enum Command {
 fn summarise(verb: &str, run: &std::path::Path, manifest: &Manifest) {
     println!("{verb} {}", run.display());
     for artefact in &manifest.artefacts {
+        let size = artefact
+            .bytes
+            .map_or_else(|| "not told".to_owned(), |b| format!("{b} bytes"));
         println!(
-            "  {:<20} {:>12} bytes  sha256 {}",
-            artefact.name, artefact.bytes, artefact.sha256
+            "  {:<20} {size:>18}  sha256 {}",
+            artefact.name, artefact.sha256
         );
     }
     if let Some(cp) = &manifest.oxigraph_checkpoint {
@@ -83,6 +86,10 @@ fn summarise(verb: &str, run: &std::path::Path, manifest: &Manifest) {
     }
     for name in &manifest.absent_optional {
         println!("  {name:<20} absent (optional)");
+    }
+    for name in &manifest.failed_optional {
+        println!("  {name:<20} FAILED, NOT in this backup: it cannot be read or is damaged");
+        eprintln!("ERROR: {name} is not in this backup: it cannot be read or is damaged");
     }
     for name in &manifest.left_out {
         let why = if EXCLUDED_SQLITE.contains(&name.as_str()) {

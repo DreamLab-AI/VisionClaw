@@ -304,6 +304,44 @@ fn the_candidates_file_is_copied_if_it_is_there() {
     let log = stderr(&out);
     assert!(log.contains("restore-check candidates.sqlite3: verdicts"));
     assert!(!log.contains("rows=3"), "{log}");
+    // Nor its size, by which two logs would tell of an erasure too.
+    assert!(log.contains("backed up candidates.sqlite3 (size not logged)"));
+}
+
+/// Review of S2, minor 9. A damaged candidates file costs no other store its backup.
+#[test]
+fn a_damaged_candidates_file_does_not_fail_the_backup_of_the_others() {
+    require_tools!();
+    for (case, damage) in [("no-file", true), ("no-table", false)] {
+        let scratch = Scratch::new(&format!("damaged-{case}"));
+        let data = scratch.path().join("data");
+        seed_data_dir(&data, &["candidates.sqlite3"]);
+        let db = data.join("candidates.sqlite3");
+        if damage {
+            std::fs::write(&db, "no database at all, ".repeat(400)).expect("damage");
+        } else {
+            make_db(&db, &["runs"]);
+        }
+        let root = scratch.path().join("backups");
+        let out = run_backup(&data, &root, &[]);
+        let log = stderr(&out);
+        assert!(out.status.success(), "{case}: {log}");
+        assert!(
+            log.contains("ERROR: there and NOT backed up: candidates.sqlite3"),
+            "{case}: {log}"
+        );
+        let dest = only_backup_dir(&root);
+        assert!(!dest.join("candidates.sqlite3").exists(), "{case}");
+        assert!(dest.join("settings.sqlite3").is_file(), "{case}");
+        let manifest = std::fs::read_to_string(dest.join("MANIFEST.txt")).expect("manifest");
+        assert!(manifest.contains("databases=5\n"), "{case}: {manifest}");
+        assert!(manifest.contains("failed_optional=candidates.sqlite3\n"));
+
+        // Named as required, it does.
+        let root = scratch.path().join("required");
+        let out = run_backup(&data, &root, &[("REQUIRED_DBS", "candidates.sqlite3")]);
+        assert!(!out.status.success(), "{case}");
+    }
 }
 
 /// Reclassifying a member moves it across the boundary: with liveness declared

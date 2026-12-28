@@ -149,17 +149,19 @@ pub(crate) fn snapshot(src: &Path, dst: &Path) -> Result<SnapshotFacts> {
 /// Checks a restored database against the manifest's facts.
 pub(crate) fn check_restored(
     path: &Path,
-    tables: &BTreeMap<String, u64>,
+    tables: Option<&BTreeMap<String, u64>>,
     digest: &str,
 ) -> Result<()> {
     let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     integrity_ok(&conn, path)?;
-    let counts = row_counts(&conn)?;
-    if &counts != tables {
-        bail!(
-            "row counts of {} differ from the manifest: {counts:?} vs {tables:?}",
-            path.display()
-        );
+    if let Some(tables) = tables {
+        let counts = row_counts(&conn)?;
+        if &counts != tables {
+            bail!(
+                "row counts of {} differ from the manifest: {counts:?} vs {tables:?}",
+                path.display()
+            );
+        }
     }
     let actual = digest_connection(&conn)?;
     if actual != digest {

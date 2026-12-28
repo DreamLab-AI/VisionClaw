@@ -3,9 +3,9 @@
 //! One run writes a dated folder holding an N-Quads dump of the Oxigraph store
 //! (all named graphs, so the provenance graph survives), one SQLite snapshot
 //! per database taken with SQLite's online backup API, and a `manifest.json`
-//! listing every artefact with its size and SHA-256. A run is built under a
-//! dot-prefixed `.partial` name and renamed only once complete, so an
-//! interrupted run never looks like a backup.
+//! listing every artefact with its SHA-256 and, but for [`UNCOUNTED_SQLITE`],
+//! its size. A run is built under a dot-prefixed `.partial` name and renamed
+//! only once complete, so an interrupted run never looks like a backup.
 //!
 //! # Oxigraph and a running server
 //!
@@ -49,6 +49,6 @@ mod sqlite_snapshot;
 pub use manifest::{Artefact, ArtefactKind, CheckpointRecord, Manifest, MANIFEST_FILE};
 pub use run::{
     backup, backup_at, latest_run, restore, verify, BackupOutcome, BackupRequest, OxigraphSource,
-    EXCLUDED_SQLITE, OPTIONAL_SQLITE, REQUIRED_SQLITE,
+    EXCLUDED_SQLITE, OPTIONAL_SQLITE, REQUIRED_SQLITE, UNCOUNTED_SQLITE,
 };
 pub use sqlite_snapshot::sqlite_content_digest;

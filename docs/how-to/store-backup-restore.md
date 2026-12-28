@@ -43,7 +43,7 @@ Solid migration archive; that does not close recurring backup coverage.
 
 `<destination>/<UTC stamp>/` holds `oxigraph.nq` (N-Quads, every named graph),
 one snapshot per SQLite database (SQLite online backup API, integrity-checked,
-single file) and `manifest.json` (per artefact: size, SHA-256, quad count or
+single file) and `manifest.json` (per artefact: size but for `candidates.sqlite3`, SHA-256, quad count or
 per-table row counts and a content digest). The run is built as
 `.<stamp>.partial` and renamed only when complete; a failed run is deleted.
 Required members are Oxigraph and `settings`, `enrichment`, `kpi`, `shares`; a

@@ -256,7 +256,7 @@ fn drill(quads: u64) -> Drill {
             .as_ref()
             .expect("checkpoint record")
             .triples,
-        dump_bytes: dump.bytes,
+        dump_bytes: dump.bytes.expect("the dump is counted"),
         checkpoint: checkpoint_took,
         backup: backup_took,
         recovery_point_age,
