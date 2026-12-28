@@ -1,10 +1,11 @@
 ---
 title: Identity & Authority Chain
 doc_id: VC-IDENTITY
-version: 0.1.15
+version: 0.1.16
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.16 (2026-12-28): two open items from the external review of 2026-12-28: the agent key alone does not pass the `/api` gate, and a signer without a role cannot write to its own pod. No rule changed."
   - "0.1.15 (2026-12-28): the sockets `/ws/mcp-relay` and `/api/multi-mcp/ws` are withdrawn (ADR-2238)."
   - "0.1.14 (2026-12-28): the development token section says that the two sockets take the key the message names; only REST signs in as `dev-user`. No rule changed."
   - "0.1.13 (2026-12-25): PROPOSED sentence: the forum's record of a decision is the one that counts (ADR-2262, decision 13). Invariants untouched."
@@ -299,6 +300,29 @@ the socket is rejected in release; the insecure-allow branch is
 - **OIDC parked.** Legacy ADR-040 (OIDC) is superseded-in-part by ADR-142; the
   public-key identity foundation supports both signed requests and legacy session credentials (ADR-2009). Enterprise federation remains deferred for VisionClaw (ADR-2013).
 - **Agentbox** was retired on 19 December 2026; its open items are closed with it.
+- **The agent key alone does not reach its routes in a release build** (source reading at
+  `80f844877`, [external review of 2026-12-28](reference/external-review-2026-12-28.md)). Four
+  routes check `X-Agent-Key` in the handler (ADR-2093): `POST /api/canary/register` and
+  `/observe/{id}` (`liveness_harness_handler.rs:40`), `POST /api/enrichment-proposals/{id}/decide`
+  (`enrichment_proposals_handler.rs:238`) and `POST /api/image-gen/agent-submit`
+  (`image_gen_handler.rs:50`). All four are under `/api`, where `RbacGate` runs first
+  (`api_routes.rs:38`). `required_level` has no rule for the key and asks `WriteGraph` of these
+  writes (`rbac_gate.rs:220`), and `verify_access` knows a signature, a legacy session and the
+  development paths only (`auth.rs:270`, `:422-428`). A request that carries the key and no
+  signature is therefore answered 401 before the handler; one that carries the key and an
+  Editor's signature passes both. `/api/broker/*` asks a power user's signature
+  (`broker_inbox_handler.rs:375`) and never reads the key; lines 29 to 34 of that file's header
+  still say the key is accepted there. Which is meant, a listed exception in the gate or signed
+  requests from services, is undecided. Whether any caller still sends the key alone was not
+  traced.
+- **A signer without a role cannot write to its own pod.** Every unsafe method under `/api/solid`,
+  `POST /api/solid/pods/init-nip98` included, falls under the gate's `WriteGraph` rule
+  (`rbac_gate.rs:199`, `:220`). A key with no stored role is a Viewer unless
+  `RBAC_DEFAULT_ROLE=editor` (a legacy power user is Admin; `role_store.rs:294-309`, `:511-520`), so it gets 403 before the pod's own access rules are
+  read (the handler applies those after the gate, `solid_proxy_handler.rs:339-356`).
+  **Open question for the owner:** is a pod write meant to need the Editor role, or is `/api/solid`
+  meant to be judged by the pod's rules alone once the signature is verified? Read at `80f844877`;
+  not tried against a running server.
 - **PUBKEY_VISIBILITY_FILTER** default flipped ON this rebuild (privacy encoder
   existed but was inert). Landing 2026-08-31.
 

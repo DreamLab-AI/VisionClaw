@@ -1,10 +1,11 @@
 ---
 title: GPU & Wire ABI
 doc_id: VC-GPU-ABI
-version: 0.1.14
+version: 0.1.15
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.15 (2026-12-28): `layout_mode` has eight discriminants and no kernel reads it; recorded as an open item (external review of 2026-12-28). No ABI change."
   - "0.1.14 (2026-12-25): ADR-2272 — the factors of the repulsion by domain that stood in the force kernels are stored settings and travel in the new `__device__` global `g_force_settings`; `class_charge` is read by no kernel (its parameters stay for the frozen arities, `ForceExtras` drops the field). `SimParams` and the arities of `force_pass_kernel` (30) and `force_pass_with_stability_kernel` (29) are unchanged; `repulsion_all_pairs_kernel`, which only this server launches, loses the parameter"
   - "0.1.13 (2026-12-24): each GPU kernel is compiled once. `visionclaw_unified.cu` and `semantic_forces.cu` are PTX only (the grid key sort moves to `thrust_sort.cu`); the connected-components PTX is no longer built; one PageRank iteration kernel and one bounding-box kernel (`compute_aabb_reduction_kernel` takes a degree-weight buffer, null for every node); `execute_physics_step` removed in favour of its only target. No change to `SimParams`, the wire or the arities `force_pass_kernel` 30 and `force_pass_with_stability_kernel` 29 (ADR-2238)"
   - "0.1.12 (2026-12-23): the outlier analysis (LOF) runs three staged kernels over every pair, not the grid; its row in the trust table names their oracle test, and nothing the server runs on demand reads the grid outside a step. Line citations refreshed on the merged tree. No ABI change"
@@ -187,8 +188,9 @@ g_anneal_start)`. The host moves the start (`memory.rs::sync_anneal_start`) to t
 
 ### Layout params — DAG-rank / radial
 
-`layout_mode: u32` is the GPU-visible discriminant of `LayoutMode`
-(`0=ForceDirected … 5=Clustered`, `simulation_params.rs:92-96`). The radial/DAG term
+`layout_mode: u32` is the discriminant of `LayoutMode` uploaded in `SimParams`
+(`0=ForceDirected … 5=Clustered`, `6=DagLeftRight`, `7=TypeClustering`;
+`crates/visionclaw-domain/src/types/layout.rs:88-99`). No kernel reads it: see the open items. The radial/DAG term
 springs each ranked node onto a shell of radius `rank * dag_level_distance` centred on
 `radial_center_{x,y,z}` (default origin = legacy DAG behaviour); `dag_bias_k = 0`
 disables it. Sugiyama Y-by-rank uses `layer_bias_k`/`layer_spacing`; stratified planes
@@ -287,6 +289,15 @@ paragraph are those of the older kernel.
 
 ## Known divergences & open items
 
+- **`layout_mode` is uploaded and read by no kernel** (read at `80f844877`,
+  [external review of 2026-12-28](reference/external-review-2026-12-28.md)). The field is declared
+  at `visionclaw_unified.cu:93` and named nowhere else in `crates/visionclaw-gpu/src/cuda_sources/`;
+  the host says the same (`crates/visionclaw-domain/src/types/layout.rs:84-87`). A layout mode
+  therefore changes the device's behaviour only through what the host derives from it: the
+  numbers `resolve_mode_defaults` fills in for a stored zero
+  (`crates/visionclaw-domain/src/models/simulation_params.rs:569-597`) and the per-node buffers
+  it uploads, which were not traced mode by mode for this note. A kernel branch added later must
+  take 6 with 1 and 7 with 0, as that comment says.
 - **Stale in-code comment** — *Resolved — ADR-2060 (2026-09-05)*. The `force_channels.rs`
   module header said "180-byte"; corrected to **212**, the asserted size.
 - **Legacy ADR wire sizes are stale** — *Resolved — ADR-2060 (2026-09-05)*. ADR-031 ("48B")

@@ -17,6 +17,19 @@ domain: SECURITY-profiles
 
 # ADR-2093 — The service agent key fails closed and is compared in constant time
 
+## External review note, 2026-12-28
+
+The [reconciliation](../reference/external-review-2026-12-28.md) records, from source at
+`80f844877`, that the key this record governs does not by itself reach any of its routes in a
+release build. `POST /api/canary/register`, `/api/canary/observe/{id}`,
+`/api/enrichment-proposals/{id}/decide` and `/api/image-gen/agent-submit` are all under `/api`,
+where `RbacGate` asks `WriteGraph` of a write and knows no agent key
+(`src/middleware/rbac_gate.rs:220`, `src/utils/auth.rs:422-428`), so a request with the key and
+no signature is answered 401 before `check_agent_key` runs. The decision here is untouched: where
+the check runs it fails closed and compares in constant time. What is undecided is how a service
+is meant to pass the gate: a listed exception, or a signed request. The open item is in
+[IDENTITY-authority-chain](../IDENTITY-authority-chain.md). Nothing was run for this note.
+
 ## Context
 - Two routes authenticate unattended service-to-service callers with the shared
   `VISIONCLAW_AGENT_KEY` credential. Both got it wrong in the same two ways.
