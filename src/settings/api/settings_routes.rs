@@ -8,7 +8,7 @@ use log::{debug, error, info, warn};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
-use super::physics_commit::{commit_physics, reset_physics, LivePhysics};
+use super::physics_commit::{commit_gates, commit_physics, reset_physics, GateSinks, LivePhysics};
 use crate::actors::messages::{
     BroadcastAudience, BroadcastMessage, ConfigureStream, ForceResumePhysics, GetSettings,
     ResetPositions, SetComputeMode, SetOntologyConstraintPolicy, UpdateClusteringParams,
@@ -21,6 +21,7 @@ use crate::settings::models::{
     AllSettings, ConstraintSettings, NodeFilterSettings, QualityGateSettings,
 };
 use crate::utils::unified_gpu_compute::ComputeMode;
+use visionclaw_domain::types::layout::LayoutMode;
 use visionclaw_domain::types::visual_conversions;
 /// Placeholder for the per-user filter record. Full SQLite migration in Phase 2.
 // Persisted per-user via the `settings` table's owner layer (ADR-11 §D5) —
@@ -1058,6 +1059,69 @@ pub(crate) fn quality_gate_sim_params(
     params
 }
 
+/// The running server, for [`commit_gates`].
+struct LiveGates<'a> {
+    state: &'a web::Data<AppState>,
+    repo: &'a Arc<SqliteSettingsRepository>,
+    updated_by: &'a str,
+}
+
+#[async_trait::async_trait]
+impl GateSinks for LiveGates<'_> {
+    type Gates = QualityGateSettings;
+
+    async fn save(&self, gates: &QualityGateSettings) -> Result<(), String> {
+        let json = serde_json::to_value(gates).map_err(|e| e.to_string())?;
+        self.repo
+            .set_setting(
+                "quality_gates",
+                SettingValue::Json(json),
+                Some("Quality gate settings for feature toggles and performance thresholds"),
+            )
+            .await
+            .map_err(|e| e.to_string())
+    }
+
+    async fn set_layout(&self, mode: LayoutMode) -> Result<(), PhysicsPatchError> {
+        let patch = serde_json::json!({ "layoutMode": mode });
+        apply_physics_patch(self.state, self.repo, patch, self.updated_by)
+            .await
+            .map(|_| ())
+    }
+
+    /// The stored physics, with what the gates overlay on it, to the force engine.
+    async fn run(&self, gates: &QualityGateSettings) -> Result<(), String> {
+        let settings = self
+            .state
+            .settings_addr
+            .send(GetSettings)
+            .await
+            .map_err(|_| "the settings service did not answer".to_string())?
+            .map_err(|e| e.to_string())?;
+        let physics = &settings.visualisation.graphs.knowledge.physics;
+        let update = UpdateSimulationParams {
+            params: quality_gate_sim_params(physics, gates),
+        };
+        if let Some(gpu_addr) = self.state.get_gpu_compute_addr().await {
+            let unanswered = |_| "the force engine did not answer".to_string();
+            gpu_addr.send(update.clone()).await.map_err(unanswered)??;
+            let mode = if gates.gpu_acceleration {
+                ComputeMode::Advanced
+            } else {
+                ComputeMode::Basic
+            };
+            gpu_addr
+                .send(SetComputeMode { mode })
+                .await
+                .map_err(unanswered)??;
+        }
+        if let Err(e) = self.state.graph_service_addr.send(update).await {
+            error!("Quality gates: not passed to GraphServiceSupervisor: {}", e);
+        }
+        Ok(())
+    }
+}
+
 /// PUT /api/settings/quality-gates
 /// Accepts partial JSON updates -- missing fields retain their persisted or default values.
 /// Returns updated state (QE Fix #2). Persists to SQLite repository.
@@ -1072,10 +1136,18 @@ pub async fn update_quality_gate_settings(
         Ok(Some(crate::ports::settings_repository::SettingValue::Json(json))) => {
             serde_json::from_value::<QualityGateSettings>(json).unwrap_or_default()
         }
-        _ => QualityGateSettings::default(),
+        Ok(_) => QualityGateSettings::default(),
+        // Merging onto defaults would write them over what is stored.
+        Err(e) => {
+            error!("Quality gates could not be read: {e}");
+            return HttpResponse::InternalServerError().json(ErrorResponse {
+                error: "Nothing was changed: the stored quality gates could not be read"
+                    .to_string(),
+            });
+        }
     };
 
-    let mut settings = current_settings;
+    let mut settings = current_settings.clone();
     let current_json = serde_json::to_value(&settings).unwrap_or_default();
     let persisted_echo = settings.layout_mode.clone();
     let named_layout = body
@@ -1111,29 +1183,38 @@ pub async fn update_quality_gate_settings(
         });
     }
 
-    // Persist to SQLite
-    let settings_json = match serde_json::to_value(&settings) {
-        Ok(json) => json,
-        Err(e) => {
-            error!("Failed to serialize quality gate settings: {}", e);
-            return HttpResponse::InternalServerError().json(ErrorResponse {
-                error: format!("Failed to serialize quality gate settings: {}", e),
-            });
+    // ADR-2140: the layout mode is `physics.layoutMode`. A client that still names it here (the
+    // field is kept on the wire for compatibility) makes this a physics write too, through the
+    // one write path.
+    let stored_mode = stored_physics(&state)
+        .await
+        .map(|p| p.layout_mode)
+        .unwrap_or_default();
+    // A body that merely echoes the stored mode back changes nothing (see
+    // `layout_mode_to_forward`); a non-string value failed the merge above.
+    let layout = match layout_mode_to_forward(named_layout.as_deref(), stored_mode, &persisted_echo)
+    {
+        None => None,
+        Some(named) => {
+            match visionclaw_domain::types::layout::LayoutMode::from_quality_gate_str(&named) {
+                Some(mode) => Some((stored_mode, mode)),
+                // validate_quality_gate_settings has already refused this; defend anyway.
+                None => {
+                    return HttpResponse::BadRequest().json(ErrorResponse {
+                        error: format!("unknown layout mode '{}'", named),
+                    });
+                }
+            }
         }
     };
 
-    if let Err(e) = settings_repo
-        .set_setting(
-            "quality_gates",
-            crate::ports::settings_repository::SettingValue::Json(settings_json),
-            Some("Quality gate settings for feature toggles and performance thresholds"),
-        )
-        .await
-    {
-        error!("Failed to persist quality gate settings: {}", e);
-        return HttpResponse::InternalServerError().json(ErrorResponse {
-            error: format!("Failed to persist quality gate settings: {}", e),
-        });
+    let sinks = LiveGates {
+        state: &state,
+        repo: settings_repo.get_ref(),
+        updated_by: &auth.pubkey,
+    };
+    if let Err(e) = commit_gates(&sinks, &current_settings, &settings, layout).await {
+        return e.into_response();
     }
 
     info!(
@@ -1145,105 +1226,9 @@ pub async fn update_quality_gate_settings(
         settings.materialise_inferred_edges,
         settings.layout_mode
     );
-
-    // ADR-2140: the layout mode is `physics.layoutMode`. A client that still names it here (the
-    // field is kept on the wire for compatibility) makes this a physics write, through the one
-    // write path, before the propagation below reads the stored physics back.
-    let stored_mode = stored_physics(&state)
-        .await
-        .map(|p| p.layout_mode)
-        .unwrap_or_default();
-    // A body that merely echoes the stored mode back changes nothing (see
-    // `layout_mode_to_forward`); a non-string value failed the merge above.
-    if let Some(named) =
-        layout_mode_to_forward(named_layout.as_deref(), stored_mode, &persisted_echo)
-    {
-        match visionclaw_domain::types::layout::LayoutMode::from_quality_gate_str(&named) {
-            Some(mode) => {
-                let patch = serde_json::json!({ "layoutMode": mode });
-                if let Err(e) =
-                    apply_physics_patch(&state, settings_repo.get_ref(), patch, &auth.pubkey).await
-                {
-                    return e.into_response();
-                }
-            }
-            // validate_quality_gate_settings has already refused this; defend anyway.
-            None => {
-                return HttpResponse::BadRequest().json(ErrorResponse {
-                    error: format!("unknown layout mode '{}'", named),
-                });
-            }
-        }
-    }
-
-    // Propagate GPU-affecting quality gate changes to the physics engine.
-    // Fetch current physics from the settings actor so SimulationParams is built
-    // from the authoritative snapshot, then overlay quality-gate fields.
-    match state.settings_addr.send(GetSettings).await {
-        Ok(Ok(full_settings)) => {
-            let physics = &full_settings.visualisation.graphs.knowledge.physics;
-            let sim_params = quality_gate_sim_params(physics, &settings);
-
-            // The layout mode is not applied here: it is the stored `physics.layoutMode`
-            // (ADR-2140), already part of `sim_params`, and a quality-gate PUT that names a
-            // layout mode writes it through `apply_physics_patch` above. This overlay no
-            // longer forces SSSP on or floors centre gravity, SSSP strength or cluster
-            // strength: the device holds what is stored.
-
-            let update_msg = UpdateSimulationParams { params: sim_params };
-
-            if let Some(gpu_addr) = state.get_gpu_compute_addr().await {
-                if let Err(e) = gpu_addr.send(update_msg.clone()).await {
-                    error!("Quality gates: failed to propagate SimulationParams to ForceComputeActor: {}", e);
-                }
-                let compute_mode = if settings.gpu_acceleration {
-                    ComputeMode::Advanced
-                } else {
-                    ComputeMode::Basic
-                };
-                if let Err(e) = gpu_addr.send(SetComputeMode { mode: compute_mode }).await {
-                    error!(
-                        "Quality gates: failed to propagate ComputeMode to ForceComputeActor: {}",
-                        e
-                    );
-                }
-            }
-
-            if let Err(e) = state.graph_service_addr.send(update_msg).await {
-                error!(
-                    "Quality gates: failed to propagate SimulationParams to GraphServiceActor: {}",
-                    e
-                );
-            }
-
-            info!(
-                "Quality gates propagated to physics engine: gpu={}, compute_mode={}, layout={}",
-                settings.gpu_acceleration,
-                if settings.gpu_acceleration {
-                    "Advanced"
-                } else {
-                    "Basic"
-                },
-                settings.layout_mode
-            );
-
-            // The ontology constraints are not a quality gate any more: they are the stored
-            // physics keys `ontologyConstraintsEnabled` / `ontologyConstraintStrength`
-            // (ADR-2192), applied by the physics write path.
-        }
-        Ok(Err(e)) => {
-            warn!(
-                "Quality gates persisted but failed to read settings for propagation: {}",
-                e
-            );
-        }
-        Err(e) => {
-            warn!(
-                "Quality gates persisted but settings actor unreachable for propagation: {}",
-                e
-            );
-        }
-    }
+    // The ontology constraints are not a quality gate any more: they are the stored physics
+    // keys `ontologyConstraintsEnabled` / `ontologyConstraintStrength` (ADR-2192), applied by
+    // the physics write path.
 
     HttpResponse::Ok().json(with_stored_layout_mode(&state, settings).await)
 }

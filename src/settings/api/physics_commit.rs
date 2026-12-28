@@ -6,11 +6,13 @@ use actix::{Addr, Recipient};
 use async_trait::async_trait;
 use log::error;
 
+use super::settings_routes::PhysicsPatchError;
 use crate::actors::messages::{GetSettings, UpdateSettings, UpdateSimulationParams};
 use crate::actors::OptimizedSettingsActor;
 use crate::adapters::SqliteSettingsRepository;
 use crate::config::PhysicsSettings;
 use crate::ports::settings_repository::{SettingValue, SettingsRepository};
+use visionclaw_domain::types::layout::LayoutMode;
 
 /// The three places a physics write lands.
 #[async_trait]
@@ -84,6 +86,62 @@ where
             "The physics settings were reset and saved, but positions were not re-randomised: {e}"
         )
     })
+}
+
+/// The places a quality-gate write lands: its own stored row, the layout mode it may name (a
+/// physics write of its own) and the engine.
+#[async_trait]
+pub(crate) trait GateSinks: Sync {
+    type Gates: Sync;
+    async fn save(&self, gates: &Self::Gates) -> Result<(), String>;
+    async fn set_layout(&self, mode: LayoutMode) -> Result<(), PhysicsPatchError>;
+    async fn run(&self, gates: &Self::Gates) -> Result<(), String>;
+}
+
+/// Move the gates from `previous` to `next`, and the layout mode with them when `layout` gives
+/// (the mode now, the mode named). A step that fails puts back what the earlier ones took.
+pub(crate) async fn commit_gates<S: GateSinks>(
+    sinks: &S,
+    previous: &S::Gates,
+    next: &S::Gates,
+    layout: Option<(LayoutMode, LayoutMode)>,
+) -> Result<(), PhysicsPatchError> {
+    if let Err(e) = sinks.save(next).await {
+        error!("Quality gates not saved: {e}");
+        return Err(PhysicsPatchError::Internal(
+            "Nothing was changed: the quality gates could not be saved".to_string(),
+        ));
+    }
+    let mut failed = None;
+    if let Some((_, named)) = layout {
+        failed = sinks.set_layout(named).await.err();
+    }
+    if failed.is_none() {
+        if let Err(e) = sinks.run(next).await {
+            if let Err(e) = sinks.run(previous).await {
+                error!("The force engine did not take the previous quality gates back: {e}");
+            }
+            let mut why = format!("Nothing was changed: the GPU refused the quality gates: {e}");
+            if let Some((before, _)) = layout {
+                if let Err(PhysicsPatchError::Internal(e) | PhysicsPatchError::BadRequest(e)) =
+                    sinks.set_layout(before).await
+                {
+                    why = format!("The GPU refused the quality gates, and the layout mode was not put back: {e}");
+                }
+            }
+            failed = Some(PhysicsPatchError::Internal(why));
+        }
+    }
+    let Some(failed) = failed else {
+        return Ok(());
+    };
+    if let Err(e) = sinks.save(previous).await {
+        error!("Previous quality gates not put back in the store: {e}");
+        return Err(PhysicsPatchError::Internal(format!(
+            "The update failed {NOT_PUT_BACK}"
+        )));
+    }
+    Err(failed)
 }
 
 /// Put `physics` into the settings actor's in-memory document.
@@ -265,6 +323,67 @@ pub(crate) mod tests {
         assert_eq!(fake.values(), [2.0; 3]);
     }
 
+    /// Gates are a number here: the store's row, the layout mode and the engine's value.
+    struct Gates {
+        store: Mutex<u8>,
+        layout: Mutex<LayoutMode>,
+        engine: Mutex<u8>,
+        store_fails: bool,
+        engine_refuses: bool,
+        layout_fails: bool,
+    }
+
+    #[async_trait]
+    impl GateSinks for Gates {
+        type Gates = u8;
+        async fn save(&self, gates: &u8) -> Result<(), String> {
+            if self.store_fails {
+                return Err("disk full".to_string());
+            }
+            *self.store.lock().unwrap() = *gates;
+            Ok(())
+        }
+        async fn set_layout(&self, mode: LayoutMode) -> Result<(), PhysicsPatchError> {
+            if self.layout_fails {
+                return Err(PhysicsPatchError::Internal("no".to_string()));
+            }
+            *self.layout.lock().unwrap() = mode;
+            Ok(())
+        }
+        async fn run(&self, gates: &u8) -> Result<(), String> {
+            if self.engine_refuses && *gates == 2 {
+                return Err("no".to_string());
+            }
+            *self.engine.lock().unwrap() = *gates;
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn a_quality_gate_write_that_fails_at_any_step_changes_nothing() {
+        for failing in ["store", "layout", "engine"] {
+            let sinks = Gates {
+                store: Mutex::new(1),
+                layout: Mutex::new(LayoutMode::default()),
+                engine: Mutex::new(1),
+                store_fails: failing == "store",
+                layout_fails: failing == "layout",
+                engine_refuses: failing == "engine",
+            };
+            let layout = Some((LayoutMode::default(), LayoutMode::Radial));
+            commit_gates(&sinks, &1, &2, layout)
+                .await
+                .expect_err(failing);
+            assert_eq!(*sinks.store.lock().unwrap(), 1, "{failing}");
+            assert_eq!(*sinks.engine.lock().unwrap(), 1, "{failing}");
+            assert_eq!(
+                *sinks.layout.lock().unwrap(),
+                LayoutMode::default(),
+                "{failing}"
+            );
+        }
+    }
+
     /// With the real store, settings actor and force actor, which refuses a negative repulsion.
     #[actix_web::test]
     async fn the_force_actors_refusal_reaches_none_of_the_three() {
@@ -307,7 +426,7 @@ pub(crate) mod tests {
             held.visualisation.graphs.knowledge.physics.repel_k,
             previous.repel_k
         );
-        let stored = crate::actors::gpu::physics_restore::load_saved_physics(&repo)
+        let stored = crate::actors::gpu::physics_restore::load_saved_physics(&*repo)
             .await
             .expect("stored");
         assert_eq!(stored.repel_k, previous.repel_k);
