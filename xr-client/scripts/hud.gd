@@ -142,6 +142,7 @@ func _ready() -> void:
 	add_child(_shared_press)
 	widgets.emit = func(action: String) -> void: control_pressed.emit(action)
 	widgets.second_press = _shared_press.press_button
+	_shared_press.too_soon.connect(flash_notice.bind(SecondPress.TOO_SOON, 4.0))
 	_build()
 	add_child(decisions)
 	decisions.setup(self, intervention_panel, $DecideHttp)

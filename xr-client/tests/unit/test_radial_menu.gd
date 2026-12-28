@@ -1,6 +1,7 @@
 extends "res://addons/gut/test.gd"
 const HeldPress := preload("res://tests/unit/held_press.gd")
 
+const SecondPress := preload("res://scripts/second_press.gd")
 # ADR-2033: the radial menu is driven by a wand ray, so its buttons fire on the
 # press edge. These drive the real scene's SubViewport through pointer_input().
 
@@ -196,8 +197,10 @@ func test_an_item_for_everyone_waits_for_a_second_press() -> void:
 	assert_eq(menu._buttons[0].text, "Press again")
 	menu._on_button_pressed(0)
 	assert_eq(_fired, [] as Array[String], "one press that bounced")
+	var told := "Press again\n" + SecondPress.TOO_SOON_SHORT
+	assert_eq(menu._buttons[0].text, told, "and is told why it did not count")
 	menu.refresh([{"slot": "right", "label": "Arrange", "action": "a", "again": func() -> String: return "Press again"}])
-	assert_eq(menu._buttons[0].text, "Press again", "news of the relations does not undo it")
+	assert_eq(menu._buttons[0].text, told, "news of the relations does not undo it")
 	HeldPress.of(menu._again_press).seen(1000)
 	menu._on_button_pressed(0)
 	assert_eq(_fired, ["a"] as Array[String])

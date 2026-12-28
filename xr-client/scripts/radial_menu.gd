@@ -52,6 +52,7 @@ var _title: String = ""
 var _click_was_down: bool = false
 # An item with "again" acts on a second press (ADR-2263); this holds its action after the first.
 var _again_press := SecondPress.new()
+var _too_soon: bool = false          # the second press came before the words were read
 var _armed: bool = false             # the trigger has been seen up since the menu opened
 var _last_pointer_pos: Vector2 = Vector2.ZERO
 var _debug: bool = false
@@ -92,7 +93,9 @@ func _ready() -> void:
 	$MenuViewport/MenuControl.add_child(_name)
 	for under: Control in [_name, _plate]:
 		$MenuViewport/MenuControl.move_child(under, 0)
+	_again_press.too_soon.connect(func() -> void: _too_soon = true)
 	_again_press.forgotten.connect(func() -> void:
+		_too_soon = false
 		if visible and is_wheel():
 			refresh(_items))
 	add_child(_again_press)
@@ -262,6 +265,8 @@ func _dress(b: Button, item: Dictionary) -> void:
 	var label: String = str(item["label"])
 	if _again_press.what == str(item["action"]) and _again(item) != "":
 		label = _again(item)
+		if _too_soon:  # the menu has no line of its own to say it on
+			label = "%s\n%s" % [label.get_slice("\n", 0), SecondPress.TOO_SOON_SHORT]
 	b.text = label if why == "" else "%s\n— %s" % [label.get_slice("\n", 0), why]
 	b.disabled = why != ""
 

@@ -792,3 +792,17 @@ func test_a_refused_drag_tells_the_operator_why() -> void:
 	assert_true(scene.hud._notice_active(), "the refusal is on screen")
 	assert_string_contains(scene.hud._notice_text, "needs the Editor role")
 	await _free(scene)
+
+
+# ADR-2263 decision 4: a headset that is taken off holds nothing.
+func test_taking_the_headset_off_ends_every_hold() -> void:
+	var scene: Node3D = await _make_scene()
+	var fake := _fake(scene)
+	assert_true(scene._begin_grab(0, &"knowledge", 11, Vector3.ZERO))
+	assert_true(scene._begin_grab(1, &"ontology", 22, Vector3.ZERO))
+	scene._on_worn(false)
+	assert_eq(scene._held_ids(), [], "nobody is holding them")
+	assert_eq(fake.of_kind("end").size(), 2, "and the server is told now")
+	scene._on_worn(true)
+	assert_eq(scene._held_ids(), [], "putting it on again takes nothing up")
+	await _free(scene)

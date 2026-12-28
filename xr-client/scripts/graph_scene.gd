@@ -3891,7 +3891,11 @@ func _on_worn(worn: bool) -> void:
 	_worn = worn
 	_opened_unworn = false
 	if not worn:
+		# A headset that has been taken off holds nothing, and the room hears it now (ADR-2263).
+		_release_grab()
 		_end_two_hand()
+		_state_wait = 0.0
+		_share_state(0.0)
 
 
 # A faulty sensor may say "not worn" and never take it back. Both grips opened and then both

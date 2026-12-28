@@ -92,6 +92,7 @@ func setup(hud: Node, panel: PanelContainer, http: HTTPRequest) -> void:
 	_later = _button("LaterButton", "Later", "Close the card and decide nothing. The case waits under Agents", put_off)
 	_approve.get_parent().add_child(_later)
 	_confirm.forgotten.connect(_refresh_decision_buttons)
+	_confirm.too_soon.connect(_say_too_soon)
 	add_child(_confirm)
 	_decide_http.request_completed.connect(_on_decide_completed)
 	_decide_http.timeout = DECIDE_TIMEOUT_SEC
@@ -202,6 +203,7 @@ func show_notice(text: String) -> void:
 # and for the same case, submits.
 func _press_decision(outcome: String) -> void:
 	if Time.get_ticks_msec() - _card_shown_ms < CARD_SETTLE_MS:
+		_say_too_soon()
 		return
 	var why: String = str(blocked.call()) if blocked.is_valid() else ""
 	if why != "":
@@ -221,6 +223,10 @@ func _press_decision(outcome: String) -> void:
 		_submit_decision(outcome)
 	else:
 		_refresh_decision_buttons()
+
+
+func _say_too_soon() -> void:
+	_hud.flash_notice(SecondPress.TOO_SOON, 4.0)
 
 
 func _refresh_decision_buttons() -> void:

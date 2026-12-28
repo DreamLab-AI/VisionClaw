@@ -68,6 +68,7 @@ func _init() -> void:
 	_buttons.add_theme_constant_override("separation", 12)
 	box.add_child(_buttons)
 	add_child(_twice)
+	_twice.too_soon.connect(_say_too_soon)
 
 
 # --- the screens --------------------------------------------------------------------
@@ -279,6 +280,12 @@ func _say(text: String, colour: Color = XRTheme.TEXT) -> void:
 	_body.add_theme_color_override("font_color", colour)
 
 
+# Under what the screen says already, which is what is to be read.
+func _say_too_soon() -> void:
+	if not _body.text.contains(SecondPress.TOO_SOON):
+		_body.text += "\n" + SecondPress.TOO_SOON
+
+
 func _label(text: String, font_size: int, colour: Color) -> Label:
 	var l := Label.new()
 	l.text = text
@@ -309,7 +316,9 @@ func _button(text: String, act: Callable, main: bool = false) -> Button:
 func _confirm(text: String, again: String, act: Callable) -> void:
 	var b: Button = _button(text, func() -> void: pass)
 	b.pressed.connect(func() -> void:
-		if _twice.clock_ms.call() - _opened_ms >= SETTLE_MS and _twice.press_button(b, again):
+		if _twice.clock_ms.call() - _opened_ms < SETTLE_MS:
+			_say_too_soon()
+		elif _twice.press_button(b, again):
 			act.call())
 
 
