@@ -108,7 +108,7 @@ pub fn hull_color(key: HullKey) -> [f32; 3] {
         // `getCommunityHullColor`: hue (id·83 mod 360)/360, `setHSL(·, 0.65, 0.5)`
         // in three.js's linear working space, displayed sRGB-encoded.
         HullKey::Community(id) => {
-            let hue = ((id as u64 * 83) % 360) as f32 / 360.0;
+            let hue = crate::domain_palette::community_hue_degrees(id) / 360.0;
             crate::domain_palette::three_hsl_to_srgb(hue, 0.65, 0.5)
         }
     }

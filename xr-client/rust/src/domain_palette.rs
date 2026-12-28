@@ -53,6 +53,13 @@ pub const DOMAIN_COLORS: &[(&str, &str)] = &[
     ("INFRA", "#78909C"),
 ];
 
+/// The desktop's community hue, `(id * 83) % 360` degrees (`communityHsl` in
+/// `analyticColours.ts`, `communityRgb` in Codescape): the hull and Codescape palettes take
+/// their own saturation and lightness to it.
+pub fn community_hue_degrees(community_id: u32) -> f32 {
+    ((u64::from(community_id) * 83) % 360) as f32
+}
+
 /// How the node MultiMesh picks a node's base colour. Query marks, agent status
 /// and the anomaly blend are applied on top in either mode.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
