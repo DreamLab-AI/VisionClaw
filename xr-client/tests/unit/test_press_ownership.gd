@@ -210,12 +210,13 @@ class FakeArbiter:
 	extends RefCounted
 	var consumed: Array = []
 	var down: Array = [false, false]
+	var offered: int = -1
 
 	func begin_frame() -> void: consumed.clear()
 	func push_controller(h: int, _o: Vector3, _d: Vector3, _p: float, _t: bool, d: bool) -> void: down[h] = d
 	func consume_press(h: int) -> void: consumed.append(h)
 	func set_gaze(_o: Vector3, _d: Vector3) -> void: pass
-	func set_candidates(_i: PackedInt32Array, _p: PackedVector3Array, _r: PackedFloat32Array) -> void: pass
+	func set_candidates(i: PackedInt32Array, _p: PackedVector3Array, _r: PackedFloat32Array) -> void: offered = i.size()
 	func tick(_f: bool, _n: int, _d: int) -> int: return -1
 
 
@@ -379,4 +380,24 @@ func test_taking_the_headset_off_puts_down_the_panel() -> void:
 	scene._on_worn(false)
 	assert_null(scene._hud_grab_controller)
 	assert_null(scene._box_pending_ctrl)
+	await _free(scene)
+
+
+func test_the_agents_are_listed_only_when_a_press_or_a_stare_needs_them() -> void:
+	var scene: Node3D = await _make_scene()
+	var agent: Node3D = (load("res://scenes/AgentAvatar.tscn") as PackedScene).instantiate()
+	add_child_autofree(agent)
+	scene._agents = {"a": agent}
+	var arb := FakeArbiter.new()
+	scene._selection = arb
+	(scene.get_node("XROrigin3D/XRCamera3D") as XRCamera3D).current = true
+	_aim_off(scene, RIGHT)
+	_step(scene, 2)
+	scene._update_selection(0.011)
+	assert_eq(arb.offered, 0, "a controller at rest asks for none")
+	_trigger(RIGHT, 0.9)
+	scene._update_presses()
+	scene._update_selection(0.011)
+	assert_eq(arb.offered, 1, "a press does")
+	scene._agents = {}
 	await _free(scene)

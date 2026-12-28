@@ -5898,11 +5898,13 @@ func _update_selection(delta: float) -> void:
 
 	_selection.begin_frame()
 	var any_controller: bool = false
+	var pulled: bool = false
 	var hand: int = 0
 	for controller: XRController3D in [left_controller, right_controller]:
 		if controller != null and controller.get_is_active():
 			any_controller = true
 			var trig: float = _controller_trigger(controller)
+			pulled = pulled or trig > 0.0 or _press[hand].down
 			_selection.push_controller(
 				hand,
 				controller.global_position,
@@ -5930,11 +5932,14 @@ func _update_selection(delta: float) -> void:
 	var ids := PackedInt32Array()
 	var positions := PackedVector3Array()
 	var radii := PackedFloat32Array()
-	for agent_id: String in _agents:
-		var agent: Node3D = _agents[agent_id]
-		ids.append(agent.get_meta("handle", 0))
-		positions.append(agent.global_position)
-		radii.append(AGENT_SELECT_RADIUS * agent.body_scale())
+	# The arbiter looks at them for a press, or for a stare, which only counts with no
+	# controller tracked; otherwise the lists are not built.
+	if pulled or not any_controller:
+		for agent_id: String in _agents:
+			var agent: Node3D = _agents[agent_id]
+			ids.append(agent.get_meta("handle", 0))
+			positions.append(agent.global_position)
+			radii.append(AGENT_SELECT_RADIUS * agent.body_scale())
 	_selection.set_candidates(ids, positions, radii)
 
 	# Bare hands out of the cameras' sight are still in use: a stare then selects nothing.
