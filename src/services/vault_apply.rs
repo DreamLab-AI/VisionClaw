@@ -84,7 +84,8 @@ use crate::services::acsp::forum_confirmation::{
     self, FailureClass, ForumFailure, ForumHealth, LiveForum, ReceiptAnswer,
 };
 use crate::services::signed_decision::{
-    AgentOnlyPolicy, ApproverLabel, ApproverRoster, VerifiedDecision,
+    AgentOnlyPolicy, ApproverLabel, ApproverRoster, VerifiedDecision, DECIDED_AFTER_EXPIRY,
+    EXPIRED_CODE,
 };
 use crate::services::vault_files::{
     fault_point, sweep_temporary_files, write_page, Swept, VaultLock,
@@ -1947,6 +1948,13 @@ enum Recheck {
 
 /// The text for a page written on a decision that is no longer in force.
 fn written_not_in_force(page: &str, why: &str) -> String {
+    if why.contains(EXPIRED_CODE) {
+        return format!(
+            "the page {page} was written for this case, on a decision {DECIDED_AFTER_EXPIRY}: {why}; the page keeps the \
+             change and no 'applied' is posted from now on; a person must take the change and its stamp out of the page, \
+             then propose it afresh and approve it before it expires"
+        );
+    }
     format!(
         "the page {page} was written for this case, and the forum no longer holds its decision in force: {why}; the page \
          keeps the change and no 'applied' is posted from now on; a person must look (take the change out of the page, or \
@@ -3034,6 +3042,52 @@ mod tests {
                 .any(|n| n.to_string_lossy().ends_with(TEMPORARY_SUFFIX)),
             "{left:?}"
         );
+    }
+
+    #[tokio::test]
+    async fn a_page_written_before_a_late_approval_is_reported_as_decided_after_expiry() {
+        let w = World::new().await;
+        let mut p = proposal();
+        // The decision (dated 50 s ago) is in time; the second approval, 40 s
+        // ago, is not.
+        p.stale_after = rfc3339(now() - 45);
+        let (request, case_id) = w.propose(&p);
+        let approval = w.decide(&human(), &request, "approve");
+        assert!(!code(&w.apply(&case_id).await).starts_with("held"));
+        let written = w.page();
+        assert_ne!(written, BEFORE);
+        w.supersede(&human(), &case_id, &approval, "approve");
+
+        let r = w.run(&case_id).await;
+        assert_eq!(r.needs_person.len(), 1, "{r:?}");
+        let reason = &r.needs_person[0].reason;
+        assert!(reason.contains(DECIDED_AFTER_EXPIRY), "{reason}");
+
+        // Proposed afresh, in its own words (the same words name the same,
+        // spent case). Nothing is written over the late change; taken out of
+        // the page, the change may be approved and applied again.
+        let again = PatchProposal::new(
+            Level::Content,
+            "urn:ngm:class:golden",
+            PAGE,
+            "quality is understated, proposed again",
+            DIFF,
+            vec![],
+            "process:vault/1.0",
+            "visionGraph@abc1234",
+            in_a_week(),
+        )
+        .with_base(page_digest(Some(BEFORE)));
+        let (request, fresh) = w.propose(&again);
+        assert_ne!(fresh, case_id);
+        w.decide(&human(), &request, "approve");
+        let held = w.page();
+        w.apply(&fresh).await;
+        assert_eq!(w.page(), held);
+        std::fs::write(w.vault.join(format!("{PAGE}.md")), BEFORE).unwrap();
+        let outcome = w.apply(&fresh).await;
+        assert_ne!(w.page(), BEFORE, "{outcome:?}");
+        assert_eq!(w.status(&fresh).await, "elevated", "{outcome:?}");
     }
 
     /// Item 6d (B9): a case written and recorded but not receipted whose
