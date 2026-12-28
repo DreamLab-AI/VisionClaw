@@ -14,6 +14,8 @@
 # explicitly to EXPLICIT_FILES below.
 
 set -euo pipefail
+# The zip and its manifest hold secrets: for their owner only.
+umask 077
 
 PROJECT_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$PROJECT_ROOT"
@@ -25,11 +27,13 @@ ZIP_PATH="$BACKUP_DIR/secrets-${BRANCH}-${STAMP}.zip"
 MANIFEST="$BACKUP_DIR/secrets-${BRANCH}-${STAMP}.manifest.txt"
 
 mkdir -p "$BACKUP_DIR"
+chmod 700 "$BACKUP_DIR"
 
 # Tight pattern set: names that are unambiguously user secret config.
 INCLUDE_NAMES=(
     '.env'
     '.env.local'
+    '.env.prod'
     '.env.mad-source'
     '.env.production'
     '.env.staging'
