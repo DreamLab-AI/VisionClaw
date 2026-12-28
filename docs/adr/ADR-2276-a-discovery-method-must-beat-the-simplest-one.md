@@ -42,9 +42,9 @@ against 3% for similar unlinked pairs. "Finding" such a link again may only repe
 3. **Passing.** At the same fixed number of candidates reviewed `K`, the lower end of the 95% interval for the
    paired gain in valid candidates (method minus best simple method on the same draw) must exceed the smallest
    useful gain. Intervals use a paired page-cluster bootstrap (resampling pages, not pairs, with induced-pair
-   weights defined without self-pairs) and are adjusted with Holm–Bonferroni across the pre-registered methods
-   within each kind; a family-wide adjustment across all tested kinds is reported beside it. If the simple method
-   does as well, it is used.
+   weights defined without self-pairs), widened by Bonferroni's correction for the methods registered within the
+   kind. That interval decides. One corrected for all kinds together is reported beside it, and a method that
+   passes only the first is called provisional. If the simple method does as well, it is used.
 4. **Chance is measured** where links are the evidence. Inverse and repeated links are merged into one record per
    pair, and pairs are shuffled with their relations, keeping each page's number of neighbours. Further shuffles
    keep the pair of domains, or of stamped tools. The report shows what each shuffle kept. An effect that vanishes
@@ -52,25 +52,27 @@ against 3% for similar unlinked pairs. "Finding" such a link again may only repe
 5. **No claim of significance for a single pair.** There are 49 million. The share of false finds in a list comes
    from blind review of a random sample of it, with its interval, never from the shuffles.
 6. **Hidden links do not leak.** A pair is hidden whole, with its inverses and equivalents, and its link and
-   wording leave both page bodies. The same is done for every pair scored, linked or not, so the method of one page
-   naming the other is judged in the blind review, not here. A sanity check verifies that a simple text classifier
-   cannot tell stripped-link pages from matched unlinked pages above chance. A pair still derivable from what
-   remains is left out. Results are also given with whole stamped tools held out. This tests recovery, not
-   discovery: whether failing internal recovery stops a method before blind review (or only flags closed-corpus
-   behaviour for cross-domain kinds such as (e)) is committed before the run.
+   wording leave both page bodies. The same is done for every pair scored, linked or not, so the method of one
+   page naming the other is judged in the blind review, not here. To check the removal itself, the same removal
+   is made at random places in other pages, and a simple classifier must not tell, from the text around the
+   gaps, which were real. Linked pages may still be told apart by their subject, which is no leak. A pair still
+   derivable from what remains is left out. Results are also given with whole stamped tools held out. This tests
+   recovery, not discovery: whether failing internal recovery stops a method before blind review (or only flags
+   closed-corpus behaviour for cross-domain kinds such as (e)) is committed before the run.
 7. **Similarity is compared part by part**: ancestors, typed neighbours, sources, domains, text, position in the
    graph. A combined score must beat the best single part.
-8. **Novelty is a level, not a score**: D0 stated in the material; D1 reworded; D2 follows by logic; D3 confirmed
-   by a source outside the corpus; D4 supported but unconfirmed; D5 new and independently confirmed. A missing
-   link, missing step or chain is valid at D3 or D5. D5 takes longer than a review, so in practice D3 counts: known
-   elsewhere, missing here. D2 and D4 are reported apart. Conflicting evidence is valid if blind reviewers agree
-   that the passages really conflict; an unexpected link, if they agree that it is both correct and unexpected.
-   These two are reported as findings about the corpus, not as discoveries. Blind review uses at least two
-   independent reviewers per sampled item, with a pre-committed inter-rater reliability threshold (Krippendorff's
-   alpha or Cohen's kappa) and tie-break rule (third blind reviewer or conservative invalid scoring); validity
-   rates are not reported as passing if agreement falls below threshold. A language model may search for earlier
-   work using one standardised retrieval packet regardless of generating method, but does not set the level;
-   corpus snapshot date and external search date are recorded with every D3 judgement.
+8. **Novelty is a level, not a score**: D0 stated in the material; D1 reworded; D2 follows by logic; D3
+   confirmed by a source outside the corpus; D4 supported but unconfirmed; D5 new and independently confirmed. A
+   missing link, missing step or chain is valid at D3 or D5. D5 takes longer than a review, so in practice D3
+   counts: known elsewhere, missing here. D2 and D4 are reported apart. Conflicting evidence is valid if blind
+   reviewers agree that the passages really conflict; an unexpected link, if they agree that it is both correct
+   and unexpected. These two are reported as findings about the corpus, not as discoveries. Blind review uses at
+   least two independent reviewers per sampled item, with an agreement threshold committed beforehand and a
+   tie-break rule (third blind reviewer or conservative invalid scoring); no method passes if agreement falls
+   below the threshold. If few candidates are valid, kappa can be low though reviewers agree, so the measure is
+   one that allows for this (such as Gwet's AC1), with raw agreement beside it. A language model may search for
+   earlier work using one standardised retrieval packet regardless of generating method, but does not set the
+   level; corpus snapshot date and external search date are recorded with every D3 judgement.
 9. **Rules before results.** Question, measure, smallest useful gain, sample, agreement threshold and stopping
    rule are committed before scoring. Each question has one scored run per snapshot. Failures are published in
    the same place.
@@ -79,7 +81,8 @@ against 3% for similar unlinked pairs. "Finding" such a link again may only repe
 - The order is census, shuffles, hidden links with planted false ones, then blind review. Each can stop the work.
 - `relational-field` has a pair-level split, label shuffling and AUC, which move to a shared crate. Its link
   shuffle splits pairs that hold several links, so it cannot serve point 4 and a new one is needed.
-- Reviewers' time is the scarce resource. They do not know the method, and some candidates are known to be false.
+- Reviewers' time is the scarce resource: two are needed, and a third where ties go to a person. They do not
+  know the method, and some candidates are known to be false.
 - Famous rediscoveries (fish oil and Raynaud's) prove nothing: language models have read about them.
 - Page dates mostly record a migration, so tests over time need git history or outside literature.
 
