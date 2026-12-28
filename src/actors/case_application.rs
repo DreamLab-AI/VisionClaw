@@ -147,12 +147,12 @@ pub(crate) fn log_decision(actor: &str, v: &crate::services::signed_decision::Ve
     );
 }
 
-/// Why an application waits when the base branch of the corpus repository
-/// could not be read ([`PrError::BaseUnread`]).
+/// Why an application waits when the corpus repository could not be read or
+/// written for now ([`PrError::Unavailable`]).
 ///
-/// [`PrError::BaseUnread`]: crate::services::github_pr_service::PrError::BaseUnread
-pub(crate) const BASE_UNREAD: &str =
-    "the corpus repository could not be read, so whether the page is already there is not known";
+/// [`PrError::Unavailable`]: crate::services::github_pr_service::PrError::Unavailable
+pub(crate) const CORPUS_UNAVAILABLE: &str =
+    "the corpus repository did not answer as needed, so no pull request is recorded yet";
 
 /// `applying → failed` with the reason, logged.
 pub(crate) async fn fail(repo: &SqliteEnrichmentRepository, case_id: &str, reason: &str) {

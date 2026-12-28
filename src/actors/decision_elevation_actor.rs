@@ -919,9 +919,9 @@ async fn apply_case(
             }
             Ok(Some(url))
         }
-        Err(PrError::BaseUnread(why)) => {
+        Err(PrError::Unavailable(why)) => {
             warn!("[DecisionElevation] case {case_id} not applied yet: {why}");
-            case_application::wait(repo, case_id, case_application::BASE_UNREAD).await;
+            case_application::wait(repo, case_id, case_application::CORPUS_UNAVAILABLE).await;
             Ok(None)
         }
         Err(PrError::PageExists(why)) => {

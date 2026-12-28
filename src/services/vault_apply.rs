@@ -2946,6 +2946,29 @@ mod tests {
         );
     }
 
+    /// A decision citing a request another key signed, for the same change and
+    /// case, does not move the case to it: the request is found by its id and
+    /// refused for its signer.
+    #[tokio::test]
+    async fn a_request_another_key_signed_is_not_followed() {
+        let w = World::new().await;
+        let p = proposal();
+        let (_, case_id) = w.propose(&p);
+        assert_eq!(code(&w.apply(&case_id).await), "NO_DECISION");
+        let foreign = EventBuilder::new(Kind::Custom(31402), serde_json::to_string(&p).unwrap())
+            .tags([Tag::identifier(&case_id)])
+            .custom_created_at(Timestamp::from(now() - 90))
+            .sign_with_keys(&Keys::generate())
+            .unwrap();
+        w.relay.lock().unwrap().store(foreign.clone());
+        w.decide(&human(), &foreign, "approve");
+        let o = w.apply(&case_id).await;
+        assert_eq!(code(&o), "NOT_ADMISSIBLE", "{o:?}");
+        assert_eq!(w.page(), BEFORE);
+        let body = w.repo.get(&case_id).await.unwrap().unwrap().proposal_json;
+        assert_eq!(body.get("rebound_from_requests"), None, "{body}");
+    }
+
     /// The expiry is that of the request the case is bound to now. A proposal
     /// signed with a date, then posted again without one, never expires: the
     /// forum judges by the newer request, and so does VisionClaw.

@@ -84,8 +84,9 @@ const PR_POLL: PullRequestPoll = PullRequestPoll {
     merged: "concept_elevated",
     abandoned: "elevation_abandoned",
 };
-/// Kind-31404 status published when a case whose request the relay never
-/// confirmed is closed. No case is closed for its age (owner, 2026-12-28).
+/// Kind-31404 status published when a case is closed unanswered: its request
+/// was never confirmed by the relay, or it is to be proposed anew. No case is
+/// closed for its age (owner, 2026-12-28).
 const EXPIRED_STATUS: &str = "elevation_expired";
 
 #[derive(Message)]
@@ -1695,9 +1696,8 @@ impl Handler<RunCycle> for ElevationActor {
 impl Handler<Reconcile> for ElevationActor {
     type Result = ();
 
-    /// FR4.5 (EXP-AC-004) at boot, from the store only: time out pending
-    /// cases past [`OPEN_CASE_TTL`] with an `expired` receipt (only if still
-    /// pending), move legacy rows, fail applications a previous process left
+    /// FR4.5 (EXP-AC-004) at boot, from the store only: move legacy rows,
+    /// fail applications a previous process left
     /// `applying`, list pending cases that record no request, prune the
     /// request journal. When that succeeded the gate
     /// opens, the relay intake starts and the first drive and cycle run;
@@ -2072,9 +2072,9 @@ impl<F: ForumReader> Applying<'_, F> {
                 }
                 ApplyOutcome::Elevated(url)
             }
-            Err(PrError::BaseUnread(why)) => {
+            Err(PrError::Unavailable(why)) => {
                 warn!("[Elevation] case {case_id} not applied yet: {why}");
-                case_application::wait(repo, case_id, case_application::BASE_UNREAD).await;
+                case_application::wait(repo, case_id, case_application::CORPUS_UNAVAILABLE).await;
                 ApplyOutcome::Waits(case_id.to_string())
             }
             Err(PrError::PageExists(why)) => {
@@ -2333,7 +2333,7 @@ mod tests {
         };
         use crate::services::acsp::forum_confirmation::test_forum::{serve_api, Forum};
         use crate::services::acsp::forum_confirmation::{ForumHealth, LiveForum};
-        use crate::services::github_pr_service::tests::{fake, fake_base};
+        use crate::services::github_pr_service::tests::{fake, fake_base, fake_down};
         use crate::services::signed_decision::{AgentOnlyPolicy, ApproverRoster};
         use nostr_sdk::prelude::*;
         use std::sync::Mutex;
@@ -2894,7 +2894,7 @@ mod tests {
             let (status, reason, _) = world.apply_to((pr, &sent), &case, &look).await;
             assert_eq!(
                 (status.as_str(), reason.as_str()),
-                ("approved", case_application::BASE_UNREAD)
+                ("approved", case_application::CORPUS_UNAVAILABLE)
             );
             assert!(sent().is_empty());
 
@@ -2923,6 +2923,32 @@ mod tests {
             assert_eq!(status, "failed", "{reason}");
             assert!(reason.contains("has been written since"), "{reason}");
             assert!(sent().is_empty());
+        }
+
+        /// A repository that refuses every call, fails or cannot be reached
+        /// keeps the approval.
+        async fn an_outage_keeps_the_approval(status: Option<u16>) {
+            let world = World::new().await;
+            let case = world.approved(false).await;
+            let (pr, sent) = fake_down(status);
+            let look = Views::of([view(&[])]);
+            let (after, reason, _) = world.apply_to((pr, &sent), &case, &look).await;
+            assert_eq!(after, "approved", "{reason}");
+        }
+
+        #[actix_rt::test]
+        async fn every_call_refused_403_keeps_the_approval() {
+            an_outage_keeps_the_approval(Some(403)).await;
+        }
+
+        #[actix_rt::test]
+        async fn every_call_failing_5xx_keeps_the_approval() {
+            an_outage_keeps_the_approval(Some(503)).await;
+        }
+
+        #[actix_rt::test]
+        async fn a_repository_out_of_reach_keeps_the_approval() {
+            an_outage_keeps_the_approval(None).await;
         }
 
         /// The pull request of an attempt that a restart cut short is on its

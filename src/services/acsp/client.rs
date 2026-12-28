@@ -2013,6 +2013,12 @@ pub(crate) mod test_support {
             self.read_filtered(since, until, limit, d, None, None)
         }
 
+        /// The stored events with one of `ids`.
+        pub(crate) fn by_id(&self, ids: &[serde_json::Value]) -> Vec<Event> {
+            let wanted = |e: &&Event| ids.iter().any(|i| i.as_str() == Some(&e.id.to_hex()));
+            self.events.iter().filter(wanted).cloned().collect()
+        }
+
         /// [`Self::read_d`] for `kinds` (31403 when absent, as before) and
         /// `authors` (any when absent).
         pub(crate) fn read_filtered(
@@ -2169,14 +2175,18 @@ pub(crate) mod test_support {
                                 .filter_map(|x| x.as_str().map(str::to_string))
                                 .collect()
                         });
-                        let page = relay.lock().unwrap().read_filtered(
-                            since,
-                            until,
-                            limit,
-                            d.as_deref(),
-                            kinds.as_deref(),
-                            authors.as_deref(),
-                        );
+                        // A lookup by id answers that event, whatever it is.
+                        let page = match filter["ids"].as_array() {
+                            Some(ids) => relay.lock().unwrap().by_id(ids),
+                            None => relay.lock().unwrap().read_filtered(
+                                since,
+                                until,
+                                limit,
+                                d.as_deref(),
+                                kinds.as_deref(),
+                                authors.as_deref(),
+                            ),
+                        };
                         for e in page {
                             if ws
                                 .send(Ws::Text(format!(r#"["EVENT","{sub}",{}]"#, e.as_json())))
@@ -2917,10 +2927,9 @@ mod tests {
         assert_eq!(got.verified().request_signer, f.panel.public_key().to_hex());
     }
 
-    /// Finding 1: the request journal is pruned by the rule that closes
-    /// cases. A request of a pending case is kept; one of a closed case goes
-    /// with its dispatch claim; one no case references is kept until the
-    /// open-case TTL has passed.
+    /// Finding 1: the request journal is pruned. A request of a pending case is kept; one of a closed case goes
+    /// with its dispatch claim; one no case references is kept until
+    /// [`ORPHAN_REQUEST_TTL`] has passed.
     #[tokio::test]
     async fn the_request_journal_is_pruned_when_its_case_closes() {
         let f = Fixture::new().await;

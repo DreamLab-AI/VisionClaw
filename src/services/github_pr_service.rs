@@ -61,14 +61,15 @@ pub enum PrOwner {
     Case(String),
 }
 
-/// Why no pull request was opened.
+/// Why no pull request is reported.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PrError {
     /// The base branch already has a page for the subject. Nothing was written.
     PageExists(String),
-    /// Whether it has one could not be read. Nothing was written; the same
-    /// call can be made again.
-    BaseUnread(String),
+    /// GitHub could not be read, or did not take a write for a reason that can
+    /// pass. The same call can be made again: what an earlier one left (objects,
+    /// the branch, the pull request) is found or does no harm.
+    Unavailable(String),
     /// Anything else.
     Failed(String),
 }
@@ -76,16 +77,27 @@ pub enum PrError {
 impl std::fmt::Display for PrError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            PrError::PageExists(why) | PrError::BaseUnread(why) | PrError::Failed(why) => {
+            PrError::PageExists(why) | PrError::Unavailable(why) | PrError::Failed(why) => {
                 f.write_str(why)
             }
         }
     }
 }
 
-impl From<String> for PrError {
-    fn from(why: String) -> Self {
-        PrError::Failed(why)
+/// A call that got no usable answer: not sent, timed out or unreadable.
+fn unanswered(what: &str, e: reqwest::Error) -> PrError {
+    PrError::Unavailable(github_err(what, e))
+}
+
+/// A write GitHub answered with `status`. A server fault, a rate limit, or a
+/// refusal of access (`401`, `403`, and the `404` GitHub gives a token that may
+/// not write) can pass; anything else is about what was sent.
+fn refused_write(what: &str, status: reqwest::StatusCode, body: &str) -> PrError {
+    let why = format!("{what} failed ({status}): {body}");
+    match status.as_u16() {
+        401 | 403 | 404 | 408 | 429 => PrError::Unavailable(why),
+        _ if status.is_server_error() => PrError::Unavailable(why),
+        _ => PrError::Failed(why),
     }
 }
 
@@ -554,14 +566,8 @@ impl GitHubPRService {
         // Nothing of this owner's is waiting for review. A token that may not
         // read the repository would be answered `404` for the page too, so the
         // base ref is read first, with the same token.
-        let base_sha = self
-            .get_ref_sha(&self.base_branch)
-            .await
-            .map_err(PrError::BaseUnread)?;
-        let there = self
-            .page_exists(file_path, &base_sha)
-            .await
-            .map_err(PrError::BaseUnread)?;
+        let base_sha = self.get_ref_sha(&self.base_branch).await?;
+        let there = self.page_exists(file_path, &base_sha).await?;
         let written = match written_elsewhere {
             _ if there => Some(format!(
                 "a page is already at '{file_path}' on the base branch"
@@ -571,8 +577,7 @@ impl GitHubPRService {
         if let Some(why) = written {
             let own = self
                 .find_own_merged_pull_request(&branch, &trailer, &draft_line)
-                .await
-                .map_err(PrError::BaseUnread)?;
+                .await?;
             return match own {
                 Some(url) => {
                     info!("This case's pull request was already merged: {}", url);
@@ -606,7 +611,9 @@ impl GitHubPRService {
                         // Created by someone else between our read and our write:
                         // it is ours only if it carries our draft.
                         let raced = self.get_ref_sha_opt(&branch).await?.ok_or_else(|| {
-                            format!("branch '{branch}' was reported as existing but cannot be read")
+                            PrError::Unavailable(format!(
+                                "branch '{branch}' was reported as existing but cannot be read"
+                            ))
                         })?;
                         self.verify_own_commit(&branch, &raced, &trailer, &draft_line)
                             .await?;
@@ -638,7 +645,7 @@ impl GitHubPRService {
     }
 
     /// The sha a branch points at, or `None` when it does not exist.
-    async fn get_ref_sha_opt(&self, branch: &str) -> Result<Option<String>, String> {
+    async fn get_ref_sha_opt(&self, branch: &str) -> Result<Option<String>, PrError> {
         let url = self.api_url(&format!("git/ref/heads/{}", encode_path(branch)));
         let resp = self
             .client
@@ -646,7 +653,7 @@ impl GitHubPRService {
             .headers(self.headers())
             .send()
             .await
-            .map_err(|e| github_err("Failed to get ref", e))?;
+            .map_err(|e| unanswered("Failed to get ref", e))?;
 
         if resp.status().as_u16() == 404 {
             return Ok(None);
@@ -654,21 +661,26 @@ impl GitHubPRService {
         if !resp.status().is_success() {
             let status = resp.status();
             let body = resp.text().await.unwrap_or_default();
-            return Err(format!("Get ref failed ({}): {}", status, body));
+            return Err(PrError::Unavailable(format!(
+                "Get ref failed ({}): {}",
+                status, body
+            )));
         }
 
         let ref_resp: RefResponse = resp
             .json()
             .await
-            .map_err(|e| github_err("Failed to parse ref response", e))?;
+            .map_err(|e| unanswered("Failed to parse ref response", e))?;
 
         Ok(Some(ref_resp.object.sha))
     }
 
-    async fn get_ref_sha(&self, branch: &str) -> Result<String, String> {
-        self.get_ref_sha_opt(branch)
-            .await?
-            .ok_or_else(|| format!("Get ref failed (404): branch '{branch}' does not exist"))
+    async fn get_ref_sha(&self, branch: &str) -> Result<String, PrError> {
+        self.get_ref_sha_opt(branch).await?.ok_or_else(|| {
+            PrError::Unavailable(format!(
+                "Get ref failed (404): branch '{branch}' does not exist"
+            ))
+        })
     }
 
     /// Refuse unless the commit at `sha` is this owner's own earlier attempt:
@@ -680,7 +692,7 @@ impl GitHubPRService {
         sha: &str,
         trailer: &str,
         draft_line: &str,
-    ) -> Result<(), String> {
+    ) -> Result<(), PrError> {
         let url = self.api_url(&format!("git/commits/{}", encode_path(sha)));
         let resp = self
             .client
@@ -688,30 +700,33 @@ impl GitHubPRService {
             .headers(self.headers())
             .send()
             .await
-            .map_err(|e| github_err("Failed to get commit", e))?;
+            .map_err(|e| unanswered("Failed to get commit", e))?;
         if !resp.status().is_success() {
             let status = resp.status();
             let body = resp.text().await.unwrap_or_default();
-            return Err(format!("Get commit failed ({}): {}", status, body));
+            return Err(PrError::Unavailable(format!(
+                "Get commit failed ({}): {}",
+                status, body
+            )));
         }
         let commit: CommitInfo = resp
             .json()
             .await
-            .map_err(|e| github_err("Failed to parse commit response", e))?;
+            .map_err(|e| unanswered("Failed to parse commit response", e))?;
 
         if is_own_message(&commit.message, trailer, draft_line) {
             Ok(())
         } else {
-            Err(format!(
+            Err(PrError::Failed(format!(
                 "branch '{branch}' exists and does not carry this case's draft; \
                  refusing to overwrite it"
-            ))
+            )))
         }
     }
 
     /// Whether anything is at `file_path` in the tree of `commit`. Only `404`
     /// says no: any other answer that is not a success is an error.
-    async fn page_exists(&self, file_path: &str, commit: &str) -> Result<bool, String> {
+    async fn page_exists(&self, file_path: &str, commit: &str) -> Result<bool, PrError> {
         let url = self.api_url(&format!(
             "contents/{}?ref={}",
             encode_path(file_path),
@@ -723,11 +738,13 @@ impl GitHubPRService {
             .headers(self.headers())
             .send()
             .await
-            .map_err(|e| github_err("Failed to read the base branch", e))?;
+            .map_err(|e| unanswered("Failed to read the base branch", e))?;
         match resp.status().as_u16() {
             404 => Ok(false),
             200 => Ok(true),
-            status => Err(format!("Read of '{file_path}' failed ({status})")),
+            status => Err(PrError::Unavailable(format!(
+                "Read of '{file_path}' failed ({status})"
+            ))),
         }
     }
 
@@ -738,7 +755,7 @@ impl GitHubPRService {
         branch: &str,
         trailer: &str,
         draft_line: &str,
-    ) -> Result<Option<String>, String> {
+    ) -> Result<Option<String>, PrError> {
         for pr in self.list_pull_requests(branch, "closed").await? {
             if pr.head.ref_name != branch || pr.merged_at.is_none() {
                 continue;
@@ -750,14 +767,17 @@ impl GitHubPRService {
                 .headers(self.headers())
                 .send()
                 .await
-                .map_err(|e| github_err("Failed to list PR commits", e))?;
+                .map_err(|e| unanswered("Failed to list PR commits", e))?;
             if !resp.status().is_success() {
-                return Err(format!("List PR commits failed ({})", resp.status()));
+                return Err(PrError::Unavailable(format!(
+                    "List PR commits failed ({})",
+                    resp.status()
+                )));
             }
             let commits: Vec<PrCommit> = resp
                 .json()
                 .await
-                .map_err(|e| github_err("Failed to parse PR commits", e))?;
+                .map_err(|e| unanswered("Failed to parse PR commits", e))?;
             if commits
                 .iter()
                 .any(|c| is_own_message(&c.commit.message, trailer, draft_line))
@@ -777,7 +797,7 @@ impl GitHubPRService {
         file_path: &str,
         content: &str,
         message: &str,
-    ) -> Result<Option<String>, String> {
+    ) -> Result<Option<String>, PrError> {
         let blob_sha = self.create_blob(content).await?;
         let tree_sha = self.create_tree(base_sha, file_path, &blob_sha).await?;
         let commit_sha = self.create_commit(message, &tree_sha, base_sha).await?;
@@ -788,7 +808,7 @@ impl GitHubPRService {
         }
     }
 
-    async fn create_blob(&self, content: &str) -> Result<String, String> {
+    async fn create_blob(&self, content: &str) -> Result<String, PrError> {
         let url = self.api_url("git/blobs");
         let body = CreateBlobRequest {
             content: content.to_string(),
@@ -802,18 +822,18 @@ impl GitHubPRService {
             .json(&body)
             .send()
             .await
-            .map_err(|e| github_err("Failed to create blob", e))?;
+            .map_err(|e| unanswered("Failed to create blob", e))?;
 
         if !resp.status().is_success() {
             let status = resp.status();
             let body = resp.text().await.unwrap_or_default();
-            return Err(format!("Create blob failed ({}): {}", status, body));
+            return Err(refused_write("Create blob", status, &body));
         }
 
         let blob: BlobResponse = resp
             .json()
             .await
-            .map_err(|e| github_err("Failed to parse blob response", e))?;
+            .map_err(|e| unanswered("Failed to parse blob response", e))?;
 
         Ok(blob.sha)
     }
@@ -823,7 +843,7 @@ impl GitHubPRService {
         base_tree_sha: &str,
         file_path: &str,
         blob_sha: &str,
-    ) -> Result<String, String> {
+    ) -> Result<String, PrError> {
         let url = self.api_url("git/trees");
         let body = CreateTreeRequest {
             base_tree: base_tree_sha.to_string(),
@@ -842,18 +862,18 @@ impl GitHubPRService {
             .json(&body)
             .send()
             .await
-            .map_err(|e| github_err("Failed to create tree", e))?;
+            .map_err(|e| unanswered("Failed to create tree", e))?;
 
         if !resp.status().is_success() {
             let status = resp.status();
             let body = resp.text().await.unwrap_or_default();
-            return Err(format!("Create tree failed ({}): {}", status, body));
+            return Err(refused_write("Create tree", status, &body));
         }
 
         let tree: TreeResponse = resp
             .json()
             .await
-            .map_err(|e| github_err("Failed to parse tree response", e))?;
+            .map_err(|e| unanswered("Failed to parse tree response", e))?;
 
         Ok(tree.sha)
     }
@@ -863,7 +883,7 @@ impl GitHubPRService {
         message: &str,
         tree_sha: &str,
         parent_sha: &str,
-    ) -> Result<String, String> {
+    ) -> Result<String, PrError> {
         let url = self.api_url("git/commits");
         let body = CreateCommitRequest {
             message: message.to_string(),
@@ -878,24 +898,24 @@ impl GitHubPRService {
             .json(&body)
             .send()
             .await
-            .map_err(|e| github_err("Failed to create commit", e))?;
+            .map_err(|e| unanswered("Failed to create commit", e))?;
 
         if !resp.status().is_success() {
             let status = resp.status();
             let body = resp.text().await.unwrap_or_default();
-            return Err(format!("Create commit failed ({}): {}", status, body));
+            return Err(refused_write("Create commit", status, &body));
         }
 
         let commit: CommitResponse = resp
             .json()
             .await
-            .map_err(|e| github_err("Failed to parse commit response", e))?;
+            .map_err(|e| unanswered("Failed to parse commit response", e))?;
 
         Ok(commit.sha)
     }
 
     /// Create a new branch ref. `Ok(false)` when it already exists (422).
-    async fn create_ref(&self, branch: &str, sha: &str) -> Result<bool, String> {
+    async fn create_ref(&self, branch: &str, sha: &str) -> Result<bool, PrError> {
         let url = self.api_url("git/refs");
         let body = CreateRefRequest {
             ref_name: format!("refs/heads/{}", branch),
@@ -909,7 +929,7 @@ impl GitHubPRService {
             .json(&body)
             .send()
             .await
-            .map_err(|e| github_err("Failed to create ref", e))?;
+            .map_err(|e| unanswered("Failed to create ref", e))?;
 
         if resp.status().is_success() {
             return Ok(true);
@@ -919,7 +939,7 @@ impl GitHubPRService {
             return Ok(false);
         }
         let body = resp.text().await.unwrap_or_default();
-        Err(format!("Create ref failed ({}): {}", status, body))
+        Err(refused_write("Create ref", status, &body))
     }
 
     /// Open a pull request from `head_branch`. `Ok(None)` on 422 (a pull
@@ -929,7 +949,7 @@ impl GitHubPRService {
         title: &str,
         body: &str,
         head_branch: &str,
-    ) -> Result<Option<String>, String> {
+    ) -> Result<Option<String>, PrError> {
         let url = self.api_url("pulls");
         let pr_body = CreatePRRequest {
             title: title.to_string(),
@@ -946,7 +966,7 @@ impl GitHubPRService {
             .json(&pr_body)
             .send()
             .await
-            .map_err(|e| github_err("Failed to create PR", e))?;
+            .map_err(|e| unanswered("Failed to create PR", e))?;
 
         if !resp.status().is_success() {
             let status = resp.status();
@@ -954,13 +974,13 @@ impl GitHubPRService {
                 return Ok(None);
             }
             let resp_body = resp.text().await.unwrap_or_default();
-            return Err(format!("Create PR failed ({}): {}", status, resp_body));
+            return Err(refused_write("Create PR", status, &resp_body));
         }
 
         let pr: PRResponse = resp
             .json()
             .await
-            .map_err(|e| github_err("Failed to parse PR response", e))?;
+            .map_err(|e| unanswered("Failed to parse PR response", e))?;
 
         Ok(Some(pr.html_url))
     }
@@ -971,7 +991,7 @@ impl GitHubPRService {
         &self,
         branch: &str,
         state: &str,
-    ) -> Result<Vec<PrListItem>, String> {
+    ) -> Result<Vec<PrListItem>, PrError> {
         let url = format!(
             "{}?head={}&state={state}",
             self.api_url("pulls"),
@@ -984,24 +1004,27 @@ impl GitHubPRService {
             .headers(self.headers())
             .send()
             .await
-            .map_err(|e| github_err("Failed to fetch existing PRs", e))?;
+            .map_err(|e| unanswered("Failed to fetch existing PRs", e))?;
 
         if !resp.status().is_success() {
             let status = resp.status();
             let body = resp.text().await.unwrap_or_default();
-            return Err(format!("Fetch existing PRs failed ({}): {}", status, body));
+            return Err(PrError::Unavailable(format!(
+                "Fetch existing PRs failed ({}): {}",
+                status, body
+            )));
         }
 
         resp.json()
             .await
-            .map_err(|e| github_err("Failed to parse PR list response", e))
+            .map_err(|e| unanswered("Failed to parse PR list response", e))
     }
 
     async fn find_open_pull_request(
         &self,
         branch: &str,
         head_sha: &str,
-    ) -> Result<Option<String>, String> {
+    ) -> Result<Option<String>, PrError> {
         let prs = self.list_pull_requests(branch, "open").await?;
         if prs.is_empty() {
             return Ok(None);
@@ -1010,10 +1033,10 @@ impl GitHubPRService {
             .find(|pr| pr.head.ref_name == branch && pr.head.sha == head_sha)
             .map(|pr| Some(pr.html_url.clone()))
             .ok_or_else(|| {
-                format!(
+                PrError::Failed(format!(
                     "an open pull request is listed for branch '{branch}' but its head is not \
                      the commit carrying this case's draft; refusing to adopt it"
-                )
+                ))
             })
     }
 }
@@ -1105,6 +1128,11 @@ pub(crate) mod tests {
         report_head_ref: Option<String>,
         /// Paths the base branch holds.
         pages: std::collections::HashSet<String>,
+        /// Every call answers this status.
+        all_status: Option<u16>,
+        /// The next call whose log line starts so fails with 502: before it
+        /// does anything, or (`true`) after, the answer being lost.
+        fail_once: Option<(&'static str, bool)>,
         /// `GET contents` answers this status instead.
         contents_status: Option<u16>,
         /// Pull requests (by number) that were merged.
@@ -1133,6 +1161,41 @@ pub(crate) mod tests {
         body: web::Bytes,
         state: web::Data<Shared>,
     ) -> HttpResponse {
+        let status = |s: u16| {
+            let status = actix_web::http::StatusCode::from_u16(s).unwrap();
+            HttpResponse::build(status).json(json!({ "message": "no" }))
+        };
+        if let Some(all) = state.lock().unwrap().all_status {
+            return status(all);
+        }
+        let path = urlencoding::decode(req.path()).unwrap().into_owned();
+        let line = format!(
+            "{} {}",
+            req.method(),
+            path.trim_start_matches("/repos/o/r/")
+        );
+        let lost = {
+            let mut st = state.lock().unwrap();
+            match st.fail_once {
+                Some((prefix, lost)) if line.starts_with(prefix) => {
+                    st.fail_once = None;
+                    Some(lost)
+                }
+                _ => None,
+            }
+        };
+        if lost == Some(false) {
+            return status(502);
+        }
+        let answer = answer(req, body, state).await;
+        if lost == Some(true) {
+            status(502)
+        } else {
+            answer
+        }
+    }
+
+    async fn answer(req: HttpRequest, body: web::Bytes, state: web::Data<Shared>) -> HttpResponse {
         let path = urlencoding::decode(req.path()).unwrap().into_owned();
         let query = urlencoding::decode(req.query_string())
             .unwrap()
@@ -1364,7 +1427,7 @@ pub(crate) mod tests {
             let out = apply_elsewhere(&svc, "vc-elev-alpha", None).await;
             match out {
                 Err(PrError::PageExists(_)) => assert_eq!(status, 200),
-                Err(PrError::BaseUnread(_)) => assert_ne!(status, 200),
+                Err(PrError::Unavailable(_)) => assert_ne!(status, 200),
                 other => panic!("{status}: {other:?}"),
             }
             assert!(state.lock().unwrap().sent.is_empty(), "{status}");
@@ -1421,6 +1484,55 @@ pub(crate) mod tests {
         let again = apply_elsewhere(&svc, "vc-elev-alpha", None).await;
         assert!(matches!(again, Err(PrError::PageExists(_))), "{again:?}");
         assert!(state.lock().unwrap().prs.is_empty());
+    }
+
+    /// A failure at any step, with the step done or not, is one that can be
+    /// tried again, and the next attempt ends in one branch and one pull
+    /// request.
+    #[actix_rt::test]
+    async fn a_transient_failure_at_any_step_is_retried_to_one_pull_request() {
+        let steps = [
+            "GET git/ref/heads/ontology",
+            "GET git/ref/heads/main",
+            "GET contents",
+            "POST git/blobs",
+            "POST git/trees",
+            "POST git/commits",
+            "POST git/refs",
+            "GET pulls",
+            "POST pulls",
+        ];
+        for step in steps {
+            for lost in [false, true] {
+                let (svc, state) = start_fake();
+                state.lock().unwrap().fail_once = Some((step, lost));
+                let first = apply_elsewhere(&svc, "vc-elev-alpha", None).await;
+                assert!(
+                    matches!(first, Err(PrError::Unavailable(_))),
+                    "{step} {lost}: {first:?}"
+                );
+                let again = apply_elsewhere(&svc, "vc-elev-alpha", None).await;
+                assert!(again.is_ok(), "{step} {lost}: {again:?}");
+                assert_eq!(state.lock().unwrap().prs.len(), 1, "{step} {lost}");
+            }
+        }
+    }
+
+    /// [`fake`] with every call answered `status`, or (`None`) with nothing
+    /// listening.
+    pub(crate) fn fake_down(status: Option<u16>) -> (GitHubPRService, impl Fn() -> Vec<Value>) {
+        let (service, state) = start_fake();
+        state.lock().unwrap().all_status = status;
+        let service = match status {
+            Some(_) => service,
+            None => {
+                let free = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+                let addr = free.local_addr().unwrap();
+                drop(free);
+                service.with_api_base(format!("http://{addr}"))
+            }
+        };
+        (service, move || state.lock().unwrap().sent.clone())
     }
 
     /// [`start_fake`] for the actors' tests: the service, and what it was sent.

@@ -22,7 +22,7 @@
 //! |---|---|---|---|
 //! | (none) | `pending` | opened | [`SqliteEnrichmentRepository::open_case`] |
 //! | `pending` | `approved`, `rejected`, `reviewed` | decision | [`SqliteEnrichmentRepository::record_signed_decision`]; an unsigned administrative write only for a case that is not an elevation case |
-//! | `pending` | `expired` | expiry | the unconfirmed-request bound and [`SqliteEnrichmentRepository::close_to_propose_anew`]; never age |
+//! | `pending` | `expired` | expiry | [`SqliteEnrichmentRepository::close_to_propose_anew`] (the visibility rule); never age |
 //! | `pending` | `publish_failed` | publish refused | [`SqliteEnrichmentRepository::mark_publish_failed`] |
 //! | `approved` | `superseded` | supersession | [`SqliteEnrichmentRepository::record_supersession`] |
 //! | `approved` | `applying` | claim | [`SqliteEnrichmentRepository::claim_application`] |
@@ -175,7 +175,8 @@ pub enum CaseState {
     /// A decision answered it with neither approval nor refusal (amend,
     /// delegate, …).
     Reviewed,
-    /// Unanswered past the open-case TTL.
+    /// Closed unanswered, to be proposed anew; also rows the removed age
+    /// limit closed.
     Expired,
     /// The signed request could not be published, or the forum did not take
     /// the case: nobody can answer it.
@@ -300,7 +301,7 @@ impl std::fmt::Display for CaseState {
 pub enum Cause {
     /// A recorded decision.
     Decision,
-    /// The open-case TTL ran out.
+    /// Closed unanswered (formerly also for its age).
     Expiry,
     /// The request was not published or the forum did not take the case.
     PublishRefused,
