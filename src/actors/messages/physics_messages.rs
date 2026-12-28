@@ -561,9 +561,10 @@ pub struct PinNodePositions {
 ///
 /// Unlike [`PinNodePositions`] (an explicit, lasting pin), a hold belongs to one `holder` and
 /// ends with it: the node rejoins the simulation on [`ReleaseNodes`], [`ReleaseHolder`] or a
-/// drag timeout. The last write wins when two holders touch the same node.
+/// drag timeout. When two holders touch the same node, the first keeps it. The answer is the nodes
+/// refused for that reason, by the numbers in `holds`.
 #[derive(Message, Debug, Clone)]
-#[rtype(result = "()")]
+#[rtype(result = "Vec<u32>")]
 pub struct HoldNodes {
     /// Connection identity. Only this holder's release frees these nodes.
     pub holder: u64,

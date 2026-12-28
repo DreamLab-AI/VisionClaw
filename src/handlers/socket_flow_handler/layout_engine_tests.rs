@@ -82,14 +82,20 @@ async fn dial(port: u16, keys: &Keys) -> Ws {
         .0
 }
 
-/// Send a layout write and wait for the server to have read it.
-async fn write(ws: &mut Ws, kind: &str, node: u32, page: Option<&str>) {
+/// Send a layout write and wait for the server to have read it. Gives the refusals heard meanwhile.
+async fn write(ws: &mut Ws, kind: &str, node: u32, page: Option<&str>) -> Vec<Value> {
     let mut data = json!({"nodeId": node, "position": {"x": 1.0, "y": 2.0, "z": 3.0}});
     if let Some(page) = page {
         data["metadataId"] = page.into();
     }
     let msg = json!({"type": kind, "data": data});
     ws.send(M::Text(msg.to_string())).await.unwrap();
+    refusals(ws).await
+}
+
+/// The refusals the server has sent and nobody has read yet.
+async fn refusals(ws: &mut Ws) -> Vec<Value> {
+    let mut refused = Vec::new();
     let mark = chrono::Utc::now().timestamp_micros();
     let ping = json!({"type": "ping", "timestamp": mark});
     ws.send(M::Text(ping.to_string())).await.unwrap();
@@ -97,6 +103,9 @@ async fn write(ws: &mut Ws, kind: &str, node: u32, page: Option<&str>) {
         while let Some(Ok(frame)) = ws.next().await {
             let M::Text(text) = frame else { continue };
             let v: Value = serde_json::from_str(&text).unwrap_or_default();
+            if v["type"] == "layoutWriteRefused" {
+                refused.push(v["data"].clone());
+            }
             if v["type"] == "pong" && v["timestamp"] == mark {
                 return;
             }
@@ -105,6 +114,7 @@ async fn write(ws: &mut Ws, kind: &str, node: u32, page: Option<&str>) {
     })
     .await
     .expect("answered");
+    refused
 }
 
 /// The data folder of the process that [`the_engine_is_told_the_node_of_the_page_that_was_meant`] starts.
@@ -248,4 +258,27 @@ async fn in_a_process_of_its_own() {
         write(&mut ws, "nodeDragUpdate", four, Some("page-4")).await;
         assert_eq!(anchored().await, (vec![four], 1), "{hand}: it goes on");
     }
+
+    // ---- a second hand on a node: the first keeps it, the second is told, once ----
+    write(&mut ws, "nodeDragStart", four, Some("page-4")).await;
+    assert_eq!(anchored().await, (vec![four], 1));
+    let mut told = write(&mut theirs, "nodeDragStart", four, Some("page-4")).await;
+    for _ in 0..3 {
+        assert_eq!(anchored().await, (vec![four], 1));
+        told.extend(write(&mut theirs, "nodeDragUpdate", four, Some("page-4")).await);
+        write(&mut ws, "nodeDragUpdate", four, Some("page-4")).await;
+    }
+    write(&mut theirs, "nodeDragEnd", four, Some("page-4")).await;
+    assert_eq!(anchored().await, (vec![four], 1), "still in the first hand");
+    told.extend(refusals(&mut theirs).await);
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert_eq!(told[0]["requires"], "free_node");
+    assert_eq!(told[0]["nodeId"], four);
+    assert!(refusals(&mut ws).await.is_empty());
+    write(&mut ws, "nodeDragEnd", four, Some("page-4")).await;
+    assert_eq!(anchored().await, (vec![], 0));
+    let mut told = write(&mut theirs, "nodeDragStart", four, Some("page-4")).await;
+    assert_eq!(anchored().await, (vec![four], 1), "it was free");
+    told.extend(write(&mut theirs, "nodeDragEnd", four, Some("page-4")).await);
+    assert!(told.is_empty(), "{told:?}");
 }

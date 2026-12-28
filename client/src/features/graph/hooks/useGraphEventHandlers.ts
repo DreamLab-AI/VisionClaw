@@ -12,6 +12,7 @@ import { useGraphInteraction } from '../../visualisation/hooks/useGraphInteracti
 import { startDragHeartbeat } from './dragHeartbeat';
 import { webSocketService } from '../../../store/websocketStore';
 import { useRoomStore } from '../../room-presence/roomStore';
+import type { LayoutWriteRefusedMessage } from '../../../types/websocketTypes';
 
 const logger = createLogger('useGraphEventHandlers');
 
@@ -114,6 +115,16 @@ export const useGraphEventHandlers = (
       letGoRef.current();
     });
   }, [dragDataRef, throttledWebSocketUpdate]);
+
+  // The server refused this grab, for one because somebody else holds the node (ADR-2169): it is not
+  // in the hand here either, or it would follow the pointer on this screen only.
+  useEffect(() => webSocketService.on('layoutWriteRefused', (data: unknown) => {
+    const { action, nodeId } = data as LayoutWriteRefusedMessage['data'];
+    const drag = dragDataRef.current;
+    if (!drag.isDragging || !action.startsWith('nodeDrag') || nodeId !== graphDataManager.nodeIdMap.get(drag.nodeId)) return;
+    throttledWebSocketUpdate.cancel();
+    letGoRef.current();
+  }), [dragDataRef, throttledWebSocketUpdate]);
 
   const handlePointerDown = useCallback((event: ThreeEvent<PointerEvent>) => {
     event.stopPropagation();

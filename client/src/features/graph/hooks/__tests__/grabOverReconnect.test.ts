@@ -1,11 +1,12 @@
-/** A page in the hand when the connection drops: the grab ends here, and nothing of it goes out later. */
+/** A page in the hand when the connection drops or the server refuses it: the grab ends here, and nothing of it goes out later. */
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { act, cleanup, renderHook } from '@testing-library/react';
 import * as THREE from 'three';
 
-const ws = vi.hoisted(() => ({ ready: true, sent: [] as string[], status: new Set<(open: boolean) => void>() }));
+const ws = vi.hoisted(() => ({ ready: true, sent: [] as string[], status: new Set<(open: boolean) => void>(), refused: new Set<(data: unknown) => void>() }));
 vi.mock('../../../../store/websocketStore', () => ({
-  webSocketService: { onConnectionStatusChange: (f: (open: boolean) => void) => { ws.status.add(f); f(ws.ready); return () => ws.status.delete(f); } },
+  webSocketService: { onConnectionStatusChange: (f: (open: boolean) => void) => { ws.status.add(f); f(ws.ready); return () => ws.status.delete(f); },
+    on: (_: string, f: (data: unknown) => void) => { ws.refused.add(f); return () => ws.refused.delete(f); } },
 }));
 vi.mock('../../managers/graphDataManager', () => ({
   graphDataManager: {
@@ -66,6 +67,27 @@ it('ends a grab begun without a connection when there is one', () => {
   act(() => { vi.advanceTimersByTime(5000); });
   expect(drag.current.isDragging).toBe(false);
   expect(ws.sent).toEqual([]);
+});
+
+it('ends when the server refuses it, and not for another node or a pin', () => {
+  const { result, drag, dragging, selected, grab } = setup();
+  const refuse = (action: string, nodeId: number) => act(() => ws.refused.forEach((f) => f({ action, nodeId, requires: 'free_node' })));
+  grab();
+  refuse('nodeDragStart', 8);
+  refuse('nodePin', 7);
+  expect(drag.current.isDragging).toBe(true);
+  act(() => result.current.handlePointerMove(pointer(30))); // leaves an update waiting in the throttle
+  refuse('nodeDragStart', 7);
+  expect(drag.current).toMatchObject({ isDragging: false, pointerDown: false, nodeId: null });
+  expect(dragging).toHaveBeenLastCalledWith(false);
+  ws.sent = [];
+  act(() => result.current.handlePointerMove(pointer(40))); // the button is still down
+  act(() => { vi.advanceTimersByTime(5000); });
+  act(() => result.current.handlePointerUp(pointer(40)));
+  expect(ws.sent).toEqual([]);
+  expect(selected).not.toHaveBeenCalled();
+  grab();
+  expect(ws.sent[0]).toBe('nodeDragStart');
 });
 
 it('goes on over a render and a graph load while connected', () => {
