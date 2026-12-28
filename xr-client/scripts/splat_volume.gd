@@ -22,7 +22,7 @@ extends "res://scripts/emulated_volume.gd"
 ## Transparency (decision 2). Splats blend per object, so they must not overlap graph
 ## transparency. Un-entered, the box must not intersect another volume's box
 ## (`placement_ok`; the volume draws nothing while it does) and it shares the graph's
-## transparent `render_priority` (PRIORITY_SHARED = 0, the edge and halo layers' 0 and 1),
+## transparent `render_priority` (PRIORITY_SHARED = 0, that of the edges, halos and beams),
 ## so the per-object distance sort orders whole volumes. Entered, it is the backdrop: a
 ## `render_priority` below every graph layer and portal (PRIORITY_ENTERED), fitted to
 ## ROOM_BOUNDS by SpacePortals (the wearer's room size is the graph's, ADR-2271). Splat content between the user and a portal is
@@ -38,8 +38,8 @@ extends "res://scripts/emulated_volume.gd"
 ## render frame: `update_splat` runs on the physics tick, whose fixed delta would read as
 ## a constant frame time) and only while splats are drawing, so a load the splats did not
 ## cause never lowers or raises their tier; this script runs no probe of its own. The
-## governor's floor is tier 1 (splat_governor.rs): only low cost removes the scene. A grant below the loaded tier hides the volume at once (fail closed) and loads
-## the smaller variant; a larger grant loads first and swaps at a dim.
+## governor's floor is tier 1 (splat_governor.rs): only low cost removes the scene. A grant below the loaded tier dims the volume to dark and lands
+## the smaller variant there; a larger grant loads first and swaps at a dim.
 ##
 ## Comfort (decision 9). Reduced motion (the default) makes a tier swap, and the first
 ## appearance, a dim and a snap (FADE_SEC out, the swap while dark, FADE_SEC in); with it
@@ -62,7 +62,7 @@ const KIND := &"splat"
 ## graph volumes at -60, 0 and 60.
 const RING_YAW := 180.0
 ## render_priority: shared with the graph's transparent layers when un-entered
-## (edge_flow.tres 0; the halos, beads and beams are 1), below every graph layer and
+## (edge_flow.tres, the halos and the beams are all 0), below every graph layer and
 ## portal (the membrane is 10, the route 10, the overlay 20) when entered.
 const PRIORITY_SHARED := 0
 const PRIORITY_ENTERED := -10
@@ -92,7 +92,9 @@ signal load_failed(reason: String, refused: bool)
 signal credits_changed(line: String)
 
 enum Phase { IDLE, LISTING, LOADING, DOWNLOADING, READY, FAILED }
-enum Fade { NONE, OUT, IN }
+## DOWN: the grant fell below the loaded tier; the scene dims and stays dark until the
+## smaller variant lands.
+enum Fade { NONE, OUT, IN, DOWN }
 
 ## The backend connection whose HTTP the loader uses (`make_http`, `http_base`).
 var conn: Node = null
@@ -524,10 +526,11 @@ func update_splat(delta: float) -> void:
 
 func _manage_tier() -> void:
 	if phase == Phase.READY and loaded_tier > _granted:
-		# Fail closed: nothing above the grant draws. The smaller variant loads (the cache
-		# usually has it) and lands at the dim.
-		_mmi.visible = false
-		_have_order = false
+		# What is above the grant goes dark at once, through the dim of a tier change
+		# (decision 9). The smaller variant loads meanwhile (the cache usually has it).
+		if _fade != Fade.DOWN:
+			_fade = Fade.DOWN
+			_fade_t = 0.0
 		if _loader != null and not _listing_json.is_empty():
 			_start_load(_granted)
 	elif phase == Phase.READY and loaded_tier < _granted and _fade == Fade.NONE:
@@ -535,9 +538,8 @@ func _manage_tier() -> void:
 
 
 func _present(delta: float) -> void:
-	# Never above the grant: a loaded variant larger than the grant stays hidden until the
-	# smaller one has landed.
-	if loaded_tier <= 0 or _mmi.multimesh == null or loaded_tier > _granted:
+	# Never above the grant, but for the dim that takes it away (Fade.DOWN, which ends dark).
+	if loaded_tier <= 0 or _mmi.multimesh == null or (loaded_tier > _granted and _fade != Fade.DOWN):
 		_mmi.visible = false
 		return
 	var cam: Camera3D = get_viewport().get_camera_3d() if is_inside_tree() else null
@@ -586,6 +588,8 @@ func _report_applied(p: Object) -> void:
 
 ## Fires the swap of the pending variant through the dim: out, land while dark, in.
 func _begin_swap() -> void:
+	if _fade == Fade.DOWN:
+		return # already on its way into the dark, and the new scene lands there
 	_fade = Fade.OUT
 	_fade_t = 0.0
 
@@ -607,6 +611,16 @@ func _tick_fade(delta: float) -> void:
 				_land_pending()
 				_fade = Fade.IN
 				_fade_t = 0.0
+		Fade.DOWN:
+			_fade_t += maxf(delta, 0.0)
+			var w := clampf(_fade_t / _fade_half(), 0.0, 1.0)
+			fade_alpha = minf(fade_alpha, 1.0 - w * w * (3.0 - 2.0 * w))
+			if _fade_t >= _fade_half():
+				fade_alpha = 0.0
+				if not _pending.is_empty():
+					_land_pending()
+					_fade = Fade.IN
+					_fade_t = 0.0
 		Fade.IN:
 			_fade_t += maxf(delta, 0.0)
 			var v := clampf(_fade_t / _fade_half(), 0.0, 1.0)

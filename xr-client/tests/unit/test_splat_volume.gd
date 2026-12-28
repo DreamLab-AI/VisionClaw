@@ -307,7 +307,9 @@ func test_the_render_priority_follows_decision_two() -> void:
 		int((load("res://materials/node_halo.tres") as Material).render_priority),
 		int((load("res://materials/agent_beam.tres") as Material).render_priority),
 	]
-	assert_eq(SplatVolume.PRIORITY_SHARED, graph_priorities.min(), "the same priority as the lowest graph layer, so distance orders whole volumes")
+	graph_priorities.append(int((load("res://materials/node_halo_quad.tres") as Material).render_priority))
+	for p: int in graph_priorities:
+		assert_eq(p, SplatVolume.PRIORITY_SHARED, "every graph layer shares it, so distance orders whole volumes")
 	# Entered it is below every graph layer and portal.
 	sv.set_portal_room(true)
 	assert_eq(sv.render_priority(), SplatVolume.PRIORITY_ENTERED)
@@ -455,7 +457,10 @@ func test_it_states_its_demand_and_never_draws_above_the_grant() -> void:
 	# The grant falls: nothing above it draws, from the next frame.
 	fp.caps = {"splat_tier": 1}
 	sv.update_splat(DT)
-	assert_false(sv.is_drawing(), "fail closed: hidden the same frame the grant drops")
+	assert_true(sv.is_drawing() and sv.fade_alpha < 1.0, "a tier change goes through the dim")
+	for _i: int in ceili(SplatVolume.FADE_SEC / DT) + 1:
+		sv.update_splat(DT)
+	assert_true(not sv.is_drawing() or sv.loaded_tier == 1, "and what is above the grant is gone after it")
 	_until(sv, func() -> bool: return sv.loaded_tier == 1 and not sv.is_fading(), "the swap down")
 	assert_lte(sv.splat_count, 12)
 

@@ -305,6 +305,7 @@ func _make_instance(role: String) -> MultiMeshInstance3D:
 			mm.use_custom_data = tpl.multimesh.use_custom_data
 		mmi.material_override = tpl.material_override
 		mmi.cast_shadow = tpl.cast_shadow
+		mmi.sorting_offset = tpl.sorting_offset
 		mmi.layers = tpl.layers
 	mm.instance_count = 0
 	mmi.multimesh = mm

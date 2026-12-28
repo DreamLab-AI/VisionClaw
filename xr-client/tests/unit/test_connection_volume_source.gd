@@ -231,3 +231,24 @@ func test_low_cost_takes_the_halos_off_the_drawn_volume() -> void:
 		assert_eq(int(know.counts["halos"]), 0 if off else 3, "and none is counted as drawn")
 	know.unmount()
 
+
+# The halos share the links' render_priority (ADR-2170 decision 2); within a volume they are
+# still drawn after them, by the template's sorting offset, which each volume's copy keeps.
+func test_a_volume_draws_its_halos_after_its_links() -> void:
+	var scene: Node = (load("res://scenes/GraphScene.tscn") as PackedScene).instantiate()
+	var tpl := scene.get_node("GraphRoot/NodesHaloMulti") as MultiMeshInstance3D
+	assert_gt(tpl.sorting_offset, (scene.get_node("GraphRoot/EdgesMulti") as MultiMeshInstance3D).sorting_offset)
+	var parent := Node3D.new()
+	add_child_autofree(parent)
+	var know := ConnectionVolumeSource.new(_conn, 0b0001)
+	know.set_templates({"halos": tpl})
+	know.mount(parent)
+	assert_eq(know.instance("halos").sorting_offset, tpl.sorting_offset)
+	know.unmount()
+	scene.free()
+
+
+func test_pack_does_nothing_unmounted() -> void:
+	var know := ConnectionVolumeSource.new(_conn, 0b0001)
+	know.pack(Vector3.ZERO, 0.06, 0.05, 40, 48, 1.0, 1.0)
+	assert_eq(_fake.builds.size(), 0)

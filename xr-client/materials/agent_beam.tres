@@ -3,7 +3,7 @@
 [ext_resource type="Shader" path="res://materials/agent_beam.gdshader" id="1_beam_sh"]
 
 [resource]
-render_priority = 1
+render_priority = 0
 shader = ExtResource("1_beam_sh")
 shader_parameter/blocked_color = Color(1, 0.35, 0.2, 1)
 shader_parameter/base_alpha = 0.12
