@@ -176,11 +176,11 @@ graph LR
 - Three.js resources disposed in useEffect cleanup
 
 ## BC10: Binary Protocol
-**Aggregate Root**: `BinaryMessage`
-**Entities**: `NodeUpdate`, `DeltaFrame`, `ProtocolVersion`
-**Services**: `BinaryProtocolService`, `DeltaEncoding`
-**Key Files**: `binary_protocol.rs`, `delta_encoding.rs`,
-`BinaryWebSocketProtocol.ts`
+**Aggregate Root**: the V5 position frame (`[0x05][sequence][V3 records]`)
+**Entities**: the V3 node record, the protocol version byte, the broadcast acknowledgement
+**Services**: `BinaryProtocol`
+**Key Files**: `src/utils/binary_protocol.rs`, `crates/visionclaw-wire/`,
+`client/src/types/binaryProtocol.ts`
 **Invariants**:
 - Max payload size enforced before allocation
 - One canonical wire format spec (generated from code)

@@ -1,10 +1,11 @@
 ---
 title: Protocol Registry — Wire Frames, Endpoints & Version Policy
 doc_id: VC-PROTOCOL
-version: 0.1.47
+version: 0.1.48
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.48 (2026-12-28): `0x02` voice data on `/wss` is listed. The settings codec, which no socket used, is deleted with its tags (ADR-2238). No frame of a live socket changes."
   - "0.1.47 (2026-12-26): `tasks` in `utterance_status` is `false` on a socket signed in by the answer to a challenge, which may send no `task_*` (ADR-2262). No format changed."
   - "0.1.46 (2026-12-25): `warning` in a `task` that is `proposed`, additive; `task_cancel` of a task that never came is answered `never_confirmed` or `task_not_known`, no longer `too_late` (ADR-2262, proposed)."
   - "0.1.45 (2026-12-25): `voice_command` on `/ws/speech` sends nothing and is answered with `voice_intent_error`, which gains `code` (ADR-2262, decision 15, proposed)."
@@ -56,7 +57,6 @@ sources:
   - src/utils/binary_protocol.rs
   - src/handlers/socket_flow_handler/http_handler.rs
   - src/handlers/socket_flow_handler/position_updates.rs
-  - crates/visionclaw-protocol/src/protocols/binary_settings_protocol.rs
   - src/actors/client_coordinator_actor.rs
   - src/handlers/socket_flow_handler/filter_auth.rs
   - src/actors/presence_actor.rs
@@ -83,13 +83,13 @@ and is the authoritative home for the V5 broadcast envelope, which no legacy ADR
 
 ### Frame tag registry
 
-Every binary frame leads with a single tag byte. Tags live in **two disjoint spaces** because
-they travel on different sockets and are demultiplexed independently — they never collide on one
-socket, so the numeric overlap between the graph-protocol space and the settings-protocol space
-is safe. The registry below is the source of truth for tag allocation.
+Every binary frame leads with a single tag byte. Tags are allocated per socket: `/wss` and
+`/ws/presence` are demultiplexed on their own, so the same number on both is no clash. The
+registry below is the source of truth for tag allocation.
 
 | Tag | Name | Socket / path | Direction | Owning module (file:line) |
 |-----|------|---------------|-----------|---------------------------|
+| `0x02` | Voice data | `/wss` | client→server | `src/utils/binary_protocol.rs` `decode_message`; the server answers `voice_ack` and does not process it, and no client here sends it | `[0x02][audio bytes]`. The old position frame version 2 used the same byte, so such a frame is read as voice data |
 | `0x03` | Graph position frame **V3** | `/wss` | server→client | `src/utils/binary_protocol.rs` `PROTOCOL_V3`, `WireNodeDataItemV3`; decoded only, the server sends V5 |
 | `0x04` | **RETIRED — V4 delta position frame** (reserved, never reuse) | `/wss` | none | no encoder exists; decoders refuse it (ADR-2139): web `types/binaryProtocol.ts` `PROTOCOL_V4` branch, XR `DecodeError::BadVersion` |
 | `0x05` | Graph position frame **V5 envelope** (wraps V3) | `/wss` | server→client | `src/utils/binary_protocol.rs` `encode_position_frame`, `decode_node_data` (`PROTOCOL_V5` branch); `xr-client/rust/src/binary_protocol.rs:29` |
@@ -97,11 +97,6 @@ is safe. The registry below is the source of truth for tag allocation.
 | `0x23` | `AGENT_ACTION` beam event | `/wss` (fanned by ClientCoordinator) | server→client | `src/utils/binary_protocol.rs` (`MessageType::AgentAction`) |
 | `0x43` | Avatar pose (`OPCODE_AVATAR_POSE`) | `/ws/presence` | bidirectional | `crates/visionclaw-xr-presence/src/wire.rs` (one pose, headset to server), `room_frame.rs` (the room, server to headset) |
 | `0x44` | Agent co-presence (`OPCODE_AGENT_PRESENCE`) | `/ws/presence` (sibling channel) | **staged, not accepted by the handler** | `crates/visionclaw-xr-presence/src/agent_presence.rs:40` (codec); fan-out in `presence_actor.rs` |
-| `0x05` | Settings-protocol batch message | settings binary socket (distinct) | bidirectional | `crates/visionclaw-protocol/src/protocols/binary_settings_protocol.rs:255,383` |
-
-The trailing `0x05` row is a **separate tag space** on the settings socket and is unrelated to
-the V5 graph envelope; both are recorded here so no future allocation reuses either byte on its
-own socket.
 
 ### `0x03` — Graph position frame V3 (52 bytes/node)
 
@@ -473,14 +468,6 @@ already versions itself via the leading tag byte, and the decoder branches on it
   `Authorization` header is now the only accepted carrier in a release build; the query-string
   path is compiled out of release entirely and survives only behind the dev-auth gate, logging a
   `SECURITY:` warning when used. A release build that receives `token=` logs a rejection warning.
-- **Two `0x05` allocations** (V5 graph envelope vs settings-protocol message) coexist on distinct
-  sockets. Safe today; the registry records both so neither is reused on its own socket.
-  **Caution (ADR-2060):** this hazard has already caused one documentation error —
-  `BASELINE-architecture.md` cited the *settings* `0x05` as the graph V5 envelope. When citing
-  `0x05`, always name the socket.
-- **Settings binary protocol** (`crates/visionclaw-protocol/src/protocols/binary_settings_protocol.rs`) is a separate framed
-  protocol not yet fully enumerated here; fold it into this registry in a future revision.
-  **Open** — unchanged by the 2026-09-05 remediation.
 
 ## Proposed (ADR-2157, ADR-2160; proposed, not implemented): presence text frames and Nostr kinds
 
