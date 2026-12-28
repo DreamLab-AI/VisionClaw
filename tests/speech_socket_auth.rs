@@ -2642,7 +2642,7 @@ async fn a_document_that_cannot_be_read_is_not_an_absent_one() {
     };
     let path = format!("{home}/inbox/link");
     let code = pod_ask(&w, &w.editor, "PUT", &path, &[("If-None-Match", "*")]).await;
-    assert_eq!((code, there()), (500, true), "PUT");
+    assert_eq!((code, there()), (409, true), "PUT");
     let (code, _) = patch(
         &w,
         &w.editor,
