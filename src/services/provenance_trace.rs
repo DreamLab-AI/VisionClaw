@@ -4,7 +4,7 @@
 //! VisionClaw leading. Per ADR-130 this is a **query layer over the stores that
 //! already exist**, not a new store: it reads
 //!   * **agent-events / hook-trajectory** rows (the durable projection of the
-//!     `/wss/agent-events` wire, `kpi_agent_events`; agentbox emits the CTC
+//!     `/wss/agent-events` wire, `kpi_agent_events`; the agent runtime emits the CTC
 //!     fields since P1), keyed on `did:nostr`; and
 //!   * **broker decisions** (`enrichment_decisions`), keyed on the deciding
 //!     `did:nostr` (`owner_did`) with the PROV-O activity URN;

@@ -1,6 +1,6 @@
 // Agent-node identity helpers (COM-14 / WP-1).
 //
-// The DID (`did:nostr:<hex>`), minted by agentbox at spawn and carried by the
+// The DID (`did:nostr:<hex>`), minted by the agent runtime at spawn and carried by the
 // server through `/api/bots/agents`, is the trust key for an agent node. The
 // `task_id` (`id`) remains only as the fallback key until a DID arrives (DDD
 // invariant 1: no surface keys an agent by task_id alone). These are pure

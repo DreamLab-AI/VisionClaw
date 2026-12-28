@@ -162,7 +162,7 @@ pub(crate) struct BotsEmitDecision {
 
 /// Pure guard deciding whether a poll should emit `UpdateBotsGraph`.
 ///
-/// An empty agentbox task list means "this poll learned nothing", NOT "every
+/// An empty Management API task list means "this poll learned nothing", NOT "every
 /// agent died" — the live MCP population (`BotsClient`) can still be non-zero.
 /// Emitting an empty graph on every such poll empties the roster feed's view and
 /// blinks the client roster (19→0→19). So emit iff:
@@ -345,7 +345,7 @@ impl AgentMonitorActor {
             graph_service_addr,
             management_api_client,
             is_connected: false,
-            // Idle telemetry cadence. Each tick hits BOTH agentbox /v1/tasks and
+            // Idle telemetry cadence. Each tick hits BOTH the Management API's /v1/tasks and
             // /v1/status, so 3s flooded the management-api log. Task-status changes
             // still re-poll immediately via the TaskStatusChanged push from
             // TaskOrchestratorActor, so on-demand responsiveness is unaffected;
@@ -424,7 +424,7 @@ impl AgentMonitorActor {
     /// through a 429 storm both floods the log and starves that bucket so
     /// legitimate task creation is rejected. Backing off lets the bucket
     /// refill. base→2x per failure, capped at 90s; resets to base on success.
-    /// Cap is deliberately above agentbox's 60s rate-limit window: that limiter
+    /// Cap is deliberately above the Management API's 60s rate-limit window: that limiter
     /// uses `continueExceeding`, which re-arms the full window on every
     /// over-limit hit. A retry landing at the 60s boundary would re-lock the
     /// bucket forever, so we wait past the window to let it fully refill.

@@ -48,7 +48,7 @@ struct FakeState {
     captured: Vec<CapturedReq>,
 }
 
-/// Bind an ephemeral port and serve the agentbox Management-API `/v1/tasks`
+/// Bind an ephemeral port and serve the Management-API `/v1/tasks`
 /// contract from a background thread until the process exits:
 ///   * `POST   /v1/tasks`      → record the create's `claude_flow_agent_id` +
 ///     `agent`, respond 202 with the fixed `task_id`;

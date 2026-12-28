@@ -258,7 +258,7 @@ pub fn key_for_iri(iri: &str) -> String {
 /// type/domain, and the strongest structural relationships into one compact
 /// block, then clamps to [`SUMMARY_CHAR_BUDGET`] on a word boundary. This is the
 /// deterministic tier of ADR-113 §2.1 (the optional cheap-LLM condense is the
-/// agentbox-side stage; the seed leg is fed by whichever tier ran).
+/// agent runtime's stage; the seed leg is fed by whichever tier ran).
 pub fn condense_class(class: &OwlClass) -> ClassSummary {
     let label = class
         .preferred_term

@@ -12,7 +12,7 @@
 // for a compiler only at four fixed `/usr` paths and never added an include
 // directory, so it worked in the CachyOS images (where the `gcc14` package
 // provides `/usr/bin/g++-14` beside the default gcc 16) and failed in the Nix
-// agentbox image, and the ADR-2030 bundled-PTX fallback then hid the failure.
+// agent image, and the ADR-2030 bundled-PTX fallback then hid the failure.
 
 /// Where a host compiler is looked for when neither environment variable names one.
 pub const HOST_COMPILER_CANDIDATES: [&str; 4] = [
@@ -39,7 +39,7 @@ pub enum HostCompilerSource {
 /// [`HOST_COMPILER_CANDIDATES`]. An environment value is used only if it is
 /// non-empty and exists: a stale path falls through to the next source rather
 /// than failing every kernel with a confusing nvcc error. `None` leaves the
-/// choice to `nvcc` (or to a wrapper, as in the agentbox image).
+/// choice to `nvcc` (or to a wrapper, as in a Nix-built image).
 pub fn select_host_compiler(
     nvcc_ccbin: Option<&str>,
     cudahostcxx: Option<&str>,

@@ -444,7 +444,7 @@ impl McpTcpClient {
             .map(|neural_data| self.parse_neural_data(neural_data))
             .transpose()?;
 
-        // COM-14: consume the agentbox-minted did:nostr from the agent record if
+        // COM-14: consume the runtime-minted did:nostr from the agent record if
         // present, else None. Accept both the snake_case wire key and a camelCase
         // fallback; validation to the trusted form happens at the Agent carry
         // boundary (Agent::from), not here.

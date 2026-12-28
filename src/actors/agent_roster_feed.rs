@@ -18,7 +18,7 @@
 //!   a `state` key (`working` | `done` | `retired`) plus `intent` and `name`. Clients draw no
 //!   beam for them. A frame on spawn and on every state change, a keep-alive every 5 s (under
 //!   the clients' 30 s evidence TTL), and one `retired` when an agent leaves the roster.
-//! - **Finish.** Live agentbox lists only running tasks (`getActiveTasks` in
+//! - **Finish.** The live Management API lists only running tasks (`getActiveTasks` in
 //!   `management-api/utils/process-manager.js`), so a finished task just leaves the roster.
 //!   Leaving is the finish: `done` at once (unless a `Completed`/`Failed` status already
 //!   said so). A finished agent stays embodied on `done` keep-alives while the clients run it
@@ -298,7 +298,7 @@ impl RosterFeed {
         }
 
         // An agent its producer no longer names has left. One that had not reported itself done
-        // has finished (live agentbox lists only running tasks): `done` now, and it is held at
+        // has finished (the live Management API lists only running tasks): `done` now, and it is held at
         // the edge. One that had already reported itself done is gone for good: `retired`.
         let mut gone: Vec<String> = self
             .agents

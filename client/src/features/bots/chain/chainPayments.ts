@@ -1,5 +1,5 @@
 // Sidechain payments between agents (stream S5): wire types and pure display
-// rules. The server projects `GET /v1/chain/payments` (agentbox) onto the bots
+// rules. The server projects `GET /v1/chain/payments` (Management API) onto the bots
 // graph in `src/services/chain_payments.rs`; this file is its client mirror.
 //
 // Rules carried over from the owner decisions of 2026-10-02:

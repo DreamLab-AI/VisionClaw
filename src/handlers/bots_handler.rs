@@ -391,7 +391,7 @@ pub async fn spawn_agent_hybrid(
 }
 
 /// Settings-aware LLM command handler. Reuses the existing CreateTask transport
-/// (TaskOrchestratorActor → ManagementApiClient → agentbox /v1/tasks) rather than
+/// (TaskOrchestratorActor → ManagementApiClient → Management API /v1/tasks) rather than
 /// introducing a new path to the agents. The agent receives the live settings +
 /// descriptions context and applies changes back through the existing
 /// /api/settings/* REST API.
@@ -447,12 +447,12 @@ pub async fn hand_to_settings_assistant(
         })));
     }
 
-    // Base URL the agentbox agent should hit to apply settings. Defaults to the
+    // Base URL the agent should hit to apply settings. Defaults to the
     // visionclaw container's backend on the shared docker network.
     let settings_base = std::env::var("VISIONCLAW_INTERNAL_URL")
         .unwrap_or_else(|_| "http://visionclaw_container:4000".to_string());
 
-    // agentbox /v1/tasks rejects task strings over 10000 chars. The static
+    // The Management API's /v1/tasks rejects task strings over 10000 chars. The static
     // template below is ~1KB, so cap the catalogue at 8500 chars (char-boundary
     // safe) as a defensive net in case the client sends an oversized context.
     let mut context = req.settings_context.clone().unwrap_or_default();

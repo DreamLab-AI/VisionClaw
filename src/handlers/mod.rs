@@ -68,7 +68,7 @@ pub use enrichment_proposals_handler::configure_routes as configure_enrichment_p
 pub mod ontology_derived_handler;
 pub use ontology_derived_handler::configure_routes as configure_ontology_derived_routes;
 
-// Broker inbox read surface (WS-12) — serves the agentbox broker-bridge
+// Broker inbox read surface (WS-12) — serves the broker-bridge
 pub mod broker_inbox_handler;
 pub mod headset_signer_handler;
 pub use broker_inbox_handler::configure_routes as configure_broker_inbox_routes;
