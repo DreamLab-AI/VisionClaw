@@ -4,27 +4,27 @@
 # The local twin of ontology-publish.yml's build-ontology + publish-release
 # jobs, which are parked (network-expensive). It builds the COMMITTED HEAD of
 # the vault checkout in a clean detached worktree (never the live tree), runs
-# the same gates (vault certify, oo-cert, rdflib re-parse, three-resource
-# manifest), and publishes a release directory the server pulls with
+# the same gates (derivation certificate, oo-cert, rdflib re-parse,
+# three-resource manifest), and publishes a release directory the server pulls with
 # ONTOLOGY_PULL_URL=file:///vault/.ontology-release/current.
 #
-# Run it in agentbox (it needs the baked `vault` CLI and python3 with rdflib):
-#   project/scripts/ontology/build-local-release.sh [--force]
+# It builds with ontomark, the one producer of the corpus projections. Run it
+# where `ontomark` and python3 with rdflib are installed:
+#   scripts/ontology/build-local-release.sh [--force]
 #
 # Layout under ONTOLOGY_RELEASE_DIR (default ~/workspace/.ontology-release,
 # the container's /vault/.ontology-release):
 #   gen-<identity>/   index.jsonld, SHA256SUMS and the four content files
 #   current           relative symlink to the active generation, swapped by rename
 # The identity (the manifest's visionflow:buildSha) changes with the vault
-# commit and the vault binary, so the server re-pulls exactly when either moves.
+# commit and the ontomark binary, so the server re-pulls exactly when either moves.
 #
-# Shell, not Rust, for byte-for-byte parity with the workflow it replaces;
-# a `vault release` subcommand is the follow-up.
+# Shell, not Rust: it only sequences ontomark, oo-cert and the Python packer.
 set -euo pipefail
 
 VG_REPO="${VG_REPO:-$HOME/workspace/visionGraph}"
 OUT_ROOT="${ONTOLOGY_RELEASE_DIR:-$HOME/workspace/.ontology-release}"
-VAULT_BIN="${VAULT_BIN:-vault}"
+ONTOMARK_BIN="${ONTOMARK_BIN:-ontomark}"
 OO_CACHE="${OO_CERT_CACHE:-$HOME/workspace/.cache/oo-cert}"
 PACK="$(cd "$(dirname "$0")" && pwd)/pack-pod-resources.py"
 # Pinned as in ontology-publish.yml.
@@ -37,10 +37,10 @@ force=0
 [[ "${1:-}" == "--force" ]] && force=1
 
 src_sha="$(git -C "$VG_REPO" rev-parse HEAD)"
-vault_path="$(readlink -f "$(command -v "$VAULT_BIN")")"
-vault_ver="$("$VAULT_BIN" --version | awk '{print $2}')"
-vault_hash="$(sha256sum "$vault_path" | cut -c1-8)"
-ident="local-${src_sha:0:12}-vault${vault_ver}-${vault_hash}"
+ontomark_path="$(readlink -f "$(command -v "$ONTOMARK_BIN")")"
+ontomark_ver="$("$ONTOMARK_BIN" --version | awk '{print $2}')"
+ontomark_hash="$(sha256sum "$ontomark_path" | cut -c1-8)"
+ident="local-${src_sha:0:12}-ontomark${ontomark_ver}-${ontomark_hash}"
 
 mkdir -p "$OUT_ROOT"
 if [[ $force -eq 0 && -f "$OUT_ROOT/current/index.jsonld" ]] &&
@@ -56,16 +56,16 @@ cleanup() {
 }
 trap cleanup EXIT
 
-echo "building $ident from $VG_REPO@${src_sha:0:12} with $vault_path"
+echo "building $ident from $VG_REPO@${src_sha:0:12} with $ontomark_path"
 git -C "$VG_REPO" worktree add -q --detach "$work/src" "$src_sha"
 
-"$VAULT_BIN" --repo "$work/src" build --vault knowledge --out "$work/vault" >"$work/build.log" 2>&1 ||
+# One run writes the bundle and, under it, the derivation certificate of the
+# graph it publishes. The build is refused if the certified closure is not the
+# classifier's.
+"$ONTOMARK_BIN" --repo "$work/src" build --vault knowledge --out "$work/vault" \
+  --certificate-out "$work/vault/certificate" >"$work/build.log" 2>&1 ||
   { tail -20 "$work/build.log"; exit 1; }
-
-mkdir -p "$work/certificate"
-"$VAULT_BIN" --repo "$work/src" --json certify --out "$work/certificate" >"$work/certificate/certify.json"
-python3 -I -c "import json,sys;d=json.load(open(sys.argv[1]));print(f\"derivations {d['certificate']['derivations']}, whelk_parity {d['whelk_parity']}\")" \
-  "$work/certificate/certify.json"
+certificate="$work/vault/certificate"
 
 oo="$OO_CACHE/$OO_CERT_TAG/$OO_CERT_ASSET"
 if [[ ! -x "$oo" ]]; then
@@ -76,9 +76,9 @@ if [[ ! -x "$oo" ]]; then
   chmod +x "$oo"
 fi
 echo "$OO_CERT_SHA256  $oo" | sha256sum --check --strict --quiet
-"$oo" "$work/certificate/asserted.tsv" "$work/certificate/derivations.tsv" >"$work/certificate/oo-cert.json"
+"$oo" "$certificate/asserted.tsv" "$certificate/derivations.tsv" >"$certificate/oo-cert.json"
 python3 -I -c "import json,sys;sys.exit(0 if json.load(open(sys.argv[1])).get('ok') else 1)" \
-  "$work/certificate/oo-cert.json"
+  "$certificate/oo-cert.json"
 
 ONTOLOGY_SOURCE_REPO=DreamLab-AI/visionGraph ONTOLOGY_SOURCE_SHA="$src_sha" \
 GITHUB_SHA="$ident" GITHUB_RUN_NUMBER=local GITHUB_OUTPUT= \
