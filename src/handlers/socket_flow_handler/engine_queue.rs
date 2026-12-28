@@ -34,8 +34,10 @@ impl EngineQueue {
             let app_state = app_state.clone();
             actix::spawn(async move {
                 while let Some(deliver) = waiting.recv().await {
-                    if let Some(engine) = app_state.get_gpu_compute_addr().await {
-                        deliver(&engine);
+                    match app_state.get_gpu_compute_addr().await {
+                        Some(engine) => deliver(&engine),
+                        // What came while it was looked for goes too, or the queue would grow.
+                        None => while waiting.try_recv().is_ok() {},
                     }
                 }
             });

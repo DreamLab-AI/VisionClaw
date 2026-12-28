@@ -104,3 +104,29 @@ it('goes on over a render and a graph load while connected', () => {
   rerender();
   expect(drag.current.isDragging).toBe(true);
 });
+
+it('sends the last place before the end, and nothing of the drag after it', () => {
+  const { result, drag, grab } = setup();
+  grab();
+  act(() => result.current.handlePointerMove(pointer(30))); // leaves an update waiting in the throttle
+  ws.sent = [];
+  act(() => result.current.handlePointerUp(pointer(30)));
+  expect(ws.sent).toEqual(['nodeDragUpdate', 'nodeDragEnd']);
+  ws.numbers.set('7', 9); // the next press is on a node with another number
+  act(() => result.current.handlePointerDown(pointer(0)));
+  act(() => { vi.advanceTimersByTime(200); });
+  expect(ws.sent).toEqual(['nodeDragUpdate', 'nodeDragEnd']);
+  expect(drag.current.number).toBeUndefined();
+});
+
+it('sends nothing of a refused drag into the one begun right after it', () => {
+  const { result, drag, grab } = setup();
+  grab();
+  act(() => result.current.handlePointerMove(pointer(30))); // leaves an update waiting in the throttle
+  act(() => ws.refused.forEach((f) => f({ action: 'nodeDragUpdate', nodeId: 7, requires: 'free_node' })));
+  ws.sent = [];
+  act(() => result.current.handlePointerDown(pointer(0)));
+  Object.assign(drag.current, { isDragging: true });
+  act(() => { vi.advanceTimersByTime(200); });
+  expect(ws.sent).toEqual([]);
+});

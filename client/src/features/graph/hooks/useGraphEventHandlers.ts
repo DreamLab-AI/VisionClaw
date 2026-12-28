@@ -89,6 +89,7 @@ export const useGraphEventHandlers = (
   /** The hand is empty again. Tells the server nothing. */
   const letGo = useCallback(() => {
     stopHeartbeat();
+    throttledWebSocketUpdate.cancel(); // it would go out as part of the next drag
     useRoomStore.getState().setHeld(null);
     endInteraction(dragDataRef.current.nodeId);
 
@@ -103,7 +104,7 @@ export const useGraphEventHandlers = (
     dragDataRef.current.instanceId = null;
     dragDataRef.current.pendingUpdate = null;
     setDragState({ nodeId: null, instanceId: null });
-  }, [dragDataRef, endInteraction, onDragStateChange, setDragState]);
+  }, [dragDataRef, endInteraction, onDragStateChange, setDragState, throttledWebSocketUpdate]);
 
   // The server ends a connection's drags with it, and takes an update on the next one for a new drag.
   // So no grab outlives the connection it began on, or began without: the person takes the page again.
@@ -115,10 +116,9 @@ export const useGraphEventHandlers = (
       const changed = was !== undefined && was !== open;
       was = open;
       if (!changed || !dragDataRef.current.pointerDown) return;
-      throttledWebSocketUpdate.cancel();
       letGoRef.current();
     });
-  }, [dragDataRef, throttledWebSocketUpdate]);
+  }, [dragDataRef]);
 
   // The server refused this grab, for one because somebody else holds the node (ADR-2169): it is not
   // in the hand here either, or it would follow the pointer on this screen only.
@@ -126,9 +126,8 @@ export const useGraphEventHandlers = (
     const { action, nodeId } = data as LayoutWriteRefusedMessage['data'];
     const drag = dragDataRef.current;
     if (!drag.isDragging || !action.startsWith('nodeDrag') || nodeId !== drag.number) return;
-    throttledWebSocketUpdate.cancel();
     letGoRef.current();
-  }), [dragDataRef, throttledWebSocketUpdate]);
+  }), [dragDataRef]);
 
   const handlePointerDown = useCallback((event: ThreeEvent<PointerEvent>) => {
     event.stopPropagation();
@@ -308,6 +307,7 @@ export const useGraphEventHandlers = (
     if (drag.isDragging) {
       if (debugState.isEnabled()) logger.debug(`Drag ended for node ${drag.nodeId}`);
 
+      throttledWebSocketUpdate.flush(); // the node stays where it was let go
       const numericId = numberOf(drag.nodeId);
       if (numericId !== undefined) {
         // ADR-03 D7: unpin is server-authoritative via the websocket
@@ -341,7 +341,7 @@ export const useGraphEventHandlers = (
     if (debugState.isEnabled()) {
       logger.debug(`Ended interaction tracking for node ${drag.nodeId}`);
     }
-  }, [displayNodes, dragDataRef, letGo, onNodeSelect]);
+  }, [displayNodes, dragDataRef, letGo, onNodeSelect, throttledWebSocketUpdate]);
 
   // Global pointer up listener as safety net
   // Ensures drag ends even if pointer is released outside the canvas

@@ -82,14 +82,19 @@ async fn dial(port: u16, keys: &Keys) -> Ws {
         .0
 }
 
-/// Send a layout write and wait for the server to have read it. Gives the refusals heard meanwhile.
-async fn write(ws: &mut Ws, kind: &str, node: u32, page: Option<&str>) -> Vec<Value> {
+/// Send a layout write and wait for nothing.
+async fn say(ws: &mut Ws, kind: &str, node: u32, page: Option<&str>) {
     let mut data = json!({"nodeId": node, "position": {"x": 1.0, "y": 2.0, "z": 3.0}});
     if let Some(page) = page {
         data["metadataId"] = page.into();
     }
     let msg = json!({"type": kind, "data": data});
     ws.send(M::Text(msg.to_string())).await.unwrap();
+}
+
+/// Send a layout write and wait for the server to have read it. Gives the refusals heard meanwhile.
+async fn write(ws: &mut Ws, kind: &str, node: u32, page: Option<&str>) -> Vec<Value> {
+    say(ws, kind, node, page).await;
     refusals(ws).await
 }
 
@@ -288,13 +293,14 @@ async fn in_a_process_of_its_own() {
     // ---- a busy engine: a node taken again at once stays in the hand ----
     let busy = || engine.do_send(ProbeDragState::Busy(Duration::from_millis(400)));
     busy();
-    write(&mut ws, "nodeDragStart", four, Some("page-4")).await;
+    say(&mut ws, "nodeDragStart", four, Some("page-4")).await;
     for _ in 0..3 {
-        write(&mut ws, "nodeDragUpdate", four, Some("page-4")).await; // the last one waits its turn
+        say(&mut ws, "nodeDragUpdate", four, Some("page-4")).await; // the last one still waits when the end comes
     }
-    write(&mut ws, "nodeDragEnd", four, Some("page-4")).await;
-    write(&mut ws, "nodeDragStart", four, Some("page-4")).await;
+    say(&mut ws, "nodeDragEnd", four, Some("page-4")).await;
+    say(&mut ws, "nodeDragStart", four, Some("page-4")).await;
     tokio::time::sleep(Duration::from_millis(400)).await;
+    assert!(refusals(&mut ws).await.is_empty());
     assert_eq!(anchored().await, (vec![four], 1), "the second grab");
 
     // ---- a late refusal ends the grab it is for, and not the next one, which is granted ----
