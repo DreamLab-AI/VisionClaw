@@ -12,7 +12,7 @@ use std::sync::Arc;
 use anyhow::{anyhow, bail, Context, Result};
 use visionclaw_domain::models::edge::Edge;
 use visionclaw_domain::models::graph::GraphData;
-use visionclaw_domain::models::graph_export::ExportFormat;
+use visionclaw_domain::models::graph_export::{ExportFormat, SharedGraph};
 use visionclaw_domain::models::node::Node;
 use visionclaw_domain::utils::visibility_filter::{
     node_is_visible, subgraph_without, HiddenLinks, SLUG_KEY,
@@ -88,9 +88,28 @@ pub fn remove_stored(file: &Path) -> std::io::Result<()> {
     remove(file).and(record)
 }
 
-/// Remove the shares that have expired, with their stored files. The files go first: a share
-/// whose file cannot be removed keeps its row, and with it the file's name, for the next sweep.
-/// An expired share is refused whether or not its file is still there.
+/// Why a share's record was kept.
+#[derive(Debug, thiserror::Error)]
+pub enum ShareRemovalError {
+    #[error("its file was not removed: {0}")]
+    File(#[from] std::io::Error),
+    #[error("its file is gone but its record was not: {0}")]
+    Record(#[from] crate::adapters::sqlite_share_repository::ShareStoreError),
+}
+
+/// Remove a share that is served to nobody any more: its files, then its row. The files go
+/// first: a share whose file cannot be removed keeps its row, and with it the file's name, to be
+/// tried again. A file that is already gone counts as removed.
+pub async fn remove_share(
+    store: &SqliteShareRepository,
+    share: &SharedGraph,
+) -> std::result::Result<(), ShareRemovalError> {
+    remove_stored(share.file_path.as_ref())?;
+    Ok(store.delete_row(share.id).await?)
+}
+
+/// Remove the shares that have expired ([`remove_share`]). An expired share is refused whether
+/// or not its file is still there.
 pub async fn sweep_expired_shares(store: &SqliteShareRepository) {
     let expired = match store.expired(chrono::Utc::now()).await {
         Ok(expired) => expired,
@@ -99,10 +118,8 @@ pub async fn sweep_expired_shares(store: &SqliteShareRepository) {
     let mut removed = 0;
     for share in expired {
         // Neither the file nor the share is named: both lead to somebody's pages.
-        if let Err(e) = remove_stored(share.file_path.as_ref()) {
-            log::warn!("an expired share keeps its row, its file was not removed: {e}");
-        } else if let Err(e) = store.delete_expired(share.id).await {
-            log::warn!("an expired share lost its file but keeps its row: {e}");
+        if let Err(e) = remove_share(store, &share).await {
+            log::warn!("an expired share keeps its record, {e}");
         } else {
             removed += 1;
         }

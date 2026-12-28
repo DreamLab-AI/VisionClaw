@@ -188,59 +188,57 @@ impl SqliteShareRepository {
             .map_err(map_db_err)
     }
 
-    /// Delete the share with `id` when `caller` is its recorded creator, returning it.
-    /// Anyone else, an anonymous caller, and a share with no recorded creator get
-    /// `None`, the same answer as a share that does not exist.
-    pub async fn delete_owned(
+    /// Withdraw the share with `id` for deletion when `caller` is its recorded creator, returning
+    /// it: from now on it is served to nobody. Its row stays until its files are gone
+    /// ([`Self::delete_row`]). Anyone else, an anonymous caller, and a share with no recorded
+    /// creator get `None`, the same answer as a share that does not exist.
+    pub async fn withdraw_owned(
         &self,
         id: Uuid,
         caller: Option<&str>,
     ) -> Result<Option<SharedGraph>> {
-        let Some(caller) = caller else {
-            return Ok(None);
-        };
-        let Some(share) = self.get(id).await? else {
-            return Ok(None);
-        };
-        let key = id.to_string();
-        let owner = caller.to_string();
-        let deleted = self
-            .conn
-            .call(move |c| -> rusqlite::Result<_> {
-                Ok(c.execute(
-                    "DELETE FROM shared_graphs WHERE id = ?1 AND creator_id = ?2",
-                    rusqlite::params![key, owner],
-                )?)
-            })
-            .await
-            .map_err(map_db_err)?;
-        Ok((deleted > 0).then_some(share))
+        match caller {
+            Some(caller) => self.withdraw(id, Some(caller.to_string())).await,
+            None => Ok(None),
+        }
     }
 
-    /// Delete a legacy share that has no recorded creator, returning it. A share with a creator
-    /// is never deleted here (`None`), so only [`delete_owned`](Self::delete_owned) removes it.
+    /// Withdraw a legacy share that has no recorded creator. A share with a creator is never
+    /// withdrawn here (`None`), so only [`withdraw_owned`](Self::withdraw_owned) does it.
     /// The handler allows this to power users only; without it a creator-less share made
     /// before creators were required could never be deleted.
-    pub async fn delete_unowned(&self, id: Uuid) -> Result<Option<SharedGraph>> {
-        let Some(share) = self.get(id).await? else {
+    pub async fn withdraw_unowned(&self, id: Uuid) -> Result<Option<SharedGraph>> {
+        self.withdraw(id, None).await
+    }
+
+    /// Expire the share now, in one statement, if its creator is `creator`. It is also left no
+    /// access, for a read that had passed the expiry check before this.
+    async fn withdraw(&self, id: Uuid, creator: Option<String>) -> Result<Option<SharedGraph>> {
+        let Some(mut share) = self.get(id).await? else {
             return Ok(None);
         };
-        let key = id.to_string();
-        let deleted = self
+        let expired = Utc::now() - chrono::Duration::seconds(1);
+        share.expires_at = Some(expired);
+        let record =
+            serde_json::to_string(&share).map_err(|e| ShareStoreError::Record(e.to_string()))?;
+        let (key, expired) = (id.to_string(), expired.timestamp_millis());
+        let changed = self
             .conn
             .call(move |c| -> rusqlite::Result<_> {
                 Ok(c.execute(
-                    "DELETE FROM shared_graphs WHERE id = ?1 AND creator_id IS NULL",
-                    rusqlite::params![key],
+                    "UPDATE shared_graphs
+                     SET record = ?3, expires_at_ms = ?4, max_access_count = 0
+                     WHERE id = ?1 AND creator_id IS ?2",
+                    rusqlite::params![key, creator, record, expired],
                 )?)
             })
             .await
             .map_err(map_db_err)?;
-        Ok((deleted > 0).then_some(share))
+        Ok((changed > 0).then_some(share))
     }
 
     /// The shares whose time has passed. The sweep removes each one's files and then its row
-    /// with [`Self::delete_expired`]. A row that cannot be read is left where it is.
+    /// with [`Self::delete_row`]. A row that cannot be read is left where it is.
     pub async fn expired(&self, now: DateTime<Utc>) -> Result<Vec<SharedGraph>> {
         let cutoff = now.timestamp_millis();
         let records: Vec<String> = self
@@ -257,12 +255,17 @@ impl SqliteShareRepository {
             .map_err(map_db_err)?;
         Ok(records
             .iter()
-            .filter_map(|r| serde_json::from_str::<SharedGraph>(r).ok())
+            .filter_map(|r| {
+                serde_json::from_str::<SharedGraph>(r)
+                    // Neither the record nor the parser's message, which quotes it.
+                    .map_err(|_| log::warn!("an expired share record cannot be read and is kept"))
+                    .ok()
+            })
             .collect())
     }
 
-    /// Delete the row of the share `id`, which has expired and whose files are gone.
-    pub async fn delete_expired(&self, id: Uuid) -> Result<()> {
+    /// Delete the row of the share `id`, whose files are gone.
+    pub async fn delete_row(&self, id: Uuid) -> Result<()> {
         let key = id.to_string();
         self.conn
             .call(move |c| -> rusqlite::Result<_> {
@@ -343,10 +346,10 @@ mod tests {
         let legacy = share(None, None);
         store.insert(&owned).await.unwrap();
         insert_legacy_row(&store, &legacy).await;
-        assert!(store.delete_unowned(owned.id).await.unwrap().is_none());
+        assert!(store.withdraw_unowned(owned.id).await.unwrap().is_none());
         assert!(store.get(owned.id).await.unwrap().is_some());
-        assert!(store.delete_unowned(legacy.id).await.unwrap().is_some());
-        assert!(store.get(legacy.id).await.unwrap().is_none());
+        assert!(store.withdraw_unowned(legacy.id).await.unwrap().is_some());
+        assert!(store.get(legacy.id).await.unwrap().unwrap().is_expired());
     }
 
     #[tokio::test]
@@ -406,23 +409,27 @@ mod tests {
         let orphan = share(None, None);
         store.insert(&owned).await.unwrap();
         insert_legacy_row(&store, &orphan).await;
-        assert!(store.delete_owned(owned.id, None).await.unwrap().is_none());
         assert!(store
-            .delete_owned(owned.id, Some("b"))
+            .withdraw_owned(owned.id, None)
             .await
             .unwrap()
             .is_none());
         assert!(store
-            .delete_owned(orphan.id, Some("a"))
+            .withdraw_owned(owned.id, Some("b"))
             .await
             .unwrap()
             .is_none());
         assert!(store
-            .delete_owned(owned.id, Some("a"))
+            .withdraw_owned(orphan.id, Some("a"))
+            .await
+            .unwrap()
+            .is_none());
+        assert!(store
+            .withdraw_owned(owned.id, Some("a"))
             .await
             .unwrap()
             .is_some());
-        assert!(store.get(owned.id).await.unwrap().is_none());
+        assert!(store.get(owned.id).await.unwrap().unwrap().is_expired());
         assert!(store.get(orphan.id).await.unwrap().is_some());
     }
 
@@ -439,7 +446,7 @@ mod tests {
         store.insert(&live).await.unwrap();
         let expired = store.expired(Utc::now()).await.unwrap();
         assert_eq!(expired.iter().map(|s| s.id).collect::<Vec<_>>(), [old.id]);
-        store.delete_expired(old.id).await.unwrap();
+        store.delete_row(old.id).await.unwrap();
         assert!(store.get(old.id).await.unwrap().is_none());
         assert!(store.get(live.id).await.unwrap().is_some());
     }
