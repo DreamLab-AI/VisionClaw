@@ -786,20 +786,8 @@ impl UnifiedGPUCompute {
             DevicePointer::<f32>::null()
         };
 
-        // ADR-070 D3.1 (P2) — sparse compute mask. When a persona/filter mask is
-        // bound (`compute_mask_len > 0`) the force pass evaluates only those node
-        // indices; otherwise it runs one thread per node exactly as before. The
-        // masked launch uses a grid sized to the mask length so hidden nodes cost
-        // no threads at all.
-        let (compute_mask_ptr, compute_mask_len, force_grid_size) = if self.compute_mask_len > 0 {
-            (
-                self.compute_mask.as_device_ptr(),
-                self.compute_mask_len as i32,
-                (self.compute_mask_len as u32).div_ceil(block_size),
-            )
-        } else {
-            (DevicePointer::<i32>::null(), 0i32, grid_size)
-        };
+        // The force kernels take a sparse compute mask, which nothing sets (ADR-2238).
+        let (compute_mask_ptr, compute_mask_len) = (DevicePointer::<i32>::null(), 0i32);
 
         // ADR-2169 amendment (spring mode while held): when the overlay switches on, capture
         // every edge's current length on the GPU (one thread per node, no host round-trip), so
@@ -832,11 +820,11 @@ impl UnifiedGPUCompute {
         let [repulsion_x, repulsion_y, repulsion_z] = if repulsion_on && all_pairs {
             let all_pairs_kernel = self._module.get_function("repulsion_all_pairs_kernel")?;
             // SAFETY: positions, class and degree buffers and the three outputs hold at least
-            // num_nodes elements (graph-sized), the mask holds compute_mask_len, and every index
+            // num_nodes elements (graph-sized), the mask is null, and every index
             // the kernel forms is below num_nodes.
             unsafe {
                 launch!(
-                    all_pairs_kernel<<<force_grid_size, block_size, 0, stream>>>(
+                    all_pairs_kernel<<<grid_size, block_size, 0, stream>>>(
                     self.pos_in_x.as_device_ptr(),
                     self.pos_in_y.as_device_ptr(),
                     self.pos_in_z.as_device_ptr(),
@@ -877,7 +865,7 @@ impl UnifiedGPUCompute {
             if params.stability_threshold > 0.0 {
                 // Force pass with stability checking variant
                 launch!(
-                    force_pass_kernel<<<force_grid_size, block_size, 0, stream>>>(
+                    force_pass_kernel<<<grid_size, block_size, 0, stream>>>(
                     self.pos_in_x.as_device_ptr(),
                     self.pos_in_y.as_device_ptr(),
                     self.pos_in_z.as_device_ptr(),
@@ -904,7 +892,7 @@ impl UnifiedGPUCompute {
                     self.spring_scale.as_device_ptr(),
                     // ADR-070 D2.2: publish per-node constraint force for the stability check
                     self.node_constraint_force.as_device_ptr(),
-                    // ADR-070 D3.1: sparse compute mask (null + 0 when inactive)
+                    // No compute mask: every node.
                     compute_mask_ptr,
                     compute_mask_len,
                     // PHASE 2: per-node DAG rank for the radial hierarchy bias
@@ -914,7 +902,7 @@ impl UnifiedGPUCompute {
                 ))?;
             } else {
                 launch!(
-                    force_pass_kernel<<<force_grid_size, block_size, 0, stream>>>(
+                    force_pass_kernel<<<grid_size, block_size, 0, stream>>>(
                     self.pos_in_x.as_device_ptr(),
                     self.pos_in_y.as_device_ptr(),
                     self.pos_in_z.as_device_ptr(),
@@ -945,7 +933,7 @@ impl UnifiedGPUCompute {
                     d_node_degrees,
                     // Per-population spring strength multiplier
                     self.spring_scale.as_device_ptr(),
-                    // ADR-070 D3.1: sparse compute mask (null + 0 when inactive)
+                    // No compute mask: every node.
                     compute_mask_ptr,
                     compute_mask_len,
                     // PHASE 2: per-node DAG rank for the radial hierarchy bias
@@ -2053,8 +2041,11 @@ mod grid_gpu_tests {
         use crate::utils::unified_gpu_compute::semantic::{SemanticGpu, SemanticInputs};
         use visionclaw_domain::types::SemanticForces;
         const M: usize = 9478;
-        let ctx = cust::quick_init().expect("cuda");
-        let _ctx = ctx;
+        let Some(_ctx) = visionclaw_gpu::test_device::context(
+            "semantic_force_magnitudes_against_the_live_force_field",
+        ) else {
+            return;
+        };
         let ptx = crate::utils::ptx::load_ptx_sync().expect("ptx");
         let sem_ptx = visionclaw_gpu::ptx_loader::load_ptx_module_sync(
             visionclaw_gpu::ptx_loader::PTXModule::SemanticForces,
@@ -2424,7 +2415,11 @@ mod grid_gpu_tests {
         const LEVELS: [usize; 19] = [
             436, 1601, 1958, 1144, 683, 629, 657, 476, 413, 290, 371, 144, 96, 57, 49, 30, 5, 5, 1,
         ];
-        let _ctx = cust::quick_init().expect("cuda");
+        let Some(_ctx) =
+            visionclaw_gpu::test_device::context("a_step_with_and_without_the_hierarchy_levels")
+        else {
+            return;
+        };
         let mut gpu = live_shape_graph();
         let mut actor = crate::actors::gpu::force_compute_actor::ForceComputeActor::headless();
         let mut p = live_params();
@@ -2509,7 +2504,11 @@ mod grid_gpu_tests {
         const LEVELS: [usize; 18] = [
             436, 1601, 1958, 1144, 683, 629, 657, 476, 413, 290, 371, 144, 96, 57, 49, 30, 5, 5,
         ];
-        let _ctx = cust::quick_init().expect("cuda");
+        let Some(_ctx) = visionclaw_gpu::test_device::context(
+            "every_level_lies_at_its_height_while_the_links_pull",
+        ) else {
+            return;
+        };
         let mut gpu = live_shape_graph();
         let mut actor = crate::actors::gpu::force_compute_actor::ForceComputeActor::headless();
         // The motion a new installation has.
@@ -2593,7 +2592,11 @@ mod grid_gpu_tests {
         };
         let env = |k: &str| std::env::var(k).ok().and_then(|v| v.parse::<f64>().ok());
         let n_constraints = env("TICK_CONSTRAINTS").map_or(LIVE_CONSTRAINTS, |v| v as usize);
-        let _ctx = cust::quick_init().expect("cuda");
+        let Some(_ctx) =
+            visionclaw_gpu::test_device::context("step_stage_timings_at_the_live_graph_size")
+        else {
+            return;
+        };
         let mut gpu = live_shape_graph();
         let mut actor = crate::actors::gpu::force_compute_actor::ForceComputeActor::headless();
         let mut p = live_params();
@@ -2688,7 +2691,9 @@ mod grid_gpu_tests {
     #[test]
     #[ignore = "timing measurement; run explicitly with --ignored --nocapture"]
     fn repulsion_path_crossover() {
-        let _ctx = cust::quick_init().expect("cuda");
+        let Some(_ctx) = visionclaw_gpu::test_device::context("repulsion_path_crossover") else {
+            return;
+        };
         let ptx = crate::utils::ptx::load_ptx_sync().expect("unified PTX");
         println!("  nodes  cells/axis    grid ms  all-pairs ms  chosen");
         for n in [

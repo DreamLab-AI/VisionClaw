@@ -94,3 +94,10 @@ actual `docker build` of `Dockerfile.production` before this record moves to
 **Verification ran on the uncommitted working tree above
 `b00c28a0d766c8cf46cd00b100dab60ef2dd74a4` and must be re-run at the landing
 commit, which sets `verified_paths`.**
+
+## Amendment — 2026-12-28 (the warming stage cannot fail quietly either)
+
+The stage may no longer fail to compile. Its stubs had missed a binary the manifest names, so Cargo stopped at the
+manifest and built no dependency, and the "may fail" message hid it. It now runs `cargo build --release --locked`
+alone, against a stub `build.rs` and a stub for every target the manifest names. A broken stub or dependency stops
+the image there. The line numbers above are of the day they were written.

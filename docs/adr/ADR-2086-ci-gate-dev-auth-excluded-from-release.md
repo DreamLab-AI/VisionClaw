@@ -125,3 +125,9 @@ re-run at the landing commit):
 All scratch copies used for the broken-input tests were deleted after use;
 the real `Dockerfile.production`, `Dockerfile.unified`, and
 `scripts/*-entrypoint.sh` were never modified by this verification.
+
+## Amendment — 2026-12-28 (`prod-entrypoint.sh` is gone)
+
+`scripts/prod-entrypoint.sh` belonged to a second production image that nothing built, and both are deleted
+(ADR-2238). The production image is `Dockerfile.production`, which compiles only in its build stages, so the gate's
+check of that file is dropped from the workflow; the other checks stand. The text above is of the day it was written.

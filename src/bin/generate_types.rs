@@ -473,13 +473,6 @@ export interface ConstraintData {
   enabled: boolean;
 }
 
-export interface ConstraintSystem {
-  separation: ConstraintData;
-  boundary: ConstraintData;
-  alignment: ConstraintData;
-  cluster: ConstraintData;
-}
-
 // Clustering configuration
 export interface ClusteringConfiguration {
   algorithm: string;

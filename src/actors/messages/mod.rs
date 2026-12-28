@@ -44,7 +44,6 @@ pub use physics_messages::{
     GPUStatus,
     GetActiveConstraints,
     GetConstraintBuffer,
-    GetConstraints,
     GetCurrentPositions,
     GetDeviceConstraintCounts,
     GetEquilibriumStatus,

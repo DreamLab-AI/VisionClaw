@@ -843,30 +843,6 @@ mod ptx_pipeline_tests {
     }
 
     #[test]
-    fn test_fallback_compilation_trigger() {
-        println!("⚙️ Testing fallback compilation trigger...");
-
-        // Simulate missing PTX scenario
-        let ptx_missing = true; // In real test, check actual file
-
-        if ptx_missing {
-            // Should trigger compile_ptx_fallback
-            let compilation_start = Instant::now();
-
-            // Mock compilation time
-            std::thread::sleep(std::time::Duration::from_millis(100));
-
-            let compilation_time = compilation_start.elapsed();
-            assert!(
-                compilation_time.as_secs() < 30,
-                "Fallback compilation should complete within 30s"
-            );
-
-            println!("✓ Fallback compilation simulated in {:?}", compilation_time);
-        }
-    }
-
-    #[test]
     fn test_kernel_launch_success_ci() {
         println!("🚀 Testing kernel launch success under CI conditions...");
 

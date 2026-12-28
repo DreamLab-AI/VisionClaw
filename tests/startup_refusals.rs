@@ -58,6 +58,8 @@ fn server(dir: &tempfile::TempDir) -> Command {
         .env_remove("SETTINGS_AUTH_BYPASS")
         .env_remove("DEV_AUTH_LOOPBACK")
         .env_remove("DOCKER_ENV")
+        // No case needs a card: one that gets far enough to start the engine finds none.
+        .env("CUDA_VISIBLE_DEVICES", "")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());

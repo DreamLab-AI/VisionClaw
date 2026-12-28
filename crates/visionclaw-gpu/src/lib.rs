@@ -44,7 +44,7 @@ pub mod ptx_loader;
 ///
 /// | Finding | Policy here |
 /// |---|---|
-/// | `nvcc` absent panicked *before* the fallback was consulted | [`NvccOutcome::LaunchFailed`] is distinct from [`NvccOutcome::CompilerFailed`], and both reach the fallback |
+/// | A missing `nvcc` and a failing one read the same | [`NvccOutcome::LaunchFailed`] is distinct from [`NvccOutcome::CompilerFailed`]; both stop the build |
 /// | A successful compiler writing `NOT PTX` passed the non-empty gate | [`validate_ptx`] checks directives and required symbols, not just length |
 /// | The `.version` rewrite spliced a fixed 12-byte window, so `9.10` became `9.00` | [`rewrite_ptx_version`] parses the version token and rewrites by span |
 /// | A downgrade warning was emitted even when nothing changed | [`VersionRewrite`] reports `Unchanged` distinctly from `Rewritten` |

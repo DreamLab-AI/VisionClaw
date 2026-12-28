@@ -16,9 +16,8 @@ pub mod visual_conversions;
 pub use actor_types::PhysicsState;
 pub use layout::{ConstraintZone, LayoutMode, LayoutModeConfig, LayoutStatus};
 pub use physics_config::{
-    AutoBalanceConfig, AutoPauseConfig, ClusteringConfiguration, ConstraintSystem,
-    LegacyConstraintData, PhysicsSettings, PhysicsUpdate, CANONICAL_MAX_FORCE,
-    CANONICAL_MAX_VELOCITY,
+    AutoBalanceConfig, AutoPauseConfig, ClusteringConfiguration, LegacyConstraintData,
+    PhysicsSettings, PhysicsUpdate, CANONICAL_MAX_FORCE, CANONICAL_MAX_VELOCITY,
 };
 pub use semantic_config::{
     AttributeSpringForce, CollisionForce, CrossDomainForce, DagForce, MaturityLayoutForce,

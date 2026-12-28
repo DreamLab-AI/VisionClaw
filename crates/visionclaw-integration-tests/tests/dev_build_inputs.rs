@@ -308,6 +308,123 @@ fn ptx_edit_rebuilds() {
     assert!(rebuild, "a PTX edit must rebuild");
 }
 
+/// A data file that a crate compiles in with `include_str!` is a build input: an edit to it alone
+/// changes the binary.
+#[test]
+fn an_embedded_data_file_edit_rebuilds() {
+    for file in [
+        "crates/visionclaw-domain/data/relations.yaml",
+        "crates/visionclaw-ontology/shapes/agent-node.shacl.ttl",
+        "crates/visionclaw-adapters/migrations/sparql/0001_fixture.rups",
+        "crates/visionclaw-ontology/src/context-v1.jsonld",
+    ] {
+        let scratch = Scratch::new("embedded");
+        let binary = fixture_tree(scratch.path());
+        let stamp = scratch.path().join("target/.stamp");
+        write_matching_stamp(&stamp, ENV);
+        write(&scratch.path().join(file), "fixture\n");
+
+        set_mtime(&scratch.path().join(file), T0 + 200);
+        let (reason, rebuild) = decide(scratch.path(), &binary, &stamp, ENV);
+        assert!(rebuild, "editing {file} must rebuild: {reason}");
+    }
+}
+
+/// The host compiler that nvcc is given is a build input that no file time shows.
+#[test]
+fn a_change_of_cuda_host_compiler_rebuilds() {
+    for var in ["NVCC_CCBIN", "CUDAHOSTCXX"] {
+        let scratch = Scratch::new("ccbin");
+        let binary = fixture_tree(scratch.path());
+        let stamp = scratch.path().join("target/.stamp");
+        write_matching_stamp(&stamp, ENV);
+
+        let mut moved = ENV.to_vec();
+        moved.push((var, "/usr/bin/g++-14"));
+        let (reason, rebuild) = decide(scratch.path(), &binary, &stamp, &moved);
+        assert!(rebuild, "a change of {var} must rebuild: {reason}");
+    }
+}
+
+/// Every file that the real sources compile in, outside their tests, is in the inventory.
+#[test]
+fn every_embedded_file_of_the_repository_is_inventoried() {
+    let root = repo_root();
+    let (listed, ok) = run_shell(&format!(
+        "list_build_inputs '{0}/src'; list_build_inputs '{0}/crates'",
+        root.display()
+    ));
+    assert!(ok, "list_build_inputs failed");
+    let listed: std::collections::HashSet<PathBuf> = listed
+        .lines()
+        .map(|line| Path::new(line).canonicalize().expect("listed file"))
+        .collect();
+
+    let mut found = 0;
+    let mut missing = Vec::new();
+    let mut folders = vec![root.join("src"), root.join("crates")];
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(folder).expect("read folder") {
+            let path = entry.expect("folder entry").path();
+            let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+            if path.is_dir() {
+                // Tests are not in the server; `vendor` trees are not edited here.
+                if !["tests", "target", "vendor", "benches", "examples"].contains(&name) {
+                    folders.push(path);
+                }
+            } else if name.ends_with(".rs") {
+                let source = std::fs::read_to_string(&path).expect("read source");
+                for embedded in embedded_files(&source) {
+                    let file = path.parent().expect("folder").join(&embedded);
+                    let Ok(file) = file.canonicalize() else {
+                        continue;
+                    };
+                    found += 1;
+                    if !listed.contains(&file) {
+                        missing.push(file.display().to_string());
+                    }
+                }
+            }
+        }
+    }
+    assert!(found > 5, "the search finds nothing: {found}");
+    assert!(
+        missing.is_empty(),
+        "embedded but not inventoried: {missing:#?}"
+    );
+}
+
+/// The paths given to `include_str!` and `include_bytes!` as one literal, but for what only tests
+/// read: fixtures, test data, the nginx files and the settings that a test parses.
+fn embedded_files(source: &str) -> Vec<String> {
+    let mut paths = Vec::new();
+    for call in ["include_str!(", "include_bytes!("] {
+        for after in source.split(call).skip(1) {
+            let Some(literal) = after.trim_start().strip_prefix('"') else {
+                continue;
+            };
+            let Some(path) = literal.split('"').next() else {
+                continue;
+            };
+            let only_tests = [
+                "tests/",
+                "__tests__/",
+                "test_fixtures/",
+                "testdata/",
+                ".conf",
+                "settings.yaml",
+            ]
+            .iter()
+            .any(|part| path.contains(part));
+            // Markdown is embedded as documentation only.
+            if !only_tests && !path.ends_with(".md") {
+                paths.push(path.to_string());
+            }
+        }
+    }
+    paths
+}
+
 /// Build outputs and vendored dependencies are not build inputs: touching them
 /// must not force a pointless 12-minute rebuild on every restart.
 #[test]

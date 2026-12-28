@@ -100,6 +100,13 @@ chmod +x "$APP_ROOT/target/dev-runtime/visionclaw-server"
             self.assertIn("Skipping cargo", second.stdout)
             self.assertEqual(len((root / "cargo.calls").read_text().splitlines()), 1)
             self.assertEqual((root / "errors.log").read_text(), "previous fatal diagnostic\n")
+            # Skipping the build runs the binary that the last build made.
+            skipped = subprocess.run(["bash", str(ROOT / "scripts/rust-backend-wrapper.sh")],
+                                     env=dict(env, SKIP_RUST_REBUILD="true"),
+                                     capture_output=True, text=True)
+            self.assertEqual(skipped.returncode, 0, skipped.stdout + skipped.stderr)
+            self.assertIn("backend-started", skipped.stdout)
+            self.assertEqual(len((root / "cargo.calls").read_text().splitlines()), 1)
             (root / "target/.visionclaw-dev-runtime-build-stamp").write_text("old release identity")
             env["FAIL_BUILD"] = "1"
             failed = run()

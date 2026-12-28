@@ -8,6 +8,7 @@ use log::{debug, error, info, warn};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
+use super::physics_commit::{commit_gates, commit_physics, reset_physics, GateSinks, LivePhysics};
 use crate::actors::messages::{
     BroadcastAudience, BroadcastMessage, ConfigureStream, ForceResumePhysics, GetSettings,
     ResetPositions, SetComputeMode, SetOntologyConstraintPolicy, UpdateClusteringParams,
@@ -20,6 +21,7 @@ use crate::settings::models::{
     AllSettings, ConstraintSettings, NodeFilterSettings, QualityGateSettings,
 };
 use crate::utils::unified_gpu_compute::ComputeMode;
+use visionclaw_domain::types::layout::LayoutMode;
 use visionclaw_domain::types::visual_conversions;
 /// Placeholder for the per-user filter record. Full SQLite migration in Phase 2.
 // Persisted per-user via the `settings` table's owner layer (ADR-11 §D5) —
@@ -529,7 +531,7 @@ pub(crate) async fn apply_physics_patch(
     );
 
     // Single GetSettings call -- fetch full settings snapshot once to avoid TOCTOU race
-    let mut full_settings = match state.settings_addr.send(GetSettings).await {
+    let full_settings = match state.settings_addr.send(GetSettings).await {
         Ok(Ok(settings)) => settings,
         Ok(Err(e)) => {
             error!("Failed to fetch current settings: {}", e);
@@ -592,167 +594,88 @@ pub(crate) async fn apply_physics_patch(
         ));
     }
 
-    // Apply merged physics to the same snapshot and write back atomically
-    full_settings.visualisation.graphs.knowledge.physics = new_physics.clone();
-    match state
-        .settings_addr
-        .send(UpdateSettings {
-            settings: full_settings,
+    // Straight to the force engine. Before its address is cached (the first seconds of a start)
+    // the GPU manager passes the message on.
+    let engine = match state.get_gpu_compute_addr().await {
+        Some(gpu_addr) => Some(gpu_addr.recipient()),
+        None => state
+            .gpu_manager_addr
+            .clone()
+            .map(|manager| manager.recipient()),
+    };
+    let sinks = LivePhysics {
+        repo: settings_repo.as_ref(),
+        settings: &state.settings_addr,
+        engine,
+    };
+    commit_physics(&sinks, &stored, &new_physics)
+        .await
+        .map_err(PhysicsPatchError::Internal)?;
+    info!("Physics settings updated successfully by {}", updated_by);
+
+    // The ontology-constraint policy (ADR-2192) is not a SimParams field: it goes to the
+    // constraint actor.
+    let policy_error = apply_ontology_constraint_policy(state, &new_physics)
+        .await
+        .err();
+    if let Some(ref e) = policy_error {
+        warn!("Ontology-constraint policy stored but not applied: {}", e);
+    }
+
+    // Community-detector params (algorithm/resolution/iterations) cannot ride
+    // in the 212-byte repr-C SimParams, so dispatch them separately and
+    // directly to the ForceComputeActor. This is what makes the Physics-tab
+    // "Community Resolution" / "Community Method" controls live: the GPU
+    // re-runs Leiden/Louvain with the new params on the next cohesion pass.
+    if let Some(gpu_addr) = state.get_gpu_compute_addr().await {
+        gpu_addr.do_send(UpdateClusteringParams {
+            algorithm: new_physics.clustering_algorithm.clone(),
+            resolution: new_physics.clustering_resolution,
+            iterations: new_physics.clustering_iterations,
+        });
+    } else {
+        warn!("ForceComputeActor not available; clustering parameters apply at its next boot push");
+    }
+    // The stream settings are not SimParams fields either: they go straight to the
+    // client coordinator that builds each client's chunks (already validated).
+    state
+        .client_manager_addr
+        .do_send(stream_settings_message(&new_physics));
+
+    info!("Sending UpdateSimulationParams to GraphServiceSupervisor");
+    let update_msg = UpdateSimulationParams {
+        params: (&new_physics).into(),
+    };
+    if let Err(e) = state.graph_service_addr.send(update_msg).await {
+        error!("Failed to propagate physics to GraphServiceActor: {}", e);
+    }
+
+    // Force-resume physics so the new parameters actually take effect.
+    // Without this, a converged system stays paused and param changes are invisible.
+    if let Err(e) = state
+        .graph_service_addr
+        .send(ForceResumePhysics {
+            reason: "Physics settings updated via API".to_string(),
         })
         .await
     {
-        Ok(Ok(())) => {
-            info!("Physics settings updated successfully by {}", updated_by);
-
-            // The ontology-constraint policy (ADR-2192) is not a SimParams field: it goes to the
-            // constraint actor, first, so a SimParams refusal below cannot leave it unapplied.
-            let policy_error = apply_ontology_constraint_policy(state, &new_physics)
-                .await
-                .err();
-            if let Some(ref e) = policy_error {
-                warn!("Ontology-constraint policy stored but not applied: {}", e);
-            }
-
-            // Propagate physics changes to GPU actors so layout actually responds
-            let sim_params: crate::models::simulation_params::SimulationParams =
-                (&new_physics).into();
-            info!(
-                "Propagating SimulationParams: spring_k={}, repel_k={}, damping={}",
-                sim_params.spring_k, sim_params.repel_k, sim_params.damping
-            );
-            let update_msg = UpdateSimulationParams { params: sim_params };
-
-            if let Some(gpu_addr) = state.get_gpu_compute_addr().await {
-                info!("Sending UpdateSimulationParams to GPUComputeActor (direct)");
-                match gpu_addr.send(update_msg.clone()).await {
-                    Ok(Ok(())) => {
-                        info!("UpdateSimulationParams sent to GPUComputeActor successfully");
-                    }
-                    // The actor refused the update: report it, as the SSSP toggle did before it
-                    // became a physics patch. The store already holds the value.
-                    Ok(Err(e)) => {
-                        error!("GPUComputeActor rejected the physics update: {}", e);
-                        return Err(PhysicsPatchError::Internal(format!(
-                            "GPU update failed: {}",
-                            e
-                        )));
-                    }
-                    Err(e) => {
-                        error!("Failed to propagate physics to GPUComputeActor: {}", e);
-                    }
-                }
-            } else {
-                // Fallback: route through GPUManagerActor when direct address isn't cached yet
-                // (first ~6s of startup while async init task completes)
-                warn!("Direct GPUComputeActor address not available, routing via GPUManagerActor fallback");
-                if let Some(ref gpu_mgr) = state.gpu_manager_addr {
-                    if let Err(e) = gpu_mgr.send(update_msg.clone()).await {
-                        error!(
-                            "Fallback: Failed to route physics via GPUManagerActor: {}",
-                            e
-                        );
-                    } else {
-                        info!("Fallback: UpdateSimulationParams routed via GPUManagerActor");
-                    }
-                } else {
-                    error!("No GPUComputeActor or GPUManagerActor available — physics won't propagate to GPU!");
-                }
-            }
-
-            // Community-detector params (algorithm/resolution/iterations) cannot ride
-            // in the 212-byte repr-C SimParams, so dispatch them separately and
-            // directly to the ForceComputeActor. This is what makes the Physics-tab
-            // "Community Resolution" / "Community Method" controls live: the GPU
-            // re-runs Leiden/Louvain with the new params on the next cohesion pass.
-            if let Some(gpu_addr) = state.get_gpu_compute_addr().await {
-                gpu_addr.do_send(UpdateClusteringParams {
-                    algorithm: new_physics.clustering_algorithm.clone(),
-                    resolution: new_physics.clustering_resolution,
-                    iterations: new_physics.clustering_iterations,
-                });
-            } else {
-                warn!("ForceComputeActor not available; clustering parameters apply at its next boot push");
-            }
-            // The stream settings are not SimParams fields either: they go straight to the
-            // client coordinator that builds each client's chunks (already validated).
-            state
-                .client_manager_addr
-                .do_send(stream_settings_message(&new_physics));
-
-            info!("Sending UpdateSimulationParams to GraphServiceSupervisor");
-            if let Err(e) = state.graph_service_addr.send(update_msg).await {
-                error!("Failed to propagate physics to GraphServiceActor: {}", e);
-            } else {
-                info!("UpdateSimulationParams sent to GraphServiceSupervisor successfully");
-            }
-
-            // Force-resume physics so the new parameters actually take effect.
-            // Without this, a converged system stays paused and param changes are invisible.
-            info!("Sending ForceResumePhysics to GraphServiceSupervisor");
-            if let Err(e) = state
-                .graph_service_addr
-                .send(ForceResumePhysics {
-                    reason: "Physics settings updated via API".to_string(),
-                })
-                .await
-            {
-                warn!("Failed to send ForceResumePhysics: {}", e);
-            } else {
-                info!("ForceResumePhysics sent to GraphServiceSupervisor successfully");
-            }
-
-            // Persist physics settings to SQLite for cross-restart survival
-            match serde_json::to_value(&new_physics) {
-                Ok(physics_json) => {
-                    if let Err(e) = settings_repo
-                        .set_setting(
-                            "physics",
-                            SettingValue::Json(physics_json),
-                            Some("Physics simulation settings"),
-                        )
-                        .await
-                    {
-                        warn!("Failed to persist physics settings to SQLite: {}", e);
-                    }
-                }
-                Err(e) => {
-                    warn!(
-                        "Failed to serialize physics settings for persistence: {}",
-                        e
-                    );
-                }
-            }
-
-            // ADR-2047: tell the other sessions. Physics is the category most
-            // visible to a second viewer — the layout visibly moves — and was
-            // the one that never announced itself.
-            broadcast_settings_change(state, "physics", updated_by);
-
-            // A write that asked for the policy hears that it was not applied; the store holds
-            // it and the next write or supervisor start retries.
-            if let (true, Some(e)) = (asks_for_policy, policy_error) {
-                return Err(PhysicsPatchError::Internal(format!(
-                    "Stored, but the ontology-constraint policy was not applied: {}",
-                    e
-                )));
-            }
-            Ok(new_physics)
-        }
-        Ok(Err(e)) => {
-            error!("Failed to update physics settings: {}", e);
-            Err(PhysicsPatchError::Internal(format!(
-                "Failed to update physics settings: {}",
-                e
-            )))
-        }
-        Err(e) => {
-            error!("Actor mailbox error: {}", e);
-            Err(PhysicsPatchError::Internal(format!(
-                "Actor communication error: {}",
-                e
-            )))
-        }
+        warn!("Failed to send ForceResumePhysics: {}", e);
     }
+
+    // ADR-2047: tell the other sessions. Physics is the category most
+    // visible to a second viewer — the layout visibly moves — and was
+    // the one that never announced itself.
+    broadcast_settings_change(state, "physics", updated_by);
+
+    // A write that asked for the policy hears that it was not applied; the store holds
+    // it and the next write or supervisor start retries.
+    if let (true, Some(e)) = (asks_for_policy, policy_error) {
+        return Err(PhysicsPatchError::Internal(format!(
+            "Stored, but the ontology-constraint policy was not applied: {}",
+            e
+        )));
+    }
+    Ok(new_physics)
 }
 
 // ============================================================================
@@ -1136,6 +1059,69 @@ pub(crate) fn quality_gate_sim_params(
     params
 }
 
+/// The running server, for [`commit_gates`].
+struct LiveGates<'a> {
+    state: &'a web::Data<AppState>,
+    repo: &'a Arc<SqliteSettingsRepository>,
+    updated_by: &'a str,
+}
+
+#[async_trait::async_trait]
+impl GateSinks for LiveGates<'_> {
+    type Gates = QualityGateSettings;
+
+    async fn save(&self, gates: &QualityGateSettings) -> Result<(), String> {
+        let json = serde_json::to_value(gates).map_err(|e| e.to_string())?;
+        self.repo
+            .set_setting(
+                "quality_gates",
+                SettingValue::Json(json),
+                Some("Quality gate settings for feature toggles and performance thresholds"),
+            )
+            .await
+            .map_err(|e| e.to_string())
+    }
+
+    async fn set_layout(&self, mode: LayoutMode) -> Result<(), PhysicsPatchError> {
+        let patch = serde_json::json!({ "layoutMode": mode });
+        apply_physics_patch(self.state, self.repo, patch, self.updated_by)
+            .await
+            .map(|_| ())
+    }
+
+    /// The stored physics, with what the gates overlay on it, to the force engine.
+    async fn run(&self, gates: &QualityGateSettings) -> Result<(), String> {
+        let settings = self
+            .state
+            .settings_addr
+            .send(GetSettings)
+            .await
+            .map_err(|_| "the settings service did not answer".to_string())?
+            .map_err(|e| e.to_string())?;
+        let physics = &settings.visualisation.graphs.knowledge.physics;
+        let update = UpdateSimulationParams {
+            params: quality_gate_sim_params(physics, gates),
+        };
+        if let Some(gpu_addr) = self.state.get_gpu_compute_addr().await {
+            let unanswered = |_| "the force engine did not answer".to_string();
+            gpu_addr.send(update.clone()).await.map_err(unanswered)??;
+            let mode = if gates.gpu_acceleration {
+                ComputeMode::Advanced
+            } else {
+                ComputeMode::Basic
+            };
+            gpu_addr
+                .send(SetComputeMode { mode })
+                .await
+                .map_err(unanswered)??;
+        }
+        if let Err(e) = self.state.graph_service_addr.send(update).await {
+            error!("Quality gates: not passed to GraphServiceSupervisor: {}", e);
+        }
+        Ok(())
+    }
+}
+
 /// PUT /api/settings/quality-gates
 /// Accepts partial JSON updates -- missing fields retain their persisted or default values.
 /// Returns updated state (QE Fix #2). Persists to SQLite repository.
@@ -1150,10 +1136,18 @@ pub async fn update_quality_gate_settings(
         Ok(Some(crate::ports::settings_repository::SettingValue::Json(json))) => {
             serde_json::from_value::<QualityGateSettings>(json).unwrap_or_default()
         }
-        _ => QualityGateSettings::default(),
+        Ok(_) => QualityGateSettings::default(),
+        // Merging onto defaults would write them over what is stored.
+        Err(e) => {
+            error!("Quality gates could not be read: {e}");
+            return HttpResponse::InternalServerError().json(ErrorResponse {
+                error: "Nothing was changed: the stored quality gates could not be read"
+                    .to_string(),
+            });
+        }
     };
 
-    let mut settings = current_settings;
+    let mut settings = current_settings.clone();
     let current_json = serde_json::to_value(&settings).unwrap_or_default();
     let persisted_echo = settings.layout_mode.clone();
     let named_layout = body
@@ -1189,29 +1183,38 @@ pub async fn update_quality_gate_settings(
         });
     }
 
-    // Persist to SQLite
-    let settings_json = match serde_json::to_value(&settings) {
-        Ok(json) => json,
-        Err(e) => {
-            error!("Failed to serialize quality gate settings: {}", e);
-            return HttpResponse::InternalServerError().json(ErrorResponse {
-                error: format!("Failed to serialize quality gate settings: {}", e),
-            });
+    // ADR-2140: the layout mode is `physics.layoutMode`. A client that still names it here (the
+    // field is kept on the wire for compatibility) makes this a physics write too, through the
+    // one write path.
+    let stored_mode = stored_physics(&state)
+        .await
+        .map(|p| p.layout_mode)
+        .unwrap_or_default();
+    // A body that merely echoes the stored mode back changes nothing (see
+    // `layout_mode_to_forward`); a non-string value failed the merge above.
+    let layout = match layout_mode_to_forward(named_layout.as_deref(), stored_mode, &persisted_echo)
+    {
+        None => None,
+        Some(named) => {
+            match visionclaw_domain::types::layout::LayoutMode::from_quality_gate_str(&named) {
+                Some(mode) => Some((stored_mode, mode)),
+                // validate_quality_gate_settings has already refused this; defend anyway.
+                None => {
+                    return HttpResponse::BadRequest().json(ErrorResponse {
+                        error: format!("unknown layout mode '{}'", named),
+                    });
+                }
+            }
         }
     };
 
-    if let Err(e) = settings_repo
-        .set_setting(
-            "quality_gates",
-            crate::ports::settings_repository::SettingValue::Json(settings_json),
-            Some("Quality gate settings for feature toggles and performance thresholds"),
-        )
-        .await
-    {
-        error!("Failed to persist quality gate settings: {}", e);
-        return HttpResponse::InternalServerError().json(ErrorResponse {
-            error: format!("Failed to persist quality gate settings: {}", e),
-        });
+    let sinks = LiveGates {
+        state: &state,
+        repo: settings_repo.get_ref(),
+        updated_by: &auth.pubkey,
+    };
+    if let Err(e) = commit_gates(&sinks, &current_settings, &settings, layout).await {
+        return e.into_response();
     }
 
     info!(
@@ -1223,105 +1226,9 @@ pub async fn update_quality_gate_settings(
         settings.materialise_inferred_edges,
         settings.layout_mode
     );
-
-    // ADR-2140: the layout mode is `physics.layoutMode`. A client that still names it here (the
-    // field is kept on the wire for compatibility) makes this a physics write, through the one
-    // write path, before the propagation below reads the stored physics back.
-    let stored_mode = stored_physics(&state)
-        .await
-        .map(|p| p.layout_mode)
-        .unwrap_or_default();
-    // A body that merely echoes the stored mode back changes nothing (see
-    // `layout_mode_to_forward`); a non-string value failed the merge above.
-    if let Some(named) =
-        layout_mode_to_forward(named_layout.as_deref(), stored_mode, &persisted_echo)
-    {
-        match visionclaw_domain::types::layout::LayoutMode::from_quality_gate_str(&named) {
-            Some(mode) => {
-                let patch = serde_json::json!({ "layoutMode": mode });
-                if let Err(e) =
-                    apply_physics_patch(&state, settings_repo.get_ref(), patch, &auth.pubkey).await
-                {
-                    return e.into_response();
-                }
-            }
-            // validate_quality_gate_settings has already refused this; defend anyway.
-            None => {
-                return HttpResponse::BadRequest().json(ErrorResponse {
-                    error: format!("unknown layout mode '{}'", named),
-                });
-            }
-        }
-    }
-
-    // Propagate GPU-affecting quality gate changes to the physics engine.
-    // Fetch current physics from the settings actor so SimulationParams is built
-    // from the authoritative snapshot, then overlay quality-gate fields.
-    match state.settings_addr.send(GetSettings).await {
-        Ok(Ok(full_settings)) => {
-            let physics = &full_settings.visualisation.graphs.knowledge.physics;
-            let sim_params = quality_gate_sim_params(physics, &settings);
-
-            // The layout mode is not applied here: it is the stored `physics.layoutMode`
-            // (ADR-2140), already part of `sim_params`, and a quality-gate PUT that names a
-            // layout mode writes it through `apply_physics_patch` above. This overlay no
-            // longer forces SSSP on or floors centre gravity, SSSP strength or cluster
-            // strength: the device holds what is stored.
-
-            let update_msg = UpdateSimulationParams { params: sim_params };
-
-            if let Some(gpu_addr) = state.get_gpu_compute_addr().await {
-                if let Err(e) = gpu_addr.send(update_msg.clone()).await {
-                    error!("Quality gates: failed to propagate SimulationParams to ForceComputeActor: {}", e);
-                }
-                let compute_mode = if settings.gpu_acceleration {
-                    ComputeMode::Advanced
-                } else {
-                    ComputeMode::Basic
-                };
-                if let Err(e) = gpu_addr.send(SetComputeMode { mode: compute_mode }).await {
-                    error!(
-                        "Quality gates: failed to propagate ComputeMode to ForceComputeActor: {}",
-                        e
-                    );
-                }
-            }
-
-            if let Err(e) = state.graph_service_addr.send(update_msg).await {
-                error!(
-                    "Quality gates: failed to propagate SimulationParams to GraphServiceActor: {}",
-                    e
-                );
-            }
-
-            info!(
-                "Quality gates propagated to physics engine: gpu={}, compute_mode={}, layout={}",
-                settings.gpu_acceleration,
-                if settings.gpu_acceleration {
-                    "Advanced"
-                } else {
-                    "Basic"
-                },
-                settings.layout_mode
-            );
-
-            // The ontology constraints are not a quality gate any more: they are the stored
-            // physics keys `ontologyConstraintsEnabled` / `ontologyConstraintStrength`
-            // (ADR-2192), applied by the physics write path.
-        }
-        Ok(Err(e)) => {
-            warn!(
-                "Quality gates persisted but failed to read settings for propagation: {}",
-                e
-            );
-        }
-        Err(e) => {
-            warn!(
-                "Quality gates persisted but settings actor unreachable for propagation: {}",
-                e
-            );
-        }
-    }
+    // The ontology constraints are not a quality gate any more: they are the stored physics
+    // keys `ontologyConstraintsEnabled` / `ontologyConstraintStrength` (ADR-2192), applied by
+    // the physics write path.
 
     HttpResponse::Ok().json(with_stored_layout_mode(&state, settings).await)
 }
@@ -1830,23 +1737,6 @@ pub(crate) fn reset_document_for(stored: Option<&PhysicsSettings>) -> PhysicsSet
     doc
 }
 
-/// Put `physics` into the settings actor's in-memory document. The next physics patch and the next
-/// quality-gate write both build on that copy, so one left behind the store would bring back the
-/// values a reset has just replaced.
-async fn mirror_physics_in_memory(state: &AppState, physics: &PhysicsSettings) {
-    let mut settings = match state.settings_addr.send(GetSettings).await {
-        Ok(Ok(settings)) => settings,
-        Ok(Err(e)) => return warn!("Layout reset: settings actor not updated: {}", e),
-        Err(e) => return warn!("Layout reset: settings actor unreachable: {}", e),
-    };
-    settings.visualisation.graphs.knowledge.physics = physics.clone();
-    match state.settings_addr.send(UpdateSettings { settings }).await {
-        Ok(Ok(())) => {}
-        Ok(Err(e)) => warn!("Layout reset: settings actor not updated: {}", e),
-        Err(e) => warn!("Layout reset: settings actor unreachable: {}", e),
-    }
-}
-
 /// The canonical physics defaults for a layout reset, keeping the active layout mode.
 pub(crate) fn reset_document(
     active_mode: visionclaw_domain::types::layout::LayoutMode,
@@ -1887,81 +1777,65 @@ pub async fn reset_layout(
     // tuning value: a reset re-settles in the mode that is active, as it did when the
     // compute actor held the mode itself (ADR-2140).
     let stored_before = stored_physics(&state).await;
-    let reset_physics = reset_document_for(stored_before.as_ref());
+    let reset_doc = reset_document_for(stored_before.as_ref());
+    let Some(gpu_addr) = state.get_gpu_compute_addr().await else {
+        error!("Layout not reset: no ForceComputeActor");
+        return HttpResponse::ServiceUnavailable().json(ErrorResponse {
+            error: "Nothing was changed: GPU physics is not available".to_string(),
+        });
+    };
+    let previous = match stored_before {
+        Some(stored) => stored,
+        None => match state.settings_addr.send(GetSettings).await {
+            Ok(Ok(settings)) => settings.visualisation.graphs.knowledge.physics,
+            _ => {
+                return HttpResponse::InternalServerError().json(ErrorResponse {
+                    error: "Nothing was changed: the current physics settings could not be read"
+                        .to_string(),
+                })
+            }
+        },
+    };
+    info!(
+        "Reset physics from canonical default (axis_compression_z={}, enable_dual_disc_layout={}, repel_k={}, center_gravity_k={})",
+        reset_doc.axis_compression_z,
+        reset_doc.enable_dual_disc_layout,
+        reset_doc.repel_k,
+        reset_doc.center_gravity_k
+    );
+
+    // 2. Store, settings actor and engine take the defaults together; only then do the
+    // positions change.
+    let sinks = LivePhysics {
+        repo: settings_repo.get_ref().as_ref(),
+        settings: &state.settings_addr,
+        engine: Some(gpu_addr.clone().recipient()),
+    };
+    let scatter = || async {
+        gpu_addr
+            .send(ResetPositions)
+            .await
+            .map_err(|_| "the force engine did not answer".to_string())?
+    };
+    if let Err(error) = reset_physics(&sinks, &previous, &reset_doc, scatter).await {
+        return HttpResponse::InternalServerError().json(ErrorResponse { error });
+    }
+
     // A reset keeps the constraint switch and resets their strength (ADR-2192).
-    if let Err(e) = apply_ontology_constraint_policy(&state, &reset_physics).await {
+    if let Err(e) = apply_ontology_constraint_policy(&state, &reset_doc).await {
         warn!(
             "Layout reset: ontology-constraint policy not applied: {}",
             e
         );
     }
-    let sim_params: crate::models::simulation_params::SimulationParams = (&reset_physics).into();
-    info!(
-        "Reset physics from canonical default (axis_compression_z={}, enable_dual_disc_layout={}, repel_k={}, center_gravity_k={})",
-        sim_params.axis_compression_z,
-        sim_params.enable_dual_disc_layout,
-        sim_params.repel_k,
-        sim_params.center_gravity_k
-    );
-    let update_msg = UpdateSimulationParams { params: sim_params };
-
-    if let Some(gpu_addr) = state.get_gpu_compute_addr().await {
-        if let Err(e) = gpu_addr.send(update_msg.clone()).await {
-            warn!(
-                "Failed to send canonical physics defaults to ForceComputeActor: {}",
-                e
-            );
-        }
-    }
+    let update_msg = UpdateSimulationParams {
+        params: (&reset_doc).into(),
+    };
     if let Err(e) = state.graph_service_addr.send(update_msg).await {
         warn!(
             "Failed to propagate canonical physics to GraphServiceSupervisor: {}",
             e
         );
-    }
-
-    // Persist the canonical default to SQLite so the persisted store and the live
-    // GPU actor cannot diverge after a reset. Same set_setting("physics")
-    // pattern as update_physics_settings.
-    match serde_json::to_value(&reset_physics) {
-        Ok(physics_json) => {
-            if let Err(e) = settings_repo
-                .set_setting(
-                    "physics",
-                    SettingValue::Json(physics_json),
-                    Some("Physics simulation settings (canonical default, layout reset)"),
-                )
-                .await
-            {
-                warn!(
-                    "Failed to persist canonical physics to SQLite on reset: {}",
-                    e
-                );
-            } else {
-                info!("Persisted canonical physics default to SQLite on reset");
-                mirror_physics_in_memory(&state, &reset_physics).await;
-            }
-        }
-        Err(e) => warn!(
-            "Failed to serialize canonical physics for persistence on reset: {}",
-            e
-        ),
-    }
-
-    // 2. Re-randomize positions on GPU
-    if let Some(gpu_addr) = state.get_gpu_compute_addr().await {
-        if let Err(e) = gpu_addr.send(ResetPositions).await {
-            error!("Failed to send ResetPositions to ForceComputeActor: {}", e);
-            return HttpResponse::InternalServerError().json(ErrorResponse {
-                error: format!("Failed to reset layout: {}", e),
-            });
-        }
-        info!("ResetPositions sent successfully");
-    } else {
-        error!("ForceComputeActor not available to handle ResetPositions");
-        return HttpResponse::ServiceUnavailable().json(ErrorResponse {
-            error: "GPU physics not available — ForceComputeActor not initialized".to_string(),
-        });
     }
 
     // Tell connected clients the physics settings changed (reset to canonical defaults);

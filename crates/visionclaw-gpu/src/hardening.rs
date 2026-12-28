@@ -1,6 +1,6 @@
 //! ADR-070 CUDA integration hardening — host-side (CPU) logic.
 //!
-//! This module carries the **testable host logic** for three ADR-070 items so
+//! This module carries the **testable host logic** for two ADR-070 items so
 //! the GPU kernels stay a thin, well-understood shell:
 //!
 //! * **D2.2** — stability detection third criterion (constraint-force
@@ -12,19 +12,13 @@
 //! * **D2.3** — input-edge NaN guard. [`partition_finite_constraints`] rejects
 //!   any constraint that references a node with a non-finite position before it
 //!   can enter the kernel from an upstream actor.
-//! * **D3.1 (P2)** — sparse compute mask. [`build_compute_mask_with_neighbors`]
-//!   builds the compacted list of node indices the masked force pass evaluates,
-//!   including the 1-hop neighbours of every visible node (the coherence
-//!   mitigation from ADR-070 §Risks so removing hidden nodes does not distort
-//!   the force field felt by visible nodes). This is the CPU counterpart the
-//!   Epic E.4 persona-masking path uploads to the device `compute_mask` buffer.
 //!
 //! All functions here are pure and free of any CUDA/`cust` dependency so they
 //! run under a plain `cargo test` on hosts without a GPU. They operate on
 //! primitive slices; callers adapt their richer types (`ConstraintData`,
 //! graph nodes) to these inputs.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 
 /// Live-kernel constraint discriminants (mirrors the `ConstraintKind` enum in
 /// `visionclaw_unified.cu`). Only the kinds that produce a pairwise/position
@@ -242,57 +236,6 @@ pub fn partition_finite_constraints(
     (kept, rejected)
 }
 
-/// ADR-070 D3.1 (P2) — sparse compute-mask construction.
-///
-/// Given the node indices that are *visible* under the active persona / filter,
-/// build the compacted, ascending list of node indices the masked force pass
-/// must evaluate. The mask always includes each visible node **and its 1-hop
-/// neighbours** (from the CSR adjacency `row_offsets` / `col_indices`), per the
-/// ADR §Risks coherence mitigation: a hidden node still exerts force on a
-/// visible neighbour, so it must remain in the compute set even though it is not
-/// rendered.
-///
-/// `row_offsets` has length `num_nodes + 1`; `col_indices[row_offsets[v] ..
-/// row_offsets[v+1]]` are the neighbours of node `v`. Out-of-range visible ids
-/// and neighbour ids are ignored (defensive against malformed input). The
-/// result is deduplicated and sorted ascending — the order the GPU compaction
-/// kernel (`build_compute_mask_kernel`) also produces, so host-built and
-/// device-built masks are interchangeable.
-pub fn build_compute_mask_with_neighbors(
-    visible: &[u32],
-    row_offsets: &[i32],
-    col_indices: &[i32],
-    num_nodes: usize,
-) -> Vec<i32> {
-    let mut set: BTreeSet<i32> = BTreeSet::new();
-    let have_csr = row_offsets.len() > num_nodes;
-    for &v in visible {
-        let v = v as usize;
-        if v >= num_nodes {
-            continue;
-        }
-        set.insert(v as i32);
-        if !have_csr {
-            continue;
-        }
-        let start = row_offsets[v];
-        let end = row_offsets[v + 1];
-        if start < 0 || end < start {
-            continue;
-        }
-        let (start, end) = (start as usize, end as usize);
-        if end > col_indices.len() {
-            continue;
-        }
-        for &nb in &col_indices[start..end] {
-            if nb >= 0 && (nb as usize) < num_nodes {
-                set.insert(nb);
-            }
-        }
-    }
-    set.into_iter().collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -419,51 +362,5 @@ mod tests {
         let (kept, rejected) = partition_finite_constraints(&cons, &pos);
         assert_eq!(kept, vec![0]);
         assert_eq!(rejected, vec![1]);
-    }
-
-    // ---- D3.1: build_compute_mask_with_neighbors ----
-
-    #[test]
-    fn mask_includes_visible_and_one_hop_neighbours() {
-        // Path graph 0-1-2-3-4 (undirected CSR).
-        // row_offsets/col_indices for adjacency:
-        // 0:[1] 1:[0,2] 2:[1,3] 3:[2,4] 4:[3]
-        let row = vec![0, 1, 3, 5, 7, 8];
-        let col = vec![1, 0, 2, 1, 3, 2, 4, 3];
-        let mask = build_compute_mask_with_neighbors(&[2], &row, &col, 5);
-        // node 2 + neighbours 1,3
-        assert_eq!(mask, vec![1, 2, 3]);
-    }
-
-    #[test]
-    fn mask_dedups_and_sorts_across_visible_set() {
-        let row = vec![0, 1, 3, 5, 7, 8];
-        let col = vec![1, 0, 2, 1, 3, 2, 4, 3];
-        let mask = build_compute_mask_with_neighbors(&[1, 3], &row, &col, 5);
-        // 1 + {0,2}, 3 + {2,4} → {0,1,2,3,4}
-        assert_eq!(mask, vec![0, 1, 2, 3, 4]);
-    }
-
-    #[test]
-    fn mask_ignores_out_of_range_visible_ids() {
-        let row = vec![0, 1, 3, 5, 7, 8];
-        let col = vec![1, 0, 2, 1, 3, 2, 4, 3];
-        let mask = build_compute_mask_with_neighbors(&[99, 0], &row, &col, 5);
-        // only node 0 (+neighbour 1) survives.
-        assert_eq!(mask, vec![0, 1]);
-    }
-
-    #[test]
-    fn mask_without_csr_is_just_visible_nodes() {
-        // Empty/short CSR → no neighbour expansion, visible-only.
-        let mask = build_compute_mask_with_neighbors(&[2, 0], &[], &[], 5);
-        assert_eq!(mask, vec![0, 2]);
-    }
-
-    #[test]
-    fn mask_empty_visible_is_empty() {
-        let row = vec![0, 1, 3, 5, 7, 8];
-        let col = vec![1, 0, 2, 1, 3, 2, 4, 3];
-        assert!(build_compute_mask_with_neighbors(&[], &row, &col, 5).is_empty());
     }
 }

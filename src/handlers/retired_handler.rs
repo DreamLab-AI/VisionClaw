@@ -42,6 +42,39 @@ pub async fn mcp_relay(req: HttpRequest) -> HttpResponse {
 const DISCOVERY: &str = "Discovery of agents on several MCP servers was withdrawn: nothing \
      connected to it and it never fed the graph. The agents of the graph are at /api/bots/data.";
 
+const CONSTRAINTS_READ: &str = "The layout engine keeps no set it can answer with, so this \
+     address never read one. GET /api/ontology-physics/constraints counts what is on the card.";
+
+const CONSTRAINTS_DEFINE: &str = "This address never gave the engine a constraint. \
+     POST /api/analytics/constraints writes them.";
+
+/// The answer of `GET /api/analytics/constraints` and `GET /api/constraints/list`, which their
+/// scopes mount.
+pub async fn constraints_read(req: HttpRequest) -> HttpResponse {
+    gone(&req, CONSTRAINTS_READ)
+}
+
+/// The answer of `/api/constraints/define`, which the constraints scope mounts. It was a write, so
+/// it still asks who is writing.
+pub async fn constraints_define(
+    _auth: crate::settings::auth_extractor::AuthenticatedUser,
+    req: HttpRequest,
+) -> HttpResponse {
+    gone(&req, CONSTRAINTS_DEFINE)
+}
+
+const CONSTRAINTS_APPLY: &str = "These addresses changed no constraint, whatever they answered. \
+     POST /api/analytics/constraints writes the whole set.";
+
+/// The answer of `/api/constraints/apply` and `/remove`, which the constraints scope mounts. They
+/// were writes, so they still ask who is writing.
+pub async fn constraints_apply_or_remove(
+    _auth: crate::settings::auth_extractor::AuthenticatedUser,
+    req: HttpRequest,
+) -> HttpResponse {
+    gone(&req, CONSTRAINTS_APPLY)
+}
+
 /// The answer of `/api/analytics/sssp/compute`, which the analytics scope mounts.
 pub async fn sssp_compute(req: HttpRequest) -> HttpResponse {
     gone(&req, SSSP_COMPUTE)
@@ -87,12 +120,35 @@ mod tests {
     use super::*;
     use actix_web::{http::Method, test, App};
 
+    /// The writes under `/api/constraints` that changed nothing, called as their signed-in caller.
+    #[actix_web::test]
+    async fn a_constraint_write_that_wrote_nothing_is_gone() {
+        for path in [
+            "/api/constraints/define",
+            "/api/constraints/apply",
+            "/api/constraints/remove",
+        ] {
+            let caller = crate::settings::auth_extractor::AuthenticatedUser {
+                pubkey: "caller".to_string(),
+                is_power_user: true,
+            };
+            let req = test::TestRequest::post().uri(path).to_http_request();
+            let res = if path.ends_with("define") {
+                constraints_define(caller, req).await
+            } else {
+                constraints_apply_or_remove(caller, req).await
+            };
+            assert_eq!(res.status(), 410, "{path}");
+        }
+    }
+
     #[actix_web::test]
     async fn every_withdrawn_address_says_it_is_gone() {
         let app = test::init_service(
             App::new().service(
                 web::scope("/api")
                     .configure(config)
+                    .configure(crate::handlers::constraints_handler::config)
                     .configure(crate::handlers::api_handler::analytics::config),
             ),
         )
@@ -110,6 +166,8 @@ mod tests {
             (Method::POST, "/api/physics/nodes/pin"),
             (Method::GET, "/api/physics/settle-mode"),
             (Method::GET, "/api/analytics/stress-majorization/stats"),
+            (Method::GET, "/api/analytics/constraints"),
+            (Method::GET, "/api/constraints/list"),
             // A write is asked to sign in first, as everywhere in this scope.
             (Method::GET, "/api/analytics/sssp/compute"),
         ] {

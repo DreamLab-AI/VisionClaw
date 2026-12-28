@@ -60,6 +60,7 @@ impl CorpusSource for OnePage {
 #[actix_web::test]
 async fn the_route_serves_a_page_only_while_the_graph_shows_it() {
     let data = tempfile::tempdir().unwrap();
+    visionclaw_gpu::test_device::hide_unless_asked_for("mirror_route");
     std::env::set_var("DATA_DIR", data.path());
     std::env::set_var("ELEVATION_ACTOR_ENABLED", "0");
     for var in ["VAULT_BASE_PATHS"] {
