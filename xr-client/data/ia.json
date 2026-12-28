@@ -1842,7 +1842,7 @@
     {
       "id": "system",
       "label": "System",
-      "description": "How the app is running: performance, connection, account and sync, voice, and developer logging.",
+      "description": "How the app is running: performance, connection, account and sync, services, and developer logging.",
       "hotkey": "7",
       "subsections": [
         {
@@ -1968,20 +1968,6 @@
               "path": "qualityGates.materialiseInferredEdges",
               "control": "toggle",
               "scope": "server"
-            },
-            {
-              "key": "pocketTtsVoice",
-              "label": "Voice",
-              "path": "pocketTts.defaultVoice",
-              "control": "text",
-              "scope": "browser"
-            },
-            {
-              "key": "pocketTtsSpeed",
-              "label": "Speech Speed",
-              "path": "pocketTts.defaultSpeed",
-              "control": "slider",
-              "scope": "browser"
             }
           ],
           "panels": []

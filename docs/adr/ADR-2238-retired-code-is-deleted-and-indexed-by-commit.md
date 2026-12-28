@@ -382,3 +382,12 @@ files. Every commit and path above was resolved with `git cat-file -e`.
 |---|---|---|
 | Types for Perplexity, dashboard and performance settings; physics fields that are no field of the server's struct and had no reader (`attractionK`, `collisionRadius`, `repulsionCutoff`, `featureFlags`, `computeMode`, the boundary, warm-up and SSSP terms among them); node filter's `maxConnections`, `nodeTypes`, `searchQuery`; all of Pocket TTS but the default voice and speed | `client/src/features/settings/config/settings.ts` | nothing read them. The server's own structs and `api/settings/types.ts`, which mirrors them, are not touched |
 | Store actions `updateWarmupSettings` and `updateComputeMode` | `client/src/store/settings/physicsSlice.ts`, `coreSlice.ts` | nothing called them |
+
+### Desktop text-to-speech controls, 2026-12-28
+
+`git show f516cf150:<path>` has them.
+
+| What it was | Where | Now |
+|---|---|---|
+| Voice and Speech Speed (`pocketTts.defaultVoice`, `pocketTts.defaultSpeed`), stored in the browser only and read by nothing | `client/src/features/control-center/registry/groups/intelligence.ts`, `PocketTtsSettings` in `features/settings/config/settings.ts` | nothing; the owner's decision. Stored values are dropped on load. The server keeps its own `default_voice`. A working version needs a server setting, shared by everybody, and a speech service that honours speed: today `speech_service.rs` sends `"speed": 1.0` whatever is set |
+
