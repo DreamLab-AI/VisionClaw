@@ -47,7 +47,7 @@ const SPAWNS: &[(&str, usize, &str)] = &[
     ("build.rs", 1, "git revision stamped into the binary"),
     (
         "crates/visionclaw-gpu/build.rs",
-        5,
+        4,
         "nvidia-smi, nvcc and ar to compile the kernels",
     ),
     // Test code inside a source file.
