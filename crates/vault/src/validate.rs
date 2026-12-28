@@ -192,6 +192,17 @@ impl Report {
         }
     }
 
+    /// The summary that goes out with the bundle: findings on the pages of
+    /// `published` only, and no list of files the walk declined, whose
+    /// publicness nobody knows. `vault validate` keeps the whole report.
+    #[must_use]
+    pub fn published_summary(&self, published: &HashSet<&str>) -> Summary {
+        let mut shown = self.clone();
+        shown.issues.retain(|i| published.contains(i.path.as_str()));
+        shown.skipped.clear();
+        shown.summary()
+    }
+
     /// The full report, issue detail included — for the local CLI.
     #[must_use]
     pub fn detailed(&self) -> Summary {

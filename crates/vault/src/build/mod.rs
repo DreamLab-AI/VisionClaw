@@ -435,7 +435,14 @@ pub fn run(options: &Options, vocab: &Vocabulary) -> anyhow::Result<Report> {
     staged.add("api/census.json", to_indented(&census)?);
     staged.add(
         "api/validation-report.json",
-        to_indented(&report.summary())?,
+        to_indented(
+            &report.published_summary(
+                &vault
+                    .public(Some(vocab))
+                    .map(|page| page.id.as_str())
+                    .collect(),
+            ),
+        )?,
     );
     // The vault's own context, at the two paths this build has always owned:
     // `/context/v1.jsonld` and `/api/schema/context.jsonld` (the old site's
@@ -1273,6 +1280,37 @@ scalars:
         };
         run(&options, &vocab()).unwrap();
         assert!(!out.join("api/pages/stale.json").exists());
+    }
+
+    /// What is wrong with a private page is not told by the published report.
+    #[test]
+    fn the_published_report_counts_no_finding_on_a_private_page() {
+        let findings = |noisy: bool| {
+            let dir = tempfile::tempdir().unwrap();
+            fixture_vault(dir.path());
+            if noisy {
+                std::fs::write(
+                    dir.path().join("knowledge/Noisy.md"),
+                    "---\ntype: Class\npublic: false\nresource: urn:ngm:class:noisy\nstatus: draft\n---\n- TODO water the fern\n",
+                )
+                .unwrap();
+            }
+            let vault = load_vault(&dir.path().join("knowledge")).unwrap();
+            let raw = Corpus::build(&vault, &vocab());
+            let local = validate::validate(&vault, &raw, &vocab());
+            build_in(dir.path());
+            let text = std::fs::read_to_string(dir.path().join("www/api/validation-report.json"));
+            let published: serde_json::Value = serde_json::from_str(&text.unwrap()).unwrap();
+            let counts =
+                ["total_issues", "warnings", "info", "by_code"].map(|key| published[key].clone());
+            (local.warnings().len(), counts)
+        };
+        let (quiet, noisy) = (findings(false), findings(true));
+        assert!(
+            noisy.0 > quiet.0,
+            "the local report has the page's warnings"
+        );
+        assert_eq!(noisy.1, quiet.1);
     }
 
     #[test]

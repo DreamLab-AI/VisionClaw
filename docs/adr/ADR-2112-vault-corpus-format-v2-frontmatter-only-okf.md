@@ -265,6 +265,10 @@ What runs today: a page enters the knowledge graph if it is published or carries
 
 The proposal is to withdraw decision 8 for graph inclusion and keep it for publication. The other two ways out named in the note of 2026-12-22 are to hold every `knowledge/` page in the graph and hide the private ones, or to hold published pages only. Both change what the store holds. The choice is the owner's.
 
+## Note — 2026-12-28: the published validation report
+
+`api/validation-report.json` counts findings on published pages only and lists no skipped file. `vault validate` over the same corpus reports everything. Its page totals still count every page.
+
 ## Last check
 
 **Checked clause by clause on 2026-12-26 at `2092e3cfe`.** **The code differs from this record in the points below.** 12 clauses hold, 12 differ, 1 cannot be shown from the source, 3 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
