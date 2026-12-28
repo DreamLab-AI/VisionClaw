@@ -376,10 +376,8 @@ async fn test_http_answers_carry_open_scope_and_tri_valued_check() {
     let body = body.get("data").unwrap_or(&body);
     assert_eq!(body["count"], 0);
     assert_eq!(body["scope"]["closure"], "open");
-    assert_eq!(
-        body["scope"]["generation"],
-        "https://narrativegoldmine.com/ontology/sha256-12-000000000001"
-    );
+    // The generation is for signed-in readers, and this caller is not.
+    assert_eq!(body["scope"]["generation"], serde_json::Value::Null);
 
     let req = atest::TestRequest::post()
         .uri("/ontology-agent/check")

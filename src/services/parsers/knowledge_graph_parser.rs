@@ -7,7 +7,7 @@
 //! - Metadata (properties, tags)
 
 use crate::utils::socket_flow_messages::BinaryNodeData;
-use log::{debug, info, warn};
+use log::{debug, warn};
 use std::collections::HashMap;
 use visionclaw_domain::models::edge::Edge;
 use visionclaw_domain::models::graph::GraphData;
@@ -102,7 +102,7 @@ impl KnowledgeGraphParser {
         index: Option<&VaultIndex>,
         rules: vault::Rules,
     ) -> GraphData {
-        info!("Parsing knowledge graph file: {}", filename);
+        debug!("Parsing knowledge graph file: {}", filename);
 
         // Page identity is the path under the vault root without the `.md`,
         // with `/` as the namespace separator (ADR-2040 §V1). The legacy
@@ -126,10 +126,8 @@ impl KnowledgeGraphParser {
         if ambiguous > 0 {
             // Recorded for the sync log: an ambiguous basename was resolved by
             // the same-folder / sorted-order tie-break rather than uniquely.
-            warn!(
-                "{}: {} wikilink(s) resolved by ambiguous basename",
-                filename, ambiguous
-            );
+            warn!("A page has {ambiguous} wikilink(s) resolved by ambiguous basename");
+            debug!("{filename}: {ambiguous} wikilink(s) resolved by ambiguous basename");
         }
 
         let metadata = MetadataStore::new();

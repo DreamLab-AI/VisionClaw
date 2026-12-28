@@ -98,6 +98,12 @@ A definition over `requires` or `dependsOn` (which are transitive and share a hi
 - Defect fix 2, `DEFINITION_NOT_EXISTENTIAL` wired (2026-10-05): a `defines-as` over an emitted object property without `restriction: true` was reported as "not an object property". It now gets `Vocabulary::existential_refusal`, under code `DEFINITION_NOT_EXISTENTIAL`. The test was red first. On the real corpus copy, `enables` gave `[error] DEFINITION_NOT_EXISTENTIAL … relation enables is emitted as a plain property assertion …`.
 - Defect fix 3 (2026-10-05): the two red `vault-core` tests are fixed in the fixture and the contract, not by weakening an assertion. The `requires` fixture in `names_and_existentials_parse_in_author_order` gained `restriction: true`. `a_transitive_property_in_the_closure_is_found` now asserts the whole sorted set. The module doctest's `has-part` also gained `restriction: true`. Results: `cargo test -p vault-core` lib 123, real_vocabulary 6, doctests 26, 0 failed. `cargo test -p vault --all-targets`: lib 341, bin 8, build_cli 1, create_cli 2, defined_classes 4, el_profile 2, golden_parity 15, probe_consistency 2, propose_cli 1, publish_gate 6, whelk_scaling 1 (5 ignored), 0 failed. Clippy (`-D warnings`), `cargo doc -D warnings` and `cargo fmt --check` are clean.
 
+## Note — 2026-12-28: the build's inferred links carry definitions; the server's do not
+
+When the graph holds a definition, `vault build` now adds Whelk's entailments to the structural closure (`closure::compute_with`), so a membership that follows from a definition appears in `isup` of `scaffold-index.json` and in the page API's `inferredSuperClasses`, after the walked ancestors. With no definition the output is unchanged, byte for byte.
+
+Still not done: **the server does not read `defines-as`.** Its axiom model (`OwlAxiom`: a type, a subject and one object) cannot hold a conjunction with existentials, so a definition reaches neither its Whelk closure nor `/api/ontology`. Closing that needs a class-expression axiom in the domain model, the store and the reasoner adapter. `ontomark build` walks the structural closure in the same way and has the same gap in its own repository.
+
 ## Last check
 
 **Checked clause by clause on 2026-12-26 at `2092e3cfe`.** **The code differs from this record in the points below.** 9 clauses hold, 1 differ, 2 cannot be shown from the source, 1 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.

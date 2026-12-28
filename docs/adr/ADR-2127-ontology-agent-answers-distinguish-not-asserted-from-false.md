@@ -25,7 +25,7 @@ The ontology agent surface (`src/handlers/ontology_agent_handler.rs:366-378`: di
 
 1. **Every fact carries a basis**: `asserted` (authored), `inferred` (Whelk closure), or `provenance` (named graph), on every row or edge the surface returns, including `QueryResult` rows.
 2. **Membership and relation checks are tri-valued**: `entailed`, `entailed_false` (contradicts a disjointness or definition), or `not_asserted`. A boolean field is not used for these.
-3. **Empty results are labelled.** An empty result carries `closure: "open"` and the generation it was computed against (ADR-2128 `versionIRI`), so the caller can tell "the corpus is silent at this generation" from "the answer is no".
+3. **Empty results are labelled.** An empty result carries `closure: "open"` and, for signed-in callers, the generation it was computed against (ADR-2128 `versionIRI`), so the caller can tell "the corpus is silent at this generation" from "the answer is no".
 4. **The response types are generated** (`cargo run --bin generate_types`); the client and agent consumers read the new fields rather than inferring them.
 
 ## Consequences
@@ -89,6 +89,10 @@ A structurally valid report carries no proof of authenticity.
 The React component and tests live under
 `client/src/features/ontology/components/TaskInspector.tsx` and
 `__tests__/TaskInspector.test.tsx`. No ontology REST response changes.
+
+## Note — 2026-12-28: `/read` and `/validate` carry the labels
+
+`/read` and `/validate` answer with `scope` (closure, generation, whether inference is loaded), and `/read` lists `ontology_metadata.parents`, each parent with its basis. Both are additions; `parent_classes` and every other field are unchanged.
 
 ## Last check
 

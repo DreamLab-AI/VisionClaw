@@ -302,6 +302,20 @@ A full sync empties the graph but keeps the recorded page markers. If the server
 
 Tests: `an_ordinary_sync_finishes_a_full_one_that_was_stopped` in `tests/corpus_local_sync.rs`, `an_unlisted_page_comes_back_after_a_full_sync_that_was_stopped` in `tests/an_incomplete_listing_removes_nothing.rs`.
 
+## Note — 2026-12-28: log lines above debug name no page, and a bare scheme is no class
+
+The corpus sync, the page parser and the file mirror now name a page or a path only at debug level. `is_class_marker` refuses `https://` and `http://` with nothing after them; its length test was true for any `https://`.
+
+
+## Note — 2026-12-28: link and relation warnings count, they do not name
+
+The warnings for an ambiguous wikilink, a quarantined relation, a file outside the base paths and a mirrored page that cannot be removed name the page at debug level only.
+
+
+## Note — 2026-12-28: the bare scheme and the publication rule
+
+`owl-class: https://` no longer admits a page. `PUBLICATION_RULE` is not renamed, because a new name makes the next ordinary sync read every page again (`read_every_page`), and no full sync is run without the owner's word. So an unchanged page with that marker keeps its old node until it is edited or a full sync runs.
+
 ## Last check
 
 **Checked clause by clause on 2026-12-26 at `2092e3cfe`.** **The code differs from this record in the points below.** 14 clauses hold, 2 differ, 0 cannot be shown from the source, 5 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.

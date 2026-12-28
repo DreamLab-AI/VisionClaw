@@ -304,13 +304,13 @@ pub(crate) async fn regenerate_derived(
         .count();
 
     // Provenance marker so the regeneration is observable + idempotent.
-    let activity = format!(
-        "urn:visionclaw:execution:regenerate-derived-{}",
+    let activity = crate::uri::execution(format!(
+        "regenerate-derived:{}",
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_millis())
             .unwrap_or(0)
-    );
+    ));
     let marker = vec![(
         MARKER_SUBJECT.to_string(),
         "https://narrativegoldmine.com/ns/v1#regeneratedAt".to_string(),
@@ -777,6 +777,27 @@ mod tests {
         assert!(after.contains(&format!("urn:visionclaw:kg:{PK}:case-b")));
         assert!(after.contains(P_DECISION));
         assert!(after.contains("regeneratedAt"), "marker present");
+        let summary = onto.read_derived_graph("summary").await.unwrap();
+        let activity = summary["triples"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| {
+                t["s"].as_str().is_some_and(|s| s.contains(MARKER_SUBJECT))
+                    && t["p"]
+                        .as_str()
+                        .is_some_and(|p| p.contains("wasGeneratedBy"))
+            })
+            .and_then(|t| t["o"].as_str())
+            .map(|o| o.trim_start_matches('<').trim_end_matches('>').to_string())
+            .expect("the marker names its activity");
+        assert!(
+            matches!(
+                crate::uri::parse(&activity),
+                Ok(crate::uri::ParsedUri::Execution { .. })
+            ),
+            "{activity}"
+        );
         assert_eq!(report.replayed, 2);
     }
 

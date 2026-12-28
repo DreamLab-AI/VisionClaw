@@ -414,3 +414,19 @@ files. Every commit and path above was resolved with `git cat-file -e`.
 | The MCP client the agent monitor was handed and never used | `ClaudeFlowClient` and `ConnectorError` in `visionclaw-domain` `types/claude_flow.rs` | the monitor polls the Management API; the MCP roster is `services/bots_client.rs` |
 | The cloud route of typed decisions and its override (owner decision, 2026-12-28) | `TYPESAFE_API_KEY` step and `VISIONCLAW_JEV_ALLOW_CLOUD` in `crates/visionclaw-jev/src/config.rs` | a backend declared local, ADR-2148 |
 | The multi-MCP socket `/api/multi-mcp/ws`, its discovery loop and the network resilience library only it used; no client connected and it never fed the graph or `/api/bots/data` (withdrawn by the owner on 2026-12-28; present at `bd8cb14d5`) | `handlers/multi_mcp_websocket_handler.rs`, `services/multi_mcp_agent_discovery.rs`, `utils/network/`, the swarm status and server info queries of `utils/mcp_tcp_client.rs`, `RUV_SWARM_HOST`/`PORT`, `DAA_HOST`/`PORT` | the address answers 410 to a signed-in caller; `BotsClient` is the MCP roster |
+
+### A validation rule that could not fire, 2026-12-28
+
+`git show 0c10266fd:crates/vault/src/validate.rs` has it.
+
+| Feature | Where | Now |
+|---|---|---|
+| `MISSING_LABEL`, "no label or title" | `crates/vault/src/validate.rs` | nothing: the label falls back to the title and the title to the file name, so it was never empty. A header without a `title` is `MISSING_REQUIRED_KEY` |
+
+### A second way to materialise inferred edges, 2026-12-28
+
+`git show 9a3be2e81:src/services/inferred_edge_materialiser.rs` has it.
+
+| Feature | Where | Now |
+|---|---|---|
+| `materialise` with its opt-in switch (`InferredMaterialisationConfig`, off by default), called by its own tests only | `src/services/inferred_edge_materialiser.rs` | the corpus sync selects the pairs with `select_inferred_edges` and builds the edges itself (`select_inferred_edges_for_sync`); no switch governs it |

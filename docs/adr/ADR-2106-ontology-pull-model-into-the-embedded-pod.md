@@ -19,6 +19,8 @@ lineage: completes ADR-2098 (SOLID_POD_URL names the in-process endpoint); relat
 # ADR-2106 — The published ontology is pulled into the embedded pod, not pushed from CI
 
 > **Current state, 2026-12-21.** **Do not follow "run in agentbox" (amendment of 2026-11-16) to build the local ontology release.** Agentbox was retired on 19 December 2026. The pull itself is unchanged. the operator's deployment repository, `visionclaw/dev-overlay.yml` replaces the mount and says to run `scripts/ontology/build-local-release.sh` from a Stratum session with `ONTOLOGY_RELEASE_DIR` set. That script still calls the `vault` binary, which the workspace this was checked from does not have (it has `ontomark`); a patch that moves the script to `ontomark` waits for the owner. Nothing runs the build on a schedule. This is a recommendation, applied under the owner's general instruction; the owner may reverse it.
+>
+> **2026-12-28: the builder now runs `ontomark`.** `scripts/ontology/build-local-release.sh` builds with one `ontomark build --vault knowledge --certificate-out`, checks that certificate with the pinned `oo-cert`, and names the generation `local-<vault sha12>-ontomark<ver>-<binary hash>`, so the first run re-publishes every pull. It no longer calls `vault`. Run with ontomark 0.16.0 on a made-up vault of 6,000 classes, end to end; not run on the corpus. `ontology-publish.yml`, which is parked, still calls `vault`.
 
 ## Context
 

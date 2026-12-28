@@ -75,6 +75,15 @@ the two services' version IRIs (EXP-V08); and the build does not report the clas
 domain or range entails (decision 3). Checked by reading the commit; the Loom's tests were not
 run here.
 
+## Note — 2026-12-28: the status endpoint names the generation
+
+`GET /api/ontology-agent/status` now carries `scope.generation`, the same value the answers carry, to a signed-in caller only, because the generation changes with private pages too. Still open: nothing compares it with the Loom's `graph.version_iri`; that needs the two running services (EXP-V08).
+
+
+## Note — 2026-12-28: the generation is for signed-in readers
+
+The generation changes when hidden data does. `/discover`, `/read`, `/validate`, `/query`, `/traverse` and `/check` answer a caller who is not signed in with `scope.generation: null`, and the status route leaves `scope` out. No reader in this repository used it anonymously.
+
 ## Last check
 
 **Checked clause by clause on 2026-12-26 at `2092e3cfe`.** **The code differs from this record in the points below.** 8 clauses hold, 3 differ, 2 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
