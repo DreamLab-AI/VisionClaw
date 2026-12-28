@@ -2514,7 +2514,7 @@ func _handle_view_pref(action: String) -> bool:
 			return false
 	_sync_view_pref_hud()
 	if action.begins_with("label_"):
-		_update_proximity_labels()
+		_retitle()
 	return true
 
 
@@ -2554,7 +2554,7 @@ func show_labels(on: bool) -> void:
 	if on and _label_budget == 0:
 		_label_budget = LabelBudget.DEFAULT_BUDGET
 	_sync_view_pref_hud()
-	_update_proximity_labels()
+	_retitle()
 
 
 func _stored_label_budget() -> int:
@@ -3854,6 +3854,13 @@ func _physics_process(delta: float) -> void:
 		_shim.tick(delta)
 	_tick_links(delta)
 	_do_a_chore(delta)
+
+
+# Has the titles chosen again soon: by the next chore, so never in a step that placed the badges
+# (ADR-2268).
+func _retitle() -> void:
+	_chores.erase(_update_proximity_labels)
+	_chores.push_front(_update_proximity_labels)
 
 
 # The titles, the agents' bodies and their roster are brought up to date at 4 Hz, one in a step and
@@ -7003,7 +7010,7 @@ func _mark_query_var(node_id: int) -> void:
 		])
 	if has_fn:
 		_binary_client.set_query_var(node_id, _query.palette_index(node_id))
-	_update_proximity_labels()
+	_retitle()
 	_mark_query_dirty()
 
 
@@ -7013,7 +7020,7 @@ func _unmark_query_var(node_id: int) -> void:
 		return
 	if _binary_client != null and _binary_client.has_method("clear_query_var"):
 		_binary_client.clear_query_var(node_id)
-	_update_proximity_labels()
+	_retitle()
 	_mark_query_dirty()
 
 
@@ -7024,7 +7031,7 @@ func _clear_query() -> void:
 		_binary_client.clear_query_vars()
 	if _planes != null:
 		_planes.clear()  # discard any result planes
-	_update_proximity_labels()
+	_retitle()
 	# Reset the preview and hide the HUD panel (no active query).
 	_query_dirty = false
 	_query_count = -1
