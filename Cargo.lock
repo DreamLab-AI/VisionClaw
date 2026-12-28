@@ -6457,7 +6457,6 @@ dependencies = [
  "tungstenite 0.21.0",
  "ureq",
  "vault-core",
- "visionclaw-candidate",
  "visionclaw-jev",
  "visionclaw-server",
  "walkdir",

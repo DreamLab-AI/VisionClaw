@@ -3,18 +3,22 @@
 
 use std::process::Command;
 
-use visionclaw_candidate::{PageName, ProposalDraft, Question, Relation};
+use serde_json::Value;
+
+/// A draft as the server sends it. The crate that makes it checks this file
+/// (`the_draft_that_vault_is_tested_with_is_one`); this one may not link it (ADR-2005).
+const DRAFT: &str = include_str!("../../visionclaw-candidate/tests/fixtures/proposal-draft.json");
 
 /// A throwaway secp256k1 secret with no standing anywhere.
 const SECRET: &str = "0101010101010101010101010101010101010101010101010101010101010101";
-const REFERENCE: &str = "0123456789abcdef0123456789abcdef";
 
 fn page(text: &str) -> String {
     format!("---\npublic: true\n---\n{text}\n")
 }
 
 /// The draft, with `change` written by the person.
-fn propose(draft: &ProposalDraft, change: &str) -> (bool, String) {
+fn propose(draft: &Value, change: &str) -> (bool, String) {
+    let field = |name: &str| draft[name].as_str().unwrap();
     let dir = tempfile::tempdir().unwrap();
     let repo = dir.path().join("repo");
     for (path, text) in [
@@ -33,11 +37,11 @@ fn propose(draft: &ProposalDraft, change: &str) -> (bool, String) {
     let output = Command::new(env!("CARGO_BIN_EXE_vault"))
         .arg("--repo")
         .arg(&repo)
-        .args(["--json", "propose", "--dry-run", "--level", &draft.level])
+        .args(["--json", "propose", "--dry-run", "--level", field("level")])
         .arg("--diff")
         .arg(&diff)
-        .args(["--hypothesis", &draft.hypothesis])
-        .arg(draft.page.as_str())
+        .args(["--hypothesis", field("hypothesis")])
+        .arg(field("page"))
         .env("VAULT_NOSTR_SECRET", SECRET)
         .output()
         .expect("the vault binary runs");
@@ -48,12 +52,11 @@ fn propose(draft: &ProposalDraft, change: &str) -> (bool, String) {
 
 #[test]
 fn the_draft_is_accepted_and_the_proposal_cites_only_the_reference() {
-    let name = |name: &str| PageName::new(name).unwrap();
-    let asked = Question::missing_link(name("Kettle"), name("Teapot"), Relation::Unstated).unwrap();
-    let draft = ProposalDraft::new(&asked, REFERENCE);
+    let draft: Value = serde_json::from_str(DRAFT).unwrap();
+    let reference = draft["reference"].as_str().unwrap();
     let (accepted, said) = propose(&draft, &page("A kettle, and what belongs to it."));
     assert!(accepted, "{said}");
-    assert!(said.contains(REFERENCE), "{said}");
+    assert!(said.contains(reference), "{said}");
     assert!(said.contains("Kettle"), "{said}");
     for hint in ["Teapot", "urn:visionclaw:candidate"] {
         assert!(!said.contains(hint), "{hint} in {said}");
