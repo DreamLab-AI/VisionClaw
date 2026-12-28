@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: d40acfde3d141ee112a87db48bd6075e6cb61342
+verified_commit: 45593c02e8a2e3a052e813c9bd0f768d22656f93
 verified_paths: [codescape, docs/PROTOCOL-registry.md]
 owner: jjohare
 review_trigger: a graphicle rev bump; any change to the V3 record, the V5 envelope or 0x23; Codescape gaining a compose service, a published port or a new egress target; a proposal to merge the workspace into the root
@@ -454,3 +454,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - **2026-12-25, `912707256`.** The registry says that a `voice_command` is answered and not sent (ADR-2262, decision 15). Nothing about Codescape changed; its own voice is not covered by that rule.
 
 **Earlier wording.** This entry replaced 62 sections on 2026-12-26; 47 of them said that they were not checked clause by clause or against the decision. Their full text, with test counts and moved line numbers, is in `git show 82fceb5d2:docs/adr/ADR-2143-codescape-section-separate-workspace-and-port.md`; a pointer elsewhere in this record to a re-verification means that text.
+
+## Verification on 28 December 2026
+
+The gitlink now names 9c4881087, matching the HP checkout. The independent workspace passed 441 tests including isolation, with seven ignored. The client built and passed 332 tests on Node 22. This verifies the pin and build boundary only. Earlier cross-repository follow-up remains open.

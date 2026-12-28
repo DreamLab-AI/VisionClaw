@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 2026-12-28 — Retrying an approved elevation
+
+- When the consistency check blocks an approved elevation, the case shows
+  `failed`. The original human approval and the gate's refusal remain separate.
+  Resolve the conflict before retrying. If the approval still stands, an
+  operator can use `POST /api/broker/cases/{id}/retry`. A successful retry
+  request returns the case to `approved`. The next application checks the
+  gate again before opening a pull request.
+- The 8 MiB response budget for `POST /api/ontology/query` now includes the
+  JSON wrapper and row separators. Check `truncated` before treating a result
+  as complete and use smaller pages when it is true.
+
 ### 2026-12-26: the case view and the log do not tell the names of hidden pages
 
 - The lifecycle view gives one general reason for a request that is not sent again, not that its class "is not known to be for

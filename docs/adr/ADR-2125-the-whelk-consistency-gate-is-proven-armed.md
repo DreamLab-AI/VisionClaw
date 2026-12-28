@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 6791e1e6eb2eb4af64437185dd16b118556b6f7a
+verified_commit: 2c6b1d7b47780ce97ebd6ad17940726825f6d3ec
 verified_paths: [crates/vault-core/src/consistency.rs, crates/vault-core/src/lib.rs, crates/vault/src/model.rs, crates/vault/src/build/turtle.rs, crates/vault/src/whelk.rs, crates/vault/src/validate.rs, crates/vault/src/build/mod.rs, crates/vault/src/propose.rs, crates/vault/tests/probe_consistency.rs, src/actors/elevation_actor.rs]
 owner: jjohare
 review_trigger: the `disjoint-with` key entering ontology/vocabulary.yaml; any proposal to re-enable domain-root disjointness; a WHELK_INCONSISTENT blocker firing on a real proposal
@@ -110,3 +110,12 @@ Change of 2026-12-26 (`b4ebfd738`): the credential loop of `validate.rs` now ask
 - **2026-12-25, `659a2720a`.** The gate runs at the same place and on the text that was signed. It still blocks, and a blocked case still fails with its reason.
 
 **Earlier wording.** This entry replaced 39 sections on 2026-12-26; 13 of them said that they were not checked clause by clause or against the decision. Their full text, with test counts and moved line numbers, is in `git show 82fceb5d2:docs/adr/ADR-2125-the-whelk-consistency-gate-is-proven-armed.md`; a pointer elsewhere in this record to a re-verification means that text.
+
+## Verification on 28 December 2026
+
+The elevation test `gate_failure_preserves_approval_and_retry_checks_the_gate_again`
+uses a signed fixture with two disjoint parents. Two attempts fail with
+`WHELK_INCONSISTENT`. The original approval remains attributed to its signer
+and the gate's refusal remains a system record. Once the test removes the
+disjointness from the base, a retry reaches the simulated pull request service.
+The test uses local forum and relay fixtures. It sends no external request.
