@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2158, ADR-2166]
-verified_commit: d40acfde3d141ee112a87db48bd6075e6cb61342
+verified_commit: 7e3f4b48eb2754f1f1d01fb30622f603f84175a9
 verified_paths: [xr-client/scripts/graph_scene.gd, xr-client/scripts/spatial_environment.gd, xr-client/scripts/backend_connection.gd, xr-client/scripts/connection_volume_source.gd, xr-client/rust/src/render_store.rs, xr-client/rust/src/binary_protocol.rs, xr-client/materials/edge_flow_common.gdshaderinc, xr-client/materials/edge_flow.tres]
 owner: jjohare
 review_trigger: the first headset session grabbing in the Ontology volume and inside an entered room (reach, depth feel, two-hand comfort); or the server's drag-release unpin (stream GS) merging
@@ -78,7 +78,7 @@ A trigger press still selects and takes up a node at once, but the drag is sent 
 
 **Differs**
 
-- Taking the headset off does not end a hold on a node; it ends the two-hand grip only (`graph_scene.gd:3889`). (VC-HEADSET-OFF-KEEPS-HOLD)
+- Taking the headset off does not end a hold on a node; it ends the two-hand grip only (`graph_scene.gd:3889`). (VC-HEADSET-OFF-KEEPS-HOLD) *(Settled at `69d9b11cc`; see "Read since".)*
 
 The decision is not changed by this note. The ids are rows of the open-work register.
 
@@ -112,6 +112,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 **Read since, on 2026-12-26 unless a line says otherwise.** Only what had changed in the cited files was read, not every clause again. What a line says of a commit holds for that commit.
 
 - **`d40acfde3`.** `graph_scene.gd` changed in teleporting, the words of refusals and the wiring for tasks, not in grabbing. The clauses hold, with the difference listed earlier.
+- **`7e3f4b48e`, a headset taken off, the sort box (read 2026-12-28).** `graph_scene.gd`: taking the headset off now releases the node in each hand (`_release_grab`), and no grab starts while it is off (`_grab_locked`); the difference listed earlier is settled. `connection_volume_source.gd` gives the layers of a graph one sort box, which takes in held nodes. Which volumes drag, one node per hand and the refit exclusion are as decided. The clauses hold.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

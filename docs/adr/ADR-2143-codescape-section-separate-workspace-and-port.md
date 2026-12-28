@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 45593c02e8a2e3a052e813c9bd0f768d22656f93
+verified_commit: 7e3f4b48eb2754f1f1d01fb30622f603f84175a9
 verified_paths: [codescape, docs/PROTOCOL-registry.md]
 owner: jjohare
 review_trigger: a graphicle rev bump; any change to the V3 record, the V5 envelope or 0x23; Codescape gaining a compose service, a published port or a new egress target; a proposal to merge the workspace into the root
@@ -443,6 +443,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 **Read since, on 2026-12-26 unless a line says otherwise.** Only what had changed in the cited files was read, not every clause again. What a line says of a commit holds for that commit.
 
 - **`d40acfde3`.** Of what this record covers only `docs/PROTOCOL-registry.md` changed (0.1.44 to 0.1.46: task frames, routes for results, `voice_command` no longer sends). The `codescape` submodule and the position wire are unchanged. The clauses hold, with the differences listed earlier.
+- **`7e3f4b48e`, the protocol registry (read on 2026-12-28).** `docs/PROTOCOL-registry.md` alone changed among the cited files (0.1.48 to 0.1.51): the relay and multi-MCP sockets are withdrawn, `0x44` is listed as superseded, the unused settings codec is gone and the first holder of a node keeps it. The position frames Codescape produces are unchanged and the `codescape` submodule is at the same commit. The clauses hold, with the differences listed earlier.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 
@@ -455,6 +456,4 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 
 **Earlier wording.** This entry replaced 62 sections on 2026-12-26; 47 of them said that they were not checked clause by clause or against the decision. Their full text, with test counts and moved line numbers, is in `git show 82fceb5d2:docs/adr/ADR-2143-codescape-section-separate-workspace-and-port.md`; a pointer elsewhere in this record to a re-verification means that text.
 
-## Verification on 28 December 2026
-
-The gitlink now names 9c4881087, matching the HP checkout. The independent workspace passed 441 tests including isolation, with seven ignored. The client built and passed 332 tests on Node 22. This verifies the pin and build boundary only. Earlier cross-repository follow-up remains open.
+**The pin, 2026-12-28.** The gitlink now names 9c4881087, matching the HP checkout. The independent workspace passed 441 tests including isolation, with seven ignored. The client built and passed 332 tests on Node 22. This verifies the pin and build boundary only. Earlier cross-repository follow-up remains open.

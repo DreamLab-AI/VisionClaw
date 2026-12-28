@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 977f325bdc3817c3881bae6a5da020f89a5fe8ac
+verified_commit: 7e3f4b48eb2754f1f1d01fb30622f603f84175a9
 verified_paths: [src/gpu/mod.rs, src/actors/gpu/connected_components_actor.rs, src/handlers/socket_flow_handler/mod.rs, src/handlers/socket_flow_handler/actor_messages.rs, src/handlers/socket_flow_handler/types.rs, tests/gpu_safety_tests.rs]
 owner: jjohare
 review_trigger: Any reintroduction of a message type, module or kernel with no caller at merge time
@@ -193,6 +193,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 **Read since, on 2026-12-26 unless a line says otherwise.** Only what had changed in the cited files was read, not every clause again. What a line says of a commit holds for that commit.
 
 - **`977f325bd`, one route for shortest paths.** The second point under **Differs** is settled: the two handlers of `ComputeShortestPaths` that this record kept had no sender and are gone, with the route that used the same message elsewhere (ADR-2238). `ComputeConnectedComponents` stays, as the live entry of its route.
+- **`7e3f4b48e`, components sweeps, release on disconnect, one test (2026-12-28).** `connected_components_actor.rs` reports the sweeps the kernel ran, the socket handler releases held nodes through its new engine queue, and `tests/gpu_safety_tests.rs` drops a test that only simulated a fallback compile. Nothing this record deleted came back and both retained handlers it names for components are unaffected. The clauses hold.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

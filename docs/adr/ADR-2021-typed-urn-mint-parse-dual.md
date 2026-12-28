@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: d40acfde3d141ee112a87db48bd6075e6cb61342
+verified_commit: 7e3f4b48eb2754f1f1d01fb30622f603f84175a9
 verified_paths: [src/uri/mod.rs, crates/visionclaw-domain/src/uri.rs, src/services/github_sync_service.rs, src/adapters/oxigraph_graph_repository.rs]
 owner: jjohare
 review_trigger: any new persisted identifier namespace, or a decision to rewrite/retire the legacy urn:ngm:* scheme
@@ -146,8 +146,8 @@ The other identifiers the estate audit listed (EST-06, VC-IDS-BY-HAND) are built
 
 **Differs**
 
-- Two writers of stored ids use `format!` (`ontology_derived_handler.rs:307`, `oxigraph_ontology_repository.rs:3128`), and the ids do not have the form `uri::parse` accepts. (VC-IDS-BY-HAND)
-- Legacy ids are still put together by hand in the ontology repository, the enrichment handler and the vault crate. (VC-IDS-BY-HAND)
+- Two writers of stored ids use `format!` (`ontology_derived_handler.rs:307`, `oxigraph_ontology_repository.rs:3128`), and the ids do not have the form `uri::parse` accepts. (VC-IDS-BY-HAND) **Settled at `69daea301`.**
+- Legacy ids are still put together by hand in the ontology repository, the enrichment handler and the vault crate. (VC-IDS-BY-HAND) **Settled at `69daea301`.**
 
 The decision is not changed by this note. The ids are rows of the open-work register.
 
@@ -166,6 +166,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 **Read since, on 2026-12-26 unless a line says otherwise.** Only what had changed in the cited files was read, not every clause again. What a line says of a commit holds for that commit.
 
 - **`d40acfde3`.** `src/uri/mod.rs` gains `is_canonical_did`, which asks `parse` whether a text is `did:nostr:` with a whole key, and a test. The constructors, `parse` and `parse_dual` did not change. The two differences recorded on 2026-12-26 (ids put together by hand) are neither mended nor added to in this file. The other clauses hold as recorded.
+- **`7e3f4b48e`, stored identifiers built by constructors (`69daea301`; 2026-12-28).** `crates/visionclaw-domain/src/uri.rs` gains the constructors the note of 2026-12-28 names, `src/uri/mod.rs` re-exports the legacy ones, and `ontology_derived_handler.rs` and the ontology repository mint activity ids through `execution(..)`. A search found no hand-built `urn:visionclaw` or `urn:ngm` id left outside tests in `src/` and `crates/`, so both points under **Differs** are settled. `parse` and `parse_dual` did not change. `urn:visionclaw:linked:` and the reasoner's agent id are built in the domain crate, not in `src/uri/mod.rs`, and `parse` has no kind for either; the note records the agent id as the exception, not the linked-page node. The other clauses hold.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

@@ -9,7 +9,7 @@ supersedes: []
 superseded_by: []
 amends: [ADR-2140]
 relates: [ADR-2028, ADR-2029, ADR-2143, ADR-2169, ADR-2173]
-verified_commit: 69b3c73b471d37fc97a2db14a1dc114a74eb3879
+verified_commit: 7e3f4b48eb2754f1f1d01fb30622f603f84175a9
 verified_paths: [src/adapters/sqlite_settings_repository.rs, src/handlers/api_handler/analytics/pathfinding.rs, scripts/gpu-physics-gate.sh, crates/visionclaw-gpu/tests/force_kernel_baseline/harness.rs, src/utils/unified_gpu_compute/buffers.rs, src/utils/unified_gpu_compute/construction.rs, src/utils/unified_gpu_compute/memory.rs, src/utils/unified_gpu_compute/sssp.rs, src/utils/unified_gpu_compute/community.rs, src/utils/unified_gpu_compute/execution.rs, src/utils/unified_gpu_compute/lifecycle_gpu_tests.rs, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu, crates/visionclaw-domain/src/types/physics_config.rs, src/handlers/api_handler/analytics/sssp_handlers.rs]
 owner: jjohare
 review_trigger: a new device buffer on UnifiedGPUCompute; stage S3 of the physics rework (separate path-length and stiffness buffers), which decides whether SSSP spring adjustment comes back on; any change to relaxation_step_kernel or the SSSP host loop
@@ -114,8 +114,8 @@ the pairs would need new kernel parameters and was not done.
 
 **Differs**
 
-- About twenty GPU tests open the card themselves and so do not check that it is the right one. (VC-GPU-TEST-DEVICE)
-- Two tests start a server without hiding the card. (VC-GPU-TEST-DEVICE)
+- About twenty GPU tests open the card themselves and so do not check that it is the right one. (VC-GPU-TEST-DEVICE) **Settled at `7f4c6155f`.**
+- Two tests start a server without hiding the card. (VC-GPU-TEST-DEVICE) **Settled at `7f4c6155f`.**
 - Loading an identical graph does discard shortest paths and the rest lengths of a hold (`memory.rs:256`, `:332`). (VC-RECORDS-WORDING) **Wording corrected on 2026-12-28.**
 
 The decision is not changed by this note. The ids are rows of the open-work register.
@@ -140,6 +140,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - **`977f325bd`, one route for shortest paths.** `src/handlers/api_handler/analytics/sssp_handlers.rs` lost `compute_sssp`, which ran on the CPU and touched no device buffer. The fallback of `/sssp/status` (decision 6) is unchanged. The clauses hold.
 - **`d40acfde3`.** `class_charge` left the one table in `buffers.rs`, and `class_id` now starts at -1, which means that no domain was uploaded and no factor applies; `construction.rs` and `memory.rs` follow, also when a buffer is larger than the graph. Resizing, the bounds checks, the shortest-path code and its default did not change. The clauses hold; the points under **Differs** stand. On an RTX 6000 Ada at `b3c7a4f9d` the 45 tests of the force kernels and the server's 40 card tests of this module passed, after three references of the classic repulsion were recorded anew.
 - **`69b3c73b4`, GPU errors, contexts and reductions.** Two of the open points above are settled. `run_sssp` makes the card's context current, so it runs on a fresh thread (L16); so do PageRank, connected components and the reads of positions and velocities. The kinetic energy kernel and the community centres always use blocks of 256, so a lower `VISIONCLAW_BLOCK_SIZE` no longer writes past the end of the block sums. L13 stands. No buffer is added or resized, and the distances and the default of the spring adjustment did not change. The clauses hold; the points under **Differs** stand.
+- **`7e3f4b48e`, the compute mask deleted, one place for the test card, DBSCAN's list (2026-12-28).** `compute_mask` left the one table in `buffers.rs` with its setters (ADR-2238), so where decision 9 and the review round name the mask there is nothing to clear, and the `set_compute_mask` point under "Still open" is gone with it. Both engine streams are now made as blocking ones, which is what `cust` 0.3 made them already, by the note in `construction.rs`. `community.rs` sizes DBSCAN's list as the amendment of 2026-12-28 says. `scripts/gpu-physics-gate.sh` gains the oracle and release start-up steps and keeps its refusal of a skip. Tests take the card from `test_device`, and the two that started a server hide it: the first two points under **Differs** are settled. The clauses hold; no card test was run for this reading.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

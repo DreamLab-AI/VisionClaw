@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: ad200cbab1021bc292c52d6f0109976bc575b4c2
 verified_paths: [src/bin/generate_types.rs, crates/visionclaw-ontology/src/open_world.rs, crates/visionclaw-ontology/src/lib.rs, crates/visionclaw-ontology/src/types/ontology_tools.rs, src/services/ontology_query_service.rs, src/handlers/ontology_agent_handler.rs, tests/ontology_agent_integration_test.rs]
 owner: jjohare
 review_trigger: the first entailed-false result (ADR-2125 disjointness landing); a change to the ontology-agent response types; an agent decision traced to an empty ontology result
@@ -100,8 +100,8 @@ The React component and tests live under
 
 **Differs**
 
-- `/read` gives parent classes without a basis. (VC-READ-ANSWERS-UNLABELLED)
-- `/read` and `/validate` do not say that an empty answer is open-world. (VC-READ-ANSWERS-UNLABELLED)
+- `/read` gives parent classes without a basis. (VC-READ-ANSWERS-UNLABELLED) **Settled at `8aede9641`:** `parents` carries each with its basis.
+- `/read` and `/validate` do not say that an empty answer is open-world. (VC-READ-ANSWERS-UNLABELLED) **Settled at `8aede9641`:** both carry `scope`.
 
 The decision is not changed by this note. The ids are rows of the open-work register.
 
@@ -115,6 +115,10 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - D4a: TypeScript types for the new fields are generated from Rust (`src/bin/generate_types.rs:57`, `client/package.json`)
 - Amendment 2026-12-13: a local task inspector shows a task's report without network or storage, with bounded input (`client/src/features/ontology/components/TaskInspector.tsx`, `OntologyTabContent.tsx:79-82`)
 - Consequence: the integration test asserts the new shapes (`tests/ontology_agent_integration_test.rs:226-519`)
+
+**Read since.** Only what had changed in the cited files was read, not every clause again.
+
+- **`ad200cbab`, labels on every answer (read on 2026-12-28).** `/read` and `/validate` carry the scope, and the generation is given to signed-in callers only (point 3 as amended). The generator now writes the types of the `/read` note, its parents included, so decision 4 holds for them; no client reads them yet. The three-valued answers did not change. The clauses hold.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

@@ -9,7 +9,7 @@ supersedes: []
 superseded_by: []
 amends: [ADR-2140]
 relates: [ADR-2141, ADR-2172]
-verified_commit: 69b3c73b471d37fc97a2db14a1dc114a74eb3879
+verified_commit: 7e3f4b48eb2754f1f1d01fb30622f603f84175a9
 verified_paths: [src/utils/unified_gpu_compute/hold_overlay.rs, src/utils/unified_gpu_compute/execution.rs, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu, src/actors/gpu/hold_registry.rs, src/actors/gpu/force_compute_actor.rs, src/actors/physics_orchestrator_actor.rs, src/handlers/socket_flow_handler/position_updates.rs, src/handlers/socket_flow_handler/types.rs, src/handlers/layout_handler.rs, scripts/drag-physics-acceptance.mjs]
 owner: jjohare
 review_trigger: the first headset session after the server carrying this change is deployed (does the graph answer the hand, does it rest about two seconds after release), or any change to the FA2 integrator or the stored `globalSpeed`.
@@ -98,7 +98,7 @@ Amendment 2026-11-20, re-verified at b188b0397 (`git diff 01196ca74..b188b0397` 
 
 **Differs**
 
-- When two connections hold one node, the layout's driver and the card can each take another for the holder, so the pause may come while it is still held. (VC-HOLD-TWO-PEOPLE) *(What `6de248a30` and `f10325026` changed in this is under "Read since".)*
+- When two connections hold one node, the layout's driver and the card can each take another for the holder, so the pause may come while it is still held. (VC-HOLD-TWO-PEOPLE) *(What `6de248a30` and `f10325026` changed in this is under "Read since".)* **Settled at `49ef889c1`:** a second hold is refused (item 15).
 
 The decision is not changed by this note. The ids are rows of the open-work register.
 
@@ -136,6 +136,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - **`d244bb982`, one writer for the constraints on the card.** `force_compute_actor.rs` changed in one error text. Holds, pins and releases are untouched. The clauses hold.
 
 - **`d40acfde3`.** `visionclaw_unified.cu` and `execution.rs` read the repulsion by domain from stored numbers, and both physics actors compare these when settings change; the hold's springs, gain, lead share and speed floor, and the handling of holds and pins, did not change. The log of changed settings names the new numbers too (`changed_gpu_fields`, with a test). The clauses hold; speeds were not measured again.
+- **`7e3f4b48e`, the first to hold a node keeps it (item 15: `49ef889c1`, `c16931e78`, `5428ee6bf`; 2026-12-28).** `hold_registry.rs::hold` refuses a node that another connection holds, and a pin does not move a held node. `position_updates.rs` tells the refused person once (`requires: "free_node"`), and sends holds, releases and pins through one queue per connection (`engine_queue.rs`), in the order they were said; a disconnect still releases by holder. The acceptance script's client moved to `scripts/lib/drag-client.mjs`. Items 1 to 4, 13 and 15 were read against this and hold. The point under **Differs** is settled.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

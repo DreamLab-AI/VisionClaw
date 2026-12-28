@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: [ADR-2040]
 superseded_by: []
-verified_commit: adda41d9d06a8da73126c8d38e7842f612c4f260
+verified_commit: 7e3f4b48eb2754f1f1d01fb30622f603f84175a9
 verified_paths: [crates/vault/src/validate.rs, crates/vault-core/src/vocabulary.rs, crates/vault/tests/golden_parity.rs]
 owner: jjohare
 review_trigger: "Activation (staged → live): PRD acceptance 2, one class count across Loom, VisionClaw and `vault build --stats` for the same generation; or the first Schema-level proposal against ontology/vocabulary.yaml, whichever is earlier"
@@ -279,12 +279,12 @@ The proposal is to withdraw decision 8 for graph inclusion and keep it for publi
 
 - The vault build does not carry provisional predicates or `same-as` values. (VC-VAULT-RULES-NOT-ENFORCED)
 - `maturity: mature` still becomes `draft` in the OWL output (`turtle.rs:65`). (VC-VAULT-RULES-NOT-ENFORCED) **Corrected on 2026-12-27** (`6791e1e6e`).
-- `validate` does not look for `a___b.md` names, journals of Logseq, task markers or tags of several words. (VC-VAULT-RULES-NOT-ENFORCED)
-- `validate` accepts keys with a namespace, such as `owl:class::`, which it should reject like other `key::` lines. (VC-VAULT-RULES-NOT-ENFORCED)
+- `validate` does not look for `a___b.md` names, journals of Logseq, task markers or tags of several words. (VC-VAULT-RULES-NOT-ENFORCED) **Warned since `eef75b933`**, not refused; see "Read since".
+- `validate` accepts keys with a namespace, such as `owl:class::`, which it should reject like other `key::` lines. (VC-VAULT-RULES-NOT-ENFORCED) **Warned since `eef75b933`**, not refused.
 - That `resource` does not change is checked by `propose` only. (VC-VAULT-RULES-NOT-ENFORCED)
-- A missing `resource` is not noticed: an address is made up for it first (`page.rs:264`). (VC-VAULT-RULES-NOT-ENFORCED)
+- A missing `resource` is not noticed: an address is made up for it first (`page.rs:264`). (VC-VAULT-RULES-NOT-ENFORCED) **Settled at `eef75b933`**: it is noticed, as a warning.
 - A page with a class still enters the graph without `public`. The note of 2026-12-22 says so. (VC-VAULT-RULES-NOT-ENFORCED)
-- A missing `public`, `title` or `resource` is not refused, and a missing `generated` is a warning. (VC-VAULT-RULES-NOT-ENFORCED)
+- A missing `public`, `title` or `resource` is not refused, and a missing `generated` is a warning. (VC-VAULT-RULES-NOT-ENFORCED) **Warned since `eef75b933`**, not refused.
 - The build does not write the reverse links of `inverse:`. (VC-VAULT-RULES-NOT-ENFORCED)
 - A second reader of page headers exists, in `visionclaw-domain`. (VC-VAULT-RULES-NOT-ENFORCED)
 - Pages do store their outgoing links, in `links`, and the build prefers them. (VC-RECORDS-WORDING) **Wording corrected on 2026-12-28.**
@@ -324,3 +324,4 @@ Change of 2026-12-26 (`b4ebfd738`): the credential loop of `validate.rs` now ask
 
 - **`6791e1e6e`, `mature` stays `mature` (read on 2026-12-27).** The vault build writes the maturity `mature` as its own level, as this record decided; the list had never been given it. The comparison with the old reference names the difference and pins it: three triples that declare the level and seven pages of the fixture.
 - **`adda41d9d`, after review (read on 2026-12-27).** The comparison with the old reference takes the `mature` pages from their own headers and reads the three declaring triples as text.
+- **`7e3f4b48e`, warnings for the unenforced rules; the published report (`eef75b933`, `2ecfc222e`; 2026-12-28).** `validate.rs` now warns on namespaced `key::` lines, task markers, tags of several words, `a___b.md` names and required header keys, as the note of 2026-12-28 says; decision 5 asks for rejection, so those points under **Differs** stand in part. The check `MISSING_LABEL` is gone from the validator. The build's validation report now counts published pages only. `vocabulary.rs` only names its default namespace. The errors the clauses under **Holds** rest on did not change. Decision 8 is still not met for graph inclusion: the amendment that would change it is proposed, not accepted.

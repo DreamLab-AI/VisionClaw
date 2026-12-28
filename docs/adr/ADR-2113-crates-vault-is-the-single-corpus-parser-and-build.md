@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: [ADR-2042]
 superseded_by: []
-verified_commit: adda41d9d06a8da73126c8d38e7842f612c4f260
+verified_commit: 7e3f4b48eb2754f1f1d01fb30622f603f84175a9
 verified_paths: [crates/vault/src/build/mod.rs, crates/vault/src/build/rvdb.rs, crates/vault/src/nostr.rs, crates/vault/tests/golden_parity.rs]
 owner: jjohare
 review_trigger: "`vault build --with-rvdb` run against the live Xinference endpoint, and `vault propose` posting a signed 31402 to the local forum relay (the WS-F end-to-end test); at that point implementation_status moves to complete"
@@ -503,6 +503,7 @@ Later on 2026-12-26: The search reads the header as written and value by value (
 - **`e3a1adb8e`, vault follow-ups.** `crates/vault/src/nostr.rs` refuses to sign a proposal over the relay's 65,536 bytes. The tags, the kind, the id and the signature are made as before. The clauses on the crate pair and on what `vault propose` posts were read again and hold; the page check and the history reader moved from `vault` to `vault-core`, which this decision allows: `vault` still owns the commands.
 - **`6791e1e6e`, `mature` stays `mature` (read on 2026-12-27).** `golden_parity.rs` sets aside one more known difference in `ontology.ttl`, the maturity `mature`, pinned by count. The other artefacts are compared as before.
 - **`adda41d9d`, after review (read on 2026-12-27).** The difference on `mature` is compared by page and by text, no longer by count alone.
+- **`7e3f4b48e`, inferred links from definitions; the published report (`01c171b6c`, `2ecfc222e`; 2026-12-28).** `vault build` now adds Whelk's entailments to the structural closure when the corpus defines a class (ADR-2124 decision 5, its note of 2026-12-28); with no definition it runs the plain walk as before, so rule 1's parity and rule 2's ordering stand. `api/validation-report.json` counts findings on published pages only. `rvdb.rs` takes the class namespace from `vault-core`. The clauses hold, with the points under **Differs**.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

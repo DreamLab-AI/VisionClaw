@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 69b3c73b471d37fc97a2db14a1dc114a74eb3879
+verified_commit: 7e3f4b48eb2754f1f1d01fb30622f603f84175a9
 verified_paths: [src/actors/gpu/force_compute_actor.rs, crates/visionclaw-domain/src/models/edge.rs, src/services/github_sync_service.rs, src/services/inferred_edge_materialiser.rs, src/services/semantic_type_registry.rs]
 owner: jjohare
 review_trigger: a producer that writes a 'hierarchical' subclass edge without rdfs:subClassOf in owl_property_iri (it would silently stop ranking), a store path that drops vc:owlProperty, or a new producer of explicit subclass_of labels
@@ -307,6 +307,7 @@ Amendment 2026-11-20, re-verified at b188b0397 (`git diff 01196ca74..b188b0397` 
 - **`d244bb982`, one writer for the constraints on the card.** `force_compute_actor.rs` changed in one error text. The ranker and the edges it takes are untouched. The clauses hold.
 - **`d40acfde3`.** `src/actors/gpu/force_compute_actor.rs` uploads each node's domain without a charge and compares the four new factors when settings change. `compute_dag_ranks` and the test for a subclass link did not change. The clauses hold.
 - **`69b3c73b4`, GPU errors, contexts and reductions.** `force_compute_actor.rs` changes how speed, energy and anomalies are read. The ranks and the labels they accept did not change. The clauses hold.
+- **`7e3f4b48e`, radial shells and inferred links (2026-12-28).** The radial shells now take their links from `SemanticForcesEngine::hierarchy` (`src/gpu/semantic_forces.rs`), which starts from `hierarchy_pairs`, so still subclass links only, and leaves out a hidden parent of a public child; a cycle is entered at its first node by name, not the lowest index. In `github_sync_service.rs` the sync now removes outdated inferred links and takes those between public pages from the closure an anonymous reader sees; they keep `rdfs:subClassOf` provenance. The clauses on what may be ranked, on domain spokes and on domain roots hold. The line numbers under **Holds** have moved.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

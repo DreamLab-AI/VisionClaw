@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: 7e3f4b48eb2754f1f1d01fb30622f603f84175a9
 verified_paths: [src/services/data_reconciliation.rs, crates/visionclaw-adapters/src/provenance_emitter.rs, crates/visionclaw-adapters/src/oxigraph_ontology_repository.rs, src/services/ontology_mutation_service.rs]
 owner: jjohare
 review_trigger: a GDPR/right-to-erasure obligation landing on provenance-recorded subjects, or introduction of a redaction/crypto-shred mechanism
@@ -209,6 +209,10 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - Exception (ADR-2102): erasure by redaction or crypto-shredding, for which no mechanism exists yet (`src/services/data_reconciliation.rs`, `src/main.rs:400`)
 - No reader carries legacy forms (by search)
 - A record is validated first and written atomically (`provenance_emitter.rs:149-300`, `decision_service.rs:926`)
+
+**Read since, on 2026-12-28.** Only what had changed in the cited files was read, not every clause again. What a line says of a commit holds for that commit.
+
+- **`7e3f4b48e`, identifiers from constructors (`69daea301`).** `oxigraph_ontology_repository.rs` changes how it builds identifiers; the one change to provenance is that an inference run's activity id is now a content address. It is still written through `emit_activity` by inserts only, and nothing issues a removal against the provenance graph. Ids already stored in the earlier form stay (ADR-2021, note of 2026-12-28): no refit rewrote them, and nothing matches them by prefix. The clauses that rest on this file hold as before; the points under **Differs** and **Not shown** stand.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

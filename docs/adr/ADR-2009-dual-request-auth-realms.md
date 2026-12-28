@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: 7e3f4b48eb2754f1f1d01fb30622f603f84175a9
 verified_paths: [src/utils/auth.rs, src/services/nostr_service.rs, src/middleware/rbac_gate.rs, client/src/services/api/authInterceptor.ts]
 owner: jjohare
 review_trigger: React client migrating to per-request NIP-98 signing, or any multi-tenant deployment where session-bearer mutations are unacceptable
@@ -18,6 +18,8 @@ lineage: "legacy ADR-011, ADR-142; corrects the aspiration that NIP-98 is the so
 
 # ADR-2009 — Two request-auth realms coexist — NIP-98 signatures and login-derived session bearers
 
+> **Current state, 2026-12-28.** The MCP relay and multi-MCP sockets are withdrawn (ADR-2238) and answer 410. The note below stands for the agent-events and client-messages sockets.
+>
 > **Current state, 2026-12-22.** The agent-events, client-messages, MCP relay and multi-MCP sockets take a signed event only, and a legacy session does not open them. The question the note of 2026-12-21 below leaves open is settled: those sockets moved to NIP-98 (ADR-2058, Amendment of 2026-12-22). What that note says of legacy sessions on REST still holds.
 
 > **Earlier state, 2026-12-21 (its part on the four sockets is replaced by the note above).** **Correction to the Decision.** Legacy sessions are off by default since the amendment of 2026-10-19, so they are not "accepted on REST" unless `VISIONCLAW_LEGACY_SESSIONS` is on. NIP-98 is also not the only realm agents use: the agent-events, client-messages, MCP relay and multi-MCP sockets check only a legacy session, so by default a release build refuses every client there. Whether those sockets move to NIP-98 or are retired is open.
@@ -111,6 +113,10 @@ Amendment 2026-11-20, re-verified at b188b0397 (`git diff 493148a3c..b188b0397` 
 - Amendment of 2026-11-20 (ADR-2205): a bound session key signs as its principal; 401 session_key_expired and 403 session_key_scope (`nostr_service.rs:847-905`, `auth.rs:223-246`)
 - The browser signs per request and sends no legacy session token (`client/src/services/api/authInterceptor.ts:51-72`)
 - IDENTITY-authority-chain.md presents both realms (`docs/IDENTITY-authority-chain.md:76-90`, `nostr_service.rs`)
+
+**Read since, on 2026-12-28.** Only what had changed in the cited files was read, not every clause again. What a line says of a commit holds for that commit.
+
+- **`7e3f4b48e`, session writes in order; two sockets withdrawn (read on 2026-12-28).** `src/services/nostr_service.rs` writes and removes stored sessions one at a time (only with the `redis` feature); what a session is and when it expires did not change. `src/utils/auth.rs` changes one string in a proxy test. The MCP relay and multi-MCP sockets are withdrawn (ADR-2238) and answer 410, so the clause on signed-only sockets now concerns agent-events and client-messages, which `ws_upgrade::SOCKET_ROUTES` still lists as signed only. The clauses hold.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

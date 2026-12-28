@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 3adb41e664c8da390ed60e6a84a78b5d6d83fb7b
+verified_commit: 7e3f4b48eb2754f1f1d01fb30622f603f84175a9
 verified_paths: [src/services/data_reconciliation.rs, src/services/github_sync_service.rs, scripts/backup-sqlite.sh, scripts/backup-secrets.sh]
 owner: jjohare
 review_trigger: an Oxigraph/RocksDB PITR or backup requirement, a cross-store consistency incident, or wiring RuVector delete-propagation
@@ -190,6 +190,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 **Read since, on 2026-12-26 unless a line says otherwise.** Only what had changed in the cited files was read, not every clause again. What a line says of a commit holds for that commit.
 
 - **`3adb41e66`, decisions and backups.** `scripts/backup-sqlite.sh` changed. The run now lists the databases that are in the data directory and not in the set, in its log and in `left_out=` of the manifest. `headset-signer.sqlite3` is left out on purpose: it holds each pairing's key in plain text, and a headset can be paired again. This settles the second point under **Differs** above (VC-BACKUP-SIXTH-STORE). Read against the clauses that rest on this script: it still uses the online backup and `integrity_check`, the required and optional lists are the same, and `VERIFY_RESTORE` is still on by default. They hold. The first point under **Differs** stands.
+- **`7e3f4b48e`, backup scripts and inferred links (2026-12-28).** `scripts/backup-sqlite.sh` now keeps every required database in a run that names a narrower `DBS`; the required and optional lists, the online backup, `integrity_check` and `VERIFY_RESTORE` did not change. `scripts/backup-secrets.sh` writes its zip for its owner only, which no clause rests on. `github_sync_service.rs` now removes outdated inferred links, which are derived; the full rebuild of `:assert` did not change. The clauses that rest on these files hold; the first point under **Differs** stands as corrected.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

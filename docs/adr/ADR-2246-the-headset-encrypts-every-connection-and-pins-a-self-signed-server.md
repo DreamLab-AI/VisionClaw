@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: d40acfde3d141ee112a87db48bd6075e6cb61342
+verified_commit: 7e3f4b48eb2754f1f1d01fb30622f603f84175a9
 verified_paths: [xr-client/rust/src/secure.rs, xr-client/rust/src/transport.rs, xr-client/scripts/net_trust.gd, xr-client/scripts/connection_guide.gd, xr-client/scripts/connection_panel.gd, xr-client/scripts/passthrough.gd, xr-client/scripts/stick_travel.gd]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first session on a Quest 3; the OpenXR Vendors plugin is added; a new kind of connection in the headset client
@@ -84,6 +84,7 @@ relates: [ADR-2076, ADR-2236, ADR-2242]
 **Read since, on 2026-12-26 unless a line says otherwise.** Only what had changed in the cited files was read, not every clause again. What a line says of a commit holds for that commit.
 
 - **`d40acfde3`.** `connection_panel.gd` takes the shared second press and keeps its 0.8 s, and `transport.rs` gives the address to sign; encryption and pinning are untouched. Between the merge and `b3c7a4f9d` rule 5 failed on a server with a task board: over an unencrypted home network the headset asked about its last task, the server refused, and Voice went off. Tasks are no longer offered or asked for there. The clauses hold.
+- **`7e3f4b48e`, keyless sockets and notices (read 2026-12-28).** `transport.rs`: a key that cannot be read makes an unsigned upgrade instead of a failed dial, and the room session ends without one; no throwaway key signs. `connection_guide.gd` and `connection_panel.gd` add next steps to failures, say when there is no key and when a press came too soon. TLS, pinning, the two presses, the 0.8 s settle and the plain `ws` rules are unchanged. The clauses hold.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

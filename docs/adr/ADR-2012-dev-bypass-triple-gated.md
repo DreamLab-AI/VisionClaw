@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []                   # legacy ADR-011 dev-bypass clause distilled — not in this tree; see lineage
 superseded_by: []
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: 7e3f4b48eb2754f1f1d01fb30622f603f84175a9
 verified_paths: [src/utils/auth.rs, src/middleware/rbac_gate.rs]
 owner: jjohare
 review_trigger: any change to the dev-auth feature gate, DEV_AUTH_LOOPBACK handling, or the report-mode ack check
@@ -120,7 +120,7 @@ unchanged. This answers the difference recorded in the check below.
 
 **Differs**
 
-- "The development token always signs in as `dev-user`" is true for REST only. In a development build both sockets take the name the client gives (`filter_auth.rs:173`, `speech_socket_handler.rs:971`). (VC-DEV-SOCKET-IDENTITY)
+- "The development token always signs in as `dev-user`" is true for REST only. In a development build both sockets take the name the client gives (`filter_auth.rs:173`, `speech_socket_handler.rs:971`). (VC-DEV-SOCKET-IDENTITY) **Settled at `64270c44c`.**
 
 The decision is not changed by this note. The ids are rows of the open-work register.
 
@@ -135,6 +135,10 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - RBAC report mode stays in Enforce unless acknowledged by a debug build or RBAC_REPORT_MODE_ACK equal to today's UTC date, and logs the refusal (`src/middleware/rbac_gate.rs:97-132`, `src/config/security_profile.rs:569-590`)
 - The acknowledgement is checked at construction and does not expire in a running middleware instance (`src/middleware/rbac_gate.rs:227-242`)
 - Acceptance work: presence of any forbidden dev variable, a dev-auth artefact, --allow-skip-auth or profile drift is fatal in a non-debug artefact before the listener binds (`src/config/security_profile.rs:60-65`, `src/main.rs`)
+
+**Read since, on 2026-12-28.** Only what had changed in the cited files was read, not every clause again. What a line says of a commit holds for that commit.
+
+- **`7e3f4b48e`, one name for the development token (read on 2026-12-28).** The difference of 2026-12-26 is settled at `64270c44c`: `/wss` (`filter_auth.rs:193`) and `/ws/speech` (`speech_socket_handler.rs:1220`) sign the development token in as `DEV_TOKEN_USER`, whatever key the frame names. The three gates on both sockets are unchanged. `src/utils/auth.rs` changes one string in a proxy test. The other clauses hold.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

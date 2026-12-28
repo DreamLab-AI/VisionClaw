@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: 7e3f4b48eb2754f1f1d01fb30622f603f84175a9
 verified_paths: [xr-client/visionclaw_xr_gdext.gdextension, xr-client/rust/Cargo.toml]
 owner: jjohare
 review_trigger: the Invariant 1 headset re-test on 4.8 (pass or fail); Godot 4.8-beta3, RC or stable; a godot-rust release with an api-4-8 feature; the Quest/Android XR export being unfrozen
@@ -88,5 +88,9 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - Engine changes are committed separately from code fixes (`docs/XR-client.md`)
 - project.godot config/features is not re-pinned and keeps its 4.3 value (by search)
 - No OpenXR Vendors plugin is added for desktop OpenXR (by search)
+
+**Read since, on 2026-12-28.** Only what had changed in the cited files was read, not every clause again. What a line says of a commit holds for that commit.
+
+- **`7e3f4b48e`, one dependency moved (read 2026-12-28).** `xr-client/rust/Cargo.toml` moves `nostr` 0.43 from the test dependencies to the dependencies. `godot = "0.2"` is unchanged, and the `.gdextension` file did not change. The clauses that held still hold.
 
 **Earlier wording.** This entry replaced 4 sections on 2026-12-26; 1 of them said that they were not checked clause by clause or against the decision. Their full text, with test counts and moved line numbers, is in `git show 82fceb5d2:docs/adr/ADR-2165-the-xr-client-targets-godot-4-8-beta.md`; a pointer elsewhere in this record to a re-verification means that text.

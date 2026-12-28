@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: d40acfde3d141ee112a87db48bd6075e6cb61342
+verified_commit: 7e3f4b48eb2754f1f1d01fb30622f603f84175a9
 verified_paths: [xr-client/scenes/GraphScene.tscn, xr-client/scenes/HUD.tscn, xr-client/scripts/spatial_environment.gd, xr-client/scripts/xr_theme.gd, xr-client/scripts/hud.gd, xr-client/scripts/radial_menu.gd, xr-client/scripts/dwell_reticle.gd, xr-client/scripts/agent_avatar.gd, xr-client/materials/spatial_floor.gdshader, xr-client/materials/edge_flow.gdshader, xr-client/tests/spatial_visual_fixture.gd, xr-client/tests/unit/test_xr_visual_accessibility.gd]
 owner: jjohare
 review_trigger: Headset acceptance, a renderer change, or a change to graph instance channels and world-radius compensation.
@@ -80,7 +80,7 @@ Governed-path changes since `5c94c3cbd`:
 
 **Differs**
 
-- Low-cost quality hides the halos of an empty template, not those of the volumes that are drawn. (VC-HALOS-LOW-COST)
+- Low-cost quality hides the halos of an empty template, not those of the volumes that are drawn. (VC-HALOS-LOW-COST) *(Settled at `bf14bb69a`; see "Read since".)*
 
 The decision is not changed by this note. The ids are rows of the open-work register.
 
@@ -108,6 +108,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 **Read since, on 2026-12-26 unless a line says otherwise.** Only what had changed in the cited files was read, not every clause again. What a line says of a commit holds for that commit.
 
 - **`d40acfde3`.** `hud.gd` and `radial_menu.gd` take their second press from the shared `second_press.gd`, and a card for a spoken task can cover the panel, in the existing theme's colours. No scene, material or environment file changed. The clauses hold, with the difference listed earlier.
+- **`7e3f4b48e`, halos under low cost, status colours, draw order (read 2026-12-28).** `spatial_environment.gd` marks the halo template under low cost and `connection_volume_source.gd` hides the halos of each drawn volume by that mark, so low-cost quality now removes them as decided. `agent_avatar.gd` makes idle agents slate and gives done agents one colour. `radial_menu.gd` and `hud.gd` say in words that a second press came too soon. `GraphScene.tscn` adds a sorting offset to halos and beams. No screen-space effect, texture or renderer dependency is added. The clauses hold.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

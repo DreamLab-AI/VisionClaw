@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 530709ae76e8990342f58e0067a5c5d7692399cc
+verified_commit: 7e3f4b48eb2754f1f1d01fb30622f603f84175a9
 verified_paths: [src/config/security_profile.rs, src/main.rs]
 owner: jjohare
 review_trigger: adoption of a production deployment, or any change to the profile env vars (RBAC_PUBLIC_READS, PUBKEY_VISIBILITY_FILTER, RBAC_DEFAULT_ROLE)
@@ -267,7 +267,7 @@ Host runtime acceptance remains pending the operator's rebuild/restart.
 **Differs**
 
 - An undeclared profile is refused, not turned into multi-user-locked. That is stricter than decided and still waits for the owner's ratification. (VC-RECORDS-PROPOSED-BUT-BUILT)
-- The shipped compose file leaves the profile empty. (VC-PROFILE-PINS-UNCHECKED)
+- The shipped compose file leaves the profile empty. (VC-PROFILE-PINS-UNCHECKED) **In part settled at `bd7b63eb2`:** Compose still passes it empty, but the production template names one and the launcher requires one.
 - The boot receipt carries no image digest, source revision or feature list, and no test runs the program to that point. (VC-CHECKS-PROMISED-NOT-RUN) **In part settled on 2026-12-28:** `tests/startup_refusals.rs` runs the program to the check; the receipt is unchanged.
 - A release build whose `APP_ENV` is not set starts under a declared profile, although the profile's table asks for `production`. (VC-PROFILE-PINS-UNCHECKED) **Settled on 2026-12-28:** it is refused.
 - The checks are not in step with SECURITY-profiles: its table also pins `APP_ENV` and `MEMORY_CLOUD_EXCLUDE_NAMESPACES`, and neither is checked at the start. (VC-PROFILE-PINS-UNCHECKED) **Settled on 2026-12-28:** both are checked.
@@ -286,6 +286,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 
 - **`d40acfde3`.** `src/main.rs` adds one filter to the log, before the profile is checked. The check, its place before the listener opens and the variables it reads did not change. The five differences recorded on 2026-12-26 stand. The other clauses hold.
 - **`530709ae7`, the class of a case leaves the log.** `main.rs` gives the log's writer one more step (`log_filter::without_case_names`), which replaces the class in the id of an elevation case. The profile and its flags are logged as before, and the assertion still comes before the server listens.
+- **`7e3f4b48e`, the settings match the pins (read on 2026-12-28).** The assertion moved to just after the data directory is claimed (`main.rs`, before the listener and any store), and checks `APP_ENV` and the exclusion list as the amendment below says. `bd7b63eb2` then changed the settings that amendment describes: see the paragraph added to it. The undeclared profile being refused and the boot receipt's missing digest stand. The other clauses hold.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 
@@ -308,4 +309,10 @@ The shipped compose file and `env.production.template` set neither a profile nor
 production start from them is refused, as it already was for the missing profile. A deployment that
 declares a profile has to set `APP_ENV=production` as well. That also turns on the CORS lockdown of
 `main.rs`. Compose and the templates are the owner's to change.
+
+**Changed the same day (`bd7b63eb2`, approved by the owner on 2026-12-28).** The Compose production
+service sets `APP_ENV=production`. `env.production.template` sets it too and names
+`multi-user-locked` with that profile's flags; the owner's public key is left empty, to be filled in
+before the first start. Compose still passes the profile through with no default, and
+`scripts/launch.sh` refuses production `up` or `restart` unless it names a known one.
 

@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: 7e3f4b48eb2754f1f1d01fb30622f603f84175a9
 verified_paths: [scripts/dev-entrypoint.sh, docker-compose.unified.yml, scripts/rust-backend-wrapper.sh, scripts/lib/dev-inputs.sh, scripts/launch.sh]
 owner: jjohare
 review_trigger: a dev-loop turnaround that makes on-start compilation intolerable, or a move to pre-baked dev binaries by default
@@ -161,8 +161,8 @@ when an `include_str!` or `include_bytes!` names a file the inventory does not c
 
 **Differs**
 
-- `SKIP_RUST_REBUILD=true` selects a binary that the development image does not contain, so the wrapper stops. (VC-BUILD-INPUTS-EMBEDDED)
-- The list of build inputs leaves out files compiled in with `include_str!`: `data/relations.yaml`, `shapes/*.shacl.ttl`, `migrations/sparql/*.rups`. A change to one of them alone does not rebuild. (VC-BUILD-INPUTS-EMBEDDED)
+- `SKIP_RUST_REBUILD=true` selects a binary that the development image does not contain, so the wrapper stops. (VC-BUILD-INPUTS-EMBEDDED) **Settled at `d6d1b78a8`.**
+- The list of build inputs leaves out files compiled in with `include_str!`: `data/relations.yaml`, `shapes/*.shacl.ttl`, `migrations/sparql/*.rups`. A change to one of them alone does not rebuild. (VC-BUILD-INPUTS-EMBEDDED) **Settled at `d6d1b78a8`.**
 
 The decision is not changed by this note. The ids are rows of the open-work register.
 
@@ -176,10 +176,14 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - The wrapper builds with cargo --profile dev-runtime and features gpu,ontology,dev-auth. (`scripts/rust-backend-wrapper.sh:42`)
 - dev-runtime inherits release and enables debug assertions and overflow checks. (`Cargo.toml:309-315`)
 - The binary and build stamp are separate from release outputs. (`scripts/rust-backend-wrapper.sh:39`)
-- Production does not recompile on start. (`scripts/production-startup.sh`, `prod-entrypoint.sh`)
+- Production does not recompile on start. (`scripts/production-startup.sh`)
 - A broken tree fails loudly and does not run an old binary. (`scripts/rust-backend-wrapper.sh:124`)
 - 2026-10-07: root build files are published to .dev-inputs, verified and installed at boot, before each build and by a watcher; only the directory is mounted, read-only. (`scripts/lib/dev-inputs.sh`, `docker-compose.unified.yml:206-211`)
 - launch.sh publishes on build, start, restart and redeploy; git hooks republish; redeploy refuses prod and compose drift. (`scripts/launch.sh:464`, `scripts/tests/test-dev-inputs.sh`)
+
+**Read since, on 2026-12-28.** Only what had changed in the cited files was read, not every clause again. What a line says of a commit holds for that commit.
+
+- **`7e3f4b48e`, a skipped rebuild and embedded files (read on 2026-12-28).** Both differences of 2026-12-26 are settled at `d6d1b78a8`: with `SKIP_RUST_REBUILD=true` the wrapper keeps `target/dev-runtime/visionclaw-server`, the last build's binary (`rust-backend-wrapper.sh:135`), and `scripts/lib/build-inputs.sh` now names `relations.yaml`, `*.shacl.ttl`, `*.rups` and `context-v1.jsonld`; the other `include_str!` of data files under `src/` and `crates/` found by search are in tests or are documentation. `launch.sh` gains two checks (a profile for production, a warning for a published development server) that touch neither publishing nor redeploy, and Compose changes no mount. `scripts/prod-entrypoint.sh` is deleted, so `production-startup.sh` is the only production start script and it does not compile. The clauses hold.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

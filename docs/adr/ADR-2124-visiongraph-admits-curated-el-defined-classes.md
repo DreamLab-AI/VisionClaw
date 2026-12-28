@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 6791e1e6eb2eb4af64437185dd16b118556b6f7a
+verified_commit: 7e3f4b48eb2754f1f1d01fb30622f603f84175a9
 verified_paths: [crates/vault-core/src/definition.rs, crates/vault-core/src/lib.rs, crates/vault-core/src/vocabulary.rs, crates/vault/src/whelk.rs, crates/vault/src/build/turtle.rs, crates/vault/src/build/mod.rs, crates/vault/src/validate.rs, crates/vault/src/model.rs, crates/vault/src/projection.rs, crates/vault/tests/defined_classes.rs]
 owner: jjohare
 review_trigger: the first `defines-as` key accepted into ontology/vocabulary.yaml; a corpus build whose wall time with Restrictions::Relevant exceeds the CI budget; any proposal to emit a non-EL class expression
@@ -110,7 +110,7 @@ Still not done: **the server does not read `defines-as`.** Its axiom model (`Owl
 
 **Differs**
 
-- What follows from a definition does not reach the inferred links: the build uses a plain walk over the subclass links, and the server does not read `defines-as`. (VC-DEFINED-CLASSES-NOT-INFERRED)
+- What follows from a definition does not reach the inferred links: the build uses a plain walk over the subclass links, and the server does not read `defines-as`. (VC-DEFINED-CLASSES-NOT-INFERRED) **Settled for the build at `01c171b6c`**; the server still does not read `defines-as` (note of 2026-12-28).
 
 The decision is not changed by this note. The ids are rows of the open-work register.
 
@@ -137,6 +137,7 @@ Change of 2026-12-26 (`b4ebfd738`): the credential loop of `validate.rs` now ask
 
 - **`e3a1adb8e`, vault follow-ups.** `crates/vault-core/src/lib.rs` declares two modules, `history` and `verify`. Defined classes, the vocabulary and the reasoner are untouched. The clauses hold.
 - **`6791e1e6e`, `mature` stays `mature` (read on 2026-12-27).** `turtle.rs` changed in the list of maturity levels and in a test. How defined classes are written did not change.
+- **`7e3f4b48e`, definitions reach the build's inferred links (`01c171b6c`; 2026-12-28).** `closure::compute_with` adds Whelk's entailments, as inferred ancestors only and never as direct parents, when the corpus defines a class, so decision 5 is now met for the build's edge projection. Nothing is written back to a page. The refusals of `vault validate`, the `Relevant` mode and its cap did not change. The clauses hold; the server's half of the point under **Differs** stands.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: d40acfde3d141ee112a87db48bd6075e6cb61342
+verified_commit: 7e3f4b48eb2754f1f1d01fb30622f603f84175a9
 verified_paths: [src/services/nostr_identity_verifier.rs, src/handlers/presence_handler.rs, src/utils/public_origin.rs, crates/visionclaw-xr-presence/src/ports/mod.rs, xr-client/rust/src/presence.rs, xr-client/rust/src/signer.rs, xr-client/rust/src/transport.rs, tests/presence_relay.rs, tests/presence_sign_in.rs]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first session of a headset with a deployed server; a remote signer (ADR-2233) signing in to rooms; a change to how the server knows its own addresses
@@ -75,6 +75,7 @@ Run on 2026-12-24 at the `verified_commit`.
 - **`9ec74c381`, the owner's answers.** `tests/presence_sign_in.rs` gained one test, `nginx_never_drops_the_dialled_port`: every route of both nginx files that leads to the server passes the host as it was dialled, the pod routes and the sockets included; only the health checks and the certificate challenge, which nobody signs, are left out (ADR-2274). The tests of this record's clauses are unchanged and pass. They hold.
 - **`c72761509`, after the review.** `tests/presence_sign_in.rs`: the test of the proxy files now reads every route that leads to the server, and found one that did not pass the dialled host, `/ws/mcp-relay` in the development file. It does now (ADR-2274). The tests of this record's clauses are unchanged and pass. They hold.
 - **`d40acfde3`.** `signer.rs` builds the sign-in event and the new confirmation of a task (kind 27262) with one function; the sign-in's tags are unchanged. The server checks the kind, so neither passes for the other. The clauses hold.
+- **`7e3f4b48e`, the event is built by the `nostr` crate (read 2026-12-28).** `signer.rs` takes the event id, its serialisation and base64 from libraries, with a test that fixes the bytes; the sign-in's kind and tags are unchanged. `transport.rs` and `presence.rs`: without a readable key there is no room session and no made-up identity, which agrees with item 6. The clauses hold.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

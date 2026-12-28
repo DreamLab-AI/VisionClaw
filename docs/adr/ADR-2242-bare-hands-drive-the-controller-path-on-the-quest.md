@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: d40acfde3d141ee112a87db48bd6075e6cb61342
+verified_commit: 7e3f4b48eb2754f1f1d01fb30622f603f84175a9
 verified_paths: [xr-client/rust/src/hand_gesture.rs, xr-client/scripts/hand_input.gd, xr-client/scripts/headset_config.gd, xr-client/addons/visionclaw_quest/quest_export.gd]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first session on a Quest 3; a change to the controller press thresholds; the first APK
@@ -60,7 +60,7 @@ An open palm brings the panel at 0.46 of its size and distance, not 0.55: Meta p
 **Differs**
 
 - Whether a grip takes the panel also depends on whether it is a hand (`graph_scene.gd:4352`), a fifth exception. (VC-RECORDS-WORDING) **Wording corrected on 2026-12-28.**
-- If a headset can neither read nor make its key, it falls back to the development sign-in, which release builds refuse. (VC-HEADSET-KEY-FALLBACK)
+- If a headset can neither read nor make its key, it falls back to the development sign-in, which release builds refuse. (VC-HEADSET-KEY-FALLBACK) **Settled at `1a7bf8fb8`:** the client has no development sign-in; it sends nothing signed and says what to do.
 
 The decision is not changed by this note. The ids are rows of the open-work register.
 
@@ -94,6 +94,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 **Read since, on 2026-12-26 unless a line says otherwise.** Only what had changed in the cited files was read, not every clause again. What a line says of a commit holds for that commit.
 
 - **`d40acfde3`.** In `hand_gesture.rs` the least downward angle for aiming a teleport shrinks as the reach grows, and `graph_scene.gd` keeps the landing within the walls of an entered room. The hold of 0.25 s, turning, and a resting hand that moves nobody are unchanged. The clauses hold; how it feels in a headset cannot be judged from source.
+- **`7e3f4b48e`, no sign-in without a key (read 2026-12-28).** `headset_config.gd` returns a secret only if it can be read and records why when it cannot; `transport.rs` and `graph_scene.gd` then sign nothing. Item 6 holds: the key is made on the device, stays there, and there is no dev bearer to fall back to. The gestures and the Quest defaults are untouched. The clauses hold.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

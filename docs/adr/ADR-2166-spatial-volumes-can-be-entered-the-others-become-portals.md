@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2158]
-verified_commit: d40acfde3d141ee112a87db48bd6075e6cb61342
+verified_commit: 7e3f4b48eb2754f1f1d01fb30622f603f84175a9
 verified_paths: [xr-client/scripts/space_portals.gd, xr-client/scripts/spatial_volume.gd, xr-client/scripts/emulated_volume.gd, xr-client/scripts/volume_arrangement.gd, xr-client/scripts/graph_scene.gd, xr-client/scripts/hud.gd, xr-client/scripts/hud_show_pages.gd, xr-client/scripts/xr_prefs.gd, xr-client/materials/portal_membrane.gdshader]
 owner: jjohare
 review_trigger: the first headset session with Enter used (stereo membranes, 90 Hz with an entered 6 m room, comfort of the dim); or XE merging FrameBudgetPass.set_volume_weights
@@ -105,6 +105,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 **Read since, on 2026-12-26 unless a line says otherwise.** Only what had changed in the cited files was read, not every clause again. What a line says of a commit holds for that commit.
 
 - **`d40acfde3`.** `space_portals.gd` gained `within_walls`, which only answers a question; `graph_scene.gd` and `hud.gd` changed elsewhere. Entering, leaving, the ring and its refusals are untouched. The clauses hold, with the differences listed earlier.
+- **`7e3f4b48e`, a headset taken off, three control names (read 2026-12-28).** `graph_scene.gd`: a headset that is not worn takes no box grip or node, and taking it off releases what was held, which agrees with item 5 as amended. `hud_show_pages.gd` renames three controls and leaves Enter and Leave. `hud.gd` gains notices. `space_portals.gd` did not change. The clauses hold, with the differences listed earlier.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

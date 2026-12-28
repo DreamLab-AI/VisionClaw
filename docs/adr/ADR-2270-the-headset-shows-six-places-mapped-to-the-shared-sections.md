@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: d40acfde3d141ee112a87db48bd6075e6cb61342
+verified_commit: 7e3f4b48eb2754f1f1d01fb30622f603f84175a9
 verified_paths: [xr-client/scripts/hud_ia.gd, xr-client/scripts/hud.gd, xr-client/scripts/hud_widgets.gd, xr-client/scripts/hud_state_button.gd, xr-client/scripts/node_menu.gd, xr-client/scripts/radial_menu.gd, xr-client/scripts/back_history.gd, xr-client/scripts/voice_card.gd, xr-client/data/ia.json]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first person to use the panel in a headset; a section added to or taken from ia.json; a control that finds no place
@@ -69,8 +69,8 @@ All others were rewritten for the new places.
 
 **Differs**
 
-- Several controls have other words than the desktop, among them "Demonstration" and "Space between planes". (VC-MENUS-PARTLY-BUILT)
-- Some messages of a failure do not say what to do. (VC-MENUS-PARTLY-BUILT)
+- Several controls have other words than the desktop, among them "Demonstration" and "Space between planes". (VC-MENUS-PARTLY-BUILT) **In part settled at `aa72b55a3`:** those two are now "Agent demo" and "Plane spacing"; not every control was compared again.
+- Some messages of a failure do not say what to do. (VC-MENUS-PARTLY-BUILT) **In part settled at `aa72b55a3`:** the failures changed there now say what to do; not every message was compared again.
 - Not everything that can be pressed can be said. (VC-MENUS-PARTLY-BUILT)
 
 The decision is not changed by this note. The ids are rows of the open-work register.
@@ -96,6 +96,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 **Read since, on 2026-12-26 unless a line says otherwise.** Only what had changed in the cited files was read, not every clause again. What a line says of a commit holds for that commit.
 
 - **`d40acfde3`.** `hud.gd`, `radial_menu.gd` and `ia.json` changed without a new place or page, and the node menu's positions are the same. Clause 7 now names its one exception, a confirmed task, which puts a card on the forum's board (ADR-2262, decision 11). The other clauses hold, with the differences listed earlier.
+- **`7e3f4b48e`, the desktop's words, Motion and next steps (read 2026-12-28).** `hud.gd` and its pages rename controls, add the Motion stepper to Layout, say what to do after a failure and when a press came too soon. `radial_menu.gd` shows "too soon" on the button and keeps "for everyone"; its places are unchanged. `ia.json` drops three rows removed from the desktop and keeps all seven sections. The clauses hold, with the differences listed earlier.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

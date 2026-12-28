@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: a9a594029de16100a30715665d80e65424d6f34d
+verified_commit: 7e3f4b48eb2754f1f1d01fb30622f603f84175a9
 verified_paths: [crates/vault/Cargo.toml, crates/vault-core/Cargo.toml, crates/vault/src/certificate.rs, crates/vault/src/propose.rs, crates/vault/src/main.rs, crates/vault-core/src/proposal.rs, crates/vault/tests/certificate_oo_cert.rs, crates/visionclaw-ontology/shapes/ontology-class.shacl.ttl, crates/visionclaw-ontology/src/services/jsonld_validator/shacl.rs]
 owner: jjohare
 review_trigger: "Activation (staged → live): the `vault certify` step of ontology-publish.yml exiting 0 on a published generation. Review: the emitter putting a restriction or an equivalence on the subclass side of rdfs:subClassOf (Whelk parity would no longer be structural), a new release of the oo-cert checker changing the oo-cert/1 grammar, or `vault certify` exiting 1 on a published generation"
@@ -126,6 +126,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - **`6d39237a8`, tasks and results by headset (2026-12-25).** `nostr-bbs-core` goes from 1.0.0-beta.23 to beta.27, for the forum's own check of a card. Certificates are untouched.
 
   **Not checked clause by clause.** Checked by reading the diff.
+- **`7e3f4b48e`, the independent check can be required (2026-12-28).** `certificate_oo_cert.rs` fails instead of skipping when `OO_CERT_REQUIRED` is set, and `ci.yml` sets it with the pinned checker, so decision 1 holds and CI now runs the check. The publishing workflow has since moved from `vault certify` to the certificate `ontomark build` writes, checked by the same `oo-cert`; `vault certify` itself (decision 2) is unchanged, and the lines above that say the publish job runs it are of their day. The clauses of the Decision hold.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

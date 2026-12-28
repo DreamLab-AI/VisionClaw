@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: ef9e23e50d0fb86a6c6d6a8fdeeb9122676f09f6
+verified_commit: 7e3f4b48eb2754f1f1d01fb30622f603f84175a9
 verified_paths: [crates/visionclaw-gpu/build.rs, crates/visionclaw-gpu/src/ptx_policy.rs, crates/visionclaw-gpu/src/ptx_loader.rs]
 owner: jjohare
 review_trigger: host driver gains support for a newer PTX ISA, or nvcc changes its .version emission
@@ -239,8 +239,8 @@ Test: `crates/visionclaw-gpu/tests/gpu_build_fails_loudly.rs`.
 
 **Differs**
 
-- Without `nvcc` the build stops at the native objects (`build.rs:342`), and a clean checkout has no compiled kernels to fall back on. (VC-BUILD-WITHOUT-NVCC)
-- The production image compiles the kernels in a stage of its own, past the checks of `build.rs`. (VC-BUILD-WITHOUT-NVCC)
+- Without `nvcc` the build stops at the native objects (`build.rs:342`), and a clean checkout has no compiled kernels to fall back on. (VC-BUILD-WITHOUT-NVCC) **Settled at `fcd6fa059`:** there is no fallback, as the amendment of 2026-12-28 decides.
+- The production image compiles the kernels in a stage of its own, past the checks of `build.rs`. (VC-BUILD-WITHOUT-NVCC) **Settled at `fcd6fa059`:** the image ships the PTX that `build.rs` compiled and checked (`Dockerfile.production:128-130`, `:197`).
 
 The decision is not changed by this note. The ids are rows of the open-work register.
 
@@ -255,6 +255,10 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - Amended: a PTX identity mismatch stops GPU physics but not the server (`src/actors/gpu/force_compute_actor.rs:1174-1192`, `src/actors/gpu/gpu_resource_actor.rs:89-117`)
 - Amended: unified PTX loaded from a file must declare a 212-byte c_params; PTX compiled at run time is not checked for it (`crates/visionclaw-gpu/src/ptx_loader.rs:361-373`)
 - Amended: no PTX is embedded in the binary (by search)
+
+**Read since, on 2026-12-28.** Only what had changed in the cited files was read, not every clause again. What a line says of a commit holds for that commit.
+
+- **`7e3f4b48e`, no PTX fallback (`fcd6fa059`, `4c93863fd`).** `build.rs` runs `nvcc` for every kernel and stops on a missing or failing one; the ISA rewrite, the validation and the manifest remain, and each manifest line says `provenance=compiled`. `ptx_loader.rs` tries the baked path, the module's variable, then `IMAGE_PTX_DIR`, after the identity check, and still refuses a unified file whose `c_params` is not 212 bytes. That is what the amendment of 2026-12-28 says. The two clauses under **Holds** on the fallback paths, and on a panic when neither yields PTX, are replaced by it; the others hold.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

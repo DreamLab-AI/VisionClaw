@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: fa820b71f71e8af6ab64c221d3f048fa6775bba2
+verified_commit: 7e3f4b48eb2754f1f1d01fb30622f603f84175a9
 verified_paths: [crates/vault-core/src/promotion.rs, crates/vault-core/src/visibility.rs, crates/vault-core/src/page.rs, crates/vault-core/tests/ontomark_adversarial.rs, crates/vault-core/tests/visibility_rule.rs, crates/vault/src/projection.rs, crates/vault/src/build/publish.rs, crates/vault-core/src/roster.rs, crates/vault-core/src/lifecycle.rs, crates/vault-core/src/principal.rs, crates/vault-core/tests/ontomark_v3_parity.rs, crates/visionclaw-domain/tests/ontomark_v3_parity.rs, crates/vault/tests/journal_source_target.rs, crates/vault-core/src/vocabulary.rs, crates/vault-core/src/okf.rs, crates/vault/tests/vocabulary_2_refused.rs]
 owner: jjohare
 review_trigger: a vocabulary version after 3, or the corpus sync being taught to honour authored clocks
@@ -152,6 +152,7 @@ Later on 2026-12-26: The same method now reads the header value by value instead
 - **`e3a1adb8e`, vault follow-ups.** `crates/vault-core/src/roster.rs` gained `Roster::with_human`: a signed change is made again under the roster as it was when a signer has since left it. How a header's actors are read and who counts as human for a new review did not change. The clauses hold, with the points under **Differs**.
 
 - **`4f0f2d92a`, merged with the small repairs.** The rule that a generator is never human (`resolve_did`) and `Roster::with_human` met in a merge. A principal's own key is matched before a generator's, so a past signer counted as human stays so while a signed change is made again, also if the roster files that key as a process today. Read in `roster.rs` and in its two callers in `verify.rs`. The clauses hold, with the points under **Differs**.
+- **`7e3f4b48e`, the adversarial bundle of ontomark v0.17.2 (`4a2349442`; 2026-12-28).** `ontomark_adversarial.rs` now tests publication against contract 4, fifteen pages, with the same expectation with and without a vocabulary. `vocabulary.rs` only names its default namespace; how a vocabulary older than 3 is refused did not change. The clauses hold, with the second point under **Differs**.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

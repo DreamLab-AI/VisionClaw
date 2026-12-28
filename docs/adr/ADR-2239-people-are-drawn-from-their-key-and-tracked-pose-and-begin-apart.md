@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: 7e3f4b48eb2754f1f1d01fb30622f603f84175a9
 verified_paths: [xr-client/scripts/person_look.gd, xr-client/scripts/start_spot.gd, xr-client/scripts/avatar.gd, xr-client/scenes/Avatar.tscn, xr-client/rust/src/presence.rs]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first session with two headsets; a change to the domain palette or agent colours; body tracking or colocation
@@ -74,6 +74,10 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - The rig is never moved after the user has moved it or while they hold something (`graph_scene.gd`)
 - Nothing on the wire changes for the starting spot (`start_spot.gd`, `xr-client/rust/src/presence.rs`)
 - A settled person who loses the connection and returns is not moved (`start_spot.gd`)
+
+**Read since, on 2026-12-28.** Only what had changed in the cited files was read, not every clause again. What a line says of a commit holds for that commit.
+
+- **`7e3f4b48e`, one of the eight colours (read 2026-12-28).** `person_look.gd` moves the fifth colour to `#b4759c`, clear of the idle agents' slate; the choice of colour and marking from the key is as it was. `presence.rs` changes a comment. The clauses hold.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

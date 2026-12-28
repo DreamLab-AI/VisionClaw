@@ -9,7 +9,7 @@ evidence_class: source+test
 acceptance_boundary: mono desktop and headless on HP (Godot 4.6.1 and 4.8-beta2); not stereo, headset or both-eye fill rate
 supersedes: []
 superseded_by: []
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: 7e3f4b48eb2754f1f1d01fb30622f603f84175a9
 verified_paths: [xr-client/rust/src/frame_budget.rs, xr-client/scripts/frame_budget_pass.gd, xr-client/scripts/eye_candy.gd, xr-client/scripts/emulated_volume.gd, xr-client/scripts/spatial_environment.gd, xr-client/perf/benchmark.gd, xr-client/perf/gpu_time_probe.gd]
 owner: jjohare
 review_trigger: A headset session that measures both eyes, or any change to the renderer, the frame budget or the comfort switches.
@@ -88,6 +88,10 @@ The owner accepted a splat account beside the extras allowance. `FrameCaps` gain
 - The GEM_MIN floor holds in the split unless the volumes' floors together exceed the gem cap (`frame_budget.rs:646`)
 - Splat triangles stay outside the limit; at most 2 splat calls are reserved before extras are priced (`frame_budget.rs:378`)
 - The splat tier has its own governor with the same thresholds and a frame-time ceiling of tier 2 (`xr-client/rust/src/splat_governor.rs`)
+
+**Read since, on 2026-12-28.** Only what had changed in the cited files was read, not every clause again. What a line says of a commit holds for that commit.
+
+- **`7e3f4b48e`, halos under low cost (read 2026-12-28).** `spatial_environment.gd` marks the halo template when low-cost visuals are on, so that each volume hides its own halos too. Halos are not one of the extras of this record. The comfort switches reach the extras as before, and tiers, prices and the allowance are untouched. The clauses hold.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 
