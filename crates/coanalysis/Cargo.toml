@@ -17,6 +17,11 @@ aho-corasick = "1"
 vault-core = { path = "../vault-core" }
 # Used by `src/inferred.rs` alone, for the structural subclass closure.
 vault = { path = "../vault", default-features = false }
+# The bundle of candidates (ADR-2280), shared with the server and the headset.
+visionclaw-candidate = { path = "../visionclaw-candidate" }
+# For `page_name_from_repo_path` alone, so that a bundle names a page as the
+# server does. It does not link the server.
+visionclaw-domain = { path = "../visionclaw-domain" }
 # Seeded generators (PROTOCOL.md section 12). The 0.8 line, already in the
 # lockfile; its integer draws are part of the registered procedure.
 rand = { version = "0.8", default-features = false }

@@ -3,12 +3,15 @@
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use coanalysis::bundle::{self, Request};
+use coanalysis::methods;
 use coanalysis::run::synthetic::{self, Effort, Row};
 use coanalysis::run::{
     crates_dir, execute, publish, Design, Ending, Folder, Freeze, Git, Ledger, Private, Subject,
     PUBLIC_REMOTE, REGISTERED_SNAPSHOT, RESULTS_PATH,
 };
 use coanalysis::synth::Size;
+use visionclaw_candidate::Kind;
 
 const USAGE: &str = "\
 usage: coanalysis <command>
@@ -24,21 +27,34 @@ usage: coanalysis <command>
       Log a run that ended after `scoring` without logging its own crash.
   publish --private <dir> [--remote origin]
       Publish a finished run whose results could not be pushed.
-  synthetic-vault --row <row> --out <empty dir>
-      Write the full vault of a row of section 14, marked for a rehearsal.
+  synthetic-vault --row <row> --out <empty dir> [--size full|small]
+      Write the vault of a row of section 14, marked for a rehearsal.
   synthetic-tests [--rows <row>,<row>] [--vaults 20] [--size full|small] [--out <file>]
       The rows of section 14 that need whole vaults, as a Markdown table.
+  bundle --snapshot <dir> --method NL|SN|NM|KW|TS --kind missing-link|open-chain
+         --k <K> --seed <n> --out <file> [--ranks <file>]
+         (--synthetic | --i-know-this-is-the-real-corpus)
+      Write the candidate bundle of one method, for the server to load. A real
+      corpus is refused until the registered run is logged as complete.
 ";
 
 type Failure = Box<dyn std::error::Error>;
 
-/// `--name value` pairs, each used once.
+/// Options that take no value.
+const SWITCHES: [&str; 2] = ["--synthetic", "--i-know-this-is-the-real-corpus"];
+
+/// `--name value` pairs and switches, each used once.
 struct Options(Vec<(String, String)>);
 
 impl Options {
     fn parse(arguments: &[String]) -> Result<Self, Failure> {
         let mut options = Vec::new();
-        for pair in arguments.chunks(2) {
+        let is_switch = |a: &&String| SWITCHES.contains(&a.as_str());
+        let (switches, valued): (Vec<&String>, Vec<&String>) =
+            arguments.iter().partition(is_switch);
+        options.extend(switches.into_iter().map(|s| (s.clone(), String::new())));
+        let valued: Vec<String> = valued.into_iter().cloned().collect();
+        for pair in valued.chunks(2) {
             match pair {
                 [name, value] if name.starts_with("--") && !value.starts_with("--") => {
                     options.push((name.clone(), value.clone()));
@@ -52,6 +68,10 @@ impl Options {
     fn take(&mut self, name: &str) -> Option<String> {
         let at = self.0.iter().position(|(n, _)| n == name)?;
         Some(self.0.remove(at).1)
+    }
+
+    fn switch(&mut self, name: &str) -> bool {
+        self.take(name).is_some()
     }
 
     fn need(&mut self, name: &str) -> Result<String, Failure> {
@@ -153,6 +173,65 @@ fn synthetic_tests(mut options: Options) -> Result<ExitCode, Failure> {
     })
 }
 
+fn size(options: &mut Options) -> Result<Size, Failure> {
+    match options.take("--size").as_deref() {
+        None | Some("full") => Ok(Size::Full),
+        Some("small") => Ok(Size::Small),
+        Some(other) => Err(format!("no size {other}").into()),
+    }
+}
+
+/// Bundles of a real corpus name its pages, so they stay out of the public
+/// repository (ADR-2280).
+fn outside_the_repository(file: &Path) -> Result<(), Failure> {
+    let crates = crates_dir();
+    let root = crates.parent().ok_or("the crate has no repository")?;
+    let folder = match file.parent() {
+        Some(folder) if !folder.as_os_str().is_empty() => folder,
+        _ => Path::new("."),
+    };
+    if folder.canonicalize()?.starts_with(root.canonicalize()?) {
+        return Err("a bundle of a real corpus is written outside the repository".into());
+    }
+    Ok(())
+}
+
+fn make_bundle(mut options: Options) -> Result<ExitCode, Failure> {
+    let snapshot = PathBuf::from(options.need("--snapshot")?);
+    let name = options.need("--method")?;
+    let method = methods::NAMES
+        .iter()
+        .position(|n| *n == name)
+        .ok_or_else(|| format!("no method {name}; there are {}", methods::NAMES.join(", ")))?;
+    let request = Request {
+        method,
+        kind: options.need("--kind")?.parse::<Kind>()?,
+        limit: options.need("--k")?.parse()?,
+        seed: options.need("--seed")?.parse()?,
+        synthetic: options.switch("--synthetic"),
+        real_corpus: options.switch("--i-know-this-is-the-real-corpus"),
+    };
+    let out = PathBuf::from(options.need("--out")?);
+    let ranks = options.take("--ranks").map(PathBuf::from);
+    options.end()?;
+    if !request.synthetic {
+        for file in std::iter::once(&out).chain(&ranks) {
+            outside_the_repository(file)?;
+        }
+    }
+    let made = bundle::make(&snapshot, &request)?;
+    std::fs::write(&out, made.bundle.to_json()?)?;
+    if let Some(ranks) = ranks {
+        std::fs::write(ranks, serde_json::to_string_pretty(&made.ranks)? + "\n")?;
+    }
+    println!(
+        "{} candidates of {} pairs scored",
+        made.bundle.candidates().len(),
+        made.scored
+    );
+    Ok(ExitCode::SUCCESS)
+}
+
 fn command(name: &str, mut options: Options) -> Result<ExitCode, Failure> {
     match name {
         "freeze" => {
@@ -187,9 +266,11 @@ fn command(name: &str, mut options: Options) -> Result<ExitCode, Failure> {
         "synthetic-vault" => {
             let row = row(&options.need("--row")?)?;
             let out = options.need("--out")?;
+            let size = size(&mut options)?;
             options.end()?;
-            synthetic::write(&row.spec(Size::Full), Path::new(&out))?;
+            synthetic::write(&row.spec(size), Path::new(&out))?;
         }
+        "bundle" => return make_bundle(options),
         "synthetic-tests" => return synthetic_tests(options),
         _ => return Err(USAGE.into()),
     }

@@ -1,0 +1,20 @@
+{
+  "note": "Files of a knowledge vault and the page name the server gives each, null where the file is no page. `named` is false where two files get one name, so that no candidate may name either.",
+  "base": "knowledge",
+  "files": [
+    { "path": "Plain Name.md", "name": "Plain Name", "named": true },
+    { "path": "Vell___Frame.md", "name": "Vell/Frame", "named": true },
+    { "path": "Quux%2FLamp.md", "name": "Quux/Lamp", "named": true },
+    { "path": "Zorb%2fBell.md", "name": "Zorb/Bell", "named": true },
+    { "path": "Nested/Glint.md", "name": "Nested/Glint", "named": true },
+    { "path": "Dotted v1.2.md", "name": "Dotted v1.2", "named": true },
+    { "path": "Caf\u00e9 Vell.md", "name": "Caf\u00e9 Vell", "named": true },
+    { "path": "Cafe\u0301 Vell.md", "name": "Cafe\u0301 Vell", "named": true },
+    { "path": "Trail .md", "name": "Trail ", "named": true },
+    { "path": "Twin___Lamp.md", "name": "Twin/Lamp", "named": false },
+    { "path": "Twin%2FLamp.md", "name": "Twin/Lamp", "named": false },
+    { "path": "Ns___Deep___Page.md", "name": "Ns/Deep/Page", "named": false },
+    { "path": "Ns/Deep/Page.md", "name": "Ns/Deep/Page", "named": false },
+    { "path": "bak/Old Lamp.md", "name": null, "named": false }
+  ]
+}

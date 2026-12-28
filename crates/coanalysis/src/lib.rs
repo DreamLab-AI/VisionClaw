@@ -40,12 +40,16 @@
 //! * [`linksonly`] has sections 8.3 and 8.4.
 //! * [`run`] puts the stages in order, and lets them happen once (section 12).
 //!
+//! [`bundle`] is apart from the run: it writes the candidate bundle that the
+//! server loads (ADR-2280).
+//!
 //! Nothing here writes to the corpus.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
 pub mod balance;
+pub mod bundle;
 pub mod census;
 pub mod communities;
 pub mod corpus;
