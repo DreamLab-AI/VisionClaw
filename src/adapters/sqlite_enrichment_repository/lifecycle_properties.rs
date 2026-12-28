@@ -1542,23 +1542,18 @@ async fn step(repo: &SqliteEnrichmentRepository, m: &mut Model, ev: Ev) -> Resul
                 if let Some(first) = recorded.first() {
                     let id = m.next_id();
                     let action = if approve { "approve" } else { "reject" };
-                    rusqlite::Connection::open(&m.db)
-                        .unwrap()
-                        .execute(
-                            "INSERT INTO enrichment_supersession_inbox
-                                 (superseding_event_id, case_id, superseded_event_id,
-                                  event_json, signed_at_s, received_at_ms, state, reason)
-                             VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'refused', ?7)",
-                            rusqlite::params![
-                                id,
-                                c.case_id,
-                                first.superseded_event_id,
-                                event_json(&id, action),
-                                now_s(),
-                                now_ms(),
-                                "second_successor: kept by an earlier version"
-                            ],
-                        )
+                    let kept = ParkedSupersession {
+                        superseding_event_id: id.clone(),
+                        case_id: c.case_id.clone(),
+                        superseded_event_id: first.superseded_event_id.clone(),
+                        event_json: event_json(&id, action),
+                        signed_at_s: now_s(),
+                        received_at_ms: now_ms(),
+                        state: "refused".into(),
+                        reason: None,
+                    };
+                    repo.insert_raw_refusal(&kept, "second_successor: kept by an earlier version")
+                        .await
                         .unwrap();
                     m.legacy_sibling.insert(c.case_id.clone());
                     m.marker = ProcessMarker::fresh(now_ms() + 1);

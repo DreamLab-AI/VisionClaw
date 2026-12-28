@@ -3168,6 +3168,31 @@ impl SqliteEnrichmentRepository {
         .await
     }
 
+    /// Tests only: keep `p` in the inbox as refused for `reason` and leave
+    /// its case as it is, as an earlier version did.
+    pub async fn insert_raw_refusal(&self, p: &ParkedSupersession, reason: &str) -> Result<()> {
+        let (p, reason) = (p.clone(), reason.to_string());
+        self.immediate(move |tx| {
+            tx.execute(
+                "INSERT INTO enrichment_supersession_inbox
+                     (superseding_event_id, case_id, superseded_event_id, event_json,
+                      signed_at_s, received_at_ms, state, reason)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'refused', ?7)",
+                rusqlite::params![
+                    &p.superseding_event_id,
+                    &p.case_id,
+                    &p.superseded_event_id,
+                    &p.event_json,
+                    p.signed_at_s,
+                    p.received_at_ms,
+                    &reason
+                ],
+            )?;
+            Ok(Ok(()))
+        })
+        .await
+    }
+
     /// Tests only: insert a decision row as given (attributed or not, any
     /// event id) and move a pending case to its outcome. Production records
     /// decisions with [`Self::record_signed_decision`] and
