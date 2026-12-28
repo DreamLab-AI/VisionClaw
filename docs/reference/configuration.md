@@ -256,7 +256,7 @@ See [URN ↔ Solid mapping](urn-solid-mapping.md) and the
 | `MCP_RECONNECT_ATTEMPTS` | integer | `3` | MCP reconnect attempts. |
 | `MCP_RECONNECT_DELAY` | integer | `1000` | Reconnect delay (ms). |
 | `MCP_CONNECTION_TIMEOUT` | integer | `30000` | Connection timeout (ms). |
-| `BOTS_ORCHESTRATOR_URL` | string | unset | Agent/bots orchestrator URL. |
+| `BOTS_ORCHESTRATOR_URL`, `MANAGEMENT_API_URL` | string | unset | Not read by the server. The Management API is named by `MANAGEMENT_API_HOST` and `MANAGEMENT_API_PORT`. |
 | `CLAUDE_FLOW_HOST` | string | unset | Legacy name for `MCP_HOST`, still read; `MCP_HOST` wins when both are set. |
 
 **Correction (2026-09-05) — Perplexity is settings-sourced, not env-sourced.** This

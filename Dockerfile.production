@@ -116,7 +116,6 @@ ARG CUDA_ARCH=86
 # Now copy the REAL source code (overwrites the stubs from deps stage)
 COPY build.rs ./
 COPY src ./src
-COPY schema ./schema
 
 # Clean the root package so that the stubs of the deps stage cannot stand for it: COPY keeps the
 # host's file times, which may be older than what that stage built. The kernels are those that

@@ -14,7 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Production: a declared security profile now needs `APP_ENV=production`, and `launch.sh up prod` refuses to start without a
   known `VISIONCLAW_SECURITY_PROFILE`. `env.production.template` carries both; fill in the owner's public key (ADR-2038).
 - Compose and the templates name no agent host or decision service any more. If you use one, set `MCP_HOST`,
-  `MANAGEMENT_API_HOST`, `BOTS_ORCHESTRATOR_URL` or `AGENTBOX_SYSTEM_ONE_ENDPOINT` yourself. Unset or empty means there is none.
+  `MANAGEMENT_API_HOST` (and `MANAGEMENT_API_PORT` if it is not 9090) or `AGENTBOX_SYSTEM_ONE_ENDPOINT` yourself. Unset or
+  empty means there is none. The server does not read `MANAGEMENT_API_URL` or `BOTS_ORCHESTRATOR_URL`.
 - `ontomark apply` must be 0.17.3 or later: older versions refuse a proposal without an expiry. Update `vault` and the server together.
 - A GPU build needs `nvcc`. There is no fallback to old kernels.
 
