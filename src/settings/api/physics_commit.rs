@@ -87,20 +87,25 @@ pub(crate) async fn commit_physics<S: PhysicsSinks>(
     })
 }
 
-/// A layout reset: commit the canonical physics, then give the nodes new positions. `scatter`
-/// is not called unless the physics was committed.
-pub(crate) async fn reset_physics<S, F, Fut>(
+/// A layout reset: commit the canonical physics, `tell` everything else that follows them, then
+/// give the nodes new positions. Neither is called unless the physics was committed, and `tell`
+/// comes first because the new values stay in effect when `scatter` fails.
+pub(crate) async fn reset_physics<S, T, TFut, F, Fut>(
     sinks: &S,
     previous: &PhysicsSettings,
     reset: &PhysicsSettings,
+    tell: T,
     scatter: F,
 ) -> Result<(), String>
 where
     S: PhysicsSinks,
+    T: FnOnce() -> TFut,
+    TFut: std::future::Future<Output = ()>,
     F: FnOnce() -> Fut,
     Fut: std::future::Future<Output = Result<(), String>>,
 {
     commit_physics(sinks, previous, reset).await?;
+    tell().await;
     scatter().await.map_err(|e| {
         format!(
             "The physics settings were reset and saved, but positions were not re-randomised: {e}"
@@ -320,14 +325,23 @@ pub(crate) mod tests {
                 ..Fake::at(1.0)
             },
         ] {
-            let mut scattered = false;
-            reset_physics(&fake, &physics(1.0), &physics(2.0), || {
-                scattered = true;
-                async { Ok(()) }
-            })
+            let (mut told, mut scattered) = (false, false);
+            reset_physics(
+                &fake,
+                &physics(1.0),
+                &physics(2.0),
+                || {
+                    told = true;
+                    async {}
+                },
+                || {
+                    scattered = true;
+                    async { Ok(()) }
+                },
+            )
             .await
             .expect_err("not committed");
-            assert!(!scattered);
+            assert!(!told && !scattered);
             assert_eq!(fake.values(), [1.0; 3]);
         }
     }
@@ -335,12 +349,18 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn a_reset_whose_positions_were_refused_does_not_report_success() {
         let fake = Fake::at(1.0);
-        let why = reset_physics(&fake, &physics(1.0), &physics(2.0), || async {
-            Err("no nodes".to_string())
-        })
+        let told = std::cell::Cell::new(false);
+        let why = reset_physics(
+            &fake,
+            &physics(1.0),
+            &physics(2.0),
+            || async { told.set(true) },
+            || async { Err("no nodes".to_string()) },
+        )
         .await
         .expect_err("positions were not re-randomised");
         assert!(why.contains("no nodes"), "{why}");
+        assert!(told.get(), "the new physics is in effect, so it is told");
         assert_eq!(fake.values(), [2.0; 3]);
     }
 
