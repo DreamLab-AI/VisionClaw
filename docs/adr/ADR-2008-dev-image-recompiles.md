@@ -147,6 +147,14 @@ Reviewed the governed-path delta through `a45077526e9bad84163ccd0883c2fd1ff8a937
 
 Re-verified 2026-11-17 at c143ef890: `docker-compose.unified.yml` dev service: `VISIONCLAW_DEV_MODE` default reversed to `:-0` (the `:-1` the 2026-09-21 entry above records, ADR-2108, is superseded by ADR-2039) and ports 3001/4000 bound to `${VISIONCLAW_BIND:-127.0.0.1}`; this record makes no claim about it.
 
+## Amendment — 2026-12-28 (skipping the rebuild runs the last build; embedded files count)
+
+`SKIP_RUST_REBUILD=true` runs the binary the last build left in the target directory, which is where the
+development image's builds go; the wrapper stops only when there is none. The inputs that force a rebuild include
+the files the code embeds (`relations.yaml`, `*.shacl.ttl`, `*.rups`, `context-v1.jsonld`) and a change of CUDA
+host compiler (`NVCC_CCBIN`, `CUDAHOSTCXX`). `crates/visionclaw-integration-tests/tests/dev_build_inputs.rs` fails
+when an `include_str!` or `include_bytes!` names a file the inventory does not cover.
+
 ## Last check
 
 **Checked clause by clause on 2026-12-26 at `2092e3cfe`.** **The code differs from this record in the points below.** 8 clauses hold, 2 differ, 1 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
