@@ -368,7 +368,7 @@ describe('the hover ring is a function of the id hash', () => {
   });
 });
 
-describe('unmapped agentbox ids hover beside their target, never start from a knowledge node (R4)', () => {
+describe('unmapped agent ids hover beside their target, never start from a knowledge node (R4)', () => {
   it('the dev driver id 1000+a (agent flag) resolves to its marker, not to node 1000', () => {
     const id = (0x80000000 | 1003) >>> 0;
     push([{ sourceAgentId: id, targetNodeId: 7, actionType: AgentActionType.Query, timestamp: 0, durationMs: 1000 }]);

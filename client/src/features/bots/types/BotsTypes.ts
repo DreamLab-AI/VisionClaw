@@ -5,9 +5,9 @@ import type { AgentChainBadge, ChainPaymentEdgeInfo } from '../chain/chainPaymen
 export interface BotsAgent {
   id: string;
   /**
-   * Sovereign identity minted by agentbox at spawn (COM-14, ADR-125). When
+   * Sovereign identity minted by the agent runtime at spawn (COM-14, ADR-125). When
    * present it is the trust key that supersedes `id` (the task_id). Undefined
-   * until agentbox attaches it; wire key is snake_case `did_nostr` per the Rust
+   * until the agent runtime attaches it; wire key is snake_case `did_nostr` per the Rust
    * Agent serialisation.
    */
   did_nostr?: string;

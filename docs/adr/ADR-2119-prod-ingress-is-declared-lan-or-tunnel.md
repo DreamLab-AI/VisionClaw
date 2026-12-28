@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 7e3f4b48eb2754f1f1d01fb30622f603f84175a9
+verified_commit: e1739aa674237ee2adb8f60a18712523c3b6e8bd
 verified_paths: [scripts/launch.sh, docker-compose.unified.yml, crates/visionclaw-integration-tests/tests/prod_ingress.rs]
 owner: jjohare
 review_trigger: "Activation (staged → live): the first prod-profile start on the Trust DGX Spark (NHS residential 2026-11-03..05), LAN-only with the tunnel down. Review: a third ingress (reverse proxy, VPN, public port), any change to the prod pre-flight in scripts/launch.sh, or the cloudflared service's profiles"
@@ -106,6 +106,7 @@ Re-verified 2026-11-17 at c143ef890: `docker-compose.unified.yml` dev service: `
 **Read since, on 2026-12-28.** Only what had changed in the cited files was read, not every clause again. What a line says of a commit holds for that commit.
 
 - **`7e3f4b48e`, production names a profile (read on 2026-12-28).** `launch.sh` adds one refusal after the ingress checks: production `up` or `restart` needs a known `VISIONCLAW_SECURITY_PROFILE` (`bd7b63eb2`, ADR-2038), in both ingress modes. `prod_ingress.rs` gives its fixture a profile and adds a test of that refusal and one of the withdrawn relay's 410 in both proxies. The ingress declaration, the `tunnel` profile, the required secrets and the forbidden development settings are unchanged. Compose sets `APP_ENV=production` and drops unused variables. No test was run. The clauses hold.
+- **`e1739aa67`, comments no longer name Agentbox (read on 2026-12-28).** In `docker-compose.unified.yml` only comments changed; a YAML parser reads the same document before and after, and `docker compose config` was not run. The `prod_ingress` test target passed (13 tests). The clauses hold.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

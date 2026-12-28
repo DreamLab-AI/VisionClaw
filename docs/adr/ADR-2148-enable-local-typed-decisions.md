@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 7e3f4b48eb2754f1f1d01fb30622f603f84175a9
+verified_commit: e1739aa674237ee2adb8f60a18712523c3b6e8bd
 verified_paths: [docker-compose.unified.yml, crates/visionclaw-jev/src/edge.rs, src/handlers/jev_handler.rs, crates/visionclaw-jev/src/wire.rs]
 owner: operator
 review_trigger: "labelled confidence calibration setting the automatic thresholds (VISIONCLAW_JEV_AUTO_MIN_CONFIDENCE); the System One route moving off the shared agentbox proxy; any graph write or proposal approval driven by /api/jev/edge"
@@ -174,6 +174,7 @@ settings as shipped nothing is judged until an operator names a backend and decl
 **Read since, on 2026-12-28.** Only what had changed in the cited files was read, not every clause again. What a line says of a commit holds for that commit.
 
 - **`7e3f4b48e`, no endpoint in Compose (read on 2026-12-28).** `docker-compose.unified.yml` empties the endpoint default (`bd7b63eb2`), recorded in the amendment above; where the earlier holds name `agentbox:8094` they are of their day. The master switch, the merged block in the three services, the empty automatic threshold and the `ALLOW_CLOUD` defaults of 0 are unchanged, and `tests/deployment.rs` now expects nothing to be judged until an endpoint is named and declared local. The review trigger on moving off the shared proxy is met by that amendment. The other clauses hold; no test was run.
+- **`e1739aa67`, the note above the System One block (read on 2026-12-28).** In `docker-compose.unified.yml` the comment above `x-system-one-environment` now says that `STRATUM_DECISIONS=local` or `openjev` routes the consumers to the Stratum decision facade and that otherwise the endpoint is the operator's to set; four other comments drop the name Agentbox. The block's names, values and defaults (`:5-9`) are unchanged, a YAML parser reads the same document, and `cargo test -p visionclaw-jev`, whose `deployment.rs` reads this file, passed. The clauses hold.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

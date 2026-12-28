@@ -1,7 +1,7 @@
 # Extension fields for DRY configuration
-# System One (Jev): one route for every consumer. No endpoint is assumed: set
-# AGENTBOX_SYSTEM_ONE_ENDPOINT (the name is historical) to the proxy that holds the
-# vendor key, or a per-service <PREFIX>_JEV_ENDPOINT. Without one nothing is judged.
+# System One (Jev): one route for every consumer. No endpoint is assumed, and without one nothing
+# is judged. STRATUM_DECISIONS=local or openjev (scripts/launch.sh) routes the consumers to the Stratum
+# decision facade; otherwise set AGENTBOX_SYSTEM_ONE_ENDPOINT (historical name) or <PREFIX>_JEV_ENDPOINT.
 x-system-one-environment: &system-one-environment
   AGENTBOX_SYSTEM_ONE_PROXY: "${AGENTBOX_SYSTEM_ONE_PROXY:-1}"
   AGENTBOX_SYSTEM_ONE_ENDPOINT: "${AGENTBOX_SYSTEM_ONE_ENDPOINT:-}"
@@ -127,7 +127,7 @@ services:
       VAULT_ROOT: "${VAULT_ROOT:-/vault/visionGraph}"
       VAULT_BASE_PATHS: "${VAULT_BASE_PATHS:-knowledge,working}"
       # ADR-2106 amendment (2026-11-16) — pod ontology source, local like the
-      # corpus. scripts/ontology/build-local-release.sh (run in agentbox) builds
+      # corpus. scripts/ontology/build-local-release.sh (run where ontomark is installed) builds
       # the vault's committed HEAD into ~/workspace/.ontology-release, seen here
       # read-only through the /vault mount. The GitHub release `ontology-latest`
       # is parked (network-expensive); to use it again set ONTOLOGY_PULL_URL to
@@ -371,7 +371,7 @@ services:
   # ── Ontology Loom sidecar (Deployment B — VisionClaw ADR-135 D1 / PRD-025) ──
   # A portable ontology node with a stable, model-swappable façade. Co-located by
   # default (the usual all-on-one-machine case): reachable at http://loom:8080 on
-  # visionclaw_network by VisionClaw and agentbox — the email gateway binds
+  # visionclaw_network by VisionClaw and its neighbours — the email gateway binds
   # REASONER_BASE_URL=http://loom:8080/v1, so this is a REQUIRED in-network door,
   # not a CI convenience. The model is a URL behind the façade
   # (DISTILL_BACKEND_URL) — swap Gemma → Muse → next with zero consumer change.
@@ -563,8 +563,8 @@ services:
       - ${HOST_PROJECT_ROOT:-.}/stratum/sidecars:/repos/estate/stratum-extensions/sidecars:ro
       - ${HOST_PROJECT_ROOT:-.}/stratum/skills:/repos/estate/stratum-extensions/skills:ro
       # The rest of the VisionFlow estate, same source-only rule. The siblings
-      # are the agentbox workspace checkouts (host path of the
-      # multi-agent-docker_workspace volume; override with CODESCAPE_ESTATE_ROOT).
+      # are the workspace checkouts under CODESCAPE_ESTATE_ROOT (default: the host
+      # path of the multi-agent-docker_workspace volume).
       # Deliberately NOT mounted: build output (dist/, target/, public/ bundles),
       # loom's app/, data/ and uplift-results/, knowledgeGraph's archive/ and
       # dist/ (the published corpus: Codescape maps its explorer and tooling,
@@ -668,7 +668,7 @@ services:
       - codescape
 
 secrets:
-  # Bearer token for the agentbox activity-sink hook (ADR-2144). Generate once:
+  # Bearer token for the agent runtime's activity-sink hook (ADR-2144). Generate once:
   #   mkdir -p secrets && head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' > secrets/codescape-ingest-token
   # Compose validates a file secret only when a service that uses it is
   # selected; with the `codescape` profile off a missing file is harmless.

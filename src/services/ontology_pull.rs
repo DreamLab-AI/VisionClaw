@@ -3,7 +3,7 @@
 //! The source is a release directory: `index.jsonld`, `SHA256SUMS` and the
 //! four content files under one base URL. The default delivery is local
 //! (`file://`, ADR-2106 amendment 2026-11-16): `scripts/ontology/build-local-release.sh`
-//! builds the committed HEAD of the agentbox vault checkout into
+//! builds the committed HEAD of the vault checkout into
 //! `~/workspace/.ontology-release`, which the container sees read-only at
 //! `/vault/.ontology-release`. The `https://` source is the rolling GitHub
 //! release `ontology-latest` that `ontology-publish.yml` builds on dispatch;

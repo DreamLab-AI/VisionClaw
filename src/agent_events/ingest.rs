@@ -1,6 +1,6 @@
 //! `/wss/agent-events` — authenticated inbound `agent_action` ingest (ADR-059 §1, Phase 2).
 //!
-//! Closes the X2 consume-side gap. agentbox PUSHES `notifications/agent_action`
+//! Closes the X2 consume-side gap. The agent runtime PUSHES `notifications/agent_action`
 //! over this socket (`management-api/utils/agent-event-publisher.js`); before
 //! this handler VisionClaw had **no JSON consumer** for those pushes at all (see
 //! ADR-059 Design log, Finding 1 — the path was absent, not lossy). Every frame
@@ -22,7 +22,7 @@
 //!     `Edge` struct and must not be bolted onto the shipped beam render in
 //!     the same increment; see `agent_beam_actor.rs:327` for the CSR reason.
 //!
-//! Auth model: this is a **server-to-server** ingest socket (agentbox →
+//! Auth model: this is a **server-to-server** ingest socket (agent runtime →
 //! VisionClaw), not a browser socket. The upgrade passes the check every socket
 //! passes (`socket_flow_handler::ws_upgrade`): a signed `Authorization: Nostr`
 //! header or a live session, from an Editor or above. Programs send no Origin;
@@ -292,9 +292,9 @@ mod tests {
         )
     }
 
-    /// Shared fixture for the sending side (agentbox): one valid inbound frame
+    /// Shared fixture for the sending side: one valid inbound frame
     /// exactly as [`process_frame`] (parsing `AgentActionNotification`, then
-    /// `is_canonical`) accepts it. Agentbox should test its emitter against
+    /// `is_canonical`) accepts it. A sender should test its emitter against
     /// `tests/fixtures/agent_event_ingest_frame.json`; if this test needs the
     /// fixture changed, the wire contract has changed.
     #[test]

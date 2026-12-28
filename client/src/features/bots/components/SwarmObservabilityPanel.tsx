@@ -2,7 +2,7 @@
 //
 // A swarm-level aggregate view that mounts with the live poll data already carried by
 // `BotsDataContext`: agent list with status/health/workload, task success rate,
-// cost (tokens) and topology, MAST failure-tag counts when agentbox emits them,
+// cost (tokens) and topology, MAST failure-tag counts when the agent runtime emits them,
 // plus the `kg_backend_up` gauge and canary status from the LivenessHarness.
 //
 // Fires `CANARY-VC-D8-OBS` (one-shot) the first time it mounts with live poll
@@ -135,7 +135,7 @@ export const SwarmObservabilityPanel: React.FC<SwarmObservabilityPanelProps> = (
           <dd style={{ color: kgUp === true ? '#10b981' : kgUp === false ? '#f87171' : undefined }}>
             {kgUp === true ? 'answering' : kgUp === false ? 'not answering' : 'state not reported'}
           </dd>
-          {/* Rendered only when agentbox emits them. */}
+          {/* Rendered only when the agent runtime emits them. */}
           {mastTags && mastTags.length > 0 && (
             <>
               <dt className="text-muted-foreground">Failures</dt>

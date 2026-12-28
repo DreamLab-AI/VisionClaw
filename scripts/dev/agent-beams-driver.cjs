@@ -6,9 +6,17 @@
 // notifications/agent_action over /wss/agent-events. VISIONCLAW_URL must be an address
 // the server knows as its own (VISIONCLAW_PUBLIC_ORIGINS). usage: node beam-driver.cjs <minutes> [flagTargets=0|1]
 const fs = require('fs');
-const NM = process.env.BEAMS_NODE_MODULES || require('path').join(__dirname, '..', '..', 'agentbox', 'management-api', 'node_modules');
-const { finalizeEvent, generateSecretKey, getPublicKey } = require(NM + '/nostr-tools');
-const WebSocket = require(NM + '/ws');
+// nostr-tools and ws are declared in client/package.json: run `npm ci` in client/ first, or set
+// BEAMS_NODE_MODULES to another node_modules directory that holds both.
+const NM = process.env.BEAMS_NODE_MODULES || require('path').join(__dirname, '..', '..', 'client', 'node_modules');
+const need = (name) => {
+  try { return require(NM + '/' + name); } catch (e) {
+    console.error(`Cannot load ${name} from ${NM} (${e.code || e.message}). Run \`npm ci\` in client/, or set BEAMS_NODE_MODULES to a node_modules directory that holds nostr-tools and ws.`);
+    process.exit(1);
+  }
+};
+const { finalizeEvent, generateSecretKey, getPublicKey } = need('nostr-tools');
+const WebSocket = need('ws');
 const BASE = process.env.VISIONCLAW_URL || 'http://visionclaw_container:4000';
 const EVENTS = '/wss/agent-events';
 const sha256 = (text) => require('crypto').createHash('sha256').update(text).digest('hex');

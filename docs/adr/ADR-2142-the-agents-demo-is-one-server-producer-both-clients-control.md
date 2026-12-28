@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: [ADR-2020]
 superseded_by: []
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: e1739aa674237ee2adb8f60a18712523c3b6e8bd
 verified_paths: [src/actors/agent_demo_director.rs, src/actors/agent_roster_feed.rs, src/actors/agent_beam_actor.rs, client/src/features/bots/agentMarkerPass.ts, client/src/store/agentTargetStore.ts, client/src/features/bots/virtualAgents.ts, tests/fixtures/agents/real-agent-frames.v1.json]
 owner: jjohare
 review_trigger: "Activation (staged → live): the demo started from one client and observed running on the other (desktop and headset) against a backend built from main. Review: any change to the demo's events or ids, to who can start it, or to what reads the agent-action rail"
@@ -130,6 +130,10 @@ The desktop reads `blocked: true` on a `working` state frame (ADR-2266, decision
 - D8: the clients' own demo generators and legacy bots graph paths are deleted (`agent_demo_director.rs`)
 - Real agents: the roster feed sends identity and lifecycle state frames (5 s keep-alive, held finished agents, retired), and a state frame adds no beam, heat, drift or transcript line (`src/actors/agent_roster_feed.rs`, `src/actors/agent_beam_actor.rs`)
 - Agent updates and the mock-agents route need a signed-in caller (`src/handlers/bots_handler.rs:128-160`, `src/handlers/bots_visualization_handler.rs:270`)
+
+**Read since, on 2026-12-28.** Only what had changed in the cited files was read, not every clause again. What a line says of a commit holds for that commit.
+
+- **`e1739aa67`, comments no longer name Agentbox.** Only comments changed in `src/actors/agent_roster_feed.rs` ("The live Management API lists only running tasks", twice), `src/actors/agent_beam_actor.rs` ("the upstream envelope") and `client/src/store/agentTargetStore.ts` ("an agent id nothing else knows"). No code changed. The client suite's 373 files passed; the roster feed's own tests were not run. The clauses hold.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 
