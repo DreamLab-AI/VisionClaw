@@ -542,12 +542,6 @@ export interface SystemSettings {
   customBackendUrl?: string; 
 }
 
-// PocketTts TTS settings
-export interface PocketTtsSettings {
-  defaultVoice?: string;
-  defaultSpeed?: number;
-}
-
 // Auth settings
 export interface AuthSettings {
   enabled: boolean;
@@ -665,7 +659,6 @@ export interface Settings {
   system: SystemSettings;
   xr: XRSettings & { gpu?: XRGPUSettings };
   auth: AuthSettings;
-  pocketTts?: PocketTtsSettings;
   analytics?: AnalyticsSettings;
   developer?: DeveloperSettings;
   qualityGates?: QualityGatesSettings;

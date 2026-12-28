@@ -25,7 +25,6 @@ const EXPECTED_GROUP_COUNTS: Record<string, number> = {
   labels: 5, // - Label Layout Cadence (nothing read it); Label Draw Distance retired (ADR-2186: no distance cull)
   quality: 36, // + Hull Outline (ADR-2272); // RuVector Integration removed (dead, settings audit 2026-11-06); + Max Nodes, Nodes Shown and the three Ontology Pipeline switches (ADR-2192)
   atmosphere: 31, // - Pulse Strength (ADR-2273)
-  ai: 2,
   system: 17, // Auth Enabled / Auth Required removed (dead)
   agents: 21, // - four glow and breathing sliders (ADR-2273) and the base colour, which nothing read
   provenance: 3,
@@ -41,7 +40,7 @@ const EXPECTED_SECTION_COUNTS: Record<string, number> = {
   layout: 84, // + the four repulsion factors by domain (ADR-2272); + Reasoner Constraints and their strength (ADR-2192)
   look: 46, // + Room Size of the headset (ADR-2271); - Pulse Strength (ADR-2273)
   agents: 24,
-  system: 26, // - Label Layout Cadence; + the three Ontology Pipeline switches in Services (ADR-2192)
+  system: 24, // - Label Layout Cadence; + the three Ontology Pipeline switches in Services (ADR-2192)
 };
 
 /**
@@ -333,7 +332,7 @@ describe('control-center settings registry', () => {
   it('(b3) ADR-2189 deleted every dead path: none is still a control', () => {
     // 37 from ADR-2189 + 4 from the 2026-11-06 settings audit (node opacity, RuVector, Auth x2)
     // + 5 of 2026-12-26 (label pacing, three edge colours, the agents' base colour)
-    expect(DEAD_PATHS).toHaveLength(46);
+    expect(DEAD_PATHS).toHaveLength(48);
     // sizeScheme, edges.colorByType, edges.widthByWeight, and labels.desktopFontSize
     // (replaced by graphView.labels.fontPx when the render lane landed ADR-2186)
     // + the five legacy visualisation.bloom.* paths (replaced by visualisation.glow.*, settings audit 2026-11-06)
@@ -342,11 +341,12 @@ describe('control-center settings registry', () => {
     // generic knowledge edges.color, Show Clusters,
     // Show Communities (→ colour scheme = Cluster / Community)
     expect(MERGED_PATHS).toHaveLength(3);
-    expect(new Set(ADR_2189_REMOVED_PATHS).size).toBe(59);
+    expect(new Set(ADR_2189_REMOVED_PATHS).size).toBe(61);
     for (const p of ALL_REMOVED_PATHS) expect(ALL_PATHS, p).not.toContain(p);
     // the empty groups went with them
     expect(SOURCE_GROUPS.map((g) => g.id)).not.toContain('xr');
     expect(SOURCE_GROUPS.map((g) => g.id)).not.toContain('decisions');
+    expect(SOURCE_GROUPS.map((g) => g.id)).not.toContain('ai');
   });
 
   it('(b4) every field has a storage scope, and only physics paths are shared', () => {
