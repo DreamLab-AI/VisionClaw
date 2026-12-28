@@ -280,6 +280,46 @@ fn membership_declaration_is_authoritative() {
     assert!(stderr(&out).contains("liveness.sqlite3"));
 }
 
+/// ADR-2017: an ad-hoc `DBS` run requires what it names, as the script's header says, and a
+/// declared required member cannot be left out by naming a shorter `DBS`.
+#[test]
+fn naming_the_databases_does_not_make_a_missing_one_optional() {
+    if !have_tool("sqlite3") {
+        eprintln!("skipping: sqlite3 not on PATH");
+        return;
+    }
+    let scratch = Scratch::new("named");
+    let data = scratch.path().join("data");
+    seed_data_dir(&data, &["settings.sqlite3", "liveness.sqlite3"]);
+
+    // Named and absent, although it is optional in a full run.
+    let root = scratch.path().join("adhoc");
+    let out = run_backup(&data, &root, &[("DBS", "kpi.sqlite3 liveness.sqlite3")]);
+    assert!(!out.status.success(), "{}", stderr(&out));
+    assert!(
+        stderr(&out).contains("liveness.sqlite3"),
+        "{}",
+        stderr(&out)
+    );
+
+    // Required by declaration and absent, although `DBS` does not name it.
+    let root = scratch.path().join("declared");
+    let out = run_backup(
+        &data,
+        &root,
+        &[
+            ("DBS", "kpi.sqlite3"),
+            ("REQUIRED_DBS", "settings.sqlite3 kpi.sqlite3"),
+        ],
+    );
+    assert!(!out.status.success(), "{}", stderr(&out));
+    assert!(
+        stderr(&out).contains("settings.sqlite3"),
+        "{}",
+        stderr(&out)
+    );
+}
+
 /// ADR-2017 defect 2 — the default destination must not sit inside the source
 /// data directory, and an explicit inside-source destination is refused.
 #[test]

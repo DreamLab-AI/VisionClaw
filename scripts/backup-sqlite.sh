@@ -77,11 +77,17 @@ DATA_DIR="${DATA_DIR:-./data}"                 # host-mode source dir
 BACKUP_ROOT="${BACKUP_ROOT:-./backups/sqlite}" # where timestamped dirs land
 KEEP="${KEEP:-14}"                             # rotation depth
 # ADR-2017 membership: required members fail the run when absent.
+given_required="${REQUIRED_DBS:-}"
 REQUIRED_DBS="${REQUIRED_DBS:-settings.sqlite3 enrichment.sqlite3 kpi.sqlite3 shares.sqlite3}"
 OPTIONAL_DBS="${OPTIONAL_DBS:-liveness.sqlite3}"
 # DBS stays overridable for ad-hoc runs; when set explicitly it is treated as
 # the required set unless REQUIRED_DBS is also given.
+if [[ -n "${DBS:-}" && -z "$given_required" ]]; then REQUIRED_DBS="$DBS"; fi
 DBS="${DBS:-$REQUIRED_DBS $OPTIONAL_DBS}"
+# A declared required member is part of the run even where DBS does not name it.
+for db in $REQUIRED_DBS; do
+  [[ " $DBS " == *" $db "* ]] || DBS="$DBS $db"
+done
 MODE="${MODE:-auto}"
 VERIFY_RESTORE="${VERIFY_RESTORE:-1}"
 ALLOW_BACKUP_INSIDE_DATA="${ALLOW_BACKUP_INSIDE_DATA:-0}"
