@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 7e3f4b48eb2754f1f1d01fb30622f603f84175a9
+verified_commit: ad200cbab1021bc292c52d6f0109976bc575b4c2
 verified_paths: [src/layout/scc.rs, src/handlers/api_handler/analytics/cycles_handlers.rs, src/settings/api/settings_routes.rs, client/src/api/layoutApi.ts, client/src/features/graph/hooks/useCyclicNodeIds.ts, xr-client/rust/src/render_store.rs, xr-client/scripts/hud.gd, xr-client/scripts/hud_show_pages.gd]
 owner: jjohare
 review_trigger: "Activation (staged → live): the XR Shapes tab first run on a headset against a live graph. Review: before any cycle datum is added to the 52-byte position frame"
@@ -117,6 +117,7 @@ Amendment 2026-11-20, re-verified at b188b0397 (`git diff 2a93efd1d..b188b0397 -
 - **`d244bb982`, one writer for the constraints on the card.** `settings_routes.rs`: saving the constraint settings no longer sends them on. The list of layout modes and the cycles route are untouched. The clauses hold.
 - **`d40acfde3`.** `settings_routes.rs` now accepts the Rust name of every number in the physics table; the check of the layout modes is the same. `hud.gd` uses one shared script for the second press and adds the card of a spoken task and the list of results. The cycle analysis, its route and the pages that show it did not change. The clauses hold.
 - **`7e3f4b48e`, one path for a physics write (read 2026-12-28).** `settings_routes.rs` commits physics through `physics_commit.rs`, one write at a time, and the layout mode goes the same way; the accepted modes still include `spectral` and `clustered`. `render_store.rs` changes only Codescape community hues, and the headset scripts change notices and control names. The cycle analysis, its route and the overlay are untouched. The clauses hold.
+- **`ad200cbab`, a layout reset tells everything of the new physics before the nodes move (read 2026-12-28).** `settings_routes.rs` changed in `reset_layout` only. The accepted layout modes, the cycle analysis and its route are untouched. The clauses hold.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 
