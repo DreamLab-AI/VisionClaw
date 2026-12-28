@@ -2,11 +2,11 @@
 id: ADR-2020
 title: Agent co-presence is an additive sibling opcode, not an extension of the pose frame
 date: 2026-08-31
-decision_status: accepted
+decision_status: superseded
 implementation_status: complete
 activation_status: staged
 supersedes: []
-superseded_by: []
+superseded_by: [ADR-2142]
 verified_commit: e0f8cd896
 owner: jjohare
 review_trigger: a new social/co-presence field, or pressure to pack social state into the 0x43 pose transform_mask; activates when a running server and XR client exchange 0x44 social frames end to end (node correlation, stale removal, permission denial, pose independent of 0x43)
@@ -16,6 +16,10 @@ lineage: "Distils ADR-102 (server-initiated presence handshake) + ADR-130 D4 (co
 ---
 
 # ADR-2020 — Agent co-presence is an additive sibling opcode, not an extension of the pose frame
+
+> **Superseded by ADR-2142 (owner's decision of 2026-12-28).** Agents are shown to every client
+> from the server's producers over the `0x23` action frames (ADR-2142). Nothing calls the `0x44`
+> path this record describes; build nothing on it. The text below is history.
 
 ## Context
 
