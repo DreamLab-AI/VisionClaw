@@ -53,16 +53,17 @@ against 3% for similar unlinked pairs. "Finding" such a link again may only repe
 5. **No claim of significance for a single pair.** There are 49 million. The share of false finds in a list comes
    from blind review of a random sample of it, with its interval, never from the shuffles.
 6. **Hidden links do not leak.** A pair is hidden whole, with its inverses and equivalents, and its link and
-   wording leave both page bodies. Every pair scored, linked or not, has the same number and kind of removals:
-   where a page names the other too seldom, mentions of unrelated pages go instead. The method of one page
-   naming the other is therefore judged in the blind review, not here. As a check, a simple classifier sees only
-   the gaps (number, place and nearby words, page names masked) and must not separate linked from unlinked
-   pairs: the upper end of the 95% interval of its AUC stays below a limit set beforehand. It must also catch
-   leaks planted on purpose, such as an alias left in the text. Linked pages may still be told apart by their
-   subject, which is no leak. A pair still derivable from what remains is left out. Results are also given with
-   whole stamped tools held out. This tests recovery, not discovery: whether failing internal recovery stops a
-   method before blind review (or only flags closed-corpus behaviour for cross-domain kinds such as (e)) is
-   committed before the run.
+   wording leave both page bodies. Each linked pair is compared with an unlinked pair that has the same number
+   and kind of removals; where a page names the other too seldom, mentions of unrelated pages go instead. Pairs
+   with no match are left out and counted. The method of one page naming the other is therefore judged in the
+   blind review, not here. Two checks follow. A simple classifier sees only the gaps (number, place and nearby
+   words, page names masked) and must not separate linked from unlinked pairs: the upper end of the 95% interval
+   of its AUC stays below a limit set beforehand. A search of the remaining text for the other page's title,
+   aliases, slug and abbreviations must find none. Each check must first catch leaks of its own kind planted on
+   purpose. Linked pages may still be told apart by their subject, which is no leak. A pair still derivable from
+   what remains is left out. Results are also given with whole stamped tools held out. This tests recovery, not
+   discovery: whether failing internal recovery stops a method before blind review (or only flags closed-corpus
+   behaviour for cross-domain kinds such as (e)) is committed before the run.
 7. **Similarity is compared part by part**: ancestors, typed neighbours, sources, domains, text, position in the
    graph. A combined score must beat the best single part.
 8. **Novelty is a level, not a score**: D0 stated in the material; D1 reworded; D2 follows by logic; D3

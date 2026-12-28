@@ -26,11 +26,13 @@ If a name is taken for the concept, near-duplicates split evidence over two node
 (ADR-2275, ADR-2276) spend reviewers' time on synonyms and homonyms.
 
 Much of this exists. visionGraph's `scripts/ontology-hygiene/collision_lint.py` folds case, punctuation, plurals
-and UK/US spelling, and its publication refuses any unreviewed collision; it finds none now. Reviewed merges are
-in `ontology/collision-decisions.yaml` and reviewed homonyms in `ontology/collision-allowlist.yaml`. VisionClaw
-does not use these: `vault conflicts` and the server's conflict gate hold two copies of a simpler rule. True
-synonyms are not covered anywhere, and 42,659 link targets match no page name or alias; how many of them are
-variants of a name is not known.
+and UK/US spelling in page titles, and its publication refuses unreviewed title collisions. Aliases are compared
+exactly, apart from case. It finds nothing now, but the same folding over titles and aliases together gives 33
+shared names. Reviewed merges are in `ontology/collision-decisions.yaml` and reviewed homonyms in
+`ontology/collision-allowlist.yaml`. VisionClaw does not use these: `vault conflicts` and the server's conflict
+gate hold two copies of a simpler rule. Synonyms are recorded by hand with `same-as`; nothing looks for missing
+ones. 42,659 link targets match no title or alias: about 5,700 are a page's slug and about 2,300 are variants of
+a known name.
 
 ## Decision
 1. **Concepts and their names are distinct layers.** OWL classes, identified in the corpus by `urn:ngm:class:*`,
@@ -38,9 +40,9 @@ variants of a name is not known.
    names and scope notes form a separate layer, exported as SKOS `prefLabel`, `altLabel`, `hiddenLabel` and
    `scopeNote`. The vocabulary now maps `gloss`, a definition, to `skos:altLabel` without exporting it; that
    mapping moves to `skos:definition`.
-2. **Count first.** The census (ADR-2276, point 1) reports what the existing check finds, likely synonyms, and
-   how many unmatched link targets are variants of a known name. Points 3 to 6 are built only if that shows a
-   real cost.
+2. **Count first.** The census (ADR-2276, point 1) reports what the existing check finds, names shared once
+   aliases are folded too, likely synonyms, and unmatched link targets by cause. Points 3 to 6 are built only if
+   that shows a real cost.
 3. **One table and one rule.** An offline pass in the one corpus parser (ADR-2113) builds the table of names of
    a generation from `title`, `aliases`, scope notes and both reviewed files. No other register is made. Its
    rule for "same name" starts from the stricter one of `collision_lint.py` and replaces all three copies.
@@ -64,6 +66,7 @@ variants of a name is not known.
 - The vocabulary needs a scope-note field, and visionGraph's check must read the shared rule.
 
 ## Verification
-Nothing is built. The two counts are what `collision_lint.py` reported at visionGraph `2ca362545` on 28 December
-2026. The rules were read in `crates/vault/src/conflicts.rs` and `src/services/ontology_conflict_gate.rs`;
-identifiers and fields in `docs/IDENTIFIER-taxonomy.md` and `docs/VAULT-corpus-format.md`.
+Nothing is built. The 42,659 is what `collision_lint.py` reported at visionGraph `2ca362545` on 28 December
+2026; the 33, 5,700 and 2,300 come from a one-off script that uses its folding, over all pages. The rules were
+read in `crates/vault/src/conflicts.rs` and `src/services/ontology_conflict_gate.rs`; identifiers and fields in
+`docs/IDENTIFIER-taxonomy.md` and `docs/VAULT-corpus-format.md`.
