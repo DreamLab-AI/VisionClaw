@@ -567,3 +567,38 @@ fn a_default_feature_is_followed_to_what_it_turns_on() {
 dev-auth = []\n[profile.release]\nlto = true\n";
     assert_eq!(default_features(manifest), ["gpu", "local", "dev-auth"]);
 }
+
+/// The words that follow each `-p` or `--test` in `text`.
+fn named_after(text: &str, flag: &str) -> std::collections::BTreeSet<String> {
+    let mut words = text.split_whitespace();
+    let mut named = std::collections::BTreeSet::new();
+    while let Some(word) = words.next() {
+        if word.trim_start_matches('(') == flag {
+            named.extend(words.next().map(|w| w.trim_end_matches(')').to_owned()));
+        }
+    }
+    named
+}
+
+/// `scripts/gpu-physics-gate.sh` says it runs the CPU crates exactly as the hosted run does.
+#[test]
+fn the_gpu_gate_runs_the_crates_and_targets_of_the_hosted_run() {
+    let read = |path: &str| std::fs::read_to_string(repo_root().join(path)).expect("read");
+    let (ci, gate) = (
+        read(".github/workflows/ci.yml"),
+        read("scripts/gpu-physics-gate.sh"),
+    );
+    let between = |text: &str, from: &str, to: &str| -> String {
+        let after = text.split_once(from).expect(from).1;
+        after.split_once(to).expect(to).0.to_owned()
+    };
+    assert_eq!(
+        named_after(&between(&gate, "CPU_CRATES=(", "\n)"), "-p"),
+        named_after(&between(&ci, "CPU_CRATES: >-", "steps:"), "-p"),
+    );
+    let hermetic = "cargo test -p visionclaw-integration-tests";
+    assert_eq!(
+        named_after(&between(&gate, hermetic, "\nstep "), "--test"),
+        named_after(&between(&ci, hermetic, "\n"), "--test"),
+    );
+}

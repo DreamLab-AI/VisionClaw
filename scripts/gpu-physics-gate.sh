@@ -37,7 +37,7 @@ KNOWN_STALE_ADRS='ADR-2004|ADR-2005|ADR-2037|ADR-2042|ADR-2147|ADR-2156|ADR-2168
 CPU_CRATES=(
   -p visionclaw-contracts -p visionclaw-domain -p visionclaw-protocol -p visionclaw-adapters
   -p visionclaw-ontology -p visionclaw-actors -p visionclaw-xr-presence
-  -p visionclaw-analytics-oracle -p vault-core -p vault
+  -p visionclaw-analytics-oracle -p vault-core -p vault -p visionclaw-backup
 )
 
 # Minimum tests each GPU step must actually execute. Every one must print its device line
