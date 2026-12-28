@@ -1,7 +1,8 @@
 //! N-Quads dump and reload of an Oxigraph store.
 
 use anyhow::{bail, Context, Result};
-use oxigraph::io::RdfFormat;
+use oxigraph::io::{RdfFormat, RdfParser};
+use oxigraph::model::{GraphNameRef, NamedNodeRef};
 use oxigraph::store::Store;
 use sha2::{Digest, Sha256};
 use std::fs::File;
@@ -111,5 +112,111 @@ pub(crate) fn load(dump: &Path, store_dir: &Path) -> Result<u64> {
         .bulk_loader()
         .load_from_reader(RdfFormat::NQuads, reader)
         .context("loading N-Quads")?;
+    check_provenance(&store, dump)?;
     Ok(store.len()? as u64)
+}
+
+/// The server's append-only provenance graph.
+const GRAPH_PROVENANCE: &str = "urn:ngm:graph:provenance";
+
+/// Fails unless the provenance graph of `store` is exactly the one in `dump`.
+///
+/// The graph is append-only and cannot be derived from anything else (ADR-2016), so a restore
+/// that loses or rewrites a statement of it must not pass, even when the number of quads is
+/// still right. Returns the number of statements in the graph.
+fn check_provenance(store: &Store, dump: &Path) -> Result<u64> {
+    let graph = NamedNodeRef::new_unchecked(GRAPH_PROVENANCE);
+    // The dump's statements go through a store of their own, so that both sides hold each term
+    // as Oxigraph keeps it.
+    let dumped = Store::new()?;
+    let file = File::open(dump).with_context(|| format!("opening {}", dump.display()))?;
+    for quad in RdfParser::from_format(RdfFormat::NQuads).for_reader(BufReader::new(file)) {
+        let quad = quad.with_context(|| format!("reading {}", dump.display()))?;
+        if quad.graph_name.as_ref() == GraphNameRef::from(graph) {
+            dumped.insert(&quad)?;
+        }
+    }
+    let expected = dumped.len()? as u64;
+    let mut held = 0u64;
+    for quad in store.quads_for_pattern(None, None, None, Some(graph.into())) {
+        if !dumped.contains(&quad?)? {
+            bail!("the restored provenance graph holds a statement that the dump does not");
+        }
+        held += 1;
+    }
+    if held != expected {
+        bail!("the restored provenance graph holds {held} statements, the dump holds {expected}");
+    }
+    Ok(held)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use oxigraph::model::{GraphNameRef, Literal, NamedNode, Quad};
+
+    fn statement(graph: &str, subject: &str, value: &str) -> Quad {
+        Quad::new(
+            NamedNode::new_unchecked(format!("urn:test:{subject}")),
+            NamedNode::new_unchecked("urn:test:said"),
+            Literal::new_simple_literal(value),
+            NamedNode::new_unchecked(graph),
+        )
+    }
+
+    /// A dump of two provenance statements and one other, and a store loaded from it.
+    fn restored() -> (tempfile::TempDir, std::path::PathBuf, Store) {
+        let dir = tempfile::tempdir().unwrap();
+        let source = Store::new().unwrap();
+        for quad in [
+            statement(GRAPH_PROVENANCE, "a", "first"),
+            statement(GRAPH_PROVENANCE, "b", "a line\nbreak and \"quotes\""),
+            statement("urn:test:graph", "c", "elsewhere"),
+        ] {
+            source.insert(&quad).unwrap();
+        }
+        let dump = dir.path().join("oxigraph.nq");
+        source
+            .dump_to_writer(RdfFormat::NQuads, File::create(&dump).unwrap())
+            .unwrap();
+        let store = Store::new().unwrap();
+        store
+            .load_from_reader(RdfFormat::NQuads, File::open(&dump).unwrap())
+            .unwrap();
+        (dir, dump, store)
+    }
+
+    #[test]
+    fn a_faithful_restore_keeps_the_provenance_graph() {
+        let (_dir, dump, store) = restored();
+        assert_eq!(check_provenance(&store, &dump).unwrap(), 2);
+    }
+
+    #[test]
+    fn a_rewritten_statement_fails_although_the_count_is_right() {
+        let (_dir, dump, store) = restored();
+        store
+            .remove(&statement(GRAPH_PROVENANCE, "a", "first"))
+            .unwrap();
+        store
+            .insert(&statement(GRAPH_PROVENANCE, "a", "rewritten"))
+            .unwrap();
+        assert_eq!(store.len().unwrap(), 3);
+        let err = check_provenance(&store, &dump).unwrap_err().to_string();
+        assert!(err.contains("provenance"), "{err}");
+    }
+
+    #[test]
+    fn a_statement_the_dump_does_not_have_fails() {
+        let (_dir, dump, store) = restored();
+        store
+            .insert(&statement(GRAPH_PROVENANCE, "d", "added"))
+            .unwrap();
+        let graph = NamedNode::new_unchecked(GRAPH_PROVENANCE);
+        let held = store
+            .quads_for_pattern(None, None, None, Some(GraphNameRef::from(graph.as_ref())))
+            .count();
+        assert_eq!(held, 3);
+        assert!(check_provenance(&store, &dump).is_err());
+    }
 }
