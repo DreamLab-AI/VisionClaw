@@ -1676,6 +1676,34 @@ async fn an_asserted_identity_takes_no_seat() {
     );
 }
 
+/// A development token proves no key: both sockets sign it in as the same user REST does,
+/// whatever key the frame names.
+#[cfg(any(debug_assertions, feature = "dev-auth"))]
+#[actix_web::test]
+async fn the_development_sign_in_is_the_same_user_on_both_sockets() {
+    let _one = SERIAL.lock().await;
+    let w = World::start().await;
+    let named = w.editor.public_key().to_hex();
+    for path in ["/wss", "/ws/speech"] {
+        std::env::set_var("DEV_AUTH_LOOPBACK", "1");
+        let mut headers = vec![
+            ("Origin", w.own_origin()),
+            ("X-Real-IP", "127.0.0.1".into()),
+        ];
+        if path == "/wss" {
+            headers.push(w.signed_protocol(&w.viewer, path));
+        }
+        let socket = w.dial(path, &headers).await;
+        std::env::remove_var("DEV_AUTH_LOOPBACK");
+        let mut socket = socket.expect("the socket opens");
+        let frame = json!({"type": "authenticate", "token": "dev-session-token", "pubkey": named});
+        socket.send(M::Text(frame.to_string())).await.unwrap();
+        let said = wait_text(&mut socket, "authenticate_success").await;
+        let said: Value = serde_json::from_str(&said).unwrap();
+        assert_eq!(said["pubkey"], "dev-user", "{path}: {said}");
+    }
+}
+
 #[actix_web::test]
 async fn a_login_needs_a_fresh_event_made_for_it() {
     let _one = SERIAL.lock().await;

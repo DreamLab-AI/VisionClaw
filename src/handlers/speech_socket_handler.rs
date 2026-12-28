@@ -1216,11 +1216,8 @@ impl SpeechSocket {
                     }).to_string());
                     return;
                 }
-                let pubkey = msg
-                    .get("pubkey")
-                    .and_then(|p| p.as_str())
-                    .unwrap_or(crate::utils::auth::DEV_MODE_PUBKEY)
-                    .to_string();
+                // The same user as over REST, whatever key the frame names.
+                let pubkey = crate::utils::auth::DEV_TOKEN_USER.to_string();
                 self.standing.set(None);
                 self.sign_in(
                     SocketUser {

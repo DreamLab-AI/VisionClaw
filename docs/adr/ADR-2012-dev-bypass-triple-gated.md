@@ -105,6 +105,15 @@ Operator decision (2026-11-06): accepted as is for dev. Release builds compile t
 
 Amendment 2026-11-20, re-verified at b188b0397 (`git diff 493148a3c..b188b0397 -- src/utils/auth.rs`; the proxy change is `0df0fce98`, 2026-11-19). **The 2026-11-06 accepted residual risk is now partly closed, and the `dev_bypass_permitted` description above is incomplete.** `dev_bypass_permitted(req)` (`auth.rs:164`) no longer wraps the peer check alone: after `dev_bypass_permitted_for_addr(req.peer_addr())` (`:139`) it requires every address in `X-Real-IP` and `X-Forwarded-For` to parse and be loopback, checking every hop (a client can prepend `127.0.0.1`) and refusing an unparsable entry. A same-host reverse proxy (the dev nginx on :3001 to 127.0.0.1:4000) therefore no longer carries a remote or container-network client through the bypass when it forwards the client address. Every acceptance site now uses the request-level gate: `verify_access` (`auth.rs:307`), the settings extractor (`src/settings/auth_extractor.rs:39`, `:201`) and the `/wss` handshake (`http_handler.rs:423`, was peer-only). **What stays open:** `Forwarded` (RFC 7239) is not read, and a proxy that forwards neither `X-Real-IP` nor `X-Forwarded-For` is still indistinguishable from a local client, so the note's rule that the dev host must not sit behind a same-host proxy that strips these headers stands. `nginx` header forwarding was not observed on a running proxy. The triple gate itself (build feature, `DEV_AUTH_LOOPBACK=1`, loopback) is unchanged. Governing doc updated in the same change: `docs/IDENTITY-authority-chain.md` ("Dev-auth triple gate"). Decision holds.
 
+## Amendment (2026-12-28): the sockets sign the development token in as `dev-user`
+
+The position and speech sockets no longer take the key the frame names: a development
+token proves no key, so both sign it in as `dev-user` (`DEV_TOKEN_USER`), as REST does
+(`src/handlers/socket_flow_handler/filter_auth.rs`,
+`src/handlers/speech_socket_handler.rs`; test
+`the_development_sign_in_is_the_same_user_on_both_sockets`). The three gates are
+unchanged. This answers the difference recorded in the check below.
+
 ## Last check
 
 **Checked clause by clause on 2026-12-26 at `2092e3cfe`.** **The code differs from this record in the points below.** 9 clauses hold, 1 differ, 0 cannot be shown from the source, 3 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
