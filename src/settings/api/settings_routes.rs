@@ -3,18 +3,17 @@
 //! Uses OptimizedSettingsActor (via AppState) as the single source of truth.
 //! All PUT routes validate input before applying. (QE Fix #1, #2, #3, #5)
 
-use actix::{Addr, Recipient};
 use actix_web::{web, HttpResponse, Responder};
 use log::{debug, error, info, warn};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
+use super::physics_commit::{commit_physics, hold_physics, LivePhysics};
 use crate::actors::messages::{
     BroadcastAudience, BroadcastMessage, ConfigureStream, ForceResumePhysics, GetSettings,
     ResetPositions, SetComputeMode, SetOntologyConstraintPolicy, UpdateClusteringParams,
     UpdateSettings, UpdateSimulationParams,
 };
-use crate::actors::OptimizedSettingsActor;
 use crate::adapters::SqliteSettingsRepository;
 use crate::config::{PhysicsSettings, RenderingSettings};
 use crate::settings::auth_extractor::{AuthenticatedUser, OptionalAuth};
@@ -515,28 +514,6 @@ fn patched_physics(
     Ok(merged.unwrap_or(stored))
 }
 
-/// Offers new parameters to the force engine. A refusal keeps nothing: the settings actor goes
-/// back to `previous`, which the store still holds, and the engine's reason is returned.
-async fn offer_to_engine(
-    engine: Recipient<UpdateSimulationParams>,
-    settings: &Addr<OptimizedSettingsActor>,
-    update: UpdateSimulationParams,
-    previous: &PhysicsSettings,
-) -> Result<(), String> {
-    match engine.send(update).await {
-        Ok(Ok(())) => Ok(()),
-        Ok(Err(e)) => {
-            error!("The force engine refused the physics update: {}", e);
-            mirror_physics_in_memory(settings, previous).await;
-            Err(e)
-        }
-        Err(e) => {
-            error!("Failed to propagate physics to the force engine: {}", e);
-            Ok(())
-        }
-    }
-}
-
 /// The one physics write path (ADR-2140 decision 3): deep-merge `patch` onto the stored
 /// document, validate it with the central validators, write the store, push the result to the
 /// GPU actors, persist to SQLite and tell other sessions. `PUT /api/settings/physics` and every
@@ -553,7 +530,7 @@ pub(crate) async fn apply_physics_patch(
     );
 
     // Single GetSettings call -- fetch full settings snapshot once to avoid TOCTOU race
-    let mut full_settings = match state.settings_addr.send(GetSettings).await {
+    let full_settings = match state.settings_addr.send(GetSettings).await {
         Ok(Ok(settings)) => settings,
         Ok(Err(e)) => {
             error!("Failed to fetch current settings: {}", e);
@@ -616,157 +593,88 @@ pub(crate) async fn apply_physics_patch(
         ));
     }
 
-    // Apply merged physics to the same snapshot and write back atomically
-    full_settings.visualisation.graphs.knowledge.physics = new_physics.clone();
-    match state
-        .settings_addr
-        .send(UpdateSettings {
-            settings: full_settings,
+    // Straight to the force engine. Before its address is cached (the first seconds of a start)
+    // the GPU manager passes the message on.
+    let engine = match state.get_gpu_compute_addr().await {
+        Some(gpu_addr) => Some(gpu_addr.recipient()),
+        None => state
+            .gpu_manager_addr
+            .clone()
+            .map(|manager| manager.recipient()),
+    };
+    let sinks = LivePhysics {
+        repo: settings_repo.as_ref(),
+        settings: &state.settings_addr,
+        engine,
+    };
+    commit_physics(&sinks, &stored, &new_physics)
+        .await
+        .map_err(PhysicsPatchError::Internal)?;
+    info!("Physics settings updated successfully by {}", updated_by);
+
+    // The ontology-constraint policy (ADR-2192) is not a SimParams field: it goes to the
+    // constraint actor.
+    let policy_error = apply_ontology_constraint_policy(state, &new_physics)
+        .await
+        .err();
+    if let Some(ref e) = policy_error {
+        warn!("Ontology-constraint policy stored but not applied: {}", e);
+    }
+
+    // Community-detector params (algorithm/resolution/iterations) cannot ride
+    // in the 212-byte repr-C SimParams, so dispatch them separately and
+    // directly to the ForceComputeActor. This is what makes the Physics-tab
+    // "Community Resolution" / "Community Method" controls live: the GPU
+    // re-runs Leiden/Louvain with the new params on the next cohesion pass.
+    if let Some(gpu_addr) = state.get_gpu_compute_addr().await {
+        gpu_addr.do_send(UpdateClusteringParams {
+            algorithm: new_physics.clustering_algorithm.clone(),
+            resolution: new_physics.clustering_resolution,
+            iterations: new_physics.clustering_iterations,
+        });
+    } else {
+        warn!("ForceComputeActor not available; clustering parameters apply at its next boot push");
+    }
+    // The stream settings are not SimParams fields either: they go straight to the
+    // client coordinator that builds each client's chunks (already validated).
+    state
+        .client_manager_addr
+        .do_send(stream_settings_message(&new_physics));
+
+    info!("Sending UpdateSimulationParams to GraphServiceSupervisor");
+    let update_msg = UpdateSimulationParams {
+        params: (&new_physics).into(),
+    };
+    if let Err(e) = state.graph_service_addr.send(update_msg).await {
+        error!("Failed to propagate physics to GraphServiceActor: {}", e);
+    }
+
+    // Force-resume physics so the new parameters actually take effect.
+    // Without this, a converged system stays paused and param changes are invisible.
+    if let Err(e) = state
+        .graph_service_addr
+        .send(ForceResumePhysics {
+            reason: "Physics settings updated via API".to_string(),
         })
         .await
     {
-        Ok(Ok(())) => {
-            info!("Physics settings updated successfully by {}", updated_by);
-
-            // The ontology-constraint policy (ADR-2192) is not a SimParams field: it goes to the
-            // constraint actor, first, so a SimParams refusal below cannot leave it unapplied.
-            let policy_error = apply_ontology_constraint_policy(state, &new_physics)
-                .await
-                .err();
-            if let Some(ref e) = policy_error {
-                warn!("Ontology-constraint policy stored but not applied: {}", e);
-            }
-
-            // Propagate physics changes to GPU actors so layout actually responds
-            let sim_params: crate::models::simulation_params::SimulationParams =
-                (&new_physics).into();
-            info!(
-                "Propagating SimulationParams: spring_k={}, repel_k={}, damping={}",
-                sim_params.spring_k, sim_params.repel_k, sim_params.damping
-            );
-            let update_msg = UpdateSimulationParams { params: sim_params };
-
-            // Straight to the force engine. Before its address is cached (the first seconds of a
-            // start) the GPU manager passes the message on.
-            let engine = match state.get_gpu_compute_addr().await {
-                Some(gpu_addr) => Some(gpu_addr.recipient()),
-                None => state
-                    .gpu_manager_addr
-                    .clone()
-                    .map(|manager| manager.recipient()),
-            };
-            match engine {
-                Some(engine) => {
-                    if let Err(e) =
-                        offer_to_engine(engine, &state.settings_addr, update_msg.clone(), &stored)
-                            .await
-                    {
-                        if let Err(e) = apply_ontology_constraint_policy(state, &stored).await {
-                            warn!("Ontology-constraint policy not put back: {}", e);
-                        }
-                        return Err(PhysicsPatchError::Internal(format!(
-                            "GPU update failed, nothing was changed: {}",
-                            e
-                        )));
-                    }
-                }
-                None => error!("No force engine: the new physics does not reach the GPU"),
-            }
-
-            // Community-detector params (algorithm/resolution/iterations) cannot ride
-            // in the 212-byte repr-C SimParams, so dispatch them separately and
-            // directly to the ForceComputeActor. This is what makes the Physics-tab
-            // "Community Resolution" / "Community Method" controls live: the GPU
-            // re-runs Leiden/Louvain with the new params on the next cohesion pass.
-            if let Some(gpu_addr) = state.get_gpu_compute_addr().await {
-                gpu_addr.do_send(UpdateClusteringParams {
-                    algorithm: new_physics.clustering_algorithm.clone(),
-                    resolution: new_physics.clustering_resolution,
-                    iterations: new_physics.clustering_iterations,
-                });
-            } else {
-                warn!("ForceComputeActor not available; clustering parameters apply at its next boot push");
-            }
-            // The stream settings are not SimParams fields either: they go straight to the
-            // client coordinator that builds each client's chunks (already validated).
-            state
-                .client_manager_addr
-                .do_send(stream_settings_message(&new_physics));
-
-            info!("Sending UpdateSimulationParams to GraphServiceSupervisor");
-            if let Err(e) = state.graph_service_addr.send(update_msg).await {
-                error!("Failed to propagate physics to GraphServiceActor: {}", e);
-            } else {
-                info!("UpdateSimulationParams sent to GraphServiceSupervisor successfully");
-            }
-
-            // Force-resume physics so the new parameters actually take effect.
-            // Without this, a converged system stays paused and param changes are invisible.
-            info!("Sending ForceResumePhysics to GraphServiceSupervisor");
-            if let Err(e) = state
-                .graph_service_addr
-                .send(ForceResumePhysics {
-                    reason: "Physics settings updated via API".to_string(),
-                })
-                .await
-            {
-                warn!("Failed to send ForceResumePhysics: {}", e);
-            } else {
-                info!("ForceResumePhysics sent to GraphServiceSupervisor successfully");
-            }
-
-            // Persist physics settings to SQLite for cross-restart survival
-            match serde_json::to_value(&new_physics) {
-                Ok(physics_json) => {
-                    if let Err(e) = settings_repo
-                        .set_setting(
-                            "physics",
-                            SettingValue::Json(physics_json),
-                            Some("Physics simulation settings"),
-                        )
-                        .await
-                    {
-                        warn!("Failed to persist physics settings to SQLite: {}", e);
-                    }
-                }
-                Err(e) => {
-                    warn!(
-                        "Failed to serialize physics settings for persistence: {}",
-                        e
-                    );
-                }
-            }
-
-            // ADR-2047: tell the other sessions. Physics is the category most
-            // visible to a second viewer — the layout visibly moves — and was
-            // the one that never announced itself.
-            broadcast_settings_change(state, "physics", updated_by);
-
-            // A write that asked for the policy hears that it was not applied; the store holds
-            // it and the next write or supervisor start retries.
-            if let (true, Some(e)) = (asks_for_policy, policy_error) {
-                return Err(PhysicsPatchError::Internal(format!(
-                    "Stored, but the ontology-constraint policy was not applied: {}",
-                    e
-                )));
-            }
-            Ok(new_physics)
-        }
-        Ok(Err(e)) => {
-            error!("Failed to update physics settings: {}", e);
-            Err(PhysicsPatchError::Internal(format!(
-                "Failed to update physics settings: {}",
-                e
-            )))
-        }
-        Err(e) => {
-            error!("Actor mailbox error: {}", e);
-            Err(PhysicsPatchError::Internal(format!(
-                "Actor communication error: {}",
-                e
-            )))
-        }
+        warn!("Failed to send ForceResumePhysics: {}", e);
     }
+
+    // ADR-2047: tell the other sessions. Physics is the category most
+    // visible to a second viewer — the layout visibly moves — and was
+    // the one that never announced itself.
+    broadcast_settings_change(state, "physics", updated_by);
+
+    // A write that asked for the policy hears that it was not applied; the store holds
+    // it and the next write or supervisor start retries.
+    if let (true, Some(e)) = (asks_for_policy, policy_error) {
+        return Err(PhysicsPatchError::Internal(format!(
+            "Stored, but the ontology-constraint policy was not applied: {}",
+            e
+        )));
+    }
+    Ok(new_physics)
 }
 
 // ============================================================================
@@ -1779,26 +1687,6 @@ pub(crate) fn reset_document_for(stored: Option<&PhysicsSettings>) -> PhysicsSet
     doc
 }
 
-/// Put `physics` into the settings actor's in-memory document. The next physics patch and the next
-/// quality-gate write both build on that copy, so one that differs from the store would bring back
-/// values a reset has replaced, or keep ones the engine refused.
-async fn mirror_physics_in_memory(
-    settings_addr: &Addr<OptimizedSettingsActor>,
-    physics: &PhysicsSettings,
-) {
-    let mut settings = match settings_addr.send(GetSettings).await {
-        Ok(Ok(settings)) => settings,
-        Ok(Err(e)) => return warn!("Settings actor not updated: {}", e),
-        Err(e) => return warn!("Settings actor unreachable: {}", e),
-    };
-    settings.visualisation.graphs.knowledge.physics = physics.clone();
-    match settings_addr.send(UpdateSettings { settings }).await {
-        Ok(Ok(())) => {}
-        Ok(Err(e)) => warn!("Settings actor not updated: {}", e),
-        Err(e) => warn!("Settings actor unreachable: {}", e),
-    }
-}
-
 /// The canonical physics defaults for a layout reset, keeping the active layout mode.
 pub(crate) fn reset_document(
     active_mode: visionclaw_domain::types::layout::LayoutMode,
@@ -1891,7 +1779,9 @@ pub async fn reset_layout(
                 );
             } else {
                 info!("Persisted canonical physics default to SQLite on reset");
-                mirror_physics_in_memory(&state.settings_addr, &reset_physics).await;
+                if let Err(e) = hold_physics(&state.settings_addr, &reset_physics).await {
+                    warn!("Layout reset: settings actor not updated: {}", e);
+                }
             }
         }
         Err(e) => warn!(
@@ -2794,36 +2684,6 @@ mod stored_document_is_the_merge_base_tests {
     use super::*;
     use crate::ports::settings_repository::SettingsRepository;
     use visionclaw_domain::types::layout::LayoutMode;
-
-    #[actix_web::test]
-    async fn physics_the_engine_refuses_is_not_kept_by_the_settings_actor() {
-        use actix::Actor;
-
-        let repo = SqliteSettingsRepository::open(std::path::Path::new(":memory:"))
-            .await
-            .expect("open in-memory repo");
-        let settings = OptimizedSettingsActor::new(Arc::new(repo))
-            .expect("settings actor")
-            .start();
-        let engine = crate::actors::gpu::ForceComputeActor::headless().start();
-        let physics = || async {
-            let all = settings.send(GetSettings).await.unwrap().unwrap();
-            all.visualisation.graphs.knowledge.physics
-        };
-        let previous = physics().await;
-        let mut refused = previous.clone();
-        refused.repel_k = -1.0;
-        mirror_physics_in_memory(&settings, &refused).await;
-
-        let update = UpdateSimulationParams {
-            params: (&refused).into(),
-        };
-        offer_to_engine(engine.recipient(), &settings, update, &previous)
-            .await
-            .expect_err("a negative repulsion is refused");
-
-        assert_eq!(physics().await.repel_k, previous.repel_k);
-    }
 
     #[tokio::test]
     async fn a_blob_only_store_is_seen_whole_and_survives_a_partial_patch() {

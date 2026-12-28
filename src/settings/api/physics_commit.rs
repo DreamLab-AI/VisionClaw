@@ -1,0 +1,258 @@
+//! The order a physics write is made in: the store, then the settings actor, then the engine.
+//! A failure at any step puts back what the earlier steps took, so the three agree and nobody is
+//! told that something is saved, or in effect, when it is not.
+
+use actix::{Addr, Recipient};
+use async_trait::async_trait;
+use log::error;
+
+use crate::actors::messages::{GetSettings, UpdateSettings, UpdateSimulationParams};
+use crate::actors::OptimizedSettingsActor;
+use crate::adapters::SqliteSettingsRepository;
+use crate::config::PhysicsSettings;
+use crate::ports::settings_repository::{SettingValue, SettingsRepository};
+
+/// The three places a physics write lands.
+#[async_trait]
+pub(crate) trait PhysicsSinks: Sync {
+    /// Write the stored document.
+    async fn save(&self, physics: &PhysicsSettings) -> Result<(), String>;
+    /// Give it to the settings actor, which the next write builds on.
+    async fn hold(&self, physics: &PhysicsSettings) -> Result<(), String>;
+    /// Put it into effect. The error says why the engine would not.
+    async fn run(&self, physics: &PhysicsSettings) -> Result<(), String>;
+}
+
+const NOT_PUT_BACK: &str =
+    "and the saved settings could not be put back: they will apply at the next start";
+
+/// Move all three from `previous` to `next`, or leave all three at `previous`. The error is fit to
+/// answer a caller with: it names no path, and the server log has the cause of a failed save.
+pub(crate) async fn commit_physics<S: PhysicsSinks>(
+    sinks: &S,
+    previous: &PhysicsSettings,
+    next: &PhysicsSettings,
+) -> Result<(), String> {
+    if let Err(e) = sinks.save(next).await {
+        error!("Physics settings not saved: {e}");
+        return Err("Nothing was changed: the physics settings could not be saved".to_string());
+    }
+    let why = match sinks.hold(next).await {
+        Err(e) => {
+            error!("Settings actor did not take the physics settings: {e}");
+            "the settings service did not take the physics settings".to_string()
+        }
+        Ok(()) => match sinks.run(next).await {
+            Ok(()) => return Ok(()),
+            Err(e) => {
+                // The engine may have taken part of the update before it refused.
+                if let Err(e) = sinks.run(previous).await {
+                    error!("The force engine did not take the previous physics back: {e}");
+                }
+                if let Err(e) = sinks.hold(previous).await {
+                    error!("Settings actor did not take the previous physics back: {e}");
+                }
+                format!("the GPU refused the physics update: {e}")
+            }
+        },
+    };
+    Err(match sinks.save(previous).await {
+        Ok(()) => format!("Nothing was changed: {why}"),
+        Err(e) => {
+            error!("Previous physics settings not put back in the store: {e}");
+            format!("The update failed, {why}, {NOT_PUT_BACK}")
+        }
+    })
+}
+
+/// Put `physics` into the settings actor's in-memory document.
+pub(crate) async fn hold_physics(
+    settings_addr: &Addr<OptimizedSettingsActor>,
+    physics: &PhysicsSettings,
+) -> Result<(), String> {
+    let mut settings = settings_addr
+        .send(GetSettings)
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())?;
+    settings.visualisation.graphs.knowledge.physics = physics.clone();
+    settings_addr
+        .send(UpdateSettings { settings })
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}
+
+/// The running server's store, settings actor and force engine.
+pub(crate) struct LivePhysics<'a> {
+    pub repo: &'a SqliteSettingsRepository,
+    pub settings: &'a Addr<OptimizedSettingsActor>,
+    /// `None` when there is no engine to give the parameters to.
+    pub engine: Option<Recipient<UpdateSimulationParams>>,
+}
+
+#[async_trait]
+impl PhysicsSinks for LivePhysics<'_> {
+    async fn save(&self, physics: &PhysicsSettings) -> Result<(), String> {
+        let json = serde_json::to_value(physics).map_err(|e| e.to_string())?;
+        self.repo
+            .set_setting(
+                "physics",
+                SettingValue::Json(json),
+                Some("Physics simulation settings"),
+            )
+            .await
+            .map_err(|e| e.to_string())
+    }
+
+    async fn hold(&self, physics: &PhysicsSettings) -> Result<(), String> {
+        hold_physics(self.settings, physics).await
+    }
+
+    async fn run(&self, physics: &PhysicsSettings) -> Result<(), String> {
+        let Some(engine) = &self.engine else {
+            error!("No force engine: the new physics does not reach the GPU");
+            return Ok(());
+        };
+        let update = UpdateSimulationParams {
+            params: physics.into(),
+        };
+        engine
+            .send(update)
+            .await
+            .map_err(|_| "the force engine did not answer".to_string())?
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use std::sync::Mutex;
+
+    /// A store, a settings actor and an engine that hold a repulsion each, and fail on demand.
+    pub(crate) struct Fake {
+        pub store: Mutex<f32>,
+        pub held: Mutex<f32>,
+        pub engine: Mutex<f32>,
+        pub store_fails: bool,
+        pub engine_refuses: Option<f32>,
+    }
+
+    impl Fake {
+        pub(crate) fn at(repel_k: f32) -> Self {
+            Self {
+                store: Mutex::new(repel_k),
+                held: Mutex::new(repel_k),
+                engine: Mutex::new(repel_k),
+                store_fails: false,
+                engine_refuses: None,
+            }
+        }
+
+        pub(crate) fn values(&self) -> [f32; 3] {
+            [&self.store, &self.held, &self.engine].map(|v| *v.lock().unwrap())
+        }
+    }
+
+    #[async_trait]
+    impl PhysicsSinks for Fake {
+        async fn save(&self, p: &PhysicsSettings) -> Result<(), String> {
+            if self.store_fails {
+                return Err("disk full at /somewhere/private".to_string());
+            }
+            *self.store.lock().unwrap() = p.repel_k;
+            Ok(())
+        }
+        async fn hold(&self, p: &PhysicsSettings) -> Result<(), String> {
+            *self.held.lock().unwrap() = p.repel_k;
+            Ok(())
+        }
+        async fn run(&self, p: &PhysicsSettings) -> Result<(), String> {
+            if self.engine_refuses == Some(p.repel_k) {
+                return Err("no".to_string());
+            }
+            *self.engine.lock().unwrap() = p.repel_k;
+            Ok(())
+        }
+    }
+
+    fn physics(repel_k: f32) -> PhysicsSettings {
+        PhysicsSettings {
+            repel_k,
+            ..PhysicsSettings::default()
+        }
+    }
+
+    #[tokio::test]
+    async fn a_failed_save_changes_nothing_and_names_no_path() {
+        let fake = Fake {
+            store_fails: true,
+            ..Fake::at(1.0)
+        };
+        let why = commit_physics(&fake, &physics(1.0), &physics(2.0))
+            .await
+            .expect_err("an unsaved write is not a success");
+        assert_eq!(fake.values(), [1.0; 3]);
+        assert!(!why.contains('/'), "{why}");
+    }
+
+    #[tokio::test]
+    async fn a_refused_update_is_saved_nowhere() {
+        let fake = Fake {
+            engine_refuses: Some(2.0),
+            ..Fake::at(1.0)
+        };
+        commit_physics(&fake, &physics(1.0), &physics(2.0))
+            .await
+            .expect_err("refused");
+        assert_eq!(fake.values(), [1.0; 3]);
+    }
+
+    /// With the real store, settings actor and force actor, which refuses a negative repulsion.
+    #[actix_web::test]
+    async fn the_force_actors_refusal_reaches_none_of_the_three() {
+        use actix::Actor;
+
+        let repo = std::sync::Arc::new(
+            SqliteSettingsRepository::open(std::path::Path::new(":memory:"))
+                .await
+                .expect("open in-memory repo"),
+        );
+        let settings = OptimizedSettingsActor::new(repo.clone())
+            .expect("settings actor")
+            .start();
+        let engine = crate::actors::gpu::ForceComputeActor::headless().start();
+        let previous = settings
+            .send(GetSettings)
+            .await
+            .unwrap()
+            .unwrap()
+            .visualisation
+            .graphs
+            .knowledge
+            .physics;
+        let sinks = LivePhysics {
+            repo: &repo,
+            settings: &settings,
+            engine: Some(engine.recipient()),
+        };
+        let refused = PhysicsSettings {
+            repel_k: -1.0,
+            ..previous.clone()
+        };
+
+        commit_physics(&sinks, &previous, &refused)
+            .await
+            .expect_err("a negative repulsion is refused");
+
+        let held = settings.send(GetSettings).await.unwrap().unwrap();
+        assert_eq!(
+            held.visualisation.graphs.knowledge.physics.repel_k,
+            previous.repel_k
+        );
+        let stored = crate::actors::gpu::physics_restore::load_saved_physics(&repo)
+            .await
+            .expect("stored");
+        assert_eq!(stored.repel_k, previous.repel_k);
+    }
+}
