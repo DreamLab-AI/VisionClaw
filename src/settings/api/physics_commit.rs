@@ -14,6 +14,13 @@ use crate::config::PhysicsSettings;
 use crate::ports::settings_repository::{SettingValue, SettingsRepository};
 use visionclaw_domain::types::layout::LayoutMode;
 
+/// Held from reading the physics until they are written, or put back: of two writes at once, one
+/// would build on values that the other then takes back.
+pub(crate) async fn one_write_at_a_time() -> tokio::sync::MutexGuard<'static, ()> {
+    static WRITING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    WRITING.lock().await
+}
+
 /// The three places a physics write lands.
 #[async_trait]
 pub(crate) trait PhysicsSinks: Sync {
@@ -27,6 +34,10 @@ pub(crate) trait PhysicsSinks: Sync {
 
 const STILL_PARTLY: &str = "and it did not take the previous values back: what it runs may differ \
      from the saved settings until a later change reaches it";
+
+const STILL_HELD: &str =
+    "and the settings service did not take the previous values back: the next \
+     change may build on the refused ones";
 
 const NOT_PUT_BACK: &str =
     "and the saved settings could not be put back: they will apply at the next start";
@@ -42,6 +53,7 @@ pub(crate) async fn commit_physics<S: PhysicsSinks>(
         error!("Physics settings not saved: {e}");
         return Err("Nothing was changed: the physics settings could not be saved".to_string());
     }
+    let mut left = Vec::new();
     let why = match sinks.hold(next).await {
         Err(e) => {
             error!("Settings actor did not take the physics settings: {e}");
@@ -51,29 +63,27 @@ pub(crate) async fn commit_physics<S: PhysicsSinks>(
             Ok(()) => return Ok(()),
             Err(e) => {
                 // The engine may have taken part of the update before it refused.
-                let back = sinks.run(previous).await;
-                if let Err(e) = sinks.hold(previous).await {
-                    error!("Settings actor did not take the previous physics back: {e}");
-                }
-                let why = format!("the GPU refused the physics update: {e}");
-                if let Err(e) = back {
+                if let Err(e) = sinks.run(previous).await {
                     error!("The force engine did not take the previous physics back: {e}");
-                    if let Err(e) = sinks.save(previous).await {
-                        error!("Previous physics settings not put back in the store: {e}");
-                        return Err(format!("The update failed, {why}, {NOT_PUT_BACK}"));
-                    }
-                    return Err(format!("The update failed, {why}, {STILL_PARTLY}"));
+                    left.push(STILL_PARTLY);
                 }
-                why
+                format!("the GPU refused the physics update: {e}")
             }
         },
     };
-    Err(match sinks.save(previous).await {
-        Ok(()) => format!("Nothing was changed: {why}"),
-        Err(e) => {
-            error!("Previous physics settings not put back in the store: {e}");
-            format!("The update failed, {why}, {NOT_PUT_BACK}")
-        }
+    // Also when it did not answer: it may have taken the new values all the same.
+    if let Err(e) = sinks.hold(previous).await {
+        error!("Settings actor did not take the previous physics back: {e}");
+        left.push(STILL_HELD);
+    }
+    if let Err(e) = sinks.save(previous).await {
+        error!("Previous physics settings not put back in the store: {e}");
+        left.push(NOT_PUT_BACK);
+    }
+    Err(if left.is_empty() {
+        format!("Nothing was changed: {why}")
+    } else {
+        format!("The update failed, {why}, {}", left.join(", "))
     })
 }
 
@@ -420,6 +430,51 @@ pub(crate) mod tests {
             "{why}"
         );
         assert_eq!(sinks.0.values(), [1.0; 3]);
+    }
+
+    #[tokio::test]
+    async fn a_settings_actor_that_keeps_the_refused_values_is_not_reported_as_unchanged() {
+        /// Takes the new values, fails to say so when `answers` is false, and no others after them.
+        struct Keeps(Fake, bool);
+        #[async_trait]
+        impl PhysicsSinks for Keeps {
+            async fn save(&self, p: &PhysicsSettings) -> Result<(), String> {
+                self.0.save(p).await
+            }
+            async fn hold(&self, p: &PhysicsSettings) -> Result<(), String> {
+                if p.repel_k == 1.0 {
+                    return Err("mailbox closed".to_string());
+                }
+                self.0.hold(p).await?;
+                self.1.then_some(()).ok_or("no answer".to_string())
+            }
+            async fn run(&self, p: &PhysicsSettings) -> Result<(), String> {
+                self.0.run(p).await
+            }
+        }
+        for answers in [true, false] {
+            let fake = Fake {
+                engine_refuses: Some(2.0),
+                ..Fake::at(1.0)
+            };
+            let sinks = Keeps(fake, answers);
+            let why = commit_physics(&sinks, &physics(1.0), &physics(2.0))
+                .await
+                .expect_err("refused");
+            assert!(!why.contains("Nothing was changed"), "{why}");
+            assert!(why.contains("settings service did not take"), "{why}");
+            assert_eq!(*sinks.0.store.lock().unwrap(), 1.0);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_write_waits_for_the_one_before_it() {
+        let first = one_write_at_a_time().await;
+        let second = tokio::spawn(async { drop(one_write_at_a_time().await) });
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        assert!(!second.is_finished());
+        drop(first);
+        second.await.unwrap();
     }
 
     /// With the real store, settings actor and force actor, which refuses a negative repulsion.

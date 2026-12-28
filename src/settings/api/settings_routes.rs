@@ -8,7 +8,9 @@ use log::{debug, error, info, warn};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
-use super::physics_commit::{commit_gates, commit_physics, reset_physics, GateSinks, LivePhysics};
+use super::physics_commit::{
+    commit_gates, commit_physics, one_write_at_a_time, reset_physics, GateSinks, LivePhysics,
+};
 use crate::actors::messages::{
     BroadcastAudience, BroadcastMessage, ConfigureStream, ForceResumePhysics, GetSettings,
     ResetPositions, SetComputeMode, SetOntologyConstraintPolicy, UpdateClusteringParams,
@@ -529,6 +531,8 @@ pub(crate) async fn apply_physics_patch(
         "User {} updating physics settings — request body: {:?}",
         updated_by, patch
     );
+
+    let _writing = one_write_at_a_time().await;
 
     // Single GetSettings call -- fetch full settings snapshot once to avoid TOCTOU race
     let full_settings = match state.settings_addr.send(GetSettings).await {
@@ -1757,6 +1761,7 @@ pub async fn reset_layout(
     settings_repo: web::Data<Arc<SqliteSettingsRepository>>,
 ) -> impl Responder {
     info!("Reset layout requested — sending ResetPositions + canonical physics defaults");
+    let _writing = one_write_at_a_time().await;
 
     // ADR-2272: a row the start could not archive is not written over unarchived.
     if let Err(e) =
