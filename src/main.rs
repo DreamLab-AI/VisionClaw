@@ -557,6 +557,7 @@ async fn main() -> std::io::Result<()> {
         app_state.ontology_repository.clone(),
         app_state.sqlite_settings_repository.clone(),
         app_state.ontology_inference_engine.clone(),
+        app_state.candidate_repository.clone(),
     );
     let github_sync_service = Arc::new(github_sync_service);
     // PRD-018 WS-3 / ADR-098 D1: this is the instance registered as web::Data and

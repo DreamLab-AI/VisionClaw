@@ -1,7 +1,7 @@
 ---
 title: VisionClaw Current Architecture Baseline
 doc_id: VC-BASELINE
-version: 0.4.17
+version: 0.4.18
 status: draft-for-ratification
 verified_commit: 
 date: 2026-08-31
@@ -20,6 +20,7 @@ sources:
   - crates/visionclaw-protocol/src/lib.rs
   - src/utils/binary_protocol.rs
 changelog:
+  - "0.4.18 (2026-12-28): `candidates.sqlite3` added to the stores and `visionclaw-candidate` to the crates (ADR-2280, proposed; off by default). No invariant changed."
   - "0.4.17 (2026-12-28): the co-analysis interface may be built and tested before a method passes, off by default and never on in production (ADR-2279 to ADR-2282, proposed). No invariant changed."
   - "0.4.16 (2026-12-28): typed decisions never go to the cloud vendor; every item needs a backend declared local (ADR-2148 amendment)."
   - "0.4.15 (2026-12-28): the citation of the V5 envelope points at the server encoder; the settings codec it named is deleted (ADR-2238)."
@@ -91,6 +92,9 @@ Persistence is embedded, not networked. Neo4j is fully removed — no `neo4rs` o
   - `shares.sqlite3` — graph shares (`/api/graph-export/share`), one store for every
     actix worker, `src/app_state.rs:542-548`; the handler is built once before
     `HttpServer::new` (`src/main.rs:943-948`).
+  - `candidates.sqlite3` — co-analysis candidates and verdicts (ADR-2280, proposed). Only there
+    where that feature is or was on; the server opens one it finds and makes none
+    (`src/app_state.rs`, `candidate_repository`).
 - **Storage root**: `DATA_DIR` (default `./data`), mounted from the Docker named
   volume `visionclaw-data:/app/data` (`docker-compose.unified.yml:95,190,303`);
   `DATA_ROOT=/app/data` in production, `docker-compose.unified.yml:172`.
@@ -137,8 +141,8 @@ entrypoint (`CODESCAPE_PTX_DIR`). Status: P0, P1 and the shared-port access of A
 
 The monolith split (legacy ADR-090) is **real but incomplete**. The root binary
 is renamed `visionclaw-server` (`Cargo.toml` `[package] name = "visionclaw-server"`)
-with `src/lib.rs` + `src/main.rs`. The workspace has 19 members
-(`Cargo.toml`, `[workspace].members`): the root package and 18 crates:
+with `src/lib.rs` + `src/main.rs`. The workspace has 20 members
+(`Cargo.toml`, `[workspace].members`): the root package and 19 crates:
 
 `visionclaw-contracts`, `visionclaw-domain`, `visionclaw-protocol`,
 `visionclaw-wire` (the frozen position wire, ADR-2143 A5), `visionclaw-adapters`,
@@ -146,7 +150,7 @@ with `src/lib.rs` + `src/main.rs`. The workspace has 19 members
 `visionclaw-xr-presence`, `visionclaw-analytics-oracle`, `vault-core`, `vault`,
 `visionclaw-integration-tests`, `visionclaw-memory-cloud` (ADR-2133) and
 `visionclaw-tri-layout` (ADR-2135) and `visionclaw-jev` (the opt-in System One typed-decision client, ADR-2148) and
-`visionclaw-splat` (the Gaussian splat manifest, cache and SPZ codec, ADR-2170; a leaf) and `visionclaw-backup` (the backup tool, ADR-2103). The original census (`ADR-2005`) was the root plus
+`visionclaw-splat` (the Gaussian splat manifest, cache and SPZ codec, ADR-2170; a leaf), `visionclaw-candidate` (the types of a co-analysis candidate, ADR-2280; a leaf) and `visionclaw-backup` (the backup tool, ADR-2103). The original census (`ADR-2005`) was the root plus
 nine; `vault-migrate`, once the tenth, was replaced by `vault-core` + `vault`. The empty
 orphan dir `graph-cognition-extract` never was a member and has been removed.
 `xr-client/rust` (Godot gdext, Quest APK cdylib) and `agentbox/crates/headroom-napi`

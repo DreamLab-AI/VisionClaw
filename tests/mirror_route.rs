@@ -114,21 +114,25 @@ async fn the_route_serves_a_page_only_while_the_graph_shows_it() {
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     }
     macro_rules! service {
-        ($make:ident) => {
+        ($make:ident $(, $candidates:expr)?) => {
             GitHubSyncService::$make(
                 source.clone(),
                 state.graph_adapter.clone() as Arc<dyn KnowledgeGraphRepository>,
                 state.ontology_repository.clone(),
                 state.sqlite_settings_repository.clone(),
                 state.ontology_inference_engine.clone(),
+                $($candidates,)?
             )
         };
     }
     // The server's own service has the mirror its corpus fills, and no other.
-    assert_eq!(service!(for_server).mirror_pages(), None);
+    assert_eq!(
+        service!(for_server, state.candidate_repository.clone()).mirror_pages(),
+        None
+    );
     std::env::set_var("CORPUS_SOURCE", "github");
     assert_eq!(
-        service!(for_server).mirror_pages(),
+        service!(for_server, state.candidate_repository.clone()).mirror_pages(),
         Some(std::path::Path::new(MARKDOWN_DIR))
     );
     let service = Arc::new(service!(new).with_mirror(Some(mirror)));

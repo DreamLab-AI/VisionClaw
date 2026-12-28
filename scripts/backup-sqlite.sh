@@ -31,14 +31,17 @@
 #                    non-zero and writes no manifest, because a backup set that
 #                    silently omits the settings database is worse than no
 #                    backup at all (it looks restorable and is not).
-#     OPTIONAL_DBS — state that a running server rebuilds from scratch. A
-#                    missing optional member is logged and skipped; the run
-#                    still succeeds and the manifest records it as absent.
+#     OPTIONAL_DBS — state that a running server rebuilds from scratch, or that
+#                    not every server has. A missing optional member is logged
+#                    and skipped; the run still succeeds and the manifest
+#                    records it as absent.
 #
 #   settings/enrichment/kpi hold authored configuration, the enrichment
 #   proposal-and-decision ledger and the KPI lineage series — none of which can
 #   be regenerated. liveness holds canary telemetry that the runtime watchdog
-#   recreates on boot, so it is optional.
+#   recreates on boot, so it is optional. candidates holds the co-analysis
+#   verdicts (ADR-2280) and is only there where that feature is or was on. Where
+#   it is on, name it in REQUIRED_DBS: verdicts cannot be rebuilt.
 #
 #   A database that is there and is in neither list is not copied, and the log
 #   and the manifest say so (left_out=). headset-signer.sqlite3 is left out on
@@ -79,7 +82,7 @@ KEEP="${KEEP:-14}"                             # rotation depth
 # ADR-2017 membership: required members fail the run when absent.
 given_required="${REQUIRED_DBS:-}"
 REQUIRED_DBS="${REQUIRED_DBS:-settings.sqlite3 enrichment.sqlite3 kpi.sqlite3 shares.sqlite3}"
-OPTIONAL_DBS="${OPTIONAL_DBS:-liveness.sqlite3}"
+OPTIONAL_DBS="${OPTIONAL_DBS:-liveness.sqlite3 candidates.sqlite3}"
 # DBS stays overridable for ad-hoc runs. It adds to what is required and takes
 # nothing away: a narrower set needs REQUIRED_DBS to be given.
 if [[ -z "$given_required" ]]; then
@@ -116,6 +119,8 @@ expected_tables_for() {
     kpi.sqlite3)        echo "kpi_snapshots kpi_lineage schema_migrations" ;;
     shares.sqlite3)     echo "shared_graphs schema_migrations" ;;
     liveness.sqlite3)   echo "liveness_canaries canary_fires schema_migrations" ;;
+    candidates.sqlite3) echo "runs candidates candidate_pages passages findings verdicts \
+removed_verdicts proposal_refs schema_migrations" ;;
     *)                  echo "" ;;
   esac
 }
@@ -141,6 +146,8 @@ verify_restore() {
       rc=1
       break
     fi
+    # ADR-2280: two logs side by side must not tell that a candidate was erased.
+    [[ "$db" == candidates.sqlite3 ]] && rows="not logged"
     log "restore-check $db: $table rows=$rows"
   done
   rm -rf "$scratch"

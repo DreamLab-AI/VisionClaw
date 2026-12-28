@@ -306,6 +306,10 @@ pub struct AppState {
     pub sqlite_kpi_repository: Arc<SqliteKpiRepository>,
     /// Graph shares (`data/shares.sqlite3`), one store for every actix worker.
     pub share_repository: Arc<crate::adapters::SqliteShareRepository>,
+    /// Co-analysis candidates (`data/candidates.sqlite3`, ADR-2280), if the file is there. A store
+    /// at hand does **not** mean that the feature is on: a server with it off still erases from
+    /// one that was left behind.
+    pub candidate_repository: Option<Arc<crate::adapters::SqliteCandidateRepository>>,
     /// The data directory (`DATA_DIR`, default `./data`) every store above lives in.
     pub data_dir: std::path::PathBuf,
     pub kpi_compute_service: Arc<crate::services::kpi_compute::KpiComputeService>,
@@ -513,6 +517,21 @@ impl AppState {
             .await
             .map_err(|e| format!("Failed to open SQLite share store: {}", e))?,
         );
+        // ADR-2280: never made here, because the feature is off. One that is there is opened, so
+        // that every sync goes on erasing from it. It must not keep the server from starting:
+        // while it cannot be opened nothing of it is shown, and a later sync erases what is due.
+        let candidate_repository = match crate::adapters::SqliteCandidateRepository::open_existing(
+            &std::path::Path::new(&data_dir)
+                .join(crate::adapters::sqlite_candidate_repository::CANDIDATES_DB),
+        )
+        .await
+        {
+            Ok(store) => store.map(Arc::new),
+            Err(e) => {
+                error!("[AppState::new] co-analysis store not opened, no sync erases from it: {e}");
+                None
+            }
+        };
         let kpi_compute_service = Arc::new(crate::services::kpi_compute::KpiComputeService::new(
             sqlite_kpi_repository.clone(),
             sqlite_enrichment_repository.clone(),
@@ -541,6 +560,7 @@ impl AppState {
             ontology_repository.clone(),
             sqlite_settings_repository.clone(),
             ontology_inference_engine.clone(),
+            candidate_repository.clone(),
         ));
 
         // Before anything is served. A failure hides more, not less.
@@ -1155,6 +1175,7 @@ impl AppState {
             liveness_harness,
             sqlite_kpi_repository,
             share_repository,
+            candidate_repository,
             data_dir: std::path::PathBuf::from(&data_dir),
             kpi_compute_service,
 

@@ -1,0 +1,892 @@
+//! SQLite store for co-analysis candidates, `data/candidates.sqlite3` (ADR-2280).
+//!
+//! A candidate is a question about public pages, never a fact. Nothing here writes to the graph
+//! store or sends anything: this file holds one SQLite connection and nothing else.
+//!
+//! ## What is in it
+//!
+//! Names of pages, byte ranges and digests; no text of any page. The types of
+//! `visionclaw-candidate` leave no room for a sentence except in the name of a page, so
+//! [`SqliteCandidateRepository::load`] takes only names that the server knows as public pages at
+//! that moment. A candidate with any other name is left out before the first write.
+//!
+//! ## What a method found is kept apart
+//!
+//! `findings` and `verdicts` are tables of their own, and two functions read a candidate:
+//!
+//! - [`SqliteCandidateRepository::blind`] gives a [`BlindRecord`], which has no field for a
+//!   finding or for another person's verdict;
+//! - [`SqliteCandidateRepository::revealed`] gives everything, and only to a person who has given
+//!   a verdict.
+//!
+//! A candidate that the latest run of its method no longer finds is kept for the verdicts on it.
+//! Only the people who gave them still see it: to anybody else its staying would tell that
+//! somebody has judged it.
+//!
+//! ## Erasure
+//!
+//! All that hangs on a candidate goes with it (`ON DELETE CASCADE`). `secure_delete` overwrites
+//! what is deleted, but not the copies that SQLite leaves in the unused part of a page when it
+//! moves rows between pages: a test here found erased names there. So every erasure also rebuilds
+//! the file (`VACUUM`) and cuts the write-ahead log to nothing. Errors and log lines of this file
+//! never name a page, a candidate or a person.
+
+use std::collections::{BTreeSet, HashMap};
+use std::path::Path;
+use std::sync::Arc;
+
+use rusqlite::{params, OptionalExtension, Row, Transaction, TransactionBehavior};
+use serde::{de::DeserializeOwned, Serialize};
+use tokio_rusqlite::Connection;
+use visionclaw_candidate::{
+    Bundle, BundleCandidate, ByteRange, CandidateId, Evidence, Excerpt, Finding, FindingView,
+    MethodRef, PageDigest, PageName, PassageRef, PublicKey, Question, Sha256Digest, Token, Verdict,
+    VerdictView, WebUrl,
+};
+
+use crate::services::candidate_sight::CandidateSight;
+
+/// The file's name in the data directory.
+pub const CANDIDATES_DB: &str = "candidates.sqlite3";
+
+/// Embedded schema, applied idempotently when the store is opened.
+///
+/// No table counts on after a deletion (`AUTOINCREMENT` would), so a gap or a counter cannot tell
+/// that something was erased.
+pub const CREATE_SCHEMA: &str = r#"
+CREATE TABLE IF NOT EXISTS schema_migrations (
+    id          TEXT PRIMARY KEY,
+    applied_at  INTEGER NOT NULL DEFAULT (unixepoch())
+);
+
+-- One row per bundle. Names no page and stays when candidates go.
+CREATE TABLE IF NOT EXISTS runs (
+    id              INTEGER PRIMARY KEY,
+    digest          TEXT    NOT NULL UNIQUE,
+    generation      TEXT    NOT NULL,
+    synthetic       INTEGER NOT NULL,
+    method          TEXT    NOT NULL,
+    method_version  TEXT    NOT NULL,
+    seed            TEXT    NOT NULL,
+    source_digest   TEXT    NOT NULL,
+    loaded_at       INTEGER NOT NULL DEFAULT (unixepoch())
+);
+CREATE INDEX IF NOT EXISTS runs_method_idx ON runs(method, id);
+
+-- The question, and the codes with page names of its evidence. The evidence is that of last_run,
+-- and basis is the digest over every page and passage digest in it.
+CREATE TABLE IF NOT EXISTS candidates (
+    id        TEXT    PRIMARY KEY,
+    sha256    TEXT    NOT NULL UNIQUE,
+    kind      TEXT    NOT NULL,
+    question  TEXT    NOT NULL,
+    paths     TEXT    NOT NULL,
+    counter   TEXT    NOT NULL,
+    disproof  TEXT    NOT NULL,
+    basis     TEXT    NOT NULL,
+    last_run  INTEGER NOT NULL REFERENCES runs(id)
+) WITHOUT ROWID;
+
+-- Every page the candidate names anywhere. Erasure goes by this table.
+CREATE TABLE IF NOT EXISTS candidate_pages (
+    candidate  TEXT NOT NULL REFERENCES candidates(id) ON DELETE CASCADE,
+    page       TEXT NOT NULL,
+    digest     TEXT NOT NULL,
+    PRIMARY KEY (candidate, page)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS candidate_pages_page_idx ON candidate_pages(page);
+
+CREATE TABLE IF NOT EXISTS passages (
+    candidate    TEXT    NOT NULL REFERENCES candidates(id) ON DELETE CASCADE,
+    against      INTEGER NOT NULL CHECK (against IN (0, 1)),
+    position     INTEGER NOT NULL,
+    page         TEXT,
+    url          TEXT,
+    range_start  INTEGER,
+    range_end    INTEGER,
+    digest       TEXT,
+    PRIMARY KEY (candidate, against, position),
+    CHECK ((page IS NULL) <> (url IS NULL))
+) WITHOUT ROWID;
+
+-- What a method said. Never read for a blind reply.
+CREATE TABLE IF NOT EXISTS findings (
+    candidate  TEXT    NOT NULL REFERENCES candidates(id) ON DELETE CASCADE,
+    run        INTEGER NOT NULL REFERENCES runs(id),
+    finding    TEXT    NOT NULL,
+    PRIMARY KEY (candidate, run)
+) WITHOUT ROWID;
+
+-- Position 0 is a person's blind verdict, of which the key allows one; 1 and up are revisions.
+CREATE TABLE IF NOT EXISTS verdicts (
+    candidate  TEXT    NOT NULL REFERENCES candidates(id) ON DELETE CASCADE,
+    person     TEXT    NOT NULL,
+    position   INTEGER NOT NULL CHECK (position >= 0),
+    verdict    TEXT    NOT NULL,
+    in_room    INTEGER NOT NULL,
+    run        INTEGER NOT NULL REFERENCES runs(id),
+    basis      TEXT    NOT NULL,
+    given_at   INTEGER NOT NULL DEFAULT (unixepoch()),
+    PRIMARY KEY (candidate, person, position)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS verdicts_person_idx ON verdicts(person);
+
+-- How many people had their verdict removed. Neither who nor when.
+CREATE TABLE IF NOT EXISTS removed_verdicts (
+    candidate  TEXT    PRIMARY KEY REFERENCES candidates(id) ON DELETE CASCADE,
+    removed    INTEGER NOT NULL
+) WITHOUT ROWID;
+
+CREATE TABLE IF NOT EXISTS proposal_refs (
+    reference  TEXT PRIMARY KEY,
+    candidate  TEXT NOT NULL UNIQUE REFERENCES candidates(id) ON DELETE CASCADE
+) WITHOUT ROWID;
+
+INSERT OR IGNORE INTO schema_migrations (id) VALUES ('0001_candidates');
+"#;
+
+/// Whether the latest run of one of its methods found the candidate `c`.
+const FOUND_NOW: &str = "EXISTS (
+    SELECT 1 FROM findings f JOIN runs r ON r.id = f.run
+    WHERE f.candidate = c.id
+      AND r.id = (SELECT MAX(later.id) FROM runs later WHERE later.method = r.method))";
+
+/// What a blind read selects of `candidates c` and its run `r`, and nothing of any other table.
+const BLIND_COLUMNS: &str = "c.id, r.synthetic, c.question, c.paths, c.counter, c.disproof";
+
+/// What a verdict read selects of `verdicts v`, its candidate `c` and its run `r`.
+const VERDICT_COLUMNS: &str =
+    "v.person, v.verdict, v.position, v.in_room, v.basis <> c.basis, r.generation, v.given_at";
+
+/// A failure of the candidate store. No message names a page, a candidate or a person.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum CandidateStoreError {
+    /// The database refused or failed the operation.
+    #[error("candidate store: {0}")]
+    Database(String),
+    /// A stored row or a value to be stored does not have its form.
+    #[error("candidate store: a record cannot be read or written")]
+    Record,
+    /// Two different questions have one identifier. Nothing of the bundle was loaded.
+    #[error("two different questions have the same candidate identifier; nothing was loaded")]
+    SharedIdentifier,
+    /// The write-ahead log could not be emptied, so erased rows may still be in it. The rows are
+    /// gone from the database; asking again finishes the work.
+    #[error("candidate store: the write-ahead log is in use and was not emptied")]
+    LogInUse,
+    /// This SQLite does not overwrite what it deletes, or does not follow foreign keys.
+    #[error("candidate store: SQLite cannot erase safely here")]
+    UnsafeErasure,
+}
+
+impl From<rusqlite::Error> for CandidateStoreError {
+    /// Keeps SQLite's code only: its message, and those of rusqlite, can quote a value.
+    fn from(e: rusqlite::Error) -> Self {
+        Self::Database(match e.sqlite_error() {
+            Some(e) => format!("SQLite error {} ({:?})", e.extended_code, e.code),
+            None => "unexpected answer of the database".to_string(),
+        })
+    }
+}
+
+impl From<tokio_rusqlite::Error<CandidateStoreError>> for CandidateStoreError {
+    fn from(e: tokio_rusqlite::Error<CandidateStoreError>) -> Self {
+        match e {
+            tokio_rusqlite::Error::Error(e) => e,
+            _ => Self::Database("the connection is closed".to_string()),
+        }
+    }
+}
+
+/// Result alias for the candidate store.
+pub type Result<T> = std::result::Result<T, CandidateStoreError>;
+
+/// A candidate as someone may see it before their own verdict. There is no field for a method, a
+/// score or another person's verdict.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BlindRecord {
+    /// Its identifier.
+    pub id: CandidateId,
+    /// Whether the run its evidence is from read a made-up corpus.
+    pub synthetic: bool,
+    /// What is asked.
+    pub question: Question,
+    /// What speaks for and against it.
+    pub evidence: Evidence,
+    /// The caller's own verdicts, the blind one first. Empty: the blind reply is due. Not
+    /// empty: [`SqliteCandidateRepository::revealed`] will answer.
+    pub own: Vec<VerdictView>,
+}
+
+/// A candidate with everything known about it, for someone who has given a verdict.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RevealedRecord {
+    /// What was visible before.
+    pub blind: BlindRecord,
+    /// What each run's method said, in the order the runs were loaded.
+    pub findings: Vec<FindingView>,
+    /// Everybody's verdicts, the caller's own included, by time.
+    pub verdicts: Vec<VerdictView>,
+    /// How many people had their verdict removed.
+    pub removed_verdicts: u32,
+}
+
+/// What became of a verdict.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VerdictOutcome {
+    /// It is stored.
+    Recorded,
+    /// This person has already given a blind verdict, which never changes.
+    AlreadyGiven,
+    /// A revision, but this person has given no blind verdict yet.
+    NothingToRevise,
+    /// There is no such candidate for this person.
+    NotFound,
+}
+
+/// The store of candidates and verdicts.
+#[derive(Clone)]
+pub struct SqliteCandidateRepository {
+    conn: Arc<Connection>,
+}
+
+impl SqliteCandidateRepository {
+    /// Open the store at `path`, and **make it** if it is not there. Only for a server on which
+    /// the feature is switched on (ADR-2279); see [`Self::open_existing`].
+    ///
+    /// # Errors
+    /// If the file cannot be opened, or SQLite cannot erase safely.
+    pub async fn open(path: &Path) -> Result<Self> {
+        let conn = Connection::open(path).await?;
+        conn.call(|c| {
+            super::sqlite_wal::wait_and_use_wal(c)?;
+            c.execute_batch(
+                "PRAGMA synchronous = NORMAL; PRAGMA temp_store = MEMORY;
+                 PRAGMA secure_delete = ON; PRAGMA foreign_keys = ON;",
+            )?;
+            // Both can be compiled out or ignored without an error, and erasure rests on them.
+            for (pragma, on) in [("secure_delete", 1), ("foreign_keys", 1)] {
+                let is: i64 = c.pragma_query_value(None, pragma, |r| r.get(0))?;
+                if is != on {
+                    return Err(CandidateStoreError::UnsafeErasure);
+                }
+            }
+            c.execute_batch(CREATE_SCHEMA)?;
+            Ok(())
+        })
+        .await?;
+        Ok(Self {
+            conn: Arc::new(conn),
+        })
+    }
+
+    /// Open the store if its file is there, and make nothing if it is not. A server with the
+    /// feature off uses this: a store left from when it was on must go on losing the candidates
+    /// of pages that are withdrawn.
+    ///
+    /// # Errors
+    /// As [`Self::open`], or if nobody can say whether the file is there.
+    pub async fn open_existing(path: &Path) -> Result<Option<Self>> {
+        match path.try_exists() {
+            Ok(true) => Self::open(path).await.map(Some),
+            Ok(false) => Ok(None),
+            Err(_) => Err(CandidateStoreError::Database(
+                "the folder cannot be read".to_string(),
+            )),
+        }
+    }
+
+    /// Close the database and wait until it is closed.
+    #[cfg(test)]
+    async fn close(self) {
+        let conn = self.conn.as_ref().clone();
+        conn.close().await.expect("close the store");
+    }
+
+    /// Load a bundle: all that may be loaded of it, or nothing.
+    ///
+    /// - A candidate that names a page which is not public by `sight`, wherever it names it, is
+    ///   left out, and nothing of it is written. Nobody is told: the answer is the same.
+    /// - Loading the same bundle again changes nothing, unless a page has become public since.
+    /// - The evidence of a candidate is replaced by that of a newer run. Verdicts stay. They read
+    ///   as stale while the digests of the evidence are not those they were given on.
+    /// - A candidate that nobody has judged and that the latest run of none of its methods finds
+    ///   is deleted. Runs of other methods do not count against it: a bundle is of one method.
+    ///
+    /// # Errors
+    /// [`CandidateStoreError::SharedIdentifier`] if the store has another question under one of
+    /// the identifiers. After any error the store is as it was.
+    pub async fn load(&self, bundle: &Bundle, sight: &CandidateSight) -> Result<()> {
+        let written = bundle.to_json().map_err(|_| CandidateStoreError::Record)?;
+        let digest = Sha256Digest::of(written.as_bytes());
+        let run = bundle.run().clone();
+        let digests: HashMap<&PageName, Sha256Digest> = bundle
+            .pages()
+            .iter()
+            .map(|PageDigest { page, digest }| (page, *digest))
+            .collect();
+        let rows = bundle
+            .candidates()
+            .iter()
+            .filter(|c| sight.may_show(&c.question, &c.evidence))
+            .map(|c| NewCandidate::of(c, &digests))
+            .collect::<Result<Vec<_>>>()?;
+        self.conn
+            .call(move |c| -> Result<()> {
+                let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+                tx.execute(
+                    "INSERT INTO runs (digest, generation, synthetic, method, method_version,
+                                       seed, source_digest)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) ON CONFLICT (digest) DO NOTHING",
+                    params![
+                        digest.to_string(),
+                        run.generation.as_str(),
+                        run.synthetic,
+                        run.method.name.as_str(),
+                        run.method.version.as_str(),
+                        run.seed.to_string(),
+                        run.source_digest.to_string(),
+                    ],
+                )?;
+                let run: i64 = tx.query_row(
+                    "SELECT id FROM runs WHERE digest = ?1",
+                    [digest.to_string()],
+                    |r| r.get(0),
+                )?;
+                for row in &rows {
+                    row.put(&tx, run)?;
+                }
+                tx.execute(
+                    &format!(
+                        "DELETE FROM candidates AS c WHERE NOT {FOUND_NOW}
+                         AND NOT EXISTS (SELECT 1 FROM verdicts v WHERE v.candidate = c.id)"
+                    ),
+                    [],
+                )?;
+                tx.commit()?;
+                // The bundle is loaded, whether or not the log could be emptied just now.
+                let _ = empty_the_log(c);
+                Ok(())
+            })
+            .await?;
+        Ok(())
+    }
+
+    /// The candidate for someone who may not have judged it yet, or `None` if there is none for
+    /// them. What it says does not depend on whether anybody else has judged it.
+    ///
+    /// The caller checks [`CandidateSight::may_show`] before showing it.
+    ///
+    /// # Errors
+    /// If the store cannot be read.
+    pub async fn blind(&self, id: &CandidateId, caller: &PublicKey) -> Result<Option<BlindRecord>> {
+        let (id, caller) = (id.clone(), caller.clone());
+        let read = self.conn.call(move |c| read_blind(c, &id, &caller));
+        Ok(read.await?)
+    }
+
+    /// Up to `limit` candidates for `caller` with an identifier after `after`, in the order of
+    /// the identifiers.
+    ///
+    /// The caller leaves out what [`CandidateSight::may_show`] refuses and asks on until its page
+    /// is full; fewer than `limit` means that there are no more.
+    ///
+    /// # Errors
+    /// If the store cannot be read.
+    pub async fn blind_after(
+        &self,
+        after: Option<&CandidateId>,
+        limit: u32,
+        caller: &PublicKey,
+    ) -> Result<Vec<BlindRecord>> {
+        let after = after.map_or(String::new(), |id| id.as_str().to_string());
+        let caller = caller.clone();
+        let read = self.conn.call(move |c| {
+            let ids: Vec<String> = c
+                .prepare_cached(&format!(
+                    "SELECT c.id FROM candidates c WHERE c.id > ?1 AND ({FOUND_NOW} OR EXISTS
+                         (SELECT 1 FROM verdicts v WHERE v.candidate = c.id AND v.person = ?2))
+                     ORDER BY c.id LIMIT ?3"
+                ))?
+                .query_map(params![after, caller.as_str(), limit], |r| r.get(0))?
+                .collect::<rusqlite::Result<_>>()?;
+            let read = ids
+                .into_iter()
+                .map(|id| read_blind(c, &parsed(id)?, &caller));
+            read.filter_map(Result::transpose).collect()
+        });
+        Ok(read.await?)
+    }
+
+    /// Everything about the candidate, or `None` if there is none for `caller` **or `caller` has
+    /// given no verdict on it**.
+    ///
+    /// The caller checks [`CandidateSight::may_show`] before showing it.
+    ///
+    /// # Errors
+    /// If the store cannot be read.
+    pub async fn revealed(
+        &self,
+        id: &CandidateId,
+        caller: &PublicKey,
+    ) -> Result<Option<RevealedRecord>> {
+        let (id, caller) = (id.clone(), caller.clone());
+        let read = self.conn.call(move |c| {
+            let Some(blind) = read_blind(c, &id, &caller)?.filter(|b| !b.own.is_empty()) else {
+                return Ok(None);
+            };
+            let findings = c
+                .prepare_cached(
+                    "SELECT r.method, r.method_version, r.generation, f.finding
+                     FROM findings f JOIN runs r ON r.id = f.run
+                     WHERE f.candidate = ?1 ORDER BY r.id",
+                )?
+                .query_and_then([id.as_str()], |r| {
+                    Ok(FindingView {
+                        method: MethodRef {
+                            name: parsed(r.get(0)?)?,
+                            version: parsed(r.get(1)?)?,
+                        },
+                        generation: parsed(r.get(2)?)?,
+                        finding: from_json::<Finding>(r, 3)?,
+                    })
+                })?
+                .collect::<Result<_>>()?;
+            let verdicts = c
+                .prepare_cached(&format!(
+                    "SELECT {VERDICT_COLUMNS} FROM verdicts v
+                     JOIN candidates c ON c.id = v.candidate JOIN runs r ON r.id = v.run
+                     WHERE v.candidate = ?1 ORDER BY v.given_at, v.person, v.position"
+                ))?
+                .query_and_then([id.as_str()], |r| verdict_view(r, &caller))?
+                .collect::<Result<_>>()?;
+            let removed: Option<u32> = c
+                .prepare_cached("SELECT removed FROM removed_verdicts WHERE candidate = ?1")?
+                .query_row([id.as_str()], |r| r.get(0))
+                .optional()?;
+            Ok(Some(RevealedRecord {
+                blind,
+                findings,
+                verdicts,
+                removed_verdicts: removed.unwrap_or(0),
+            }))
+        });
+        Ok(read.await?)
+    }
+
+    /// Store a verdict: the blind one, or with `revision` a later one beside it.
+    ///
+    /// `person` is the human, not a device: a paired headset's key is resolved before this. Of
+    /// two blind verdicts of one person, also at the same moment, one is stored.
+    ///
+    /// # Errors
+    /// If the store cannot be written.
+    pub async fn give_verdict(
+        &self,
+        id: &CandidateId,
+        person: &PublicKey,
+        verdict: Verdict,
+        revision: bool,
+        in_room: bool,
+    ) -> Result<VerdictOutcome> {
+        let (id, person) = (id.clone(), person.clone());
+        let given = self.conn.call(move |c| -> Result<_> {
+            // The write lock comes first, so nobody else can judge between the look and the write.
+            let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let found: Option<(bool, i64)> = tx
+                .query_row(
+                    &format!(
+                        "SELECT {FOUND_NOW}, (SELECT count(*) FROM verdicts v
+                                              WHERE v.candidate = c.id AND v.person = ?2)
+                         FROM candidates c WHERE c.id = ?1"
+                    ),
+                    params![id.as_str(), person.as_str()],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()?;
+            let position = match (found, revision) {
+                (None | Some((false, 0)), _) => return Ok(VerdictOutcome::NotFound),
+                (Some((_, 0)), true) => return Ok(VerdictOutcome::NothingToRevise),
+                (Some((_, 0)), false) => 0,
+                (Some(_), false) => return Ok(VerdictOutcome::AlreadyGiven),
+                (Some((_, given)), true) => given,
+            };
+            tx.execute(
+                "INSERT INTO verdicts (candidate, person, position, verdict, in_room, run, basis)
+                 SELECT id, ?2, ?3, ?4, ?5, last_run, basis FROM candidates WHERE id = ?1",
+                params![
+                    id.as_str(),
+                    person.as_str(),
+                    position,
+                    verdict.as_str(),
+                    in_room
+                ],
+            )?;
+            tx.commit()?;
+            Ok(VerdictOutcome::Recorded)
+        });
+        Ok(given.await?)
+    }
+
+    /// Delete every verdict of `person`, revisions too. On each candidate they had judged stays
+    /// that a verdict was removed, once, without whose or when. Nothing tells whether there was
+    /// any.
+    ///
+    /// # Errors
+    /// If the store cannot be written, or [`CandidateStoreError::LogInUse`]; asking again
+    /// finishes it.
+    pub async fn erase_person(&self, person: &PublicKey) -> Result<()> {
+        let person = person.clone();
+        let erased = self.conn.call(move |c| {
+            let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            tx.execute(
+                "INSERT INTO removed_verdicts (candidate, removed)
+                 SELECT candidate, 1 FROM verdicts WHERE person = ?1 AND position = 0
+                 ON CONFLICT (candidate) DO UPDATE SET removed = removed + 1",
+                [person.as_str()],
+            )?;
+            tx.execute("DELETE FROM verdicts WHERE person = ?1", [person.as_str()])?;
+            tx.commit()?;
+            leave_no_copy(c)
+        });
+        Ok(erased.await?)
+    }
+
+    /// Delete every candidate that names a page in `held_back` or, if `still_there` is given, one
+    /// that is not in it, with all that hangs on it, in one transaction.
+    ///
+    /// `still_there` is everything a complete listing has. An empty one is no listing and erases
+    /// nothing. Whoever ends a sync calls this through
+    /// [`erase_after_sync`](crate::services::candidate_erasure::erase_after_sync).
+    ///
+    /// # Errors
+    /// If the store cannot be written, or [`CandidateStoreError::LogInUse`]; the next call
+    /// finishes it.
+    pub async fn erase_pages(
+        &self,
+        held_back: BTreeSet<String>,
+        still_there: Option<BTreeSet<String>>,
+    ) -> Result<()> {
+        let still_there = still_there.filter(|pages| !pages.is_empty());
+        let erased = self.conn.call(move |c| {
+            let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let named: Vec<String> = tx
+                .prepare_cached("SELECT DISTINCT page FROM candidate_pages")?
+                .query_map([], |r| r.get(0))?
+                .collect::<rusqlite::Result<_>>()?;
+            let is_gone = |page: &String| still_there.as_ref().is_some_and(|t| !t.contains(page));
+            for page in named
+                .iter()
+                .filter(|page| held_back.contains(*page) || is_gone(page))
+            {
+                tx.prepare_cached(
+                    "DELETE FROM candidates
+                     WHERE id IN (SELECT candidate FROM candidate_pages WHERE page = ?1)",
+                )?
+                .execute([page])?;
+            }
+            tx.commit()?;
+            // Always, not only after a deletion: it finishes what an earlier call could not, and
+            // neither its time nor an error of it tells anything.
+            leave_no_copy(c)
+        });
+        Ok(erased.await?)
+    }
+
+    /// The random reference (32 hexadecimal digits) that a draft proposal cites for the
+    /// candidate, made when it is first asked for. `None` if there is no such candidate.
+    ///
+    /// # Errors
+    /// If the store cannot be written.
+    pub async fn proposal_reference(&self, id: &CandidateId) -> Result<Option<String>> {
+        let id = id.clone();
+        let fresh = uuid::Uuid::new_v4().simple().to_string();
+        let reference = self.conn.call(move |c| -> Result<_> {
+            c.execute(
+                "INSERT INTO proposal_refs (reference, candidate)
+                 SELECT ?2, id FROM candidates WHERE id = ?1 ON CONFLICT (candidate) DO NOTHING",
+                [id.as_str(), &fresh],
+            )?;
+            let stored = c.query_row(
+                "SELECT reference FROM proposal_refs WHERE candidate = ?1",
+                [id.as_str()],
+                |r| r.get(0),
+            );
+            Ok(stored.optional()?)
+        });
+        Ok(reference.await?)
+    }
+
+    /// The candidate a proposal's reference stands for, or `None`, also once it is erased.
+    ///
+    /// # Errors
+    /// If the store cannot be read.
+    pub async fn candidate_of_reference(&self, reference: &str) -> Result<Option<CandidateId>> {
+        let reference = reference.to_string();
+        let found = self.conn.call(move |c| -> Result<_> {
+            let id = c.query_row(
+                "SELECT candidate FROM proposal_refs WHERE reference = ?1",
+                [reference],
+                |r| r.get(0),
+            );
+            id.optional()?.map(parsed).transpose()
+        });
+        Ok(found.await?)
+    }
+}
+
+/// After an erasure: write the file anew from the rows that are left, then empty the log, which
+/// has the old pages.
+fn leave_no_copy(c: &rusqlite::Connection) -> Result<()> {
+    c.execute_batch("VACUUM")?;
+    empty_the_log(c)
+}
+
+/// Copy the write-ahead log into the database and cut its file to nothing.
+fn empty_the_log(c: &rusqlite::Connection) -> Result<()> {
+    let busy: i64 = c.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| r.get(0))?;
+    if busy == 0 {
+        Ok(())
+    } else {
+        Err(CandidateStoreError::LogInUse)
+    }
+}
+
+/// A candidate of a bundle, ready to be written.
+struct NewCandidate {
+    id: CandidateId,
+    sha256: String,
+    kind: &'static str,
+    question: String,
+    paths: String,
+    counter: String,
+    disproof: String,
+    basis: String,
+    pages: Vec<(PageName, Sha256Digest)>,
+    passages: Vec<(bool, usize, PassageRef)>,
+    finding: String,
+}
+
+impl NewCandidate {
+    fn of(from: &BundleCandidate, digests: &HashMap<&PageName, Sha256Digest>) -> Result<Self> {
+        let BundleCandidate {
+            question,
+            evidence,
+            finding,
+        } = from;
+        let pages = evidence
+            .named_pages(question)
+            .into_iter()
+            .map(|page| {
+                let digest = *digests.get(&page).ok_or(CandidateStoreError::Record)?;
+                Ok((page, digest))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let passages: Vec<_> = [
+            (false, &evidence.passages_for),
+            (true, &evidence.passages_against),
+        ]
+        .into_iter()
+        .flat_map(|(against, side)| {
+            let numbered = side.iter().enumerate();
+            numbered.map(move |(at, passage)| (against, at, passage.clone()))
+        })
+        .collect();
+        let cited: BTreeSet<&PassageRef> = passages.iter().map(|(_, _, p)| p).collect();
+        let minted = visionclaw_domain::uri::candidate(question.canonical_bytes());
+        Ok(Self {
+            id: parsed(minted)?,
+            sha256: question.digest().to_string(),
+            kind: question.kind().as_str(),
+            question: to_json(question)?,
+            paths: to_json(&evidence.paths)?,
+            counter: to_json(&evidence.counter)?,
+            disproof: to_json(&evidence.disproof)?,
+            basis: Sha256Digest::of(to_json(&(&pages, cited))?.as_bytes()).to_string(),
+            pages,
+            passages,
+            finding: to_json(finding)?,
+        })
+    }
+
+    fn put(&self, tx: &Transaction<'_>, run: i64) -> Result<()> {
+        let id = self.id.as_str();
+        let stored: Option<(String, i64)> = tx
+            .prepare_cached("SELECT sha256, last_run FROM candidates WHERE id = ?1")?
+            .query_row([id], |r| Ok((r.get(0)?, r.get(1)?)))
+            .optional()?;
+        if stored.as_ref().is_some_and(|(sha, _)| *sha != self.sha256) {
+            return Err(CandidateStoreError::SharedIdentifier);
+        }
+        // The evidence of this run or of a newer one is there: an older bundle loaded again
+        // must not bring its own back.
+        if stored.is_none_or(|(_, last_run)| last_run < run) {
+            // Not REPLACE: that would delete the row, and the verdicts with it.
+            tx.prepare_cached(
+                "INSERT INTO candidates
+                     (id, sha256, kind, question, paths, counter, disproof, basis, last_run)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+                 ON CONFLICT (id) DO UPDATE SET question = excluded.question,
+                     paths = excluded.paths, counter = excluded.counter,
+                     disproof = excluded.disproof, basis = excluded.basis,
+                     last_run = excluded.last_run",
+            )?
+            .execute(params![
+                id,
+                self.sha256,
+                self.kind,
+                self.question,
+                self.paths,
+                self.counter,
+                self.disproof,
+                self.basis,
+                run
+            ])?;
+            tx.execute("DELETE FROM candidate_pages WHERE candidate = ?1", [id])?;
+            tx.execute("DELETE FROM passages WHERE candidate = ?1", [id])?;
+            for (page, digest) in &self.pages {
+                tx.prepare_cached(
+                    "INSERT INTO candidate_pages (candidate, page, digest) VALUES (?1, ?2, ?3)",
+                )?
+                .execute([id, page.as_str(), &digest.to_string()])?;
+            }
+            for (against, position, passage) in &self.passages {
+                let (page, url, excerpt) = match passage {
+                    PassageRef::Page { page, excerpt } => {
+                        (Some(page.as_str()), None, Some(excerpt))
+                    }
+                    PassageRef::Url { url, excerpt } => {
+                        (None, Some(url.as_str()), excerpt.as_ref())
+                    }
+                };
+                tx.prepare_cached(
+                    "INSERT INTO passages (candidate, against, position, page, url,
+                                           range_start, range_end, digest)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                )?
+                .execute(params![
+                    id,
+                    against,
+                    i64::try_from(*position).map_err(|_| CandidateStoreError::Record)?,
+                    page,
+                    url,
+                    excerpt.map(|e| e.location.start()),
+                    excerpt.map(|e| e.location.end()),
+                    excerpt.map(|e| e.content_digest.to_string()),
+                ])?;
+            }
+        }
+        tx.prepare_cached(
+            "INSERT INTO findings (candidate, run, finding) VALUES (?1, ?2, ?3)
+             ON CONFLICT (candidate, run) DO NOTHING",
+        )?
+        .execute(params![id, run, self.finding])?;
+        Ok(())
+    }
+}
+
+/// The candidate for `caller`: one that a latest run found, or that they have judged. Reads no
+/// finding, and of the verdicts only the caller's own.
+fn read_blind(
+    c: &rusqlite::Connection,
+    id: &CandidateId,
+    caller: &PublicKey,
+) -> Result<Option<BlindRecord>> {
+    let own: Vec<VerdictView> = c
+        .prepare_cached(&format!(
+            "SELECT {VERDICT_COLUMNS} FROM verdicts v
+             JOIN candidates c ON c.id = v.candidate JOIN runs r ON r.id = v.run
+             WHERE v.candidate = ?1 AND v.person = ?2 ORDER BY v.position"
+        ))?
+        .query_and_then([id.as_str(), caller.as_str()], |r| verdict_view(r, caller))?
+        .collect::<Result<_>>()?;
+    let mut read = c.prepare_cached(&format!(
+        "SELECT {BLIND_COLUMNS} FROM candidates c JOIN runs r ON r.id = c.last_run
+         WHERE c.id = ?1 AND (?2 OR {FOUND_NOW})"
+    ))?;
+    let mut rows = read.query(params![id.as_str(), !own.is_empty()])?;
+    let Some(row) = rows.next()? else {
+        return Ok(None);
+    };
+    Ok(Some(BlindRecord {
+        id: parsed(row.get(0)?)?,
+        synthetic: row.get(1)?,
+        question: from_json(row, 2)?,
+        evidence: Evidence {
+            paths: from_json(row, 3)?,
+            passages_for: read_passages(c, id, false)?,
+            passages_against: read_passages(c, id, true)?,
+            counter: from_json(row, 4)?,
+            disproof: from_json(row, 5)?,
+        },
+        own,
+    }))
+}
+
+fn read_passages(
+    c: &rusqlite::Connection,
+    id: &CandidateId,
+    against: bool,
+) -> Result<Vec<PassageRef>> {
+    c.prepare_cached(
+        "SELECT page, url, range_start, range_end, digest FROM passages
+         WHERE candidate = ?1 AND against = ?2 ORDER BY position",
+    )?
+    .query_and_then(params![id.as_str(), against], |r| {
+        let range: (Option<u32>, Option<u32>) = (r.get(2)?, r.get(3)?);
+        let excerpt = match (range, r.get::<_, Option<String>>(4)?) {
+            ((Some(start), Some(end)), Some(digest)) => Some(Excerpt {
+                location: ByteRange::new(start, end).map_err(|_| CandidateStoreError::Record)?,
+                content_digest: parsed(digest)?,
+            }),
+            ((None, None), None) => None,
+            _ => return Err(CandidateStoreError::Record),
+        };
+        let (page, url): (Option<String>, Option<String>) = (r.get(0)?, r.get(1)?);
+        match (page, url, excerpt) {
+            (Some(page), None, Some(excerpt)) => Ok(PassageRef::Page {
+                page: parsed::<PageName>(page)?,
+                excerpt,
+            }),
+            (None, Some(url), excerpt) => Ok(PassageRef::Url {
+                url: parsed::<WebUrl>(url)?,
+                excerpt,
+            }),
+            _ => Err(CandidateStoreError::Record),
+        }
+    })?
+    .collect()
+}
+
+/// A row of [`VERDICT_COLUMNS`].
+fn verdict_view(r: &Row<'_>, caller: &PublicKey) -> Result<VerdictView> {
+    let author: PublicKey = parsed(r.get(0)?)?;
+    let given_at: i64 = r.get(6)?;
+    Ok(VerdictView {
+        own: author == *caller,
+        author,
+        verdict: parsed(r.get(1)?)?,
+        revision: r.get::<_, i64>(2)? > 0,
+        in_room: r.get(3)?,
+        stale: r.get(4)?,
+        generation: parsed::<Token>(r.get(5)?)?,
+        given_at: u64::try_from(given_at).map_err(|_| CandidateStoreError::Record)?,
+    })
+}
+
+/// Reads a checked string. The reason is dropped, because it can quote the text.
+fn parsed<T: std::str::FromStr>(text: String) -> Result<T> {
+    text.parse().map_err(|_| CandidateStoreError::Record)
+}
+
+fn to_json(value: &impl Serialize) -> Result<String> {
+    serde_json::to_string(value).map_err(|_| CandidateStoreError::Record)
+}
+
+fn from_json<T: DeserializeOwned>(row: &Row<'_>, column: usize) -> Result<T> {
+    let text: String = row.get(column)?;
+    serde_json::from_str(&text).map_err(|_| CandidateStoreError::Record)
+}
+
+#[cfg(test)]
+mod tests;

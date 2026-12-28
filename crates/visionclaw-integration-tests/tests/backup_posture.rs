@@ -80,11 +80,23 @@ fn make_db(path: &Path, tables: &[&str]) {
     );
 }
 
-/// Populate a scratch data directory with the five declared databases,
+const CANDIDATE_TABLES: &[&str] = &[
+    "runs",
+    "candidates",
+    "candidate_pages",
+    "passages",
+    "findings",
+    "verdicts",
+    "removed_verdicts",
+    "proposal_refs",
+    "schema_migrations",
+];
+
+/// Populate a scratch data directory with the six declared databases,
 /// omitting any named in `omit`.
 fn seed_data_dir(data_dir: &Path, omit: &[&str]) {
     std::fs::create_dir_all(data_dir).expect("create data dir");
-    let schemas: [(&str, &[&str]); 5] = [
+    let schemas: [(&str, &[&str]); 6] = [
         ("settings.sqlite3", &["settings", "schema_migrations"]),
         (
             "enrichment.sqlite3",
@@ -105,6 +117,8 @@ fn seed_data_dir(data_dir: &Path, omit: &[&str]) {
             "liveness.sqlite3",
             &["liveness_canaries", "canary_fires", "schema_migrations"],
         ),
+        // The co-analysis store (src/adapters/sqlite_candidate_repository.rs).
+        ("candidates.sqlite3", CANDIDATE_TABLES),
     ];
     for (name, tables) in schemas {
         if omit.contains(&name) {
@@ -177,11 +191,12 @@ fn complete_source_backs_up_every_declared_database() {
         "kpi.sqlite3",
         "shares.sqlite3",
         "liveness.sqlite3",
+        "candidates.sqlite3",
     ] {
         assert!(dest.join(db).is_file(), "{db} was not captured");
     }
     let manifest = std::fs::read_to_string(dest.join("MANIFEST.txt")).expect("manifest");
-    assert!(manifest.contains("databases=5"), "manifest: {manifest}");
+    assert!(manifest.contains("databases=6"), "manifest: {manifest}");
     assert!(
         manifest.contains(
             "required_dbs=settings.sqlite3 enrichment.sqlite3 kpi.sqlite3 shares.sqlite3\n"
@@ -247,11 +262,48 @@ fn missing_optional_database_still_succeeds() {
     );
     let dest = only_backup_dir(&backups);
     let manifest = std::fs::read_to_string(dest.join("MANIFEST.txt")).expect("manifest");
-    assert!(manifest.contains("databases=4"), "manifest: {manifest}");
+    assert!(manifest.contains("databases=5"), "manifest: {manifest}");
     assert!(
         manifest.contains("missing_optional=liveness.sqlite3"),
         "manifest must record the absent optional member: {manifest}"
     );
+}
+
+/// ADR-2280, T11: a server with co-analysis off has no candidates file, and its backup succeeds.
+/// Where the file is there it is copied with its rows, and the log does not count them.
+#[test]
+fn the_candidates_file_is_copied_if_it_is_there() {
+    require_tools!();
+    let scratch = Scratch::new("candidates");
+    let data = scratch.path().join("data");
+    seed_data_dir(&data, &["candidates.sqlite3"]);
+    let root = scratch.path().join("without");
+    let out = run_backup(&data, &root, &[]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    let dest = only_backup_dir(&root);
+    let manifest = std::fs::read_to_string(dest.join("MANIFEST.txt")).expect("manifest");
+    assert!(
+        manifest.contains("missing_optional=candidates.sqlite3\n"),
+        "manifest: {manifest}"
+    );
+
+    let db = data.join("candidates.sqlite3");
+    make_db(&db, CANDIDATE_TABLES);
+    let query = |db: &Path, sql: &str| {
+        let out = Command::new("sqlite3").arg(db).arg(sql).output();
+        let out = out.expect("run sqlite3");
+        assert!(out.status.success(), "{}", stderr(&out));
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    };
+    query(&db, "INSERT INTO verdicts VALUES (1), (2), (3);");
+    let root = scratch.path().join("with");
+    let out = run_backup(&data, &root, &[]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    let copy = only_backup_dir(&root).join("candidates.sqlite3");
+    assert_eq!(query(&copy, "SELECT count(*) FROM verdicts;"), "3");
+    let log = stderr(&out);
+    assert!(log.contains("restore-check candidates.sqlite3: verdicts"));
+    assert!(!log.contains("rows=3"), "{log}");
 }
 
 /// Reclassifying a member moves it across the boundary: with liveness declared

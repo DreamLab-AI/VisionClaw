@@ -38,6 +38,8 @@ pub mod sqlite_canary_repository;
 pub mod sqlite_kpi_repository;
 // Graph shares (data/shares.sqlite3): one store for every actix worker, kept across restarts
 pub mod sqlite_share_repository;
+// Co-analysis candidates and verdicts (data/candidates.sqlite3), ADR-2280; off by default
+pub mod sqlite_candidate_repository;
 mod sqlite_wal;
 
 pub use decision_elevation_store::{DecisionCase, DecisionElevationStore};
@@ -46,6 +48,7 @@ pub use oxigraph_ontology_repository::OxigraphOntologyRepository;
 pub use sqlite_canary_repository::{
     CanaryRegistration, CanaryStatus, CanaryStoreError, SqliteCanaryRepository,
 };
+pub use sqlite_candidate_repository::{CandidateStoreError, SqliteCandidateRepository};
 pub use sqlite_enrichment_repository::{
     EnrichmentProposal, EnrichmentStoreError, SqliteEnrichmentRepository, StoredDecision,
 };

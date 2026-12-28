@@ -67,6 +67,8 @@ visionclaw-xr-presence = { path = "crates/visionclaw-xr-presence" }
 visionclaw-tri-layout = { path = "crates/visionclaw-tri-layout" }
 # ADR-2170: splat manifest, licence rule and content-addressed cache.
 visionclaw-splat = { path = "crates/visionclaw-splat" }
+# ADR-2280: the types of a co-analysis candidate, shared with the offline runs and xr-client.
+visionclaw-candidate = { path = "crates/visionclaw-candidate" }
 
 # Web framework and WebSocket
 actix-web = { version = "4.11.0", features = ["compress-zstd", "macros"] }

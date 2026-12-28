@@ -19,8 +19,10 @@ pub const REQUIRED_SQLITE: [&str; 4] = [
     "shares.sqlite3",
 ];
 
-/// SQLite databases the server recreates on boot; absence is recorded, not fatal.
-pub const OPTIONAL_SQLITE: [&str; 1] = ["liveness.sqlite3"];
+/// SQLite databases whose absence is recorded and not fatal: the server recreates
+/// `liveness` on boot, and `candidates` (co-analysis verdicts, ADR-2280) is only there
+/// where that feature is or was on. Mirrors `OPTIONAL_DBS` in `scripts/backup-sqlite.sh`.
+pub const OPTIONAL_SQLITE: [&str; 2] = ["liveness.sqlite3", "candidates.sqlite3"];
 
 /// SQLite databases a run leaves out on purpose and says so. The store of paired
 /// headsets holds each pairing's key in plain text; a backup would spread them.

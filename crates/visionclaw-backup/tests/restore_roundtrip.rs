@@ -232,7 +232,7 @@ fn backup_then_restore_reproduces_every_store() {
     let outcome = backup(&request(&f, 14)).expect("backup");
     assert_eq!(
         outcome.manifest.artefacts.len(),
-        1 + REQUIRED_SQLITE.len() + 1
+        1 + REQUIRED_SQLITE.len() + OPTIONAL_SQLITE.len()
     );
     assert!(outcome.manifest.absent_optional.is_empty());
     verify(&outcome.run_dir).expect("verify");
@@ -269,7 +269,7 @@ fn missing_optional_store_is_recorded_and_does_not_fail() {
     let outcome = backup(&request(&f, 14)).expect("backup");
     assert_eq!(
         outcome.manifest.absent_optional,
-        vec!["liveness.sqlite3".to_owned()]
+        OPTIONAL_SQLITE.map(str::to_owned)
     );
 }
 
@@ -333,7 +333,7 @@ fn a_checkpoint_directory_can_be_backed_up_while_the_store_stays_open() {
     let outcome = backup(&req).expect("backup of checkpoint beside a live store");
     assert_eq!(
         outcome.manifest.artefacts.len(),
-        1 + REQUIRED_SQLITE.len() + 1
+        1 + REQUIRED_SQLITE.len() + OPTIONAL_SQLITE.len()
     );
 }
 

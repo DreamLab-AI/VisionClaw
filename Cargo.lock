@@ -6780,6 +6780,7 @@ dependencies = [
  "visionclaw-adapters",
  "visionclaw-analytics-oracle",
  "visionclaw-backup",
+ "visionclaw-candidate",
  "visionclaw-domain",
  "visionclaw-gpu",
  "visionclaw-jev",
