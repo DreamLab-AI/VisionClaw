@@ -9,7 +9,7 @@ supersedes: []
 superseded_by: []
 verified_commit:
 verified_paths: []
-relates: [ADR-2147, ADR-2113, ADR-2174, ADR-2206, ADR-2275, ADR-2277]
+relates: [ADR-2147, ADR-2113, ADR-2174, ADR-2204, ADR-2206, ADR-2275, ADR-2277, ADR-2278]
 owner: jjohare
 review_trigger: "The census is published, the first scored run ends, or the corpus gains links from a new bulk import."
 repo: visionclaw
@@ -34,14 +34,17 @@ against 3% for similar unlinked pairs. "Finding" such a link again may only repe
 
 ## Decision
 1. **Census first.** Each corpus snapshot gets one reproducible report: size, links, components, communities,
-   relations, sources, domains, stamped tools, unresolved links, asserted against inferred. It claims no discovery.
+   relations, sources, domains, stamped tools, unresolved links, lexical variant and homonym collision groups
+   (ADR-2278), asserted against inferred. It claims no discovery.
 2. **Each kind of candidate (ADR-2275) is tested on its own terms.** Its simple method, comparison and measure
    are named before its run, and a kind without them is not run. For a missing link the simple methods are: number
    of links, shared neighbours, one page naming the other, keyword search and text similarity.
-3. **Passing.** At the same number of candidates reviewed, the lower end of the 95% interval for the gain in valid
-   candidates over the best simple method must exceed the smallest useful gain. Intervals resample pages, not
-   pairs, and are widened by Bonferroni's correction for the number of methods and kinds compared, which is fixed
-   beforehand. If the simple method does as well, it is used.
+3. **Passing.** At the same fixed number of candidates reviewed `K`, the lower end of the 95% interval for the
+   paired gain in valid candidates (method minus best simple method on the same draw) must exceed the smallest
+   useful gain. Intervals use a paired page-cluster bootstrap (resampling pages, not pairs, with induced-pair
+   weights defined without self-pairs) and are adjusted with Holm–Bonferroni across the pre-registered methods
+   within each kind; a family-wide adjustment across all tested kinds is reported beside it. If the simple method
+   does as well, it is used.
 4. **Chance is measured** where links are the evidence. Inverse and repeated links are merged into one record per
    pair, and pairs are shuffled with their relations, keeping each page's number of neighbours. Further shuffles
    keep the pair of domains, or of stamped tools. The report shows what each shuffle kept. An effect that vanishes
@@ -50,8 +53,11 @@ against 3% for similar unlinked pairs. "Finding" such a link again may only repe
    from blind review of a random sample of it, with its interval, never from the shuffles.
 6. **Hidden links do not leak.** A pair is hidden whole, with its inverses and equivalents, and its link and
    wording leave both page bodies. The same is done for every pair scored, linked or not, so the method of one page
-   naming the other is judged in the blind review, not here. A pair still derivable from what remains is left out.
-   Results are also given with whole stamped tools held out. This tests recovery, not discovery.
+   naming the other is judged in the blind review, not here. A sanity check verifies that a simple text classifier
+   cannot tell stripped-link pages from matched unlinked pages above chance. A pair still derivable from what
+   remains is left out. Results are also given with whole stamped tools held out. This tests recovery, not
+   discovery: whether failing internal recovery stops a method before blind review (or only flags closed-corpus
+   behaviour for cross-domain kinds such as (e)) is committed before the run.
 7. **Similarity is compared part by part**: ancestors, typed neighbours, sources, domains, text, position in the
    graph. A combined score must beat the best single part.
 8. **Novelty is a level, not a score**: D0 stated in the material; D1 reworded; D2 follows by logic; D3 confirmed
@@ -59,9 +65,15 @@ against 3% for similar unlinked pairs. "Finding" such a link again may only repe
    link, missing step or chain is valid at D3 or D5. D5 takes longer than a review, so in practice D3 counts: known
    elsewhere, missing here. D2 and D4 are reported apart. Conflicting evidence is valid if blind reviewers agree
    that the passages really conflict; an unexpected link, if they agree that it is both correct and unexpected.
-   These two are reported as findings about the corpus, not as discoveries. A language model may search for earlier work but does not set the level.
-9. **Rules before results.** Question, measure, smallest useful gain, sample and stopping rule are committed
-   before scoring. Each question has one scored run per snapshot. Failures are published in the same place.
+   These two are reported as findings about the corpus, not as discoveries. Blind review uses at least two
+   independent reviewers per sampled item, with a pre-committed inter-rater reliability threshold (Krippendorff's
+   alpha or Cohen's kappa) and tie-break rule (third blind reviewer or conservative invalid scoring); validity
+   rates are not reported as passing if agreement falls below threshold. A language model may search for earlier
+   work using one standardised retrieval packet regardless of generating method, but does not set the level;
+   corpus snapshot date and external search date are recorded with every D3 judgement.
+9. **Rules before results.** Question, measure, smallest useful gain, sample, agreement threshold and stopping
+   rule are committed before scoring. Each question has one scored run per snapshot. Failures are published in
+   the same place.
 
 ## Consequences
 - The order is census, shuffles, hidden links with planted false ones, then blind review. Each can stop the work.

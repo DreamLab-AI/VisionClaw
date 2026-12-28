@@ -9,7 +9,7 @@ supersedes: []
 superseded_by: []
 verified_commit:
 verified_paths: []
-relates: [ADR-2110, ADR-2174, ADR-2260, ADR-2275, ADR-2276]
+relates: [ADR-2110, ADR-2174, ADR-2206, ADR-2260, ADR-2275, ADR-2276, ADR-2278]
 owner: jjohare
 review_trigger: "A method passes ADR-2276, or the owner agrees to recruit participants."
 repo: visionclaw
@@ -31,17 +31,29 @@ that is not there.
 1. **The question** is whether a person with VisionClaw makes more valid finds, for the same time, than with
    search and text alone. Finds are judged as in ADR-2276, by someone who does not know the condition.
 2. **First study, at a desk, three conditions:** search and tables alone; the same with the graph in its normal
-   layout; the same with positions swapped between nodes. Both layouts are held still, without hulls or community
-   names, and links are drawn only for the selected node. The swapped layout may still be told apart, so people are
-   asked at the end which they thought was meaningful, and results are given with that answer. The consent form
-   says that some views may carry no meaning.
-3. **Main measure:** valid finds per hour. **Always reported with it:** false finds, and how sure people were of
-   them. A layout that raises both is not an improvement. If valid finds prove too rare to compare, the measure is
-   correct verdicts on a fixed set of candidates with known answers. That choice is made before the study.
+   layout; the same with a topology-rewired decoy layout produced by the same layout engine over a
+   degree-preserving rewired graph (ADR-2276), so local edge-length regularity and density match the real view
+   while encoding meaningless structure. Both layouts are held still, without hulls or community names, and links
+   are drawn only for the selected node; this isolates spatial position alone. If the real layout ties the decoy
+   here, a follow-up arm may test full visual encodings (hulls, grounded community names, domain colours and
+   multi-hop context, ADR-2206) against an equally decorated decoy before downgrading the whole graph view to
+   decoration. Because the decoy may still be told apart, people are asked at the end which they thought was
+   meaningful, and results are given stratified by that answer. The consent form says that some views may carry
+   no meaning.
+3. **Main measure and passing rule:** valid finds per hour, analysed with a within-subject mixed-effects model
+   (participant and matched question set as random effects). **Always reported with it:** false finds per hour,
+   and how sure people were of them (confidence calibration). The layout passes only if the lower end of the 95%
+   interval for valid finds per hour exceeds the pre-committed smallest useful gain and false finds (and
+   high-confidence false finds) stay within a pre-committed non-inferiority bound. A layout that raises both is
+   not an improvement. If valid finds prove too rare to compare, the measure is correct verdicts on a fixed set
+   of candidates with known answers. That choice, the gain threshold and the non-inferiority bound are fixed
+   before the study.
 4. **Each person meets every condition**, in balanced order, with a different matched question set each time.
 5. **The headset comes second, collaboration third**, and only if the study before it shows a benefit or leaves
    a stated question. The headset is compared with a desk showing the same layout, so that the device and the
-   layout are not confused. Pairs are compared with two people working apart.
+   layout are not confused. Pairs in a shared room (ADR-2260, keeping ADR-2275's blind-verdict-first rule) are
+   compared against nominal pairs—two people working apart whose outputs are pooled as a deduplicated union of
+   valid finds and combined false finds per person-hour.
 6. **A trial with the owner checks the procedure and is never evidence.** The number of people comes from a pilot
    with several others, or from the smallest useful difference. It is a multiple of six, so that every order of the
    conditions is used equally, and is fixed before the study.
@@ -51,10 +63,12 @@ that is not there.
    withdrawn. Records hold a code, not a name, and are kept apart from the graph. Only public pages are used.
 
 ## Consequences
-- If the swapped layout does as well, the layout is presented as decoration and navigation, not as evidence.
+- If the decoy layout does as well on position alone, position is presented as navigation rather than evidence;
+  if the full-encoding follow-up also ties, the whole graph view is presented as decoration and navigation, not
+  as evidence.
 - Until then, no text in the product or about it says that the graph view or the headset improves discovery.
-- The study needs a session recorder, a still and a swapped layout, and question sets. The recorder follows the measures
-  of ADR-2110 where they fit. None is built before ADR-2276 has a method worth showing.
+- The study needs a session recorder, a still layout and its rewired decoy, and question sets. The recorder
+  follows the measures of ADR-2110 where they fit. None is built before ADR-2276 has a method worth showing.
 - It needs people other than the owner, and time from someone able to judge the finds.
 
 ## Verification
