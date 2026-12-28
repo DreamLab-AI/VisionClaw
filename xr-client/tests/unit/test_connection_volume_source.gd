@@ -250,27 +250,45 @@ func _sort_distance(mmi: MultiMeshInstance3D, eye: Vector3) -> float:
 	return eye.distance_to(at) - mmi.sorting_offset
 
 
-func test_halos_and_beams_are_drawn_after_the_links_wherever_their_boxes_lie() -> void:
-	var scene: Node = (load("res://scenes/GraphScene.tscn") as PackedScene).instantiate()
-	var templates := {"halos": scene.get_node("GraphRoot/NodesHaloMulti"),
-		"edges": scene.get_node("GraphRoot/EdgesMulti"), "ribbons": NodeLod.make_ribbon_instance()}
+# A graph mounted at `at` and packed once, with the scene's own halo and link layers.
+func _graph_at(scene: Node, at: Vector3) -> RefCounted:
 	var parent := Node3D.new()
+	parent.position = at
 	add_child_autofree(parent)
 	var know := ConnectionVolumeSource.new(_conn, 0b0001)
-	know.set_templates(templates)
+	var ribbons := NodeLod.make_ribbon_instance()
+	know.set_templates({"halos": scene.get_node("GraphRoot/NodesHaloMulti"),
+		"edges": scene.get_node("GraphRoot/EdgesMulti"), "ribbons": ribbons})
 	know.mount(parent)
-	var beams := (scene.get_node("GraphRoot/AgentMulti") as MultiMeshInstance3D).duplicate() as MultiMeshInstance3D
-	parent.add_child(beams)
-	var eye := Vector3(0.0, 1.6, 2.0)
-	# The worst case: what must be drawn last has its box far behind the links' box.
-	for links: String in ["edges", "ribbons"]:
-		know.instance(links).custom_aabb = AABB(Vector3(-0.1, 1.5, 1.0), Vector3.ONE * 0.2)
-	for later: MultiMeshInstance3D in [know.instance("halos"), beams]:
-		later.custom_aabb = AABB(Vector3(-0.1, 1.5, -3.0), Vector3.ONE * 0.2)
+	know.pack(Vector3(0, 1.6, 2.0), 0.06, 0.05, 40, 48, 1.0, 1.0)
+	ribbons.free()
+	return know
+
+
+func test_every_layer_of_a_graph_is_sorted_by_the_graphs_own_box() -> void:
+	var scene: Node = (load("res://scenes/GraphScene.tscn") as PackedScene).instantiate()
+	var know := _graph_at(scene, Vector3.ZERO)
+	assert_ne(know.sort_box.size, Vector3.ZERO, "precondition")
+	assert_almost_eq(know.sort_box.get_center(), know.content_aabb().get_center(), Vector3.ONE * 1e-5)
+	for role: String in ["nodes", "halos", "edges", "ribbons"]:
+		var mmi: MultiMeshInstance3D = know.instance(role)
+		assert_true(mmi.sorting_use_aabb_center, "%s is sorted by its box" % role)
+		assert_eq(mmi.custom_aabb, know.sort_box, "%s shares it" % role)
+	for eye: Vector3 in [Vector3(0, 1.6, 2.0), Vector3(30, 1, -4), Vector3(-2, 0, -40)]:
 		for links: String in ["edges", "ribbons"]:
-			assert_true(_drawn_before(know.instance(links), later, eye), "%s, then %s" % [links, later.name])
+			assert_true(_drawn_before(know.instance(links), know.instance("halos"), eye), links)
 	know.unmount()
-	(templates["ribbons"] as Node).free()
+	scene.free()
+
+
+func test_of_two_graphs_the_farther_is_drawn_first_whole() -> void:
+	var scene: Node = (load("res://scenes/GraphScene.tscn") as PackedScene).instantiate()
+	var far := _graph_at(scene, Vector3(0, 0, -200.0))
+	var near := _graph_at(scene, Vector3.ZERO)
+	var eye: Vector3 = near.content_aabb().get_center() + Vector3(0, 0, 100.0)
+	for a: String in ["halos", "edges"]:
+		for b: String in ["halos", "edges"]:
+			assert_true(_drawn_before(far.instance(a), near.instance(b), eye), "%s before %s" % [a, b])
 	scene.free()
 
 

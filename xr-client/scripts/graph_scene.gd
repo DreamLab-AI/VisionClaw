@@ -2235,6 +2235,8 @@ func _pack_volumes() -> void:
 		var cyl_cap: int = int(share.get("cylinder_edges", _budget.caps["cylinder_edges"]))
 		src.update_node_radius(v.bounds * _uniform_scale(v.global_transform), _node_size_factor)
 		src.pack(cam_world, float(src.node_radius) / NODE_MESH_RADIUS, edge_ratio, gem_cap, cyl_cap, NodeLod.NEAR_RADIUS_M, NodeLod.NEAR_EDGE_RADIUS_M)
+		if vid == OVERLAY_VOLUME and agent_multi != null:
+			agent_multi.custom_aabb = src.sort_box  # the beams are a layer of that graph
 	_update_edge_readout()
 
 

@@ -14,6 +14,30 @@ class NoRoom:
 		pass
 
 
+class Linked extends Node:
+	func is_connected_now() -> bool:
+		return true
+
+
+class Source extends RefCounted:
+	var sort_box := AABB(Vector3(1, 2, 3), Vector3(4, 5, 6))
+	var node_radius: float = 0.01
+	func update_node_radius(_bounds: Vector3, _factor: float) -> void: pass
+	func pack(_c: Vector3, _n: float, _e: float, _g: int, _y: int, _near: float, _edge: float) -> void: pass
+	func clear_instances() -> void: pass
+	func dropped_edges() -> int: return 0
+	func drawn_edges() -> int: return 0
+
+
+class AllLinked:
+	extends "res://scripts/graph_scene.gd"
+	var linked: Node = null
+	func _conn_for_volume(_vid: StringName) -> Node:
+		return linked
+	func _update_edge_readout() -> void:
+		pass
+
+
 class Room extends RefCounted:
 	var told: Array = []
 	func set_participant_state(_sel: int, held: PackedInt32Array, _head: Vector3, _has: bool) -> void:
@@ -110,3 +134,20 @@ func test_motions_buttons_ask_for_motion() -> void:
 	for b: Node in row.find_children("*", "Button", true, false):
 		(b as Button).pressed.emit()
 	assert_eq(asked, ["motion_minus", "motion_plus"] as Array[String])
+
+
+
+func test_the_work_beams_are_sorted_with_the_graph_they_stand_in() -> void:
+	_scene = (load("res://scenes/GraphScene.tscn") as PackedScene).instantiate()
+	_scene.set_script(AllLinked)
+	add_child(_scene)
+	await get_tree().process_frame
+	_scene.set_physics_process(false)
+	_scene.linked = Linked.new()
+	_scene.add_child(_scene.linked)
+	(_scene.get_node("XROrigin3D/XRCamera3D") as XRCamera3D).current = true
+	var graph := Source.new()
+	_scene._sources = {_scene.OVERLAY_VOLUME: graph}
+	_scene._pack_volumes()
+	assert_true(_scene.agent_multi.sorting_use_aabb_center)
+	assert_eq(_scene.agent_multi.custom_aabb, graph.sort_box)
