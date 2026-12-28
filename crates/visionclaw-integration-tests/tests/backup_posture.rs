@@ -280,7 +280,34 @@ fn membership_declaration_is_authoritative() {
     assert!(stderr(&out).contains("liveness.sqlite3"));
 }
 
-/// ADR-2017: an ad-hoc `DBS` run requires what it names, as the script's header says, and a
+/// ADR-2017: naming one database in `DBS` narrows nothing that is required. Only a declared
+/// `REQUIRED_DBS` does.
+#[test]
+fn naming_one_database_still_requires_the_others() {
+    require_tools!();
+    let scratch = Scratch::new("one-named");
+    let data = scratch.path().join("data");
+    seed_data_dir(&data, &["settings.sqlite3"]);
+
+    let out = run_backup(
+        &data,
+        &scratch.path().join("undeclared"),
+        &[("DBS", "kpi.sqlite3")],
+    );
+    assert!(!out.status.success(), "{}", stderr(&out));
+    assert!(stderr(&out).contains("settings.sqlite3"), "{}", stderr(&out));
+
+    let root = scratch.path().join("declared");
+    let out = run_backup(
+        &data,
+        &root,
+        &[("DBS", "kpi.sqlite3"), ("REQUIRED_DBS", "kpi.sqlite3")],
+    );
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert!(only_backup_dir(&root).join("kpi.sqlite3").exists());
+}
+
+/// ADR-2017: an ad-hoc `DBS` run also requires what it names, and a
 /// declared required member cannot be left out by naming a shorter `DBS`.
 #[test]
 fn naming_the_databases_does_not_make_a_missing_one_optional() {

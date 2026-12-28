@@ -16,7 +16,7 @@ repo: visionclaw
 
 # ADR-2069 — Ratify the required/optional backup membership contract and refuse incomplete backup sets
 
-> **Current state, 2026-12-28.** **A published backup set is not every database, and `DBS=` can make it partial.** The headset pairing store (`headset-signer.sqlite3`) is left out on purpose, because it holds pairing keys in plain text; the run names it, in its log and in `left_out=` of the manifest. Setting `DBS=` limits both the run and the check of required members, so a set without a required database is published. The required list is four databases (settings, enrichment, kpi, shares). Do not set `DBS=` for a backup you mean to restore from.
+> **Current state, 2026-12-28.** **A published backup set is not every database.** The headset pairing store (`headset-signer.sqlite3`) is left out on purpose, because it holds pairing keys in plain text; the run names it, in its log and in `left_out=` of the manifest. Setting `DBS=` narrows nothing: what it names is required in addition to the declared list, and only an explicit `REQUIRED_DBS=` gives a smaller set. The required list is four databases (settings, enrichment, kpi, shares).
 
 ## Context
 - `docs/DATA-authority-erasure.md` (Known divergences, "Backup coverage is partial") states that
@@ -85,4 +85,4 @@ There is still no cross-store consistent restore. Checked by reading.
 
 ## Amendment, 2026-12-26
 
-A run names what it leaves out: in the log and as `left_out=` in the script's manifest, as `left_out` in the manifest of `visionclaw-backup`. `headset-signer.sqlite3` is in neither list **on purpose**. It holds the key of each pairing in plain text (ADR-2233), and a headset can be paired again, so a backup would only spread the keys. A new database that nobody lists is named in the same way. The other half of the note at the top stands: `DBS=` limits the run and the check of required members.
+A run names what it leaves out: in the log and as `left_out=` in the script's manifest, as `left_out` in the manifest of `visionclaw-backup`. `headset-signer.sqlite3` is in neither list **on purpose**. It holds the key of each pairing in plain text (ADR-2233), and a headset can be paired again, so a backup would only spread the keys. A new database that nobody lists is named in the same way. Since 2026-12-28 `DBS=` no longer limits the check of required members (the note at the top): a smaller set has to be declared with `REQUIRED_DBS=`.

@@ -80,9 +80,13 @@ KEEP="${KEEP:-14}"                             # rotation depth
 given_required="${REQUIRED_DBS:-}"
 REQUIRED_DBS="${REQUIRED_DBS:-settings.sqlite3 enrichment.sqlite3 kpi.sqlite3 shares.sqlite3}"
 OPTIONAL_DBS="${OPTIONAL_DBS:-liveness.sqlite3}"
-# DBS stays overridable for ad-hoc runs; when set explicitly it is treated as
-# the required set unless REQUIRED_DBS is also given.
-if [[ -n "${DBS:-}" && -z "$given_required" ]]; then REQUIRED_DBS="$DBS"; fi
+# DBS stays overridable for ad-hoc runs. It adds to what is required and takes
+# nothing away: a narrower set needs REQUIRED_DBS to be given.
+if [[ -z "$given_required" ]]; then
+  for db in ${DBS:-}; do
+    [[ " $REQUIRED_DBS " == *" $db "* ]] || REQUIRED_DBS="$REQUIRED_DBS $db"
+  done
+fi
 DBS="${DBS:-$REQUIRED_DBS $OPTIONAL_DBS}"
 # A declared required member is part of the run even where DBS does not name it.
 for db in $REQUIRED_DBS; do
