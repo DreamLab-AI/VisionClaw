@@ -16,7 +16,7 @@ repo: visionclaw
 
 # ADR-2069 — Ratify the required/optional backup membership contract and refuse incomplete backup sets
 
-> **Current state, 2026-12-21.** **A published backup set is not always complete.** At `57e2960d6`: the headset pairing store (`headset-signer.sqlite3`) is in neither the required nor the optional list, so it is left out without a word; and setting `DBS=` limits both the run and the check of required members, so a partial set is published. The required list is now four databases (settings, enrichment, kpi, shares). Do not set `DBS=` for a backup you mean to restore from.
+> **Current state, 2026-12-28.** **A published backup set is not every database, and `DBS=` can make it partial.** The headset pairing store (`headset-signer.sqlite3`) is left out on purpose, because it holds pairing keys in plain text; the run names it, in its log and in `left_out=` of the manifest. Setting `DBS=` limits both the run and the check of required members, so a set without a required database is published. The required list is four databases (settings, enrichment, kpi, shares). Do not set `DBS=` for a backup you mean to restore from.
 
 ## Context
 - `docs/DATA-authority-erasure.md` (Known divergences, "Backup coverage is partial") states that
