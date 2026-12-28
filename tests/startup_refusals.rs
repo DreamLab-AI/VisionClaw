@@ -485,4 +485,38 @@ mod release_build {
         let said = "agent-only sign-off OFF (profile default)";
         assert!(out.contains(said), "{out}");
     }
+
+    /// ADR-2038: a profile refusal ends a release build with status 2, before any store is opened.
+    /// The data directory is free, so it is the profile that stops the start.
+    #[test]
+    fn a_profile_refusal_exits_2_before_any_store_is_opened() {
+        let without_app_env = [
+            ("VISIONCLAW_SECURITY_PROFILE", "single-tenant"),
+            ("RBAC_PUBLIC_READS", "0"),
+            ("RBAC_ALLOW_OWNERLESS", "1"),
+            ("RBAC_OWNER_PUBKEY", KEY),
+            ("RBAC_DEFAULT_ROLE", "editor"),
+            ("PUBKEY_VISIBILITY_FILTER", "1"),
+        ];
+        for (set, named) in [
+            (&[][..], "VISIONCLAW_SECURITY_PROFILE must name"),
+            (&without_app_env[..], "requires APP_ENV=production"),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let data = dir.path().join("data");
+            let mut cmd = server(&dir);
+            cmd.env("DATA_DIR", &data)
+                .env_remove("VISIONCLAW_SECURITY_PROFILE")
+                .envs(set.iter().copied());
+            let (code, out) = run_to_exit(cmd);
+            assert_eq!(code, Some(2), "{out}");
+            assert!(out.contains("FATAL: security profile violation"), "{out}");
+            assert!(out.contains(named), "{out}");
+            let held: Vec<_> = std::fs::read_dir(&data)
+                .unwrap()
+                .map(|e| e.unwrap().file_name())
+                .collect();
+            assert_eq!(held, ["visionclaw-server.lock"], "no store was opened");
+        }
+    }
 }
