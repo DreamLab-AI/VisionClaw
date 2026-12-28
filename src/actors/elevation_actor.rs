@@ -3961,9 +3961,6 @@ mod tests {
         );
     }
 
-    /// The expiry rule boot and every cycle share: a pending
-    /// case past the TTL expires, one exactly at it is still answerable, and
-    /// a decided case is never touched.
     /// A row whose body cannot be read still holds its id: its subject is not
     /// picked again, cycle after cycle.
     #[tokio::test]
@@ -3981,6 +3978,9 @@ mod tests {
         assert!(skip.contains(&base_case_id("Tide Table")), "{skip:?}");
     }
 
+    /// The expiry rule boot and every cycle share: a pending
+    /// case past the TTL expires, one exactly at it is still answerable, and
+    /// a decided case is never touched.
     #[tokio::test]
     async fn expiry_takes_a_pending_case_past_the_ttl_exclusive_and_nothing_else() {
         let dir = tempfile::tempdir().unwrap();
