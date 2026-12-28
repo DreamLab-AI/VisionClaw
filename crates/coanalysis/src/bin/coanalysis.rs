@@ -131,11 +131,17 @@ fn synthetic_tests(mut options: Options) -> Result<ExitCode, Failure> {
     }
     let out = options.take("--out");
     options.end()?;
+    // The same digest as in `FREEZE.json`: which code these results are for.
+    let code = Freeze::compute(REGISTERED_SNAPSHOT)?.code;
     let outcomes = synthetic::run_all(&rows, &effort, |outcome, seconds| {
         let passed = if outcome.passes { "passes" } else { "FAILS" };
         eprintln!("{} {passed} ({seconds:.0} s)", outcome.row.name());
     })?;
-    let table = synthetic::table(&outcomes);
+    let table = format!(
+        "# Synthetic tests of `PROTOCOL.md` section 14 on whole vaults\n\nCode and protocol \
+         `{code}`, as in `FREEZE.json`. Nothing here comes from the corpus.\n\n{}",
+        synthetic::table(&outcomes)
+    );
     match out {
         Some(path) => std::fs::write(path, &table)?,
         None => print!("{table}"),

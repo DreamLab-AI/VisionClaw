@@ -315,8 +315,8 @@ impl Spec {
     pub fn below_delta(size: Size) -> Self {
         let mut spec = Self::base(Kind::BelowDelta, size);
         spec.links = LinkShares {
-            community: 0.09,
-            topic: 0.025,
+            community: 0.11,
+            topic: 0.028,
             tool: 0.0,
             domain: 0.34,
         };
