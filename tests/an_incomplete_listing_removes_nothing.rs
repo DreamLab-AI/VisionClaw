@@ -74,7 +74,10 @@ impl CorpusSource for FakeGitHub {
     async fn vocabulary(&self) -> Result<Option<vault_core::Vocabulary>, String> {
         let yaml = self.vocabulary.lock().unwrap();
         let read = |y: &String| vault_core::Vocabulary::from_yaml_str(y);
-        yaml.as_ref().map(read).transpose().map_err(|e| e.to_string())
+        yaml.as_ref()
+            .map(read)
+            .transpose()
+            .map_err(|e| e.to_string())
     }
     fn incomplete_listings(&self) -> u64 {
         self.incomplete.load(Ordering::SeqCst)
