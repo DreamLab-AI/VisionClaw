@@ -2344,6 +2344,16 @@ mod tests {
         }
     }
 
+    /// A `stale_after` the clock has not reached, the same on every call (a
+    /// request's content holds it).
+    fn in_a_week() -> String {
+        static AT: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+            (chrono::Utc::now() + chrono::Duration::days(7))
+                .to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+        });
+        AT.clone()
+    }
+
     fn proposal() -> PatchProposal {
         PatchProposal::new(
             Level::Content,
@@ -2354,7 +2364,7 @@ mod tests {
             vec![],
             "process:vault/1.0",
             "visionGraph@abc1234",
-            "2027-01-04T00:00:00Z",
+            in_a_week(),
         )
         .with_base(page_digest(Some(BEFORE)))
     }

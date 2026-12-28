@@ -541,6 +541,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let proposer = Keys::generate();
         let diff = "--- a/Golden\n+++ b/Golden\n@@ -1,5 +1,5 @@\n ---\n type: Class\n-quality: 0.35\n+quality: 0.55\n ---\n body\n";
+        let now = Timestamp::now().as_u64();
         let p = PatchProposal::new(
             Level::Content,
             "urn:x:golden",
@@ -550,11 +551,11 @@ mod tests {
             vec![],
             "process:vault/1.0",
             "g",
-            "2027-01-01T00:00:00Z",
+            // In time for the decision 50 s ago, past for anything later.
+            rfc3339(now - 45),
         )
         .with_base(page_digest(Some(BEFORE)));
         let case_id = case_id_for(&p);
-        let now = Timestamp::now().as_u64();
         let request = EventBuilder::new(Kind::Custom(31402), serde_json::to_string(&p).unwrap())
             .tags([Tag::identifier(&case_id)])
             .custom_created_at(Timestamp::from(now - 100))
