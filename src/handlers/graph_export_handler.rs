@@ -357,9 +357,9 @@ fn content_type(format: &ExportFormat) -> &'static str {
 }
 
 pub async fn share_graph(
+    request: web::Json<ShareRequest>,
     app_state: web::Data<AppState>,
     handler: web::Data<GraphExportHandler>,
-    request: web::Json<ShareRequest>,
     caller: crate::settings::OptionalAuth,
 ) -> ActixResult<HttpResponse> {
     // Every share has a creator, so someone can always delete it (VC-19); an anonymous caller
@@ -594,7 +594,12 @@ pub fn configure_routes(cfg: &mut web::ServiceConfig, handler: web::Data<GraphEx
             .app_data(handler)
             .wrap(RequireAuth::authenticated())
             .route("", web::post().to(export_graph))
-            .route("/share", web::post().to(share_graph))
+            .service(
+                web::resource("/share")
+                    // The body may hold the share's password.
+                    .app_data(crate::handlers::nostr_handler::secret_json())
+                    .route(web::post().to(share_graph)),
+            )
             .route("/shared/{id}", web::get().to(get_shared_graph))
             .route("/shared/{id}", web::delete().to(delete_shared_graph))
             .route("/publish", web::post().to(publish_graph))
@@ -843,6 +848,45 @@ mod tests {
         let deleted = delete_shared_graph(handler.clone(), id.into(), maker).await;
         assert_eq!(deleted.unwrap().status(), 200);
         assert!(!file.exists() && !pages_path(&file).exists());
+    }
+
+    /// A share request that is refused for its shape does not get its password back.
+    #[actix_web::test]
+    async fn a_malformed_share_request_does_not_echo_its_password() {
+        use crate::services::nostr_service::NostrService;
+        use crate::utils::nip98::{build_auth_header, generate_nip98_token, Nip98Config};
+        use actix_web::{test, App};
+
+        let dir = tempfile::tempdir().unwrap();
+        let handler = web::Data::new(GraphExportHandler::new(
+            dir.path().to_path_buf(),
+            store(dir.path()).await,
+        ));
+        let app = test::init_service(
+            App::new()
+                .app_data(web::Data::new(NostrService::new()))
+                .service(web::scope("/api").configure(|cfg| configure_routes(cfg, handler))),
+        )
+        .await;
+        let uri = "/api/graph-export/share";
+        let body = r#"{"title":"t","password":77815599}"#;
+        let probe = test::TestRequest::post().uri(uri).to_http_request();
+        let signed = Nip98Config {
+            url: crate::utils::auth::nip98_request_url(&probe),
+            method: "POST".into(),
+            body: Some(body.into()),
+        };
+        let token = generate_nip98_token(&nostr_sdk::prelude::Keys::generate(), &signed).unwrap();
+        let r = test::TestRequest::post()
+            .uri(uri)
+            .insert_header(("Authorization", build_auth_header(&token)))
+            .insert_header(("content-type", "application/json"))
+            .set_payload(body);
+        let r = test::call_service(&app, r.to_request()).await;
+        assert_eq!(r.status(), 400);
+        let said = String::from_utf8(test::read_body(r).await.to_vec()).unwrap();
+        assert!(!said.contains("7781"), "{said}");
+        assert!(said.contains("not a valid request"), "{said}");
     }
 
     /// The link an export returns is a route that serves the file: to the

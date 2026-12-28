@@ -40,6 +40,17 @@ const MAX_API_KEY_BYTES: usize = 1024;
 /// The largest body of a request that saves provider keys.
 const MAX_API_KEYS_BODY: usize = 8 * 1024;
 
+/// JSON extraction for a body that holds a key, a token or a password. A refusal for the body's
+/// shape says nothing of what was in it: the parser's own message quotes the value it met.
+pub(crate) fn secret_json() -> web::JsonConfig {
+    web::JsonConfig::default().error_handler(|refused, _| {
+        let status = actix_web::ResponseError::status_code(&refused);
+        let answer =
+            HttpResponse::build(status).json(json!({ "error": "The body is not a valid request" }));
+        actix_web::error::InternalError::from_response("invalid request body", answer).into()
+    })
+}
+
 /// Whether `value` can be a provider key: printable ASCII without spaces, which is what can
 /// travel in an HTTP header. An empty value clears the stored key.
 fn may_be_a_key(value: &str) -> bool {
@@ -64,13 +75,14 @@ pub struct ValidateRequest {
 pub fn config(cfg: &mut web::ServiceConfig) {
     cfg.service(
         web::scope("/auth/nostr")
+            .app_data(secret_json())
             .route("", web::post().to(login))
             .route("", web::delete().to(logout))
             .route("/verify", web::post().to(verify))
             .route("/refresh", web::post().to(refresh))
             .service(
                 web::resource("/api-keys")
-                    .app_data(web::JsonConfig::default().limit(MAX_API_KEYS_BODY))
+                    .app_data(secret_json().limit(MAX_API_KEYS_BODY))
                     .wrap(RequireAuth::authenticated())
                     .route(web::post().to(update_api_keys))
                     .route(web::get().to(get_api_keys)),
@@ -747,6 +759,40 @@ mod api_keys_route_tests {
                 let r = test::call_service(&app, r.to_request()).await;
                 assert_eq!(r.status(), status);
             }
+        }
+    }
+
+    /// A request that is refused for its shape is refused without quoting it: what is in it is
+    /// a key or a token.
+    #[actix_web::test]
+    async fn a_malformed_request_that_holds_a_secret_is_not_echoed() {
+        let (service, token) = service_with_session().await;
+        let app = test::init_service(
+            App::new()
+                .app_data(web::Data::new(service.clone()))
+                .configure(config),
+        )
+        .await;
+        for (path, body) in [
+            ("/auth/nostr/api-keys", r#""sk-secret-7781""#),
+            ("/auth/nostr/api-keys", r#"{"openai": 77815599}"#),
+            ("/auth/nostr/verify", r#""sk-secret-7781""#),
+            (
+                "/auth/nostr/verify",
+                r#"{"pubkey": "a", "token": 77815599}"#,
+            ),
+            ("/auth/nostr/refresh", r#""sk-secret-7781""#),
+        ] {
+            let r = test::TestRequest::post()
+                .uri(path)
+                .insert_header(("X-Nostr-Token", token.clone()))
+                .insert_header(("content-type", "application/json"))
+                .set_payload(body);
+            let r = test::call_service(&app, r.to_request()).await;
+            assert_eq!(r.status(), StatusCode::BAD_REQUEST, "{path} {body}");
+            let said = String::from_utf8(test::read_body(r).await.to_vec()).unwrap();
+            assert!(!said.contains("7781"), "{path}: {said}");
+            assert!(said.contains("not a valid request"), "{path}: {said}");
         }
     }
 }
