@@ -12,7 +12,7 @@ use visionclaw_candidate::{
     PageName, PublicKey, Question, Relation, RunHeader, Sha256Digest, SimplestMethod, Token,
     Verdict,
 };
-use visionclaw_server::adapters::sqlite_candidate_repository::CANDIDATES_DB;
+use visionclaw_server::adapters::sqlite_candidate_repository::{NewVerdict, CANDIDATES_DB};
 use visionclaw_server::adapters::sqlite_settings_repository::SqliteSettingsRepository;
 use visionclaw_server::adapters::whelk_inference_engine::WhelkInferenceEngine;
 use visionclaw_server::adapters::{
@@ -272,9 +272,14 @@ impl Harness {
         for id in ids {
             let id = CandidateId::new(id).unwrap();
             let me = me();
-            let given = self
-                .store()
-                .give_verdict(&id, &me, Verdict::Wrong, false, false);
+            let seen = self.store().blind(&id, &me).await.unwrap().unwrap();
+            let verdict = NewVerdict {
+                verdict: Verdict::Wrong,
+                revision: false,
+                in_room: false,
+                basis: seen.basis,
+            };
+            let given = self.store().give_verdict(&id, &me, verdict);
             let given = given.await.unwrap();
             assert_eq!(format!("{given:?}"), "Recorded", "all of them are public");
             self.store().proposal_reference(&id).await.unwrap();

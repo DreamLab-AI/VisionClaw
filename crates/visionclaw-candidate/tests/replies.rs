@@ -75,6 +75,7 @@ fn questions() -> Vec<Question> {
 fn blind(question: Question, evidence: Evidence) -> CandidateBlind {
     CandidateBlind::new(
         id(),
+        Sha256Digest::of(b"evidence"),
         true,
         question,
         evidence,
@@ -267,18 +268,54 @@ fn the_list_has_no_total() {
 
 #[test]
 fn a_verdict_is_blind_unless_it_says_otherwise() {
-    let read: VerdictRequest = serde_json::from_str(r#"{"verdict":"worth-pursuing"}"#).unwrap();
+    let basis = Sha256Digest::of(b"evidence");
+    let sent = format!(r#"{{"verdict":"worth-pursuing","basis":"{basis}"}}"#);
+    let read: VerdictRequest = serde_json::from_str(&sent).unwrap();
     assert_eq!(
         read,
         VerdictRequest {
             verdict: Verdict::WorthPursuing,
+            basis,
             revision: false,
             room: None
         }
     );
     assert_eq!(
         serde_json::to_string(&read).unwrap(),
-        r#"{"verdict":"worth-pursuing","revision":false}"#
+        sent.replace('}', r#","revision":false}"#)
     );
-    assert!(serde_json::from_str::<VerdictRequest>(r#"{"verdict":"maybe"}"#).is_err());
+    for bad in [
+        sent.replace("worth-pursuing", "maybe"),
+        r#"{"verdict":"worth-pursuing"}"#.to_string(),
+    ] {
+        assert!(
+            serde_json::from_str::<VerdictRequest>(&bad).is_err(),
+            "{bad}"
+        );
+    }
+}
+
+#[test]
+fn a_conflict_says_why_and_shows_only_the_blind_form() {
+    let candidate = blind(questions().remove(0), full_evidence());
+    let conflict = VerdictConflict::BasisChanged {
+        candidate: Box::new(candidate.clone()),
+    };
+    let value = serde_json::to_value(&conflict).unwrap();
+    assert_eq!(value["error"], "basis-changed");
+    let mut expected = sent(&CandidateReply::Blind(candidate));
+    expected.as_object_mut().unwrap().remove("view");
+    assert_eq!(value["candidate"], expected);
+    for (conflict, text) in [
+        (
+            VerdictConflict::AlreadyGiven,
+            r#"{"error":"already-given"}"#,
+        ),
+        (
+            VerdictConflict::NothingToRevise,
+            r#"{"error":"nothing-to-revise"}"#,
+        ),
+    ] {
+        assert_eq!(serde_json::to_string(&conflict).unwrap(), text);
+    }
 }

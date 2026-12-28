@@ -8,13 +8,14 @@ use serde_json::Value;
 
 use crate::{
     CandidateId, CounterNote, DisproofNote, Evidence, Finding, MethodRef, MissingCode, PageName,
-    PassageRef, Path, PublicKey, Question, QuestionCode, Token, Verdict,
+    PassageRef, Path, PublicKey, Question, QuestionCode, Sha256Digest, Token, Verdict,
 };
 
 /// The keys at the top of a blind reply as it is sent: all of them, always.
 pub const BLIND_REPLY_KEYS: &[&str] = &[
     "view",
     "id",
+    "basis",
     "synthetic",
     "question",
     "wording",
@@ -33,6 +34,7 @@ pub const BLIND_REPLY_KEYS: &[&str] = &[
 pub const BLIND_REPLY_KEY_PATHS: &[&str] = &[
     "view",
     "id",
+    "basis",
     "synthetic",
     "question",
     "question.kind",
@@ -178,6 +180,10 @@ pub struct PassageView {
 pub struct CandidateBlind {
     /// Its identifier.
     pub id: CandidateId,
+    /// The digest over every page and passage digest of the evidence. A verdict
+    /// sends it back ([`VerdictRequest::basis`]), so that nobody judges evidence
+    /// that a newer run has replaced meanwhile.
+    pub basis: Sha256Digest,
     /// Whether the run read a made-up corpus.
     pub synthetic: bool,
     /// What is asked, with its kind and pages.
@@ -211,6 +217,7 @@ impl CandidateBlind {
     #[must_use]
     pub fn new(
         id: CandidateId,
+        basis: Sha256Digest,
         synthetic: bool,
         question: Question,
         evidence: Evidence,
@@ -241,6 +248,7 @@ impl CandidateBlind {
         };
         Self {
             id,
+            basis,
             synthetic,
             wording: question.code(),
             question,
@@ -347,6 +355,8 @@ pub struct CandidateList {
 pub struct VerdictRequest {
     /// What the caller says.
     pub verdict: Verdict,
+    /// The [`CandidateBlind::basis`] of the reply that the caller judged by.
+    pub basis: Sha256Digest,
     /// Whether it is added beside an earlier one. Absent means `false`: the
     /// blind verdict, which can be given once.
     #[serde(default)]
@@ -354,4 +364,69 @@ pub struct VerdictRequest {
     /// The shared room it is given in, if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub room: Option<Token>,
+}
+
+/// Why a verdict was not stored, sent with status 409. In JSON the code is in
+/// `error`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "error", rename_all = "kebab-case")]
+pub enum VerdictConflict {
+    /// The evidence is not that of the `basis` which was sent.
+    BasisChanged {
+        /// The candidate as it is now, always in the blind form.
+        candidate: Box<CandidateBlind>,
+    },
+    /// The caller's blind verdict is given already and never changes.
+    AlreadyGiven,
+    /// A revision, but the caller has given no blind verdict.
+    NothingToRevise,
+}
+
+/// The start of a proposal, for `vault propose` (ADR-2281, point 11).
+///
+/// It proposes nothing yet: a person writes the change, and only the signed
+/// decision on it changes the corpus (ADR-2116). A signed proposal is kept for
+/// good, so nothing here but the page concerned tells what the candidate was.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProposalDraft {
+    /// 32 random hexadecimal digits. They lead to the candidate only through the
+    /// server's store, and to nothing once it is erased.
+    pub reference: String,
+    /// The page concerned: the subject of `vault propose`.
+    pub page: PageName,
+    /// Its `--level`. A candidate asks about the content of a page.
+    pub level: String,
+    /// Its `--hypothesis`, which cites the reference. The person adds the reason.
+    pub hypothesis: String,
+    /// The proposed page, its `--diff`. Always empty: the person writes it.
+    pub change: String,
+}
+
+impl ProposalDraft {
+    /// The draft for `question`. The page concerned is the first one: where its
+    /// relation starts, or the first page that holds a disputed claim.
+    ///
+    /// ```
+    /// use visionclaw_candidate::{PageName, ProposalDraft, Question, Relation};
+    ///
+    /// let page = |name| PageName::new(name);
+    /// let asked = Question::missing_link(page("Kettle")?, page("Teapot")?, Relation::Unstated)?;
+    /// let draft = ProposalDraft::new(&asked, "0123456789abcdef0123456789abcdef");
+    /// assert_eq!(draft.page.as_str(), "Kettle");
+    /// assert!(draft.hypothesis.contains(&draft.reference));
+    /// assert!(!draft.hypothesis.contains("Teapot"));
+    /// assert!(draft.change.is_empty());
+    /// # Ok::<(), visionclaw_candidate::CandidateError>(())
+    /// ```
+    #[must_use]
+    pub fn new(question: &Question, reference: &str) -> Self {
+        Self {
+            reference: reference.to_string(),
+            // A question has at least one page: `Question` checks it.
+            page: question.pages()[0].clone(),
+            level: "content".to_string(),
+            hypothesis: format!("Follows from co-analysis question {reference}."),
+            change: String::new(),
+        }
+    }
 }

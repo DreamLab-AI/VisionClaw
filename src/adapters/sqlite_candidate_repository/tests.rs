@@ -188,8 +188,27 @@ fn full_evidence(a: &str, b: &str) -> Evidence {
     }
 }
 
+/// A verdict on what the person sees at this moment, or on nothing if they see nothing.
+async fn give(
+    store: &SqliteCandidateRepository,
+    id: &CandidateId,
+    who: &PublicKey,
+    verdict: Verdict,
+    revision: bool,
+    in_room: bool,
+) -> Result<VerdictOutcome> {
+    let seen = store.blind(id, who).await?;
+    let given = NewVerdict {
+        verdict,
+        revision,
+        in_room,
+        basis: seen.map_or_else(|| Sha256Digest::of(b""), |b| b.basis),
+    };
+    store.give_verdict(id, who, given).await
+}
+
 async fn judge(store: &SqliteCandidateRepository, id: &CandidateId, who: char) -> VerdictOutcome {
-    let given = store.give_verdict(id, person(who), Verdict::Wrong, false, false);
+    let given = give(store, id, person(who), Verdict::Wrong, false, false);
     given.await.unwrap()
 }
 
@@ -611,6 +630,49 @@ async fn verdicts_carry_over_go_stale_and_unjudged_candidates_go() {
     assert!(stale().await);
 }
 
+/// A run that is loaded between reading a question and judging it.
+#[tokio::test]
+async fn a_verdict_is_only_stored_on_the_evidence_that_was_seen() {
+    let f = Fixture::new().await;
+    let sight = sight(&["Kettle", "Teapot"]);
+    let question = link("Kettle", "Teapot");
+    let id = id_of(&question);
+    let a = person('a');
+    let run = |generation: &str, text: &str| {
+        let evidence = Evidence {
+            passages_for: vec![passage("Kettle", text)],
+            ..Default::default()
+        };
+        let of = asked(question.clone(), evidence, 0.5);
+        bundle("m", generation, "v1", vec![of])
+    };
+    let basis = || async { f.store.blind(&id, a).await.unwrap().unwrap().basis };
+    f.store.load(&run("g1", "old"), &sight).await.unwrap();
+    let old = basis().await;
+    f.store.load(&run("g2", "old"), &sight).await.unwrap();
+    assert_eq!(basis().await, old, "the same evidence in a new generation");
+    f.store.load(&run("g3", "new"), &sight).await.unwrap();
+    let new = basis().await;
+    assert_ne!(new, old);
+
+    let say = |revision, basis| {
+        let given = NewVerdict {
+            verdict: Verdict::Wrong,
+            revision,
+            in_room: false,
+            basis,
+        };
+        f.store.give_verdict(&id, a, given)
+    };
+    use VerdictOutcome::{AlreadyGiven, BasisChanged, Recorded};
+    assert_eq!(say(false, old).await.unwrap(), BasisChanged);
+    assert_eq!(f.count("verdicts"), 0);
+    assert_eq!(say(false, new).await.unwrap(), Recorded);
+    assert_eq!(say(true, old).await.unwrap(), BasisChanged);
+    assert_eq!(say(false, old).await.unwrap(), AlreadyGiven);
+    assert_eq!(f.count("verdicts"), 1);
+}
+
 /// T16: also through two connections at the same moment, one blind verdict is stored.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn of_two_blind_verdicts_one_is_stored() {
@@ -626,8 +688,8 @@ async fn of_two_blind_verdicts_one_is_stored() {
         let id = id_of(&link("Kettle", name));
         let who = person('a');
         let (one, two) = tokio::join!(
-            f.store.give_verdict(&id, who, Verdict::Wrong, false, false),
-            second.give_verdict(&id, who, Verdict::CannotTell, false, true),
+            give(&f.store, &id, who, Verdict::Wrong, false, false),
+            give(&second, &id, who, Verdict::CannotTell, false, true),
         );
         let mut outcomes = [one.unwrap(), two.unwrap()];
         outcomes.sort_by_key(|o| *o as u8);
@@ -648,8 +710,7 @@ async fn a_revision_keeps_the_first_verdict() {
         .await
         .unwrap();
     let a = person('a');
-    let give =
-        |verdict, revision, in_room| f.store.give_verdict(&id, a, verdict, revision, in_room);
+    let give = |verdict, revision, in_room| give(&f.store, &id, a, verdict, revision, in_room);
     let early = give(Verdict::Wrong, true, false).await.unwrap();
     assert_eq!(early, VerdictOutcome::NothingToRevise);
     for (verdict, revision, in_room) in [
@@ -705,9 +766,14 @@ async fn others_verdicts_change_nothing_in_the_blind_read() {
         assert!(!before.contains(hint), "{hint}");
     }
     judge(&f.store, &id, 'a').await;
-    let revised = f
-        .store
-        .give_verdict(&id, person('a'), Verdict::WorthPursuing, true, true);
+    let revised = give(
+        &f.store,
+        &id,
+        person('a'),
+        Verdict::WorthPursuing,
+        true,
+        true,
+    );
     revised.await.unwrap();
     f.store.proposal_reference(&id).await.unwrap();
     assert_eq!(seen().await, before);
@@ -771,7 +837,7 @@ async fn an_erased_person_leaves_a_note_that_names_nobody() {
     let a = person('a');
     judge(&f.store, &id, 'a').await;
     judge(&f.store, &id, 'b').await;
-    let revise = f.store.give_verdict(&id, a, Verdict::Wrong, true, false);
+    let revise = give(&f.store, &id, a, Verdict::Wrong, true, false);
     revise.await.unwrap();
 
     f.store.erase_person(a).await.unwrap();
@@ -862,6 +928,9 @@ fn the_files_of_this_feature_know_no_graph_store_and_no_socket() {
         "src/adapters/sqlite_candidate_repository.rs",
         "src/services/candidate_sight.rs",
         "src/services/candidate_erasure.rs",
+        "src/services/candidate_passages.rs",
+        "src/handlers/candidate_handler.rs",
+        "src/handlers/candidate_caller.rs",
     ] {
         let text = std::fs::read_to_string(root.join(file)).unwrap();
         let code: String = text

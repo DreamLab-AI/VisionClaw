@@ -10,7 +10,8 @@ It holds:
 - the question and the bytes that identify it;
 - the evidence: places and digests, no text;
 - the bundle that an offline run writes;
-- the blind reply, the revealed reply and the list, with the published keys of the blind one.
+- the blind reply, the revealed reply and the list, with the published keys of the blind one;
+- the body of a verdict, why it or another request is refused, and the draft of a proposal.
 
 It has the MIT licence, because the headset client links it, and depends only on `serde`, `serde_json`, `sha2` and
 `thiserror`. It does not mint identifiers, read files or use the network.

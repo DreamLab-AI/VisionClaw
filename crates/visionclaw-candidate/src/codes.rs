@@ -215,6 +215,43 @@ codes! {
     }
 }
 
+codes! {
+    /// Why a request about candidates was refused, as `{"error": <code>}`. A 404
+    /// has no body, and a 409 on a verdict is a
+    /// [`VerdictConflict`](crate::VerdictConflict).
+    RefusalCode, "refusal code" {
+        /// 401. The signature does not cover the body, or covers another one.
+        BodyNotSigned = "body-not-signed", "The request must be signed together with its body.";
+        /// 403. Only an administrator may do this.
+        AdminOnly = "admin-only", "Only an administrator can do this.";
+        /// 403. The room is private and the person is not on its list.
+        NotInRoom = "not-in-room", "You are not on the list of this room.";
+        /// 409. A draft needs one's own latest verdict to be "worth pursuing".
+        NotWorthPursuing = "not-worth-pursuing",
+            "A proposal can be drafted once your own verdict is \u{201c}worth pursuing\u{201d}.";
+        /// 413.
+        TooLarge = "too-large", "The request is too large.";
+        /// 422. The body, the room, the cursor or the limit does not have its form.
+        NotUnderstood = "not-understood", "The request was not understood.";
+        /// 422. Not JSON, not a bundle, or with a kind or code that is unknown.
+        BundleUnreadable = "bundle-unreadable", "The bundle cannot be read.";
+        /// 422. Written for another version of the layout.
+        BundleSchema = "bundle-schema", "The bundle has an unknown schema version.";
+        /// 422. Its content is not what was digested.
+        BundleDigest = "bundle-digest", "The bundle's digest does not match its content.";
+        /// 422. A candidate, a question or the list of pages breaks a rule.
+        BundleInvalid = "bundle-invalid", "The bundle breaks a rule of its layout.";
+        /// 422. Two different questions would share an identifier.
+        BundleSharedIdentifier = "bundle-shared-identifier",
+            "Two different questions would get the same identifier.";
+        /// 422. The run did not read a made-up corpus.
+        BundleNotSynthetic = "bundle-not-synthetic",
+            "Only bundles of a made-up corpus can be loaded.";
+        /// 503. The graph, the corpus, the roles or the store cannot be read now.
+        Unavailable = "unavailable", "This cannot be answered now. Try again later.";
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -261,7 +298,8 @@ mod tests {
             CounterCode,
             DisproofCode,
             MissingCode,
-            Novelty
+            Novelty,
+            RefusalCode
         );
     }
 

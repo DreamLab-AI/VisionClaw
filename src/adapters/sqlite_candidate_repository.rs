@@ -152,7 +152,8 @@ const FOUND_NOW: &str = "EXISTS (
       AND r.id = (SELECT MAX(later.id) FROM runs later WHERE later.method = r.method))";
 
 /// What a blind read selects of `candidates c` and its run `r`, and nothing of any other table.
-const BLIND_COLUMNS: &str = "c.id, r.synthetic, c.question, c.paths, c.counter, c.disproof";
+const BLIND_COLUMNS: &str =
+    "c.id, r.synthetic, c.question, c.paths, c.counter, c.disproof, c.basis";
 
 /// What a verdict read selects of `verdicts v`, its candidate `c` and its run `r`.
 const VERDICT_COLUMNS: &str =
@@ -207,6 +208,8 @@ pub type Result<T> = std::result::Result<T, CandidateStoreError>;
 pub struct BlindRecord {
     /// Its identifier.
     pub id: CandidateId,
+    /// The digest over every page and passage digest of the evidence.
+    pub basis: Sha256Digest,
     /// Whether the run its evidence is from read a made-up corpus.
     pub synthetic: bool,
     /// What is asked.
@@ -231,6 +234,19 @@ pub struct RevealedRecord {
     pub removed_verdicts: u32,
 }
 
+/// A verdict to be stored.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NewVerdict {
+    /// What the person says.
+    pub verdict: Verdict,
+    /// Whether it stands beside an earlier one. If not, it is the blind one.
+    pub revision: bool,
+    /// Whether it is given in a shared room.
+    pub in_room: bool,
+    /// The [`BlindRecord::basis`] of what the person saw.
+    pub basis: Sha256Digest,
+}
+
 /// What became of a verdict.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VerdictOutcome {
@@ -240,6 +256,8 @@ pub enum VerdictOutcome {
     AlreadyGiven,
     /// A revision, but this person has given no blind verdict yet.
     NothingToRevise,
+    /// A newer run has replaced the evidence that this person saw. Nothing is stored.
+    BasisChanged,
     /// There is no such candidate for this person.
     NotFound,
 }
@@ -474,7 +492,7 @@ impl SqliteCandidateRepository {
         Ok(read.await?)
     }
 
-    /// Store a verdict: the blind one, or with `revision` a later one beside it.
+    /// Store a verdict: the blind one, or with [`NewVerdict::revision`] a later one beside it.
     ///
     /// `person` is the human, not a device: a paired headset's key is resolved before this. Of
     /// two blind verdicts of one person, also at the same moment, one is stored.
@@ -485,32 +503,37 @@ impl SqliteCandidateRepository {
         &self,
         id: &CandidateId,
         person: &PublicKey,
-        verdict: Verdict,
-        revision: bool,
-        in_room: bool,
+        given: NewVerdict,
     ) -> Result<VerdictOutcome> {
         let (id, person) = (id.clone(), person.clone());
-        let given = self.conn.call(move |c| -> Result<_> {
+        let stored = self.conn.call(move |c| -> Result<_> {
             // The write lock comes first, so nobody else can judge between the look and the write.
             let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            let found: Option<(bool, i64)> = tx
+            let found: Option<(bool, i64, String)> = tx
                 .query_row(
                     &format!(
                         "SELECT {FOUND_NOW}, (SELECT count(*) FROM verdicts v
-                                              WHERE v.candidate = c.id AND v.person = ?2)
+                                              WHERE v.candidate = c.id AND v.person = ?2),
+                                c.basis
                          FROM candidates c WHERE c.id = ?1"
                     ),
                     params![id.as_str(), person.as_str()],
-                    |r| Ok((r.get(0)?, r.get(1)?)),
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
                 )
                 .optional()?;
-            let position = match (found, revision) {
-                (None | Some((false, 0)), _) => return Ok(VerdictOutcome::NotFound),
-                (Some((_, 0)), true) => return Ok(VerdictOutcome::NothingToRevise),
-                (Some((_, 0)), false) => 0,
-                (Some(_), false) => return Ok(VerdictOutcome::AlreadyGiven),
-                (Some((_, given)), true) => given,
+            let Some((found_now, before, basis)) = found else {
+                return Ok(VerdictOutcome::NotFound);
             };
+            let position = match (before, given.revision) {
+                (0, _) if !found_now => return Ok(VerdictOutcome::NotFound),
+                (0, true) => return Ok(VerdictOutcome::NothingToRevise),
+                (0, false) => 0,
+                (_, false) => return Ok(VerdictOutcome::AlreadyGiven),
+                (before, true) => before,
+            };
+            if basis != given.basis.to_string() {
+                return Ok(VerdictOutcome::BasisChanged);
+            }
             tx.execute(
                 "INSERT INTO verdicts (candidate, person, position, verdict, in_room, run, basis)
                  SELECT id, ?2, ?3, ?4, ?5, last_run, basis FROM candidates WHERE id = ?1",
@@ -518,14 +541,14 @@ impl SqliteCandidateRepository {
                     id.as_str(),
                     person.as_str(),
                     position,
-                    verdict.as_str(),
-                    in_room
+                    given.verdict.as_str(),
+                    given.in_room
                 ],
             )?;
             tx.commit()?;
             Ok(VerdictOutcome::Recorded)
         });
-        Ok(given.await?)
+        Ok(stored.await?)
     }
 
     /// Delete every verdict of `person`, revisions too. On each candidate they had judged stays
@@ -810,6 +833,7 @@ fn read_blind(
     };
     Ok(Some(BlindRecord {
         id: parsed(row.get(0)?)?,
+        basis: parsed(row.get(6)?)?,
         synthetic: row.get(1)?,
         question: from_json(row, 2)?,
         evidence: Evidence {
