@@ -1015,9 +1015,8 @@ var _proxemics: RefCounted = null
 var _selection: RefCounted = null
 var _gaze_tracker: RefCounted = null
 var _nostr_auth: RefCounted = null
-# True when a real XR_NOSTR_SECRET was supplied — gates NIP-98 auth on the physics
-# HTTP writes (the dev bearer 401s in release builds where the token literal is
-# stripped from the binary).
+# True when the headset has a key of its own (XR_NOSTR_SECRET, or the one it made). Without one
+# it has no sign-in at all, and says so.
 var _nostr_secret_present: bool = false
 var _write_takes: String = Refusal.ADMIN   # the role the write under way takes
 
@@ -1284,9 +1283,6 @@ const HUD_QUAD_W: float = 1.4
 const HUD_QUAD_H: float = 0.875
 const NODE_SIZE_FACTOR_MIN: float = 0.3
 const NODE_SIZE_FACTOR_MAX: float = 3.0
-# Dev bearer the codebase uses for physics settings writes.
-const PHYSICS_BEARER: String = "Bearer dev-session-token"
-
 # Radial node context menu (flagship visual query builder). Shared node menu:
 # the A/X face button opens it on the wand-targeted node; its items combine the
 # query-builder "Mark as ?vN / Clear variable" actions with future Wave-2 expand
@@ -1492,10 +1488,11 @@ func _ready() -> void:
 	# One signing identity for both the graph socket and the intervention POST.
 	# NostrAuth.create always returns a signer (ephemeral if the secret is empty),
 	# so track whether a REAL secret was supplied: only then can NIP-98 authenticate
-	# as a power user; otherwise we fall back to the dev bearer (dev flow).
+	# as anybody the server knows.
 	var _nostr_secret := HeadsetConfig.nostr_secret()
 	_nostr_secret_present = not _nostr_secret.is_empty()
 	_nostr_auth = NostrAuth.create(_nostr_secret)
+	_say_if_keyless()
 
 	if _selection != null and _selection.has_signal("selection_made"):
 		_selection.connect("selection_made", Callable(self, "_on_selection_made"))
@@ -3560,20 +3557,15 @@ func _on_physics_completed(result: int, response_code: int, _headers: PackedStri
 	_refresh_controls_status()
 
 
-# Authorization headers for a physics write to `url` with `method` (upper-case).
-# Primary: NIP-98 (`Nostr <b64>`) minted per request via the shared NostrAuth —
+# Headers for a request to `url` with `method` (upper-case). The one sign-in: NIP-98 (`Nostr <b64>`) minted per request via the shared NostrAuth —
 # the URL must be the exact request URL incl. query so the server's tag check
-# passes. This is the same signing path hud_decisions.gd's decide POST uses. Falls back to
-# the legacy dev bearer (which the server takes as its own dev user) only when no
-# real secret was supplied — the dev flow. In release builds the dev bearer
-# 401s, so a real secret is mandatory there.
+# passes. This is the same signing path hud_decisions.gd's decide POST uses. With no key of its
+# own the headset sends no Authorization: there is no development sign-in in this client (ADR-2242).
 ## A write is signed for the text of its body, which must then be sent as it is; a read has "".
 func _auth_headers(url: String, method: String, body: String) -> PackedStringArray:
 	var headers := PackedStringArray()
 	if _nostr_auth != null and _nostr_secret_present and _nostr_auth.has_method("nip98_header"):
 		headers.push_back("Authorization: %s" % str(_nostr_auth.nip98_header(url, method, body)))
-	else:
-		headers.push_back("Authorization: %s" % PHYSICS_BEARER)
 	headers.push_back("Content-Type: application/json")
 	return headers
 
@@ -3635,6 +3627,12 @@ func _on_hud_join_requested(room_urn: String) -> void:
 	hud.set_room(room_urn)
 	_reset_reconnect_state()
 	_attempt_connect()
+
+
+func _say_if_keyless() -> void:
+	if Refusal.standalone and not _nostr_secret_present and hud != null and hud.has_method("flash_notice"):
+		push_warning("GraphScene: %s" % Refusal.NO_KEY)
+		hud.flash_notice(Refusal.NO_KEY, 30.0)
 
 
 # Resolve graph/presence endpoints and credentials (HeadsetConfig: the environment, else the
@@ -6514,11 +6512,13 @@ func _on_presence_kicked(code: int, reason: String) -> void:
 		PRESENCE_REPLACED:
 			text = "You joined this room from another device. Join again to be seen from here."
 		PRESENCE_NOT_ADMITTED:
-			text = "You cannot see others here: this room admits only people with a role on the server."
+			text = "You cannot see others here: this room admits only people with a role on the server. Ask its owner for one."
 			if _nostr_secret_hex.strip_edges().is_empty():
 				text = "You cannot see others here: this headset has no key of its own (XR_NOSTR_SECRET)."
+				if Refusal.standalone:
+					text = "You cannot see others here. " + Refusal.NO_KEY
 		PRESENCE_ROOM_FULL:
-			text = "You cannot see others here: the room is full."
+			text = "You cannot see others here: the room is full. Join another under Room, or try again later."
 	if text != "" and hud != null and hud.has_method("flash_notice"):
 		hud.flash_notice(text, PRESENCE_NOTICE_SEC)
 

@@ -8,6 +8,13 @@ extends RefCounted
 const EDITOR := "Editor"
 const ADMIN := "Admin or Owner"
 
+## A headset on its own makes its key on the first start; this is said when it has none.
+const NO_KEY := "This headset could not read or make its own key, so it cannot sign in. Check that it has free space, then restart the app."
+
+## Whether this is a headset on its own, which has no development sign-in to fall back on: its
+## servers are release builds, which refuse it (ADR-2242). A test sets it.
+static var standalone: bool = OS.has_feature("android")
+
 
 ## `role` is the least the route takes; `has_key` whether this headset signs with a key of its own.
 static func why(code: int, body: PackedByteArray, has_key: bool, role: String) -> String:
@@ -16,6 +23,8 @@ static func why(code: int, body: PackedByteArray, has_key: bool, role: String) -
 		if said.contains("read_only_demo"):
 			return "This server is a public demo, where nothing can be changed (HTTP 403)."
 		return "The server knows this headset, but its role is too low (HTTP 403). This takes %s, which the server's owner can give." % role
+	if not has_key and standalone:
+		return NO_KEY + " (HTTP 401)"
 	if not has_key:
 		return "This headset has no key of its own, so the server does not know who asks (HTTP 401). Set XR_NOSTR_SECRET, or VISIONCLAW_DEV_MODE=1 on a dev server."
 	if said.contains("system clock"):

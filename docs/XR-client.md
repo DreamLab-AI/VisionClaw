@@ -1308,18 +1308,12 @@ owner and GraphScene forwards it two hooks (`handle_control`, `route_text`).
   frame are the only graph-socket credential. The *server* still accepts the
   query form for other clients — that remains an open divergence owned by the
   wire/core domains (`docs/BASELINE-architecture.md:217`).
-- **Dev bearer fallback.** Still open as a code path. `_auth_headers`
-  (`graph_scene.gd`) falls back to `PHYSICS_BEARER` when no
-  real secret is present; the server refuses it for any non-loopback peer (the
-  HP is never loopback), so on the headset every server-routed HUD write
-  (View 3D/Flat, Spheres and their distance, Spread, Planes, Radial, Layout Mode, Reset)
-  401s unless the backend is armed with `VISIONCLAW_DEV_MODE=1`. That is off by
-  default in every profile (**ADR-2039**, owner ruling of 2026-11-16); the client
-  also flashes the rejection and its remedy in the HUD bottom strip
-  (`hud.flash_notice`, `graph_scene._describe_write_failure`), instead of a log-only `push_warning`.
-  `refusal.gd` words it for these writes and for memory search. A 401 is a missing key, clocks that differ, a
-  body changed on the way or a signature not accepted; a 403 is a role that is too low, and names the one it takes
-  (Editor for layout modes and shells, Admin or Owner for physics, Reset layout and memory).
+- **No development sign-in.** The headset signs with its own key (NIP-98) or sends no
+  `Authorization` (ADR-2242). Without a key every server-routed HUD write
+  (View 3D/Flat, Spheres and their distance, Spread, Motion, Planes, Radial, Layout Mode, Reset)
+  is refused unless a developer's backend runs with `VISIONCLAW_DEV_MODE=1` (**ADR-2039**, off by
+  default in every profile). The HUD says why and what to do; a standalone headset also says so
+  when it connects.
 - **Legend (2026-09-08).** A colour swatch key (`hud_legend.gd`)
   mirrors the live palette: community hue / anomaly / query marks
   (`render_store.rs`), agent status halo + Swarm dot (`SWARM_STATUS_COLORS`),

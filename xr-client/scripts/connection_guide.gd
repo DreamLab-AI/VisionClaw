@@ -10,6 +10,7 @@ extends Node
 ## server line, as a server that is merely down must not cover the panel.
 
 const HeadsetConfig := preload("res://scripts/headset_config.gd")
+const Refusal := preload("res://scripts/refusal.gd")
 const NetTrust := preload("res://scripts/net_trust.gd")
 const ConnectionPanel := preload("res://scripts/connection_panel.gd")
 
@@ -172,7 +173,11 @@ func _on_connected(conn_id: StringName, up: bool) -> void:
 		_close()
 	# There is one notice line: what it says of the room goes with what it says of the graph.
 	var room: String = _cannot_see(_room_problem)
-	if exposed() and not _warned:
+	if Refusal.standalone and not _scene._nostr_secret_present:
+		room = Refusal.NO_KEY  # "Connected" alone would hide that nothing can be changed
+		_waiting = false
+		_hud.flash_notice(room, 30.0)
+	elif exposed() and not _warned:
 		_warned = true
 		var warning: String = NetTrust.EXPOSED + " Use https if the server offers it."
 		_hud.flash_notice((warning + " " + room).strip_edges(), 12.0)
