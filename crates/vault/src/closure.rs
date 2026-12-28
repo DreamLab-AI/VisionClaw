@@ -21,6 +21,7 @@ use std::collections::{HashMap, HashSet};
 
 use indexmap::IndexMap;
 use vault_core::slug::{is_thing, ref_slug};
+use vault_core::vocabulary::DEFAULT_CLASS_NAMESPACE;
 
 use crate::model::{ClassRecord, Corpus, Ref};
 
@@ -68,7 +69,7 @@ impl Closure {
         self.iris
             .get(slug)
             .cloned()
-            .unwrap_or_else(|| format!("urn:ngm:class:{slug}"))
+            .unwrap_or_else(|| format!("{DEFAULT_CLASS_NAMESPACE}{slug}"))
     }
 
     /// The label for a slug, falling back to the slug itself.

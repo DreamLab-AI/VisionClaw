@@ -808,7 +808,7 @@ pub fn generation_from_env() -> Option<String> {
 /// The prefix of a [`store_generation`] identifier. Deliberately not the
 /// ADR-2128 `owl:versionIRI` namespace: it addresses the store's content, not
 /// a `vault build` graph.
-pub const STORE_GENERATION_PREFIX: &str = "urn:visionclaw:generation:store:";
+pub const STORE_GENERATION_PREFIX: &str = visionclaw_domain::uri::STORE_GENERATION_PREFIX;
 
 /// A content address of the ontology a backend has loaded: SHA-256 over the
 /// sorted, de-duplicated class IRIs and `(type, subject, property, object)`
