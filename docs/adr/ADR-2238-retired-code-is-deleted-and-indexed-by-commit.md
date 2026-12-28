@@ -373,3 +373,12 @@ files. Every commit and path above was resolved with `git cat-file -e`.
 | The list of ontology proposals with its gate chips and its consequence chip and panel (ADR-2147), its drafts kept per person, the store's create, update, submit, withdraw and delete, and the setting Show Gate Chips (`provenance.showGateChips`) | `client/src/features/ontology/components/OntologyProposalList.tsx`, `hooks/useOntologyStore.ts` | nothing mounted the list, and the server serves no `/ontology/proposals`, so none of it could have worked. `vault propose` puts the gates and `consequences` on the kind-31402 proposal (ADR-2116). A screen for them starts from what the forum is sent, not from this |
 | Reader of the pod's ontology (JSON-LD and Turtle of one generation, cached) | `client/src/features/ontology/services/jss/` | nothing in the client reads the pod's copy; the classes and properties on screen come from `/api/ontology/*`. The server still pulls into the pod (ADR-2106) |
 
+
+### Declared settings fields nothing read, 2026-12-28
+
+`git show 0c10266fd:<path>` has all of these. Stored values are untouched.
+
+| What it was | Where | Now |
+|---|---|---|
+| Types for Perplexity, dashboard and performance settings; physics fields that are no field of the server's struct and had no reader (`attractionK`, `collisionRadius`, `repulsionCutoff`, `featureFlags`, `computeMode`, the boundary, warm-up and SSSP terms among them); node filter's `maxConnections`, `nodeTypes`, `searchQuery`; all of Pocket TTS but the default voice and speed | `client/src/features/settings/config/settings.ts` | nothing read them. The server's own structs and `api/settings/types.ts`, which mirrors them, are not touched |
+| Store actions `updateWarmupSettings` and `updateComputeMode` | `client/src/store/settings/physicsSlice.ts`, `coreSlice.ts` | nothing called them |

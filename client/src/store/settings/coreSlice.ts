@@ -64,7 +64,6 @@ export type CoreSlice = Pick<
   | 'reloadFromServer'
   | 'loadSection'
   | 'isLoaded'
-  | 'updateComputeMode'
   | 'updateConstraints'
 >
 
@@ -450,17 +449,6 @@ export const createCoreSlice: StateCreator<SettingsState, [], [], CoreSlice> = (
     // Collect matched subscribers via trie walk (O(depth) per changed path) and
     // batch via RAF so 60fps slider drags coalesce into a single notification per frame.
     scheduleNotify(collectMatchedCallbacks(changedPaths));
-  },
-
-  updateComputeMode: (mode: string) => {
-    const state = get();
-    state.updateSettings((draft: Settings) => {
-      const d = draft as unknown as Record<string, unknown>;
-      if (!d.dashboard) {
-        d.dashboard = { computeMode: '' };
-      }
-      (d.dashboard as Record<string, unknown>).computeMode = mode;
-    });
   },
 
   updateConstraints: (constraints: ConstraintConfig[]) => {
