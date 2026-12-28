@@ -1155,7 +1155,7 @@ impl UnifiedGPUCompute {
         if self.iteration % 100 == 0 {
             let (memory_used, utilization, resize_count) = self.get_memory_metrics();
             let grid_occupancy = self.get_grid_occupancy(grid.cells);
-            info!("Performance metrics [iter {}]: Memory: {:.1}MB ({:.1}% utilized), Grid occupancy: {:.1}%, Resizes: {}",
+            debug!("Performance metrics [iter {}]: Memory: {:.1}MB ({:.1}% utilized), Grid occupancy: {:.1}%, Resizes: {}",
                   self.iteration, memory_used as f32 / 1024.0 / 1024.0,
                   utilization * 100.0, grid_occupancy * 100.0, resize_count);
         }

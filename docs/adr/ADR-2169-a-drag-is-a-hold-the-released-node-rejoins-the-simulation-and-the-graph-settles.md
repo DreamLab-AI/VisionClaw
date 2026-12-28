@@ -9,7 +9,7 @@ supersedes: []
 superseded_by: []
 amends: [ADR-2140]
 relates: [ADR-2141, ADR-2172]
-verified_commit: 7e3f4b48eb2754f1f1d01fb30622f603f84175a9
+verified_commit: 49bc08afa33498cb4ab8ba1fb319e9638b679568
 verified_paths: [src/utils/unified_gpu_compute/hold_overlay.rs, src/utils/unified_gpu_compute/execution.rs, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu, src/actors/gpu/hold_registry.rs, src/actors/gpu/force_compute_actor.rs, src/actors/physics_orchestrator_actor.rs, src/handlers/socket_flow_handler/position_updates.rs, src/handlers/socket_flow_handler/types.rs, src/handlers/layout_handler.rs, scripts/drag-physics-acceptance.mjs]
 owner: jjohare
 review_trigger: the first headset session after the server carrying this change is deployed (does the graph answer the hand, does it rest about two seconds after release), or any change to the FA2 integrator or the stored `globalSpeed`.
@@ -126,6 +126,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 
 - **`1e686a662`, what the engine keeps.** `src/actors/gpu/force_compute_actor.rs` saves the layout when the first layout ends, and `physics_orchestrator_actor.rs` lost its copy of the constraint sets, which nobody filled. Read again: holds, pins, the reheat and the floors while held (1, 2, 4 to 10) use none of that. Clause 10 rests on `UpdateConstraints` and the ontology buffer, which stay. They hold; the point under **Differs** stands.
 - **`69b3c73b4`, GPU errors, contexts and reductions.** The rest check now counts all of the energy and of the constraint force; at most graph sizes it lost a part, so a graph may come to rest later than before. That was not measured on the live graph. A step that fails on the card is an error and is not counted. The hold, its bypass of the rest check, its springs and its 2 s window did not change. The clauses hold; the points under **Differs** and **Not shown** stand.
+- **`49bc08afa`, the box of a graph and quieter logs (read 2026-12-28).** `force_compute_actor.rs`, `physics_orchestrator_actor.rs`, `execution.rs`: messages that repeat while the layout runs moved from `info` to `debug`; nothing else changed. The clauses hold as before.
 
 - **`6de248a30`, small repairs.** `src/actors/physics_orchestrator_actor.rs` changed: `held_nodes` is now a set of holder and node, so a node that two people hold counts as held until both have let go (decision 3: the graph steps while anything is held, by any client). It was a set of nodes, and the first release took the node out, which the external review note of 2026-11-02 above describes. That point is settled. The holds on the device were already kept by owner. A test covers it: `a_node_two_people_hold_is_held_until_both_let_go`. The clauses hold.
 

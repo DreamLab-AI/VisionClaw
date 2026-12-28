@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 19027a6b46019addf48fe914c0a6079ede7779b9
+verified_commit: 49bc08afa33498cb4ab8ba1fb319e9638b679568
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -177,6 +177,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - **`69b3c73b4`, GPU errors, contexts and reductions.** `src/actors/gpu/anomaly_detection_actor.rs` lends its detection to `force_compute_actor.rs`, which had a second one. Both are in the root crate already. No crate dependency or allowed direction changed. The clauses hold; the points under **Differs** stand.
 - **`7e3f4b48e`, dead code removed and the CI file (2026-12-28).** `src/actors` and `crates/visionclaw-actors/src` lose messages without a sender, among them the two auto-balance ones. The manifests of three workspace crates only drop dependencies or add a test feature; no dependency between crates or allowed direction changed (the layer test was not run). `.github/workflows/ci.yml` still runs `--test layer_direction`, now at `:154` and not the `:139` cited under **Holds**. New code lands in the root crate again, `src/handlers/socket_flow_handler/engine_queue.rs` and `src/settings/api/physics_commit.rs`, which adds to the points under **Differs**. The other clauses hold.
 - **`19027a6b4`, expiry, evidence checks and records (read on 2026-12-28).** The changes under `src/actors` are inside the root crate. No manifest of a workspace crate changed its dependencies (`vault-core` changed its version only), so no crate dependency or allowed direction changed. The clauses hold.
+- **`49bc08afa`, the box of a graph and quieter logs (read 2026-12-28).** `force_compute_actor.rs`, `physics_orchestrator_actor.rs`: messages that repeat while the layout runs moved from `info` to `debug`; nothing else changed. The clauses hold as before.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

@@ -71,6 +71,10 @@ class FakeClassClient:
 		builds.append(["nodes", slot_now, ids, comp, cam, cap, near])
 		return _buf(2, 20)
 
+	func drawn_aabb() -> PackedFloat32Array:
+		var packs: Array = builds.filter(func(b: Array) -> bool: return b[0] == "nodes")
+		return render_aabb_ids(packs[-1][2], PackedInt32Array())
+
 	func impostor_node_buffer() -> PackedFloat32Array:
 		return _buf(3, 20)
 
@@ -312,6 +316,70 @@ func test_the_sort_box_follows_the_graph_with_half_a_metre_to_spare_at_any_scale
 			assert_almost_eq(know.sort_box.end, graph.end + spare, Vector3.ONE * 0.01, "%s at %s" % [x, size])
 			assert_eq(know.instance("edges").custom_aabb, know.sort_box, "and the layers take it each time")
 		know.unmount()
+
+
+const KNOWLEDGE := 0x40000000
+const ONTOLOGY := 0x04000000
+
+
+# One position frame for the real client: `at` is wire id -> position.
+func _frame(at: Dictionary) -> PackedByteArray:
+	var b := StreamPeerBuffer.new()
+	b.put_u8(3)
+	for id: int in at:
+		b.put_u32(id)
+		for v: Vector3 in [at[id], Vector3.ZERO]:
+			b.put_float(v.x)
+			b.put_float(v.y)
+			b.put_float(v.z)
+		b.put_float(0.0)
+		b.put_32(-1)
+		b.put_u32(0)
+		b.put_float(0.0)
+		b.put_u32(0)
+		b.put_float(0.0)
+	return b.data_array
+
+
+# The fake above answers `drawn_aabb` by itself. This is the client the headset runs.
+func test_with_the_real_client_each_of_two_graphs_has_the_box_of_its_own_nodes() -> void:
+	assert_true(ClassDB.class_exists("BinaryProtocolClient"), "gdext library loaded")
+	var client: RefCounted = ClassDB.class_call_static(&"BinaryProtocolClient", &"create")
+	var conn: Node = BackendConnection.make(&"visionclaw", "visionclaw", "ws://h:4000", "", client)
+	add_child_autofree(conn)
+	var at := {
+		KNOWLEDGE | 1: Vector3(0, 0, 0), KNOWLEDGE | 2: Vector3(4, -2, 1), KNOWLEDGE | 3: Vector3(-3, 6, -1),
+		ONTOLOGY | 4: Vector3(100, 0, 0), ONTOLOGY | 5: Vector3(107, 8, 9),
+	}
+	client.ingest(_frame(at))
+	var graphs: Array[RefCounted] = []
+	for mask: int in [0b0001, 0b0010]:
+		var parent := Node3D.new()
+		add_child_autofree(parent)
+		var g := ConnectionVolumeSource.new(conn, mask)
+		g.mount(parent)
+		graphs.append(g)
+	var know: RefCounted = graphs[0]
+	var onto: RefCounted = graphs[1]
+	assert_eq([know.content_ids().size(), onto.content_ids().size()], [3, 2], "precondition")
+	# Node 2 is held and titled, so it is drawn in the see-through layer.
+	know.grabbed_ids = PackedInt32Array([know.content_ids()[1]])
+	client.set_labelled(know.grabbed_ids)
+	for x: float in [4.0, 40.0, 60.0]:
+		at[KNOWLEDGE | 2] = Vector3(x, -2, 1)
+		client.ingest(_frame(at))
+		client.hunt(1.0, -1, Vector3.ZERO)
+		for g: RefCounted in graphs:
+			_pack_once(g)
+		assert_gt(int(know.counts["faded"]), 0, "precondition: a titled node")
+		for g: RefCounted in graphs:
+			var all := AABB(g.position_of(g.content_ids()[0]), Vector3.ZERO)
+			for id: int in g.content_ids():
+				all = all.expand(g.position_of(id))
+			assert_almost_eq(g.sort_box.position, all.grow(0.5).position, Vector3.ONE * 0.01, "at %s" % x)
+			assert_almost_eq(g.sort_box.end, all.grow(0.5).end, Vector3.ONE * 0.01, "at %s" % x)
+	for g: RefCounted in graphs:
+		g.unmount()
 
 
 func test_a_held_node_dragged_away_stays_inside_the_sort_box() -> void:
