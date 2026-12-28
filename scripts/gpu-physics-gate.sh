@@ -9,7 +9,9 @@
 #      buffer-lifecycle / SSSP tests under compute-sanitizer memcheck (0 errors required)
 #   4. the first engine of a process, and the force-kernel golden harness (crates/visionclaw-gpu/tests/force_kernel_baseline)
 #   5. clippy on visionclaw-server, failing if the warning count rises above main's
-#   6. the ADR index check, failing on any error except the records already stale on main
+#   6. the analytics kernels against the CPU oracle (ADR-2061)
+#   7. the server's start-up refusals in a release build (ADR-2037, ADR-2038)
+#   8. the ADR index check, failing on any error except the records already stale on main
 #
 # Usage (from anywhere in the checkout):
 #   scripts/gpu-physics-gate.sh
@@ -119,6 +121,19 @@ cargo test -p visionclaw-gpu --test force_kernel_baseline -- --ignored --test-th
   2>&1 | tee "$harness_log"
 require_executed "kernel harness" "$HARNESS_MIN_TESTS" "$harness_log"
 rm -f "$harness_log"
+
+step "analytics kernels against the CPU oracle (ADR-2061)"
+# `--include-ignored` asks for the card: a test that finds none fails.
+cargo test -p visionclaw-gpu --test analytics_oracle_conformance -- --include-ignored --test-threads=1 --nocapture
+
+# What only a release build shows: it refuses a development setting, and a profile it cannot
+# assert, before it opens anything (tests/startup_refusals.rs, `release_build`).
+step "visionclaw-server: start-up refusals of a release build"
+release_log=$(mktemp)
+cargo test --release --test startup_refusals --test auth_bypass_release 2>&1 | tee "$release_log"
+grep -q '^test release_build::a_development_setting_refuses_start_up \.\.\. ok' "$release_log" \
+  || die "release start-up refusals did not run: the build under test is not a release build"
+rm -f "$release_log"
 
 step "clippy visionclaw-server (warnings must not exceed main's ${CLIPPY_BASELINE})"
 clippy_log=$(mktemp)
