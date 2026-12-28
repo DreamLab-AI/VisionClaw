@@ -23,6 +23,25 @@ fn neighbor_offsets(counts: &[i32]) -> Result<(Vec<i32>, usize)> {
     Ok((offsets, total as usize))
 }
 
+/// The part of the card's free memory that DBSCAN's neighbour list may take (ADR-2191).
+const NEIGHBOR_LIST_SHARE: f64 = 0.5;
+
+/// Refuse a neighbour list of `pairs` entries before it is allocated, if it is too big for a card
+/// with `free` bytes left.
+fn neighbor_list_fits(pairs: usize, free: usize) -> Result<()> {
+    let bytes = pairs.saturating_mul(std::mem::size_of::<i32>());
+    let allowed = (free as f64 * NEIGHBOR_LIST_SHARE) as usize;
+    if bytes <= allowed {
+        return Ok(());
+    }
+    Err(anyhow!(
+        "DBSCAN: the neighbour list for this eps needs {} MiB and may take {} MiB of the card: \
+         use a smaller eps",
+        bytes >> 20,
+        allowed >> 20
+    ))
+}
+
 impl UnifiedGPUCompute {
     pub fn run_community_detection(
         &mut self,
@@ -279,7 +298,13 @@ impl UnifiedGPUCompute {
                 d_neighbor_counts.copy_to(&mut neighbor_counts)?;
                 let (offsets, total) = neighbor_offsets(&neighbor_counts)?;
                 d_neighbor_offsets.copy_from(&offsets)?;
-                d_neighbors = DeviceBuffer::from_slice(&vec![0i32; total.max(1)])?;
+                drop(d_neighbors);
+                let (free, _) = cust::memory::mem_get_info()?;
+                neighbor_list_fits(total, free)?;
+                // SAFETY: the second pass writes each point's entries before anything reads them:
+                // it fills from the point's offset as many as the first pass counted, and the
+                // later kernels read no further than that count.
+                d_neighbors = unsafe { DeviceBuffer::uninitialized(total.max(1))? };
             }
             // SAFETY: DBSCAN neighbor finding kernel launch is safe because:
             // 1. pos_in_* contain valid position data for num_nodes nodes
@@ -510,7 +535,16 @@ impl UnifiedGPUCompute {
 
 #[cfg(test)]
 mod neighbor_list_tests {
-    use super::neighbor_offsets;
+    use super::{neighbor_list_fits, neighbor_offsets};
+
+    #[test]
+    fn a_list_that_would_take_more_than_its_share_of_the_card_is_refused() {
+        // 1,000 pairs are 4,000 bytes: half of 8,000.
+        assert!(neighbor_list_fits(1_000, 8_000).is_ok());
+        let why = neighbor_list_fits(1_001, 8_000).unwrap_err().to_string();
+        assert!(why.contains("use a smaller eps"), "{why}");
+        assert!(neighbor_list_fits(usize::MAX, 8_000).is_err());
+    }
 
     #[test]
     fn lists_are_as_long_as_the_points_have_neighbours() {

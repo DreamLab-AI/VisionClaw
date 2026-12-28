@@ -100,6 +100,14 @@ SSSP, its validation and its default are unchanged.
 
 **Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; no test was run for this stamp.
 
+## Amendment — 2026-12-28 (DBSCAN's neighbour list is bounded by the card)
+
+The neighbour list is not sized by the graph: it holds every pair of points within `eps`, up to n(n-1) entries. It
+is allocated on the card for one run, after a pass that counts the pairs, with no copy of it on the host. A list
+that would take more than half of the card memory free at that moment (`NEIGHBOR_LIST_SHARE`) is refused before it
+is allocated, with an error that says to use a smaller `eps`. Counting again in the second pass instead of storing
+the pairs would need new kernel parameters and was not done.
+
 ## Last check
 
 **Checked clause by clause on 2026-12-26 at `2092e3cfe`.** **The code differs from this record in the points below.** 12 clauses hold, 3 differ, 0 cannot be shown from the source, 1 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
