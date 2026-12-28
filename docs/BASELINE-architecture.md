@@ -20,7 +20,8 @@ sources:
   - crates/visionclaw-protocol/src/lib.rs
   - src/utils/binary_protocol.rs
 changelog:
-  - "0.4.14 (2026-12-28): the citation of the V5 envelope points at the server encoder; the settings codec it named is deleted (ADR-2238)."
+  - "0.4.15 (2026-12-28): the citation of the V5 envelope points at the server encoder; the settings codec it named is deleted (ADR-2238)."
+  - "0.4.14 (2026-12-28): proposed co-analysis and lexical-hygiene pack noted (ADR-2275 to ADR-2278, proposed, not built). No invariant changed."
   - "0.4.13 (2026-12-26): a stop of the production container reaches the server, and a full sync is no longer the example (ADR-2274)."
   - "0.4.12 (2026-12-26): the questions that wait for the owner are listed, with their register ids. No rule changed."
   - "0.4.11 (2026-12-24): ADR-2251 (proposed): a desktop client without the position stream asks for node positions again (`positions_only=true`), a bounded number of times, and draws them without shared memory. No invariant changed."
@@ -474,6 +475,17 @@ Nothing below has been changed on an assumption; an answer names the record that
 | Is the log reuse reported to the Oxigraph project? | This workspace builds a patched copy (ADR-2253). No recommendation recorded. | VC-OXIGRAPH-UPSTREAM |
 | Is the "Cross-Domain Links" switch corrected? | It does not turn its force on or off. A correction shifts every layout, so it was left alone (ADR-2256). | VC-CROSS-DOMAIN-LINKS-SWITCH |
 | Is the graph in levels what the owner wants to see? | Built, never seen on the real graph. It needs the update of the development trial and "Levels" at 1.0 in the panel (ADR-2256). | VC-LEVELS-ON-REAL-GRAPH |
+
+## Proposed (not built): co-analysis and lexical hygiene (ADR-2275 to ADR-2278)
+
+Nothing below exists in code, and no invariant above changes.
+
+- **Candidates stay outside the graph** ([ADR-2275](adr/ADR-2275-possible-discoveries-are-investigated-outside-the-graph.md)): offline runs over public pages produce typed candidate records investigated by people and agents in shared rooms (verdicts only from people an administrator has made `Editor` or above, each blind at first, with passages that can be checked); `vault propose` and a human-signed decision remain the only write path into the graph.
+- **Discovery methods must beat simple baselines** ([ADR-2276](adr/ADR-2276-a-discovery-method-must-beat-the-simplest-one.md)): corpus census first, a gain over the best simple method with Bonferroni-corrected intervals, shuffles that keep link counts, domains or tool stamps, hidden links that do not leak, and blind review by at least two people.
+- **Layout value is tested against a meaningless decoy** ([ADR-2277](adr/ADR-2277-whether-the-picture-helps-is-tested-against-a-meaningless-layout.md)): desk study comparing search/tables, normal layout and the same picture with positions swapped, on valid and false finds per hour, with bounds set beforehand, followed by headset and nominal-pair collaboration studies only if prior stages justify them.
+- **Lexical variants and homonyms are separated from concepts** ([ADR-2278](adr/ADR-2278-lexical-variants-and-homonyms-are-separated-from-concepts.md)): visionGraph's own check already refuses unreviewed title collisions; if the census shows that names still cost enough, one table and one rule for "same name" separate names from OWL classes before candidates are generated.
+
+No product interface is built before a method passes ADR-2276; store ownership, URN registration, multi-principal ownership and any cross-node federation key custody remain gated follow-on records.
 
 ## Invariants (must not silently change)
 

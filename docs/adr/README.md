@@ -54,7 +54,7 @@ The [estate status/evidence contract](../../../VisionFlow/docs/architecture/adr-
 **Looking for a feature that is gone?** [ADR-2238](ADR-2238-retired-code-is-deleted-and-indexed-by-commit.md)
 lists retired code by feature, for every domain, with what replaced it and the commit to mine.
 
-_197 record(s). Regenerate with_ `node scripts/adr-index-gen.js docs/adr`.
+_198 record(s). Regenerate with_ `node scripts/adr-index-gen.js docs/adr`.
 
 | ID | Title | Domain | Date | Decision | Impl | Activation | Supersedes | Superseded by | Owner | Repo |
 |----|-------|--------|------|----------|------|------------|------------|---------------|-------|------|
@@ -255,3 +255,4 @@ _197 record(s). Regenerate with_ `node scripts/adr-index-gen.js docs/adr`.
 | [ADR-2275](ADR-2275-possible-discoveries-are-investigated-outside-the-graph.md) | People and agents investigate possible discoveries outside the graph | BASELINE-architecture | 2026-12-28 | proposed | none | inactive | — | — | jjohare | visionclaw |
 | [ADR-2276](ADR-2276-a-discovery-method-must-beat-the-simplest-one.md) | A discovery method must beat the simplest method that could have found the same thing | BASELINE-architecture | 2026-12-28 | proposed | none | inactive | — | — | jjohare | visionclaw |
 | [ADR-2277](ADR-2277-whether-the-picture-helps-is-tested-against-a-meaningless-layout.md) | Whether the picture helps people discover is tested against a meaningless layout | BASELINE-architecture | 2026-12-28 | proposed | none | inactive | — | — | jjohare | visionclaw |
+| [ADR-2278](ADR-2278-lexical-variants-and-homonyms-are-separated-from-concepts.md) | Lexical variants and homonyms are separated from concepts before analysis | BASELINE-architecture | 2026-12-28 | proposed | none | inactive | — | — | jjohare | visionclaw |
