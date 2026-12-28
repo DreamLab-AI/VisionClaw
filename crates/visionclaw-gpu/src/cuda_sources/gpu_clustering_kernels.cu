@@ -423,8 +423,10 @@ __global__ void dbscan_find_neighbors_kernel(
         const float dist_sq = fmaf(dx, dx, fmaf(dy, dy, dz * dz));
 
         // Check if within epsilon neighborhood
-        if (dist_sq <= eps_sq && count < max_neighbors) {
-            neighbors[offset + count] = j;
+        // Every neighbour is counted; `max_neighbors` only limits what is stored, so a first
+        // pass with 0 sizes the lists of the second.
+        if (dist_sq <= eps_sq) {
+            if (count < max_neighbors) neighbors[offset + count] = j;
             count++;
         }
     }

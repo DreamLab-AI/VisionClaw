@@ -144,6 +144,7 @@ unsafe extern "C" {
         num_components: *mut ::std::os::raw::c_int,
         num_nodes: ::std::os::raw::c_int,
         max_iterations: ::std::os::raw::c_int,
+        sweeps: *mut ::std::os::raw::c_int,
         stream: *mut ::std::os::raw::c_void,
     );
 }

@@ -597,6 +597,29 @@ mod gpu_tests {
             .collect()
     }
 
+    /// 100 points within eps of each other: each has 99 neighbours, and all of them count.
+    #[test]
+    #[ignore = "needs GPU: real CUDA device + compiled PTX (run with --ignored)"]
+    fn dbscan_counts_every_neighbour() {
+        let points: Vec<[f32; 3]> = (0..100).map(|i| [i as f32 * 0.001, 0.0, 0.0]).collect();
+        let got = engine(&points, true)
+            .run_dbscan_clustering(1.0, 80)
+            .expect("DBSCAN");
+        assert!(got.iter().all(|&label| label == 1), "{got:?}");
+    }
+
+    /// A chain far longer than 100 links, its points numbered out of order, is one cluster.
+    #[test]
+    #[ignore = "needs GPU: real CUDA device + compiled PTX (run with --ignored)"]
+    fn dbscan_follows_a_long_chain_to_its_end() {
+        const N: usize = 1009;
+        let points: Vec<[f32; 3]> = (0..N).map(|i| [((i * 389) % N) as f32, 0.0, 0.0]).collect();
+        let got = engine(&points, true)
+            .run_dbscan_clustering(1.5, 1)
+            .expect("DBSCAN");
+        assert!(got.iter().all(|&label| label == 1), "{got:?}");
+    }
+
     #[test]
     #[ignore = "needs GPU: real CUDA device + compiled PTX (run with --ignored)"]
     fn dbscan_does_not_join_clusters_through_a_border_point() {

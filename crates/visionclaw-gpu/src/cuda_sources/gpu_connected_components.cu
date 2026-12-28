@@ -87,7 +87,8 @@ __global__ void count_components_kernel(
 
 /// Host-callable wrapper for connected components computation.
 /// `num_components` is on the host. It receives the count, or a failed call's cudaError_t as a
-/// negative number.
+/// negative number. `sweeps`, on the host too, receives the propagation sweeps taken, or -1 if the
+/// labels were still changing after `max_iterations` of them: the count is then of no use.
 void compute_connected_components_gpu(
     const int* edge_row_offsets,
     const int* edge_col_indices,
@@ -95,6 +96,7 @@ void compute_connected_components_gpu(
     int* num_components,
     const int num_nodes,
     const int max_iterations,
+    int* sweeps,
     void* stream
 ) {
     cudaStream_t cuda_stream = (cudaStream_t)stream;
@@ -116,6 +118,7 @@ void compute_connected_components_gpu(
     int* d_component_count = nullptr;
     int h_changed = 1;
     int h_count = 0;
+    int taken = 0;
 
     if (ok(cudaMalloc(&d_changed, sizeof(int))) &&
         ok(cudaMalloc(&d_component_map, num_nodes * sizeof(int))) &&
@@ -127,9 +130,7 @@ void compute_connected_components_gpu(
         ok(cudaGetLastError());
 
         // Iteratively propagate labels until convergence
-        for (int iteration = 0;
-             err == cudaSuccess && h_changed > 0 && iteration < max_iterations;
-             iteration++) {
+        for (; err == cudaSuccess && h_changed > 0 && taken < max_iterations; taken++) {
             ok(cudaMemsetAsync(d_changed, 0, sizeof(int), cuda_stream));
             label_propagation_kernel<<<grid_size, block_size, 0, cuda_stream>>>(
                 edge_row_offsets,
@@ -167,6 +168,7 @@ void compute_connected_components_gpu(
     ok(cudaFree(d_component_count));
 
     *num_components = err == cudaSuccess ? h_count : -(int)err;
+    *sweeps = h_changed > 0 ? -1 : taken;
 }
 
 } // extern "C"

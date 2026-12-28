@@ -362,7 +362,7 @@ paragraph are those of the older kernel.
    against the registered extent before launching (ADR-2191).
 9. Results derived from a graph do not outlive it. Every CSR upload discards the SSSP
    distances; every graph change (any `resize_buffers` call, and any `initialize_graph` whose
-   counts or CSR topology changed) also discards the compute mask, community labels, degree
+   counts or CSR topology changed) also discards community labels, degree
    weights, the hold overlay's rest lengths and `SemanticGpu` until the actor re-uploads them
    (`invalidate_node_indexed_state`). The force kernels receive
    `d_sssp` only from `sssp_distances_for_force_pass` (current, available, at least

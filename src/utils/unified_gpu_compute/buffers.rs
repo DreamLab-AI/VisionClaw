@@ -159,7 +159,6 @@ graph_sized_buffers! {
     repulsion_out_x: f32, Nodes, zero;
     repulsion_out_y: f32, Nodes, zero;
     repulsion_out_z: f32, Nodes, zero;
-    compute_mask: i32, Nodes, zero;
 
     // CSR topology and per-slot state.
     edge_row_offsets: i32, NodesPlusOne, zero;
@@ -289,7 +288,6 @@ impl UnifiedGPUCompute {
     /// of these after `initialize_graph`; until it does, the term is off, never stale:
     ///
     /// - SSSP distances (`invalidate_graph_derived_state`);
-    /// - the sparse compute mask (all nodes computed until `set_compute_mask`);
     /// - community labels and their count (the next cohesion step re-runs detection);
     /// - degree weights (unweighted until `upload_degree_weights`);
     /// - the FA2 repulsion buffer (classic repulsion until `upload_repulsion`);
@@ -300,7 +298,6 @@ impl UnifiedGPUCompute {
     /// constraint actors, which re-send them on their own schedule; see ADR-2191.
     pub(crate) fn invalidate_node_indexed_state(&mut self) {
         self.invalidate_graph_derived_state();
-        self.compute_mask_len = 0;
         self.community_count_active = 0;
         self.last_cohesion_refresh_iter = None;
         self.community_search.give_up();

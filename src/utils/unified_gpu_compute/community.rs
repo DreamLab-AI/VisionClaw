@@ -10,6 +10,19 @@ use cust::launch;
 use cust::memory::{CopyDestination, DeviceBuffer};
 use log::info;
 
+/// Where each point's neighbour list begins, given their lengths, and the length of all of them.
+fn neighbor_offsets(counts: &[i32]) -> Result<(Vec<i32>, usize)> {
+    let mut total = 0i32;
+    let mut offsets = Vec::with_capacity(counts.len());
+    for &count in counts {
+        offsets.push(total);
+        total = total.checked_add(count).ok_or_else(|| {
+            anyhow!("DBSCAN: more neighbour pairs within eps than it can hold: use a smaller eps")
+        })?;
+    }
+    Ok((offsets, total as usize))
+}
+
 impl UnifiedGPUCompute {
     pub fn run_community_detection(
         &mut self,
@@ -247,17 +260,11 @@ impl UnifiedGPUCompute {
         let grid_size = (self.num_nodes as u32).div_ceil(block_size);
 
         let mut labels = vec![0i32; self.num_nodes];
-        let neighbor_counts = vec![0i32; self.num_nodes];
-        let max_neighbors = 64;
-        let neighbors = vec![0i32; self.num_nodes * max_neighbors];
-        let neighbor_offsets = (0..self.num_nodes)
-            .map(|i| (i * max_neighbors) as i32)
-            .collect::<Vec<i32>>();
+        let mut neighbor_counts = vec![0i32; self.num_nodes];
 
         let d_labels = DeviceBuffer::from_slice(&labels)?;
-        let d_neighbors = DeviceBuffer::from_slice(&neighbors)?;
         let d_neighbor_counts = DeviceBuffer::from_slice(&neighbor_counts)?;
-        let d_neighbor_offsets = DeviceBuffer::from_slice(&neighbor_offsets)?;
+        let mut d_neighbor_offsets = DeviceBuffer::from_slice(&neighbor_counts)?;
 
         let clustering_mod = self
             .clustering_module
@@ -265,29 +272,38 @@ impl UnifiedGPUCompute {
             .ok_or(anyhow!("Clustering PTX module not loaded"))?;
         let find_neighbors_kernel = clustering_mod.get_function("dbscan_find_neighbors_kernel")?;
 
-        // SAFETY: DBSCAN neighbor finding kernel launch is safe because:
-        // 1. pos_in_* contain valid position data for num_nodes nodes
-        // 2. d_neighbors is sized for num_nodes * max_neighbors indices
-        // 3. d_neighbor_counts stores count per node (capacity >= num_nodes)
-        // 4. d_neighbor_offsets stores offsets into d_neighbors for each node
-        // 5. The kernel finds all points within eps distance using brute-force search
-        unsafe {
-            let stream = &self.stream;
-            launch!(
-            find_neighbors_kernel<<<grid_size, block_size, 0, stream>>>(
-                self.pos_in_x.as_device_ptr(),
-                self.pos_in_y.as_device_ptr(),
-                self.pos_in_z.as_device_ptr(),
-                d_neighbors.as_device_ptr(),
-                d_neighbor_counts.as_device_ptr(),
-                d_neighbor_offsets.as_device_ptr(),
-                eps,
-                self.num_nodes as i32,
-                max_neighbors as i32
-            ))?;
+        // Two passes: the first stores nothing and counts, the second fills lists of that size.
+        let mut d_neighbors = DeviceBuffer::from_slice(&[0i32])?;
+        for max_neighbors in [0, self.num_nodes as i32] {
+            if max_neighbors > 0 {
+                d_neighbor_counts.copy_to(&mut neighbor_counts)?;
+                let (offsets, total) = neighbor_offsets(&neighbor_counts)?;
+                d_neighbor_offsets.copy_from(&offsets)?;
+                d_neighbors = DeviceBuffer::from_slice(&vec![0i32; total.max(1)])?;
+            }
+            // SAFETY: DBSCAN neighbor finding kernel launch is safe because:
+            // 1. pos_in_* contain valid position data for num_nodes nodes
+            // 2. d_neighbor_counts and d_neighbor_offsets hold num_nodes entries
+            // 3. a point stores at most max_neighbors indices, from its offset: none in the
+            //    first pass, and in the second no more than the first counted for it, for which
+            //    d_neighbors has room
+            unsafe {
+                let stream = &self.stream;
+                launch!(
+                find_neighbors_kernel<<<grid_size, block_size, 0, stream>>>(
+                    self.pos_in_x.as_device_ptr(),
+                    self.pos_in_y.as_device_ptr(),
+                    self.pos_in_z.as_device_ptr(),
+                    d_neighbors.as_device_ptr(),
+                    d_neighbor_counts.as_device_ptr(),
+                    d_neighbor_offsets.as_device_ptr(),
+                    eps,
+                    self.num_nodes as i32,
+                    max_neighbors
+                ))?;
+            }
+            self.stream.synchronize()?;
         }
-
-        self.stream.synchronize()?;
 
         let mark_core_kernel = clustering_mod.get_function("dbscan_mark_core_points_kernel")?;
 
@@ -315,8 +331,10 @@ impl UnifiedGPUCompute {
         let mut changed = vec![0i32; 1];
         let mut d_changed = DeviceBuffer::from_slice(&changed)?;
 
-        const MAX_ITERATIONS: usize = 100;
-        for _iter in 0..MAX_ITERATIONS {
+        // IDs only fall and reach at least one point further each sweep, so this many settle any
+        // graph of num_nodes points, the last of them changing nothing.
+        let mut settled = false;
+        for _sweep in 0..=self.num_nodes {
             // Reset changed flag
             changed[0] = 0;
             d_changed.copy_from(&changed)?;
@@ -344,8 +362,12 @@ impl UnifiedGPUCompute {
             d_changed.copy_to(&mut changed)?;
 
             if changed[0] == 0 {
+                settled = true;
                 break;
             }
+        }
+        if !settled {
+            return Err(anyhow!("DBSCAN: the labels did not settle"));
         }
 
         // Phase 4: Finalize noise points
@@ -483,5 +505,22 @@ impl UnifiedGPUCompute {
             "[CohesionDetector] params updated: algorithm={}, resolution={:.3}, iterations={}",
             algo, resolution, iterations
         );
+    }
+}
+
+#[cfg(test)]
+mod neighbor_list_tests {
+    use super::neighbor_offsets;
+
+    #[test]
+    fn lists_are_as_long_as_the_points_have_neighbours() {
+        let (offsets, total) = neighbor_offsets(&[200, 0, 3]).unwrap();
+        assert_eq!((offsets, total), (vec![0, 200, 200], 203));
+    }
+
+    #[test]
+    fn more_pairs_than_the_kernels_can_index_are_refused_in_words() {
+        let why = neighbor_offsets(&[i32::MAX, 1]).unwrap_err().to_string();
+        assert!(why.contains("smaller eps"), "{why}");
     }
 }
