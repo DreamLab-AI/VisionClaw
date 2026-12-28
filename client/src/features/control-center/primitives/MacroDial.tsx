@@ -40,6 +40,8 @@ export interface MacroDialProps {
   scope?: 'shared' | 'server' | 'browser';
   /** Plain text for a non-shared scope, appended to the accessible value. */
   scopeText?: string;
+  /** A further line of the tooltip and accessible value, such as the layout mode. */
+  context?: string;
 }
 
 /** Text appended to a shared dial's tooltip and accessible value (ADR-2189 §2). */
@@ -69,11 +71,12 @@ export const MacroDial: React.FC<MacroDialProps> = ({
   shared = false,
   scope,
   scopeText,
+  context,
 }) => {
   const pct = Math.round(CLAMP(value) * 100);
   const where = shared ? SHARED_DIAL_TEXT : scopeText;
-  const ariaValueText = `${pct}%${valueText ? ` — ${valueText}` : ''}${where ? `. ${where}` : ''}`;
-  const title = `${label}: ${valueText ?? `${pct}%`}${where ? `\n${where}` : ''}`;
+  const ariaValueText = `${pct}%${valueText ? ` — ${valueText}` : ''}${context ? `. ${context}` : ''}${where ? `. ${where}` : ''}`;
+  const title = [`${label}: ${valueText ?? `${pct}%`}`, context, where].filter(Boolean).join('\n');
   const [dragging, setDragging] = useState(false);
   const dragStartRef = useRef<({ y: number; last?: number } & DialTravel) | null>(null);
   const reach = useCallback((): DialTravel => travel?.() ?? { at: value, min: 0, max: 1 }, [travel, value]);

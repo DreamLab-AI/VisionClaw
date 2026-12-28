@@ -460,3 +460,6 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - **2026-12-26, `c644887f6`.** Glow, Labels and Atmosphere are saved for every viewer. Buckets, the status chip and the sign-in are described as they are.
 
 **Earlier wording.** This entry replaced 30 sections on 2026-12-26; 22 of them said that they were not checked clause by clause or against the decision. Their full text, with test counts and moved line numbers, is in `git show 82fceb5d2:docs/adr/ADR-2189-desktop-and-xr-menus-share-one-seven-section-information-architecture.md`; a pointer elsewhere in this record to a re-verification means that text.
+
+**Note, 2026-12-28.** Of the differences listed above, the desktop's tooltip one is repaired: the Spread and Motion dials name the layout mode (§4). Still open on the desktop: "Width by" for links (a new stored setting), the command rules of `CommandInput.tsx`, and no status reported by the headset. The places of Headset, Help, the Codescape link, KPIs and the case queue follow §3, §4 and ADR-2271 here, and the §1 table says otherwise: the record has to choose.
+

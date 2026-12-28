@@ -23,6 +23,7 @@ import { MACROS } from '../registry/macros';
 import { REGISTRY } from '../registry/settingsRegistry';
 import { SCOPE_TEXT, strongestScope } from '../registry/manifest';
 import { MacroDial } from '../primitives/MacroDial';
+import { LAYOUT_MODE_PATH, layoutModeLabel } from '../registry/physicsSettings';
 import { SettingToggle } from '../primitives/SettingToggle';
 import { useSettingField } from '../hooks/useSettingField';
 import { useMacro } from './useMacro';
@@ -61,6 +62,8 @@ const menuItem =
 /** One dial + its store binding (a component so `useMacro` is a top-level hook call). */
 const MacroDialItem: React.FC<{ macro: MacroDef }> = ({ macro }) => {
   const { value, valueText, onChange, onCommit, onStep, travel } = useMacro(macro);
+  // ADR-2189 §4: the tooltip of a dial that moves the layout names the layout mode.
+  const [mode] = useSettingField<string>(macro.scope === 'shared' ? LAYOUT_MODE_PATH : '');
   return (
     <MacroDial
       id={macro.id}
@@ -75,6 +78,7 @@ const MacroDialItem: React.FC<{ macro: MacroDef }> = ({ macro }) => {
       onCommit={onCommit}
       onStep={onStep}
       travel={travel}
+      context={mode ? `Layout mode: ${layoutModeLabel(mode)}` : undefined}
     />
   );
 };
