@@ -21,7 +21,7 @@ vi.mock('@react-three/fiber', () => ({
 
 const update = vi.fn();
 const field = {
-  isDisposed: false, setDriftSpeed: vi.fn(), update: vi.fn(), width: 1, height: 1,
+  isDisposed: false, setDriftSpeed: vi.fn(), update: vi.fn(), begin: vi.fn(), paintRows: vi.fn(() => true), width: 1, height: 1,
   getPositions: () => new Float32Array(3), getOpacities: () => new Float32Array([1]), getSizes: () => new Float32Array([1]),
   getHues: () => new Float32Array([0]), getPixels: () => new Uint8Array(4),
 };
@@ -83,48 +83,99 @@ describe('WasmSceneEffects settings', () => {
     expect({ ...b, particles: a.particles }).toEqual(a);
   });
 
+  /** A fog field that paints as the real one does: each painting fills the pixels with its own number, row by row. */
+  const made = (size: number, first: number) => {
+    const pixels = new Uint8Array(size * size * 4);
+    const bands: number[] = [];
+    let next = size;
+    let value = first - 1;
+    const paint = (rows: number) => {
+      const to = Math.min(size, next + rows);
+      pixels.fill(value, next * size * 4, to * size * 4);
+      next = to;
+      return to === size;
+    };
+    const start = () => { value += 1; next = 0; };
+    return {
+      ...field, width: size, height: size, bands,
+      update: vi.fn((_dt: number) => { start(); paint(size); }),
+      begin: vi.fn((_dt: number) => start()),
+      paintRows: vi.fn((rows: number) => { bands.push(rows); return paint(rows); }),
+      getPixels: () => pixels,
+    };
+  };
+  const sent: THREE.DataTexture[] = [];
+  const watchUploads = () => vi.spyOn(THREE.Texture.prototype, 'needsUpdate', 'set')
+    .mockImplementation(function (this: THREE.Texture) { sent.push(this as THREE.DataTexture); });
+  /** One frame: the textures sent in it, as [width, every value among its pixels]. */
+  const frame = () => {
+    sent.length = 0;
+    for (const f of frames) f();
+    return sent.map((t) => [t.image.width, ...new Set(t.image.data as Uint8Array)]);
+  };
+  const stand = (container: HTMLElement) =>
+    Object.assign(container.querySelector('mesh')!, { position: new THREE.Vector3(), quaternion: new THREE.Quaternion() });
+
   it('paints the fog at once, then about ten times a second, and never while it is off', () => {
     const run = (atmosphereEnabled: boolean) => {
-      field.update.mockClear();
+      const own = made(64, 1);
+      fog.now = own;
       const { container } = render(<WasmSceneEffects particleCount={1} wispCount={1} {...base} atmosphereEnabled={atmosphereEnabled} />);
-      const plane = container.querySelector('mesh');
-      if (plane) Object.assign(plane, { position: new THREE.Vector3(), quaternion: new THREE.Quaternion() });
-      const calls: number[] = [];
-      for (let k = 0; k < 101; k++) { for (const f of frames) f(); if (k === 0) calls.push(field.update.mock.calls.length); }
-      calls.push(field.update.mock.calls.length);
-      const time = field.update.mock.calls.reduce((a, c) => a + (c[0] as number), 0);
-      cleanup();
-      return { calls, time };
-    };
-    expect(run(false).calls).toEqual([0, 0]);
-    const on = run(true); // 101 frames of 20 ms
-    expect(on.calls[0]).toBe(1);
-    expect(on.calls[1]).toBeGreaterThanOrEqual(17);
-    expect(on.calls[1]).toBeLessThanOrEqual(21);
-    expect(on.time).toBeGreaterThan(1.9); // it drifts by the clock, not by the number of paintings
-    expect(on.time).toBeLessThanOrEqual(2.021);
-  });
-
-  it('hands each painting to the graphics card, also to the new texture after a change of detail', () => {
-    const made = (size: number, value: number) => ({ ...field, update: vi.fn(), width: size, height: size, getPixels: () => new Uint8Array(size * size * 4).fill(value) });
-    const sent: THREE.DataTexture[] = [];
-    vi.spyOn(THREE.Texture.prototype, 'needsUpdate', 'set').mockImplementation(function (this: THREE.Texture) { sent.push(this as THREE.DataTexture); });
-    const el = <WasmSceneEffects particleCount={1} wispCount={1} {...base} atmosphereEnabled />;
-    /** One frame: the textures sent in it, as [width, every pixel's value]. */
-    const frame = () => {
-      sent.length = 0;
+      if (container.querySelector('mesh')) stand(container);
+      const count = () => own.update.mock.calls.length + own.begin.mock.calls.length;
       for (const f of frames) f();
-      return sent.map((t) => [t.image.width, ...new Set(t.image.data as Uint8Array)]);
+      const first = count();
+      for (let k = 0; k < 100; k++) for (const f of frames) f();
+      const time = [...own.update.mock.calls, ...own.begin.mock.calls].reduce((a, c) => a + c[0], 0);
+      cleanup();
+      return { first, all: count(), time };
     };
     try {
-      fog.now = made(2, 7);
-      const { container, rerender } = render(el);
-      Object.assign(container.querySelector('mesh')!, { position: new THREE.Vector3(), quaternion: new THREE.Quaternion() });
-      expect(frame()).toEqual([[2, 7]]);
-      expect(frame()).toEqual([]);
-      fog.now = made(4, 9);
+      expect(run(false)).toMatchObject({ first: 0, all: 0 });
+      const on = run(true); // 101 frames of 20 ms
+      expect(on.first).toBe(1);
+      expect(on.all).toBeGreaterThanOrEqual(17);
+      expect(on.all).toBeLessThanOrEqual(21);
+      expect(on.time).toBeGreaterThan(1.9); // it drifts by the clock, not by the number of paintings
+      expect(on.time).toBeLessThanOrEqual(2.021);
+    } finally { fog.now = field; }
+  });
+
+  it('spreads each later painting over several frames and sends it only when it is whole', () => {
+    const own = made(64, 1);
+    fog.now = own;
+    watchUploads();
+    try {
+      const { container } = render(<WasmSceneEffects particleCount={1} wispCount={1} {...base} atmosphereEnabled />);
+      stand(container);
+      expect(frame()).toEqual([[64, 1]]); // the new texture, at once
+      const seen: unknown[] = [];
+      const atFrame: number[] = [];
+      for (let k = 1; k <= 40; k++) for (const upload of frame()) { seen.push(upload); atFrame.push(k); }
+      // every upload is one whole painting, the next one each time
+      expect(seen).toEqual(seen.map((_, i) => [64, i + 2]));
+      expect(seen.length).toBeGreaterThanOrEqual(6);
+      expect(Math.max(...own.bands)).toBe(16); // a quarter of the texture in a 20 ms frame
+      expect(own.bands.length).toBeGreaterThanOrEqual(seen.length * 4);
+      expect(atFrame[1] - atFrame[0]).toBeGreaterThanOrEqual(5); // ten a second, as before
+      expect(atFrame[1] - atFrame[0]).toBeLessThanOrEqual(6);
+    } finally { fog.now = field; }
+  });
+
+  it('paints a new texture at once after a change of detail, also in the middle of a painting', () => {
+    watchUploads();
+    try {
+      fog.now = made(64, 7);
+      const { container, rerender } = render(<WasmSceneEffects particleCount={1} wispCount={1} {...base} atmosphereEnabled />);
+      stand(container);
+      expect(frame()).toEqual([[64, 7]]);
+      for (let k = 0; k < 6; k++) expect(frame()).toEqual([]); // a second painting is under way
+      const next = made(4, 9);
+      fog.now = next;
       rerender(<WasmSceneEffects particleCount={1} wispCount={1} {...base} atmosphereEnabled atmosphereResolution={4} />);
       expect(frame()).toEqual([[4, 9]]);
+      expect(frame()).toEqual([]);
+      expect(next.paintRows).not.toHaveBeenCalled();
     } finally { fog.now = field; }
   });
 
@@ -140,6 +191,19 @@ describe('WasmSceneEffects settings', () => {
       }
       expect(field.update).toHaveBeenCalledTimes(1); // the last two frames painted nothing
     } finally { view.position.set(0, 0, 0); }
+  });
+
+  it('turns the fog with the camera', () => {
+    const { container } = render(<WasmSceneEffects particleCount={1} wispCount={1} {...base} atmosphereEnabled />);
+    const plane = Object.assign(container.querySelector('mesh')!, { position: new THREE.Vector3(), quaternion: new THREE.Quaternion() });
+    try {
+      for (const [yaw, ahead] of [[Math.PI / 2, [-90, 0, 0]], [Math.PI, [0, 0, 90]], [0, [0, 0, -90]]] as const) {
+        view.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
+        for (const f of frames) f();
+        expect(plane.quaternion.angleTo(view.quaternion)).toBeCloseTo(0, 6);
+        plane.position.toArray().forEach((v, i) => expect(v).toBeCloseTo(ahead[i], 6));
+      }
+    } finally { view.quaternion.identity(); }
   });
 
   it('particleDrift scales the particle clock: the default is the old pace, 0 holds still', () => {

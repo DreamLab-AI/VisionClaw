@@ -11,6 +11,12 @@ export class AtmosphereField {
     free(): void;
     [Symbol.dispose](): void;
     /**
+     * Advance the atmosphere by `dt` seconds and start a new painting of that
+     * moment. The pixel buffer changes only as [`paint_rows`](Self::paint_rows)
+     * is called.
+     */
+    begin(dt: number): void;
+    /**
      * Texture height.
      */
     get_height(): number;
@@ -35,6 +41,11 @@ export class AtmosphereField {
      */
     constructor(width: number, height: number);
     /**
+     * Paint up to `rows` further rows of the current painting. True once the
+     * painting is whole, and the buffer is then what one `update` would give.
+     */
+    paint_rows(rows: number): boolean;
+    /**
      * Set the noise frequency. Higher values produce finer detail.
      */
     set_frequency(freq: number): void;
@@ -43,10 +54,11 @@ export class AtmosphereField {
      */
     set_speed(speed: number): void;
     /**
-     * Advance the atmosphere by `dt` seconds and regenerate the texture.
+     * Advance the atmosphere by `dt` seconds and regenerate the whole texture.
      *
-     * This is the main per-frame call. It writes RGBA data into the
-     * internal pixel buffer which can then be read via `get_pixels_ptr`.
+     * It writes RGBA data into the internal pixel buffer which can then be
+     * read via `get_pixels_ptr`. It costs milliseconds: a caller that draws
+     * frames uses [`begin`](Self::begin) and [`paint_rows`](Self::paint_rows).
      */
     update(dt: number): void;
 }
@@ -148,8 +160,19 @@ export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembl
 
 export interface InitOutput {
     readonly memory: WebAssembly.Memory;
+    readonly __wbg_atmospherefield_free: (a: number, b: number) => void;
     readonly __wbg_energywisps_free: (a: number, b: number) => void;
     readonly __wbg_particlefield_free: (a: number, b: number) => void;
+    readonly atmospherefield_begin: (a: number, b: number) => void;
+    readonly atmospherefield_get_height: (a: number) => number;
+    readonly atmospherefield_get_pixels_len: (a: number) => number;
+    readonly atmospherefield_get_pixels_ptr: (a: number) => number;
+    readonly atmospherefield_get_width: (a: number) => number;
+    readonly atmospherefield_new: (a: number, b: number) => number;
+    readonly atmospherefield_paint_rows: (a: number, b: number) => number;
+    readonly atmospherefield_set_frequency: (a: number, b: number) => void;
+    readonly atmospherefield_set_speed: (a: number, b: number) => void;
+    readonly atmospherefield_update: (a: number, b: number) => void;
     readonly energywisps_get_hues_len: (a: number) => number;
     readonly energywisps_get_hues_ptr: (a: number) => number;
     readonly energywisps_get_opacities_len: (a: number) => number;
@@ -162,6 +185,7 @@ export interface InitOutput {
     readonly energywisps_set_drift_speed: (a: number, b: number) => void;
     readonly energywisps_update: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly energywisps_wisp_count: (a: number) => number;
+    readonly init: () => void;
     readonly particlefield_get_opacities_len: (a: number) => number;
     readonly particlefield_get_opacities_ptr: (a: number) => number;
     readonly particlefield_get_positions_len: (a: number) => number;
@@ -171,17 +195,7 @@ export interface InitOutput {
     readonly particlefield_new: (a: number) => number;
     readonly particlefield_particle_count: (a: number) => number;
     readonly particlefield_update: (a: number, b: number, c: number, d: number, e: number) => void;
-    readonly init: () => void;
     readonly version: () => [number, number];
-    readonly __wbg_atmospherefield_free: (a: number, b: number) => void;
-    readonly atmospherefield_get_height: (a: number) => number;
-    readonly atmospherefield_get_pixels_len: (a: number) => number;
-    readonly atmospherefield_get_pixels_ptr: (a: number) => number;
-    readonly atmospherefield_get_width: (a: number) => number;
-    readonly atmospherefield_new: (a: number, b: number) => number;
-    readonly atmospherefield_set_frequency: (a: number, b: number) => void;
-    readonly atmospherefield_set_speed: (a: number, b: number) => void;
-    readonly atmospherefield_update: (a: number, b: number) => void;
     readonly __wbindgen_externrefs: WebAssembly.Table;
     readonly __wbindgen_free: (a: number, b: number, c: number) => void;
     readonly __wbindgen_start: () => void;
