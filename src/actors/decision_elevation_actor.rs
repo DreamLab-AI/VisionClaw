@@ -68,7 +68,7 @@ const PANEL_ID: &str = "vc-decision-elevation";
 const CASE_PREFIX: &str = "vc-decelev-";
 /// How many decision-elevation cases may be open at once (bounds broker volume).
 const MAX_OPEN_CASES: usize = 16;
-/// The upkeep cadence: stale pending cases expire and unconfirmed requests
+/// The upkeep cadence: unconfirmed requests
 /// are asked about again, the same 600 s cycle
 /// the class-elevation actor runs.
 const CYCLE_INTERVAL: Duration = Duration::from_secs(600);
@@ -83,10 +83,8 @@ const PR_POLL: PullRequestPoll = PullRequestPoll {
     merged: "decision_elevated",
     abandoned: "decision_abandoned",
 };
-/// How long a case may sit awaiting a human decision before boot reconciliation
-/// times it out with a receipt.
-const OPEN_CASE_TTL: Duration = Duration::from_secs(14 * 24 * 60 * 60);
-/// Kind-31404 status published when reconciliation times a stale case out.
+/// Kind-31404 status published when a case whose request the relay never
+/// confirmed is closed. No case is closed for its age (owner, 2026-12-28).
 const EXPIRED_STATUS: &str = "decision_elevation_expired";
 /// How long reconciliation waits between attempts while the ACSP client is
 /// still connecting (timeout receipts need a live publisher).
@@ -98,7 +96,7 @@ const RECONCILE_MAX_ATTEMPTS: u8 = 15;
 /// fast path).
 const DRIVE_INTERVAL: Duration = Duration::from_secs(60);
 
-/// Unix seconds now. Used for case-open stamps and the TTL comparison.
+/// Unix seconds now. Used for case-open stamps.
 fn now_s() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -200,71 +198,24 @@ fn answerable_open(cases: &[EnrichmentProposal]) -> usize {
         .count()
 }
 
-/// When a decision-elevation case was opened: its body's `opened_at_s`, or
-/// the row's creation stamp for a body written before that field existed.
-fn opened_at(p: &EnrichmentProposal) -> i64 {
-    p.proposal_json
-        .get("opened_at_s")
-        .and_then(|v| v.as_i64())
-        .filter(|t| *t > 0)
-        .unwrap_or(p.created_at)
-}
-
-/// The upkeep of pending cases, at boot (expiry only) and every cycle:
-/// expire stale ones by the one rule
-/// ([`case_application::expire_stale_pending`]) with their receipts, then
-/// ask the relay again about every unconfirmed request.
+/// The cycle's upkeep of pending cases: ask the relay again about every
+/// unconfirmed request.
 async fn maintain_pending(
     repo: &SqliteEnrichmentRepository,
-    acsp: Option<&AcspClient>,
-    now_s: i64,
-    recheck: bool,
-) -> Result<(usize, case_application::RecheckReport), String> {
-    let ttl_s = OPEN_CASE_TTL.as_secs() as i64;
-    let expired =
-        case_application::expire_stale_pending(repo, CASE_PREFIX, now_s, ttl_s, opened_at).await?;
-    if let Some(acsp) = acsp {
-        for case_id in &expired {
-            if let Err(e) = acsp
-                .publish(&build_case_status_update(
-                    PANEL_ID,
-                    case_id,
-                    EXPIRED_STATUS,
-                    "",
-                ))
-                .await
-            {
-                warn!("[DecisionElevation] expiry receipt publish failed for {case_id}: {e}");
-            }
+    acsp: &AcspClient,
+) -> Result<case_application::RecheckReport, String> {
+    let report = case_application::recheck_unconfirmed(repo, CASE_PREFIX, |id| async move {
+        acsp.recheck_request(&id).await
+    })
+    .await?;
+    // A receipt for a case closed at the unconfirmed bound, best effort.
+    for case_id in &report.at_bound {
+        let receipt = build_case_status_update(PANEL_ID, case_id, EXPIRED_STATUS, "");
+        if let Err(e) = acsp.publish(&receipt).await {
+            warn!("[DecisionElevation] receipt for {case_id} (closed at the unconfirmed bound) not published: {e}");
         }
     }
-    let report = match acsp.filter(|_| recheck) {
-        Some(acsp) => {
-            let report =
-                case_application::recheck_unconfirmed(repo, CASE_PREFIX, |id| async move {
-                    acsp.recheck_request(&id).await
-                })
-                .await?;
-            // The same receipt an expired case gets, for a case closed at
-            // the unconfirmed bound, best effort.
-            for case_id in &report.at_bound {
-                if let Err(e) = acsp
-                    .publish(&build_case_status_update(
-                        PANEL_ID,
-                        case_id,
-                        EXPIRED_STATUS,
-                        "",
-                    ))
-                    .await
-                {
-                    warn!("[DecisionElevation] receipt for {case_id} (closed at the unconfirmed bound) not published: {e}");
-                }
-            }
-            report
-        }
-        None => case_application::RecheckReport::default(),
-    };
-    Ok((expired.len(), report))
+    Ok(report)
 }
 
 impl DecisionElevationActor {
@@ -664,8 +615,7 @@ impl Handler<Decision> for DecisionElevationActor {
 impl Handler<Reconcile> for DecisionElevationActor {
     type Result = ();
 
-    /// Boot, from the store: time out pending cases past the TTL (only if
-    /// still pending, with a receipt), move legacy rows, fail applications a
+    /// Boot, from the store: move legacy rows, fail applications a
     /// previous process left `applying`, list pending cases that record no
     /// request, prune the request journal. When that succeeded the gate
     /// opens, the relay intake starts and the first drive runs; otherwise
@@ -679,7 +629,7 @@ impl Handler<Reconcile> for DecisionElevationActor {
         let Some(store) = self.store.clone() else {
             return;
         };
-        // Timeout receipts need a live publisher; wait briefly for the ACSP
+        // The relay intake and the journal need the ACSP client; wait briefly for its
         // connect. Bounded — after the cap the status writes still land.
         if self.acsp.is_none() && self.reconcile_attempts < RECONCILE_MAX_ATTEMPTS {
             self.reconcile_attempts += 1;
@@ -701,14 +651,6 @@ impl Handler<Reconcile> for DecisionElevationActor {
                         return false;
                     }
                 };
-                // The same expiry rule every cycle runs.
-                let expired = match maintain_pending(repo, acsp.as_deref(), now_s(), false).await {
-                    Ok((n, _)) => n,
-                    Err(e) => {
-                        warn!("[DecisionElevation] boot expiry failed: {e}");
-                        0
-                    }
-                };
                 let boot = match case_application::reconcile_at_boot(repo, CASE_PREFIX).await {
                     Ok(b) => b,
                     Err(e) => {
@@ -717,9 +659,8 @@ impl Handler<Reconcile> for DecisionElevationActor {
                     }
                 };
                 info!(
-                    "[DecisionElevation] reconciliation: {} case(s) on record, {} timed out, {} legacy row(s) moved, {} interrupted application(s) failed, {} unbound",
+                    "[DecisionElevation] reconciliation: {} case(s) on record, {} legacy row(s) moved, {} interrupted application(s) failed, {} unbound",
                     cases.len(),
-                    expired,
                     boot.legacy.len(),
                     boot.interrupted,
                     boot.unbound.len()
@@ -759,9 +700,8 @@ impl Handler<Reconcile> for DecisionElevationActor {
 impl Handler<Maintain> for DecisionElevationActor {
     type Result = ();
 
-    /// Every cycle: stale pending cases expire in
-    /// the running process by the boot rule, and unconfirmed requests are
-    /// asked about again. Not before boot reconciliation has finished.
+    /// Every cycle: unconfirmed requests are asked about again. Not before
+    /// boot reconciliation has finished.
     fn handle(&mut self, _msg: Maintain, ctx: &mut Self::Context) {
         if !self.gate.may_drive() {
             return;
@@ -776,9 +716,9 @@ impl Handler<Maintain> for DecisionElevationActor {
         }
         ctx.spawn(
             actix::fut::wrap_future::<_, Self>(async move {
-                match maintain_pending(store.repository(), Some(&acsp), now_s(), true).await {
-                    Ok((expired, r)) if expired + r.confirmed.len() + r.closed.len() + r.unconfirmed.len() > 0 => info!(
-                        "[DecisionElevation] cycle upkeep: {expired} expired; requests: {} confirmed, {} closed, {} still unconfirmed",
+                match maintain_pending(store.repository(), &acsp).await {
+                    Ok(r) if r.confirmed.len() + r.closed.len() + r.unconfirmed.len() > 0 => info!(
+                        "[DecisionElevation] cycle upkeep: requests: {} confirmed, {} closed, {} still unconfirmed",
                         r.confirmed.len(),
                         r.closed.len(),
                         r.unconfirmed.len()
@@ -1119,6 +1059,7 @@ fn case_spec_for(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::services::acsp::client::test_support::{client, ws_relay_shared, ForumRelay};
 
     /// The decision-elevation 31402 stays inside the forum contract: category
     /// and subject kind parse strictly, and content round-trips the forum type.
@@ -1181,11 +1122,26 @@ mod tests {
         }
     }
 
-    /// The age clock: the body's `opened_at_s`, else the row's own stamp.
-    #[test]
-    fn a_case_is_aged_from_when_it_was_opened() {
-        assert_eq!(opened_at(&row("a", "pending", NOW, Some("r"))), NOW);
-        assert_eq!(opened_at(&row("b", "pending", 0, Some("r"))), 7);
+    /// The owner dropped expiries (2026-12-28): the upkeep of pending cases,
+    /// run at boot and every cycle, leaves the oldest one pending.
+    #[tokio::test]
+    async fn no_case_is_closed_for_its_age() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("e.sqlite3");
+        let repo = SqliteEnrichmentRepository::open(&file).await.unwrap();
+        let old = row("old", "pending", 1, Some(&"1".repeat(64)));
+        repo.create_or_update(&old).await.unwrap();
+        repo.age_case(&old.case_id).await.unwrap();
+        let relay = Arc::new(std::sync::Mutex::new(ForumRelay::default()));
+        let (url, _, _) = ws_relay_shared(relay.clone(), None).await;
+        let acsp = client(&nostr_sdk::Keys::generate(), &url, dir.path()).await;
+        case_application::reconcile_at_boot(&repo, CASE_PREFIX)
+            .await
+            .unwrap();
+        maintain_pending(&repo, &acsp).await.unwrap();
+        let after = repo.get(&old.case_id).await.unwrap().unwrap();
+        assert_eq!(after.status, "pending");
+        assert!(relay.lock().unwrap().events.is_empty());
     }
 
     /// The open-case budget counts every bound pending case: an unbound

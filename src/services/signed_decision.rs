@@ -557,7 +557,12 @@ pub const EXPIRED_CODE: &str = "decision_proposal_expired";
 pub const DECIDED_AFTER_EXPIRY: &str = "decided after the proposal expired";
 
 /// The expiry the proposal under a case declared, as the case's stored row
-/// gives it (a supersession is admitted without the request).
+/// gives it (a supersession is admitted without the request). This check, and
+/// [`check_proposal_expiry`], are only for proposals already sent with a
+/// `stale_after`: since the owner dropped expiries (2026-12-28) no new one
+/// carries it, and a request without it never expires. The date is inside a
+/// signed request and the forum judges by it, so VisionClaw goes on giving the
+/// forum's answer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProposalExpiry {
     /// The proposal declares none.

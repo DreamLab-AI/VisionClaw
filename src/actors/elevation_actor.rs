@@ -84,12 +84,8 @@ const PR_POLL: PullRequestPoll = PullRequestPoll {
     merged: "concept_elevated",
     abandoned: "elevation_abandoned",
 };
-/// FR4.5 (EXP-AC-004): how long an opened case may sit awaiting a human before
-/// boot reconciliation times it out with a receipt. 14 days, the same TTL
-/// `decision_elevation_actor.rs` uses — one panel should not age a case out on a
-/// different clock from its sibling.
-const OPEN_CASE_TTL: Duration = Duration::from_secs(14 * 24 * 60 * 60);
-/// Kind-31404 status published when reconciliation times a stale case out.
+/// Kind-31404 status published when a case whose request the relay never
+/// confirmed is closed. No case is closed for its age (owner, 2026-12-28).
 const EXPIRED_STATUS: &str = "elevation_expired";
 
 #[derive(Message)]
@@ -241,7 +237,7 @@ async fn close_older(
         if moved.map_err(|e| format!("{} not closed: {e}", case.case_id))? {
             closed += 1;
             let why = "a new case takes its place; a decision on this one is not carried out";
-            send_receipt(acsp, Some(look), case, why).await;
+            send_receipt(acsp, look, case, why).await;
         }
     }
     Ok(closed)
@@ -253,7 +249,6 @@ async fn reconcile_store(
     repo: &SqliteEnrichmentRepository,
     acsp: Option<&AcspClient>,
     look: &dyn Look,
-    now_s: i64,
 ) -> bool {
     let rows = match repo.cases_with_prefix(CASE_PREFIX).await {
         Ok(rows) => rows,
@@ -266,17 +261,6 @@ async fn reconcile_store(
         .iter()
         .filter(|p| p.status == CaseState::Pending.as_str())
         .count();
-    // The same expiry rule every cycle runs.
-    let expired = match acsp {
-        Some(acsp) => match maintain_pending(repo, acsp, now_s, None).await {
-            Ok((n, _)) => n,
-            Err(e) => {
-                warn!("[Elevation] boot expiry failed: {e}");
-                0
-            }
-        },
-        None => 0,
-    };
     let boot = match case_application::reconcile_at_boot(repo, CASE_PREFIX).await {
         Ok(b) => b,
         Err(e) => {
@@ -299,7 +283,7 @@ async fn reconcile_store(
     }
     acsp.prune_request_journal(repo).await;
     info!(
-        "[Elevation] boot reconciliation: {open} case(s) pending, {expired} timed out, \
+        "[Elevation] boot reconciliation: {open} case(s) pending, \
          {} legacy row(s) moved, {} interrupted application(s) failed, {} unbound",
         boot.legacy.len(),
         boot.interrupted,
@@ -322,53 +306,33 @@ fn answerable_open(stored: &[StoredProposal]) -> usize {
         .count()
 }
 
-/// When an elevation case was opened: its row's creation stamp.
-fn opened_at(p: &StoredProposal) -> i64 {
-    p.created_at
-}
-
-/// The cycle's upkeep of pending cases, also run at boot for expiry:
-/// expire the stale ones by the one rule
-/// ([`case_application::expire_stale_pending`]) and publish their receipts,
-/// then ask the relay again about every unconfirmed request
-/// ([`case_application::recheck_unconfirmed`]). `Err` when the store could
-/// not be read.
+/// The cycle's upkeep of pending cases: ask the relay again about every
+/// unconfirmed request ([`case_application::recheck_unconfirmed`]). `Err` when
+/// the store could not be read.
 ///
 /// Nothing is sent to the relay that it may not have yet and that not
 /// everybody may see, by a look directly before (`look`): the receipt is left
 /// out, and the request is only looked up. Where nothing can be judged the
-/// relay is not asked again, and without `look` never.
+/// relay is not asked again.
 async fn maintain_pending(
     repo: &SqliteEnrichmentRepository,
     acsp: &AcspClient,
-    now_s: i64,
-    look: Option<&dyn Look>,
-) -> Result<(usize, case_application::RecheckReport), String> {
+    look: &dyn Look,
+) -> Result<case_application::RecheckReport, String> {
     let rows = repo.cases_with_prefix(CASE_PREFIX).await;
     let rows = rows.map_err(|e| format!("cases of {CASE_PREFIX} unreadable: {e}"))?;
-    let ttl_s = OPEN_CASE_TTL.as_secs() as i64;
-    let expired =
-        case_application::expire_stale_pending(repo, CASE_PREFIX, now_s, ttl_s, opened_at).await?;
-    let unanswered = format!("unanswered for more than {} days", ttl_s / (24 * 60 * 60));
-    for case in rows.iter().filter(|p| expired.contains(&p.case_id)) {
-        send_receipt(acsp, look, case, &unanswered).await;
-    }
-    let Some(look) = look else {
-        return Ok((expired.len(), Default::default()));
-    };
     let unconfirmed: Vec<&StoredProposal> = rows
         .iter()
-        .filter(|p| !expired.contains(&p.case_id))
         .filter(|p| case_lifecycle::unconfirmed_marker_of(p).is_some())
         .collect();
     if unconfirmed.is_empty() {
-        return Ok((expired.len(), Default::default()));
+        return Ok(Default::default());
     }
     // Asking counts towards the bound that closes a case, and a request is
     // sent again only when it can be judged.
     if let Err(e) = look.look().await {
         warn!("[Elevation] unconfirmed requests not asked about: {e}");
-        return Ok((expired.len(), Default::default()));
+        return Ok(Default::default());
     }
     let unconfirmed = &unconfirmed;
     let report = case_application::recheck_unconfirmed(repo, CASE_PREFIX, |id| async move {
@@ -386,28 +350,22 @@ async fn maintain_pending(
     })
     .await?;
     // A case closed at the unconfirmed bound may be on the forum (the relay
-    // may hold the request): the same receipt an expired case gets, best
-    // effort. When the relay cannot be reached
+    // may hold the request): a receipt, best effort. When the relay cannot be
+    // reached
     // the forum shows the case open and VisionClaw refuses a decision on it.
     for case in rows.iter().filter(|p| report.at_bound.contains(&p.case_id)) {
         let why = "its request was never confirmed by the relay; VisionClaw closed the case and will not act on a decision";
-        send_receipt(acsp, Some(look), case, why).await;
+        send_receipt(acsp, look, case, why).await;
     }
-    Ok((expired.len(), report))
+    Ok(report)
 }
 
 /// Tell the forum that `case` is closed, if it has the case, or the case is for
 /// everybody.
-async fn send_receipt(
-    acsp: &AcspClient,
-    look: Option<&dyn Look>,
-    case: &StoredProposal,
-    why: &str,
-) {
+async fn send_receipt(acsp: &AcspClient, look: &dyn Look, case: &StoredProposal, why: &str) {
     let has_it = case_lifecycle::recorded_request_id(case).is_some()
         && case_lifecycle::unconfirmed_marker_of(case).is_none();
     if !has_it {
-        let Some(look) = look else { return };
         let (Ok(sight), Some(body)) = (look.look().await, recovered_case_body(case)) else {
             return;
         };
@@ -1348,9 +1306,8 @@ async fn run_consistency_gate(
 // Before this, a kind-31403 arriving after a restart hit the `self.pending
 // .remove(&d.case_id)` miss in the `Decision` handler and returned early — the
 // human's signed decision was silently dropped, and the case sat `pending` for
-// ever. Reconciliation rebuilds the map from the durable projection at boot, and
-// closes out anything past `OPEN_CASE_TTL` with a receipt rather than leaving it
-// to rot.
+// ever. Reconciliation rebuilds the map from the durable projection at boot. A
+// case stays pending until it is answered, however long that takes.
 
 /// Rehydrate an open elevation case from its durable row, or `None` when the row
 /// is not a recoverable case of THIS panel.
@@ -1646,21 +1603,15 @@ impl Handler<RunCycle> for ElevationActor {
 
         ctx.spawn(
             actix::fut::wrap_future::<_, Self>(async move {
-                // Upkeep first: stale pending
-                // cases expire in the running process by the boot rule, and
-                // unconfirmed requests are asked about again, so neither
-                // holds the budget below.
-                let now_s = std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap_or_default()
-                    .as_secs() as i64;
+                // Upkeep first: unconfirmed requests are asked about again,
+                // so none holds the budget below for good.
                 let look = StoredGraph(kg);
                 if let Err(e) = close_older(&repo, &acsp, &look).await {
                     warn!("[Elevation] older open cases: {e}");
                 }
-                match maintain_pending(&repo, &acsp, now_s, Some(&look)).await {
-                    Ok((expired, r)) if expired + r.confirmed.len() + r.closed.len() + r.unconfirmed.len() > 0 => info!(
-                        "[Elevation] cycle upkeep: {expired} expired; requests: {} confirmed, {} closed, {} still unconfirmed",
+                match maintain_pending(&repo, &acsp, &look).await {
+                    Ok(r) if r.confirmed.len() + r.closed.len() + r.unconfirmed.len() > 0 => info!(
+                        "[Elevation] cycle upkeep: requests: {} confirmed, {} closed, {} still unconfirmed",
                         r.confirmed.len(),
                         r.closed.len(),
                         r.unconfirmed.len()
@@ -1770,7 +1721,7 @@ impl Handler<Reconcile> for ElevationActor {
 
         ctx.spawn(
             actix::fut::wrap_future::<_, Self>(async move {
-                reconcile_store(&repo, acsp.as_deref(), &StoredGraph(kg), now_s).await
+                reconcile_store(&repo, acsp.as_deref(), &StoredGraph(kg)).await
             })
             .map(move |ok, act, ctx| match act.gate.reconciled(ok) {
                 // Only now may a drive claim anything, and
@@ -2914,7 +2865,7 @@ mod tests {
                 assert!(world.repo.stamp_request(id, &request_id).await.unwrap());
                 let look = Views::of([None::<Everybody>]);
                 let now_s = now_ms() / 1000;
-                assert!(reconcile_store(&world.repo, Some(&world.acsp), &look, now_s).await);
+                assert!(reconcile_store(&world.repo, Some(&world.acsp), &look).await);
                 let told = world.relay.lock().unwrap().events.len();
                 assert_eq!(told, usize::from(old));
                 assert_eq!(world.sign(id, &request).await, !old);
@@ -3093,8 +3044,8 @@ mod tests {
             }
             let look = Views::of([view(&[]), view(&[]), view(&["Harbour", "Quay"])]);
             let now_s = now_ms() / 1000;
-            let upkeep = maintain_pending(&world.repo, &world.acsp, now_s, Some(&look)).await;
-            let (_, report) = upkeep.unwrap();
+            let upkeep = maintain_pending(&world.repo, &world.acsp, &look).await;
+            let report = upkeep.unwrap();
             assert_eq!(world.relay.lock().unwrap().events.len(), 1, "{report:?}");
             assert_eq!((report.confirmed.len(), report.unconfirmed.len()), (1, 1));
         }
@@ -3250,11 +3201,11 @@ mod tests {
             let now_s = now_ms() / 1000;
             // Without a record nothing is asked, so nothing counts.
             let none = Views::of([None::<Everybody>]);
-            let (_, report) = maintain_pending(&world.repo, &world.acsp, now_s, Some(&none))
+            let report = maintain_pending(&world.repo, &world.acsp, &none)
                 .await
                 .unwrap();
             assert_eq!(report, Default::default());
-            let (_, report) = maintain_pending(&world.repo, &world.acsp, now_s, Some(&look))
+            let report = maintain_pending(&world.repo, &world.acsp, &look)
                 .await
                 .unwrap();
             assert_eq!(report.at_bound.len(), 2, "{report:?}");
@@ -3304,7 +3255,7 @@ mod tests {
             let look = Views::of([view(&[])]);
             for list in ["pending_unconfirmed", "publish_failed"] {
                 let now_s = now_ms() / 1000;
-                maintain_pending(&world.repo, &world.acsp, now_s, Some(&look))
+                maintain_pending(&world.repo, &world.acsp, &look)
                     .await
                     .unwrap();
                 let view = lifecycle_status_body(&world.repo).await.unwrap();
@@ -3443,7 +3394,7 @@ mod tests {
             world.approved(true).await;
             let look = Views::of([view(&[])]);
             let now_s = now_ms() / 1000;
-            maintain_pending(&world.repo, &world.acsp, now_s, Some(&look))
+            maintain_pending(&world.repo, &world.acsp, &look)
                 .await
                 .unwrap();
             assert_eq!(look.looks(), 0);
@@ -3517,46 +3468,30 @@ mod tests {
             })
         }
 
-        /// Two cases that not everybody may see run out unanswered. The relay
-        /// has the request of the second, so the forum is told; of the first it
-        /// may know nothing.
+        /// The owner dropped expiries (2026-12-28): a case that has waited
+        /// since the start of the clock is pending after boot and after every
+        /// cycle, and the forum is told nothing.
         #[actix_rt::test]
-        async fn a_receipt_tells_the_relay_of_no_case_it_may_not_have() {
+        async fn no_case_is_closed_for_its_age() {
             let dir = tempfile::tempdir().unwrap();
             let file = dir.path().join("e.sqlite3");
             let repo = SqliteEnrichmentRepository::open(&file).await.unwrap();
-            for (case_id, request) in [("vc-elev-unsure", "1"), ("vc-elev-held", "2")] {
-                let case = stored_pending(case_id, 0, "pending");
-                repo.create_or_update(&case).await.unwrap();
-                let request = request.repeat(64);
-                if case_id == "vc-elev-unsure" {
-                    let why = "no answer";
-                    repo.stamp_unconfirmed_request(case_id, &request, why).await
-                } else {
-                    repo.stamp_request(case_id, &request).await
-                }
-                .unwrap();
-            }
+            let case_id = "vc-elev-old";
+            let mut case = stored_pending(case_id, 0, "pending");
+            // Made by today's visibility rule, which closes older ones.
+            case.proposal_json[SEEN_BY] = json!(EVERYBODY);
+            repo.create_or_update(&case).await.unwrap();
+            repo.stamp_request(case_id, &"1".repeat(64)).await.unwrap();
+            repo.age_case(case_id).await.unwrap();
             let relay = Arc::new(std::sync::Mutex::new(ForumRelay::default()));
             let (url, _, _) = ws_relay_shared(relay.clone(), None).await;
             let acsp = client(&Keys::generate(), &url, dir.path()).await;
-            let hidden = WithheldPage {
-                path: "working/Finality Mechanism.md".into(),
-                ..Default::default()
-            };
-            let record = Arc::new(WithheldNames::complete([&hidden]));
-            let look = Views::of([Everybody::of(&Arc::default(), record)]);
-            let late = now_ms() / 1000 + 20 * DAY_S;
-            let (expired, _) = maintain_pending(&repo, &acsp, late, Some(&look))
-                .await
-                .unwrap();
-            assert_eq!(expired, 2);
-            let told: Vec<String> = {
-                let relay = relay.lock().unwrap();
-                relay.events.iter().map(|e| e.content.clone()).collect()
-            };
-            assert_eq!(told.len(), 1, "{told:?}");
-            assert!(told[0].contains("vc-elev-held"), "{told:?}");
+            let look = Views::of([frontier("golden")]);
+            let now_s = now_ms() / 1000;
+            assert!(reconcile_store(&repo, Some(&acsp), &look).await);
+            maintain_pending(&repo, &acsp, &look).await.unwrap();
+            assert_eq!(repo.get(case_id).await.unwrap().unwrap().status, "pending");
+            assert!(relay.lock().unwrap().events.is_empty());
         }
 
         /// The restart scenario of the independent review (2026-12-21,
@@ -3991,11 +3926,6 @@ mod tests {
     }
 
     #[test]
-    fn ttl_is_fourteen_days_matching_the_decision_elevation_actor() {
-        assert_eq!(OPEN_CASE_TTL.as_secs() as i64, 14 * DAY_S);
-    }
-
-    #[test]
     fn a_pending_row_rehydrates_into_the_working_set() {
         let recovered = recovered_case(&stored_pending(
             "vc-elev-finality-mechanism",
@@ -4040,56 +3970,6 @@ mod tests {
         assert!(stored.is_empty());
         let skip = bases_to_skip(&repo, &stored).await;
         assert!(skip.contains(&base_case_id("Tide Table")), "{skip:?}");
-    }
-
-    /// The expiry rule boot and every cycle share: a pending
-    /// case past the TTL expires, one exactly at it is still answerable, and
-    /// a decided case is never touched.
-    #[tokio::test]
-    async fn expiry_takes_a_pending_case_past_the_ttl_exclusive_and_nothing_else() {
-        let dir = tempfile::tempdir().unwrap();
-        let repo = SqliteEnrichmentRepository::open(&dir.path().join("e.sqlite3"))
-            .await
-            .unwrap();
-        for (id, status) in [
-            ("vc-elev-ttl-pending", "pending"),
-            ("vc-elev-ttl-done", "rejected"),
-        ] {
-            repo.create_or_update(&stored_pending(id, 0, status))
-                .await
-                .unwrap();
-        }
-        let at = repo
-            .get("vc-elev-ttl-pending")
-            .await
-            .unwrap()
-            .unwrap()
-            .created_at;
-        let ttl = OPEN_CASE_TTL.as_secs() as i64;
-        let run = |now: i64| {
-            case_application::expire_stale_pending(&repo, CASE_PREFIX, now, ttl, opened_at)
-        };
-        assert!(
-            run(at + ttl).await.unwrap().is_empty(),
-            "a case exactly at the TTL is still answerable"
-        );
-        assert_eq!(
-            run(at + ttl + 1).await.unwrap(),
-            vec!["vc-elev-ttl-pending".to_string()]
-        );
-        assert_eq!(
-            repo.get("vc-elev-ttl-pending")
-                .await
-                .unwrap()
-                .unwrap()
-                .status,
-            "expired"
-        );
-        assert_eq!(
-            repo.get("vc-elev-ttl-done").await.unwrap().unwrap().status,
-            "rejected"
-        );
-        assert!(run(at + 30 * DAY_S).await.unwrap().is_empty());
     }
 
     #[test]

@@ -27,13 +27,12 @@
 //! * F1: a case opened while the relay could not confirm the request
 //!   (`OpenUnconfirmed`), each cycle's re-check with the relay answering
 //!   held, not held then stored on re-send, refused, or unreachable
-//!   (`Recheck`), and expiry in the running process (`CycleExpire`).
+//!   (`Recheck`).
 //!   Invariants: a pending case counts against the budget exactly when its
 //!   request is bound and confirmed; an unconfirmed case records as many
 //!   re-checks as the relay was unreachable and never reaches the bound
 //!   while pending; a case closed at the bound is `publish_failed` saying the
-//!   relay could not be reached, and may be re-proposed (I4); after a cycle's
-//!   expiry no pending case past the TTL remains.
+//!   relay could not be reached, and may be re-proposed (I4).
 //! * F5: a restart under a clock 60 s behind every claim
 //!   (`RestartClockBack`). Invariant: after any boot, no case is `applying`
 //!   under a claim another process took.
@@ -214,9 +213,6 @@ enum Ev {
     LegacyElevatingNoPr(usize),
     /// A row whose body cannot be read.
     MalformedRow,
-    /// One cycle's expiry in the running process, the clock past the TTL of
-    /// every case open now.
-    CycleExpire,
     /// A higher role supersedes the outcome in force ON
     /// THE FORUM (`true` = approve); the subscription never delivers it.
     ForumOnlySupersede(usize, bool),
@@ -288,7 +284,7 @@ fn random_event(rng: &mut StdRng) -> Ev {
             },
             [0u8, 1, 3][rng.gen_range(0..3)],
         ),
-        25 => Ev::CycleExpire,
+        25 => Ev::Expire(s),
         26 => Ev::ApproveLegacy(s),
         27 => Ev::LegacyApplyingUnsigned(s),
         28 => Ev::OpenPrTimesOut(s),
@@ -1354,33 +1350,6 @@ async fn step(repo: &SqliteEnrichmentRepository, m: &mut Model, ev: Ev) -> Resul
                 }
             }
         }
-        Ev::CycleExpire => {
-            if !m.gate_open {
-                return invariants(repo, m).await;
-            }
-            let later = now_s() + 15 * 24 * 60 * 60;
-            for p in PREFIXES {
-                crate::actors::case_application::expire_stale_pending(
-                    repo,
-                    p,
-                    later,
-                    14 * 24 * 60 * 60,
-                    |c| c.created_at,
-                )
-                .await
-                .map_err(|e| format!("F1: expiry failed: {e}"))?;
-            }
-            let mut all = Vec::new();
-            for p in PREFIXES {
-                all.extend(repo.cases_with_prefix(p).await.unwrap());
-            }
-            if let Some(c) = all.iter().find(|c| c.status == "pending") {
-                return Err(format!(
-                    "F1: {} is still pending past the TTL in the running process",
-                    c.case_id
-                ));
-            }
-        }
         Ev::Expire(s) => {
             if let Some(c) = latest(repo, subject(s)).await {
                 let _ = repo.expire_if_pending(&c.case_id).await.unwrap();
@@ -2155,7 +2124,6 @@ fn reviewer_sequences() -> Vec<Vec<Ev>> {
             Ev::OpenUnconfirmed(2),
             Ev::Recheck(130, 0),
             Ev::Repropose(2),
-            Ev::CycleExpire,
             Ev::Repropose(1),
         ],
         // A burst of extra cycles within minutes never closes

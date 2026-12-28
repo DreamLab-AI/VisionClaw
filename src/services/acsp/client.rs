@@ -1845,18 +1845,18 @@ pub(crate) fn read_journal(
     serde_json::from_str(&raw).ok()
 }
 
-/// How long a journaled request that no stored case references is kept: the
-/// open-case TTL after which an unanswered case is closed.
+/// How long a journaled request that no stored case references is kept. It
+/// closes no case: a case that exists keeps its request while it can still be
+/// decided.
 pub const ORPHAN_REQUEST_TTL: std::time::Duration =
     std::time::Duration::from_secs(14 * 24 * 60 * 60);
 
-/// Prune the request journal by the rule that closes cases:
-/// a request (`<id>.json`) and its dispatch
+/// Prune the request journal: a request (`<id>.json`) and its dispatch
 /// claim (`<id>.dispatched.json`) are removed once the case the request opened
 /// is no longer `pending` (decided, applied, superseded, expired: no decision
 /// can be admitted on it any more), or, when no stored case references the
-/// request (its case row was never written), once it is older than the
-/// open-case TTL. A request of a pending case is kept. Until then the journal
+/// request (its case row was never written), once it is older than
+/// [`ORPHAN_REQUEST_TTL`]. A request of a pending case is kept. Until then the journal
 /// was never pruned. Returns how many requests were removed.
 pub fn prune_request_journal(
     dir: &std::path::Path,

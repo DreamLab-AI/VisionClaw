@@ -1178,19 +1178,26 @@ pub(crate) fn admit_supersession(
     )?)
 }
 
-/// The expiry of the proposal under `case_id`, from the stored row. Only a
-/// vault proposal is published with a `level` tag and a `stale_after`; the
-/// row holds the proposal itself. The other cases this server opens declare
-/// none.
+/// The expiry of the proposal under `case_id`, from the stored row, which
+/// holds the proposal of the request the case is bound to. Only a vault
+/// proposal signed before expiries were dropped (owner, 2026-12-28) has one:
+/// this is for those, so that VisionClaw and the forum cannot disagree about
+/// them. A proposal without `stale_after` never expires, and the other cases
+/// this server opens declare none. A vault case whose stored date cannot be
+/// read, or that holds no proposal, admits no approval.
 fn stored_expiry(case_id: &str, stored: &StoredProposal) -> signed_decision::ProposalExpiry {
     use signed_decision::ProposalExpiry;
     if !case_id.starts_with(vault_core::apply::VAULT_CASE_PREFIX) {
         return ProposalExpiry::Never;
     }
-    stored
-        .proposal_json
-        .get("proposal")
-        .and_then(|p| nostr_bbs_core::ontology_governance::stale_after_from_content(&p.to_string()))
+    let proposal = stored.proposal_json.get("proposal");
+    let Some(proposal) = proposal.filter(|p| p.is_object()) else {
+        return ProposalExpiry::Unreadable;
+    };
+    if proposal.get("stale_after").is_none() {
+        return ProposalExpiry::Never;
+    }
+    nostr_bbs_core::ontology_governance::stale_after_from_content(&proposal.to_string())
         .map_or(ProposalExpiry::Unreadable, ProposalExpiry::At)
 }
 
@@ -4346,8 +4353,8 @@ mod signed_decision_tests {
             admit(serde_json::json!({ "stale_after": "soon" }), "approve"),
             late
         );
-        assert_eq!(admit(serde_json::json!({}), "approve"), late);
-        assert_eq!(admit(serde_json::json!({}), "reject"), Ok(()));
+        // A proposal that declares none never expires.
+        assert_eq!(admit(serde_json::json!({}), "approve"), Ok(()));
     }
 
     /// Independent review, finding 3 (MEDIUM): a second, distinct signed

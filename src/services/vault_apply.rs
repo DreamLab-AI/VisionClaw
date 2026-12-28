@@ -1671,11 +1671,10 @@ impl VaultApplier<'_> {
         let ours = nostr_bbs_core::event::verify_event_strict(&request).is_ok()
             && request.kind == nostr_bbs_core::governance::KIND_ACTION_REQUEST
             && request.pubkey.eq_ignore_ascii_case(&self.own_pubkey)
-            && nostr_bbs_core::governance::extract_d_tag(&request.tags) == Some(case_id)
-            && bind_request(case_id, &request.content).is_ok();
-        if !ours {
+            && nostr_bbs_core::governance::extract_d_tag(&request.tags) == Some(case_id);
+        let (true, Ok(proposal)) = (ours, bind_request(case_id, &request.content)) else {
             return Ok(Ok(None));
-        }
+        };
         crate::services::acsp::client::persist_once(
             &self
                 .journal_dir
@@ -1694,7 +1693,11 @@ impl VaultApplier<'_> {
         .map_err(|e| format!("request journal: {e}"))?;
         if !self
             .repo
-            .rebind_pending_request(case_id, &cited)
+            .rebind_pending_request(
+                case_id,
+                &cited,
+                serde_json::to_value(&proposal).map_err(|e| e.to_string())?,
+            )
             .await
             .map_err(|e| e.to_string())?
         {
@@ -1952,7 +1955,7 @@ fn written_not_in_force(page: &str, why: &str) -> String {
         return format!(
             "the page {page} was written for this case, on a decision {DECIDED_AFTER_EXPIRY}: {why}; the page keeps the \
              change and no 'applied' is posted from now on; a person must take the change and its stamp out of the page, \
-             then propose it afresh and approve it before it expires"
+             then propose it afresh, which carries no expiry, and approve that"
         );
     }
     format!(
@@ -2941,6 +2944,39 @@ mod tests {
             body["rebound_from_requests"][0].as_str(),
             Some(first.id.to_hex().as_str())
         );
+    }
+
+    /// The expiry is that of the request the case is bound to now. A proposal
+    /// signed with a date, then posted again without one, never expires: the
+    /// forum judges by the newer request, and so does VisionClaw.
+    #[tokio::test]
+    async fn a_case_re_posted_without_a_date_no_longer_expires() {
+        let w = World::new().await;
+        let mut old = proposal();
+        old.stale_after = Some(rfc3339(now() - 45));
+        let (_, case_id) = w.propose(&old);
+        assert_eq!(code(&w.apply(&case_id).await), "NO_DECISION");
+        let newer = EventBuilder::new(
+            Kind::Custom(31402),
+            serde_json::to_string(&proposal()).unwrap(),
+        )
+        .tags([Tag::identifier(&case_id)])
+        .custom_created_at(Timestamp::from(now() - 90))
+        .sign_with_keys(&w.proposer)
+        .unwrap();
+        w.relay.lock().unwrap().store(newer.clone());
+        w.forum.lock().unwrap().raise(&newer);
+        let approval = w.decide(&human(), &newer, "approve");
+        let o = w.apply(&case_id).await;
+        assert!(matches!(o, VaultApplyOutcome::Applied { .. }), "{o:?}");
+        let written = w.page();
+        // Signed after the old date: the forum admits it, and so do we.
+        w.supersede(&human(), &case_id, &approval, "approve");
+        let r = w.run(&case_id).await;
+        assert!(r.needs_person.is_empty(), "{:?}", r.needs_person);
+        assert_eq!(w.page(), written);
+        let body = w.repo.get(&case_id).await.unwrap().unwrap().proposal_json;
+        assert_eq!(body["proposal"].get("stale_after"), None, "{body}");
     }
 
     /// Item 6a: a case left opened without its request (a run that stopped

@@ -22,7 +22,7 @@
 //! |---|---|---|---|
 //! | (none) | `pending` | opened | [`SqliteEnrichmentRepository::open_case`] |
 //! | `pending` | `approved`, `rejected`, `reviewed` | decision | [`SqliteEnrichmentRepository::record_signed_decision`]; an unsigned administrative write only for a case that is not an elevation case |
-//! | `pending` | `expired` | expiry | [`SqliteEnrichmentRepository::expire_if_pending`], [`SqliteEnrichmentRepository::close_to_propose_anew`] |
+//! | `pending` | `expired` | expiry | the unconfirmed-request bound and [`SqliteEnrichmentRepository::close_to_propose_anew`]; never age |
 //! | `pending` | `publish_failed` | publish refused | [`SqliteEnrichmentRepository::mark_publish_failed`] |
 //! | `approved` | `superseded` | supersession | [`SqliteEnrichmentRepository::record_supersession`] |
 //! | `approved` | `applying` | claim | [`SqliteEnrichmentRepository::claim_application`] |
@@ -1760,8 +1760,11 @@ impl SqliteEnrichmentRepository {
         Ok(moved)
     }
 
-    /// `pending → expired`, and nothing else. False when the case had moved.
-    pub async fn expire_if_pending(&self, case_id: &str) -> Result<bool> {
+    /// Tests only: put a pending case in the state the removed age limit left
+    /// rows in (owner, 2026-12-28). Such rows are still read, keep their status
+    /// and can be proposed again.
+    #[cfg(test)]
+    pub(crate) async fn expire_if_pending(&self, case_id: &str) -> Result<bool> {
         self.transition(case_id, CaseState::Pending, CaseState::Expired, None, None)
             .await
     }
@@ -1871,12 +1874,15 @@ impl SqliteEnrichmentRepository {
     /// the same case (the same change: its content hashes to the case id)
     /// that the forum's decision cites, re-posted while the case was
     /// undecided (`vault apply`, ADR-2234). The
-    /// request it replaces is kept in the body (`rebound_from_requests`).
+    /// request it replaces is kept in the body (`rebound_from_requests`), and
+    /// the stored `proposal` becomes the one the case is now bound to, so
+    /// nothing is judged by the older request (its `stale_after`, or none).
     /// True when rebound; false when the case is not `pending`.
     pub async fn rebind_pending_request(
         &self,
         case_id: &str,
         request_event_id: &str,
+        proposal: serde_json::Value,
     ) -> Result<bool> {
         let case_id = case_id.to_string();
         let request_event_id = request_event_id.to_ascii_lowercase();
@@ -1899,6 +1905,7 @@ impl SqliteEnrichmentRepository {
             }
             body["rebound_from_requests"] = serde_json::Value::Array(from);
             body["request_event_id"] = serde_json::json!(request_event_id);
+            body["proposal"] = proposal.clone();
             tx.execute(
                 "UPDATE enrichment_proposals SET proposal_json = ?2, updated_at = unixepoch()
                  WHERE case_id = ?1 AND status = 'pending'",
@@ -3162,6 +3169,19 @@ impl SqliteEnrichmentRepository {
                      (case_id, category, source_iri, proposal_json, status, created_at, updated_at)
                  VALUES (?1, NULL, NULL, ?2, ?3, unixepoch(), unixepoch())",
                 rusqlite::params![&case_id, &raw, &status],
+            )?;
+            Ok(Ok(()))
+        })
+        .await
+    }
+
+    /// Tests only: make `case_id` a case opened at the start of the clock.
+    pub async fn age_case(&self, case_id: &str) -> Result<()> {
+        let case_id = case_id.to_string();
+        self.immediate(move |tx| {
+            tx.execute(
+                "UPDATE enrichment_proposals SET created_at = 1 WHERE case_id = ?1",
+                [&case_id],
             )?;
             Ok(Ok(()))
         })

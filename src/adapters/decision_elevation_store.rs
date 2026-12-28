@@ -69,7 +69,7 @@ pub struct DecisionCase {
     pub status: String,
     /// Set once the corpus PR is open (status `elevating` onwards).
     pub pr_url: Option<String>,
-    /// Unix seconds at which the case was opened. Drives the TTL timeout.
+    /// Unix seconds at which the case was opened.
     pub opened_at_s: i64,
     /// The signed kind-31402 that opened the case, recorded once after it was
     /// published ([`DecisionElevationStore::stamp_request`]).
@@ -159,7 +159,7 @@ impl DecisionCase {
             request_event_id: body.request_event_id,
             risk_tier: body.risk_tier,
             // Fall back to the row's own creation stamp for a body written
-            // before `opened_at_s` existed, so the TTL still has an anchor.
+            // before `opened_at_s` existed.
             opened_at_s: if body.opened_at_s > 0 {
                 body.opened_at_s
             } else {
@@ -239,11 +239,6 @@ impl DecisionElevationStore {
     /// `pending → publish_failed`, with the reason.
     pub async fn mark_publish_failed(&self, case_id: &str, reason: &str) -> Result<bool> {
         self.repo.mark_publish_failed(case_id, reason).await
-    }
-
-    /// Time out a case only if it is still pending.
-    pub async fn expire_if_pending(&self, case_id: &str) -> Result<bool> {
-        self.repo.expire_if_pending(case_id).await
     }
 
     /// The underlying enrichment repository.
@@ -377,7 +372,11 @@ mod tests {
             .stamp_request("vc-decelev-once", &"2".repeat(64))
             .await
             .unwrap());
-        assert!(store.expire_if_pending("vc-decelev-once").await.unwrap());
+        assert!(store
+            .repository()
+            .expire_if_pending("vc-decelev-once")
+            .await
+            .unwrap());
         let mut again = case("vc-decelev-once", 2);
         again.draft = "# a different draft".into();
         match store.open_case(&again).await {

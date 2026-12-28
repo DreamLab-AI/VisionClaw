@@ -51,7 +51,7 @@ class ElevationProbe(unittest.TestCase):
             ]
         )
         self.assertEqual(got["verdict"], "PASS", got)
-        self.assertEqual((got["evidence"].get("pending"), got["evidence"].get("timed_out")), (3, 4))
+        self.assertEqual(got["evidence"].get("pending"), 3)
 
     def test_no_boot_line_fails(self):
         got = self.probe(["[AppState] ElevationActor started (x)"])

@@ -400,9 +400,9 @@ def probe_elevation():
     ev.update({"started": started[-1:], "disabled": disabled[-1:], "connect_failed": connect_failed[-1:],
                "reconciliation": recon[-1:], "reconciliation_read_failed": recon_err[-1:]})
     notes = []
-    m = re.search(r"(\d+) case\(s\) pending, (\d+) timed out", recon[-1]) if recon else None
+    m = re.search(r"(\d+) case\(s\) pending,", recon[-1]) if recon else None
     if m:
-        ev["pending"], ev["timed_out"] = int(m.group(1)), int(m.group(2))
+        ev["pending"] = int(m.group(1))
     ok = bool(started) and bool(m) and not recon_err
     if disabled:
         notes.append("ElevationActor disabled: needs FORUM_RELAY_URL + ACSP_PANEL_NOSTR_PRIVKEY")
