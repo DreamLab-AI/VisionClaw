@@ -128,14 +128,18 @@ multimesh = SubResource("MultiMesh_nodes_faded")
 cast_shadow = 0
 material_override = ExtResource("20_haloq")
 sorting_offset = 0.05
+sorting_use_aabb_center = false
 multimesh = SubResource("MultiMesh_halo")
 
 [node name="AgentMulti" type="MultiMeshInstance3D" parent="GraphRoot"]
 material_override = ExtResource("8_beam")
+sorting_offset = 0.05
+sorting_use_aabb_center = false
 multimesh = SubResource("MultiMesh_beams")
 
 [node name="EdgesMulti" type="MultiMeshInstance3D" parent="GraphRoot"]
 material_override = ExtResource("7_edge")
+sorting_use_aabb_center = false
 multimesh = SubResource("MultiMesh_edges")
 
 [node name="PeersRoot" type="Node3D" parent="."]

@@ -107,6 +107,9 @@ static func make_ribbon_instance(node_name: String = "EdgesRibbonMulti") -> Mult
 	var mat := ShaderMaterial.new()
 	mat.shader = RIBBON_SHADER
 	inst.material_override = mat
+	# Sorted by where it stands, not by where its box happens to lie: the halo and beam layers
+	# share that place and their sorting offset then draws them after the links.
+	inst.sorting_use_aabb_center = false
 	return inst
 
 

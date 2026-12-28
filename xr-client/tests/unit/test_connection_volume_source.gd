@@ -1,4 +1,6 @@
 extends "res://addons/gut/test.gd"
+
+const NodeLod := preload("res://scripts/node_lod.gd")
 const BackendConnection := preload("res://scripts/backend_connection.gd")
 const ConnectionVolumeSource := preload("res://scripts/connection_volume_source.gd")
 
@@ -232,19 +234,43 @@ func test_low_cost_takes_the_halos_off_the_drawn_volume() -> void:
 	know.unmount()
 
 
-# The halos share the links' render_priority (ADR-2170 decision 2); within a volume they are
-# still drawn after them, by the template's sorting offset, which each volume's copy keeps.
-func test_a_volume_draws_its_halos_after_its_links() -> void:
+# Godot's order for transparent things: render priority, then the farther first, the distance being
+# that of the box's centre or of the node's origin, less the sorting offset.
+func _drawn_before(a: MultiMeshInstance3D, b: MultiMeshInstance3D, eye: Vector3) -> bool:
+	var pa: int = (a.material_override as Material).render_priority
+	var pb: int = (b.material_override as Material).render_priority
+	if pa != pb:
+		return pa < pb
+	return _sort_distance(a, eye) > _sort_distance(b, eye)
+
+
+func _sort_distance(mmi: MultiMeshInstance3D, eye: Vector3) -> float:
+	var at: Vector3 = mmi.global_transform * mmi.custom_aabb.get_center() \
+			if mmi.sorting_use_aabb_center else mmi.global_position
+	return eye.distance_to(at) - mmi.sorting_offset
+
+
+func test_halos_and_beams_are_drawn_after_the_links_wherever_their_boxes_lie() -> void:
 	var scene: Node = (load("res://scenes/GraphScene.tscn") as PackedScene).instantiate()
-	var tpl := scene.get_node("GraphRoot/NodesHaloMulti") as MultiMeshInstance3D
-	assert_gt(tpl.sorting_offset, (scene.get_node("GraphRoot/EdgesMulti") as MultiMeshInstance3D).sorting_offset)
+	var templates := {"halos": scene.get_node("GraphRoot/NodesHaloMulti"),
+		"edges": scene.get_node("GraphRoot/EdgesMulti"), "ribbons": NodeLod.make_ribbon_instance()}
 	var parent := Node3D.new()
 	add_child_autofree(parent)
 	var know := ConnectionVolumeSource.new(_conn, 0b0001)
-	know.set_templates({"halos": tpl})
+	know.set_templates(templates)
 	know.mount(parent)
-	assert_eq(know.instance("halos").sorting_offset, tpl.sorting_offset)
+	var beams := (scene.get_node("GraphRoot/AgentMulti") as MultiMeshInstance3D).duplicate() as MultiMeshInstance3D
+	parent.add_child(beams)
+	var eye := Vector3(0.0, 1.6, 2.0)
+	# The worst case: what must be drawn last has its box far behind the links' box.
+	for links: String in ["edges", "ribbons"]:
+		know.instance(links).custom_aabb = AABB(Vector3(-0.1, 1.5, 1.0), Vector3.ONE * 0.2)
+	for later: MultiMeshInstance3D in [know.instance("halos"), beams]:
+		later.custom_aabb = AABB(Vector3(-0.1, 1.5, -3.0), Vector3.ONE * 0.2)
+		for links: String in ["edges", "ribbons"]:
+			assert_true(_drawn_before(know.instance(links), later, eye), "%s, then %s" % [links, later.name])
 	know.unmount()
+	(templates["ribbons"] as Node).free()
 	scene.free()
 
 
