@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: ad200cbab1021bc292c52d6f0109976bc575b4c2
+verified_commit: 114966dbfb5e984bf70b9ed6c11d5ad8d9d35366
 verified_paths: [crates/visionclaw-domain/src/types/physics_config.rs, src/actors/gpu/ontology_constraint_actor.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_supervisor.rs, src/actors/messages/physics_messages.rs, src/settings/models.rs, src/settings/api/settings_routes.rs, src/services/github_sync_service.rs, src/handlers/api_handler/ontology_physics/mod.rs, src/actors/client_filter.rs, src/actors/client_coordinator_actor.rs, src/handlers/api_handler/graph/mod.rs, client/src/features/control-center/registry/groups/quality.ts, client/src/features/control-center/registry/groups/motion.ts, client/src/features/ontology/components/OntologyForcesPanel.tsx]
 relates: [ADR-2140, ADR-2183, ADR-2189, ADR-2173, ADR-2071, ADR-098]
 owner: jjohare
@@ -129,6 +129,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - **`d40acfde3`.** `motion.ts` and `physics_config.rs` gain four sliders and four stored numbers beside the constraint switch and strength, whose keys, defaults and range are the same. `settings_routes.rs` now turns the Rust name of any number in the physics table into its stored key, `ontology_constraint_strength` included; a write that names the policy is still recognised in both spellings. The quality gates and the node filter did not change. The clauses hold.
 
 - **`ad200cbab`, physics writes as one step (read on 2026-12-28).** `physics_commit.rs` saves, holds and runs the new physics or puts all three back. The policy is sent only after that, so D1's order was amended above. `reset_layout` sends it before the positions move; until this commit a failed re-randomisation left the saved strength unapplied. The two stored keys, their defaults, the kept switch and the two sources are unchanged. The clauses hold.
+- **`e6a2afc06`, a rendering save and a quality-gate update wait for a physics write (read 2026-12-28).** `settings_routes.rs`: the rendering route and the last step of a quality-gate update now hold the lock of a physics write. The stored switches, their defaults and range, and what is sent to the constraint actor are the same. The clauses hold.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

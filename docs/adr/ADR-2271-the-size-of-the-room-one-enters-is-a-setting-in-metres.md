@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2166]
-verified_commit: ad200cbab1021bc292c52d6f0109976bc575b4c2
+verified_commit: 114966dbfb5e984bf70b9ed6c11d5ad8d9d35366
 verified_paths: [crates/visionclaw-domain/src/types/headset_config.rs, crates/visionclaw-domain/src/config/xr.rs, src/settings/api/settings_routes.rs, client/src/features/control-center/registry/groups/headset.ts, client/src/features/control-center/registry/headsetFields.json, xr-client/data/headset_fields.json, xr-client/scripts/room_size.gd, xr-client/scripts/space_portals.gd]
 owner: jjohare
 review_trigger: the first headset session in a room at the default size (frame rate, the dim, half of the graph below the floor); unease in fast flight
@@ -118,6 +118,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - **`d40acfde3`.** A teleport by stick or hand now lands within the walls of an entered room (`_landing` in `graph_scene.gd`), and the least angle for aiming shrinks with the reach in both `stick_travel.gd` and `hand_gesture.rs`. In `settings_routes.rs` only the names of physics fields are handled differently; the check of the room's size is untouched. The clauses hold, with the difference listed earlier; how well one can aim cannot be judged from source.
 - **`7e3f4b48e`, physics writes, and one visual key that can be unset (2026-12-28).** `settings_routes.rs` changes how physics and quality-gate writes are committed and gains `DELETE /api/settings/visual/{key}`, which removes only a key of `rendering.agentColors`. The merge and range check of the visual document, and so the refusal of a room width outside its range, did not change. The clauses hold; the point under **Differs** stands.
 - **`ad200cbab`, a layout reset tells everything of the new physics before the nodes move (read 2026-12-28).** `settings_routes.rs` changed in `reset_layout` only. The visual document and the check of the room's size are untouched. The clauses hold.
+- **`e6a2afc06`, a rendering save and a quality-gate update wait for a physics write (read 2026-12-28).** `settings_routes.rs`: only the rendering route and the quality gates changed. The visual document and the check of the room's size are untouched. The clauses hold.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 
