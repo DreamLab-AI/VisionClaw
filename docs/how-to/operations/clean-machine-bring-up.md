@@ -137,5 +137,6 @@ Sign in at the address with the owner's key. The graph fills after the first syn
 ## 3. Before anybody relies on it
 
 - Set up backups: `scripts/backup-sqlite.sh` and `scripts/backup-secrets.sh`, and read
-  [Maintenance](maintenance.md). **Not tried** on a clean machine.
+  [Maintenance](maintenance.md). **Not tried** on a clean machine. The zip that
+  `backup-secrets.sh` writes is **not encrypted**: encrypt it before it leaves the machine.
 - Keep `.env.prod` and the Stratum `age` identity somewhere other than this machine.
