@@ -259,10 +259,12 @@ environment.
 ```bash
 # GPU + ontology, the production feature set used by the launcher
 cargo build --release --features "gpu,ontology"
-
-# No GPU (CPU host): ontology only
-cargo build --no-default-features --features "ontology,persistence-oxigraph,solid-pod-embed"
 ```
+
+Every build of the server needs the CUDA toolkit, with `nvcc` on `PATH`, whatever features it names:
+the CUDA crates it links are not optional. A GPU is needed to run the physics, not to build. A host
+without the toolkit can build the CUDA-free workspace crates only (the `rust-cpu` job of
+`.github/workflows/ci.yml` lists them).
 
 > [!WARNING]
 > `dev-auth` is a compile-time gate (ADR-011). Every auth-bypass branch is
