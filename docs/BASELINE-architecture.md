@@ -172,7 +172,7 @@ Two independent Actix supervision trees, both spawned from `AppState::new`
 (`src/app_state.rs`).
 
 **Graph/service tree** — root `GraphServiceSupervisor`
-(`src/actors/graph_service_supervisor.rs:267`, `impl Actor` at `:764`), started
+(`src/actors/graph_service_supervisor.rs:324`, `impl Actor` at `:764`), started
 at `src/app_state.rs:702` over the Oxigraph-backed repository. It starts
 its children (`GraphStateActor`, `PhysicsOrchestratorActor`,
 `SemanticProcessorActor`) in `start_children` and owns the position path:

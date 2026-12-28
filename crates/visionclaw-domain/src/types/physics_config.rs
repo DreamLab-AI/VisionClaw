@@ -795,19 +795,6 @@ pub struct LegacyConstraintData {
 
 #[derive(Debug, Serialize, Deserialize, Clone, Default, Type, Validate)]
 #[serde(rename_all = "camelCase")]
-pub struct ConstraintSystem {
-    #[serde(alias = "separation")]
-    pub separation: LegacyConstraintData,
-    #[serde(alias = "boundary")]
-    pub boundary: LegacyConstraintData,
-    #[serde(alias = "alignment")]
-    pub alignment: LegacyConstraintData,
-    #[serde(alias = "cluster")]
-    pub cluster: LegacyConstraintData,
-}
-
-#[derive(Debug, Serialize, Deserialize, Clone, Default, Type, Validate)]
-#[serde(rename_all = "camelCase")]
 pub struct ClusteringConfiguration {
     #[serde(alias = "algorithm")]
     pub algorithm: String,
