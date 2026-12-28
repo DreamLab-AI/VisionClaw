@@ -257,6 +257,14 @@ At `2eceab354` `PageMeta::is_kg_included()` (`crates/visionclaw-domain/src/vault
 
 Still not enforced: the immutability of `resource` outside `propose` (validate has no earlier version to compare with), the reverse links of `inverse:`, and provisional predicates and `same-as` values in the page API. The last two change published artefacts, which `ontomark build` produces; a change here alone would make the two builds disagree.
 
+## Amendment — 2026-12-28: graph inclusion stays as ADR-2014 and ADR-2040 decide it
+
+Decision 8 is withdrawn for **graph inclusion** and stands for **publication**. A page enters the knowledge graph if it is published or carries a valid `owl-class` marker (`PageMeta::is_kg_included`); the marker never publishes, and the node of an unpublished page is hidden from readers who may not see it. This is what runs, so no code changes. `VAULT-corpus-format.md` V4 rule 1 is corrected to match (version 5.0.0).
+
+The note of 2026-12-22 named two other ways out: hold every `knowledge/` page in the graph and hide the private ones, or hold published pages only. Both change what the store holds and, for the first, what depends on hiding being right. Neither is taken here.
+
+**Who decided.** Recorded during the closing sprint the owner approved on 2026-12-28, as the smaller of the two options the open item allows. The owner did not choose between them in their own words and may reverse it.
+
 ## Last check
 
 **Checked clause by clause on 2026-12-26 at `2092e3cfe`.** **The code differs from this record in the points below.** 12 clauses hold, 12 differ, 1 cannot be shown from the source, 3 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
