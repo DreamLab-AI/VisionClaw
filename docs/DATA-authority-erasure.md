@@ -213,7 +213,7 @@ distributed transaction and no compensating-action framework in code.
   with `expires_in_hours` is answered 410 after expiry and its row and file are removed
   at the next start-up (`remove_expired`); `ShareRequest::default` sets 7 days, but a
   request may omit the expiry, and such a share is kept until its creator deletes it.
-  Only the recorded creator may delete (`delete_owned`). **Accepted (2026-11-06):** a
+  Only the recorded creator may delete (`withdraw_owned`). **Accepted (2026-11-06):** a
   share is the creator's own view (`caller_view` in `get_current_graph`),
   so it carries every node the creator could see, private ones included, and any
   authenticated holder of the link reads them (`get_shared_graph`). The view was also
