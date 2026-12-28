@@ -13,7 +13,7 @@ use crate::gapclf::{Example, Gap, ItemGaps, PageGaps, UnitType, CONTEXT};
 use crate::matching::Item;
 use crate::names::fold_tokens;
 use crate::stats::Kind;
-use crate::text::{masked_tokens, read_unit, Texts, UnitKind};
+use crate::text::{masked_tokens, paragraphs, Passage, Texts, UnitKind};
 
 /// One unit of a body for the classifier.
 #[derive(Debug, Clone)]
@@ -55,15 +55,17 @@ impl<'s> GapTexts<'s> {
             .par_iter()
             .enumerate()
             .map(|(page, record)| {
-                let units = texts.page(page).units().iter();
-                units
-                    .map(|unit| {
-                        let raw = &record.body[unit.range.clone()];
-                        let reading = read_unit(raw, unit.kind, &corpus.resolver);
-                        UnitTokens {
-                            masked: masked_tokens(&reading, texts.names()),
-                            count: fold_tokens(&reading.text).len() as u32,
-                        }
+                paragraphs(texts.page(page).units())
+                    .flat_map(|units| {
+                        let passage = Passage::new(&record.body, units, &corpus.resolver);
+                        let masked = masked_tokens(&passage, texts.names());
+                        let counts = passage.unit_texts().map(|text| fold_tokens(text).len());
+                        let counts: Vec<usize> = counts.collect();
+                        masked.into_iter().zip(counts)
+                    })
+                    .map(|(masked, count)| UnitTokens {
+                        masked,
+                        count: count as u32,
                     })
                     .collect()
             })

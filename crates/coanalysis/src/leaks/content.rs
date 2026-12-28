@@ -23,6 +23,7 @@ use super::{below, choose, Edited, Effort, SHARES};
 use crate::gapclf::{self, Example, CONTEXT, LIMIT};
 use crate::methods::{keyword_search, text_similarity, ItemView};
 use crate::residue;
+use crate::run::hide_small;
 use crate::scores::Scores;
 use crate::seeds::{plant_purpose, Seeds};
 use crate::stats::{self, Kind, Ranking, Score};
@@ -90,6 +91,7 @@ pub struct ContentRow {
     /// Items asked for.
     pub wanted: usize,
     /// Items planted in each seed.
+    #[serde(serialize_with = "hide_small")]
     pub planted: usize,
     /// Seeds.
     pub seeds: usize,
@@ -263,7 +265,8 @@ fn plant(
         let raw = &edited.corpus().pages[page].body[unit.range.clone()];
         let unit = format!("{} {raw}", place.words.join(" "));
         let resolver = &edited.corpus().resolver;
-        let found = residue::search([unit.as_str()], other, texts.names(), resolver);
+        let whole = std::iter::once(0..unit.len());
+        let found = residue::search(&unit, whole, other, texts.names(), resolver);
         named += usize::from(!found.is_clean());
     }
     let caught = gapclf::check(edited.pages(), &planted, seeds, effort.replicates)

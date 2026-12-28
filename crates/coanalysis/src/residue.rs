@@ -1,11 +1,17 @@
 //! Search for names left after hiding (`PROTOCOL.md` section 7.3).
 //!
 //! A second implementation. From the remover it takes only the table of names
-//! and the corpus's link resolver: the folds, the reading of wikilinks and the
-//! token runs are written again here, so that one mistake is not made twice.
+//! and the corpus's link resolver: the folds, the reading of wikilinks, the
+//! token runs and the joining of neighbouring units are written again here, so
+//! that one mistake is not made twice.
+//!
+//! The units left are joined where they stood side by side in one paragraph of the
+//! unedited body, with a space between, and searched as one text. Units that a
+//! removed one parted are not joined: no reader saw their words together.
 //! `tests/hidden` compares the two folds on made-up text.
 
 use std::collections::BTreeMap;
+use std::ops::Range;
 
 use aho_corasick::AhoCorasick;
 use rayon::prelude::*;
@@ -15,7 +21,7 @@ use unicode_normalization::UnicodeNormalization;
 use crate::corpus::{PageIx, Resolver};
 use crate::matching::Item;
 use crate::text::{NameTable, PageNames};
-use crate::view::{Level, Views};
+use crate::view::{KeptUnit, Level, Views};
 
 /// How a name was found.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -179,21 +185,51 @@ impl Search {
     }
 }
 
-/// Searches units for the names of one page.
-struct Searcher<'s> {
+/// Searches texts for the names of one page.
+struct Searcher {
     page: PageIx,
-    resolver: &'s Resolver,
     folded: Search,
     cased: Search,
     any_case: Search,
 }
 
-/// A unit as section 3 reads it, and the pages its wikilinks resolve to.
-fn read_again(raw: &str, resolver: &Resolver) -> (String, Vec<PageIx>) {
-    if raw.starts_with("```") || raw.starts_with("~~~") {
-        return (raw.to_owned(), Vec::new());
+/// Whether a line lets a name run on into the line before or after it: any line
+/// but a heading, a bullet, a table row and a fence.
+fn is_plain(line: &str) -> bool {
+    let line = line.trim();
+    let mut chars = line.chars();
+    let mark = chars.next().unwrap_or(' ');
+    let after = chars.as_str().trim_start_matches('#');
+    let blank_next = |rest: &str| rest.chars().next().is_none_or(char::is_whitespace);
+    let heading = mark == '#' && line.len() - after.len() <= 6 && blank_next(after);
+    let bullet = matches!(mark, '-' | '*' | '+') && blank_next(chars.as_str());
+    let fence = line.starts_with("```") || line.starts_with("~~~");
+    !(heading || bullet || fence || mark == '|')
+}
+
+/// Whether the text between two pieces of `body` lets a name run through it:
+/// white space within one line, or one line break between two plain lines.
+fn runs_on(body: &str, between: Range<usize>) -> bool {
+    let gap = &body[between.clone()];
+    let mut breaks = gap.match_indices('\n').map(|(at, _)| between.start + at);
+    let (first, second) = (breaks.next(), breaks.next());
+    if !gap.trim().is_empty() || second.is_some() {
+        return false;
     }
-    let mut text = String::new();
+    first.is_none_or(|at| {
+        let before = body[..at].rsplit('\n').next().unwrap_or_default();
+        let after = body[at + 1..].split('\n').next().unwrap_or_default();
+        is_plain(before) && is_plain(after)
+    })
+}
+
+/// Read a unit as section 3 says: add its text to `text`, and give the pages its
+/// wikilinks resolve to.
+fn read_again(raw: &str, resolver: &Resolver, text: &mut String) -> Vec<PageIx> {
+    if raw.starts_with("```") || raw.starts_with("~~~") {
+        text.push_str(raw);
+        return Vec::new();
+    }
     let mut pages = Vec::new();
     let mut rest = raw;
     while let Some((before, link, after)) = rest.split_once("[[").and_then(|(before, tail)| {
@@ -217,25 +253,24 @@ fn read_again(raw: &str, resolver: &Resolver) -> (String, Vec<PageIx>) {
         rest = after;
     }
     text.push_str(rest);
-    (text, pages)
+    pages
 }
 
-impl<'s> Searcher<'s> {
-    fn new(page: PageIx, names: &PageNames, resolver: &'s Resolver) -> Self {
+impl Searcher {
+    fn new(page: PageIx, names: &PageNames) -> Self {
         let with_s = |names: &mut dyn Iterator<Item = String>| -> Vec<String> {
             names.flat_map(|name| [format!("{name}s"), name]).collect()
         };
         Self {
             page,
-            resolver,
             folded: Search::new(names.folded.iter().cloned()),
             cased: Search::new(with_s(&mut names.cased.iter().cloned())),
             any_case: Search::new(with_s(&mut names.cased.iter().map(|n| n.to_lowercase()))),
         }
     }
 
-    fn unit(&self, raw: &str) -> Residue {
-        let (text, pages) = read_again(raw, self.resolver);
+    /// Search one text, read and joined, with the pages its wikilinks lead to.
+    fn text(&self, text: &str, pages: &[PageIx]) -> Residue {
         let written = tokens(text.chars(), char::is_alphanumeric);
         let lower: Vec<String> = written.iter().map(|t| t.to_lowercase()).collect();
         let cased = self.cased.count(&written);
@@ -243,7 +278,7 @@ impl<'s> Searcher<'s> {
             other_case: self.any_case.count(&lower).saturating_sub(cased),
             ..Residue::default()
         };
-        residue.add(HitKind::Folded, self.folded.count(&fold_again(&text)));
+        residue.add(HitKind::Folded, self.folded.count(&fold_again(text)));
         residue.add(HitKind::Cased, cased);
         let links = pages.iter().filter(|&&p| p == self.page).count();
         residue.add(HitKind::Wikilink, links);
@@ -251,20 +286,32 @@ impl<'s> Searcher<'s> {
     }
 }
 
-/// Search units, given as written, for the names of `page` and for wikilinks to
-/// it. A fenced block is one unit and starts with its fence.
+/// Search what is left of a body for the names of `page` and for wikilinks to it.
+/// `kept` are the units left, as bytes of `body`, in order. A fenced block is one
+/// unit and starts with its fence.
 #[must_use]
-pub fn search<'u>(
-    units: impl IntoIterator<Item = &'u str>,
+pub fn search(
+    body: &str,
+    kept: impl IntoIterator<Item = Range<usize>>,
     page: PageIx,
     names: &NameTable,
     resolver: &Resolver,
 ) -> Residue {
-    let searcher = Searcher::new(page, names.page(page), resolver);
-    units
-        .into_iter()
-        .map(|raw| searcher.unit(raw))
-        .fold(Residue::default(), Residue::merge)
+    let searcher = Searcher::new(page, names.page(page));
+    let mut found = Residue::default();
+    let (mut text, mut pages) = (String::new(), Vec::new());
+    let mut end = None;
+    for unit in kept {
+        if end.is_some_and(|end| !runs_on(body, end..unit.start)) {
+            found = found.merge(searcher.text(&text, &pages));
+            text.clear();
+            pages.clear();
+        }
+        text.push(' ');
+        end = Some(unit.end);
+        pages.extend(read_again(&body[unit], resolver, &mut text));
+    }
+    found.merge(searcher.text(&text, &pages))
 }
 
 /// The search over both bodies of every item at level L3. The check passes when
@@ -274,11 +321,15 @@ pub fn check(items: &[Item], views: &Views<'_>, names: &NameTable, resolver: &Re
     items
         .par_iter()
         .map(|item| {
-            let [in_a, in_b] = views.kept_units(item, Level::L3);
-            let search = |units: Vec<crate::view::KeptUnit<'_>>, other| {
-                search(units.iter().map(|u| u.raw), other, names, resolver)
-            };
-            search(in_a, item.b).merge(search(in_b, item.a))
+            let kept = views.kept_units(item, Level::L3);
+            [0, 1]
+                .map(|end| {
+                    let body = &views.corpus().pages[item.pages()[end]].body;
+                    let units = kept[end].iter().map(KeptUnit::range);
+                    search(body, units, item.pages()[1 - end], names, resolver)
+                })
+                .into_iter()
+                .fold(Residue::default(), Residue::merge)
         })
         .reduce(Residue::default, Residue::merge)
 }

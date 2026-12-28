@@ -31,6 +31,9 @@ pub struct Unit {
     pub line: usize,
     /// The kind of that line.
     pub kind: UnitKind,
+    /// Number of its paragraph, from 0: the text in which a name may run from
+    /// one unit into the next.
+    pub paragraph: usize,
 }
 
 fn is_fence(line: &str) -> bool {
@@ -105,21 +108,31 @@ fn trimmed(body: &str, range: Range<usize>) -> Option<Range<usize>> {
 /// Fences are opened and closed as the loader's wikilink scan does: any line
 /// that starts with three backticks or tildes changes the state, and a fence
 /// left open runs to the end of the body.
+///
+/// A line begins a new paragraph unless it and the line straight before it are
+/// both [`UnitKind::Prose`]. A line of white space is a line too, so it ends a
+/// paragraph.
 #[must_use]
 pub fn split_units(body: &str) -> Vec<Unit> {
     let mut units: Vec<Unit> = Vec::new();
     let mut line_number = 0;
+    // The number of the last paragraph plus one, and whether the line straight
+    // before is prose.
+    let (mut paragraphs, mut after_prose) = (0, false);
     let mut fence: Option<usize> = None;
     let mut offset = 0;
     for line in body.split_inclusive('\n') {
         let range = offset..offset + line.len();
         offset = range.end;
         if is_fence(line) {
+            after_prose = false;
             if let Some(start) = fence.take() {
+                paragraphs += 1;
                 units.extend(trimmed(body, start..range.end).map(|range| Unit {
                     range,
                     line: line_number,
                     kind: UnitKind::Code,
+                    paragraph: paragraphs - 1,
                 }));
                 line_number += 1;
             } else {
@@ -127,10 +140,17 @@ pub fn split_units(body: &str) -> Vec<Unit> {
             }
             continue;
         }
-        if fence.is_some() || line.trim().is_empty() {
+        if fence.is_some() {
+            continue;
+        }
+        if line.trim().is_empty() {
+            after_prose = false;
             continue;
         }
         let kind = kind_of(line);
+        let goes_on = after_prose && kind == UnitKind::Prose;
+        paragraphs += usize::from(!goes_on);
+        after_prose = kind == UnitKind::Prose;
         let mut start = 0;
         for end in sentence_ends(line).into_iter().chain([line.len()]) {
             units.extend(
@@ -138,6 +158,7 @@ pub fn split_units(body: &str) -> Vec<Unit> {
                     range,
                     line: line_number,
                     kind,
+                    paragraph: paragraphs - 1,
                 }),
             );
             start = end;
@@ -149,9 +170,15 @@ pub fn split_units(body: &str) -> Vec<Unit> {
             range,
             line: line_number,
             kind: UnitKind::Code,
+            paragraph: paragraphs,
         }));
     }
     units
+}
+
+/// The paragraphs of a body, each as its units.
+pub fn paragraphs(units: &[Unit]) -> impl Iterator<Item = &[Unit]> {
+    units.chunk_by(|a, b| a.paragraph == b.paragraph)
 }
 
 /// The unit that a removal block takes with its naming unit `at` (section 3):

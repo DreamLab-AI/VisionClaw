@@ -1,6 +1,8 @@
 //! The *name* and *blind* plants for the search of 7.3 (`PROTOCOL.md` section
 //! 7.4).
 
+use std::ops::Range;
+
 use rayon::prelude::*;
 use serde::Serialize;
 
@@ -8,8 +10,8 @@ use super::{below, choose, Edited, Effort, BLIND_ITEMS, COUNTS};
 use crate::corpus::{Corpus, PageIx, PageRecord};
 use crate::residue;
 use crate::seeds::{plant_purpose, ChaCha20Rng, Seeds};
-use crate::text::{file_stem, NameTable};
-use crate::view::Level;
+use crate::text::{file_stem, paragraphs, split_units, NameTable, Passage};
+use crate::view::{KeptUnit, Level};
 
 /// A form in which a name is put back.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -31,11 +33,13 @@ pub enum Form {
     Plural,
     /// The title in the other of the UK and US spellings.
     Spelling,
+    /// The title broken across a line, at any of its white space.
+    Broken,
 }
 
 impl Form {
     /// Every form, in the order of section 7.4.
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Title,
         Self::Alias,
         Self::Slug,
@@ -44,6 +48,7 @@ impl Form {
         Self::Hyphenated,
         Self::Plural,
         Self::Spelling,
+        Self::Broken,
     ];
 }
 
@@ -181,7 +186,7 @@ fn misspelt(title: &str, rng: &mut ChaCha20Rng) -> Option<String> {
 }
 
 /// The forms of one page's names that section 3 makes names of that page.
-fn forms_of(corpus: &Corpus, names: &NameTable, page: PageIx) -> [Vec<String>; 8] {
+fn forms_of(corpus: &Corpus, names: &NameTable, page: PageIx) -> [Vec<String>; 9] {
     let record: &PageRecord = &corpus.pages[page];
     let title = record.title.trim();
     let mut forms = Form::ALL.map(|form| match form {
@@ -206,16 +211,31 @@ fn forms_of(corpus: &Corpus, names: &NameTable, page: PageIx) -> [Vec<String>; 8
         }
         Form::Plural => plural(title).into_iter().collect(),
         Form::Spelling => respelt(title).into_iter().collect(),
+        Form::Broken => {
+            let words: Vec<&str> = title.split_whitespace().collect();
+            (1..words.len())
+                .map(|at| format!("{}\n{}", words[..at].join(" "), words[at..].join(" ")))
+                .collect()
+        }
     });
     for (form, texts) in Form::ALL.into_iter().zip(&mut forms) {
         if form != Form::Wikilink {
-            texts.retain(|text| names.pages_named_in(&unit_of(text)).contains(&page));
+            texts.retain(|text| is_named(corpus, names, page, &unit_of(text)));
         }
     }
     forms
 }
 
-/// The unit in which a form is put back.
+/// Whether section 3 finds a name of `page` in a body.
+fn is_named(corpus: &Corpus, names: &NameTable, page: PageIx, body: &str) -> bool {
+    paragraphs(&split_units(body)).any(|units| {
+        let passage = Passage::new(body, units, &corpus.resolver);
+        let matches = names.matches(&passage.reading.text);
+        matches.iter().any(|(_, named)| *named == page)
+    })
+}
+
+/// The unit in which a form is put back; two or more if the splitter cuts it.
 fn unit_of(form: &str) -> String {
     format!("zzplant {form} zzplant.")
 }
@@ -242,6 +262,8 @@ pub struct BlindRow {
     pub plant: Blind,
     /// Items asked for.
     pub wanted: usize,
+    /// Items planted in each seed.
+    pub planted: usize,
     /// Items planted, over all seeds.
     pub planted_in_all: usize,
     /// Of those, items in which the search found something.
@@ -250,7 +272,7 @@ pub struct BlindRow {
 
 /// The forms of every page's names.
 pub(super) struct Forms {
-    pages: Vec<[Vec<String>; 8]>,
+    pages: Vec<[Vec<String>; 9]>,
     plurals_not_undone: usize,
 }
 
@@ -261,7 +283,7 @@ impl Forms {
     pub(super) fn new(edited: &Edited<'_>) -> Self {
         let corpus = edited.corpus();
         let names = edited.ground.texts().names();
-        let pages: Vec<[Vec<String>; 8]> = (0..corpus.pages.len())
+        let pages: Vec<[Vec<String>; 9]> = (0..corpus.pages.len())
             .into_par_iter()
             .map(|page| forms_of(corpus, names, page))
             .collect();
@@ -290,9 +312,16 @@ impl Forms {
             .filter(|(i, end, text)| {
                 let item = &edited.items[*i];
                 let kept = &edited.views.kept_units(item, Level::L3)[*end];
-                let units = kept.iter().map(|u| u.raw).chain([text.as_str()]);
                 let other = item.pages()[1 - *end];
-                !residue::search(units, other, names, &edited.corpus().resolver).is_clean()
+                let body = &edited.corpus().pages[item.pages()[*end]].body;
+                let clean = |body: &str, units: Vec<Range<usize>>| {
+                    residue::search(body, units, other, names, &edited.corpus().resolver).is_clean()
+                };
+                !clean(body, kept.iter().map(KeptUnit::range).collect())
+                    || !clean(
+                        text,
+                        split_units(text).into_iter().map(|u| u.range).collect(),
+                    )
             })
             .count()
     }
@@ -373,6 +402,7 @@ impl Forms {
                 let mut row = BlindRow {
                     plant,
                     wanted: BLIND_ITEMS,
+                    planted: 0,
                     planted_in_all: 0,
                     caught: 0,
                 };
@@ -397,6 +427,7 @@ impl Forms {
                             }
                         },
                     );
+                    row.planted = planted.len();
                     row.planted_in_all += planted.len();
                     row.caught += Self::caught(edited, &planted);
                 }

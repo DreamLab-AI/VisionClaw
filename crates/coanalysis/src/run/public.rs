@@ -434,6 +434,7 @@ fn form_name(form: Form) -> &'static str {
         Form::Hyphenated => "name: hyphenated",
         Form::Plural => "name: plural",
         Form::Spelling => "name: UK/US spelling",
+        Form::Broken => "name: broken across a line",
     }
 }
 
