@@ -626,7 +626,9 @@ A case that closed only because its request may not be sent again does not keep 
 
 ## Amendment, 2026-12-28: a proposal's expiry binds its decision here too
 
-The forum relay refuses a kind-31403 signed after its proposal's `stale_after` (its ADR-2013), and its contract asks whoever applies decisions to make the same comparison, because a relay may hold decisions it took before it had the rule. `verify_signed_decision` now makes it, with the contract's own `expired_proposal_refusal`: for a request carrying a `level` tag and a `stale_after`, a decision dated after it is refused (409 `decision_proposal_expired`), whatever its outcome. A request with neither, which includes the elevation actors' own, is unaffected. Supersessions are admitted without their request and are not judged here; none of them adds to what may be applied, since application needs the first decision, which is judged. Test: the forum's `expired-proposal-vectors.json`.
+The forum relay refuses a kind-31403 signed after its proposal's `stale_after` (its ADR-2013), and its contract asks whoever applies decisions to make the same comparison, because a relay may hold decisions it took before it had the rule. `verify_signed_decision` now makes it, with the contract's own `expired_proposal_refusal`: for a request carrying a `level` tag and a `stale_after`, a decision dated after it is refused (409 `decision_proposal_expired`), whatever its outcome. A request with neither, which includes the elevation actors' own, is unaffected.
+
+A supersession is judged by the same function, so one signed after expiry is taken only if it rejects. It has to be: a custodial approval given in time followed by a human approval given late would otherwise be written as human-reviewed, citing the late decision. A supersession is admitted without its request, so the expiry is read from the case's stored row, which for a vault case (the only kind published with one) holds the proposal. A vault case whose stored expiry cannot be read takes only a rejection. Test: the forum's `expired-proposal-vectors.json`.
 
 ## Amendment, 2026-12-28: informational items of item 10.5, and the drive under test
 

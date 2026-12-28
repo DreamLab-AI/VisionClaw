@@ -1163,6 +1163,7 @@ pub(crate) fn admit_supersession(
         }
     };
     let tier = declared_tier_of(&stored.proposal_json);
+    let expiry = stored_expiry(case_id, stored);
     Ok(signed_decision::verify_signed_supersession(
         case_id,
         event,
@@ -1172,8 +1173,25 @@ pub(crate) fn admit_supersession(
         &authority.policy,
         channel,
         tier.as_deref(),
+        expiry,
         authority.now_s,
     )?)
+}
+
+/// The expiry of the proposal under `case_id`, from the stored row. Only a
+/// vault proposal is published with a `level` tag and a `stale_after`; the
+/// row holds the proposal itself. The other cases this server opens declare
+/// none.
+fn stored_expiry(case_id: &str, stored: &StoredProposal) -> signed_decision::ProposalExpiry {
+    use signed_decision::ProposalExpiry;
+    if !case_id.starts_with(vault_core::apply::VAULT_CASE_PREFIX) {
+        return ProposalExpiry::Never;
+    }
+    stored
+        .proposal_json
+        .get("proposal")
+        .and_then(|p| nostr_bbs_core::ontology_governance::stale_after_from_content(&p.to_string()))
+        .map_or(ProposalExpiry::Unreadable, ProposalExpiry::At)
 }
 
 /// Admit `body` for `case_id` against the live store, request journal and the
@@ -4243,6 +4261,93 @@ mod signed_decision_tests {
         decide_core(CASE, admitted, enrich, onto)
             .await
             .map_err(|resp| resp.status().as_u16())
+    }
+
+    /// A supersession is judged against the expiry held in the case's stored
+    /// row: an approval in time followed by a second signer's approval after
+    /// `stale_after` is refused, and so is any but a rejection when the row's
+    /// expiry cannot be read.
+    #[test]
+    fn a_late_supersession_is_refused_by_the_expiry_in_the_stored_case() {
+        use crate::services::signed_decision::DecisionChannel;
+        let case_id = format!("{}{}", vault_core::apply::VAULT_CASE_PREFIX, "a".repeat(64));
+        let (agent, human) = (Keys::generate(), Keys::generate());
+        let roster = roster_of(&[&human]);
+        let now = nostr_sdk::Timestamp::now().as_u64();
+        let target = "b".repeat(64);
+        let chain = [
+            crate::adapters::sqlite_enrichment_repository::StoredSupersession {
+                superseding_event_id: target.clone(),
+                case_id: case_id.clone(),
+                superseded_event_id: "c".repeat(64),
+                superseded_outcome: "approve".into(),
+                superseded_signer: None,
+                signer: human.public_key().to_hex(),
+                approver_label: None,
+                action: "approve".into(),
+                reasoning: None,
+                signed_at_s: now as i64 - 100,
+                recorded_at_ms: 0,
+                authority: "original-signer".into(),
+                effect: crate::adapters::sqlite_enrichment_repository::SupersessionEffect::Recorded,
+                case_status: String::new(),
+            },
+        ];
+        let sup = |action: &str| {
+            let ev = nostr_sdk::EventBuilder::new(
+                nostr_sdk::Kind::Custom(31403),
+                serde_json::json!({ "action": action, "reasoning": "second review" }).to_string(),
+            )
+            .tags([
+                nostr_sdk::Tag::parse(["d", &case_id]).unwrap(),
+                nostr_sdk::Tag::parse(["e", &target, "", "supersedes"]).unwrap(),
+            ])
+            .sign_with_keys(&human)
+            .unwrap();
+            serde_json::from_value::<NostrEvent>(serde_json::to_value(ev).unwrap()).unwrap()
+        };
+        let authority = DecisionAuthority {
+            roster: roster.clone(),
+            agent_keys: [agent.public_key().to_hex()].into(),
+            policy: signed_decision::AgentOnlyPolicy::refused(),
+            now_s: now,
+        };
+        let admit = |mut proposal: serde_json::Value, action: &str| {
+            proposal["iri"] = serde_json::json!("urn:ngm:class:golden");
+            let mut stored = stored_case(None);
+            stored.case_id = case_id.clone();
+            stored.proposal_json = serde_json::json!({ "proposal": proposal });
+            admit_supersession(
+                &case_id,
+                &sup(action),
+                Some(&stored),
+                &[],
+                &chain,
+                &authority,
+                DecisionChannel::ForumRelay,
+            )
+            .map(|_| ())
+            .map_err(|r| r.code)
+        };
+        let late = Err("decision_proposal_expired");
+        assert_eq!(
+            admit(serde_json::json!({ "stale_after": now - 10 }), "approve"),
+            late
+        );
+        assert_eq!(
+            admit(serde_json::json!({ "stale_after": now - 10 }), "reject"),
+            Ok(())
+        );
+        assert_eq!(
+            admit(serde_json::json!({ "stale_after": now + 600 }), "approve"),
+            Ok(())
+        );
+        assert_eq!(
+            admit(serde_json::json!({ "stale_after": "soon" }), "approve"),
+            late
+        );
+        assert_eq!(admit(serde_json::json!({}), "approve"), late);
+        assert_eq!(admit(serde_json::json!({}), "reject"), Ok(()));
     }
 
     /// Independent review, finding 3 (MEDIUM): a second, distinct signed
