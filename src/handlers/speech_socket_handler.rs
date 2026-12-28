@@ -40,9 +40,10 @@ const AUTH_DEADLINE: Duration = Duration::from_secs(10);
 /// Largest frame accepted: about a minute of the web client's 128 kbit/s
 /// recording, which it sends as one frame.
 pub(crate) const MAX_FRAME_BYTES: usize = 1024 * 1024;
-/// What speaking needs: it uses the transcription and synthesis services, which
-/// over HTTP is a write. Asked at sign-in and again for every frame.
-const SPEECH_LEVEL: AccessLevel = AccessLevel::WriteGraph;
+/// What speaking needs: the level of a voice command. It also uses the
+/// transcription and synthesis services, which over HTTP is a write. Asked at
+/// sign-in and again for every frame.
+const SPEECH_LEVEL: AccessLevel = crate::services::voice_authority::VOICE_LEVEL;
 /// Safe to show: says nothing about which role is missing.
 const NOT_PERMITTED: &str = "Speech is not permitted for your account.";
 /// What one connection may send in each [`FRAME_WINDOW`].
