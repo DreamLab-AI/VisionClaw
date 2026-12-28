@@ -7,8 +7,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
+use visionclaw_domain::models::edge::{Edge, EdgeProvenance};
 use visionclaw_domain::models::node::Node;
-use visionclaw_domain::ports::ontology_repository::OntologyRepository;
+use visionclaw_domain::ports::ontology_repository::{AxiomType, OntologyRepository, OwlAxiom};
 use visionclaw_server::adapters::sqlite_settings_repository::SqliteSettingsRepository;
 use visionclaw_server::adapters::whelk_inference_engine::WhelkInferenceEngine;
 use visionclaw_server::adapters::{OxigraphGraphRepository, OxigraphOntologyRepository};
@@ -501,4 +502,106 @@ async fn the_log_names_no_page_that_cannot_be_read() {
     assert!(heard.iter().any(|l| l.contains("could not be")));
     assert!(heard.iter().any(|l| l.contains("ambiguous basename")));
     assert!(heard.iter().any(|l| l.contains("quarantined")));
+}
+
+fn class(name: &str, public: bool, body: &str) -> String {
+    let iri = format!("urn:ngm:class:{}", name.to_lowercase());
+    format!(
+        "---\ntype: Class\npublic: {public}\nowl-class: \"{iri}\"\ntitle: {name}\n---\n\n{body}\n"
+    )
+}
+
+fn subclass(sub: &str, of: &str) -> OwlAxiom {
+    let iri = |name: &str| format!("urn:ngm:class:{}", name.to_lowercase());
+    OwlAxiom {
+        id: None,
+        axiom_type: AxiomType::SubClassOf,
+        subject: iri(sub),
+        object: iri(of),
+        annotations: Default::default(),
+    }
+}
+
+/// The inferred links by the names at their ends, then every other link and every page as stored.
+async fn stored(
+    h: &Harness,
+) -> (
+    BTreeSet<(String, String)>,
+    BTreeSet<String>,
+    BTreeSet<String>,
+) {
+    let graph = h.graph.load_graph().await.unwrap();
+    let name = |id: u32| {
+        let node = graph.nodes.iter().find(|n| n.id == id);
+        node.map_or(format!("?{id}"), |n| n.label.clone())
+    };
+    let (inferred, others): (Vec<_>, Vec<_>) = graph
+        .edges
+        .iter()
+        .partition(|e| e.provenance == Some(EdgeProvenance::Inferred));
+    (
+        inferred
+            .iter()
+            .map(|e| (name(e.source), name(e.target)))
+            .collect(),
+        others
+            .iter()
+            .map(|e| {
+                let kind = (&e.edge_type, &e.provenance, e.weight);
+                format!("{} {} {} {kind:?}", e.id, name(e.source), name(e.target))
+            })
+            .collect(),
+        graph
+            .nodes
+            .iter()
+            .map(|n| format!("{} {}", n.id, n.label))
+            .collect(),
+    )
+}
+
+/// Aa is a Bb both openly and through the hidden Hh. Reduced over everything, the open
+/// link would go as redundant, and nobody without sight of Hh would see that Aa is a Bb.
+#[actix_rt::test]
+async fn a_hidden_class_costs_no_public_link_and_only_inferred_links_are_removed() {
+    let h = Harness::synced(&[
+        ("knowledge/Aa.md", &class("Aa", true, "See [[Cc]].")),
+        ("knowledge/Bb.md", &class("Bb", true, "B.")),
+        ("knowledge/Cc.md", &class("Cc", true, "C.")),
+        ("knowledge/Hh.md", &class("Hh", false, "H.")),
+    ])
+    .await;
+    for (sub, of) in [("Aa", "Hh"), ("Hh", "Bb"), ("Aa", "Bb"), ("Hh", "Cc")] {
+        h.onto.add_axiom(&subclass(sub, of)).await.unwrap();
+    }
+    // A link somebody drew, stored without provenance.
+    let (from, to) = (h.node("Bb").await.unwrap(), h.node("Stays").await.unwrap());
+    let mut drawn = Edge::new(from.id, to.id, 0.5);
+    drawn.edge_type = Some("drawn_by_hand".into());
+    h.graph.batch_add_edges(vec![drawn]).await.unwrap();
+    let before = stored(&h).await;
+
+    let link = |from: &str, to: &str| (from.to_string(), to.to_string());
+    h.complete_sync().await;
+    let first = stored(&h).await;
+    assert!(first.0.contains(&link("Aa", "Bb")), "{:?}", first.0);
+    assert!(!first.0.contains(&link("Aa", "Cc")), "{:?}", first.0);
+    assert_eq!(first.1, before.1);
+    h.complete_sync().await;
+    assert_eq!(stored(&h).await, first, "the same again");
+
+    // Aa is no longer a Bb openly, and Hh no longer a Cc.
+    for axiom in h.onto.get_axioms().await.unwrap() {
+        let open = axiom.subject.ends_with(":aa") && axiom.object.ends_with(":bb");
+        if open || axiom.object.ends_with(":cc") {
+            h.onto.remove_axiom(axiom.id.unwrap()).await.unwrap();
+        }
+    }
+    h.sync_without(&["knowledge/Stays.md"], false).await;
+    assert_eq!(stored(&h).await, first, "a partial listing removes nothing");
+    h.complete_sync().await;
+    let last = stored(&h).await;
+    assert!(!last.0.contains(&link("Aa", "Bb")), "{:?}", last.0);
+    assert!(!last.0.contains(&link("Hh", "Cc")), "{:?}", last.0);
+    assert!(last.0.contains(&link("Aa", "Hh")), "{:?}", last.0);
+    assert_eq!((last.1, last.2), (first.1, first.2));
 }

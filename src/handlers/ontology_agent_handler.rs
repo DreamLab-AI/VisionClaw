@@ -827,6 +827,30 @@ mod hidden_class_tests {
                     &[],
                 )
                 .await,
+                reply(
+                    answer_check(
+                        &s,
+                        check_req("mv:Person", "mv:Agent", Some("mv:knows")),
+                        &none,
+                        signed_in,
+                    )
+                    .await,
+                    &[],
+                )
+                .await,
+                reply(
+                    answer_query(
+                        &s,
+                        QueryRequest {
+                            cypher: "MATCH (n:Organization) RETURN n".to_string(),
+                        },
+                        &none,
+                        signed_in,
+                    )
+                    .await,
+                    &[],
+                )
+                .await,
             ];
             for (_, body) in answers {
                 let told = body.to_string().contains("urn:gen:hidden-class-tests");
