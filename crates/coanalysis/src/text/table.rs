@@ -1,13 +1,14 @@
 //! The table of names (`PROTOCOL.md` section 3, *Names of `b`* and *Name match*).
 
 use std::collections::{BTreeSet, HashMap};
+use std::ops::Range;
 
 use rayon::prelude::*;
 
 use super::read::read_unit;
 use super::Unit;
 use crate::corpus::{Corpus, PageIx, PageRecord};
-use crate::names::fold_tokens;
+use crate::names::{fold_tokens, fold_tokens_at};
 
 /// Shortest joined form of a name that is looked for.
 const SHORTEST_NAME: usize = 2;
@@ -55,11 +56,17 @@ impl Joined {
 
     /// Every run of whole tokens of at most `longest` bytes.
     fn all_runs(&self, longest: usize) -> impl Iterator<Item = &str> {
+        self.runs_at(longest).map(|(_, run)| run)
+    }
+
+    /// The same, each with the numbers of its first and last token.
+    fn runs_at(&self, longest: usize) -> impl Iterator<Item = ([usize; 2], &str)> {
         self.bounds.iter().enumerate().flat_map(move |(i, &start)| {
             self.bounds[i + 1..]
                 .iter()
                 .take_while(move |&&end| end - start <= longest)
-                .map(move |&end| &self.text[start..end])
+                .enumerate()
+                .map(move |(more, &end)| ([i, i + more], &self.text[start..end]))
         })
     }
 
@@ -75,6 +82,18 @@ impl Joined {
 fn runs(text: &str) -> impl Iterator<Item = &str> {
     text.split(|c: char| !c.is_alphanumeric())
         .filter(|run| !run.is_empty())
+}
+
+/// The bytes of each of those runs.
+fn run_places(text: &str) -> Vec<Range<usize>> {
+    let mut places: Vec<Range<usize>> = Vec::new();
+    for (at, c) in text.char_indices().filter(|(_, c)| c.is_alphanumeric()) {
+        match places.last_mut() {
+            Some(last) if last.end == at => last.end += c.len_utf8(),
+            _ => places.push(at..at + c.len_utf8()),
+        }
+    }
+    places
 }
 
 fn joined_as_written(name: &str) -> String {
@@ -312,5 +331,29 @@ impl NameTable {
             pages.extend(self.bearing_cased(run));
         }
         pages
+    }
+
+    /// Where the names of any page stand in a text read as section 3 says: the
+    /// bytes of every name match, sorted. Matches may overlap.
+    #[must_use]
+    pub fn name_places(&self, reading: &str) -> Vec<Range<usize>> {
+        let folded = fold_tokens_at(reading);
+        let written = run_places(reading);
+        let mut places = Vec::new();
+        for ([first, last], run) in
+            Joined::new(folded.iter().map(|(_, token)| token)).runs_at(self.longest_folded)
+        {
+            if self.folded.contains_key(run) {
+                places.push(folded[first].0.start..folded[last].0.end);
+            }
+        }
+        for ([first, last], run) in Joined::as_written(reading).runs_at(self.longest_cased) {
+            if self.bearing_cased(run).next().is_some() {
+                places.push(written[first].start..written[last].end);
+            }
+        }
+        places.sort_unstable_by_key(|place| (place.start, place.end));
+        places.dedup();
+        places
     }
 }

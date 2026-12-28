@@ -7,6 +7,7 @@
 //! Parity with the Python is checked by `tests/parity.rs`.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Range;
 use std::sync::OnceLock;
 
 use regex::Regex;
@@ -128,6 +129,41 @@ pub fn fold_tokens(text: &str) -> Vec<String> {
         .word
         .find_iter(&plain)
         .map(|m| fold_token(m.as_str()))
+        .collect()
+}
+
+/// [`fold_tokens`] with the bytes of `text` that each token comes from.
+///
+/// Each character is decomposed alone. That gives the same characters in the
+/// same order as decomposing the whole text, because the reordering of NFKD
+/// moves combining marks only, and those are dropped.
+///
+/// ```
+/// use coanalysis::names::fold_tokens_at;
+/// assert_eq!(fold_tokens_at("— Cafés"), [(4..10, "cafe".to_owned())]);
+/// ```
+#[must_use]
+pub fn fold_tokens_at(text: &str) -> Vec<(Range<usize>, String)> {
+    let mut plain = String::with_capacity(text.len());
+    // For each byte of `plain`, the character of `text` it comes from.
+    let mut origin: Vec<Range<usize>> = Vec::with_capacity(text.len());
+    for (at, c) in text.char_indices() {
+        for folded in std::iter::once(c)
+            .nfkd()
+            .filter(|c| !is_combining_mark(*c))
+            .flat_map(char::to_lowercase)
+        {
+            plain.push(folded);
+            origin.resize(plain.len(), at..at + c.len_utf8());
+        }
+    }
+    rules()
+        .word
+        .find_iter(&plain)
+        .map(|m| {
+            let source = origin[m.start()].start..origin[m.end() - 1].end;
+            (source, fold_token(m.as_str()))
+        })
         .collect()
 }
 
@@ -290,6 +326,23 @@ mod tests {
             ]
         );
         assert!(fold_tokens("— …").is_empty());
+    }
+
+    #[test]
+    fn tokens_with_places_are_the_same_tokens() {
+        for text in [
+            "Zo\u{308}rb \u{fb01}ns x² — ½ Policies' GLASS: a B",
+            "İstanbul e\u{327}\u{301}e\u{301}\u{327} ǆ ㎏s 한글 Ⅷ",
+            "",
+        ] {
+            let placed = fold_tokens_at(text);
+            let tokens: Vec<&String> = placed.iter().map(|(_, token)| token).collect();
+            assert_eq!(tokens, fold_tokens(text).iter().collect::<Vec<_>>());
+            for (range, _) in &placed {
+                assert!(text.get(range.clone()).is_some(), "{range:?} cuts a letter");
+            }
+        }
+        assert_eq!(fold_tokens_at("a Zörbs!")[1], (2..8, "zorb".to_owned()));
     }
 
     #[test]

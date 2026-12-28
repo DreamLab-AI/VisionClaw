@@ -13,6 +13,7 @@ use rayon::prelude::*;
 use crate::corpus::{Corpus, PageIx};
 use crate::eligible::LinkGraph;
 use crate::matching::Item;
+use crate::methods::ItemView;
 use crate::names::fold_tokens;
 use crate::text::{Texts, UnitKind, SHORTEST_WORD};
 
@@ -46,6 +47,8 @@ struct WordCounts {
     /// Tokens of each page's text.
     lengths: Vec<u64>,
     total: u64,
+    /// Pages counted.
+    pages: usize,
 }
 
 impl WordCounts {
@@ -74,9 +77,27 @@ impl WordCounts {
         Self {
             pages_with,
             total: lengths.iter().sum(),
+            pages: lengths.len(),
             distinct,
             lengths,
         }
+    }
+
+    /// The counts without some pages, as if they had never been in the corpus.
+    fn without(&self, left_out: &[bool]) -> Self {
+        let mut counts = self.clone();
+        for page in (0..left_out.len()).filter(|&page| left_out[page]) {
+            for word in std::mem::take(&mut counts.distinct[page]) {
+                let left = counts.pages_with.get_mut(&word).expect("a counted word");
+                *left -= 1;
+                if *left == 0 {
+                    counts.pages_with.remove(&word);
+                }
+            }
+            counts.total -= std::mem::take(&mut counts.lengths[page]);
+            counts.pages -= 1;
+        }
+        counts
     }
 }
 
@@ -84,6 +105,8 @@ impl WordCounts {
 struct End {
     page: PageIx,
     neighbours: Vec<PageIx>,
+    /// The same as 32-bit indices, for [`ItemView`].
+    indices: Vec<u32>,
     text: Vec<String>,
     title_tokens: Vec<String>,
     names_other: bool,
@@ -191,7 +214,42 @@ impl View<'_> {
     /// If the corpus has 2³² pages or more.
     #[must_use]
     pub fn pages_counted(&self) -> u32 {
-        u32::try_from(self.counts.lengths.len() - 2).expect("fewer than 2^32 pages")
+        u32::try_from(self.counts.pages - 2).expect("fewer than 2^32 pages")
+    }
+}
+
+/// The methods' window on a view: all of it, and nothing else.
+impl ItemView for View<'_> {
+    fn degree(&self, p: u32) -> u32 {
+        self.end(p as PageIx).indices.len() as u32
+    }
+
+    fn neighbours(&self, p: u32) -> &[u32] {
+        &self.end(p as PageIx).indices
+    }
+
+    fn text(&self, p: u32) -> &[String] {
+        self.text(p as PageIx)
+    }
+
+    fn title_tokens(&self, p: u32) -> &[String] {
+        self.title_tokens(p as PageIx)
+    }
+
+    fn doc_freq(&self, token: &str) -> u32 {
+        self.doc_freq(token)
+    }
+
+    fn avgdl(&self) -> f64 {
+        self.avgdl()
+    }
+
+    fn pages_counted(&self) -> u32 {
+        self.pages_counted()
+    }
+
+    fn names_other(&self, p: u32) -> bool {
+        self.names_other(p as PageIx)
     }
 }
 
@@ -225,6 +283,8 @@ pub struct Views<'s> {
     graph: &'s LinkGraph,
     counts: WordCounts,
     title_tokens: Vec<Vec<String>>,
+    /// Pages left out of the corpus altogether (section 11).
+    left_out: Vec<bool>,
 }
 
 impl<'s> Views<'s> {
@@ -252,7 +312,40 @@ impl<'s> Views<'s> {
             graph,
             counts: WordCounts::new(texts),
             title_tokens,
+            left_out: vec![false; texts.len()],
         }
+    }
+
+    /// The views of the corpus without some pages (section 11): they are no
+    /// neighbours, and `df`, `avgdl` and `M` do not count them. Page numbers and
+    /// the edits of items stay as they are.
+    ///
+    /// # Panics
+    /// If `left_out` does not hold one entry per page. A view of an item on a
+    /// page left out panics too.
+    #[must_use]
+    pub fn without(&self, left_out: &[bool]) -> Self {
+        assert_eq!(left_out.len(), self.texts.len(), "one entry per page");
+        Self {
+            corpus: self.corpus,
+            texts: self.texts,
+            graph: self.graph,
+            counts: self.counts.without(left_out),
+            title_tokens: self.title_tokens.clone(),
+            left_out: left_out.to_vec(),
+        }
+    }
+
+    /// The unedited corpus.
+    #[must_use]
+    pub fn corpus(&self) -> &'s Corpus {
+        self.corpus
+    }
+
+    /// The unedited texts.
+    #[must_use]
+    pub fn texts(&self) -> &'s Texts {
+        self.texts
     }
 
     /// The distinct units removed from each end at a level, sorted. At L3 these
@@ -309,15 +402,18 @@ impl<'s> Views<'s> {
             };
             // From L1 on, a wikilink between linked pages is only its label.
             let links_count = level == Level::L0 || !item.linked;
+            assert!(!self.left_out[page], "a view needs its two pages");
+            let neighbours: Vec<PageIx> = self
+                .graph
+                .neighbours(page)
+                .iter()
+                .copied()
+                .filter(|&q| !hidden.contains(&q) && !self.left_out[q])
+                .collect();
             End {
                 page,
-                neighbours: self
-                    .graph
-                    .neighbours(page)
-                    .iter()
-                    .copied()
-                    .filter(|q| !hidden.contains(q))
-                    .collect(),
+                indices: neighbours.iter().map(|&q| q as u32).collect(),
+                neighbours,
                 text: (0..text.units().len())
                     .filter(kept)
                     .flat_map(|unit| text.words(unit).iter().cloned())

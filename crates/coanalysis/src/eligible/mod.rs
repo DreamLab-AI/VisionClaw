@@ -388,6 +388,13 @@ impl<'s> Ground<'s> {
         }
     }
 
+    /// Whether a page falls under exclusion 1 or 2, which concern one page alone
+    /// (section 8.3).
+    #[must_use]
+    pub fn page_excluded(&self, page: PageIx) -> bool {
+        self.equivalent[page] || self.root[page]
+    }
+
     /// The first exclusion of a linked pair, in the order of section 4.3.
     #[must_use]
     pub fn exclusion(&self, a: PageIx, b: PageIx) -> Option<Exclusion> {

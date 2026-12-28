@@ -30,10 +30,35 @@ pub fn shuffle_purpose(shuffle: &str, chain: usize) -> String {
     format!("shuffle/{shuffle}/{chain}")
 }
 
+/// Purpose of one planted leak: `plant/<type>/<k>`, `type` being the plant's name
+/// in section 7.4 in lower case and `k` counted from 0.
+#[must_use]
+pub fn plant_purpose(plant: &str, k: usize) -> String {
+    format!("plant/{plant}/{k}")
+}
+
+/// Purpose of the draws of section 8.3 on the last state of one chain:
+/// `graph/<s>/<r>`.
+#[must_use]
+pub fn graph_purpose(shuffle: &str, chain: usize) -> String {
+    format!("graph/{shuffle}/{chain}")
+}
+
+/// Purpose of the draws of 8.3 on `Γ`, version *all links*.
+pub const GRAPH_ALL: &str = "graph/all";
+
+/// Purpose of the draws of 8.3 on `Γ`, version *eligible links*.
+pub const GRAPH_ELIGIBLE: &str = "graph/eligible";
+
+/// Purpose of the unlinked pairs of section 8.4.
+pub const OPEN: &str = "open";
+
 /// Derives every generator of a run from its master seed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Seeds {
     master: u64,
+    /// Put before every purpose: empty, or `test/rehearsal/`.
+    prefix: &'static str,
 }
 
 impl Default for Seeds {
@@ -47,13 +72,31 @@ impl Seeds {
     /// Seeds derived from `master`.
     #[must_use]
     pub fn new(master: u64) -> Self {
-        Self { master }
+        Self { master, prefix: "" }
+    }
+
+    /// The seeds of a rehearsal: every purpose of the run behind
+    /// `test/rehearsal/`, since tests use purposes that begin with `test/`
+    /// (section 12). No generator of the registered run is ever used on another
+    /// vault, nor one of these on the registered corpus.
+    #[must_use]
+    pub fn rehearsal() -> Self {
+        Self {
+            master: MASTER,
+            prefix: "test/rehearsal/",
+        }
+    }
+
+    /// Whether these are the registered seeds.
+    #[must_use]
+    pub fn are_registered(&self) -> bool {
+        *self == Self::default()
     }
 
     /// The 32-byte seed of a purpose.
     #[must_use]
     pub fn seed(&self, purpose: &str) -> [u8; 32] {
-        Sha256::digest(format!("{RUN}|{}|{purpose}", self.master)).into()
+        Sha256::digest(format!("{RUN}|{}|{}{purpose}", self.master, self.prefix)).into()
     }
 
     /// The generator of a purpose, at the start of ChaCha stream 0.
@@ -111,5 +154,10 @@ mod tests {
             first(seeds.generator("a")),
             first(Seeds::new(1).generator("a"))
         );
+        assert_eq!(
+            first(Seeds::rehearsal().generator("a")),
+            first(seeds.generator("test/rehearsal/a"))
+        );
+        assert!(seeds.are_registered() && !Seeds::rehearsal().are_registered());
     }
 }

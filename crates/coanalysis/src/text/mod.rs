@@ -29,6 +29,7 @@ mod table;
 mod units;
 
 use std::collections::BTreeMap;
+use std::ops::Range;
 
 use rayon::prelude::*;
 
@@ -38,7 +39,7 @@ pub use table::{NameTable, PageNames};
 pub use units::{following_unit, split_units, Unit, UnitKind};
 
 use crate::corpus::{Corpus, PageIx};
-use crate::names::fold_tokens;
+use crate::names::{fold_tokens, fold_tokens_at};
 
 /// Fewest characters of a token of a page's text (section 6).
 pub const SHORTEST_WORD: usize = 2;
@@ -50,6 +51,55 @@ pub fn text_tokens(reading: &str) -> Vec<String> {
     let mut tokens = fold_tokens(&without_urls(reading));
     tokens.retain(|t| t.len() >= SHORTEST_WORD);
     tokens
+}
+
+/// What stands for a name in [`masked_tokens`] (section 7.2). No folded token has
+/// capitals, so it can be mistaken for none.
+pub const PAGE_NAME: &str = "PAGENAME";
+
+/// The folded tokens of a reading, one-character ones included, with every name
+/// of any public page replaced by one [`PAGE_NAME`] (section 7.2).
+///
+/// A name is a name match, or the label of a wikilink that resolves to a public
+/// page, which section 3 makes a name in that link. Names that share a
+/// character are replaced together by one token, so that no part of either is
+/// left.
+#[must_use]
+pub fn masked_tokens(reading: &Reading, names: &NameTable) -> Vec<String> {
+    let mut places = names.name_places(&reading.text);
+    places.extend(
+        reading
+            .links
+            .iter()
+            .filter(|link| link.page.is_some() && !link.range.is_empty())
+            .map(|link| link.range.clone()),
+    );
+    places.sort_unstable_by_key(|place| (place.start, place.end));
+    let mut merged: Vec<Range<usize>> = Vec::with_capacity(places.len());
+    for place in places {
+        match merged.last_mut() {
+            Some(last) if place.start < last.end => last.end = last.end.max(place.end),
+            _ => merged.push(place),
+        }
+    }
+    let mut out = Vec::new();
+    let mut masks = merged.into_iter().peekable();
+    // Whether the mask in front has been written.
+    let mut written = false;
+    for (at, token) in fold_tokens_at(&reading.text) {
+        while masks.next_if(|mask| mask.end <= at.start).is_some() {
+            written = false;
+        }
+        if masks.peek().is_some_and(|mask| mask.start < at.end) {
+            if !written {
+                out.push(PAGE_NAME.to_owned());
+                written = true;
+            }
+        } else {
+            out.push(token);
+        }
+    }
+    out
 }
 
 /// A unit that names a page, and how.
