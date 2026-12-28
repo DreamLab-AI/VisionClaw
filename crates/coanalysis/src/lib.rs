@@ -10,6 +10,14 @@
 //! * [`inferred`] is the only part that uses `crates/vault`.
 //! * [`report`] renders the counts as Markdown.
 //!
+//! Three modules carry the statistics of `PROTOCOL-DRAFT.md`. They take plain
+//! indices and scores, read no file and know nothing of [`corpus`]:
+//!
+//! * [`seeds`] gives each purpose its own generator.
+//! * [`stats`] has the AUC, the page bootstrap, the top-K share and the labels.
+//! * [`shuffle`] has the link shuffles, their mixing rule and the comparison
+//!   with the real graph.
+//!
 //! Nothing here writes to the corpus.
 
 #![forbid(unsafe_code)]
@@ -21,6 +29,9 @@ pub mod corpus;
 pub mod inferred;
 pub mod names;
 pub mod report;
+pub mod seeds;
+pub mod shuffle;
+pub mod stats;
 
 /// SHA-256 over this crate's sources and `vault-core`'s, taken at build time.
 pub const SOURCE_DIGEST: &str = env!("COANALYSIS_SOURCE_DIGEST");

@@ -15,6 +15,11 @@ publish = false
 vault-core = { path = "../vault-core" }
 # Used by `src/inferred.rs` alone, for the structural subclass closure.
 vault = { path = "../vault", default-features = false }
+# Seeded generators (PROTOCOL-DRAFT section 12). The 0.8 line, already in the
+# lockfile; its integer draws are part of the registered procedure.
+rand = { version = "0.8", default-features = false }
+rand_chacha = "0.3"
+rayon = "1"
 regex = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
