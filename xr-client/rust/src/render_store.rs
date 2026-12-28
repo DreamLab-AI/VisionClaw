@@ -2320,6 +2320,23 @@ impl RenderStore {
         &self.render_positions
     }
 
+    /// Box `[min, max]` of the nodes the last pack of the active slot drew, from the positions it
+    /// has just written: no look-up per node, unlike `full_aabb_of`. `None` when it drew none.
+    pub fn drawn_aabb(&self) -> Option<[f32; 6]> {
+        let mut lo = [f32::INFINITY; 3];
+        let mut hi = [f32::NEG_INFINITY; 3];
+        for p in &self.render_positions {
+            if !p.iter().all(|c| c.is_finite()) {
+                continue;
+            }
+            for a in 0..3 {
+                lo[a] = lo[a].min(p[a]);
+                hi[a] = hi[a].max(p[a]);
+            }
+        }
+        (lo[0] <= hi[0]).then_some([lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]])
+    }
+
     /// Ids drawn by the last node pack into pack slot `slot`, read without selecting it (the
     /// per-volume interaction ray, ADR-2159 D4). The active slot reads the live fields; a
     /// parked slot reads its parked copy; a slot never packed, or dropped, reads empty.
@@ -5215,6 +5232,24 @@ mod tests {
         assert!(lod
             .chunks_exact(16)
             .any(|e| joins(e, rep, l.position_of(4))));
+    }
+
+    /// The box of a pack is that of what it drew: it follows moved nodes on a reused plan, and is
+    /// the same as looking every node up.
+    #[test]
+    fn the_drawn_box_follows_the_nodes_of_the_last_pack() {
+        let (mut s, ids, _) = chain_store();
+        assert_eq!(s.drawn_aabb(), None, "nothing is packed yet");
+        for frame in 0..3 {
+            s.upsert(3, [30.0, 7.0 * frame as f32, -frame as f32], 0, 0.0, 0.0);
+            let _ = s.build_node_buffer_lod(&ids, 1.0, 0.7, 1.9, [0.0; 3], 2, f32::INFINITY);
+            let looked_up =
+                crate::binary_protocol::full_aabb_of(&ids, &[], |id| Some(s.position_of(id)));
+            assert!(looked_up.is_some());
+            assert_eq!(s.drawn_aabb(), looked_up, "frame {frame}");
+        }
+        let _ = s.build_node_buffer_lod(&[], 1.0, 0.7, 1.9, [0.0; 3], 2, f32::INFINITY);
+        assert_eq!(s.drawn_aabb(), None, "an empty pack has no box");
     }
 
     /// Far-tier ribbons are re-transformed half per frame (`pack_edges_lod`), so after the

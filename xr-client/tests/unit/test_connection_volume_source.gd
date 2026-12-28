@@ -71,6 +71,10 @@ class FakeClassClient:
 		builds.append(["nodes", slot_now, ids, comp, cam, cap, near])
 		return _buf(2, 20)
 
+	func drawn_aabb() -> PackedFloat32Array:
+		var packs: Array = builds.filter(func(b: Array) -> bool: return b[0] == "nodes")
+		return render_aabb_ids(packs[-1][2], PackedInt32Array())
+
 	func impostor_node_buffer() -> PackedFloat32Array:
 		return _buf(3, 20)
 
