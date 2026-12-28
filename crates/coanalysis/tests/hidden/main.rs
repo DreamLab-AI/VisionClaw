@@ -3,6 +3,7 @@
 
 mod cost;
 mod eligible;
+mod glue;
 mod matching;
 mod residue;
 mod text;

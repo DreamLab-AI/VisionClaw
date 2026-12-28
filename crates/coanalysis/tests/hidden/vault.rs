@@ -36,6 +36,12 @@ impl Vault {
         self
     }
 
+    /// The same vault with only the pages whose file stem passes.
+    pub fn keep(mut self, passes: impl Fn(&str) -> bool) -> Self {
+        self.pages.retain(|(stem, _, _)| passes(stem));
+        self
+    }
+
     pub fn allow(mut self, a: &str, b: &str) -> Self {
         let _ = writeln!(self.allow, "- [{a}, {b}]");
         self
