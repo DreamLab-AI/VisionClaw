@@ -147,7 +147,7 @@ impl HoldRegistry {
     /// Release every hold not written for longer than `max_age`. This is the backstop for a
     /// release that never arrives or arrives before the hold it ends (the two travel as separate
     /// futures); the connection's own timeout normally gets there first. Returns each node freed.
-    pub fn expire(&mut self, now: Instant, max_age: Duration) -> Vec<(u32, Release)> {
+    pub fn expire(&mut self, now: Instant, max_age: Duration) -> Vec<(u32, u64, Release)> {
         let stale: Vec<(u32, u64)> = self
             .held
             .iter()
@@ -162,7 +162,7 @@ impl HoldRegistry {
             .retain(|_, f| now.saturating_duration_since(f.used) <= max_age);
         stale
             .into_iter()
-            .map(|(n, h)| (n, self.end(h, n)))
+            .map(|(n, h)| (n, h, self.end(h, n)))
             .collect()
     }
 
@@ -414,7 +414,7 @@ mod tests {
         let out = r.expire(t0 + Duration::from_secs(6), Duration::from_secs(5));
         assert_eq!(
             out,
-            vec![(1, Release::Rejoined)],
+            vec![(1, A, Release::Rejoined)],
             "only the stale hold goes"
         );
         assert!(!r.positions().contains_key(&1));
@@ -428,7 +428,7 @@ mod tests {
         r.pin(3, [0.0; 3]);
         r.hold(A, 3, [1.0; 3], t0);
         let out = r.expire(t0 + Duration::from_secs(10), Duration::from_secs(5));
-        assert_eq!(out, vec![(3, Release::KeptPinned)]);
+        assert_eq!(out, vec![(3, A, Release::KeptPinned)]);
         assert!(r.positions().contains_key(&3));
     }
 
@@ -505,7 +505,7 @@ mod tests {
         assert!(r.expire(at_7, Duration::from_secs(5)).is_empty(), "in use");
         assert_eq!(
             r.expire(later + Duration::from_secs(6), Duration::from_secs(5)),
-            vec![(6, Release::Rejoined)]
+            vec![(6, A, Release::Rejoined)]
         );
         r.hold(A, 5, [3.0; 3], later);
         assert_eq!(r.holder_of(5), Some(A));
@@ -566,7 +566,7 @@ mod tests {
         );
         assert_eq!(
             r.expire(t0 + Duration::from_secs(6), Duration::from_secs(5)),
-            vec![(6, Release::Rejoined)]
+            vec![(6, A, Release::Rejoined)]
         );
         assert!(
             r.former.is_empty(),

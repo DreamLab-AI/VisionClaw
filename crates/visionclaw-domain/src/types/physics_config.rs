@@ -215,6 +215,7 @@ fn default_axis_compression_z() -> f32 {
 #[derive(Debug, Serialize, Deserialize, Clone, Default, Type, Validate)]
 #[serde(rename_all = "camelCase")]
 pub struct AutoPauseConfig {
+    /// Read by nothing, kept because stored documents have it: `pause_on_equilibrium` decides.
     #[serde(alias = "enabled")]
     pub enabled: bool,
     #[validate(range(min = 0.0, max = 10.0))]
@@ -226,8 +227,12 @@ pub struct AutoPauseConfig {
     #[validate(range(min = 0.0, max = 1.0))]
     #[serde(alias = "equilibrium_energy_threshold")]
     pub equilibrium_energy_threshold: f32,
+    /// Stop calculating a layout that has settled, until something changes (both panels' "Rest when
+    /// settled").
     #[serde(alias = "pause_on_equilibrium")]
     pub pause_on_equilibrium: bool,
+    /// Read by nothing, kept because stored documents have it: taking hold of a node always starts
+    /// a resting layout.
     #[serde(alias = "resume_on_interaction")]
     pub resume_on_interaction: bool,
 }
@@ -242,7 +247,7 @@ impl AutoPauseConfig {
             equilibrium_velocity_threshold: 0.1,
             equilibrium_check_frames: 30,
             equilibrium_energy_threshold: 0.01,
-            pause_on_equilibrium: false,
+            pause_on_equilibrium: true,
             resume_on_interaction: true,
         }
     }

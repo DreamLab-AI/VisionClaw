@@ -532,6 +532,7 @@ pub fn physics_fields_json() -> serde_json::Value {
     super::semantic_config::sort_keys(serde_json::json!({
         "generatedFrom": "visionclaw_domain::types::physics_fields::PHYSICS_FIELDS",
         "defaults": defaults,
+        "autoPause": { "pauseOnEquilibrium": stored.auto_pause.pause_on_equilibrium },
         "fields": fields,
         "layoutModes": LayoutMode::ALL,
         "spread": spread_json(),

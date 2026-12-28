@@ -18,6 +18,7 @@ var fold_minus: Button = null
 var reset: Button = null
 var physics: Label = null
 var hierarchy: StateButton = null
+var rest: StateButton = null
 var shells: HBoxContainer = null
 var shells_value: Label = null
 var planes: StateButton = null
@@ -55,6 +56,8 @@ func _arrange() -> Control:
 	var motion := _w.stepper("MotionRow", "motion", "Motion", "How lively the layout is: more moves faster and settles later")
 	motion_value = motion.get_node("Value")
 	p.add_child(motion)
+	rest = _w.state("Rest when settled", "rest_toggle", "Stops calculating a settled layout, for everyone, until a node or a force moves. Saves power and heat")
+	p.add_child(rest)
 	var fold := _w.stepper("FoldRow", "fold", "Fold", "Gathers small groups into one node each: 0 shows all, 3 the least")
 	fold_minus = fold.get_child(1)
 	fold_value = fold.get_node("Value")

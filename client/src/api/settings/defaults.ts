@@ -3,6 +3,7 @@
 
 import type { PhysicsSettings, QualityGateSettings, SemanticForceSettings } from './types';
 import semanticDoc from '../../features/control-center/registry/semanticFields.json';
+import physicsDoc from '../../features/control-center/registry/physicsFields.json';
 import headsetDoc from '../../features/control-center/registry/headsetFields.json';
 import { PHYSICS_FIELD_DEFAULTS } from '../../features/control-center/registry/physicsSettings';
 
@@ -26,6 +27,7 @@ export function semanticDefaults(): SemanticForceSettings {
 /** The server's own defaults, from the document its settings table emits. */
 export const DEFAULT_PHYSICS_SETTINGS: Partial<PhysicsSettings> = {
   ...(PHYSICS_FIELD_DEFAULTS as Partial<PhysicsSettings>),
+  autoPause: physicsDoc.autoPause as PhysicsSettings['autoPause'],
   semantic: semanticDefaults(),
 };
 

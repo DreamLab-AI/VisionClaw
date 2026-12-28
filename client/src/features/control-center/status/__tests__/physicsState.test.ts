@@ -60,4 +60,12 @@ describe('describePhysicsState', () => {
     expect(d.label).toBe('Unavailable');
     expect(d.tone).toBe('unknown');
   });
+
+  it('tells a layout that rests by itself from one that is switched off', () => {
+    const still = { ...live, physicsRunning: false, isSettled: true };
+    expect(describePhysicsState({ ...still, switchedOff: false })).toMatchObject({ label: 'Settled', tone: 'settled' });
+    expect(describePhysicsState({ ...still, switchedOff: true }).tone).toBe('paused');
+    expect(describePhysicsState(still).tone, 'an older server does not say').toBe('paused');
+    expect(parsePhysicsState({ settlementState: {}, switchedOff: false })?.switchedOff).toBe(false);
+  });
 });

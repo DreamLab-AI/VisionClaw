@@ -402,6 +402,8 @@ func test_a_layout_that_stands_still_without_a_pause_says_why() -> void:
 	assert_string_contains(said.call({"engineMissing": false, "engineFailed": true, "physicsRunning": true}), "had errors")
 	assert_eq(said.call({"engineMissing": false, "engineFailed": false}), "paused")
 	assert_eq(said.call({}), "paused", "an older server gives neither")
+	assert_eq(said.call({"switchedOff": true}), "paused")
+	assert_string_contains(said.call({"switchedOff": false}), "at rest until something changes")
 	assert_eq(said.call({"engineMissing": null, "engineFailed": "no"}), "paused")
 	assert_eq(said.call({"telemetryLive": false, "engineMissing": true}), "GPU not reporting", "nobody answered for it")
 

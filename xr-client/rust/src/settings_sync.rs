@@ -149,6 +149,8 @@ pub struct PhysicsView {
     pub temperature: Option<f32>,
     /// Whether `global_speed` is the number that sets the pace (`adaptiveSpeed`).
     pub adaptive_speed: Option<bool>,
+    /// Whether a settled layout is paused (`autoPause.pauseOnEquilibrium`).
+    pub rest_when_settled: Option<bool>,
     pub dag_bias_k: Option<f32>,
     pub dag_level_distance: Option<f32>,
     pub plane_bias_k: Option<f32>,
@@ -173,6 +175,9 @@ impl PhysicsView {
             damping: num(v.get("damping")),
             temperature: num(v.get("temperature")),
             adaptive_speed: v.get("adaptiveSpeed").and_then(Value::as_bool),
+            rest_when_settled: v
+                .pointer("/autoPause/pauseOnEquilibrium")
+                .and_then(Value::as_bool),
             dag_bias_k: num(v.get("dagBiasK")),
             dag_level_distance: num(v.get("dagLevelDistance")),
             plane_bias_k: num(v.get("planeBiasK")),
@@ -194,6 +199,10 @@ impl PhysicsView {
             (
                 "adaptive_speed",
                 self.adaptive_speed.map(|on| on as u8 as f32),
+            ),
+            (
+                "rest_when_settled",
+                self.rest_when_settled.map(|on| on as u8 as f32),
             ),
             ("dag_bias_k", self.dag_bias_k),
             ("dag_level_distance", self.dag_level_distance),
@@ -748,7 +757,7 @@ mod tests {
     #[test]
     fn physics_view_takes_present_numeric_fields_only() {
         let v = PhysicsView::parse(
-            r#"{"repelK":250.5,"restLength":90,"linLogMode":true,"scalingRatio":0.1,"dagBiasK":0.6,"dagLevelDistance":"80","planeSpacing":null,"axisCompressionZ":0.3,"graphSeparationX":250,"damping":0.9}"#,
+            r#"{"repelK":250.5,"restLength":90,"linLogMode":true,"scalingRatio":0.1,"dagBiasK":0.6,"dagLevelDistance":"80","planeSpacing":null,"axisCompressionZ":0.3,"graphSeparationX":250,"damping":0.9,"autoPause":{"enabled":true,"pauseOnEquilibrium":false}}"#,
         )
         .unwrap();
         assert_eq!(v.repel_k, Some(250.5));
@@ -761,7 +770,9 @@ mod tests {
         assert_eq!(v.plane_bias_k, None);
         assert_eq!(v.axis_compression_z, Some(0.3));
         assert_eq!((v.damping, v.global_speed), (Some(0.9), None));
-        assert_eq!(v.fields().len(), 7, "a retired graphSeparationX is ignored");
+        assert_eq!(v.rest_when_settled, Some(false));
+        assert!(v.fields().contains(&("rest_when_settled", 0.0)));
+        assert_eq!(v.fields().len(), 8, "a retired graphSeparationX is ignored");
         assert!(v.fields().iter().all(|(k, _)| !k.contains("separation")));
         assert!(PhysicsView::parse("[1]").is_none());
         assert!(PhysicsView::parse("<html>").is_none());

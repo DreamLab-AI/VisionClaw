@@ -39,8 +39,9 @@ it('writes the default of every physics setting a panel shows and leaves the hid
   const got = new Map(leaves(written));
   expect([...got.keys()].sort()).toEqual([...new Set(shown)].sort());
   for (const [key, v] of got) if (!key.includes('.')) expect(v, key).toBe(PHYSICS_FIELD_DEFAULTS[key]);
-  for (const hidden of ['ssspEnabled', 'initialNodeLimit', 'iterations', 'autoPause', 'autoBalanceConfig']) {
+  for (const hidden of ['ssspEnabled', 'initialNodeLimit', 'iterations', 'autoBalanceConfig']) {
     expect(written).not.toHaveProperty(hidden);
   }
+  expect(written.autoPause, 'the switch and none of its hidden thresholds').toEqual({ pauseOnEquilibrium: true });
   expect(shownPhysicsDefaults()).toEqual(written);
 });

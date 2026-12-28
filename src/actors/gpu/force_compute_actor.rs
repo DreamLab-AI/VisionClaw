@@ -511,6 +511,28 @@ impl ForceComputeActor {
         }
     }
 
+    /// Nothing asks for further steps, so a settled layout may be paused: see
+    /// `PhysicsStepCompleted::may_rest`.
+    fn may_rest(&self, now: Instant) -> bool {
+        self.stability_warmup_remaining == 0
+            && self.pending_impulse == 0.0
+            && !self.holds.any_held()
+            && self.release_settle_until.is_none_or(|until| now >= until)
+    }
+
+    /// Ask for steps if the orchestrator has paused the settled layout. A grab asks for them
+    /// itself; this is for a hand that goes on with a hold which had expired in the meantime.
+    fn resume_if_resting(&self, reason: &str) {
+        if !self.settle_paused || self.is_frozen() {
+            return;
+        }
+        if let Some(ref orchestrator) = self.physics_orchestrator_addr {
+            orchestrator.do_send(crate::actors::messages::ForceResumePhysics {
+                reason: reason.to_string(),
+            });
+        }
+    }
+
     /// The user's freeze switch (`physics.enabled`) is off and the graph is laid out: no step runs
     /// and no node moves, except a held one (`HELD_NODES_MOVE_WHILE_FROZEN`).
     fn is_frozen(&self) -> bool {
@@ -818,6 +840,7 @@ impl ForceComputeActor {
             iterations: u64::from(self.gpu_state.iteration_count),
             engine_missing: self.is_without_engine(),
             engine_failed: self.has_failed(),
+            switched_off: !self.simulation_params.enabled,
         }
     }
 
@@ -849,6 +872,7 @@ impl ForceComputeActor {
         }
         if outcomes.iter().any(|r| *r != Release::Ignored) {
             self.begin_release_settle();
+            self.resume_if_resting("a node was let go");
         }
     }
 
@@ -857,12 +881,14 @@ impl ForceComputeActor {
     /// reheat and at the raised speed for ever. On a timer, not in the step: with physics off there
     /// are no steps.
     fn expire_holds(&mut self, now: Instant) {
-        let expired: Vec<Release> = self
-            .holds
-            .expire(now, HOLD_EXPIRY)
-            .into_iter()
-            .map(|(_, r)| r)
-            .collect();
+        let mut expired: Vec<Release> = Vec::new();
+        for (node_id, holder, release) in self.holds.expire(now, HOLD_EXPIRY) {
+            expired.push(release);
+            // The orchestrator counts holds too, and never pauses the layout while it knows of one.
+            if let Some(ref orchestrator) = self.physics_orchestrator_addr {
+                orchestrator.do_send(crate::actors::messages::HoldExpired { node_id, holder });
+            }
+        }
         if !expired.is_empty() {
             warn!(
                 "ForceComputeActor: {} hold(s) expired after {:?} without an update; released",
@@ -2505,6 +2531,7 @@ impl Handler<ComputeForces> for ForceComputeActor {
                         iteration: $self.gpu_state.iteration_count,
                         kinetic_energy: f64::MAX, // Unknown — don't trigger false convergence
                         skipped: true, // benign skip, NOT a GPU failure — must not trip the breaker
+                        may_rest: false,
                     });
                 }
             };
@@ -3114,6 +3141,7 @@ impl Handler<ComputeForces> for ForceComputeActor {
                                     iteration: actor.gpu_state.iteration_count,
                                     kinetic_energy: mean_energy,
                                     skipped: false,
+                                    may_rest: actor.may_rest(Instant::now()),
                                 });
                             }
 
@@ -3135,6 +3163,7 @@ impl Handler<ComputeForces> for ForceComputeActor {
                                     iteration: actor.gpu_state.iteration_count,
                                     kinetic_energy: f64::MAX,
                                     skipped: false, // real GPU compute failure
+                                    may_rest: false,
                                 });
                             }
 
@@ -3157,6 +3186,7 @@ impl Handler<ComputeForces> for ForceComputeActor {
                             iteration: actor.gpu_state.iteration_count,
                             kinetic_energy: f64::MAX,
                             skipped: false, // real GPU access failure
+                            may_rest: false,
                         });
                     }
 
@@ -3610,8 +3640,17 @@ impl Handler<UpdateClusteringParams> for ForceComputeActor {
     type Result = Result<(), String>;
 
     fn handle(&mut self, msg: UpdateClusteringParams, _ctx: &mut Self::Context) -> Self::Result {
+        // The next community pass uses them, and there is none while the layout rests.
+        let changed = self.clustering.as_ref().is_some_and(|now| {
+            (&now.algorithm, now.resolution, now.iterations)
+                != (&msg.algorithm, msg.resolution, msg.iterations)
+        });
         self.clustering = Some(msg);
-        self.apply_clustering()
+        self.apply_clustering()?;
+        if changed {
+            self.wake("community settings", WAKE_STEPS);
+        }
+        Ok(())
     }
 }
 
@@ -3772,6 +3811,7 @@ impl Handler<HoldNodes> for ForceComputeActor {
         self.reheat_factor = 0.0;
         self.pending_impulse = 0.0;
         self.release_settle_until = None;
+        self.resume_if_resting("a node is held");
         // No step will show the move while the layout is frozen.
         self.publish_frozen_frame(false);
         MessageResult(refused)
@@ -8177,6 +8217,51 @@ mod wake_tests {
             .unwrap();
             assert!(warmup(&a).await > 0);
         }
+    }
+
+    /// Changed community settings act at the next community pass, and a resting layout has none.
+    #[actix::test]
+    async fn changed_community_settings_wake() {
+        let a = ForceComputeActor::headless().start();
+        let set = |resolution| UpdateClusteringParams {
+            algorithm: "leiden".into(),
+            resolution,
+            iterations: 50,
+        };
+        settle(&a).await;
+        a.send(set(1.0)).await.unwrap().unwrap();
+        assert_eq!(warmup(&a).await, 0, "the first ones come at start-up");
+        a.send(set(1.0)).await.unwrap().unwrap();
+        assert_eq!(warmup(&a).await, 0, "the same again");
+        a.send(set(1.5)).await.unwrap().unwrap();
+        assert!(warmup(&a).await > 0);
+    }
+
+    /// What `PhysicsStepCompleted::may_rest` says while a wake is worked off, while somebody holds
+    /// a node, and just after the last of two hands let go.
+    #[test]
+    fn a_layout_may_rest_once_nothing_is_under_way() {
+        let mut a = ForceComputeActor::headless();
+        let now = Instant::now();
+        a.stability_warmup_remaining = 0;
+        assert!(a.may_rest(now));
+        a.wake("test", 2);
+        assert!(!a.may_rest(now), "a change is worked in");
+        a.stability_warmup_remaining = 0;
+
+        a.holds.hold(1, 7, [1.0; 3], now);
+        a.holds.hold(2, 8, [2.0; 3], now);
+        assert!(!a.may_rest(now));
+        let first = a.holds.release(1, 7);
+        a.after_release(&[first]);
+        assert!(!a.may_rest(now), "the second person still holds");
+        let second = a.holds.release(2, 8);
+        a.after_release(&[second]);
+        assert!(!a.may_rest(now), "just let go");
+        let later = now + RELEASE_SETTLE_WINDOW * 2;
+        assert!(!a.may_rest(later), "its kick has not been given");
+        a.pending_impulse = 0.0;
+        assert!(a.may_rest(later));
     }
 }
 

@@ -1,10 +1,11 @@
 ---
 title: XR Client Architecture
 doc_id: VC-XR
-version: 0.1.72
+version: 0.1.73
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.73 (2026-12-28): Layout › Arrange gains \"Rest when settled\", for everyone, and the physics line tells a layout that rests by itself from one that is switched off (ADR-2169 item 16). No invariant changed."
   - "0.1.72 (2026-12-28): the Godot 4.8 cutover paragraph no longer promises a return to 4.6.1 (ADR-2165). No invariant changed."
   - "0.1.71 (2026-12-28): the hierarchy-label row of the 2026-09-04 closeout says what the code has done since the ADR-2035 amendment. No rule changed."
   - "0.1.70 (2026-12-26): over a network without encryption no task for an agent is offered or asked for (ADR-2262, decision 11 as amended). The headset used to ask such a server about its last task, and the refusal turned Voice off. Rust and headless GUT evidence only."
@@ -1363,7 +1364,7 @@ of its own (`PLACES`), each page of which names the sections its controls belong
   memory answers too.
 - **For everyone.** Reset layout always takes two presses. Agent demo and Arrange round it take one only when the
   room has said that nobody else is in it, else two: while it is not connected or has not answered, others may be there, and the button, the
-  header and the Room place say so. Layout mode, rings and forces take one and say "for everyone".
+  header and the Room place say so. Layout mode, Rest when settled, rings and forces take one and say "for everyone".
 - **Fit view** undoes the two-hand turn and scale, which Reset layout leaves alone, and refits the box in focus. It does not touch
   the physics layout. In a room it puts the room back to its own size and place, in the dark, and the ring keeps its own turn and scale.
 - **A state** always looks the same: name left, sign and word right (☑ On, ☐ Off, a value, or a dash and why not). The chosen place and

@@ -138,7 +138,7 @@ visualisation:
           equilibriumVelocityThreshold: 0.1
           equilibriumCheckFrames: 30
           equilibriumEnergyThreshold: 0.01
-          pauseOnEquilibrium: false
+          pauseOnEquilibrium: true
           resumeOnInteraction: true
         # Physics defaults recalibrated for the ~10.7k-node post-fold graph
         # (low-fan-out wikilink stubs are folded into weights+springs, not nodes).
@@ -270,7 +270,7 @@ visualisation:
           equilibriumVelocityThreshold: 0.05
           equilibriumCheckFrames: 60
           equilibriumEnergyThreshold: 0.005
-          pauseOnEquilibrium: false
+          pauseOnEquilibrium: true
           resumeOnInteraction: true
         boundsSize: 400.0
         separationRadius: 2.1155233

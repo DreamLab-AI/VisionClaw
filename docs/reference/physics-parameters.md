@@ -363,6 +363,25 @@ stored settings.
 
 ---
 
+## Rest when settled
+
+`autoPause.pauseOnEquilibrium` (on by default; "Rest when settled" in both panels, shared by everyone) stops the
+steps of a settled layout until something changes it (ADR-2169 item 16).
+
+| Stored key | Default | Meaning |
+|---|---|---|
+| `autoPause.pauseOnEquilibrium` | **true** | the switch |
+| `autoPause.equilibriumEnergyThreshold` | **0.01** | mean kinetic energy below which a step counts as still |
+| `autoPause.equilibriumCheckFrames` | **30** | still steps in a row before it rests; 50 times as many for a graph without links |
+
+Steps are counted only while nothing is under way: no wake being worked in, no node held, and not in the 2 s after
+a release. Taking hold of a node, a changed force, mode, constraint, pin or community setting, a new graph, a reset
+and switching physics on all start it again. `autoPause.enabled`, `equilibriumVelocityThreshold` and
+`resumeOnInteraction` are kept in stored documents and read by nothing.
+
+`GET /api/graph/settlement` then says `physicsRunning` false, `isSettled` true and `switchedOff` false; with physics
+switched off, `switchedOff` is true.
+
 ## FastSettle vs Continuous
 
 Physics runs in one of two modes set by `SettleMode` in `SimulationParams`.
@@ -377,7 +396,7 @@ Physics runs in one of two modes set by `SettleMode` in `SimulationParams`.
   restarting the settle.
 
 **Continuous** (`SettleMode::Continuous`)
-- Fires at ~60 fps indefinitely.
+- Fires at ~60 fps until the layout has settled ([Rest when settled](#rest-when-settled)), or for ever with that off.
 - For live responsiveness over convergence (e.g. interactive graph edits).
 - Parameter changes take effect on the next tick with no reheat.
 

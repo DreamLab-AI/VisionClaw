@@ -22,7 +22,8 @@ export interface PhysicsSettings {
   };
   autoPause: {
     enabled: boolean;
-    inactivityThresholdMs: number;
+    /** Stop calculating a settled layout until something changes. */
+    pauseOnEquilibrium: boolean;
   };
   dt: number;
   iterations: number;
