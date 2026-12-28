@@ -50,7 +50,7 @@ pending ──approve──▶ approved ──PR opened──▶ elevating ─�
    │                     │                       └──closed unmerged──▶ abandoned
    ├──reject──▶ rejected      ├──amend/delegate──▶ reviewed
    ├──31402 publish failed──▶ publish_failed
-   └──unanswered past TTL──▶ expired (with a kind-31404 receipt)
+   └──request never confirmed by the relay──▶ publish_failed
 ```
 
 Three orderings are policy, not incident:
@@ -75,14 +75,20 @@ boundary is testable without a relay, a GitHub token or an actor system:
 - `elevating` with a PR url → re-arm the GOV-2 merge poll.
 - `approved` (or a half-written `elevating`) with no PR url → re-open the corpus
   PR; the draft is durable, so it need not be re-derived.
-- `pending` within `OPEN_CASE_TTL` (14 days) → re-arm the case so a late
-  kind-31403 is still matched.
-- `pending` / `approved` past the TTL → expire with a kind-31404 receipt plus a
-  terminal durable status.
+- `pending` → re-arm the case so a late kind-31403 is still matched, however
+  old it is (amendment of 2026-12-28 below).
 
 A case tracking an open PR is **never** expired: a long-lived PR is legitimate
 work the merge poll owns, and expiring it would fabricate a terminal state git
 disagrees with.
+
+## Amendment, 2026-12-28: no case is closed for its age
+
+Owner decision: "drop expiries for now." The 14-day limit (`OPEN_CASE_TTL`), its sweep at boot and in the cycle, and its receipts are gone from both elevation actors. A case is closed by a decision, by the unconfirmed-request bound (a request the relay never confirmed), or by the visibility rule. Rows already `expired` are read as before, keep their status and are proposed again as before; no stored data is migrated or reopened. It may come back: ADR-2238 names the commit that holds the sweep.
+
+Because an approval can now arrive long after the case was opened, the pull request is opened only where nothing would be written over. Before a branch or pull request is made, the path is read on the base branch at the commit the branch is made from; only `404` counts as absent. A page there, or (for class elevation) an authored class page of the same name or IRI under another file, ends the case `failed` with that reason. An unreadable base keeps the approval for a later try. The case's own merged pull request is recognised as its result (`github_pr_service.rs`).
+
+Consequences. Unanswered cases hold their places in the open-case budget until someone answers them, so a full budget proposes nothing new. A `pending` row that records no request can bind no decision and now stays `pending`. A decision record written again under another file name is not detected.
 
 ## Consequences
 

@@ -632,6 +632,15 @@ A supersession is judged by the same function, so one signed after expiry is tak
 
 The rule reaches back to pages already written: one written for a case whose decision, or whose later approval, was signed after expiry is reported by `vault apply`'s re-check and by `vault verify` as "decided after the proposal expired", apart from a forged or a withdrawn decision, and nothing is written over that change. It does not count as in force for any new application. What the owner can do: take the change and its stamp out of the page, propose it afresh in its own words (the same words name the same case, which is spent) and approve it before it expires.
 
+## Amendment, 2026-12-28: expiries dropped
+
+Owner decision: "drop expiries for now." It may come back (ADR-2238 names the commit).
+
+- No new proposal carries `stale_after`: `vault propose` writes none, and the field is left out, never `null`. `nostr-bbs-core`'s rule is that a request without it never expires. The proposal digest and case id never covered it.
+- No case is closed for its age. This replaces "open-case TTL" wherever the notes above give it: the `pending` to `expired` row of the transition table now stands for the unconfirmed-request bound and the visibility rule, and boot expiry (item 8, `expire_if_pending`) is gone. The request journal still removes a request that no case references after 14 days.
+- The expiry check of the amendment above is kept **only for proposals already sent with a `stale_after`**: the date is inside a signed request and the forum judges by it, so VisionClaw gives the same answer. It is judged from the request the case is bound to now. When `vault apply` rebinds a case to a newer request, the stored proposal is replaced with that request's, so a proposal posted again without a date never expires. A stored proposal without the field takes any decision; a stored date that cannot be read still takes only a rejection. A change to redo after a late decision is proposed afresh and has no expiry.
+- `ontomark apply` needs `ontomark` 0.17.3 or later, whose `PatchProposal` accepts a proposal without `stale_after` (it still refuses a changed page as `STALE`). <!-- ontomark-optional-stale-after: 0.17.3 -->
+
 ## Amendment, 2026-12-28: informational items of item 10.5, and the drive under test
 
 The subject of a row whose body cannot be read is no longer picked again each cycle. The test-only store methods are already compiled for tests only. What remains of that item is the admission divergence, which stays a residual to accept knowingly. The drive's application step is now a function of its own (`apply_approved`), so tests run what the actor runs: an approval recorded by the relay intake, one recorded by the decide route, and one the store refused (no pull request).

@@ -63,14 +63,13 @@ the Trust Variance human-outcome series **and from both terms** of HITL
 Precision, so a window of gate rejections reports no value rather than a
 precision no human earned.
 
-**Case recovery (FR4.5).** `OPEN_CASE_TTL` is 14 days, matching
-`decision_elevation_actor`. Boot reconciliation runs before the first cycle:
-durable `pending` rows rehydrate into the working set, and anything past the TTL
-is closed with a kind-31404 `elevation_expired` receipt plus a terminal durable
-status that is not conditional on the receipt publishing. A row with no draft is
+**Case recovery (FR4.5).** Boot reconciliation runs before the first cycle:
+durable `pending` rows rehydrate into the working set. No case is closed for its
+age (*amended 2026-12-28*, owner: "drop expiries for now"; the 14-day limit and
+its sweep are gone, see ADR-2101). A row with no draft is
 never rehydrated — fabricating one would commit text no agent authored.
 *Amended 2026-12-26:* cases carry only what everybody may see. An open case from before
-that rule is closed at boot and its concept is proposed anew. A case past the TTL that the
+that rule is closed at boot and its concept is proposed anew. A closed case that the
 forum may not have gets no receipt unless its text can be shown to be for everybody.
 
 **The rationale gate runs on the server (FR2.2).** A client-side gate is a

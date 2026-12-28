@@ -104,7 +104,8 @@ SQLite databases (the five below, `shares.sqlite3` included since 2026-11-06) in
   it waits for its confirmation (confirmable for 60 s, `PROPOSAL_LIFE`), until it
   is replaced or declined or the socket closes; once confirmed, as the asker's
   last task (`ForumTasks`), with no time limit, until their next confirmed task
-  or a restart.
+  or a restart. A confirmed task that is then dropped or refused stays in that
+  memory too.
 - **A confirmed spoken task goes to the forum.** Its words are the title (cut
   short) and description of a card on the board and the instructions of the
   intent that asks the agent (`src/services/forum_task.rs`). The person signs

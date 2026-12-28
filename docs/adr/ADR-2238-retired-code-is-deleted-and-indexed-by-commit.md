@@ -370,3 +370,12 @@ files. Every commit and path above was resolved with `git cat-file -e`.
 | What it was | Where | Now |
 |---|---|---|
 | A second entry for a typed or spoken command that kept the conversation (`process_voice_command`), the readers of what it kept (`get_conversation_context`, `session_needs_follow_up`), and the per-session context behind them: turns, pending operations and follow-ups (`VoiceContextManager`) | `src/services/speech_service.rs`, `src/services/voice_context_manager.rs` | nothing called them, so nothing was ever kept. Spoken commands are read where the recogniser's text arrives (`SpeechService`, `is_voice_command` then `execute_voice_command`). A conversation that spans turns starts again from that place, with the speaker's identity on every turn |
+
+### Proposal and case expiry, 2026-12-28 (at `9a9f5c361`)
+
+The owner dropped expiries "for now", so this may be wanted back.
+
+| What it was | Where | Now |
+|---|---|---|
+| The 14-day limit on an open case (`OPEN_CASE_TTL`), its sweep at boot and in the cycle (`expire_stale_pending`, `expire_if_pending` outside tests) and its receipts | `src/actors/elevation_actor.rs`, `src/actors/decision_elevation_actor.rs`, `src/actors/case_application.rs`, `src/adapters/sqlite_enrichment_repository/lifecycle.rs` | no case is closed for its age; rows already `expired` keep their status (ADR-2101, ADR-2233) |
+| The expiry stamp on a new proposal (`STALE_AFTER_DAYS`, 14) | `crates/vault-core/src/proposal.rs`, `crates/vault/src/propose.rs` | `stale_after` is optional and written by nothing; the check of it stays for proposals already signed with one |
