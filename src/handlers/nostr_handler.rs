@@ -34,6 +34,18 @@ pub struct VerifyResponse {
     pub features: Vec<String>,
 }
 
+/// The longest provider key that is stored.
+const MAX_API_KEY_BYTES: usize = 1024;
+
+/// The largest body of a request that saves provider keys.
+const MAX_API_KEYS_BODY: usize = 8 * 1024;
+
+/// Whether `value` can be a provider key: printable ASCII without spaces, which is what can
+/// travel in an HTTP header. An empty value clears the stored key.
+fn may_be_a_key(value: &str) -> bool {
+    value.len() <= MAX_API_KEY_BYTES && value.bytes().all(|b| b.is_ascii_graphic())
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ApiKeysRequest {
@@ -58,6 +70,7 @@ pub fn config(cfg: &mut web::ServiceConfig) {
             .route("/refresh", web::post().to(refresh))
             .service(
                 web::resource("/api-keys")
+                    .app_data(web::JsonConfig::default().limit(MAX_API_KEYS_BODY))
                     .wrap(RequireAuth::authenticated())
                     .route(web::post().to(update_api_keys))
                     .route(web::get().to(get_api_keys)),
@@ -387,6 +400,16 @@ async fn update_api_keys(
         ragflow: req.ragflow.clone(),
     };
 
+    let given = [&api_keys.perplexity, &api_keys.openai, &api_keys.ragflow];
+    if !given.into_iter().flatten().all(|key| may_be_a_key(key)) {
+        return Ok(HttpResponse::BadRequest().json(json!({
+            "error": format!(
+                "An API key is at most {MAX_API_KEY_BYTES} printable ASCII characters, \
+                 without spaces"
+            )
+        })));
+    }
+
     match nostr_service.update_user_api_keys(&caller, api_keys).await {
         Ok(user) => {
             let user_dto = UserResponseDTO {
@@ -686,5 +709,44 @@ mod api_keys_route_tests {
         }
         let owner = service.get_user(PUBKEY).await.expect("user");
         assert_eq!(owner.api_keys.openai.as_deref(), Some("sk-own"));
+    }
+
+    /// A provider key is printable ASCII without spaces, of bounded length. A request that
+    /// holds another stores none of its keys.
+    #[actix_web::test]
+    async fn a_value_that_cannot_be_a_key_is_refused_and_nothing_is_stored() {
+        let (service, token) = service_with_session().await;
+        let app = test::init_service(
+            App::new()
+                .app_data(web::Data::new(service.clone()))
+                .configure(config),
+        )
+        .await;
+        let long = "k".repeat(MAX_API_KEY_BYTES + 1);
+        let longest = "k".repeat(MAX_API_KEY_BYTES);
+        let huge = "k".repeat(64 * 1024);
+        for (value, status) in [
+            (long.as_str(), StatusCode::BAD_REQUEST),
+            ("two words", StatusCode::BAD_REQUEST),
+            ("line\r\nbreak", StatusCode::BAD_REQUEST),
+            ("nul\0", StatusCode::BAD_REQUEST),
+            ("caf\u{e9}", StatusCode::BAD_REQUEST),
+            (huge.as_str(), StatusCode::PAYLOAD_TOO_LARGE),
+            (longest.as_str(), StatusCode::OK),
+        ] {
+            let r = test::TestRequest::post()
+                .uri("/auth/nostr/api-keys")
+                .insert_header(("X-Nostr-Token", token.clone()))
+                .set_json(json!({"openai": "sk-first", "ragflow": value}));
+            if status != StatusCode::OK {
+                let r = test::call_service(&app, r.to_request()).await;
+                assert_eq!(r.status(), status, "{} bytes", value.len());
+                let keys = service.get_user(PUBKEY).await.expect("user").api_keys;
+                assert!(keys.openai.is_none() && keys.ragflow.is_none());
+            } else {
+                let r = test::call_service(&app, r.to_request()).await;
+                assert_eq!(r.status(), status);
+            }
+        }
     }
 }
