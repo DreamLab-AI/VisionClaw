@@ -36,7 +36,7 @@ pub struct Plan {
 }
 
 impl Default for Plan {
-    /// The draft's values.
+    /// The registered values.
     fn default() -> Self {
         Self {
             chains: CHAINS,

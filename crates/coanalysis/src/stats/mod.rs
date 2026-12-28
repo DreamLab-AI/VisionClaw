@@ -1,4 +1,4 @@
-//! Scores, intervals and labels of the draft protocol, on plain indices.
+//! Scores, intervals and labels of `PROTOCOL.md`, on plain indices.
 //!
 //! * [`Score`]: a score rounded for ties (section 6).
 //! * [`Ranking`]: the weighted AUC (sections 2 and 9) and the weighted top-K
@@ -39,7 +39,9 @@
 //! let bootstrap = sample.bootstrap(&Seeds::default(), BOOTSTRAP, &plan)?;
 //! let gains = bootstrap.gains("SN", "NL", Measure::Auc)?;
 //! let interval = Interval::from_replicates(&gains, Level::SECONDARY)?;
-//! assert_eq!(Recovery::of(interval, DELTA), Recovery::Undecided);
+//! let above_chance: Vec<f64> = bootstrap.replicates("SN", Measure::Auc)?.iter().map(|a| a - 0.5).collect();
+//! let above_chance = Interval::from_replicates(&above_chance, Level::SECONDARY)?;
+//! assert_eq!(Recovery::of(interval, above_chance, DELTA), Recovery::Undecided);
 //! # Ok::<(), coanalysis::stats::Error>(())
 //! ```
 

@@ -380,6 +380,7 @@ checksum = "0c9ea0ac24bc397ab3c98583a3c9ba74fa56b09a4449bbe172b9b1ddb016027a"
 name = "coanalysis"
 version = "0.1.0"
 dependencies = [
+ "aho-corasick",
  "rand",
  "rand_chacha",
  "rayon",
@@ -389,6 +390,7 @@ dependencies = [
  "serde_yaml",
  "sha2 0.10.9",
  "tempfile",
+ "unicode-normalization",
  "vault",
  "vault-core",
 ]
@@ -2413,7 +2415,7 @@ dependencies = [
 
 [[package]]
 name = "vault-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "hex",
  "indexmap 2.10.0",

@@ -1,6 +1,9 @@
 //! Records digests of the source the census is built from, so that a report
 //! names the code that produced it even before that code is committed.
 
+#[path = "src/freeze_files.rs"]
+mod freeze_files;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -50,4 +53,20 @@ fn main() {
     let closure = digest(&["../vault/src/closure.rs", "../vault/src/model.rs"]);
     println!("cargo:rustc-env=COANALYSIS_SOURCE_DIGEST={own}");
     println!("cargo:rustc-env=COANALYSIS_CLOSURE_DIGEST={closure}");
+
+    // What `coanalysis freeze` and `coanalysis run` compare (PROTOCOL.md section
+    // 12): the code this program is built from, and the toolchain.
+    for root in freeze_files::FROZEN {
+        println!("cargo:rerun-if-changed=../{root}");
+    }
+    let code = freeze_files::code_digest(Path::new("..")).expect("read the frozen files");
+    println!("cargo:rustc-env=COANALYSIS_CODE_DIGEST={code}");
+    let rustc = std::env::var("RUSTC").expect("cargo sets RUSTC");
+    let version = std::process::Command::new(rustc)
+        .arg("-vV")
+        .output()
+        .expect("run rustc");
+    let version = String::from_utf8(version.stdout).expect("rustc prints text");
+    let line = version.lines().collect::<Vec<_>>().join("; ");
+    println!("cargo:rustc-env=COANALYSIS_TOOLCHAIN={line}");
 }

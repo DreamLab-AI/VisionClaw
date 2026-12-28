@@ -587,4 +587,84 @@ derivability rule (4.3 (5)). An overrule before scoring is recorded in Deviation
 Each entry gives date, commit, what changed, why, and whether any score had been seen. Wording that proves ambiguous or
 impossible while the code is built is corrected here before any score exists, each with its date and commit.
 
-None.
+**D1 (28 December 2026, after commit `5e428b490` and the merge of the methods; no score seen, no real pair drawn or
+matched).** Wording made exact while the code was built. Nothing here changes a threshold, a sample size, a seed or a
+stop rule. The code follows each point.
+
+*Names and units (section 3).*
+1. A `slug` or `resource` tail that folds to the same form as a case-matched title, stem or alias of the same page is
+   that name, and matches with case. Read literally, the lower-case slug of a short capital title would have matched
+   every ordinary use of that word and made the case rule void.
+2. A unit never ends inside a wikilink.
+3. The word before a full stop, `!` or `?` runs back to white space, without leading punctuation, and is compared with
+   case. Headings, bullets and table rows are split like other lines. Bullets are `-`, `*`, `+`; numbered items are
+   not bullets. Table rows start with `|`. Fenced code can be a following unit.
+4. "Straight after a name" (abbreviation rule ii): only white space, emphasis marks or closing quotes may lie between
+   name and bracket. A bracket after a wikilink counts for the page it resolves to. The search repeats until nothing is
+   added.
+5. A URL is `scheme://` or `www.` up to white space, `<`, `>`, `"`, `|`, `]` or an unopened `)`. Names inside URLs
+   still count as naming, as registered.
+6. Known limit of the loader: a wikilink written with an escaped bar, as in some table rows, does not resolve as a
+   link. Its words are still searched as names.
+
+*Pairs (sections 4 and 5).*
+7. "Slug" in 4.2 and 4.3 (3) is the publish slug as loaded (the slugged title if none is written), not the `resource`
+   tail. Containment compares joined folded tokens, as a name match does.
+8. A frontmatter key points to `q` only if its target resolves to `q`; spelling variants do not count.
+9. The sample shuffle is Fisher–Yates from the last place down. Matching uses one stream, in this order: `u`, `v`, `w`,
+   `x`, extra blocks of `u`, extra blocks of `v`; extra blocks by partial Fisher–Yates in body order; a rejection makes
+   no later draw.
+10. Four tests of section 5 can never reject, given the others: `w = x`, too few blocks, over half the units, and
+    exclusions 1 and 2 for `{u, v}`. They are made and counted all the same.
+11. Unmatched pairs are counted per pair by relation, and per end by domain, blocks and degree.
+
+*Gap classifier (7.2).*
+12. Folds: pages `0..N` are shuffled by Fisher–Yates under `folds` (from `N − 1` down to 1); the page at position `k`
+    is in group `k mod 5`. An item is tested in the group pair made of its two pages' groups.
+13. Numeric features are standardised with mean and standard deviation (divisor `n`) of the training part; a feature
+    constant in training is 0 in both parts. Place and word features are not standardised.
+14. The hash is the first 8 bytes of SHA-256 of the token's UTF-8, read big-endian, mod 4,096. Nearby words are all
+    folded tokens, one-character ones included.
+15. Newton starts at zero and takes full steps; the norm is Euclidean over all parameters, intercept included. Linear
+    systems may be solved iteratively to a relative residual of 1e-10. Predictions are probabilities rounded to 12
+    significant digits.
+16. A bootstrap replicate of 7.2 is redrawn only if no group pair has both linked and unlinked weight.
+17. The *number* plant adds one prose unit of 3 to 24 tokens to the first gap of a linked item that has one.
+
+*Kept as registered, though questioned:* a bracketed abbreviation becomes a name of every page whose name ends at the
+bracket, not only of the longest such name.
+
+**D2 (28 December 2026, after commit `b908e030d`; no score seen, no real pair drawn or matched).** One rule corrected
+and eight choices made exact, all found while the synthetic tests of section 14 were made to pass on invented vaults.
+
+*Rule corrected: the trace mark (sections 2 and 8.3).*
+1. The mark "a trace of how the corpus was made" is decided by the **all-links** version under S3 only. The
+   eligible-links version is still computed and reported with its difference, interval and label, and gives no mark.
+   Reason: 4.3 (5) removes pairs with many shared neighbours from the eligible links but not from the shuffled graphs,
+   so that comparison is biased downwards. On synthetic vaults with no signal it stood at about −0.09, and in three of
+   three vaults with planted communities and no tool effect SN was marked a trace although its all-links version
+   exceeded S3. As registered, the rule would have reported a trace where there was none. This change is more lenient
+   towards SN. Its cost is the one the review named: the all-links version includes derivable links, so a trace
+   confined to eligible links could go unmarked. Both versions are printed so that a reader can see it.
+
+*Choices made exact.*
+2. 7.2: overlapping name matches become one `PAGENAME`, and the labels of links to public pages are masked. Token
+   counts use names as written.
+3. 7.4, gap plants: *place* moves gaps and keeps their neighbouring words; *words* adds one made-up token after the
+   first gap; *number* lengthens the body by one unit. Each strength restarts its seed stream.
+4. 7.4, *name*: a form is planted only where section 3 counts it as a name. A form that no page has is reported as
+   untested, not as failed. Titles whose plural the folds do not undo are counted as a blind spot that remover and
+   search share. Invented words take no spelling fold, so the UK/US form is tested on a small vault of its own.
+5. 7.4, *content*: the three words have at least 4 characters, occur on at most 10% of pages and are not in the title,
+   so KW cannot react to this plant.
+6. 8.3: if this run's linked pairs run out when an eligible edge must be replaced, the edge is dropped and counted. A
+   graph with fewer than 10,000 allowed edges uses all of them.
+7. Small numbers: fewer than 5,000 matches is logged as `checks-failed`. A subset with fewer than 5 matches gets no
+   figures. Counts of 1 to 4 are printed as "<5", and 0 as 0.
+8. Run log (section 12): the local head must equal the remote tip. One rerun is allowed per freeze. The run is refused
+   on a `scoring` line under another freeze, on a second `checks-failed` under the same freeze, or on three
+   `checks-failed` lines in all. `prepared` is pushed together with the next line.
+9. Freeze (section 12): it also covers the crate's tests and `build.rs`.
+
+*Generator, not the test:* the below-δ synthetic vault was retuned against the registered scoring code, because its
+SN gain had come out at 0.0035 where the row asks for about 0.01.

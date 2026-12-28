@@ -32,6 +32,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Serialize;
 
+pub use names::likely_synonyms;
+
 pub use links::{LinkOrigin, RelationCounts, Unresolved};
 pub use structure::Groups;
 
