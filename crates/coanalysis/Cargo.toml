@@ -1,0 +1,33 @@
+[package]
+name = "coanalysis"
+version = "0.1.0"
+edition = "2021"
+description = "Read-only corpus census and name count for VisionClaw's co-analysis work (ADR-2276 point 1, ADR-2278 point 2)"
+license = "AGPL-3.0-only"
+publish = false
+
+# Standalone: kept out of the VisionClaw workspace so the analysis never touches
+# the main lockfile.
+[workspace]
+
+[dependencies]
+# The one corpus parser (ADR-2113). By path only, with no version requirement.
+vault-core = { path = "../vault-core" }
+# Used by `src/inferred.rs` alone, for the structural subclass closure.
+vault = { path = "../vault", default-features = false }
+# Seeded generators (PROTOCOL-DRAFT section 12). The 0.8 line, already in the
+# lockfile; its integer draws are part of the registered procedure.
+rand = { version = "0.8", default-features = false }
+rand_chacha = "0.3"
+rayon = "1"
+regex = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_yaml = "0.9"
+sha2 = "0.10"
+
+[build-dependencies]
+sha2 = "0.10"
+
+[dev-dependencies]
+tempfile = "3"
