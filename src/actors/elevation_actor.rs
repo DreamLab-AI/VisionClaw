@@ -178,6 +178,25 @@ fn proposed_bases(stored: &[StoredProposal]) -> HashSet<String> {
         .collect()
 }
 
+/// What the cycle must not propose: [`proposed_bases`], and the subject of
+/// every row whose body cannot be read. Such a row is left out of `stored`, yet
+/// its id is taken, so proposing its subject would only spend a place in the
+/// budget on a case the store refuses to open.
+async fn bases_to_skip(
+    repo: &SqliteEnrichmentRepository,
+    stored: &[StoredProposal],
+) -> HashSet<String> {
+    let mut skip = proposed_bases(stored);
+    match repo.unreadable_cases_with_prefix(CASE_PREFIX).await {
+        Ok(rows) => skip.extend(
+            rows.iter()
+                .map(|(case_id, _)| generation_of(case_id).0.to_string()),
+        ),
+        Err(e) => warn!("[Elevation] the unreadable cases could not be listed: {e}"),
+    }
+    skip
+}
+
 /// Whether a case ended unconfirmed while its request was not to be sent again.
 fn ended_unsent(p: &StoredProposal) -> bool {
     let last = &p.proposal_json[case_lifecycle::REQUEST_UNCONFIRMED]["reason"];
@@ -1664,8 +1683,11 @@ impl Handler<RunCycle> for ElevationActor {
                 if budget == 0 {
                     return (Vec::new(), 0, Vec::new(), Some(open));
                 }
-                let skip: HashSet<String> =
-                    proposed_bases(&stored).into_iter().chain(in_flight).collect();
+                let skip: HashSet<String> = bases_to_skip(&repo, &stored)
+                    .await
+                    .into_iter()
+                    .chain(in_flight)
+                    .collect();
                 let Some(sight) = look_to_propose(&repo, &look).await else {
                     return (Vec::new(), 0, Vec::new(), Some(open));
                 };
@@ -1810,6 +1832,23 @@ enum ApplyOutcome {
     Failed { gate: bool },
 }
 
+/// Apply every `approved` case of this panel found in the store, one at a
+/// time, leaving those in `waiting` for a later drive. The store alone says
+/// what is applied: a case is taken whichever path recorded its approval, and
+/// one whose approval the store refused is not there to take.
+async fn apply_approved<F: ForumReader>(
+    applying: &Applying<'_, F>,
+    waiting: &HashSet<String>,
+) -> Vec<ApplyOutcome> {
+    let approved =
+        case_application::cases_in(applying.repo, CASE_PREFIX, CaseState::Approved).await;
+    let mut outcomes = Vec::new();
+    for case in approved.iter().filter(|c| !waiting.contains(&c.case_id)) {
+        outcomes.push(applying.apply(case).await);
+    }
+    outcomes
+}
+
 impl Handler<Drive> for ElevationActor {
     type Result = ();
 
@@ -1843,12 +1882,6 @@ impl Handler<Drive> for ElevationActor {
                 // is claimed.
                 let may_claim =
                     case_application::prepare_drive(&repo, CASE_PREFIX, &acsp.forum()).await;
-                let mut approved = if may_claim {
-                    case_application::cases_in(&repo, CASE_PREFIX, CaseState::Approved).await
-                } else {
-                    Vec::new()
-                };
-                approved.retain(|case| !waiting.contains(&case.case_id));
                 let applying = Applying {
                     repo: &repo,
                     acsp: &acsp,
@@ -1858,10 +1891,11 @@ impl Handler<Drive> for ElevationActor {
                     authority: &|| acsp.decision_authority(),
                     pr: GitHubPRService::has_github_token().then(GitHubPRService::new),
                 };
-                let mut outcomes = Vec::new();
-                for case in approved {
-                    outcomes.push(applying.apply(&case).await);
-                }
+                let outcomes = if may_claim {
+                    apply_approved(&applying, &waiting).await
+                } else {
+                    Vec::new()
+                };
                 let awaiting = case_application::cases_in(&repo, CASE_PREFIX, CaseState::Elevating)
                     .await
                     .len();
@@ -2528,10 +2562,30 @@ mod tests {
                     .await
             }
 
+            /// One drive of the actor over the store: the number of requests
+            /// the corpus repository was sent.
+            async fn drive(&self) -> usize {
+                let (pr, sent) = fake();
+                let look = Views::of([view(&[])]);
+                let base = Some(probe_base(false).await);
+                self.run((pr, &sent), None, &look, base).await;
+                sent().len()
+            }
+
             async fn apply_with_base(
                 &self,
-                (pr, sent): (GitHubPRService, &dyn Fn() -> Vec<serde_json::Value>),
+                target: (GitHubPRService, &dyn Fn() -> Vec<serde_json::Value>),
                 case: &StoredProposal,
+                look: &Views,
+                base: Option<Arc<dyn OntologyRepository>>,
+            ) -> (String, String, String) {
+                self.run(target, Some(case), look, base).await
+            }
+
+            async fn run(
+                &self,
+                (pr, sent): (GitHubPRService, &dyn Fn() -> Vec<serde_json::Value>),
+                case: Option<&StoredProposal>,
                 look: &Views,
                 base: Option<Arc<dyn OntologyRepository>>,
             ) -> (String, String, String) {
@@ -2560,7 +2614,15 @@ mod tests {
                     },
                     pr: Some(pr),
                 };
-                applying.apply(case).await;
+                match case {
+                    Some(case) => drop(applying.apply(case).await),
+                    // What the actor's drive does: take whatever is approved.
+                    None => drop(apply_approved(&applying, &HashSet::new()).await),
+                }
+                let Some(case) = case else {
+                    let sent = sent().iter().map(texts_of).collect::<Vec<_>>();
+                    return (String::new(), String::new(), sent.join("\n"));
+                };
                 let log = self.repo.transitions_for(&case.case_id).await.unwrap();
                 let reason = log.last().unwrap().reason.clone().unwrap_or_default();
                 let texts: Vec<String> = sent().iter().map(texts_of).collect();
@@ -2631,6 +2693,76 @@ mod tests {
             }
             let (status, reason, _) = world.apply(&case, &Views::of([view(&[])])).await;
             assert_eq!(status, "elevating", "{reason}");
+        }
+
+        /// An approval the store refuses, here because the case was closed
+        /// before it arrived, opens no pull request.
+        #[actix_rt::test]
+        async fn an_approval_the_store_refuses_opens_no_pull_request() {
+            let world = World::new().await;
+            let (pending, request) = world.open(false, tide_table()).await;
+            let id = pending.case_id;
+            let request_id = request.id.to_hex();
+            assert!(world.repo.stamp_request(&id, &request_id).await.unwrap());
+            assert!(world.repo.expire_if_pending(&id).await.unwrap());
+            assert!(!world.sign(&id, &request).await, "the approval was taken");
+            assert_eq!(world.drive().await, 0);
+            assert_eq!(world.case(&id).await.status, "expired");
+            assert!(world.repo.decisions_for(&id).await.unwrap().is_empty());
+        }
+
+        /// An approval recorded by the relay intake before the actor holds
+        /// anything about the case is applied: a drive takes it from the store.
+        #[actix_rt::test]
+        async fn a_drive_applies_an_approval_the_intake_recorded() {
+            let world = World::new().await;
+            let id = world.approved(false).await.case_id;
+            assert!(world.drive().await > 0);
+            assert_eq!(world.case(&id).await.status, "elevating");
+        }
+
+        /// The same for a signed approval sent to the decide routes, which the
+        /// relay intake then skips as already recorded.
+        #[actix_rt::test]
+        async fn a_drive_applies_an_approval_the_decide_route_recorded() {
+            use crate::handlers::enrichment_proposals_handler::{
+                admit_decision, decide_core, BrokerDecisionRequest,
+            };
+            let world = World::new().await;
+            let (pending, request) = world.open(false, tide_table()).await;
+            let id = pending.case_id;
+            let request_id = request.id.to_hex();
+            assert!(world.repo.stamp_request(&id, &request_id).await.unwrap());
+            let approval = json!({"action": "approve", "reasoning": "Checked against the source."});
+            let approval = EventBuilder::new(Kind::Custom(31403), approval.to_string())
+                .tags([Tag::identifier(&id), Tag::event(request.id)])
+                .custom_created_at(Timestamp::from(NOW - 50))
+                .sign_with_keys(&world.human)
+                .unwrap();
+            world.forum.lock().unwrap().project(&approval);
+            world.relay.lock().unwrap().store(approval.clone());
+            let body: BrokerDecisionRequest = serde_json::from_value(json!({
+                "signed_decision": approval,
+                "signed_request": request,
+            }))
+            .unwrap();
+            let stored = world.case(&id).await;
+            let admitted = admit_decision(&id, body, Some(&stored), |_| None, &world.roster())
+                .map_err(|r| r.status)
+                .unwrap();
+            let oxi = tempfile::tempdir().unwrap();
+            let ontology =
+                crate::adapters::oxigraph_ontology_repository::OxigraphOntologyRepository::open(
+                    &oxi.path().join("oxi"),
+                )
+                .await
+                .unwrap();
+            assert!(decide_core(&id, admitted, &world.repo, &ontology)
+                .await
+                .is_ok());
+            assert_eq!(world.case(&id).await.status, "approved");
+            assert!(world.drive().await > 0);
+            assert_eq!(world.case(&id).await.status, "elevating");
         }
 
         /// What is published is what was signed, byte for byte.
@@ -3832,6 +3964,23 @@ mod tests {
     /// The expiry rule boot and every cycle share: a pending
     /// case past the TTL expires, one exactly at it is still answerable, and
     /// a decided case is never touched.
+    /// A row whose body cannot be read still holds its id: its subject is not
+    /// picked again, cycle after cycle.
+    #[tokio::test]
+    async fn the_subject_of_an_unreadable_case_is_not_picked_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = SqliteEnrichmentRepository::open(&dir.path().join("e.sqlite3"))
+            .await
+            .unwrap();
+        repo.insert_raw_case("vc-elev-tide-table--2", "pending", "{not json")
+            .await
+            .unwrap();
+        let stored = repo.cases_with_prefix(CASE_PREFIX).await.unwrap();
+        assert!(stored.is_empty());
+        let skip = bases_to_skip(&repo, &stored).await;
+        assert!(skip.contains(&base_case_id("Tide Table")), "{skip:?}");
+    }
+
     #[tokio::test]
     async fn expiry_takes_a_pending_case_past_the_ttl_exclusive_and_nothing_else() {
         let dir = tempfile::tempdir().unwrap();

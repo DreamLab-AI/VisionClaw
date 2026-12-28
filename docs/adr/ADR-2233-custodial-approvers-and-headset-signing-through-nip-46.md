@@ -627,3 +627,7 @@ A case that closed only because its request may not be sent again does not keep 
 ## Amendment, 2026-12-28: a proposal's expiry binds its decision here too
 
 The forum relay refuses a kind-31403 signed after its proposal's `stale_after` (its ADR-2013), and its contract asks whoever applies decisions to make the same comparison, because a relay may hold decisions it took before it had the rule. `verify_signed_decision` now makes it, with the contract's own `expired_proposal_refusal`: for a request carrying a `level` tag and a `stale_after`, a decision dated after it is refused (409 `decision_proposal_expired`), whatever its outcome. A request with neither, which includes the elevation actors' own, is unaffected. Supersessions are admitted without their request and are not judged here; none of them adds to what may be applied, since application needs the first decision, which is judged. Test: the forum's `expired-proposal-vectors.json`.
+
+## Amendment, 2026-12-28: informational items of item 10.5, and the drive under test
+
+The subject of a row whose body cannot be read is no longer picked again each cycle. The test-only store methods are already compiled for tests only. What remains of that item is the admission divergence, which stays a residual to accept knowingly. The drive's application step is now a function of its own (`apply_approved`), so tests run what the actor runs: an approval recorded by the relay intake, one recorded by the decide route, and one the store refused (no pull request).
