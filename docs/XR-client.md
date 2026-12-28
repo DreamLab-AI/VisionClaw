@@ -430,18 +430,18 @@ are in `xr-client/README.md` ("Versioned export and deploy"). `scripts/xr-gate.s
 is the pre-merge check (GitHub Actions is off for this repository).
 
 ### Identity and signing (NIP-98)
-`NostrAuth.create(HeadsetConfig.nostr_secret())` always returns a signer: the
-`XR_NOSTR_SECRET` key, else on Android the key kept on the device, else an
-ephemeral one (`graph_scene.gd`, `headset_config.gd`). `XR_NOSTR_SECRET`
+`NostrAuth.create(HeadsetConfig.nostr_secret())` signs with the `XR_NOSTR_SECRET` key, else on
+Android with the key kept on the device. Without a key that can be read there is no signer: no
+throwaway key signs anything, the decision card sends nothing, the room is not entered, and the
+wearer is told what to do in fixed words that carry nothing of the key (`graph_scene.gd`,
+`headset_config.gd`, `refusal.gd`). `XR_NOSTR_SECRET`
 is a hex BIP-340 key and is **required** in practice: besides the presence
 challenge/response handshake it signs the NIP-98 `authenticate` on the graph
 socket (on the upgrade request where the server negotiates it, otherwise as the first message) that gates server-authoritative node drag/pin (README, `transport.rs`).
 Physics/layout HTTP writes attach a per-request NIP-98 `Authorization: Nostr
 <b64>` header minted for the exact URL+method (`_auth_headers`,
-`graph_scene.gd:1055-1073`); the HUD decide POST uses the same path
-(`hud.gd:1176-1188`). A legacy dev bearer is the fallback
-only when no real secret is present; `_nostr_secret_present` gates this and the
-dev bearer 401s in release builds (`graph_scene.gd:85-90`).
+`graph_scene.gd`); the HUD decide POST uses the same path
+(`hud_decisions.gd`). There is no development bearer (ADR-2242).
 
 ### People in the same room (ADR-2237)
 - **The room frame.** Metres, Godot axes (x right, y up, -z forward), floor at y = 0. It is the frame of

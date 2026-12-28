@@ -1489,10 +1489,8 @@ func _ready() -> void:
 	_proxemics = ProxemicsSolver.create()
 	_selection = SelectionArbiterNode.create()
 	_gaze_tracker = GazeTracker.create()
-	# One signing identity for both the graph socket and the intervention POST.
-	# NostrAuth.create always returns a signer (ephemeral if the secret is empty),
-	# so track whether a REAL secret was supplied: only then can NIP-98 authenticate
-	# as anybody the server knows.
+	# One signing identity for both the graph socket and the intervention POST. Without a key
+	# that can be read there is none, and nothing is signed.
 	var _nostr_secret := HeadsetConfig.nostr_secret()
 	_nostr_secret_present = not _nostr_secret.is_empty()
 	_nostr_auth = NostrAuth.create(_nostr_secret)
@@ -3663,9 +3661,9 @@ func _on_hud_join_requested(room_urn: String) -> void:
 
 
 func _say_if_keyless() -> void:
-	if Refusal.standalone and not _nostr_secret_present and hud != null and hud.has_method("flash_notice"):
-		push_warning("GraphScene: %s" % Refusal.NO_KEY)
-		hud.flash_notice(Refusal.NO_KEY, 30.0)
+	if Refusal.wearer_must_hear() and not _nostr_secret_present and hud != null and hud.has_method("flash_notice"):
+		push_warning("GraphScene: %s" % Refusal.key_notice())
+		hud.flash_notice(Refusal.key_notice(), 30.0)
 
 
 # Resolve graph/presence endpoints and credentials (HeadsetConfig: the environment, else the
@@ -3787,6 +3785,11 @@ func _connect_presence() -> void:
 	_start.interrupted()
 	if _presence_client.has_method("close"):
 		_presence_client.close()
+	# The room is entered with a signature, so without a key it is not knocked at.
+	if _nostr_secret_hex.strip_edges().is_empty():
+		if Refusal.wearer_must_hear() and hud != null and hud.has_method("flash_notice"):
+			hud.flash_notice("You cannot see others here. " + Refusal.key_notice(), PRESENCE_NOTICE_SEC)
+		return
 	if _presence_client.has_method("join"):
 		_presence_client.join(_presence_ws_url, _room_urn, _display_name, _nostr_secret_hex)
 
@@ -6555,8 +6558,8 @@ func _on_presence_kicked(code: int, reason: String) -> void:
 			text = "You cannot see others here: this room admits only people with a role on the server. Ask its owner for one."
 			if _nostr_secret_hex.strip_edges().is_empty():
 				text = "You cannot see others here: this headset has no key of its own (XR_NOSTR_SECRET)."
-				if Refusal.standalone:
-					text = "You cannot see others here. " + Refusal.NO_KEY
+				if Refusal.wearer_must_hear():
+					text = "You cannot see others here. " + Refusal.key_notice()
 		PRESENCE_ROOM_FULL:
 			text = "You cannot see others here: the room is full. Join another under Room, or try again later."
 	if text != "" and hud != null and hud.has_method("flash_notice"):

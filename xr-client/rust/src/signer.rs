@@ -37,10 +37,10 @@ impl NostrSigner {
     /// Build from a 32-byte secret key in lowercase hex (64 chars).
     pub fn from_secret_hex(secret_hex: &str) -> Result<Self, SignerError> {
         let secp = Secp256k1::new();
-        let bytes = hex::decode(secret_hex.trim())
-            .map_err(|e| SignerError::Sign(format!("secret hex decode: {e}")))?;
-        let sk = SecretKey::from_slice(&bytes)
-            .map_err(|e| SignerError::Sign(format!("secret key: {e}")))?;
+        // One fixed text: a decoder's own message quotes a character of the key and says where.
+        let unreadable = || SignerError::Sign(NOT_A_KEY.into());
+        let bytes = hex::decode(secret_hex.trim()).map_err(|_| unreadable())?;
+        let sk = SecretKey::from_slice(&bytes).map_err(|_| unreadable())?;
         let keypair = Keypair::from_secret_key(&secp, &sk);
         let (xonly, _parity) = keypair.x_only_public_key();
         let pubkey_hex = hex::encode(xonly.serialize());
@@ -182,6 +182,8 @@ impl NostrSigner {
     }
 }
 
+/// All that is said of a key that cannot be read.
+const NOT_A_KEY: &str = "the key is not a valid secret key";
 /// NIP-98 HTTP-auth event kind.
 const NIP98_HTTP_AUTH_KIND: u32 = 27_235;
 /// The server's `KIND_TASK_CONFIRMATION`.
@@ -227,21 +229,19 @@ pub struct NostrAuth {
 #[cfg(not(test))]
 #[godot_api]
 impl NostrAuth {
-    /// Build from a 32-byte secret in lowercase hex. An empty or malformed hex
-    /// yields a fresh ephemeral identity rather than failing — the panel always
-    /// has a signing key, and an ephemeral operator simply is not a power user
-    /// server-side (the decide POST 401s), which is the honest outcome, not a
-    /// crash. Reuse the same secret the graph socket authenticates with so the
-    /// decision is attributed to one identity.
+    /// Build from a 32-byte secret in lowercase hex; `null` without a key that can be read.
+    /// Nothing is ever signed with a key made up for the occasion. Reuse the secret the graph
+    /// socket signs in with, so that a decision is attributed to one identity.
     #[func]
-    fn create(secret_hex: GString) -> Gd<Self> {
-        let s = secret_hex.to_string();
-        let signer = if s.trim().is_empty() {
-            NostrSigner::generate()
-        } else {
-            NostrSigner::from_secret_hex(&s).unwrap_or_else(|_| NostrSigner::generate())
-        };
-        Gd::from_init_fn(|base| Self { signer, base })
+    fn create(secret_hex: GString) -> Option<Gd<Self>> {
+        let signer = NostrSigner::from_secret_hex(&secret_hex.to_string()).ok()?;
+        Some(Gd::from_init_fn(|base| Self { signer, base }))
+    }
+
+    /// Whether `secret_hex` is a key that signs.
+    #[func]
+    fn is_key(secret_hex: GString) -> bool {
+        NostrSigner::from_secret_hex(&secret_hex.to_string()).is_ok()
     }
 
     /// This device's own secret, kept in the app's private file `path` and made there the
@@ -282,6 +282,24 @@ impl NostrAuth {
 mod tests {
     use super::*;
     use secp256k1::{XOnlyPublicKey, SECP256K1};
+
+    #[test]
+    fn an_unreadable_key_is_never_quoted() {
+        let marker = "01".repeat(31) + "zq";
+        for bad in [
+            marker.as_str(),
+            "abc",
+            "",
+            &"00".repeat(32),
+            &"ff".repeat(32),
+        ] {
+            let said = NostrSigner::from_secret_hex(bad)
+                .err()
+                .expect("not a key")
+                .to_string();
+            assert!(said.ends_with(NOT_A_KEY), "{said}");
+        }
+    }
 
     #[test]
     fn a_device_key_is_made_once_and_never_replaced() {

@@ -18,9 +18,11 @@ var _env := {}
 
 func before_each() -> void:
 	_wipe()
-	for name: String in ["XR_BACKEND_WS", "XR_BACKEND_HTTP", "XR_CODESCAPE_WS"]:
+	for name: String in ["XR_BACKEND_WS", "XR_BACKEND_HTTP", "XR_CODESCAPE_WS", "XR_NOSTR_SECRET"]:
 		_env[name] = OS.get_environment(name)
 		OS.unset_environment(name)
+	# A headset with a key of its own: without one the room is not entered at all.
+	OS.set_environment("XR_NOSTR_SECRET", "01".repeat(32))
 
 
 func after_each() -> void:

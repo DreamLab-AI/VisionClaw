@@ -5,6 +5,7 @@ extends Node
 ## remote signer (NIP-46, paired from the web control centre) to sign the kind-31403, the human
 ## approves it there, and only that signed event is attributed and applied.
 
+const Refusal := preload("res://scripts/refusal.gd")
 const SecondPress := preload("res://scripts/second_press.gd")
 const XRTheme := preload("res://scripts/xr_theme.gd")
 const BackendCaps := preload("res://scripts/backend_caps.gd")
@@ -225,6 +226,10 @@ func _press_decision(outcome: String) -> void:
 		_refresh_decision_buttons()
 
 
+func _say_no_key() -> void:
+	_hud.flash_notice("Nothing was sent. " + Refusal.key_notice(), 12.0)
+
+
 func _say_too_soon() -> void:
 	_hud.flash_notice(SecondPress.TOO_SOON, 4.0)
 
@@ -353,7 +358,10 @@ func signer_decision_body(action: String, reasoning: String) -> Dictionary:
 ## the human types the code into the control centre's pairing form.
 ## Ask the server for a pairing code with a request signed by the device key.
 func request_pairing_code() -> void:
-	if _nostr_auth == null or _http_base.is_empty() or _pair_code_http == null:
+	if _nostr_auth == null:
+		_say_no_key()
+		return
+	if _http_base.is_empty() or _pair_code_http == null:
 		return
 	var url := "%s/api/broker/headset-signer/device-codes" % _http_base
 	var body := "{}"
@@ -463,7 +471,10 @@ func _submit_decision(outcome: String) -> void:
 		_hud.flash_notice(BackendCaps.UNSUPPORTED_HINT, 4.0)
 		return
 	_hud.decision_submitted.emit(case_id, outcome)
-	if _nostr_auth == null or _http_base.is_empty() or _decide_http == null:
+	if _nostr_auth == null:
+		_say_no_key()
+		return
+	if _http_base.is_empty() or _decide_http == null:
 		push_warning("HUD: intervention not configured; decision not dispatched")
 		return
 	var asked: Array = decision_request(case_id, outcome)

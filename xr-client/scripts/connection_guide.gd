@@ -173,8 +173,8 @@ func _on_connected(conn_id: StringName, up: bool) -> void:
 		_close()
 	# There is one notice line: what it says of the room goes with what it says of the graph.
 	var room: String = _cannot_see(_room_problem)
-	if Refusal.standalone and not _scene._nostr_secret_present:
-		room = Refusal.NO_KEY  # "Connected" alone would hide that nothing can be changed
+	if Refusal.wearer_must_hear() and not _scene._nostr_secret_present:
+		room = Refusal.key_notice()  # "Connected" alone would hide that nothing can be changed
 		_waiting = false
 		_hud.flash_notice(room, 30.0)
 	elif exposed() and not _warned:
