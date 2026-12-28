@@ -457,8 +457,12 @@ func _pick_link(origin: Vector3, dir: Vector3) -> Dictionary:
 
 # The rays of the Rust side reach as far as the pickers' here.
 func _reach_across_the_room() -> void:
+	var reach: float = RoomSize.ray_reach(_room_corner())
 	if _interaction.has_method("set_max_distance"):
-		_interaction.set_max_distance(RoomSize.ray_reach(_room_corner()))
+		_interaction.set_max_distance(reach)
+	# An agent is chosen by click or stare in the arbiter, which has a reach of its own.
+	if _selection != null and _selection.has_method("set_max_distance"):
+		_selection.set_max_distance(reach)
 
 
 # Corner to corner of the room one stands in, metres; 0 outside.

@@ -53,18 +53,20 @@ pub struct RaycastHit {
 }
 
 pub fn find_target(ray: &HandRay, candidates: &[TargetCandidate]) -> Option<RaycastHit> {
-    find_target_with(ray, candidates, |_| TARGET_RADIUS_M)
+    find_target_with(ray, MAX_RAY_DISTANCE_M, candidates, |_| TARGET_RADIUS_M)
 }
 
-/// [`find_target`] with an acquisition radius (metres) per candidate, by index.
+/// [`find_target`] with a reach (metres along the ray), and an acquisition radius (metres)
+/// per candidate, by index.
 pub fn find_target_with(
     ray: &HandRay,
+    max_distance: f32,
     candidates: &[TargetCandidate],
     radius_of: impl Fn(usize) -> f32,
 ) -> Option<RaycastHit> {
     find_target_index(
         ray,
-        MAX_RAY_DISTANCE_M,
+        max_distance,
         candidates.len(),
         |i| candidates[i].position,
         |i, _| radius_of(i),
