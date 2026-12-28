@@ -53,7 +53,8 @@ It may be true and unrecorded, false, unknown, recorded elsewhere, too weak to s
 6. **Who sees it.** The server sends a candidate only to those who may see every page, path and passage in it,
    including pages made private since the run. Otherwise it is left out, with no count.
 7. **There is still one way into the graph**: a `vault propose` bundle and a signed decision (ADR-2116; the
-   writing step is ADR-2234, proposed). "Worth pursuing" approves nothing. The consequences of a proposal (ADR-2147) are shown, and do not
+   writing step is ADR-2234, proposed). "Worth pursuing" approves nothing. The consequences of a proposal
+   (ADR-2147) are shown, and do not
    rank candidates: one general statement had 206,476 of them.
 
 ## Consequences
