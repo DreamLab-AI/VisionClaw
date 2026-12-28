@@ -11,5 +11,9 @@ relations:
   is-a:     { owl: "rdfs:subClassOf" }
   requires: { owl: "vc:requires", restriction: true }
   defines-as: { owl: "owl:equivalentClass", status: provisional }
+  related-to: { owl: "vc:relatedTo" }
 scalars:
   aliases: { type: list }
+  summary: { type: text }
+  keywords: { type: list }
+  tags: { type: list }

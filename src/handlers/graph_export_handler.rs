@@ -2,7 +2,9 @@ use crate::adapters::sqlite_share_repository::{AccessClaim, SqliteShareRepositor
 use crate::middleware::RequireAuth;
 use crate::models::graph_export::*;
 use crate::services::graph_serialization::GraphSerializationService;
-use crate::services::share_contents::{as_of_today, read_pages, remove_stored, Contents};
+use crate::services::share_contents::{
+    as_of_today, read_pages, remove_share, remove_stored, Contents,
+};
 use crate::AppState;
 use crate::{
     bad_request, error_json, forbidden, not_found, ok_json, too_many_requests, unauthorized,
@@ -357,9 +359,9 @@ fn content_type(format: &ExportFormat) -> &'static str {
 }
 
 pub async fn share_graph(
+    request: web::Json<ShareRequest>,
     app_state: web::Data<AppState>,
     handler: web::Data<GraphExportHandler>,
-    request: web::Json<ShareRequest>,
     caller: crate::settings::OptionalAuth,
 ) -> ActixResult<HttpResponse> {
     // Every share has a creator, so someone can always delete it (VC-19); an anonymous caller
@@ -535,26 +537,31 @@ pub async fn delete_shared_graph(
 
     // Only the recorded creator may delete, plus a power user for a legacy creator-less share;
     // anyone else and an anonymous caller get "not found", so the refusal does not confirm the
-    // share exists (review L1). The rules are the store's `delete_owned` and `delete_unowned`.
+    // share exists (review L1). The rules are the store's `withdraw_owned` and `withdraw_unowned`, which also stop
+    // the share being served before anything is removed.
     let is_power_user = caller.0.as_ref().is_some_and(|u| u.is_power_user);
     let caller = caller.0.as_ref().map(|u| u.pubkey.as_str());
-    let removed_graph = match handler.shares.delete_owned(share_id, caller).await {
-        Ok(Some(removed)) => Some(removed),
+    let withdrawn = match handler.shares.withdraw_owned(share_id, caller).await {
+        Ok(Some(share)) => Some(share),
         // A legacy share with no recorded creator (made before creators were required) may be
         // deleted by a power user, so it is not undeletable forever. Any other refusal still
         // reads as "not found".
-        Ok(None) if is_power_user => match handler.shares.delete_unowned(share_id).await {
-            Ok(removed) => removed,
+        Ok(None) if is_power_user => match handler.shares.withdraw_unowned(share_id).await {
+            Ok(share) => share,
             Err(e) => return error_json!("Failed to update share store: {}", e),
         },
         Ok(None) => None,
         Err(e) => return error_json!("Failed to update share store: {}", e),
     };
 
-    match removed_graph {
-        Some(graph) => {
-            if let Err(e) = remove_stored(graph.file_path.as_ref()) {
-                log::warn!("Failed to delete shared graph file: {}", e);
+    match withdrawn {
+        Some(share) => {
+            if let Err(e) = remove_share(&handler.shares, &share).await {
+                log::warn!("A withdrawn share keeps its record, {e}");
+                return Ok(HttpResponse::InternalServerError().json(serde_json::json!({
+                    "error": "The share was not deleted. It is no longer served; delete it again \
+                              to retry."
+                })));
             }
 
             ok_json!(serde_json::json!({
@@ -594,7 +601,12 @@ pub fn configure_routes(cfg: &mut web::ServiceConfig, handler: web::Data<GraphEx
             .app_data(handler)
             .wrap(RequireAuth::authenticated())
             .route("", web::post().to(export_graph))
-            .route("/share", web::post().to(share_graph))
+            .service(
+                web::resource("/share")
+                    // The body may hold the share's password.
+                    .app_data(crate::handlers::nostr_handler::secret_json())
+                    .route(web::post().to(share_graph)),
+            )
             .route("/shared/{id}", web::get().to(get_shared_graph))
             .route("/shared/{id}", web::delete().to(delete_shared_graph))
             .route("/publish", web::post().to(publish_graph))
@@ -843,6 +855,93 @@ mod tests {
         let deleted = delete_shared_graph(handler.clone(), id.into(), maker).await;
         assert_eq!(deleted.unwrap().status(), 200);
         assert!(!file.exists() && !pages_path(&file).exists());
+    }
+
+    /// Deleting removes the file first: what cannot be removed keeps its record, is served to
+    /// nobody, and can be deleted again.
+    #[actix_rt::test]
+    async fn a_delete_that_cannot_remove_the_file_says_so_and_stops_serving_it() {
+        use crate::adapters::sqlite_share_repository::AccessClaim;
+        use crate::settings::auth_extractor::{AuthenticatedUser, OptionalAuth};
+        let by = |pubkey: &str| {
+            OptionalAuth(Some(AuthenticatedUser {
+                pubkey: pubkey.into(),
+                is_power_user: false,
+            }))
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let handler = web::Data::new(GraphExportHandler::new(
+            dir.path().to_path_buf(),
+            store(dir.path()).await,
+        ));
+        // A folder that holds something cannot be unlinked as a file.
+        let file = dir.path().join("stuck.json");
+        std::fs::create_dir_all(file.join("inside")).unwrap();
+        let share = share_of(&file);
+        let (id, path) = (share.id, || share.id.to_string().into());
+        handler.shares.insert(&share).await.unwrap();
+
+        let other = delete_shared_graph(handler.clone(), path(), by("b")).await;
+        assert_eq!(other.unwrap().status(), 404);
+        assert!(!handler.shares.get(id).await.unwrap().unwrap().is_expired());
+
+        let refused = delete_shared_graph(handler.clone(), path(), by("a"))
+            .await
+            .unwrap();
+        assert_eq!(refused.status(), 500);
+        let said = refused.into_body().try_into_bytes().unwrap();
+        let said = String::from_utf8(said.to_vec()).unwrap();
+        assert!(said.contains("was not deleted"), "{said}");
+        assert!(!said.contains("stuck.json"), "{said}");
+        assert!(handler.shares.get(id).await.unwrap().is_some(), "kept");
+        assert_eq!(fetch(&handler, id).await.status(), 410);
+        // Nor to a read that had got past the checks before the delete.
+        assert!(handler.shares.claim_access(id).await.unwrap() != AccessClaim::Granted);
+
+        // Once the file can go, so does the record; a file already gone is no obstacle.
+        std::fs::remove_dir_all(&file).unwrap();
+        let done = delete_shared_graph(handler.clone(), path(), by("a")).await;
+        assert_eq!(done.unwrap().status(), 200);
+        assert!(handler.shares.get(id).await.unwrap().is_none());
+    }
+
+    /// A share request that is refused for its shape does not get its password back.
+    #[actix_web::test]
+    async fn a_malformed_share_request_does_not_echo_its_password() {
+        use crate::services::nostr_service::NostrService;
+        use crate::utils::nip98::{build_auth_header, generate_nip98_token, Nip98Config};
+        use actix_web::{test, App};
+
+        let dir = tempfile::tempdir().unwrap();
+        let handler = web::Data::new(GraphExportHandler::new(
+            dir.path().to_path_buf(),
+            store(dir.path()).await,
+        ));
+        let app = test::init_service(
+            App::new()
+                .app_data(web::Data::new(NostrService::new()))
+                .service(web::scope("/api").configure(|cfg| configure_routes(cfg, handler))),
+        )
+        .await;
+        let uri = "/api/graph-export/share";
+        let body = r#"{"title":"t","password":77815599}"#;
+        let probe = test::TestRequest::post().uri(uri).to_http_request();
+        let signed = Nip98Config {
+            url: crate::utils::auth::nip98_request_url(&probe),
+            method: "POST".into(),
+            body: Some(body.into()),
+        };
+        let token = generate_nip98_token(&nostr_sdk::prelude::Keys::generate(), &signed).unwrap();
+        let r = test::TestRequest::post()
+            .uri(uri)
+            .insert_header(("Authorization", build_auth_header(&token)))
+            .insert_header(("content-type", "application/json"))
+            .set_payload(body);
+        let r = test::call_service(&app, r.to_request()).await;
+        assert_eq!(r.status(), 400);
+        let said = String::from_utf8(test::read_body(r).await.to_vec()).unwrap();
+        assert!(!said.contains("7781"), "{said}");
+        assert!(said.contains("not a valid request"), "{said}");
     }
 
     /// The link an export returns is a route that serves the file: to the

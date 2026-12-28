@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: d40acfde3d141ee112a87db48bd6075e6cb61342
+verified_commit: 7e3f4b48eb2754f1f1d01fb30622f603f84175a9
 verified_paths: [Cargo.toml, Cargo.lock, crates/vault/Cargo.toml, crates/vault/src/main.rs, crates/vault/tests/shared_layout.rs, src/services/corpus_source/local.rs]
 owner: jjohare
 review_trigger: a layout or discovery change, Ontomark dependency upgrade, or producer cutover
@@ -105,6 +105,7 @@ Re-verified 2026-11-20 at 1f9e79db7: `git diff b188b0397..1f9e79db7 -- Cargo.loc
 - **`36170d76e`, merged with the vault follow-ups.** The library versions met the checks of `vault apply` in a merge. The two libraries are used there for verifying events and for the request a proposal is signed into, and both do what they did except for refusing upper-case keys and signatures (read by the reviewer in the published sources too). The filesystem layout checks come from ontomark's crates, whose pins did not move. The clauses hold.
 - **`a9a594029`, merged with the fifth read.** The library versions met the repairs after the fifth read. `Cargo.lock` differs from that branch by the two libraries, `ipnet` and `percent-encoding`, which they now ask for (the earlier note names only the first). The `ontomark-compile` entry is the same. The clauses hold.
 - **`d40acfde3`.** `Cargo.toml` and `Cargo.lock` add `unicode-security` with `unicode-script`, and `uuid` gains its `v7` feature. `ontomark-compile` stays at 0.6.3 without its default features, both layout features are still on by default, and the code of the layout checks did not change. The clauses hold.
+- **`7e3f4b48e`, lock file only (read 2026-12-28).** `Cargo.lock` drops `base64`, `byteorder` and `flate2` from `visionclaw-protocol`. The `ontomark-compile` entry is the same, and neither the layout features, the vault code nor the local corpus source changed. The clauses hold.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

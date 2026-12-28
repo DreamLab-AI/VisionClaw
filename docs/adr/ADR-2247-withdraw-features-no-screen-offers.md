@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: d40acfde3d141ee112a87db48bd6075e6cb61342
+verified_commit: 7e3f4b48eb2754f1f1d01fb30622f603f84175a9
 verified_paths: [src/handlers/retired_handler.rs, src/handlers/speech_socket_handler.rs, src/handlers/api_handler/analytics/mod.rs, tests/speech_socket_auth.rs]
 relates: [ADR-2189, ADR-2238]
 owner: jjohare
@@ -64,6 +64,7 @@ commands over a real socket and that a command to a named agent still goes throu
 **Read since, on 2026-12-26 unless a line says otherwise.** Only what had changed in the cited files was read, not every clause again. What a line says of a commit holds for that commit.
 
 - **`d40acfde3`.** `src/handlers/speech_socket_handler.rs` takes frames for spoken tasks, and the older voice ways are gone. A typed command that names no agent, or names one badly, is still refused with that reason; one that names an agent well is now refused too, because it needs a confirmation. No route was removed, and no caller of the deleted voice modules is left in the source. The clauses hold.
+- **`7e3f4b48e`, more addresses answer 410 (read on 2026-12-28).** `retired_handler.rs` also answers for the constraint addresses that read or wrote nothing and, under ADR-2238, for the relay and multi-MCP sockets, with the same `410` and `feature_withdrawn`; the multi-MCP address and the constraint writes still ask who is calling. The analytics scope's `GET /constraints` is one of them; the stress fields are untouched. `/ws/speech` signs the development token in as `dev-user`, and its refusal of a command without a confirmed agent is unchanged. The tests of the relay are gone with it. The clauses hold.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

@@ -183,3 +183,15 @@ duplication is on the other side.
 
 - `OntologyPipelineService` is deleted. Its entry point `on_ontology_modified` had no caller, so the sync path is the only consumer of `inferred_edge_materialiser`. The service's inline child→ancestor map (the open item above) went with it.
 - Inferred-edge materialisation is now switchable: `qualityGates.materialiseInferredEdges`, default on, because the sync always wrote them. Off, or with `qualityGates.ontologyReasoning` off, the sync writes none and removes the stored `inferred:true` edges.
+
+## Note — 2026-12-28: public parents come first under the cap
+
+Of a class's inferred parents, pairs whose two ends are both public take the places under the per-child cap first, in the same id order as before, then the others. Visibility is `node_is_visible(node, None)`. The next ordinary sync that writes these links applies it; no forced full sync is needed.
+
+## Note — 2026-12-28: stored inferred links converge
+
+A stored inferred link no longer counts as asserted. Each sync writes the selected links and removes the stored inferred links that are no longer selected, and nothing else; it removes nothing after an incomplete listing or without a closure. Before this, each sync added up to eight more parents to a class that had more than the cap. The next ordinary sync brings a store back to the cap.
+
+## Note — 2026-12-28: public links are reduced over the public closure
+
+The reduction to immediate parents ran before visibility, so a hidden class between two public ones could remove their link. Pairs between public nodes now come from the reduction of the closure an anonymous reader's view derives (`ViewReasoner`), so a link that follows only through a hidden class is not shown either. Other pairs come from the whole closure.

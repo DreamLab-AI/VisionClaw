@@ -37,7 +37,6 @@ async fn a_stranger_gets_the_levels_of_what_they_see() {
     let data = tempfile::tempdir().unwrap();
     std::env::set_var("DATA_DIR", data.path());
     std::env::set_var("ELEVATION_ACTOR_ENABLED", "0");
-    std::env::remove_var("ORCHESTRATOR_WS_URL");
     std::env::remove_var("PUBKEY_VISIBILITY_FILTER");
     let settings = AppFullSettings::default();
     let shared = Arc::new(tokio::sync::RwLock::new(settings.clone()));

@@ -422,7 +422,7 @@ pub(crate) fn summary_triples(
 ) -> Vec<(String, String, String)> {
     let subject = proposal_urn
         .map(str::to_string)
-        .unwrap_or_else(|| format!("urn:ngm:enrichment-proposal:{case_id}"));
+        .unwrap_or_else(|| crate::uri::ngm::enrichment_proposal_iri(case_id));
     let mut triples = vec![(
         subject.clone(),
         P_ENRICHMENT_DECISION.to_string(),

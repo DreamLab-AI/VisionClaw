@@ -17,6 +17,15 @@ const LAPSE_SEC: float = 6.0
 ## the graphics card and the headset's compositor may still hold.
 const SEEN_FRAMES: int = 3
 
+## What is said of a press that came too early to count: it is never ignored without a word.
+const TOO_SOON: String = "Too soon. Read the words, then press again."
+
+## The same on a button of the node menu, which has no line of its own to say it on.
+const TOO_SOON_SHORT: String = "— too soon"
+
+## A second press came before the words had been read, and did not count.
+signal too_soon()
+
 ## The first press no longer waits for a second: it has come, or it is forgotten.
 signal forgotten()
 
@@ -51,9 +60,11 @@ func _process(_delta: float) -> void:
 func press(it: Variant) -> bool:
 	if what != null and what == it:
 		if _gap_from_ms < 0:
+			too_soon.emit()
 			return false
 		if clock_ms.call() - _gap_from_ms < MIN_GAP_MS:
 			_gap_from_ms = clock_ms.call()
+			too_soon.emit()
 			return false
 		forget()
 		return true

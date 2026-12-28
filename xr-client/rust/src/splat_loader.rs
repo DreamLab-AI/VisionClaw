@@ -12,7 +12,7 @@
 //!    own falls back to the largest smaller one, never a larger one.
 //! 2. [`read_cache`]: `user://splat-cache/<address>.spz`, **re-verified** against
 //!    the listing's full SHA-256 on every hit. A cache file that fails is deleted
-//!    and treated as a miss.
+//!    and is a **refusal** ([`LoadError::DamagedCache`]); showing the scene again fetches it.
 //! 3. [`verify`]: a download whose size or SHA-256 differs from the listing is a
 //!    **refusal** ([`LoadError::is_refusal`]), not a retry: nothing is written to
 //!    the cache and nothing is decoded.
@@ -80,6 +80,11 @@ pub enum LoadError {
     HashMismatch { want: String, got: String },
     #[error("refused: the file has {got} splats, the listing says {want}")]
     Count { want: u32, got: usize },
+    #[error(
+        "refused: the copy of this scene kept on the headset was damaged and has been removed. \
+         Hide and show the scanned scene to fetch it again."
+    )]
+    DamagedCache,
     #[error("the SPZ file did not decode: {0}")]
     Decode(String),
     #[error("{0}")]
@@ -94,6 +99,7 @@ impl LoadError {
         matches!(
             self,
             Self::BadAddress(_)
+                | Self::DamagedCache
                 | Self::BadDigest(_)
                 | Self::Size { .. }
                 | Self::HashMismatch { .. }
@@ -197,17 +203,22 @@ pub fn verify(bytes: &[u8], v: &ListedVariant) -> Result<(), LoadError> {
     Ok(())
 }
 
-/// The cached bytes of `v`, if the file exists and still verifies. A file that
-/// fails verification (a torn write, bit rot, tampering) is removed so the next
-/// request downloads it again.
-pub fn read_cache(dir: &Path, v: &ListedVariant) -> Option<Vec<u8>> {
-    let path = cache_file(dir, &v.address).ok()?;
-    let bytes = std::fs::read(&path).ok()?;
+/// The cached bytes of `v`, `None` when there is no such file. A file that fails
+/// verification (a torn write, bit rot, tampering) is a refusal (ADR-2170 decision 10):
+/// it is removed, so that the wearer's next request downloads it again, and this one
+/// does not.
+pub fn read_cache(dir: &Path, v: &ListedVariant) -> Result<Option<Vec<u8>>, LoadError> {
+    let Ok(path) = cache_file(dir, &v.address) else {
+        return Ok(None); // an address the download will refuse by name
+    };
+    let Ok(bytes) = std::fs::read(&path) else {
+        return Ok(None);
+    };
     if verify(&bytes, v).is_ok() {
-        Some(bytes)
+        Ok(Some(bytes))
     } else {
         let _ = std::fs::remove_file(&path);
-        None
+        Err(LoadError::DamagedCache)
     }
 }
 
@@ -442,13 +453,14 @@ impl LoadJob {
         let generation = self.advance(State::Working);
         let (inner, v) = (self.inner.clone(), plan.variant.clone());
         std::thread::spawn(move || {
-            let cached = cache_dir.as_deref().and_then(|d| read_cache(d, &v));
+            let cached = cache_dir.as_deref().map_or(Ok(None), |d| read_cache(d, &v));
             let next = match cached {
-                Some(bytes) => finish(decode_packed(&bytes, &v)),
-                None => State::NeedDownload {
+                Ok(Some(bytes)) => finish(decode_packed(&bytes, &v)),
+                Ok(None) => State::NeedDownload {
                     url: v.url.clone(),
                     bytes: v.bytes,
                 },
+                Err(e) => finish(Err(e)),
             };
             Self::publish(&inner, generation, next);
         });
@@ -1026,7 +1038,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let f = spz_of(10);
         let v = variant(VariantName::Xr1, &f, 10);
-        assert!(read_cache(dir.path(), &v).is_none(), "cold");
+        assert!(matches!(read_cache(dir.path(), &v), Ok(None)), "cold");
         write_cache(dir.path(), &v, &f).unwrap();
         let path = cache_file(dir.path(), &v.address).unwrap();
         assert!(path.exists());
@@ -1034,17 +1046,22 @@ mod tests {
             !path.with_extension("spz.part").exists(),
             "no temp file left"
         );
-        assert_eq!(read_cache(dir.path(), &v).as_deref(), Some(&f[..]));
-        // The file is corrupted on disk: the hit is re-verified, fails, and the
-        // file is removed so it is downloaded again.
+        assert_eq!(read_cache(dir.path(), &v).unwrap().as_deref(), Some(&f[..]));
+        // The file is corrupted on disk: the hit is re-verified, fails, and is refused.
+        // The file is removed, so that asking again downloads it.
         let mut bad = f.clone();
         bad[20] ^= 0xff;
         std::fs::write(&path, &bad).unwrap();
-        assert!(read_cache(dir.path(), &v).is_none());
+        let refused = read_cache(dir.path(), &v).unwrap_err();
+        assert!(refused.is_refusal(), "{refused}");
         assert!(!path.exists(), "a corrupt entry is dropped");
+        assert!(
+            matches!(read_cache(dir.path(), &v), Ok(None)),
+            "asked again"
+        );
         // A truncated file too.
         std::fs::write(&path, &f[..f.len() / 2]).unwrap();
-        assert!(read_cache(dir.path(), &v).is_none());
+        assert!(read_cache(dir.path(), &v).is_err());
     }
 
     // ── packing ──
@@ -1217,7 +1234,7 @@ mod tests {
     }
 
     #[test]
-    fn a_corrupt_cache_entry_falls_back_to_a_download_request() {
+    fn a_corrupt_cache_entry_is_refused_once_and_fetched_on_the_next_request() {
         let dir = tempfile::tempdir().unwrap();
         let (json, files) = full_listing();
         let p = plan(&json, Some("iss"), 3).unwrap();
@@ -1228,10 +1245,12 @@ mod tests {
         let job = LoadJob::new();
         job.begin(&p, Some(dir.path().to_path_buf()));
         assert!(
-            matches!(wait(&job, settled), State::NeedDownload { .. }),
-            "re-verified on the hit, then re-fetched"
+            matches!(wait(&job, settled), State::Failed { refused: true, .. }),
+            "re-verified on the hit"
         );
         assert!(!path.exists());
+        job.begin(&p, Some(dir.path().to_path_buf()));
+        assert!(matches!(wait(&job, settled), State::NeedDownload { .. }));
     }
 
     #[test]

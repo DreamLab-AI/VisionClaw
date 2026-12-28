@@ -243,7 +243,7 @@ one-pixel primitives with no point coordinate, so the disc sprite `map` sampled 
 corner and `alphaTest` discarded every point. The blobs the operator saw at the bottom right were
 graph nodes. On WebGPU the cloud now draws as one instanced `Sprite` with a
 `PointsNodeMaterial` over the same position and colour buffers, the disc computed from the quad's
-UV; the `<points>` object stays for hover picking, and WebGL keeps `THREE.Points`. Point size
+UV; the `<points>` object stays for hover picking, and WebGL keeps `THREE.Points` only until its sprites are built, and then draws sprites too. Point size
 stays relative to the cloud (`pointSize` × placement scale) with a 2 px screen floor.
 
 The fit still frames the sphere around all three bodies, but now inside the largest rectangle of
@@ -327,7 +327,7 @@ Other governed changes: `xr-client/scripts/spatial_volume.gd` gains `refit()` (`
 **Differs**
 
 - The default fit frames the ontology body when knowledge pages are few. That is ADR-2243, still proposed. (VC-RECORDS-PROPOSED-BUT-BUILT)
-- WebGL draws sprites too; `THREE.Points` only until they are built. (VC-RECORDS-WORDING)
+- WebGL draws sprites too; `THREE.Points` only until they are built. (VC-RECORDS-WORDING) **Wording corrected on 2026-12-28.**
 
 The decision is not changed by this note. The ids are rows of the open-work register.
 

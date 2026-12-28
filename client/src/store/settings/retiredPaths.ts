@@ -19,7 +19,7 @@ const K = 'visualisation.graphs.knowledge.';
 const V = 'visualisation.graphs.visionclaw.';
 const A = 'visualisation.graphTypeVisuals.agent.';
 
-/** The dead paths with no replacement (37 from ADR-2189, 4 from the 2026-11-06 settings audit, 5 of 2026-12-26). */
+/** The dead paths with no replacement (37 from ADR-2189, 4 from the 2026-11-06 settings audit, 5 of 2026-12-26, 2 of 2026-12-28). */
 export const DEAD_PATHS: readonly string[] = [
   // settings audit 2026-11-06 (docs: scratchpad settings-audit/AUDIT.md): no renderer reads node
   // opacity; RuVector Integration gated gnnPhysics.ts, which nothing imports; Auth Enabled /
@@ -47,6 +47,9 @@ export const DEAD_PATHS: readonly string[] = [
   'perplexity.maxTokens',
   'perplexity.temperature',
   'pocketTts.apiUrl',
+  // the desktop stored these and nothing read them, 2026-12-28
+  'pocketTts.defaultVoice',
+  'pocketTts.defaultSpeed',
   'xr.enabled',
   'xr.quality',
   'xr.renderScale',

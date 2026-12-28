@@ -153,23 +153,28 @@ pub struct RelationshipTypeResponse {
     pub force_type: u32,
 }
 
-/// Register a new relationship type (hot-reload without CUDA recompilation)
+/// The bounds of a relationship type's force, for the values a caller gives.
+fn check_force(strength: Option<f32>, rest_length: Option<f32>) -> Result<(), &'static str> {
+    if strength.is_some_and(|s| !(0.0..=10.0).contains(&s)) {
+        return Err("strength must be a finite number in range 0.0..=10.0");
+    }
+    if rest_length.is_some_and(|r| !(0.0..=1000.0).contains(&r)) {
+        return Err("rest_length must be a finite number in range 0.0..=1000.0");
+    }
+    Ok(())
+}
+
+/// Register a new relationship type (hot-reload without CUDA recompilation). It lasts until the
+/// server stops: the lasting values are the registry's own (ADR-2140).
 /// POST /api/semantic-forces/relationship-types
 pub async fn register_relationship_type(
     _auth: crate::settings::auth_extractor::AuthenticatedUser,
     payload: web::Json<RegisterRelationshipTypeRequest>,
 ) -> HttpResponse {
-    if !payload.strength.is_finite() || payload.strength < 0.0 || payload.strength > 10.0 {
+    if let Err(message) = check_force(Some(payload.strength), Some(payload.rest_length)) {
         return HttpResponse::BadRequest().json(serde_json::json!({
             "status": "error",
-            "message": "strength must be a finite number in range 0.0..=10.0"
-        }));
-    }
-    if !payload.rest_length.is_finite() || payload.rest_length < 0.0 || payload.rest_length > 1000.0
-    {
-        return HttpResponse::BadRequest().json(serde_json::json!({
-            "status": "error",
-            "message": "rest_length must be a finite number in range 0.0..=1000.0"
+            "message": message
         }));
     }
 
@@ -203,7 +208,7 @@ pub async fn register_relationship_type(
     }))
 }
 
-/// Update force parameters for an existing relationship type
+/// Update force parameters for an existing relationship type, until the server stops
 /// PUT /api/semantic-forces/relationship-types/{uri}
 pub async fn update_relationship_type(
     _auth: crate::settings::auth_extractor::AuthenticatedUser,
@@ -212,6 +217,13 @@ pub async fn update_relationship_type(
 ) -> HttpResponse {
     let uri = path.into_inner();
     info!("Updating relationship type: {}", uri);
+
+    if let Err(message) = check_force(payload.strength, payload.rest_length) {
+        return HttpResponse::BadRequest().json(serde_json::json!({
+            "success": false,
+            "error": message
+        }));
+    }
 
     // Get existing config
     let id = match SEMANTIC_TYPE_REGISTRY.get_id(&uri) {
@@ -463,5 +475,22 @@ mod hierarchy_gate_tests {
         let middle = reply(&[3]);
         assert_eq!(middle["nodeLevels"], json!({"1": 1, "2": 0, "4": -1}));
         assert_eq!(middle["maxLevel"], json!(1));
+    }
+}
+
+#[cfg(test)]
+mod relationship_bounds_tests {
+    use super::check_force;
+
+    #[test]
+    fn only_the_values_a_caller_gives_are_held_to_the_bounds() {
+        assert!(check_force(None, None).is_ok());
+        assert!(check_force(Some(0.0), Some(1000.0)).is_ok());
+        for strength in [-0.1, 10.1, f32::NAN, f32::INFINITY] {
+            assert!(check_force(Some(strength), None).is_err(), "{strength}");
+        }
+        for rest_length in [-1.0, 1000.5, f32::NAN, f32::INFINITY] {
+            assert!(check_force(None, Some(rest_length)).is_err());
+        }
     }
 }

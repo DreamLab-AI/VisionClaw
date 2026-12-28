@@ -10,6 +10,9 @@
 // (176 bytes); that generated code is outside this crate's control.
 #![allow(clippy::result_large_err)]
 
+use base64::engine::general_purpose::STANDARD as BASE64;
+use base64::Engine;
+use nostr::{Event, EventId, Kind, PublicKey, Tag, Tags, Timestamp};
 use secp256k1::schnorr::Signature;
 use secp256k1::{Keypair, Message, Secp256k1, SecretKey};
 use sha2::{Digest, Sha256};
@@ -34,10 +37,10 @@ impl NostrSigner {
     /// Build from a 32-byte secret key in lowercase hex (64 chars).
     pub fn from_secret_hex(secret_hex: &str) -> Result<Self, SignerError> {
         let secp = Secp256k1::new();
-        let bytes = hex::decode(secret_hex.trim())
-            .map_err(|e| SignerError::Sign(format!("secret hex decode: {e}")))?;
-        let sk = SecretKey::from_slice(&bytes)
-            .map_err(|e| SignerError::Sign(format!("secret key: {e}")))?;
+        // One fixed text: a decoder's own message quotes a character of the key and says where.
+        let unreadable = || SignerError::Sign(NOT_A_KEY.into());
+        let bytes = hex::decode(secret_hex.trim()).map_err(|_| unreadable())?;
+        let sk = SecretKey::from_slice(&bytes).map_err(|_| unreadable())?;
         let keypair = Keypair::from_secret_key(&secp, &sk);
         let (xonly, _parity) = keypair.x_only_public_key();
         let pubkey_hex = hex::encode(xonly.serialize());
@@ -117,7 +120,7 @@ impl NostrSigner {
     fn nip98_event_with(&self, url: &str, method: &str, more: &[[&str; 2]]) -> String {
         let tags = [&[["u", url], ["method", method]], more].concat();
         let event = self.event(NIP98_HTTP_AUTH_KIND, &tags);
-        base64_encode(event.to_string().as_bytes())
+        BASE64.encode(event.to_string())
     }
 
     /// Confirms a task for the server at `url`: `shown` is all that the card says. Of a kind
@@ -131,26 +134,28 @@ impl NostrSigner {
         let created_at = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_secs())
-            .unwrap_or(0) as i64;
-        let content = "";
+            .unwrap_or(0);
+        self.event_at(kind, tags, created_at)
+    }
 
-        // NIP-01 canonical id preimage: [0, pubkey, created_at, kind, tags, content]
-        // serialised compactly (serde_json emits no whitespace and performs the
-        // required string escaping).
-        let preimage = serde_json::json!([0, self.pubkey_hex, created_at, kind, tags, content]);
-        let id_bytes: [u8; 32] = Sha256::digest(preimage.to_string().as_bytes()).into();
-        let message = Message::from_digest(id_bytes);
+    // The event id (NIP-01's serialisation and its hash) and the event itself are the `nostr`
+    // crate's, which the server verifies with. The signature takes no auxiliary randomness, and
+    // the JSON is written through a `Value`, whose keys are in order of name.
+    fn event_at(&self, kind: u32, tags: &[[&str; 2]], created_at: u64) -> serde_json::Value {
+        let kind = Kind::from_u16(kind as u16);
+        let created_at = Timestamp::from(created_at);
+        let tags = Tags::from_list(
+            tags.iter()
+                .map(|tag| Tag::parse(*tag).expect("two words"))
+                .collect(),
+        );
+        let pubkey = PublicKey::from_slice(&self.keypair.x_only_public_key().0.serialize())
+            .expect("a key pair has a public key");
+        let id = EventId::new(&pubkey, &created_at, &kind, &tags, "");
+        let message = Message::from_digest(id.to_bytes());
         let sig: Signature = self.secp.sign_schnorr_no_aux_rand(&message, &self.keypair);
-
-        serde_json::json!({
-            "id": hex::encode(id_bytes),
-            "pubkey": self.pubkey_hex,
-            "created_at": created_at,
-            "kind": kind,
-            "tags": tags,
-            "content": content,
-            "sig": hex::encode(sig.as_ref()),
-        })
+        let event = Event::new(id, pubkey, created_at, kind, tags, "", sig);
+        serde_json::to_value(event).expect("an event is JSON")
     }
 
     /// Build a NIP-98 HTTP-auth event and wrap it in the server's WebSocket
@@ -177,35 +182,12 @@ impl NostrSigner {
     }
 }
 
+/// All that is said of a key that cannot be read.
+const NOT_A_KEY: &str = "the key is not a valid secret key";
 /// NIP-98 HTTP-auth event kind.
 const NIP98_HTTP_AUTH_KIND: u32 = 27_235;
 /// The server's `KIND_TASK_CONFIRMATION`.
 const TASK_CONFIRMATION_KIND: u32 = 27_262;
-
-/// Standard-alphabet base64 with padding (matches the server's decoder).
-fn base64_encode(bytes: &[u8]) -> String {
-    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
-    for chunk in bytes.chunks(3) {
-        let b0 = chunk[0] as u32;
-        let b1 = chunk.get(1).copied().unwrap_or(0) as u32;
-        let b2 = chunk.get(2).copied().unwrap_or(0) as u32;
-        let n = (b0 << 16) | (b1 << 8) | b2;
-        out.push(ALPHABET[(n >> 18) as usize & 63] as char);
-        out.push(ALPHABET[(n >> 12) as usize & 63] as char);
-        out.push(if chunk.len() > 1 {
-            ALPHABET[(n >> 6) as usize & 63] as char
-        } else {
-            '='
-        });
-        out.push(if chunk.len() > 2 {
-            ALPHABET[n as usize & 63] as char
-        } else {
-            '='
-        });
-    }
-    out
-}
 
 impl Signer for NostrSigner {
     fn pubkey_hex(&self) -> String {
@@ -247,21 +229,19 @@ pub struct NostrAuth {
 #[cfg(not(test))]
 #[godot_api]
 impl NostrAuth {
-    /// Build from a 32-byte secret in lowercase hex. An empty or malformed hex
-    /// yields a fresh ephemeral identity rather than failing — the panel always
-    /// has a signing key, and an ephemeral operator simply is not a power user
-    /// server-side (the decide POST 401s), which is the honest outcome, not a
-    /// crash. Reuse the same secret the graph socket authenticates with so the
-    /// decision is attributed to one identity.
+    /// Build from a 32-byte secret in lowercase hex; `null` without a key that can be read.
+    /// Nothing is ever signed with a key made up for the occasion. Reuse the secret the graph
+    /// socket signs in with, so that a decision is attributed to one identity.
     #[func]
-    fn create(secret_hex: GString) -> Gd<Self> {
-        let s = secret_hex.to_string();
-        let signer = if s.trim().is_empty() {
-            NostrSigner::generate()
-        } else {
-            NostrSigner::from_secret_hex(&s).unwrap_or_else(|_| NostrSigner::generate())
-        };
-        Gd::from_init_fn(|base| Self { signer, base })
+    fn create(secret_hex: GString) -> Option<Gd<Self>> {
+        let signer = NostrSigner::from_secret_hex(&secret_hex.to_string()).ok()?;
+        Some(Gd::from_init_fn(|base| Self { signer, base }))
+    }
+
+    /// Whether `secret_hex` is a key that signs.
+    #[func]
+    fn is_key(secret_hex: GString) -> bool {
+        NostrSigner::from_secret_hex(&secret_hex.to_string()).is_ok()
     }
 
     /// This device's own secret, kept in the app's private file `path` and made there the
@@ -302,6 +282,24 @@ impl NostrAuth {
 mod tests {
     use super::*;
     use secp256k1::{XOnlyPublicKey, SECP256K1};
+
+    #[test]
+    fn an_unreadable_key_is_never_quoted() {
+        let marker = "01".repeat(31) + "zq";
+        for bad in [
+            marker.as_str(),
+            "abc",
+            "",
+            &"00".repeat(32),
+            &"ff".repeat(32),
+        ] {
+            let said = NostrSigner::from_secret_hex(bad)
+                .err()
+                .expect("not a key")
+                .to_string();
+            assert!(said.ends_with(NOT_A_KEY), "{said}");
+        }
+    }
 
     #[test]
     fn a_device_key_is_made_once_and_never_replaced() {
@@ -368,7 +366,7 @@ mod tests {
         let address = "https://kg.example/ws/presence";
         let room = RoomId::parse("urn:visionclaw:room:sha256-12-deadbeefcafe").unwrap();
         let b64 = s.sign_room_entry(address, &room, &[7; 32]).unwrap();
-        let event = nostr::Event::from_json(base64_decode(&b64)).unwrap();
+        let event = nostr::Event::from_json(BASE64.decode(&b64).unwrap()).unwrap();
         event.verify().expect("id and Schnorr signature verify");
         assert_eq!(event.kind, nostr::Kind::HttpAuth);
         assert_eq!(event.pubkey.to_hex(), s.pubkey_hex());
@@ -397,27 +395,8 @@ mod tests {
         assert!(NostrSigner::from_secret_hex("00").is_err());
     }
 
-    /// Decode standard base64 (test-only inverse of `base64_encode`).
     fn base64_decode(s: &str) -> Vec<u8> {
-        const ALPHABET: &[u8; 64] =
-            b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-        let val = |c: u8| ALPHABET.iter().position(|&a| a == c).unwrap() as u32;
-        let mut out = Vec::new();
-        let chars: Vec<u8> = s.bytes().filter(|&c| c != b'=').collect();
-        for chunk in chars.chunks(4) {
-            let mut n = 0u32;
-            for (i, &c) in chunk.iter().enumerate() {
-                n |= val(c) << (18 - 6 * i);
-            }
-            out.push((n >> 16) as u8);
-            if chunk.len() > 2 {
-                out.push((n >> 8) as u8);
-            }
-            if chunk.len() > 3 {
-                out.push(n as u8);
-            }
-        }
-        out
+        BASE64.decode(s).expect("standard base64")
     }
 
     #[test]
@@ -585,15 +564,38 @@ mod tests {
         }
     }
 
+    /// The bytes the headset puts on the wire for a fixed key and time: the JSON of the event,
+    /// as serialised, and its base64. A change of library must not change one of them.
     #[test]
-    fn base64_round_trips_all_pad_lengths() {
-        for input in [&b""[..], b"a", b"ab", b"abc", b"abcd", b"hello world!"] {
-            let enc = base64_encode(input);
-            assert_eq!(
-                base64_decode(&enc),
-                input,
-                "round-trip failed for {input:?}"
-            );
-        }
+    fn a_fixed_key_and_time_give_these_bytes() {
+        let s = NostrSigner::from_secret_hex(&"01".repeat(32)).unwrap();
+        let tags = [
+            ["u", "https://h.example/x?a=1&b=\"é\"\n"],
+            ["method", "PUT"],
+        ];
+        let event = s.event_at(27_235, &tags, 1_700_000_000);
+        let wire = concat!(
+            r#"{"content":"","created_at":1700000000,"#,
+            r#""id":"f75518fe422949a4ffa2678003060e333306da4bd26da14b0bbc8130dfc99311","#,
+            r#""kind":27235,"#,
+            r#""pubkey":"1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f","#,
+            r#""sig":"686846f32752d3877696ac357eec94bcf566324a29393408cfaf40ed8bc1e7c8"#,
+            r#"70ec7f4477c585ffeb36b1bc63fecae0c42b2b8d4dfe8cc540524a7e638553cd","#,
+            r#""tags":[["u","https://h.example/x?a=1&b=\"é\"\n"],["method","PUT"]]}"#
+        );
+        assert_eq!(event.to_string(), wire);
+        assert_eq!(
+            BASE64.encode(wire),
+            concat!(
+                "eyJjb250ZW50IjoiIiwiY3JlYXRlZF9hdCI6MTcwMDAwMDAwMCwiaWQiOiJmNzU1MThmZTQyMjk0",
+                "OWE0ZmZhMjY3ODAwMzA2MGUzMzMzMDZkYTRiZDI2ZGExNGIwYmJjODEzMGRmYzk5MzExIiwia2lu",
+                "ZCI6MjcyMzUsInB1YmtleSI6IjFiODRjNTU2N2IxMjY0NDA5OTVkM2VkNWFhYmEwNTY1ZDcxZTE4",
+                "MzQ2MDQ4MTlmZjljMTdmNWU5ZDVkZDA3OGYiLCJzaWciOiI2ODY4NDZmMzI3NTJkMzg3NzY5NmFj",
+                "MzU3ZWVjOTRiY2Y1NjYzMjRhMjkzOTM0MDhjZmFmNDBlZDhiYzFlN2M4NzBlYzdmNDQ3N2M1ODVm",
+                "ZmViMzZiMWJjNjNmZWNhZTBjNDJiMmI4ZDRkZmU4Y2M1NDA1MjRhN2U2Mzg1NTNjZCIsInRhZ3Mi",
+                "OltbInUiLCJodHRwczovL2guZXhhbXBsZS94P2E9MSZiPVwiw6lcIlxuIl0sWyJtZXRob2QiLCJQ",
+                "VVQiXV19",
+            )
+        );
     }
 }

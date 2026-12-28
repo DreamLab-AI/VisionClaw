@@ -191,12 +191,13 @@ pub mod testing {
     use super::*;
     use std::collections::HashMap;
 
-    /// A hub with the master flag on, `http://jev.test` as the endpoint and a
+    /// A hub with the master flag on, `http://jev.test` as the declared-local endpoint and a
     /// short deadline, plus optional extra variables, over `transport`.
     pub fn enabled_hub(extra: &[(&str, &str)], transport: Arc<dyn Transport>) -> JevHub {
         let mut m: HashMap<String, String> = HashMap::new();
         m.insert(config::MASTER_FLAG.into(), "1".into());
         m.insert("VISIONCLAW_JEV_ENDPOINT".into(), "http://jev.test".into());
+        m.insert("VISIONCLAW_JEV_LOCAL".into(), "1".into());
         m.insert("VISIONCLAW_JEV_TIMEOUT_MS".into(), "500".into());
         for (k, v) in extra {
             m.insert((*k).into(), (*v).into());
@@ -239,7 +240,13 @@ mod tests {
     #[tokio::test]
     async fn flag_off_builds_no_request() {
         let t = MockTransport::new(Script::Reply(200, "{}".into()));
-        let hub = hub_with(&[("VISIONCLAW_JEV_ENDPOINT", "http://x")], t.clone());
+        let hub = hub_with(
+            &[
+                ("VISIONCLAW_JEV_ENDPOINT", "http://x"),
+                ("VISIONCLAW_JEV_LOCAL", "1"),
+            ],
+            t.clone(),
+        );
         assert_eq!(
             hub.ask(Item::CommandIntent, "v1", json!({}), q())
                 .await
@@ -309,6 +316,7 @@ mod tests {
                     "http://127.0.0.1:9/v1/systemone",
                 ),
                 ("AGENTBOX_SYSTEM_ONE_MODEL", "jev-test"),
+                ("AGENTBOX_SYSTEM_ONE_BACKEND_LOCAL", "1"),
                 ("TYPESAFE_API_KEY", "must-not-be-sent"),
             ],
             t.clone(),

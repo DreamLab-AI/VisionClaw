@@ -13,9 +13,11 @@ export interface SettingColorProps {
   value: string | undefined;
   onChange: (value: string) => void;
   disabled?: boolean;
+  /** Puts a stored colour back to "not set"; given only while one is stored and may be. */
+  onClear?: () => void;
 }
 
-export const SettingColor: React.FC<SettingColorProps> = ({ field, testId, value, onChange, disabled }) => {
+export const SettingColor: React.FC<SettingColorProps> = ({ field, testId, value, onChange, disabled, onClear }) => {
   const handleChange = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
       onChange(e.target.value);
@@ -41,6 +43,18 @@ export const SettingColor: React.FC<SettingColorProps> = ({ field, testId, value
         className="h-5 w-9 rounded border border-border cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
       />
       <span className="cc-value-readout">{value ?? 'not set'}</span>
+      {onClear && (
+        <button
+          type="button"
+          onClick={onClear}
+          disabled={disabled}
+          aria-label={`Clear ${field.label}`}
+          title="Put back to not set"
+          className="text-[10px] underline text-muted-foreground hover:text-foreground disabled:opacity-50 disabled:cursor-not-allowed"
+        >
+          Clear
+        </button>
+      )}
     </div>
   );
 };

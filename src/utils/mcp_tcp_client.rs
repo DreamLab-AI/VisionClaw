@@ -14,8 +14,8 @@ use tokio::net::TcpStream;
 use tokio::sync::Mutex;
 
 use crate::services::agent_visualization_protocol::{
-    AgentExtendedMetadata, AgentPerformanceData, McpServerInfo, McpServerType, MultiMcpAgentStatus,
-    SwarmTopologyData, TopologyPosition,
+    AgentExtendedMetadata, AgentPerformanceData, McpServerType, MultiMcpAgentStatus,
+    TopologyPosition,
 };
 use crate::services::bots_client::{percentage, plausible_time};
 use crate::utils::json::{from_json, to_json};
@@ -311,41 +311,6 @@ impl McpTcpClient {
         );
 
         Ok(agents)
-    }
-
-    pub async fn query_swarm_status(
-        &self,
-    ) -> Result<SwarmTopologyData, Box<dyn std::error::Error + Send + Sync>> {
-        debug!("Querying swarm status from MCP server");
-
-        let params = json!({
-            "include_topology": true,
-            "include_performance": true
-        });
-
-        let result = self.send_tool_call("swarm_status", params).await?;
-        debug!("Swarm status response: {}", result);
-
-        let topology = self.parse_swarm_topology_response(&result)?;
-        info!("Successfully retrieved swarm topology from MCP server");
-
-        Ok(topology)
-    }
-
-    pub async fn query_server_info(
-        &self,
-    ) -> Result<McpServerInfo, Box<dyn std::error::Error + Send + Sync>> {
-        debug!("Querying server info from MCP server");
-
-        let params = json!({});
-
-        let result = self.send_tool_call("server_info", params).await?;
-        debug!("Server info response: {}", result);
-
-        let server_info = self.parse_server_info_response(&result)?;
-        info!("Successfully retrieved server info from MCP server");
-
-        Ok(server_info)
     }
 
     /// Store a value into RuVector via the claude-flow `memory_store` MCP tool
@@ -657,93 +622,6 @@ impl McpTcpClient {
         )
     }
 
-    fn parse_swarm_topology_response(
-        &self,
-        response: &Value,
-    ) -> Result<SwarmTopologyData, Box<dyn std::error::Error + Send + Sync>> {
-        let topology_type = response
-            .get("topology_type")
-            .and_then(|v| v.as_str())
-            .unwrap_or("unknown")
-            .to_string();
-
-        let total_agents = response
-            .get("total_agents")
-            .and_then(|v| v.as_u64())
-            .map(|v| v as u32);
-
-        let coordination_layers = response
-            .get("coordination_layers")
-            .and_then(|v| v.as_u64())
-            .map(|v| v as u32);
-
-        let efficiency_score = response
-            .get("efficiency_score")
-            .and_then(|v| v.as_f64())
-            .map(|v| v as f32);
-
-        Ok(SwarmTopologyData {
-            topology_type,
-            total_agents,
-            coordination_layers,
-            efficiency_score,
-            load_distribution: vec![],
-            critical_paths: vec![],
-            bottlenecks: vec![],
-        })
-    }
-
-    fn parse_server_info_response(
-        &self,
-        response: &Value,
-    ) -> Result<McpServerInfo, Box<dyn std::error::Error + Send + Sync>> {
-        let server_id = response
-            .get("server_id")
-            .and_then(|v| v.as_str())
-            .unwrap_or("claude-flow")
-            .to_string();
-
-        let server_type = match response.get("server_type").and_then(|v| v.as_str()) {
-            Some("claude-flow") => McpServerType::ClaudeFlow,
-            Some("ruv-swarm") => McpServerType::RuvSwarm,
-            Some("daa") => McpServerType::Daa,
-            Some(custom) => McpServerType::Custom(custom.to_string()),
-            None => McpServerType::ClaudeFlow,
-        };
-
-        let supported_tools = response
-            .get("supported_tools")
-            .and_then(|v| v.as_array())
-            .map(|arr| {
-                arr.iter()
-                    .filter_map(|v| v.as_str().map(String::from))
-                    .collect()
-            })
-            .unwrap_or_else(|| {
-                vec![
-                    "agent_list".to_string(),
-                    "swarm_status".to_string(),
-                    "server_info".to_string(),
-                ]
-            });
-
-        let agent_count = response
-            .get("agent_count")
-            .and_then(|v| v.as_u64())
-            .unwrap_or(0) as u32;
-
-        Ok(McpServerInfo {
-            server_id,
-            server_type,
-            host: self.host.clone(),
-            port: self.port,
-            is_connected: true,
-            last_heartbeat: time::timestamp_seconds(),
-            supported_tools,
-            agent_count,
-        })
-    }
-
     pub async fn test_connection(&self) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
         match self.connect().await {
             Ok(_) => {
@@ -997,16 +875,5 @@ mod told_figures {
         assert_eq!(read(json!([])), Some(0));
         assert_eq!(read(json!([{ "id": 7 }])), None);
         assert_eq!(read(json!([{ "id": 7 }, { "id": "a" }])), Some(1));
-    }
-
-    #[test]
-    fn a_swarm_that_tells_no_score_has_none() {
-        let client = McpTcpClient::new("mcp.test".to_string(), 1);
-        let swarm = client.parse_swarm_topology_response(&json!({})).unwrap();
-        assert_eq!(swarm.efficiency_score, None);
-        assert_eq!(
-            (swarm.total_agents, swarm.topology_type.as_str()),
-            (None, "unknown")
-        );
     }
 }

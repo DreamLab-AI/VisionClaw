@@ -10,14 +10,6 @@ export interface ConstraintConfig {
   icon?: string;
 }
 
-export interface WarmupSettings {
-  warmupDuration: number;
-  convergenceThreshold: number;
-  enableAdaptiveCooling: boolean;
-  warmupIterations?: number;
-  coolingRate?: number;
-}
-
 export interface SettingsState {
   partialSettings: DeepPartial<Settings>
   loadedPaths: Set<string>
@@ -59,9 +51,7 @@ export interface SettingsState {
   exportSettings: () => Promise<string>;
   importSettings: (jsonString: string) => Promise<void>;
 
-  updateComputeMode: (mode: string) => void;
   updateConstraints: (constraints: ConstraintConfig[]) => void;
-  updateWarmupSettings: (settings: WarmupSettings) => void;
 
   updateTweening: (graphName: string, params: Partial<{ enabled: boolean; responseMs: number; snapThreshold: number; maxDivergence: number }>) => void;
   notifyTweeningUpdate: (params: Partial<{ enabled: boolean; responseMs: number; snapThreshold: number; maxDivergence: number }>) => void;

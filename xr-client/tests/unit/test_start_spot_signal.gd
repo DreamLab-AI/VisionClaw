@@ -74,7 +74,7 @@ func test_only_those_already_there_are_waited_for() -> void:
 	scene._presence_client.connect("avatar_joined",
 			func(_did: String, display_name: String, _id: String) -> void: order.append(display_name))
 
-	scene._presence_client.join(url, "urn:visionclaw:room:sha256-12-deadbeefcafe", "me", "")
+	scene._presence_client.join(url, "urn:visionclaw:room:sha256-12-deadbeefcafe", "me", "01".repeat(32))
 	await _serve(scene)
 	assert_eq(order, ["reset", "member a", "complete", "member b"] as Array[String])
 	assert_eq(scene._start.state, scene.StartSpot.State.WAITING)
@@ -83,7 +83,7 @@ func test_only_those_already_there_are_waited_for() -> void:
 	# A second session says it again, and does not reopen a spot already taken.
 	scene._start.settle()
 	order.clear()
-	scene._presence_client.join(url, "urn:visionclaw:room:sha256-12-deadbeefcafe", "me", "")
+	scene._presence_client.join(url, "urn:visionclaw:room:sha256-12-deadbeefcafe", "me", "01".repeat(32))
 	scene._clear_avatars()
 	await _serve(scene)
 	assert_eq(order, ["reset", "member a", "complete", "member b"] as Array[String])

@@ -86,3 +86,5 @@ no longer a dependency. The transports left beside the client are `ldpClient` an
 (pods) and the memory cloud's `api.ts`, all of which call `computeAuthHeaders`.
 `client/src/services/api/__tests__/oneHttpClient.test.ts` lists each file allowed its own
 request, with the reason, and fails on any other.
+
+**Note, 2026-12-28.** `features/ontology/services/jss/contextLoader.ts`, with its `fetchWithAuth`, was used by nothing and is deleted (ADR-2238). `ldpClient` is the transport left beside the client.

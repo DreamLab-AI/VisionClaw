@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: 7e3f4b48eb2754f1f1d01fb30622f603f84175a9
 verified_paths: [scripts/launch.sh, docker-compose.unified.yml, crates/visionclaw-integration-tests/tests/prod_ingress.rs]
 owner: jjohare
 review_trigger: "Activation (staged → live): the first prod-profile start on the Trust DGX Spark (NHS residential 2026-11-03..05), LAN-only with the tunnel down. Review: a third ingress (reverse proxy, VPN, public port), any change to the prod pre-flight in scripts/launch.sh, or the cloudflared service's profiles"
@@ -102,6 +102,10 @@ Re-verified 2026-11-17 at c143ef890: `docker-compose.unified.yml` dev service: `
 - 2d. Prod down and clean always include the tunnel profile (`scripts/launch.sh:992-995`)
 - 3. The up/restart pre-flight requires three secrets in both modes, plus the tunnel token (tunnel) or CORS_ALLOWED_ORIGINS (LAN) (`scripts/launch.sh:215-232`, `docker-compose.unified.yml:293`)
 - 4. Both modes refuse SETTINGS_AUTH_BYPASS, ALLOW_INSECURE_DEFAULTS, VISIONCLAW_DEV_MODE and DEV_AUTH_LOOPBACK in .env.prod, even as false; the list matches FORBIDDEN_DEV_VARS **But:** a line written `export NAME=` is not seen. (`scripts/launch.sh:204-210`, `src/config/security_profile.rs:60-65`)
+
+**Read since, on 2026-12-28.** Only what had changed in the cited files was read, not every clause again. What a line says of a commit holds for that commit.
+
+- **`7e3f4b48e`, production names a profile (read on 2026-12-28).** `launch.sh` adds one refusal after the ingress checks: production `up` or `restart` needs a known `VISIONCLAW_SECURITY_PROFILE` (`bd7b63eb2`, ADR-2038), in both ingress modes. `prod_ingress.rs` gives its fixture a profile and adds a test of that refusal and one of the withdrawn relay's 410 in both proxies. The ingress declaration, the `tunnel` profile, the required secrets and the forbidden development settings are unchanged. Compose sets `APP_ENV=production` and drops unused variables. No test was run. The clauses hold.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

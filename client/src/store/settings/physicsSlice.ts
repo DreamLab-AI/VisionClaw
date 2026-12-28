@@ -1,30 +1,18 @@
 import { StateCreator } from 'zustand'
 import { createLogger } from '../../utils/loggerConfig'
 import { debugState } from '../../utils/clientDebugState'
-import { SettingsState, WarmupSettings } from './settingsTypes'
+import { SettingsState } from './settingsTypes'
 import { Settings } from '../../features/settings/config/settings'
 
 const logger = createLogger('SettingsStore')
 
 export type PhysicsSlice = Pick<
   SettingsState,
-  | 'updateWarmupSettings'
   | 'updateTweening'
   | 'notifyTweeningUpdate'
 >
 
 export const createPhysicsSlice: StateCreator<SettingsState, [], [], PhysicsSlice> = (_set, get) => ({
-  updateWarmupSettings: (settings: WarmupSettings) => {
-    const state = get();
-    state.updateSettings((draft: Settings) => {
-      const d = draft as unknown as Record<string, unknown>;
-      if (!d.performance) {
-        d.performance = {};
-      }
-      Object.assign(d.performance as Record<string, unknown>, settings);
-    });
-  },
-
   updateTweening: (graphName: string, params: Partial<{ enabled: boolean; responseMs: number; snapThreshold: number; maxDivergence: number }>) => {
     if (typeof graphName !== 'string' || !graphName || graphName === '[object Object]') {
       logger.warn('updateTweening called with invalid graphName, defaulting to "knowledge":', graphName);

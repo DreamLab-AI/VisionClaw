@@ -1,0 +1,103 @@
+---
+id: ADR-2276
+title: A discovery method must beat the simplest method that could have found the same thing
+date: 2026-12-28
+decision_status: proposed
+implementation_status: none
+activation_status: inactive
+supersedes: []
+superseded_by: []
+verified_commit:
+verified_paths: []
+relates: [ADR-2147, ADR-2113, ADR-2174, ADR-2204, ADR-2206, ADR-2275, ADR-2277, ADR-2278]
+owner: jjohare
+review_trigger: "The census is published, the first scored run ends, or the corpus gains links from a new bulk import."
+repo: visionclaw
+domain: BASELINE-architecture
+evidence_class:
+acceptance_boundary:
+---
+
+# ADR-2276 — A discovery method must beat the simplest method that could have found the same thing
+
+## Context
+Our own tests warn against trusting a plausible method. A layout that learned typed links did no better than an
+untyped one, and 78% of its gain over a uniform layout remained when links were shuffled with each page's number
+of links kept (`crates/relational-field/PREREGISTRATION.md`). A small pilot predicted later links with an AUC of
+about 0.6, where 0.5 is chance (`PREREGISTRATION-D3-PILOT.md`).
+
+The corpus carries traces of how it was made. Eleven tool names are stamped on all but 42 of 9,900 public pages.
+37% of linked pairs share a stamp, against 30% when links are shuffled and 35% when the two domains are kept as
+well, so most of the excess comes from domains. A stamp does not say who wrote each link. For 37% of `bridges-to`
+links a page body repeats the link. With links taken out of the text, one page still names the other in 29%,
+against 3% for similar unlinked pairs. "Finding" such a link again may only repeat the text.
+
+## Decision
+1. **Census first.** Each corpus snapshot gets one reproducible report: size, links, components, communities,
+   relations, sources, domains, stamped tools, unresolved links, lexical variant and homonym collision groups
+   (ADR-2278), asserted against inferred. It claims no discovery.
+2. **Each kind of candidate (ADR-2275) is tested on its own terms.** Its simple method, comparison and measure
+   are named before its run, and a kind without them is not run. For a missing link the simple methods are: number
+   of links, shared neighbours, one page naming the other, keyword search and text similarity.
+3. **Passing.** At the same fixed number of candidates reviewed `K`, the lower end of the 95% interval for the
+   paired gain in valid candidates (method minus best simple method on the same draw) must exceed the smallest
+   useful gain. Intervals use a paired page-cluster bootstrap (resampling pages, not pairs, with induced-pair
+   weights defined without self-pairs), widened by Bonferroni's correction for the methods registered within the
+   kind. That interval decides. One corrected for all kinds together is reported beside it, and a method that
+   passes only the first is provisional: it may be run again on a new snapshot, but opens no way to an
+   interface. If the simple method does as well, it is used.
+4. **Chance is measured** where links are the evidence. Inverse and repeated links are merged into one record per
+   pair, and pairs are shuffled with their relations, keeping each page's number of neighbours. Further shuffles
+   keep the pair of domains, or of stamped tools. The report shows what each shuffle kept. An effect that vanishes
+   when tools are kept is reported as a trace of how the corpus was made.
+5. **No claim of significance for a single pair.** There are 49 million. The share of false finds in a list comes
+   from blind review of a random sample of it, with its interval, never from the shuffles.
+6. **Hidden links do not leak.** A pair is hidden whole, with its inverses and equivalents, and its link and
+   wording leave both page bodies. Each linked pair is compared with an unlinked pair that has the same number
+   and kind of removals; where a page names the other too seldom, mentions of unrelated pages go instead. Pairs
+   with no match are left out and counted. The method of one page naming the other is therefore judged in the
+   blind review, not here. Two checks follow. A simple classifier sees only the gaps (number, place and nearby
+   words, page names masked) and must not separate linked from unlinked pairs: the upper end of the 95% interval
+   of its AUC stays below a limit set beforehand. A search of the remaining text for the other page's title,
+   aliases, slug and abbreviations must find none. Each check must first catch leaks of its own kind planted on
+   purpose. Linked pages may still be told apart by their subject, which is no leak. A pair still derivable from
+   what remains is left out. Results are also given with whole stamped tools held out. This tests recovery, not
+   discovery: whether failing internal recovery stops a method before blind review (or only flags closed-corpus
+   behaviour for cross-domain kinds such as (e)) is committed before the run.
+7. **Similarity is compared part by part**: ancestors, typed neighbours, sources, domains, text, position in the
+   graph. A combined score must beat the best single part.
+8. **Novelty is a level, not a score**: D0 stated in the material; D1 reworded; D2 follows by logic; D3
+   confirmed by a source outside the corpus; D4 supported but unconfirmed; D5 new and independently confirmed. A
+   missing link, missing step or chain is valid at D3 or D5. D5 takes longer than a review, so in practice D3
+   counts: known elsewhere, missing here. D2 and D4 are reported apart. Conflicting evidence is valid if blind
+   reviewers agree that the passages really conflict; an unexpected link, if they agree that it is both correct
+   and unexpected. These two are reported as findings about the corpus, not as discoveries. Blind review uses at
+   least two independent reviewers per sampled item, with a tie-break rule (third blind reviewer or conservative
+   invalid scoring). Agreement is given as Gwet's AC1, as raw agreement, and as agreement on the candidates that
+   either reviewer called valid; kappa can be low when few are valid, and AC1 high when reviewers never agree on
+   a valid one. AC1 and the last have thresholds set beforehand, and no method passes below them. With too few
+   such candidates the result is undecided. A language model may search for earlier work using one standardised
+   retrieval packet regardless of generating method, but does not set the level; corpus snapshot date and
+   external search date are recorded with every D3 judgement.
+9. **Rules before results.** Question, measure, smallest useful gain, sample, agreement thresholds and stopping
+   rule are committed before scoring. Each question has one scored run per snapshot. Failures are published in
+   the same place.
+
+## Consequences
+- The order is census, shuffles, hidden links with planted false ones, then blind review. Each can stop the work.
+- `relational-field` has a pair-level split, label shuffling and AUC, which move to a shared crate. Its link
+  shuffle splits pairs that hold several links, so it cannot serve point 4 and a new one is needed.
+- Reviewers' time is the scarce resource: two are needed, and a third where ties go to a person. They do not
+  know the method, and some candidates are known to be false.
+- Famous rediscoveries (fish oil and Raynaud's) prove nothing: language models have read about them.
+- Page dates mostly record a migration, so tests over time need git history or outside literature.
+
+## Verification
+Nothing is built. Corpus figures are from visionGraph `2ca362545`, public pages, by one-off scripts that leave
+some link names unresolved; the census replaces them. An independent review reproduced them. Sources: link counts alone
+predict links ([Zietz et al. 2024](https://pmc.ncbi.nlm.nih.gov/articles/PMC10848215/)); the choice of shuffle
+matters ([Fosdick et al.](https://arxiv.org/abs/1608.00607)); inverse links inflate tests
+([Akrami et al. 2020](https://doi.org/10.1145/3318464.3380599)); tests against literature after a cut-off date
+([Yetisgen-Yildiz and Pratt 2009](https://doi.org/10.1016/j.jbi.2008.12.001)); agreement when few items are
+valid ([Gwet 2008](https://doi.org/10.1348/000711006X126600)); language models are unstable judges of novelty
+([2026 preprint](https://arxiv.org/abs/2610.02022)).

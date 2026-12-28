@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []                   # legacy ADR-011/ADR-142 distilled — not in this tree; see lineage
 superseded_by: []
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: 7e3f4b48eb2754f1f1d01fb30622f603f84175a9
 verified_paths: [src/middleware/rbac_gate.rs, src/utils/auth.rs]
 owner: jjohare
 review_trigger: addition of an /api sub-scope with a distinct auth requirement, or any change to the public-prefix allowlist
@@ -124,6 +124,10 @@ Amendment 2026-11-20, re-verified at b188b0397 (`git diff 493148a3c..b188b0397 -
 - Per-handler auth is foreclosed as the enforcement point; handlers may only narrow (`rbac_gate.rs:312-318`, `auth.rs:345-367`)
 - A bound browser session key is refused 403 on key binding, API-key management and non-GET /api/admin/rbac, whatever its level (2026-11-20) (`auth.rs:223-229`)
 - Report mode forwards denials only when acknowledged, and cannot be reached in a production artefact (2026-09-05) (`rbac_gate.rs:97-132`, `security_profile.rs:635-641`)
+
+**Read since, on 2026-12-28.** Only what had changed in the cited files was read, not every clause again. What a line says of a commit holds for that commit.
+
+- **`7e3f4b48e`, two sockets withdrawn (read on 2026-12-28).** `src/utils/auth.rs` changes one string in a proxy test, to the location nginx now lists. An upgrade to `/ws/mcp-relay` or `/api/multi-mcp/ws` now passes the listed-sockets filter and is answered 410 (ADR-2238, `src/middleware/listed_sockets.rs`); no upgrade is made, and any other unlisted route is still answered 400. The gate is unchanged. The decision holds.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

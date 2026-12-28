@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: b00c28a0d766c8cf46cd00b100dab60ef2dd74a4
+verified_commit: 7e3f4b48eb2754f1f1d01fb30622f603f84175a9
 verified_paths: []
 owner: jjohare
 review_trigger: any future status/health field added to BotsClient::get_status, or a change to how host/port/connection state are resolved
@@ -105,3 +105,21 @@ The resolved host this record reports no longer falls back to `agentic-workstati
 ## Amendment — 2026-12-21 (register row VCS-02)
 
 The 2026-12-20 amendment left the default off only where `mcp_target` was already called (the agent monitor). Six other readers still resolved the MCP host themselves with their own defaults: `BotsClient` and the multi-MCP discovery (`multi-agent-container`), the anomaly and clustering analytics (`localhost`), voice commands (`multi-agent-container`) and the class index (`agentic-workstation`), plus two diagnostic binaries. All of them now call `services::integration_config::mcp_target`, which also reads the legacy `CLAUDE_FLOW_HOST` (the neutral `MCP_HOST` wins when both are set). Unset means off for every one of them. `BotsClient::get_status` gains `"configured"`, and reports `host` and `port` as `null` when nothing is configured, still never a literal. A test in `integration_config` fails if any other Rust file under `src/` or `crates/` names `MCP_HOST`, `CLAUDE_FLOW_HOST` or `MCP_TCP_PORT`. The decision is unchanged.
+
+## Amendment — 2026-12-28 (`bd7b63eb2`)
+
+The Compose defaults that the amendment of 2026-12-20 left to the owner are changed, with his
+approval: `MCP_HOST`, `CLAUDE_FLOW_HOST`, `MANAGEMENT_API_HOST` and `BOTS_ORCHESTRATOR_URL`
+are empty unless set, and `supervisord.dev.conf` no longer sets `CLAUDE_FLOW_HOST`. The decision
+is unchanged.
+
+## Last check
+
+**Checked clause by clause on 2026-12-28 at `7e3f4b48e`.** **Every clause in force holds in the source.** No test was run and no server started for this.
+
+**Holds**
+
+- `get_status` reports `host` and `port` from the resolved client, `null` when none is configured, and `configured` says which (`src/services/bots_client.rs:295-316`).
+- `connected` is never a constant: it starts false, `connect()` sets it on each outcome of the connection test, and it also needs a source that still answers.
+- An unset or empty `MCP_HOST` and `CLAUDE_FLOW_HOST` mean off, through `integration_config::mcp_target`; a test there fails if another Rust file names those variables.
+- Compose supplies no agent host (amendment of 2026-12-28).

@@ -1,0 +1,36 @@
+{
+  "comment": "ADR-2047: which settingsUpdated frames a client applies. Loaded by xr-client/rust/src/settings_sync.rs and client/src/store/websocket/__tests__/settingsAdmission.parity.test.ts. Each case is one session whose own key is `me`; its frames arrive in order. `apply` is true or false for both clients, or differs where the record says so.",
+  "me": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "other": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "cases": [
+    { "name": "a change by somebody else is applied", "frames": [
+      { "category": "physics", "updatedBy": "other", "timestamp": 1000, "apply": true } ] },
+    { "name": "the writer's own echo is dropped", "frames": [
+      { "category": "physics", "updatedBy": "me", "timestamp": 1000, "apply": false },
+      { "category": "physics", "updatedBy": "other", "timestamp": 500, "apply": true } ] },
+    { "name": "a frame without a writer is applied", "frames": [
+      { "category": "rendering", "timestamp": 1000, "apply": true } ] },
+    { "name": "a frame without a category is dropped", "frames": [
+      { "updatedBy": "other", "timestamp": 1000, "apply": false },
+      { "category": "", "updatedBy": "other", "timestamp": 1000, "apply": false } ] },
+    { "name": "an older or repeated timestamp is stale", "frames": [
+      { "category": "physics", "updatedBy": "other", "timestamp": 2000, "apply": true },
+      { "category": "physics", "updatedBy": "other", "timestamp": 1000, "apply": false },
+      { "category": "physics", "updatedBy": "other", "timestamp": 2000, "apply": false },
+      { "category": "physics", "updatedBy": "other", "timestamp": 2001, "apply": true } ] },
+    { "name": "each category has its own watermark", "frames": [
+      { "category": "physics", "updatedBy": "other", "timestamp": 2000, "apply": true },
+      { "category": "rendering", "updatedBy": "other", "timestamp": 1000, "apply": true } ] },
+    { "name": "a frame without a timestamp counts as now", "frames": [
+      { "category": "physics", "updatedBy": "other", "timestamp": 1000, "apply": true },
+      { "category": "physics", "updatedBy": "other", "apply": true },
+      { "category": "physics", "updatedBy": "other", "timestamp": 2000, "apply": false } ] },
+    { "name": "a shared filter is applied from the frame", "frames": [
+      { "category": "nodeFilter", "updatedBy": "other", "timestamp": 1000, "settings": { "enabled": true }, "apply": true } ] },
+    { "name": "a filter frame without settings applies nothing and still moves the watermark", "frames": [
+      { "category": "nodeFilter", "updatedBy": "other", "timestamp": 3000, "apply": false },
+      { "category": "nodeFilter", "updatedBy": "other", "timestamp": 2000, "settings": { "enabled": true }, "apply": false } ] },
+    { "name": "visual settings under the writer's own key are news to the headset, which writes none", "frames": [
+      { "category": "visual", "updatedBy": "me", "timestamp": 1000, "apply": { "desktop": false, "headset": true } } ] }
+  ]
+}

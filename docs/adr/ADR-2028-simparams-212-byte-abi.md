@@ -36,7 +36,9 @@ needed to grow the struct without breaking those clients. Constraints deliberate
 do not live in the struct — they ride a separate device buffer (ADR-098 D2).
 
 ## Decision
-SimParams is a flat `#[repr(C)]` struct declared once in Rust and once in CUDA,
+SimParams is a flat `#[repr(C)]` struct whose server declaration is one Rust struct and
+one CUDA struct (the force-kernel test harness and Codescape keep their own copies, because
+neither can import the server's),
 transferred by raw POD device copy via `Pod`/`Zeroable` + `DeviceRepr`/`DeviceCopy`.
 Its size is frozen at 212 bytes and guarded by twin compile-time assertions — a Rust
 `const _: () = assert!(size_of == 212)` and a CUDA `static_assert(sizeof == 212)`.
@@ -157,7 +159,7 @@ Re-read against `visionclaw_unified.cu` at `e2afd65d6`: the file gains `constrai
 
 **Differs**
 
-- "Declared once in Rust" is not so: a test harness and Codescape carry copies. All three agree today, field by field. (VC-RECORDS-WORDING)
+- "Declared once in Rust" is not so: a test harness and Codescape carry copies. All three agree today, field by field. (VC-RECORDS-WORDING) **Wording corrected on 2026-12-28.**
 
 The decision is not changed by this note. The ids are rows of the open-work register.
 

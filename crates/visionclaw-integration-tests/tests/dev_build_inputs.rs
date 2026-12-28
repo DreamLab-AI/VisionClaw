@@ -308,6 +308,123 @@ fn ptx_edit_rebuilds() {
     assert!(rebuild, "a PTX edit must rebuild");
 }
 
+/// A data file that a crate compiles in with `include_str!` is a build input: an edit to it alone
+/// changes the binary.
+#[test]
+fn an_embedded_data_file_edit_rebuilds() {
+    for file in [
+        "crates/visionclaw-domain/data/relations.yaml",
+        "crates/visionclaw-ontology/shapes/agent-node.shacl.ttl",
+        "crates/visionclaw-adapters/migrations/sparql/0001_fixture.rups",
+        "crates/visionclaw-ontology/src/context-v1.jsonld",
+    ] {
+        let scratch = Scratch::new("embedded");
+        let binary = fixture_tree(scratch.path());
+        let stamp = scratch.path().join("target/.stamp");
+        write_matching_stamp(&stamp, ENV);
+        write(&scratch.path().join(file), "fixture\n");
+
+        set_mtime(&scratch.path().join(file), T0 + 200);
+        let (reason, rebuild) = decide(scratch.path(), &binary, &stamp, ENV);
+        assert!(rebuild, "editing {file} must rebuild: {reason}");
+    }
+}
+
+/// The host compiler that nvcc is given is a build input that no file time shows.
+#[test]
+fn a_change_of_cuda_host_compiler_rebuilds() {
+    for var in ["NVCC_CCBIN", "CUDAHOSTCXX"] {
+        let scratch = Scratch::new("ccbin");
+        let binary = fixture_tree(scratch.path());
+        let stamp = scratch.path().join("target/.stamp");
+        write_matching_stamp(&stamp, ENV);
+
+        let mut moved = ENV.to_vec();
+        moved.push((var, "/usr/bin/g++-14"));
+        let (reason, rebuild) = decide(scratch.path(), &binary, &stamp, &moved);
+        assert!(rebuild, "a change of {var} must rebuild: {reason}");
+    }
+}
+
+/// Every file that the real sources compile in, outside their tests, is in the inventory.
+#[test]
+fn every_embedded_file_of_the_repository_is_inventoried() {
+    let root = repo_root();
+    let (listed, ok) = run_shell(&format!(
+        "list_build_inputs '{0}/src'; list_build_inputs '{0}/crates'",
+        root.display()
+    ));
+    assert!(ok, "list_build_inputs failed");
+    let listed: std::collections::HashSet<PathBuf> = listed
+        .lines()
+        .map(|line| Path::new(line).canonicalize().expect("listed file"))
+        .collect();
+
+    let mut found = 0;
+    let mut missing = Vec::new();
+    let mut folders = vec![root.join("src"), root.join("crates")];
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(folder).expect("read folder") {
+            let path = entry.expect("folder entry").path();
+            let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+            if path.is_dir() {
+                // Tests are not in the server; `vendor` trees are not edited here.
+                if !["tests", "target", "vendor", "benches", "examples"].contains(&name) {
+                    folders.push(path);
+                }
+            } else if name.ends_with(".rs") {
+                let source = std::fs::read_to_string(&path).expect("read source");
+                for embedded in embedded_files(&source) {
+                    let file = path.parent().expect("folder").join(&embedded);
+                    let Ok(file) = file.canonicalize() else {
+                        continue;
+                    };
+                    found += 1;
+                    if !listed.contains(&file) {
+                        missing.push(file.display().to_string());
+                    }
+                }
+            }
+        }
+    }
+    assert!(found > 5, "the search finds nothing: {found}");
+    assert!(
+        missing.is_empty(),
+        "embedded but not inventoried: {missing:#?}"
+    );
+}
+
+/// The paths given to `include_str!` and `include_bytes!` as one literal, but for what only tests
+/// read: fixtures, test data, the nginx files and the settings that a test parses.
+fn embedded_files(source: &str) -> Vec<String> {
+    let mut paths = Vec::new();
+    for call in ["include_str!(", "include_bytes!("] {
+        for after in source.split(call).skip(1) {
+            let Some(literal) = after.trim_start().strip_prefix('"') else {
+                continue;
+            };
+            let Some(path) = literal.split('"').next() else {
+                continue;
+            };
+            let only_tests = [
+                "tests/",
+                "__tests__/",
+                "test_fixtures/",
+                "testdata/",
+                ".conf",
+                "settings.yaml",
+            ]
+            .iter()
+            .any(|part| path.contains(part));
+            // Markdown is embedded as documentation only.
+            if !only_tests && !path.ends_with(".md") {
+                paths.push(path.to_string());
+            }
+        }
+    }
+    paths
+}
+
 /// Build outputs and vendored dependencies are not build inputs: touching them
 /// must not force a pointless 12-minute rebuild on every restart.
 #[test]
@@ -485,5 +602,120 @@ fn wrapper_sources_the_shared_inventory() {
     assert!(
         !wrapper.contains("LATEST_CUDA"),
         "the old inline heuristic must be gone"
+    );
+}
+
+// ADR-2037: the sign-in shortcuts of development are compiled in by
+// `cfg(any(debug_assertions, feature = "dev-auth"))`. The hosted gate reads the build lines of
+// the Dockerfiles for `dev-auth`; a release build also gets them from the manifest, through a
+// default feature or a release profile with debug assertions. It is read here, in a target the
+// hosted run already has.
+
+/// The lines of one `[table]` of the root manifest, without comments.
+fn manifest_table(manifest: &str, table: &str) -> Vec<String> {
+    let header = format!("[{table}]");
+    manifest
+        .lines()
+        .map(|line| line.split('#').next().unwrap_or_default().trim())
+        .skip_while(|line| *line != header)
+        .skip(1)
+        .take_while(|line| !line.starts_with('['))
+        .filter(|line| !line.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
+/// Every feature the default set turns on, through the features it names.
+fn default_features(manifest: &str) -> Vec<String> {
+    let table = manifest_table(manifest, "features").join(" ");
+    let members = |name: &str| -> Vec<String> {
+        let spaced = format!(" {table}");
+        let Some((_, after)) = spaced.split_once(&format!(" {name} = [")) else {
+            return Vec::new();
+        };
+        after
+            .split(']')
+            .next()
+            .unwrap_or_default()
+            .split(',')
+            .map(|member| member.trim().trim_matches('"').to_owned())
+            .filter(|member| !member.is_empty())
+            .collect()
+    };
+    let mut on = members("default");
+    let mut next = 0;
+    while next < on.len() {
+        for member in members(&on[next]) {
+            if !on.contains(&member) {
+                on.push(member);
+            }
+        }
+        next += 1;
+    }
+    on
+}
+
+#[test]
+fn the_manifest_gives_a_release_build_no_development_sign_in() {
+    let manifest = std::fs::read_to_string(repo_root().join("Cargo.toml")).expect("root manifest");
+    let on = default_features(&manifest);
+    assert!(
+        on.iter().any(|f| f == "gpu"),
+        "the default set was not read: {on:?}"
+    );
+    assert!(
+        !on.iter().any(|f| f.ends_with("dev-auth")),
+        "a default feature compiles the development sign-in into every release build: {on:?}"
+    );
+    let release = manifest_table(&manifest, "profile.release");
+    assert!(!release.is_empty(), "the release profile was not read");
+    assert!(
+        !release
+            .iter()
+            .any(|line| line.replace(' ', "") == "debug-assertions=true"),
+        "debug assertions compile the development sign-in into a release build"
+    );
+}
+
+#[test]
+fn a_default_feature_is_followed_to_what_it_turns_on() {
+    let manifest =
+        "[features]\ndefault = [\"gpu\", \"local\"] # note\nlocal = [\n  \"dev-auth\",\n]\n\
+dev-auth = []\n[profile.release]\nlto = true\n";
+    assert_eq!(default_features(manifest), ["gpu", "local", "dev-auth"]);
+}
+
+/// The words that follow each `-p` or `--test` in `text`.
+fn named_after(text: &str, flag: &str) -> std::collections::BTreeSet<String> {
+    let mut words = text.split_whitespace();
+    let mut named = std::collections::BTreeSet::new();
+    while let Some(word) = words.next() {
+        if word.trim_start_matches('(') == flag {
+            named.extend(words.next().map(|w| w.trim_end_matches(')').to_owned()));
+        }
+    }
+    named
+}
+
+/// `scripts/gpu-physics-gate.sh` says it runs the CPU crates exactly as the hosted run does.
+#[test]
+fn the_gpu_gate_runs_the_crates_and_targets_of_the_hosted_run() {
+    let read = |path: &str| std::fs::read_to_string(repo_root().join(path)).expect("read");
+    let (ci, gate) = (
+        read(".github/workflows/ci.yml"),
+        read("scripts/gpu-physics-gate.sh"),
+    );
+    let between = |text: &str, from: &str, to: &str| -> String {
+        let after = text.split_once(from).expect(from).1;
+        after.split_once(to).expect(to).0.to_owned()
+    };
+    assert_eq!(
+        named_after(&between(&gate, "CPU_CRATES=(", "\n)"), "-p"),
+        named_after(&between(&ci, "CPU_CRATES: >-", "steps:"), "-p"),
+    );
+    let hermetic = "cargo test -p visionclaw-integration-tests";
+    assert_eq!(
+        named_after(&between(&gate, hermetic, "\nstep "), "--test"),
+        named_after(&between(&ci, hermetic, "\n"), "--test"),
     );
 }

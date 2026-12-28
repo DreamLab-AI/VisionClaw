@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 38d8389ec93f140f6acb8901cbc919ae7bedd210
+verified_commit: 7e3f4b48eb2754f1f1d01fb30622f603f84175a9
 verified_paths: [src/handlers/ontology_agent_handler.rs, tests/rec1_route_guard.rs, crates/vault/src/main.rs, crates/vault/src/propose.rs]
 owner: jjohare
 review_trigger: "the first caller reported still POSTing to /api/ontology-agent/propose; any change to the 410 body, or any new HTTP ontology write route"
@@ -116,6 +116,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 
 - **`e3a1adb8e`, vault follow-ups.** `crates/vault/src/{main,propose}.rs`: a proposal names hidden characters, one of a whole page says what is known of it, and two more blockers stop a diff that touches a review. The way is still the one of this record: `vault propose` posts a kind-31402, a person decides with a 31403, `vault apply` writes. No route of the server changed. The clauses hold.
 - **`38d8389ec`, the fifth read.** `crates/vault/src/propose.rs`: the lines a whole-page proposal lists as signed by nobody are worked out by a function of `vault-core`, which `vault apply` uses too. What is proposed, how it is decided and who writes are the same, and no route of the server changed. The clauses hold.
+- **`7e3f4b48e`, the generation on read answers (2026-12-28).** `ontology_agent_handler.rs` now gives `scope` on `/read`, `/validate` and `/status`, with the generation for signed-in callers only. All are still read routes, `/propose` and its 410 did not change, and `ontology_propose` is still out of the capability list. The clauses hold, with the points under **Differs**.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

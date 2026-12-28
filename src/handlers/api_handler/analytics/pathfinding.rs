@@ -66,9 +66,9 @@ pub struct APSPRequest {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ConnectedComponentsRequest {
-    /// Maximum iterations (default: 100)
+    /// Most sweeps before the answer is an error (default: one per node, enough for any graph)
     pub max_iterations: Option<u32>,
-    /// Convergence threshold (default: 0.001)
+    /// Accepted and not used: a component's labels settle exactly or not at all
     pub convergence_threshold: Option<f32>,
 }
 

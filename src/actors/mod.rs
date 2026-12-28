@@ -26,7 +26,6 @@ pub mod voice_interface_actor;
 pub mod graph_actor {
     // Re-export graph_state_actor types for backward compatibility
     pub use super::graph_state_actor::GraphStateActor;
-    pub use super::messages::AutoBalanceNotification;
 
     // PhysicsState type alias - represents the state of physics simulation
     // Contains simulation parameters and running status
@@ -40,7 +39,6 @@ pub mod optimized_settings_actor;
 pub mod physics_orchestrator_actor;
 pub mod voice_commands;
 // pub mod supervisor_voice;
-// graph_messages module removed - AutoBalanceNotification consolidated into messages.rs
 pub mod graph_service_supervisor;
 pub mod messages;
 pub mod messaging;

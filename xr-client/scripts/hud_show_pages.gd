@@ -56,7 +56,7 @@ func _view() -> Control:
 		b.show_on(true)
 		types[key] = b
 		g.add_child(b)
-	memory = _w.state("Memory", "memory_cloud_toggle", "The agents' memory as a cloud of points; point at one to read its key")
+	memory = _w.state("Memory cloud", "memory_cloud_toggle", "The agents' memory as a cloud of points; point at one to read its key")
 	memory.show_on(false)
 	g.add_child(memory)
 	p.add_child(g)
@@ -156,10 +156,10 @@ func _flip_quality() -> void:
 func _sizes() -> Control:
 	var p := _w.page()
 	for spec: Array in [
-			["LabelBudgetRow", "label_budget", "Labels at once", "How many names are shown; those you select come on top"],
+			["LabelBudgetRow", "label_budget", "Overview labels", "How many names are shown; those you select come on top"],
 			["TextSizeRow", "label_text", "Label size", "The size of the names in the scene"],
 			["NodeSizeRow", "node_size", "Node size", "The size of the nodes"],
-			["EdgesRow", "edges", "Edges drawn", "How many of each box's edges are drawn, the strongest first"]]:
+			["EdgesRow", "edges", "Edge budget", "How many of each box's edges are drawn, the strongest first"]]:
 		p.add_child(_w.stepper(spec[0], spec[1], spec[2], spec[3]))
 	labels_value = p.get_node("LabelBudgetRow/Value")
 	text_value = p.get_node("TextSizeRow/Value")

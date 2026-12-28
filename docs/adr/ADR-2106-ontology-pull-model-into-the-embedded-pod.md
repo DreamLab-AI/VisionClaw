@@ -7,8 +7,8 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 24ceabf03ead60f0604126ee8cb71d79adf55895
-verified_paths: [src/services/ontology_generation.rs, .github/workflows/ontology-publish.yml, src/services/ontology_pull.rs, src/main.rs, scripts/ontology/pack-pod-resources.py, client/src/features/ontology/services/jss/contextLoader.ts, client/src/features/ontology/services/jss/schemaParser.ts, env.example, scripts/ontology/build-local-release.sh, docker-compose.unified.yml]
+verified_commit: 7e3f4b48eb2754f1f1d01fb30622f603f84175a9
+verified_paths: [src/services/ontology_generation.rs, .github/workflows/ontology-publish.yml, src/services/ontology_pull.rs, src/main.rs, scripts/ontology/pack-pod-resources.py, env.example, scripts/ontology/build-local-release.sh, docker-compose.unified.yml]
 owner: jjohare
 review_trigger: A pod that becomes reachable from CI (self-hosted runner or public endpoint); a change to the /public/ontology/ resource set; the release channel moving off GitHub (e.g. to the Loom or narrativegoldmine.com).
 repo: visionclaw
@@ -19,6 +19,8 @@ lineage: completes ADR-2098 (SOLID_POD_URL names the in-process endpoint); relat
 # ADR-2106 — The published ontology is pulled into the embedded pod, not pushed from CI
 
 > **Current state, 2026-12-21.** **Do not follow "run in agentbox" (amendment of 2026-11-16) to build the local ontology release.** Agentbox was retired on 19 December 2026. The pull itself is unchanged. the operator's deployment repository, `visionclaw/dev-overlay.yml` replaces the mount and says to run `scripts/ontology/build-local-release.sh` from a Stratum session with `ONTOLOGY_RELEASE_DIR` set. That script still calls the `vault` binary, which the workspace this was checked from does not have (it has `ontomark`); a patch that moves the script to `ontomark` waits for the owner. Nothing runs the build on a schedule. This is a recommendation, applied under the owner's general instruction; the owner may reverse it.
+>
+> **2026-12-28: the builder now runs `ontomark`.** `scripts/ontology/build-local-release.sh` builds with one `ontomark build --vault knowledge --certificate-out`, checks that certificate with the pinned `oo-cert`, and names the generation `local-<vault sha12>-ontomark<ver>-<binary hash>`, so the first run re-publishes every pull. It no longer calls `vault`. Run with ontomark 0.16.0 on a made-up vault of 6,000 classes, end to end; not run on the corpus. `ontology-publish.yml`, which is parked, still calls `vault`.
 
 ## Context
 
@@ -70,6 +72,8 @@ time: `schemaParser.ts` fetches `/public/ontology/ontology.jsonld` and
 `/public/ontology/visionflow.ttl` (`getOntologyJsonLdUrl`,
 `getOntologyTurtleUrl`), because on the embedded pod a GET of the bare
 container path is a container listing, not the ontology.
+
+**Amended 2026-12-28.** That client reader (`client/src/features/ontology/services/jss/`) was used by nothing and is deleted (ADR-2238). The server's pull into the pod, this record's decision, is unchanged.
 
 Configuration: `ONTOLOGY_PULL_URL` (default the release download base),
 `ONTOLOGY_PULL_ENABLED`, `ONTOLOGY_PULL_TIMEOUT_SECS`,
@@ -190,6 +194,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - **`530709ae7`, the class of a case leaves the log.** `main.rs` gives the log's writer one more step (`log_filter::without_case_names`), which replaces the class in the id of an elevation case. The pull of the ontology did not change.
 - **`5f7f83fd1`, the vault's new address (read on 2026-12-27).** `ontology-publish.yml` and `build-local-release.sh` take visionGraph from DreamLab-AI by default. The name goes into the manifest as a label (`pack-pod-resources.py:116`); the server compares `buildSha` and `sourceSha`, not the name, so the pull is as decided. Not run since the move: whether `ONTOLOGY_SOURCE_TOKEN` can read the new address is not known.
 - **`24ceabf03`, the vault's owner in the example (read on 2026-12-27).** `env.example` gives `DreamLab-AI` as `GITHUB_OWNER` and names the new address in the comment on the token. The four `ONTOLOGY_PULL_*` variables did not change.
+- **`7e3f4b48e`, the publishing workflow builds with ontomark (2026-12-28).** `ontology-publish.yml` and `build-local-release.sh` now build with `ontomark`, pinned at 0.17.3 in the workflow, and take the certificate from the same run instead of `vault certify`; the packing, the release, its triggers and the pointer swap did not change. `ontology_pull.rs` changed one doc comment, and the changes to `main.rs`, `env.example` and the Compose file do not touch the pull. The clauses hold; the line above that the local script still calls `vault` is of its day. The difference under **Differs** stands: the client reader it names is now deleted (amendment of 2026-12-28 in the Decision).
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

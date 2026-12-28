@@ -242,6 +242,10 @@ pub struct NostrService {
     /// ADR-2205 bound browser session keys (in memory: a restart forces a re-bind).
     session_keys: Arc<SessionKeyStore>,
     feature_access: Arc<RwLock<FeatureAccess>>,
+    /// Held while a session is written to or removed from the store, so that the writes land in
+    /// the order the store reads the users.
+    #[cfg(any(feature = "redis", test))]
+    persist_order: Arc<tokio::sync::Mutex<()>>,
     /// Redis client for persistent session storage (optional)
     #[cfg(feature = "redis")]
     redis_client: Option<RedisClient>,
@@ -296,6 +300,8 @@ impl NostrService {
             legacy_sessions_enabled: legacy_sessions_enabled(
                 std::env::var("VISIONCLAW_LEGACY_SESSIONS").ok().as_deref(),
             ),
+            #[cfg(any(feature = "redis", test))]
+            persist_order: Arc::default(),
             #[cfg(feature = "redis")]
             redis_client,
         }
@@ -381,9 +387,32 @@ impl NostrService {
         crate::uri::is_pubkey_hex(&user.pubkey) && now - user.last_seen <= token_expiry
     }
 
+    /// Run `write` on the user as they are now, one write at a time: whichever save is written
+    /// last, it writes the newest values.
+    #[cfg(any(feature = "redis", test))]
+    async fn write_latest<F, Fut>(&self, pubkey: &str, write: F)
+    where
+        F: FnOnce(NostrUser) -> Fut,
+        Fut: std::future::Future<Output = ()>,
+    {
+        let _order = self.persist_order.lock().await;
+        let Some(user) = self.get_user(pubkey).await else {
+            return;
+        };
+        write(user).await;
+    }
+
     /// Persist user session to Redis
     #[cfg(feature = "redis")]
     async fn persist_session(&self, user: &NostrUser) {
+        self.write_latest(&user.pubkey, |user| async move {
+            self.write_session(&user).await
+        })
+        .await;
+    }
+
+    #[cfg(feature = "redis")]
+    async fn write_session(&self, user: &NostrUser) {
         let client = match &self.redis_client {
             Some(c) => c,
             None => return,
@@ -452,6 +481,7 @@ impl NostrService {
     /// Remove session from Redis
     #[cfg(feature = "redis")]
     async fn remove_session_from_redis(&self, pubkey: &str, token: Option<&str>) {
+        let _order = self.persist_order.lock().await;
         let client = match &self.redis_client {
             Some(c) => c,
             None => return,
@@ -1321,5 +1351,50 @@ mod key_spelling_tests {
         let shouted = key.to_ascii_uppercase();
         assert!(!service.validate_session(&shouted, "token").await);
         assert!(service.refresh_session(&shouted).await.is_err());
+    }
+}
+
+#[cfg(test)]
+mod persist_order_tests {
+    use super::*;
+    use std::sync::Mutex as StdMutex;
+    use std::time::Duration;
+
+    /// Two saves in quick succession: whichever write reaches the store last, the store holds
+    /// the later key.
+    #[tokio::test]
+    async fn a_slow_earlier_write_does_not_replace_a_later_key() {
+        const PUBKEY: &str = "79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798";
+        let service = NostrService::new();
+        service
+            .create_user_for_test(PUBKEY)
+            .await
+            .expect("user creation");
+        let stored: Arc<StdMutex<Option<String>>> = Arc::default();
+        let save = |key: &str, takes: u64| {
+            let (service, stored, key) = (service.clone(), stored.clone(), key.to_string());
+            tokio::spawn(async move {
+                let keys = ApiKeys {
+                    openai: Some(key),
+                    ..ApiKeys::default()
+                };
+                service
+                    .update_user_api_keys(PUBKEY, keys)
+                    .await
+                    .expect("saved");
+                service
+                    .write_latest(PUBKEY, |user| async move {
+                        tokio::time::sleep(Duration::from_millis(takes)).await;
+                        *stored.lock().unwrap() = user.api_keys.openai;
+                    })
+                    .await;
+            })
+        };
+        let earlier = save("earlier", 200);
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        let later = save("later", 0);
+        earlier.await.unwrap();
+        later.await.unwrap();
+        assert_eq!(stored.lock().unwrap().as_deref(), Some("later"));
     }
 }

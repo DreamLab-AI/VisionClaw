@@ -48,8 +48,8 @@ hex = "0.4"
 lazy_static = "1.4"
 regex = { version = "1.10", default-features = false, features = ["std"] }
 
-# Async primitives (speech.rs uses tokio::sync::mpsc; claude_flow uses time/net/io)
-tokio = { version = "1", default-features = false, features = ["sync", "time", "net", "io-util", "rt"] }
+# Async primitives (speech.rs uses tokio::sync::mpsc)
+tokio = { version = "1", default-features = false, features = ["sync"] }
 
 # WebSocket / base64 error types referenced by SpeechError. We only import the
 # error types — neither crate's runtime is needed in domain.

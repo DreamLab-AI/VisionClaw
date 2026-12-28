@@ -160,12 +160,14 @@ describe('ADR-2189: an old persisted settings blob still loads', () => {
     // the unit changed (ADR-2272): the new key is filled from the old value
     expect(get(settings, 'visualisation.graphView.overviewEdges.opacity')).toBe(1);
     expect(get(settings, 'visualisation.graphTypeVisuals.knowledgeGraph.nodeSize')).toBe(0.625);
-    expect(get(settings, 'pocketTts.defaultVoice')).toBe('alba');
     expect(get(settings, 'provenance.showAttribution')).toBe(true);
     // branches the removal emptied are pruned, not left as {}
     expect(get(settings, 'xr')).toBeUndefined();
     expect(get(settings, 'decisions')).toBeUndefined();
     expect(get(settings, 'perplexity')).toBeUndefined();
+    // the desktop's TTS voice and speed controls went on 2026-12-28: nothing read them
+    expect(get(settings, 'pocketTts')).toBeUndefined();
+    expect(get(partialSettings, 'pocketTts')).toBeUndefined();
     expect(get(settings, 'visualisation.graphs.visionclaw.edges')).toBeUndefined();
   });
 

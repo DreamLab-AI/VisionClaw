@@ -1,0 +1,10 @@
+# Retired non-public pages: PRIVATE. Never staged, published or logged.
+# Invented names.
+version: 1
+retired:
+  - name: Old Prototype
+    vault: knowledge
+    aliases: [Prototype Zero]
+    iris: [urn:ngm:class:old-prototype]
+    retired: 2026-12-21
+    note: a retired prototype, deleted in an invented commit

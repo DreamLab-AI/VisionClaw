@@ -133,8 +133,12 @@ fn default_true() -> bool {
     true
 }
 
+/// The class namespace of a vocabulary that declares none: the frozen legacy
+/// form stored identifiers already have.
+pub const DEFAULT_CLASS_NAMESPACE: &str = "urn:ngm:class:";
+
 fn default_namespace() -> String {
-    "urn:ngm:class:".to_owned()
+    DEFAULT_CLASS_NAMESPACE.to_owned()
 }
 
 fn default_individual_namespace() -> String {

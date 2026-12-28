@@ -105,9 +105,23 @@ pub struct StatusResponse {
     pub service: String,
     pub status: String,
     pub capabilities: Vec<String>,
+    /// ADR-2128 decision 2: the ontology version loaded (`generation`), for a
+    /// signed-in caller to compare with the one another service reports. Left
+    /// out for everybody else.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scope: Option<AnswerScope>,
 }
 
 // ---------- Handlers ----------
+
+/// The generation changes when hidden data does, so only a signed-in reader is
+/// told it.
+fn scope_for(mut scope: AnswerScope, signed_in: bool) -> AnswerScope {
+    if !signed_in {
+        scope.generation = None;
+    }
+    scope
+}
 
 /// The reply to a failed read: 503 when the caller's view could not be reasoned over (fail
 /// closed, ADR-2184 Q1: never the whole-store closure instead), otherwise a 500 naming
@@ -128,7 +142,13 @@ pub async fn discover(
     request: web::Json<DiscoverRequest>,
 ) -> Result<HttpResponse, Error> {
     let hidden = caller_hidden_classes(&supervisor, query_service.ontology(), &caller).await?;
-    answer_discover(&query_service, request.into_inner(), &hidden).await
+    answer_discover(
+        &query_service,
+        request.into_inner(),
+        &hidden,
+        caller.0.is_some(),
+    )
+    .await
 }
 
 /// [`discover`] for a caller from whom `hidden` is hidden.
@@ -136,6 +156,7 @@ pub async fn answer_discover(
     query_service: &OntologyQueryService,
     req: DiscoverRequest,
     hidden: &HiddenClasses,
+    signed_in: bool,
 ) -> Result<HttpResponse, Error> {
     info!("ontology-agent/discover: query='{}'", req.query);
 
@@ -148,7 +169,7 @@ pub async fn answer_discover(
                 "success": true,
                 "results": results,
                 "count": results.len(),
-                "scope": query_service.answer_scope().await
+                "scope": scope_for(query_service.answer_scope().await, signed_in)
             }))
         }
         Err(e) => failed("Discovery failed", e),
@@ -163,7 +184,13 @@ pub async fn read_note(
     request: web::Json<ReadNoteRequest>,
 ) -> Result<HttpResponse, Error> {
     let hidden = caller_hidden_classes(&supervisor, query_service.ontology(), &caller).await?;
-    answer_read_note(&query_service, request.into_inner(), &hidden).await
+    answer_read_note(
+        &query_service,
+        request.into_inner(),
+        &hidden,
+        caller.0.is_some(),
+    )
+    .await
 }
 
 /// [`read_note`] for a caller from whom `hidden` is hidden.
@@ -171,6 +198,7 @@ pub async fn answer_read_note(
     query_service: &OntologyQueryService,
     req: ReadNoteRequest,
     hidden: &HiddenClasses,
+    signed_in: bool,
 ) -> Result<HttpResponse, Error> {
     info!("ontology-agent/read: iri='{}'", req.iri);
 
@@ -178,7 +206,8 @@ pub async fn answer_read_note(
         Ok(note) => {
             ok_json!(serde_json::json!({
                 "success": true,
-                "note": note
+                "note": note,
+                "scope": scope_for(query_service.answer_scope().await, signed_in)
             }))
         }
         Err(e) => failed("Read note failed", e),
@@ -193,7 +222,13 @@ pub async fn query(
     request: web::Json<QueryRequest>,
 ) -> Result<HttpResponse, Error> {
     let hidden = caller_hidden_classes(&supervisor, query_service.ontology(), &caller).await?;
-    answer_query(&query_service, request.into_inner(), &hidden).await
+    answer_query(
+        &query_service,
+        request.into_inner(),
+        &hidden,
+        caller.0.is_some(),
+    )
+    .await
 }
 
 /// [`query`] for a caller from whom `hidden` is hidden.
@@ -201,10 +236,11 @@ pub async fn answer_query(
     query_service: &OntologyQueryService,
     req: QueryRequest,
     hidden: &HiddenClasses,
+    signed_in: bool,
 ) -> Result<HttpResponse, Error> {
     info!(
         "ontology-agent/query: cypher='{}'",
-        &req.cypher[..req.cypher.len().min(80)]
+        req.cypher.chars().take(80).collect::<String>()
     );
 
     match query_service
@@ -215,7 +251,7 @@ pub async fn answer_query(
             ok_json!(serde_json::json!({
                 "success": true,
                 "validation": validation,
-                "scope": query_service.answer_scope().await
+                "scope": scope_for(query_service.answer_scope().await, signed_in)
             }))
         }
         Err(e) => {
@@ -233,7 +269,13 @@ pub async fn traverse(
     request: web::Json<TraverseRequest>,
 ) -> Result<HttpResponse, Error> {
     let hidden = caller_hidden_classes(&supervisor, query_service.ontology(), &caller).await?;
-    answer_traverse(&query_service, request.into_inner(), &hidden).await
+    answer_traverse(
+        &query_service,
+        request.into_inner(),
+        &hidden,
+        caller.0.is_some(),
+    )
+    .await
 }
 
 /// [`traverse`] for a caller from whom `hidden` is hidden.
@@ -241,6 +283,7 @@ pub async fn answer_traverse(
     query_service: &OntologyQueryService,
     req: TraverseRequest,
     hidden: &HiddenClasses,
+    signed_in: bool,
 ) -> Result<HttpResponse, Error> {
     info!(
         "ontology-agent/traverse: start='{}', depth={}",
@@ -259,7 +302,8 @@ pub async fn answer_traverse(
         .await;
 
     match result {
-        Ok(traversal) => {
+        Ok(mut traversal) => {
+            traversal.scope = scope_for(traversal.scope, signed_in);
             ok_json!(serde_json::json!({
                 "success": true,
                 "traversal": traversal
@@ -319,7 +363,13 @@ pub async fn validate(
     request: web::Json<ValidateRequest>,
 ) -> Result<HttpResponse, Error> {
     let hidden = caller_hidden_classes(&supervisor, query_service.ontology(), &caller).await?;
-    answer_validate(&query_service, request.into_inner(), &hidden).await
+    answer_validate(
+        &query_service,
+        request.into_inner(),
+        &hidden,
+        caller.0.is_some(),
+    )
+    .await
 }
 
 /// [`validate`] for a caller from whom `hidden` is hidden.
@@ -327,6 +377,7 @@ pub async fn answer_validate(
     query_service: &OntologyQueryService,
     req: ValidateRequest,
     hidden: &HiddenClasses,
+    signed_in: bool,
 ) -> Result<HttpResponse, Error> {
     info!("ontology-agent/validate: {} axioms", req.axioms.len());
 
@@ -358,7 +409,8 @@ pub async fn answer_validate(
         "valid": all_errors.is_empty(),
         "errors": all_errors,
         "hints": all_hints,
-        "axiom_count": req.axioms.len()
+        "axiom_count": req.axioms.len(),
+        "scope": scope_for(query_service.answer_scope().await, signed_in)
     }))
 }
 
@@ -377,7 +429,13 @@ pub async fn check(
     request: web::Json<CheckRequest>,
 ) -> Result<HttpResponse, Error> {
     let hidden = caller_hidden_classes(&supervisor, query_service.ontology(), &caller).await?;
-    answer_check(&query_service, request.into_inner(), &hidden).await
+    answer_check(
+        &query_service,
+        request.into_inner(),
+        &hidden,
+        caller.0.is_some(),
+    )
+    .await
 }
 
 /// [`check`] for a caller from whom `hidden` is hidden.
@@ -385,6 +443,7 @@ pub async fn answer_check(
     query_service: &OntologyQueryService,
     req: CheckRequest,
     hidden: &HiddenClasses,
+    signed_in: bool,
 ) -> Result<HttpResponse, Error> {
     if let Some(property) = req.property.as_deref().filter(|p| !p.trim().is_empty()) {
         info!(
@@ -395,7 +454,8 @@ pub async fn answer_check(
             .check_relation(&req.subject, property, &req.class, hidden)
             .await
         {
-            Ok(check) => {
+            Ok(mut check) => {
+                check.scope = scope_for(check.scope, signed_in);
                 ok_json!(serde_json::json!({
                     "success": true,
                     "check": check
@@ -413,7 +473,8 @@ pub async fn answer_check(
         .check_membership(&req.subject, &req.class, hidden)
         .await
     {
-        Ok(check) => {
+        Ok(mut check) => {
+            check.scope = scope_for(check.scope, signed_in);
             ok_json!(serde_json::json!({
                 "success": true,
                 "check": check
@@ -424,8 +485,17 @@ pub async fn answer_check(
 }
 
 /// GET /ontology-agent/status — Service health and capability listing
-pub async fn status() -> Result<HttpResponse, Error> {
+pub async fn status(
+    query_service: Option<web::Data<Arc<OntologyQueryService>>>,
+    caller: OptionalAuth,
+) -> Result<HttpResponse, Error> {
+    // The generation changes with private pages too: a signed-in reader only.
+    let scope = match query_service.filter(|_| caller.0.is_some()) {
+        Some(service) => Some(service.answer_scope().await),
+        None => None,
+    };
     ok_json!(StatusResponse {
+        scope,
         service: "ontology-agent".to_string(),
         status: "healthy".to_string(),
         capabilities: vec![
@@ -615,18 +685,206 @@ mod hidden_class_tests {
         }
     }
 
+    /// ADR-2127: every parent `/read` names carries its basis, and `/read` and `/validate`
+    /// say that they were answered under the open world, at which generation.
+    #[tokio::test]
+    async fn read_and_validate_label_their_answers() {
+        let s = service(false).await;
+        let open = serde_json::json!({
+            "closure": "open",
+            "generation": "urn:gen:hidden-class-tests",
+            "inference_loaded": true
+        });
+        let read = reply(
+            answer_read_note(&s, read("mv:Organization"), &HiddenClasses::none(), true).await,
+            &[],
+        )
+        .await;
+        assert_eq!(read.1["data"]["scope"], open, "{}", read.1);
+        assert_eq!(
+            read.1["data"]["note"]["ontology_metadata"]["parents"],
+            serde_json::json!([{ "iri": "mv:Agent", "basis": "asserted" }])
+        );
+        let valid = reply(
+            answer_validate(
+                &s,
+                validate_req("mv:Organization"),
+                &HiddenClasses::none(),
+                true,
+            )
+            .await,
+            &[],
+        )
+        .await;
+        assert_eq!(valid.1["data"]["scope"], open, "{}", valid.1);
+    }
+
+    /// ADR-2128 decision 2: the status route names the ontology version loaded,
+    /// to a signed-in reader only. The generation changes with private pages too.
+    #[actix_web::test]
+    async fn status_names_the_generation_to_a_signed_in_reader_only() {
+        let query_service = web::Data::new(Arc::new(service(false).await));
+        let app = actix_web::test::init_service(
+            actix_web::App::new()
+                .app_data(query_service)
+                .app_data(web::Data::new(
+                    crate::services::nostr_service::NostrService::new(),
+                ))
+                .configure(configure_ontology_agent_routes),
+        )
+        .await;
+        let status = || {
+            actix_web::test::TestRequest::get()
+                .uri("/ontology-agent/status")
+                .to_request()
+        };
+
+        let anonymous: serde_json::Value =
+            actix_web::test::call_and_read_body_json(&app, status()).await;
+        let mut keys: Vec<&String> = anonymous["data"].as_object().unwrap().keys().collect();
+        keys.sort();
+        assert_eq!(keys, ["capabilities", "service", "status"], "{anonymous}");
+
+        let token = crate::utils::nip98::generate_nip98_token(
+            &nostr_sdk::prelude::Keys::generate(),
+            &crate::utils::nip98::Nip98Config {
+                url: "http://localhost/ontology-agent/status".into(),
+                method: "GET".into(),
+                body: None,
+            },
+        )
+        .unwrap();
+        let request = actix_web::test::TestRequest::get()
+            .uri("/ontology-agent/status")
+            .insert_header(("Host", "localhost"))
+            .insert_header(("Authorization", format!("Nostr {token}")))
+            .to_request();
+        let signed_in: serde_json::Value =
+            actix_web::test::call_and_read_body_json(&app, request).await;
+        assert_eq!(
+            signed_in["data"]["scope"]["generation"], "urn:gen:hidden-class-tests",
+            "{signed_in}"
+        );
+    }
+
+    /// A long query is shortened for the log without cutting a character in two.
+    #[tokio::test]
+    async fn a_long_query_with_wide_characters_is_answered() {
+        // Raised, never lowered: other tests in this process log at trace.
+        log::set_max_level(log::LevelFilter::Trace);
+        let s = service(false).await;
+        // A two-byte character lies across byte 80 and another across byte 100.
+        let cypher = format!("{}é{}é", "x".repeat(79), "x".repeat(18));
+        let request = QueryRequest {
+            cypher: cypher.clone(),
+        };
+        let _ = s
+            .validate_and_execute_cypher(&cypher, &HiddenClasses::none())
+            .await;
+        let answered = reply(
+            answer_query(&s, request, &HiddenClasses::none(), true).await,
+            &[],
+        )
+        .await;
+        assert_eq!(answered.0, 200, "{}", answered.1);
+    }
+
+    /// The generation is for signed-in readers, on every answer that has a scope.
+    #[tokio::test]
+    async fn an_anonymous_caller_is_not_told_the_generation() {
+        let s = service(false).await;
+        let none = HiddenClasses::none();
+        for signed_in in [false, true] {
+            let answers = [
+                reply(
+                    answer_discover(&s, discover_req("Organization"), &none, signed_in).await,
+                    &[],
+                )
+                .await,
+                reply(
+                    answer_read_note(&s, read("mv:Organization"), &none, signed_in).await,
+                    &[],
+                )
+                .await,
+                reply(
+                    answer_validate(&s, validate_req("mv:Organization"), &none, signed_in).await,
+                    &[],
+                )
+                .await,
+                reply(
+                    answer_traverse(&s, traverse_req("mv:Organization"), &none, signed_in).await,
+                    &[],
+                )
+                .await,
+                reply(
+                    answer_check(
+                        &s,
+                        check_req("mv:Person", "mv:Agent", None),
+                        &none,
+                        signed_in,
+                    )
+                    .await,
+                    &[],
+                )
+                .await,
+                reply(
+                    answer_check(
+                        &s,
+                        check_req("mv:Person", "mv:Agent", Some("mv:knows")),
+                        &none,
+                        signed_in,
+                    )
+                    .await,
+                    &[],
+                )
+                .await,
+                reply(
+                    answer_query(
+                        &s,
+                        QueryRequest {
+                            cypher: "MATCH (n:Organization) RETURN n".to_string(),
+                        },
+                        &none,
+                        signed_in,
+                    )
+                    .await,
+                    &[],
+                )
+                .await,
+            ];
+            for (_, body) in answers {
+                let told = body.to_string().contains("urn:gen:hidden-class-tests");
+                assert_eq!(told, signed_in, "{body}");
+            }
+        }
+    }
+
     #[tokio::test]
     async fn read_of_a_hidden_class_is_the_unknown_class_reply() {
         let s = service(true).await;
-        let hidden_probe = reply(answer_read_note(&s, read(HIDDEN), &hidden()).await, ECHOES).await;
-        let never_probe = reply(answer_read_note(&s, read(NEVER), &hidden()).await, ECHOES).await;
+        let hidden_probe = reply(
+            answer_read_note(&s, read(HIDDEN), &hidden(), true).await,
+            ECHOES,
+        )
+        .await;
+        let never_probe = reply(
+            answer_read_note(&s, read(NEVER), &hidden(), true).await,
+            ECHOES,
+        )
+        .await;
         assert_eq!(hidden_probe, never_probe);
     }
 
     #[tokio::test]
     async fn read_of_a_visible_class_omits_the_hidden_one_from_axioms_and_related_notes() {
         let got = reply(
-            answer_read_note(&service(true).await, read("mv:Organization"), &hidden()).await,
+            answer_read_note(
+                &service(true).await,
+                read("mv:Organization"),
+                &hidden(),
+                true,
+            )
+            .await,
             &[],
         )
         .await;
@@ -635,6 +893,7 @@ mod hidden_class_tests {
                 &service(false).await,
                 read("mv:Organization"),
                 &HiddenClasses::none(),
+                true,
             )
             .await,
             &[],
@@ -652,19 +911,19 @@ mod hidden_class_tests {
     async fn discover_never_finds_or_expands_into_a_hidden_class() {
         let s = service(true).await;
         let by_term = reply(
-            answer_discover(&s, discover_req("Secretariat"), &hidden()).await,
+            answer_discover(&s, discover_req("Secretariat"), &hidden(), true).await,
             &[],
         )
         .await;
         let by_nothing = reply(
-            answer_discover(&s, discover_req("Nowhereland"), &hidden()).await,
+            answer_discover(&s, discover_req("Nowhereland"), &hidden(), true).await,
             &[],
         )
         .await;
         assert_eq!(by_term, by_nothing, "a hidden term matches like no term");
 
         let got = reply(
-            answer_discover(&s, discover_req("Organization"), &hidden()).await,
+            answer_discover(&s, discover_req("Organization"), &hidden(), true).await,
             &[],
         )
         .await;
@@ -673,6 +932,7 @@ mod hidden_class_tests {
                 &service(false).await,
                 discover_req("Organization"),
                 &HiddenClasses::none(),
+                true,
             )
             .await,
             &[],
@@ -693,12 +953,12 @@ mod hidden_class_tests {
                 cypher: cypher.to_string(),
             };
             let got = reply(
-                answer_query(&service(true).await, req(), &hidden()).await,
+                answer_query(&service(true).await, req(), &hidden(), true).await,
                 &[],
             )
             .await;
             let never_stored = reply(
-                answer_query(&service(false).await, req(), &HiddenClasses::none()).await,
+                answer_query(&service(false).await, req(), &HiddenClasses::none(), true).await,
                 &[],
             )
             .await;
@@ -711,19 +971,19 @@ mod hidden_class_tests {
     async fn traverse_from_a_hidden_class_is_the_unknown_start_and_never_walks_into_one() {
         let s = service(true).await;
         let hidden_start = reply(
-            answer_traverse(&s, traverse_req(HIDDEN), &hidden()).await,
+            answer_traverse(&s, traverse_req(HIDDEN), &hidden(), true).await,
             ECHOES,
         )
         .await;
         let never_start = reply(
-            answer_traverse(&s, traverse_req(NEVER), &hidden()).await,
+            answer_traverse(&s, traverse_req(NEVER), &hidden(), true).await,
             ECHOES,
         )
         .await;
         assert_eq!(hidden_start, never_start);
 
         let got = reply(
-            answer_traverse(&s, traverse_req("mv:Organization"), &hidden()).await,
+            answer_traverse(&s, traverse_req("mv:Organization"), &hidden(), true).await,
             &[],
         )
         .await;
@@ -732,6 +992,7 @@ mod hidden_class_tests {
                 &service(false).await,
                 traverse_req("mv:Organization"),
                 &HiddenClasses::none(),
+                true,
             )
             .await,
             &[],
@@ -748,7 +1009,7 @@ mod hidden_class_tests {
     #[tokio::test]
     async fn validate_treats_a_hidden_class_as_unknown_and_never_hints_it() {
         let got = reply(
-            answer_validate(&service(true).await, validate_req(HIDDEN), &hidden()).await,
+            answer_validate(&service(true).await, validate_req(HIDDEN), &hidden(), true).await,
             &[],
         )
         .await;
@@ -757,6 +1018,7 @@ mod hidden_class_tests {
                 &service(false).await,
                 validate_req(HIDDEN),
                 &HiddenClasses::none(),
+                true,
             )
             .await,
             &[],
@@ -782,7 +1044,7 @@ mod hidden_class_tests {
             ),
         ] {
             let got = reply(
-                answer_check(&s, check_req(subject, class, property), &hidden()).await,
+                answer_check(&s, check_req(subject, class, property), &hidden(), true).await,
                 ECHOES,
             )
             .await;
@@ -791,6 +1053,7 @@ mod hidden_class_tests {
                     &s,
                     check_req(never_subject, never_class, property),
                     &hidden(),
+                    true,
                 )
                 .await,
                 ECHOES,
@@ -804,7 +1067,7 @@ mod hidden_class_tests {
     async fn with_full_access_the_class_is_served_as_before() {
         let s = service(true).await;
         let note = reply(
-            answer_read_note(&s, read(HIDDEN), &HiddenClasses::none()).await,
+            answer_read_note(&s, read(HIDDEN), &HiddenClasses::none(), true).await,
             &[],
         )
         .await;
@@ -815,6 +1078,7 @@ mod hidden_class_tests {
                 &s,
                 check_req(HIDDEN, "mv:Organization", None),
                 &HiddenClasses::none(),
+                true,
             )
             .await,
             &[],
@@ -826,7 +1090,13 @@ mod hidden_class_tests {
             check.1
         );
         let found = reply(
-            answer_discover(&s, discover_req("Secretariat"), &HiddenClasses::none()).await,
+            answer_discover(
+                &s,
+                discover_req("Secretariat"),
+                &HiddenClasses::none(),
+                true,
+            )
+            .await,
             &[],
         )
         .await;
@@ -954,8 +1224,12 @@ mod per_view_reasoning_tests {
     /// The full-access check, discover and read replies over the chain, order-normalised.
     async fn full_access_replies(s: &OntologyQueryService) -> serde_json::Value {
         let none = HiddenClasses::none();
-        let check = reply(answer_check(s, check_req(ANT, BEE), &none).await, &[]).await;
-        let disc = reply(answer_discover(s, discover_req("Bee"), &none).await, &[]).await;
+        let check = reply(answer_check(s, check_req(ANT, BEE), &none, true).await, &[]).await;
+        let disc = reply(
+            answer_discover(s, discover_req("Bee"), &none, true).await,
+            &[],
+        )
+        .await;
         let read = reply(
             answer_read_note(
                 s,
@@ -963,6 +1237,7 @@ mod per_view_reasoning_tests {
                     iri: ANT.to_string(),
                 },
                 &none,
+                true,
             )
             .await,
             &[],
@@ -1042,15 +1317,19 @@ mod per_view_reasoning_tests {
                 ..check_req(ANT, BEE)
             };
             for got in [
-                reply(answer_check(&s, check_req(ANT, BEE), &hidden()).await, &[]).await,
-                reply(answer_check(&s, relation, &hidden()).await, &[]).await,
                 reply(
-                    answer_discover(&s, discover_req("Bee"), &hidden()).await,
+                    answer_check(&s, check_req(ANT, BEE), &hidden(), true).await,
                     &[],
                 )
                 .await,
-                reply(answer_read_note(&s, read, &hidden()).await, &[]).await,
-                reply(answer_traverse(&s, traverse, &hidden()).await, &[]).await,
+                reply(answer_check(&s, relation, &hidden(), true).await, &[]).await,
+                reply(
+                    answer_discover(&s, discover_req("Bee"), &hidden(), true).await,
+                    &[],
+                )
+                .await,
+                reply(answer_read_note(&s, read, &hidden(), true).await, &[]).await,
+                reply(answer_traverse(&s, traverse, &hidden(), true).await, &[]).await,
             ] {
                 assert_eq!(got.0, 503, "{}", got.1);
                 assert!(
@@ -1082,10 +1361,10 @@ mod per_view_reasoning_tests {
             Arc::new(SchemaService::new()),
         )
         .with_view_reasoner(reasoner.clone());
-        answer_check(&s, check_req(ANT, BEE), &hidden())
+        answer_check(&s, check_req(ANT, BEE), &hidden(), true)
             .await
             .expect("reply");
-        answer_discover(&s, discover_req("Bee"), &hidden())
+        answer_discover(&s, discover_req("Bee"), &hidden(), true)
             .await
             .expect("reply");
         assert_eq!(reasoner.runs(), 1, "one view, one store state");
@@ -1099,13 +1378,13 @@ mod per_view_reasoning_tests {
         repo.add_axiom(&sub(ANT, "mv:Wasp"))
             .await
             .expect("axiom stored");
-        answer_check(&s, check_req(ANT, BEE), &hidden())
+        answer_check(&s, check_req(ANT, BEE), &hidden(), true)
             .await
             .expect("reply");
         assert_eq!(reasoner.runs(), 2, "a store change re-keys the view");
         assert!(first.upgrade().is_none(), "the stale closure is not kept");
         let other = HiddenClasses::from(HashSet::from([HIVE.to_string(), "mv:Wasp".to_string()]));
-        answer_check(&s, check_req(ANT, BEE), &other)
+        answer_check(&s, check_req(ANT, BEE), &other, true)
             .await
             .expect("reply");
         assert_eq!(reasoner.runs(), 3, "another deny-list is another view");
@@ -1114,7 +1393,7 @@ mod per_view_reasoning_tests {
     #[tokio::test]
     async fn check_through_a_hidden_class_is_not_asserted_for_a_gated_caller() {
         let gated = reply(
-            answer_check(&service(true).await, check_req(ANT, BEE), &hidden()).await,
+            answer_check(&service(true).await, check_req(ANT, BEE), &hidden(), true).await,
             &[],
         )
         .await;
@@ -1123,6 +1402,7 @@ mod per_view_reasoning_tests {
                 &service(false).await,
                 check_req(ANT, BEE),
                 &HiddenClasses::none(),
+                true,
             )
             .await,
             &[],
@@ -1143,6 +1423,7 @@ mod per_view_reasoning_tests {
                 &service(true).await,
                 check_req(ANT, BEE),
                 &HiddenClasses::none(),
+                true,
             )
             .await,
             &[],
@@ -1155,7 +1436,7 @@ mod per_view_reasoning_tests {
     #[tokio::test]
     async fn discover_lists_no_edge_derivable_only_through_a_hidden_class() {
         let gated = reply(
-            answer_discover(&service(true).await, discover_req("Bee"), &hidden()).await,
+            answer_discover(&service(true).await, discover_req("Bee"), &hidden(), true).await,
             &[],
         )
         .await;
@@ -1164,6 +1445,7 @@ mod per_view_reasoning_tests {
                 &service(false).await,
                 discover_req("Bee"),
                 &HiddenClasses::none(),
+                true,
             )
             .await,
             &[],
@@ -1176,6 +1458,7 @@ mod per_view_reasoning_tests {
                 &service(true).await,
                 discover_req("Bee"),
                 &HiddenClasses::none(),
+                true,
             )
             .await,
             &[],
@@ -1194,12 +1477,18 @@ mod per_view_reasoning_tests {
             iri: iri.to_string(),
         };
         let gated = reply(
-            answer_read_note(&service(true).await, read(ANT), &hidden()).await,
+            answer_read_note(&service(true).await, read(ANT), &hidden(), true).await,
             &[],
         )
         .await;
         let never_stored = reply(
-            answer_read_note(&service(false).await, read(ANT), &HiddenClasses::none()).await,
+            answer_read_note(
+                &service(false).await,
+                read(ANT),
+                &HiddenClasses::none(),
+                true,
+            )
+            .await,
             &[],
         )
         .await;
@@ -1300,7 +1589,11 @@ mod shared_engine_tests {
         sup: &str,
         hidden: &HiddenClasses,
     ) -> Value {
-        let (status, body) = reply(answer_check(s, check_req(sub, sup), hidden).await, &[]).await;
+        let (status, body) = reply(
+            answer_check(s, check_req(sub, sup), hidden, true).await,
+            &[],
+        )
+        .await;
         assert_eq!(status, 200, "{body}");
         body["data"]["check"].clone()
     }

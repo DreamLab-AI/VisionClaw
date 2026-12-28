@@ -188,8 +188,6 @@ impl Handler<ComputeConnectedComponents> for ConnectedComponentsActor {
 
         let start_time = Instant::now();
 
-        let max_iterations = msg.max_iterations.unwrap_or(100);
-
         // Get GPU context and try GPU path first
         let (labels, iterations, execution_path) = match &self.shared_context {
             Some(ctx) => {
@@ -199,15 +197,15 @@ impl Handler<ComputeConnectedComponents> for ConnectedComponentsActor {
                     .map_err(|e| format!("Failed to acquire GPU compute lock: {}", e))?;
 
                 // Try GPU-accelerated connected components
-                match unified_compute.run_connected_components_gpu(max_iterations as i32) {
-                    Ok((gpu_labels, _num_comp)) => {
+                match unified_compute.run_connected_components_gpu(msg.max_iterations) {
+                    Ok((gpu_labels, _num_comp, sweeps)) => {
                         // Task #74: record the GPU path (expected, non-gated).
                         let path = record_execution(
                             AnalyticsKernel::ConnectedComponents,
                             ExecutionPath::Gpu,
                         );
                         let labels: Vec<u32> = gpu_labels.iter().map(|&l| l as u32).collect();
-                        (labels, max_iterations, path)
+                        (labels, sweeps, path)
                     }
                     Err(e) => {
                         // ADR-2054: the CPU fallback here previously ran

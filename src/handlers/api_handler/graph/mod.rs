@@ -14,9 +14,7 @@ use visionclaw_domain::models::node::Node;
 // GraphService direct import is no longer needed as we use actors
 // use crate::services::graph_service::GraphService;
 use crate::actors::messages::{GetSettlementState, SettlementSnapshot};
-use crate::application::graph::queries::{
-    GetAutoBalanceNotifications, GetGraphData, GetNodeMap, GetPhysicsState,
-};
+use crate::application::graph::queries::{GetGraphData, GetNodeMap, GetPhysicsState};
 use crate::handlers::utils::execute_in_thread;
 use hexser::QueryHandler;
 use visionclaw_domain::models::graph::GraphData;
@@ -676,39 +674,6 @@ pub async fn update_graph(
                 "success": false,
                 "error": format!("Failed to fetch and process files: {}", e)
             })))
-        }
-    }
-}
-
-// Auto-balance notifications endpoint
-pub async fn get_auto_balance_notifications(
-    state: web::Data<AppState>,
-    query: web::Query<serde_json::Value>,
-) -> impl Responder {
-    let since_timestamp = query.get("since").and_then(|v| v.as_i64());
-
-    info!("Fetching auto-balance notifications (CQRS Phase 1D)");
-
-    let handler = state
-        .graph_query_handlers
-        .get_auto_balance_notifications
-        .clone();
-    let query_obj = GetAutoBalanceNotifications { since_timestamp };
-
-    let result = execute_in_thread(move || handler.handle(query_obj).map_err(Box::new)).await;
-
-    match result {
-        Ok(Ok(notifications)) => ok_json!(serde_json::json!({
-            "success": true,
-            "notifications": notifications
-        })),
-        Ok(Err(e)) => {
-            error!("Failed to get auto-balance notifications (CQRS): {}", e);
-            error_json!("Failed to retrieve notifications")
-        }
-        Err(e) => {
-            error!("Thread execution error: {}", e);
-            error_json!("Internal server error")
         }
     }
 }
@@ -1718,10 +1683,6 @@ pub fn config(cfg: &mut web::ServiceConfig) {
             // level. Public read, same posture as the other `/graph` reads;
             // computes a plan and mutates nothing.
             .route("/fold", web::get().to(fold::get_fold_plan))
-            .route(
-                "/auto-balance-notifications",
-                web::get().to(get_auto_balance_notifications),
-            )
             // Graph2VR predicate-count-first expansion — read-only browsing of
             // one node's relations, then neighbours along a chosen predicate.
             // Same auth posture as the other reads (public); the `/expand` POST

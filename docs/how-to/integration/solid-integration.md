@@ -1,6 +1,6 @@
 ---
 title: Solid Pod Integration
-description: Comprehensive guide for VisionClaw's Solid Pod integration — decentralized user data, graph views, and ontology reads via JavaScript Solid Server (JSS).
+description: Comprehensive guide for VisionClaw's Solid Pod integration — decentralized user data and graph views via JavaScript Solid Server (JSS).
 category: how-to
 tags:
   - solid
@@ -61,11 +61,9 @@ Browser (React + Three.js)
     ├── SolidPodService.ts ──── NIP-98 Auth ────┐
     │   └── Graph Views (save/load/list)         │
     │                                            ▼
-    ├── Nginx (/solid/* proxy) ──────────► JSS (port 3030)
-    │   ├── /solid/{pod}/preferences/            │
-    │   └── /solid/.notifications (WebSocket)    │
-    │                                            │
-    └── (ontology reads: services/jss) ──────────┘
+    └── Nginx (/solid/* proxy) ──────────► JSS (port 3030)
+        ├── /solid/{pod}/preferences/
+        └── /solid/.notifications (WebSocket)
 ```
 
 ### Docker Sidecar

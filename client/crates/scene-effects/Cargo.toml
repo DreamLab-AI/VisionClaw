@@ -15,3 +15,7 @@ web-sys = { version = "0.3", features = ["console"] }
 [profile.release]
 opt-level = "z"
 lto = true
+
+# A workspace of its own: the crate builds where it lies, outside the server's workspace,
+# and its Cargo.lock fixes the wasm-bindgen version of the committed module.
+[workspace]

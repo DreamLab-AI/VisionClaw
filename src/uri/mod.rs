@@ -302,7 +302,8 @@ pub mod ngm {
     /// is exactly the drift ADR-2095 closes. Re-exporting here keeps
     /// `uri::ngm::*` the single lookup point for the legacy scheme.
     pub use visionclaw_domain::uri::ngm::{
-        class_iri, domain_iri, is_class_iri, is_domain_iri, parse_class_iri, parse_domain_iri,
+        axiom_iri, class_iri, domain_iri, enrichment_proposal_iri, inference_run_iri, is_class_iri,
+        is_domain_iri, parse_class_iri, parse_domain_iri, property_iri, sssp_cache_iri,
         CLASS_PREFIX, DOMAIN_PREFIX,
     };
 
@@ -977,6 +978,12 @@ mod tests {
 
     #[test]
     fn avatar_shape_and_roundtrip() {
+        // The XR presence crate stands alone and spells the avatar URN itself.
+        let did = visionclaw_xr_presence::types::Did::parse(format!("did:nostr:{PK_A}")).unwrap();
+        assert_eq!(
+            visionclaw_xr_presence::types::AvatarId::from_did(&did).as_str(),
+            avatar(PK_A).unwrap()
+        );
         let id = avatar(PK_A).unwrap();
         assert_eq!(id, format!("urn:visionclaw:avatar:{PK_A}"));
         let p = parse(&id).unwrap();

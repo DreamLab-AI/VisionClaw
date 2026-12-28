@@ -4,10 +4,10 @@ title: Enable local typed decisions and expose reviewed edge suggestions
 date: 2026-10-29
 decision_status: accepted
 implementation_status: complete
-activation_status: live
+activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: 7e3f4b48eb2754f1f1d01fb30622f603f84175a9
 verified_paths: [docker-compose.unified.yml, crates/visionclaw-jev/src/edge.rs, src/handlers/jev_handler.rs, crates/visionclaw-jev/src/wire.rs]
 owner: operator
 review_trigger: "labelled confidence calibration setting the automatic thresholds (VISIONCLAW_JEV_AUTO_MIN_CONFIDENCE); the System One route moving off the shared agentbox proxy; any graph write or proposal approval driven by /api/jev/edge"
@@ -16,6 +16,8 @@ repo: visionclaw
 
 # ADR-2148 — Enable local typed decisions and expose reviewed edge suggestions
 
+> **Current state, 2026-12-28.** VisionClaw sends no text to the cloud vendor, and Compose names no endpoint: see the two amendments of 2026-12-28. The note below is of its day.
+>
 > **Current state, 2026-12-21.** **Do not point typed decisions at `agentbox:8094`.** Agentbox was retired on 19 December 2026. The successor is `systemone:8097` (the operator's deployment repository, `services/system-one`), which sends requests to a cloud vendor (TypeSafe) by default, with local Laya as the fallback. Whether VisionClaw switches to it, and whether it may use the cloud backend, waits for the owner; `env.example` and the Compose defaults still name the old address and were not changed. `live` in the header rests on calls through the retired address. This is a recommendation, applied under the owner's general instruction; the owner may reverse it.
 
 ## Context
@@ -109,6 +111,41 @@ Reviewed the governed-path delta through `a45077526e9bad84163ccd0883c2fd1ff8a937
 
 Re-verified 2026-11-17 at c143ef890: `docker-compose.unified.yml` dev service: `VISIONCLAW_DEV_MODE` default `:-0` and dev ports bound to `${VISIONCLAW_BIND:-127.0.0.1}`; the System One and JEV variables are untouched; this record makes no claim about it.
 
+## Amendment (2026-12-28): no text goes to the cloud vendor
+
+Owner decision, 2026-12-28: text that is not already public does not go to the cloud
+vendor; the local backend is used for it. No VisionClaw item marks its payload as
+public, so the rule covers all eleven (the two "local-only" classes are gone):
+
+- every item resolves only a backend declared local (`VISIONCLAW_JEV_LOCAL=1`, or for
+  the proxy route `AGENTBOX_SYSTEM_ONE_BACKEND_LOCAL=1`);
+- a host under `typesafe.ai` is refused whatever is declared;
+- the direct `TYPESAFE_API_KEY` route and the `VISIONCLAW_JEV_ALLOW_CLOUD` override are
+  deleted.
+
+This replaces, for VisionClaw, the cloud default of the 2026-10-30 amendment. With the
+Compose defaults (`AGENTBOX_SYSTEM_ONE_BACKEND_LOCAL=0`) every item takes its non-judge
+fallback until a local backend is declared. The declaration is the operator's word: the
+server cannot see what a proxy forwards to. loom and codescape are other code and are not
+changed by this. Tested by `no_item_reaches_the_cloud_vendor_or_an_undeclared_backend`
+(`crates/visionclaw-jev/src/config.rs`) and
+`the_compose_defaults_send_nothing_until_an_endpoint_is_named_and_declared_local`
+(`crates/visionclaw-jev/tests/deployment.rs`).
+
+## Amendment (2026-12-28): Compose names no endpoint
+
+Owner approval, 2026-12-28 (`bd7b63eb2`): Compose and the env templates assume no decision
+service. `AGENTBOX_SYSTEM_ONE_ENDPOINT` is empty by default, which replaces the
+`http://agentbox:8094/v1/systemone` default of the 2026-10-30 amendment. An operator has to
+name an endpoint and, for VisionClaw, declare its backend local; with either missing, every
+item takes its non-judge fallback. The block is still merged into the VisionClaw, loom and
+codescape services.
+
+### Status
+
+`activation_status` is `staged` from this amendment on. `live` rested on calls through the retired Agentbox address; with the
+settings as shipped nothing is judged until an operator names a backend and declares it local.
+
 ## Last check
 
 **Checked clause by clause on 2026-12-26 at `2092e3cfe`.** **Holds as far as the source can show.** 13 clauses hold, 0 differ, 2 cannot be shown from the source, 2 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
@@ -133,6 +170,10 @@ Re-verified 2026-11-17 at c143ef890: `docker-compose.unified.yml` dev service: `
 - Neither the route nor the configuration creates graph writes or approves proposals (`jev_handler.rs`, `src/services/github_sync_service.rs:2866`)
 - Automatic thresholds remain unset pending calibration (`docker-compose.unified.yml:31`)
 - Model failures fall open (`jev_handler.rs`)
+
+**Read since, on 2026-12-28.** Only what had changed in the cited files was read, not every clause again. What a line says of a commit holds for that commit.
+
+- **`7e3f4b48e`, no endpoint in Compose (read on 2026-12-28).** `docker-compose.unified.yml` empties the endpoint default (`bd7b63eb2`), recorded in the amendment above; where the earlier holds name `agentbox:8094` they are of their day. The master switch, the merged block in the three services, the empty automatic threshold and the `ALLOW_CLOUD` defaults of 0 are unchanged, and `tests/deployment.rs` now expects nothing to be judged until an endpoint is named and declared local. The review trigger on moving off the shared proxy is met by that amendment. The other clauses hold; no test was run.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

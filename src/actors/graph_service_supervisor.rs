@@ -104,13 +104,21 @@ const AUTO_PAGERANK_REFRESH_INTERVAL: Duration = Duration::from_secs(60);
 const AUTO_ANOMALY_INITIAL_DELAY: Duration = Duration::from_secs(8);
 const AUTO_ANOMALY_REFRESH_INTERVAL: Duration = Duration::from_secs(60);
 const AUTO_ANOMALY_K_NEIGHBORS: i32 = 20;
-// The neighbourhood this pass has always searched: the LOF kernel used to receive the threshold
-// as its radius.
-const AUTO_ANOMALY_RADIUS: f32 = 1.5;
 const AUTO_ANOMALY_LOF_THRESHOLD: f32 = 1.5;
 const AUTO_COMPONENTS_INITIAL_DELAY: Duration = Duration::from_secs(8);
 const AUTO_COMPONENTS_REFRESH_INTERVAL: Duration = Duration::from_secs(120);
-const AUTO_COMPONENTS_MAX_ITERATIONS: u32 = 100;
+
+/// What the automatic outlier pass asks for: each node against its nearest neighbours, however
+/// far they are (a radius would leave the nodes of a spread layout with none).
+fn auto_anomaly_params() -> crate::actors::messages::AnomalyParams {
+    crate::actors::messages::AnomalyParams {
+        method: crate::actors::messages::AnomalyMethod::LocalOutlierFactor,
+        k_neighbors: AUTO_ANOMALY_K_NEIGHBORS,
+        radius: None,
+        feature_data: None,
+        threshold: AUTO_ANOMALY_LOF_THRESHOLD,
+    }
+}
 
 /// One auto-trigger channel's resolved cadence (after env overrides).
 #[derive(Debug, Clone, Copy)]
@@ -689,13 +697,7 @@ impl GraphServiceSupervisor {
         };
         self.auto_anomaly_in_flight = true;
         let fut = gpu_manager.send(msgs::RunAnomalyDetection {
-            params: msgs::AnomalyParams {
-                method: msgs::AnomalyMethod::LocalOutlierFactor,
-                k_neighbors: AUTO_ANOMALY_K_NEIGHBORS,
-                radius: Some(AUTO_ANOMALY_RADIUS),
-                feature_data: None,
-                threshold: AUTO_ANOMALY_LOF_THRESHOLD,
-            },
+            params: auto_anomaly_params(),
         });
         ctx.spawn(fut.into_actor(self).map(|res, act, _ctx| {
             act.auto_anomaly_in_flight = false;
@@ -722,7 +724,7 @@ impl GraphServiceSupervisor {
         self.auto_components_in_flight = true;
         let fut = gpu_manager.send(
             crate::actors::gpu::connected_components_actor::ComputeConnectedComponents {
-                max_iterations: Some(AUTO_COMPONENTS_MAX_ITERATIONS),
+                max_iterations: None,
                 convergence_threshold: None,
             },
         );
@@ -1510,6 +1512,13 @@ impl Handler<msgs::AddEdge> for GraphServiceSupervisor {
 #[cfg(test)]
 mod child_health_tests {
     use super::*;
+
+    #[test]
+    fn the_automatic_outlier_pass_sets_no_radius() {
+        let params = auto_anomaly_params();
+        assert_eq!(params.radius, None);
+        assert_eq!(params.threshold, AUTO_ANOMALY_LOF_THRESHOLD);
+    }
     use crate::adapters::OxigraphGraphRepository;
 
     fn repo() -> Arc<OxigraphGraphRepository> {

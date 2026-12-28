@@ -5,6 +5,7 @@ pub mod actor_messages;
 pub mod binary_protocol;
 pub mod desk_seat;
 pub(crate) mod ended_grabs;
+pub(crate) mod engine_queue;
 pub mod filter_auth;
 pub mod heartbeat;
 pub mod http_handler;

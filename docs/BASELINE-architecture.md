@@ -1,7 +1,7 @@
 ---
 title: VisionClaw Current Architecture Baseline
 doc_id: VC-BASELINE
-version: 0.4.13
+version: 0.4.16
 status: draft-for-ratification
 verified_commit: 
 date: 2026-08-31
@@ -18,9 +18,11 @@ sources:
   - src/services/role_store.rs
   - src/middleware/public_demo.rs
   - crates/visionclaw-protocol/src/lib.rs
-  - crates/visionclaw-protocol/src/protocols/binary_settings_protocol.rs
   - src/utils/binary_protocol.rs
 changelog:
+  - "0.4.16 (2026-12-28): typed decisions never go to the cloud vendor; every item needs a backend declared local (ADR-2148 amendment)."
+  - "0.4.15 (2026-12-28): the citation of the V5 envelope points at the server encoder; the settings codec it named is deleted (ADR-2238)."
+  - "0.4.14 (2026-12-28): proposed co-analysis and lexical-hygiene pack noted (ADR-2275 to ADR-2278, proposed, not built). No invariant changed."
   - "0.4.13 (2026-12-26): a stop of the production container reaches the server, and a full sync is no longer the example (ADR-2274)."
   - "0.4.12 (2026-12-26): the questions that wait for the owner are listed, with their register ids. No rule changed."
   - "0.4.11 (2026-12-24): ADR-2251 (proposed): a desktop client without the position stream asks for node positions again (`positions_only=true`), a bounded number of times, and draws them without shared memory. No invariant changed."
@@ -55,17 +57,16 @@ boundaries. Code wins over legacy ADR prose; every load-bearing claim cites
 ### Typed decisions (staged rollout)
 
 The Compose deployment opts all eleven System One consumers in through the
-shared agentbox proxy (`agentbox:8094`, the selected backend; amended 2026-10-30 from the
-local `systemone:8097` façade, [ADR-2148](adr/ADR-2148-enable-local-typed-decisions.md)). The library still defaults off outside
+shared proxy (Compose names no endpoint since 2026-12-28, so nothing is judged until the operator
+sets one and declares it local, [ADR-2148](adr/ADR-2148-enable-local-typed-decisions.md)). The library still defaults off outside
 that deployment. Existing authentication, validation and governance own actions;
 model errors retain the previous behaviour. `/api/jev/edge` provides bounded,
 authenticated edge suggestions; the unused enrichment writer was deleted on 2026-12-23.
 Automatic outcome thresholds remain unset pending calibration. Activation is
 live since the 2026-10-30 host recreate (ADR-2148 close-out; dev profile). Since the
-2026-11-16 owner ruling (ADR-2148 amendment, `9450923f9`) the cloud path is off by
-default: `VISIONCLAW_JEV_ALLOW_CLOUD` defaults to 0 (`docker-compose.unified.yml:25`),
-so the four local-only items use the proxy only when the backend is declared local and
-otherwise take their non-judge fallback (`crates/visionclaw-jev/src/config.rs:314-318`);
+2026-12-28 owner decision (ADR-2148 amendment) no typed-decision text goes to the cloud
+vendor: every item needs a backend declared local and otherwise takes its non-judge
+fallback (`crates/visionclaw-jev/src/config.rs`, `resolve`); there is no override;
 see [configuration](reference/configuration.md#jev-option).
 
 ### Stores (effective persistence)
@@ -172,15 +173,18 @@ Two independent Actix supervision trees, both spawned from `AppState::new`
 (`src/app_state.rs`).
 
 **Graph/service tree** — root `GraphServiceSupervisor`
-(`src/actors/graph_service_supervisor.rs:267`, `impl Actor` at `:653`), started
-at `src/app_state.rs:864-871` over the Oxigraph-backed repository. It starts
-its children in `start_children` and owns the position-broadcast path:
-`GraphStateActor` (`graph_state_actor.rs:689`) →
-`PhysicsOrchestratorActor` (`physics_orchestrator_actor.rs:1063`) →
-`ClientCoordinatorActor` (`client_coordinator_actor.rs:1401`) for WebSocket push
-(`publish_positions`). `AppState` starts the `ClientCoordinatorActor`, the instance clients
+(`src/actors/graph_service_supervisor.rs:324`, `impl Actor` at `:764`), started
+at `src/app_state.rs:702` over the Oxigraph-backed repository. It starts
+its children (`GraphStateActor`, `PhysicsOrchestratorActor`,
+`SemanticProcessorActor`) in `start_children` and owns the position path:
+`ForceComputeActor` sends it each step's positions (`UpdateNodePositions`), and
+`publish_positions` (`:492`) hands them to `GraphStateActor` for REST polling and,
+as `PublishPositions`, to `ClientCoordinatorActor`, which streams each client its
+next chunk over the WebSocket (ADR-2141). `PhysicsOrchestratorActor` asks for the
+steps (`ComputeForces`); positions do not pass through it.
+`AppState` starts the `ClientCoordinatorActor`, the instance clients
 register with, and passes it to `GraphServiceSupervisor::new`. Peer actors started in
-`AppState`: `AgentBeamActor` (`:737`, fans 0x23 agent
+`AppState`: `AgentBeamActor` (`:687`, fans 0x23 agent
 frames), plus `OntologyActor`,
 `OptimizedSettingsActor`,
 `PresenceActor`, `TaskOrchestratorActor`, `ElevationActor`,
@@ -253,7 +257,7 @@ in a final pass (`:341-352`), rebuilds the OWL assert graph
 via `store_inference_results()` (`:1147`). The service is wired to
 `GPUManagerActor` so `POST /api/admin/sync` can dispatch semantic constraints to
 the GPU (`src/main.rs:518-519`; registered `src/app_state.rs:997-1003`). Positions
-then flow GPU → `ForceComputeActor` broadcast → `PhysicsOrchestratorActor` →
+then flow GPU → `ForceComputeActor` → `GraphServiceSupervisor` →
 `ClientCoordinatorActor` → WebSocket binary.
 
 ### GPU physics pipeline
@@ -278,8 +282,9 @@ The `visionclaw-protocol` crate's own `binary_protocol` module was removed as a
 stale 48-byte copy; its `src/lib.rs:11-24` doc-comment now only points to the
 webxr encoder as the single source of truth. An optional **V5 envelope**
 `[0x05][u64 broadcast_seq][V3 body]` is emitted/parsed alongside `0x03`
-(`crates/visionclaw-protocol/src/protocols/binary_settings_protocol.rs:222,249,350,378`).
-Separate `0x23`/`0x43`/`0x44` frame types carry agent/other channels. Legacy
+(`src/utils/binary_protocol.rs` `encode_position_frame`, `decode_node_data`).
+Separate `0x23` and `0x43` frame types carry the agent and avatar channels. `0x44` is
+superseded by ADR-2142; nothing sends it, the handler refuses it. Legacy
 ADR-061 ("28B") and ADR-031 ("48B") are both stale; the V5 envelope has no
 owning ADR (the Protocol Registry becomes its owner).
 
@@ -474,6 +479,17 @@ Nothing below has been changed on an assumption; an answer names the record that
 | Is the "Cross-Domain Links" switch corrected? | It does not turn its force on or off. A correction shifts every layout, so it was left alone (ADR-2256). | VC-CROSS-DOMAIN-LINKS-SWITCH |
 | Is the graph in levels what the owner wants to see? | Built, never seen on the real graph. It needs the update of the development trial and "Levels" at 1.0 in the panel (ADR-2256). | VC-LEVELS-ON-REAL-GRAPH |
 
+## Proposed (not built): co-analysis and lexical hygiene (ADR-2275 to ADR-2278)
+
+Nothing below exists in code, and no invariant above changes.
+
+- **Candidates stay outside the graph** ([ADR-2275](adr/ADR-2275-possible-discoveries-are-investigated-outside-the-graph.md)): offline runs over public pages produce typed candidate records investigated by people and agents in shared rooms (verdicts only from people an administrator has made `Editor` or above, each blind at first, with passages that can be checked); `vault propose` and a human-signed decision remain the only write path into the graph.
+- **Discovery methods must beat simple baselines** ([ADR-2276](adr/ADR-2276-a-discovery-method-must-beat-the-simplest-one.md)): corpus census first, a gain over the best simple method with Bonferroni-corrected intervals, shuffles that keep link counts, domains or tool stamps, hidden links that do not leak, and blind review by at least two people.
+- **Layout value is tested against a meaningless decoy** ([ADR-2277](adr/ADR-2277-whether-the-picture-helps-is-tested-against-a-meaningless-layout.md)): desk study comparing search/tables, normal layout and the same picture with positions swapped, on valid and false finds per hour, with bounds set beforehand, followed by headset and nominal-pair collaboration studies only if prior stages justify them.
+- **Lexical variants and homonyms are separated from concepts** ([ADR-2278](adr/ADR-2278-lexical-variants-and-homonyms-are-separated-from-concepts.md)): visionGraph's own check already refuses unreviewed title collisions; if the census shows that names still cost enough, one table and one rule for "same name" separate names from OWL classes before candidates are generated.
+
+No product interface is built before a method passes ADR-2276; store ownership, URN registration, multi-principal ownership and any cross-node federation key custody remain gated follow-on records.
+
 ## Invariants (must not silently change)
 
 - Persistence is Oxigraph (`data/oxigraph`) + per-domain SQLite files under
@@ -481,8 +497,8 @@ Nothing below has been changed on an assumption; an answer names the record that
   repositories. No networked graph DB.
 - Live node wire format is 52-byte V3 (`0x03`), optional V5 envelope
   (`0x05` + `u64 seq` + V3 body). Any width change is a protocol break.
-- Position broadcast path: GPU → `ForceComputeActor` → `PhysicsOrchestratorActor`
-  → `ClientCoordinatorActor` → WebSocket. The live `ClientCoordinatorActor` must
+- Position broadcast path: GPU → `ForceComputeActor` → `GraphServiceSupervisor`
+  → `ClientCoordinatorActor` → WebSocket (ADR-2141). The live `ClientCoordinatorActor` must
   be the one clients register with (registry not empty).
 - The physics step must not scale with nodes x constraints: the force kernels read a per-node
   constraint index (ADR-2173, `docs/GPU-wire-abi.md`). The `step timing` log line in

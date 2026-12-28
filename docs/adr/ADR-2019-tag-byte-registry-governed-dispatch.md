@@ -8,7 +8,7 @@ activation_status: live
 supersedes: []
 superseded_by: []
 verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
-verified_paths: [src/utils/binary_protocol.rs, xr-client/rust/src/binary_protocol.rs, crates/visionclaw-xr-presence/src/wire.rs, crates/visionclaw-xr-presence/src/agent_presence.rs, crates/visionclaw-protocol/src/protocols/binary_settings_protocol.rs]
+verified_paths: [src/utils/binary_protocol.rs, xr-client/rust/src/binary_protocol.rs, crates/visionclaw-xr-presence/src/wire.rs, crates/visionclaw-xr-presence/src/agent_presence.rs]
 owner: jjohare
 review_trigger: allocation of a new opcode/version tag on any binary socket, or a proposal to share one demultiplexer across sockets
 repo: visionclaw
@@ -139,10 +139,10 @@ verified in jsdom rather than in a running client.
 
 **Differs**
 
-- In the settings codec byte 0 is a compression flag and the tag is byte 1; an unknown byte 0 is not refused. (VC-WIRE-TAGS-UNREGISTERED)
+- In the settings codec byte 0 is a compression flag and the tag is byte 1; an unknown byte 0 is not refused. (VC-WIRE-TAGS-UNREGISTERED) **Gone on 2026-12-28:** the codec is deleted.
 - No live receiver answers an old frame with an upgrade error: the clients drop it, and the server takes the old V2 byte `0x02` as voice data. (VC-WIRE-TAGS-UNREGISTERED)
-- PROTOCOL-registry lacks `0x02` on `/wss` and eight of the nine tags of the settings codec. (VC-WIRE-TAGS-UNREGISTERED)
-- No socket uses the settings codec. (VC-WIRE-TAGS-UNREGISTERED)
+- PROTOCOL-registry lacks `0x02` on `/wss` and eight of the nine tags of the settings codec. (VC-WIRE-TAGS-UNREGISTERED) **Settled on 2026-12-28:** `0x02` is listed; the codec is deleted.
+- No socket uses the settings codec. (VC-WIRE-TAGS-UNREGISTERED) **Gone on 2026-12-28:** the codec is deleted.
 
 The decision is not changed by this note. The ids are rows of the open-work register.
 
@@ -168,3 +168,11 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - **2026-12-23, `ef618c814`.** `src/protocols/binary_settings_protocol.rs`, which earlier sections cite, is deleted: no module declared it. The settings `0x05` this record governs is in the built copy, `crates/visionclaw-protocol/src/protocols/binary_settings_protocol.rs` (`:255` written, `:383` read), and `verified_paths` now names that file. The two copies used the same tag values; the built one differs in fixes to delta encoding, compression and non-finite numbers. `MultiplexedMessage`, `ControlFrame` and the `MessageType` values only they used (`0x00`, `0x03`) are removed; nothing sent them. The remaining values are `0x02` (inbound, answered), `0x23` and `0x34`. `0x44` is allocated but staged: `/ws/presence` decodes every binary frame as `0x43`, so an inbound `0x44` is refused. The room actor can encode and fan it out, but only its tests ask it to.
 
 **Earlier wording.** This entry replaced 43 sections on 2026-12-26; 17 of them said that they were not checked clause by clause or against the decision. Their full text, with test counts and moved line numbers, is in `git show 82fceb5d2:docs/adr/ADR-2019-tag-byte-registry-governed-dispatch.md`; a pointer elsewhere in this record to a re-verification means that text.
+
+## Amendment — 2026-12-28: the settings tag space is gone
+
+No socket used the settings codec (`crates/visionclaw-protocol/src/protocols/binary_settings_protocol.rs`),
+so it is deleted, with its tags (ADR-2238). The tag spaces that remain are `/wss` and `/ws/presence`;
+where the Decision and Verification sections speak of a settings space or a settings `0x05`, there is
+none now. `0x02` on `/wss` is in PROTOCOL-registry. The second point under Differs stands: the old
+version byte `0x02` is read as voice data.

@@ -6669,11 +6669,8 @@ dependencies = [
 name = "visionclaw-protocol"
 version = "0.1.0"
 dependencies = [
- "base64 0.22.1",
  "bytemuck",
- "byteorder",
  "chrono",
- "flate2",
  "log",
  "serde",
  "serde_json",

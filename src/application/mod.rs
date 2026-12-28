@@ -24,8 +24,8 @@ pub use ontology::{
 
 // Re-export graph domain
 pub use graph::{
-    GetAutoBalanceNotifications, GetAutoBalanceNotificationsHandler, GetGraphData,
-    GetGraphDataHandler, GetNodeMap, GetNodeMapHandler, GetPhysicsState, GetPhysicsStateHandler,
+    GetGraphData, GetGraphDataHandler, GetNodeMap, GetNodeMapHandler, GetPhysicsState,
+    GetPhysicsStateHandler,
 };
 
 // ADR-2066: the Phase 7 `InferenceService` (formerly `inference_service`) was

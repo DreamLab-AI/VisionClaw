@@ -42,6 +42,9 @@ const PHYSICS_FIELDS: Dictionary = {
 	"repel_k": "_repel_k",
 	"rest_length": "_rest_length",
 	"scaling_ratio": "_scaling_ratio",
+	"global_speed": "_global_speed",
+	"damping": "_damping",
+	"temperature": "_temperature",
 	"dag_level_distance": "_dag_level_distance",
 	"plane_bias_k": "_plane_bias_k",
 	"plane_spacing": "_plane_spacing",
@@ -453,6 +456,8 @@ func apply_physics_body(text: String) -> Dictionary:
 	_read_forces(text)
 	if view.has("lin_log_mode"):
 		_set_scene("_lin_log", float(view["lin_log_mode"]) > 0.0)
+	if view.has("adaptive_speed"):
+		_set_scene("_adaptive_speed", float(view["adaptive_speed"]) > 0.0)
 	if not view.is_empty() and _scene != null and _scene.has_method("_refresh_controls_status"):
 		_scene._refresh_controls_status()
 	return view

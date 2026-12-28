@@ -19,6 +19,7 @@ extends Node
 ##
 ## While the wearer has muted the microphone (Mute, on every page of the panel) no press opens it.
 
+const Refusal := preload("res://scripts/refusal.gd")
 const VoiceMic := preload("res://scripts/voice_mic.gd")
 const VoiceCard := preload("res://scripts/voice_card.gd")
 const VoiceReply := preload("res://scripts/voice_reply.gd")
@@ -190,7 +191,7 @@ func set_on(on: bool) -> void:
 		turn_off("Voice is off.")
 		return
 	if not _scene._nostr_secret_present:
-		_show_state("This headset has no key of its own, so the server cannot know who speaks.")
+		_show_state(Refusal.key_notice() if Refusal.wearer_must_hear() else "This headset has no key of its own, so the server cannot know who speaks.")
 	elif not _may_speak():
 		_show_state(OUTSIDE)
 	elif not mic.granted():

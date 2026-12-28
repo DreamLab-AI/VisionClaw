@@ -40,7 +40,11 @@ mod lof_tests {
 
         // Kept for the life of the process: releasing it would pull the primary context from
         // under the tests that follow.
-        std::mem::forget(cust::quick_init().expect("CUDA device"));
+        let Some(cuda) = visionclaw_gpu::test_device::context("gpu_lof_matches_cpu_reference")
+        else {
+            return;
+        };
+        std::mem::forget(cuda);
         let unified = load_ptx_module_sync(PTXModule::VisionflowUnified).expect("unified PTX");
         let clustering =
             load_ptx_module_sync(PTXModule::GpuClusteringKernels).expect("clustering PTX");

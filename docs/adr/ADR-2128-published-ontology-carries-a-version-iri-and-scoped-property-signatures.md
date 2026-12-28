@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: adda41d9d06a8da73126c8d38e7842f612c4f260
+verified_commit: 7e3f4b48eb2754f1f1d01fb30622f603f84175a9
 verified_paths: [crates/vault/src/build/turtle.rs, crates/vault/src/build/generation.rs, crates/vault/src/build/mod.rs, crates/vault-core/src/vocabulary.rs, crates/vault/tests/golden_parity.rs, crates/vault/tests/golden/README.md]
 owner: jjohare
 review_trigger: the first consumer pinning a versionIRI (agentbox ADR-2129); the first property given a non-Thing domain or range; any change to the ontology IRI itself
@@ -75,13 +75,22 @@ the two services' version IRIs (EXP-V08); and the build does not report the clas
 domain or range entails (decision 3). Checked by reading the commit; the Loom's tests were not
 run here.
 
+## Note — 2026-12-28: the status endpoint names the generation
+
+`GET /api/ontology-agent/status` now carries `scope.generation`, the same value the answers carry, to a signed-in caller only, because the generation changes with private pages too. Still open: nothing compares it with the Loom's `graph.version_iri`; that needs the two running services (EXP-V08).
+
+
+## Note — 2026-12-28: the generation is for signed-in readers
+
+The generation changes when hidden data does. `/discover`, `/read`, `/validate`, `/query`, `/traverse` and `/check` answer a caller who is not signed in with `scope.generation: null`, and the status route leaves `scope` out. No reader in this repository used it anonymously.
+
 ## Last check
 
 **Checked clause by clause on 2026-12-26 at `2092e3cfe`.** **The code differs from this record in the points below.** 8 clauses hold, 3 differ, 2 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
 **Differs**
 
-- The status route of the ontology does not name the version loaded; answers to queries do. (VC-ONTOLOGY-VERSION-NOT-COMPARED)
+- The status route of the ontology does not name the version loaded; answers to queries do. (VC-ONTOLOGY-VERSION-NOT-COMPARED) **Settled at `3aac39d86`**, for signed-in callers.
 - Nothing compares the version of the Loom with VisionClaw's. (VC-ONTOLOGY-VERSION-NOT-COMPARED)
 - The build does not report what a new domain or range entails. The record says so. (VC-ONTOLOGY-VERSION-NOT-COMPARED)
 
@@ -113,3 +122,4 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 
 - **`6791e1e6e`, `mature` stays `mature` (read on 2026-12-27).** `turtle.rs` writes one more maturity level, so the ontology digest, the tail of `owl:versionIRI`, changes at the next build of every vault, with `mature` pages or not, because the level is always declared. The digest over the pages does not change. How the digest is made and which properties are signed did not change.
 - **`adda41d9d`, after review (read on 2026-12-27).** The golden README names the difference, and the comparison reads it by page and by text.
+- **`7e3f4b48e`, the status route names the generation (`3aac39d86`, `ddc0d4c83`; 2026-12-28).** `GET /api/ontology-agent/status` and the scoped answers give the generation to signed-in readers only (notes of 2026-12-28); it is the bundle's version where a bundle is configured, else an address of the store's content. `build/mod.rs` changed in the closure and the validation report, not in the header, the digest or `.generation.json`; `vocabulary.rs` only names its default namespace. The clauses hold; the other two points under **Differs** stand.

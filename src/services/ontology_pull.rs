@@ -49,8 +49,10 @@ use tracing::{info, warn};
 pub const DEFAULT_RELEASE_URL: &str =
     "https://github.com/DreamLab-AI/VisionClaw/releases/download/ontology-latest";
 
-/// Container the client reads (`client/.../jss/contextLoader.ts`) and the
-/// workflow's push path PUTs to (`JSS_PUBLIC_PATH`).
+/// Public pod container the server serves under `/solid` (generation by
+/// generation, `ontology_generation::PublishedStorage`) and the workflow's push
+/// path PUTs to (`JSS_PUBLIC_PATH`). The client in this repository does not
+/// read it.
 pub const POD_CONTAINER: &str = "/public/ontology/";
 
 const MANIFEST: &str = "index.jsonld";

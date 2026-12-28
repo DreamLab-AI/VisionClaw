@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: d40acfde3d141ee112a87db48bd6075e6cb61342
+verified_commit: 7e3f4b48eb2754f1f1d01fb30622f603f84175a9
 verified_paths: [Cargo.toml, scripts/rust-backend-wrapper.sh, build.rs]
 owner: jjohare
 review_trigger: a runtime-performance regression traced to the dev-runtime profile, or a move to pre-baked dev binaries (ADR-2008)
@@ -77,7 +77,7 @@ Re-verified 2026-11-20 at b188b0397: `git diff 5db8ccf30..b188b0397 -- Cargo.tom
 
 - [profile.dev-runtime] inherits release with opt-level 3, debug-assertions and overflow-checks (`Cargo.toml:309-312`, `scripts/rust-backend-wrapper.sh:45`)
 - It overrides lto = "off", codegen-units = 256, incremental = true (`Cargo.toml:313-315`, `scripts/tests/test_dev_launcher.py:109-113`)
-- [profile.release] is unchanged, so production artefacts still use fat LTO (`Cargo.toml:297-302`, `scripts/prod-entrypoint.sh:9`)
+- [profile.release] is unchanged, so production artefacts still use fat LTO (`Cargo.toml:297-302`, `Dockerfile.production:126`)
 - On a build failure the wrapper runs only cargo clean --profile dev-runtime -p visionclaw-server before its single retry (`scripts/rust-backend-wrapper.sh:109-133`)
 - The wrapper never runs a full cargo clean (`rust-backend-wrapper.sh:124`, `test-dev-inputs.sh:215`)
 - The root build.rs declares .git/HEAD as a rerun input only when the file exists (`build.rs:43-47`)
@@ -87,6 +87,7 @@ Re-verified 2026-11-20 at b188b0397: `git diff 5db8ccf30..b188b0397 -- Cargo.tom
 
 - **`868a4db1a`, the estate's libraries.** `Cargo.toml` moves two of the estate's own libraries, `nostr-bbs-core` to 1.0.0-beta.27 and `solid-pod-rs` to 0.5.0-alpha.30. No profile changed. The clauses hold.
 - **`d40acfde3`.** `Cargo.toml` adds the crate `unicode-security` and the `v7` feature of `uuid`. `[profile.release]` and `[profile.dev-runtime]` are the same, and neither the build wrapper nor `build.rs` changed. The clauses hold.
+- **`7e3f4b48e`, the skip switch and the deleted production entrypoint (read 2026-12-28).** With `SKIP_RUST_REBUILD=true` the wrapper now runs the binary of the last dev-runtime build, not `$APP_ROOT/visionclaw-server`. The build, its single retry and the package-only clean are as they were. `scripts/prod-entrypoint.sh` is deleted; release artefacts are built with `--release` by `Dockerfile.production`, and the citation above now says so. The clauses hold.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

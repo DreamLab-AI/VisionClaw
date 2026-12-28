@@ -200,88 +200,95 @@ impl SqliteShareRepository {
             .map_err(map_db_err)
     }
 
-    /// Delete the share with `id` when `caller` is its recorded creator, returning it.
-    /// Anyone else, an anonymous caller, and a share with no recorded creator get
-    /// `None`, the same answer as a share that does not exist.
-    pub async fn delete_owned(
+    /// Withdraw the share with `id` for deletion when `caller` is its recorded creator, returning
+    /// it: from now on it is served to nobody. Its row stays until its files are gone
+    /// ([`Self::delete_row`]). Anyone else, an anonymous caller, and a share with no recorded
+    /// creator get `None`, the same answer as a share that does not exist.
+    pub async fn withdraw_owned(
         &self,
         id: Uuid,
         caller: Option<&str>,
     ) -> Result<Option<SharedGraph>> {
-        let Some(caller) = caller else {
-            return Ok(None);
-        };
-        let Some(share) = self.get(id).await? else {
-            return Ok(None);
-        };
-        let key = id.to_string();
-        let owner = caller.to_string();
-        let deleted = self
-            .conn
-            .call(move |c| -> rusqlite::Result<_> {
-                Ok(c.execute(
-                    "DELETE FROM shared_graphs WHERE id = ?1 AND creator_id = ?2",
-                    rusqlite::params![key, owner],
-                )?)
-            })
-            .await
-            .map_err(map_db_err)?;
-        Ok((deleted > 0).then_some(share))
+        match caller {
+            Some(caller) => self.withdraw(id, Some(caller.to_string())).await,
+            None => Ok(None),
+        }
     }
 
-    /// Delete a legacy share that has no recorded creator, returning it. A share with a creator
-    /// is never deleted here (`None`), so only [`delete_owned`](Self::delete_owned) removes it.
+    /// Withdraw a legacy share that has no recorded creator. A share with a creator is never
+    /// withdrawn here (`None`), so only [`withdraw_owned`](Self::withdraw_owned) does it.
     /// The handler allows this to power users only; without it a creator-less share made
     /// before creators were required could never be deleted.
-    pub async fn delete_unowned(&self, id: Uuid) -> Result<Option<SharedGraph>> {
-        let Some(share) = self.get(id).await? else {
+    pub async fn withdraw_unowned(&self, id: Uuid) -> Result<Option<SharedGraph>> {
+        self.withdraw(id, None).await
+    }
+
+    /// Expire the share now, in one statement, if its creator is `creator`. It is also left no
+    /// access, for a read that had passed the expiry check before this.
+    async fn withdraw(&self, id: Uuid, creator: Option<String>) -> Result<Option<SharedGraph>> {
+        let Some(mut share) = self.get(id).await? else {
             return Ok(None);
         };
-        let key = id.to_string();
-        let deleted = self
+        let expired = Utc::now() - chrono::Duration::seconds(1);
+        share.expires_at = Some(expired);
+        let record =
+            serde_json::to_string(&share).map_err(|e| ShareStoreError::Record(e.to_string()))?;
+        let (key, expired) = (id.to_string(), expired.timestamp_millis());
+        let changed = self
             .conn
             .call(move |c| -> rusqlite::Result<_> {
                 Ok(c.execute(
-                    "DELETE FROM shared_graphs WHERE id = ?1 AND creator_id IS NULL",
-                    rusqlite::params![key],
+                    "UPDATE shared_graphs
+                     SET record = ?3, expires_at_ms = ?4, max_access_count = 0
+                     WHERE id = ?1 AND creator_id IS ?2",
+                    rusqlite::params![key, creator, record, expired],
                 )?)
             })
             .await
             .map_err(map_db_err)?;
-        Ok((deleted > 0).then_some(share))
+        Ok((changed > 0).then_some(share))
     }
 
-    /// Delete every share that expired before `now` and return their file paths,
-    /// so the caller can remove the files too.
-    pub async fn remove_expired(&self, now: DateTime<Utc>) -> Result<Vec<String>> {
+    /// The shares whose time has passed. The sweep removes each one's files and then its row
+    /// with [`Self::delete_row`]. A row that cannot be read is left where it is.
+    pub async fn expired(&self, now: DateTime<Utc>) -> Result<Vec<SharedGraph>> {
         let cutoff = now.timestamp_millis();
         let records: Vec<String> = self
             .conn
             .call(move |c| -> rusqlite::Result<_> {
-                let tx = c.transaction()?;
-                let records = {
-                    let mut stmt = tx.prepare(
-                        "SELECT record FROM shared_graphs
-                         WHERE expires_at_ms IS NOT NULL AND expires_at_ms < ?1",
-                    )?;
-                    let rows = stmt.query_map(rusqlite::params![cutoff], |r| r.get(0))?;
-                    rows.collect::<rusqlite::Result<Vec<String>>>()?
-                };
-                tx.execute(
-                    "DELETE FROM shared_graphs
+                let mut stmt = c.prepare(
+                    "SELECT record FROM shared_graphs
                      WHERE expires_at_ms IS NOT NULL AND expires_at_ms < ?1",
-                    rusqlite::params![cutoff],
                 )?;
-                tx.commit()?;
-                Ok(records)
+                let rows = stmt.query_map(rusqlite::params![cutoff], |r| r.get(0))?;
+                rows.collect()
             })
             .await
             .map_err(map_db_err)?;
         Ok(records
             .iter()
-            .filter_map(|r| serde_json::from_str::<SharedGraph>(r).ok())
-            .map(|s| s.file_path)
+            .filter_map(|r| {
+                serde_json::from_str::<SharedGraph>(r)
+                    // Neither the record nor the parser's message, which quotes it.
+                    .map_err(|_| log::warn!("an expired share record cannot be read and is kept"))
+                    .ok()
+            })
             .collect())
+    }
+
+    /// Delete the row of the share `id`, whose files are gone.
+    pub async fn delete_row(&self, id: Uuid) -> Result<()> {
+        let key = id.to_string();
+        self.conn
+            .call(move |c| -> rusqlite::Result<_> {
+                c.execute(
+                    "DELETE FROM shared_graphs WHERE id = ?1",
+                    rusqlite::params![key],
+                )?;
+                Ok(())
+            })
+            .await
+            .map_err(map_db_err)
     }
 }
 
@@ -351,10 +358,10 @@ mod tests {
         let legacy = share(None, None);
         store.insert(&owned).await.unwrap();
         insert_legacy_row(&store, &legacy).await;
-        assert!(store.delete_unowned(owned.id).await.unwrap().is_none());
+        assert!(store.withdraw_unowned(owned.id).await.unwrap().is_none());
         assert!(store.get(owned.id).await.unwrap().is_some());
-        assert!(store.delete_unowned(legacy.id).await.unwrap().is_some());
-        assert!(store.get(legacy.id).await.unwrap().is_none());
+        assert!(store.withdraw_unowned(legacy.id).await.unwrap().is_some());
+        assert!(store.get(legacy.id).await.unwrap().unwrap().is_expired());
     }
 
     #[tokio::test]
@@ -415,28 +422,32 @@ mod tests {
         let orphan = share(None, None);
         store.insert(&owned).await.unwrap();
         insert_legacy_row(&store, &orphan).await;
-        assert!(store.delete_owned(owned.id, None).await.unwrap().is_none());
         assert!(store
-            .delete_owned(owned.id, Some("b"))
+            .withdraw_owned(owned.id, None)
             .await
             .unwrap()
             .is_none());
         assert!(store
-            .delete_owned(orphan.id, Some("a"))
+            .withdraw_owned(owned.id, Some("b"))
             .await
             .unwrap()
             .is_none());
         assert!(store
-            .delete_owned(owned.id, Some("a"))
+            .withdraw_owned(orphan.id, Some("a"))
+            .await
+            .unwrap()
+            .is_none());
+        assert!(store
+            .withdraw_owned(owned.id, Some("a"))
             .await
             .unwrap()
             .is_some());
-        assert!(store.get(owned.id).await.unwrap().is_none());
+        assert!(store.get(owned.id).await.unwrap().unwrap().is_expired());
         assert!(store.get(orphan.id).await.unwrap().is_some());
     }
 
     #[tokio::test]
-    async fn expired_shares_are_removed_with_their_paths() {
+    async fn expired_shares_are_listed_and_deleted_one_by_one() {
         let dir = tempfile::tempdir().unwrap();
         let store = SqliteShareRepository::open(&dir.path().join("s.sqlite3"))
             .await
@@ -446,9 +457,69 @@ mod tests {
         let live = share(Some("a"), None);
         store.insert(&old).await.unwrap();
         store.insert(&live).await.unwrap();
-        let paths = store.remove_expired(Utc::now()).await.unwrap();
-        assert_eq!(paths, vec![old.file_path.clone()]);
+        let expired = store.expired(Utc::now()).await.unwrap();
+        assert_eq!(expired.iter().map(|s| s.id).collect::<Vec<_>>(), [old.id]);
+        store.delete_row(old.id).await.unwrap();
         assert!(store.get(old.id).await.unwrap().is_none());
         assert!(store.get(live.id).await.unwrap().is_some());
+    }
+
+    /// The sweep goes on while the server runs: a share that expires later loses its file too.
+    #[tokio::test]
+    async fn the_sweep_removes_the_file_of_a_share_that_expires_while_it_runs() {
+        use crate::services::share_contents::sweep_expired_shares_every;
+        let dir = tempfile::tempdir().unwrap();
+        let store = Arc::new(
+            SqliteShareRepository::open(&dir.path().join("s.sqlite3"))
+                .await
+                .unwrap(),
+        );
+        let sweep = sweep_expired_shares_every(store.clone(), std::time::Duration::from_millis(20));
+        let file = dir.path().join("old.json.gz");
+        std::fs::write(&file, b"x").unwrap();
+        let mut old = share(Some("a"), None);
+        old.file_path = file.to_string_lossy().into_owned();
+        old.expires_at = Some(Utc::now() + chrono::Duration::milliseconds(100));
+        store.insert(&old).await.unwrap();
+        assert!(file.exists());
+        let until = tokio::time::Instant::now() + std::time::Duration::from_secs(10);
+        while file.exists() && tokio::time::Instant::now() < until {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        sweep.abort();
+        assert!(!file.exists(), "the file outlived its share");
+        assert!(store.get(old.id).await.unwrap().is_none());
+    }
+
+    /// A file that cannot be removed keeps its row, so that a later sweep tries again.
+    #[tokio::test]
+    async fn a_share_whose_file_cannot_be_removed_is_kept_for_the_next_sweep() {
+        use crate::services::share_contents::sweep_expired_shares;
+        let dir = tempfile::tempdir().unwrap();
+        let store = SqliteShareRepository::open(&dir.path().join("s.sqlite3"))
+            .await
+            .unwrap();
+        // A folder that holds something cannot be unlinked as a file.
+        let stuck = dir.path().join("stuck.json");
+        std::fs::create_dir_all(stuck.join("inside")).unwrap();
+        let mut kept = share(Some("a"), None);
+        kept.file_path = stuck.to_string_lossy().into_owned();
+        kept.expires_at = Some(Utc::now() - chrono::Duration::hours(1));
+        let mut gone = share(Some("a"), None);
+        gone.file_path = dir.path().join("gone.json").to_string_lossy().into_owned();
+        gone.expires_at = kept.expires_at;
+        store.insert(&kept).await.unwrap();
+        store.insert(&gone).await.unwrap();
+
+        sweep_expired_shares(&store).await;
+        let row = store.get(kept.id).await.unwrap().expect("the row is kept");
+        assert!(row.is_expired(), "and is still not to be read");
+        assert!(store.get(gone.id).await.unwrap().is_none(), "gone already");
+
+        std::fs::remove_dir_all(&stuck).unwrap();
+        std::fs::write(&stuck, b"x").unwrap();
+        sweep_expired_shares(&store).await;
+        assert!(!stuck.exists());
+        assert!(store.get(kept.id).await.unwrap().is_none());
     }
 }

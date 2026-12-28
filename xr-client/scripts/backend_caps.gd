@@ -50,6 +50,8 @@ const ACTION_CAPS: Dictionary = {
 	"reset_layout": PHYSICS_WRITE,
 	"spread_plus": PHYSICS_WRITE,
 	"spread_minus": PHYSICS_WRITE,
+	"motion_plus": PHYSICS_WRITE,
+	"motion_minus": PHYSICS_WRITE,
 	"hierarchy_toggle": PHYSICS_WRITE,
 	"shells_plus": PHYSICS_WRITE,
 	"shells_minus": PHYSICS_WRITE,

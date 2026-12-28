@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 4f0f2d92a7e5e87e69e95ff4fddbcb4d982433e4
+verified_commit: 7e3f4b48eb2754f1f1d01fb30622f603f84175a9
 verified_paths: [src/services/file_service.rs, src/services/corpus_source/mod.rs, src/services/corpus_source/local.rs, src/handlers/admin_sync_handler.rs, crates/vault-core/src/apply.rs, src/services/proposal_spine.rs, client/src/features/graph/components/NodeDetailPanel.tsx]
 owner: jjohare
 review_trigger: a second way to build the graph from the corpus, or a proposal that a sync refuse or hide pages by their approval state
@@ -102,7 +102,7 @@ were checked only by the `vault verify` command.
 
 **Differs**
 
-- `GET /api/graph/auto-balance-notifications` is still there and always answers an empty list. (VC-EMPTY-ANSWER-ROUTES)
+- `GET /api/graph/auto-balance-notifications` was deleted on 2026-12-28 (ADR-2238). (VC-EMPTY-ANSWER-ROUTES) **Settled at `7477082b4`.**
 
 The decision is not changed by this note. The ids are rows of the open-work register.
 
@@ -131,5 +131,6 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - **`e3a1adb8e`, vault follow-ups.** `crates/vault-core/src/apply.rs`: a diff may not add or take away a review (`check_review_entries`), and one that shows the whole page may be made to a page edited by hand, after the check of ADR-2234. `check_latest_stamp` and the approval states reported by the sync are unchanged: they read no history and claim no verification. The clauses hold.
 
 - **`4f0f2d92a`, merged with the small repairs.** The tests of the small repairs and the check of a diff's reviews met in a merge of `apply.rs`. Neither touches the approval states or the ingest path. The clauses hold.
+- **`7e3f4b48e`, page names out of the higher log levels (read 2026-12-28).** `file_service.rs` logs page names and paths at debug only. What the mirror fetches and writes is unchanged, and nothing builds the graph from it. The clauses hold.
 
 **Earlier wording.** This entry replaced 10 sections on 2026-12-26; 4 of them said that they were not checked clause by clause or against the decision. Their full text, with test counts and moved line numbers, is in `git show 82fceb5d2:docs/adr/ADR-2267-one-ingest-path-and-approval-states-reported.md`; a pointer elsewhere in this record to a re-verification means that text.

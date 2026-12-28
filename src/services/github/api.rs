@@ -220,10 +220,6 @@ impl GitHubClient {
         &self.repo
     }
 
-    pub(crate) fn base_path(&self) -> &str {
-        &self.base_path
-    }
-
     /// All configured ingest source paths (dual-graph: ontology + working KG).
     pub(crate) fn base_paths(&self) -> &[String] {
         &self.base_paths

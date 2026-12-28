@@ -396,7 +396,7 @@ func test_the_demonstration_asks_twice_unless_surely_alone() -> void:
 	HeldPress.of(hud._shared_press).seen(1000)
 	demo.pressed.emit()
 	assert_eq(said, ["toggle_demo", "toggle_demo"])
-	assert_eq(demo.text, "Demonstration")
+	assert_eq(demo.text, "Agent demo")
 	hud.queue_free()
 	await get_tree().process_frame
 

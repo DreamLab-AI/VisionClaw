@@ -29,14 +29,14 @@ const FEAT_CORE_BILLBOARD: int = 8
 # Legible-not-realistic state palette (copresence brief §1). Idle reads calm,
 # working reads active, awaiting-approval reads a saturated amber that demands
 # attention — the state the operator must act on.
-const COLOR_IDLE: Color = Color(0.42, 0.6, 0.9)
+const COLOR_IDLE: Color = Color(0.50, 0.58, 0.68)
 const COLOR_WORKING: Color = Color(0.3, 0.9, 0.72)
 const COLOR_AWAITING: Color = Color(1.0, 0.62, 0.12)
 const COLOR_SPEAKING: Color = Color(0.7, 0.85, 1.0)
 # Done = cyan-white per the XR status palette (docs/explanation/xr-architecture.md
 # §7: idle slate / working green / blocked amber-red / done cyan-white); the
 # 0.3 alpha carries "finished", the tint keeps it in the palette.
-const COLOR_DONE: Color = Color(0.80, 0.95, 1.0)
+const COLOR_DONE: Color = Color(0.60, 0.85, 1.0)
 const COLOR_NO_WORD: Color = Color(0.62, 0.60, 0.72)
 const COLOR_WORK_BADGE: Color = Color(0.9, 0.95, 1.0)
 

@@ -164,11 +164,7 @@ async fn whole_graph_figures_go_only_to_those_who_see_the_whole_graph() {
     let data = tempfile::tempdir().unwrap();
     std::env::set_var("DATA_DIR", data.path());
     std::env::set_var("ELEVATION_ACTOR_ENABLED", "0");
-    for unset in [
-        "VISIONCLAW_DEV_MODE",
-        "PUBKEY_VISIBILITY_FILTER",
-        "ORCHESTRATOR_WS_URL",
-    ] {
+    for unset in ["VISIONCLAW_DEV_MODE", "PUBKEY_VISIBILITY_FILTER"] {
         std::env::remove_var(unset);
     }
 

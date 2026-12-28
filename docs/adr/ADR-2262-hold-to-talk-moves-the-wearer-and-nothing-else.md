@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: d40acfde3d141ee112a87db48bd6075e6cb61342
+verified_commit: 7e3f4b48eb2754f1f1d01fb30622f603f84175a9
 verified_paths: [src/services/speech_recogniser.rs, src/services/speech_upload.rs, src/services/speech_service.rs, src/services/spoken_reply.rs, src/services/voice_task.rs, src/services/forum_task.rs, src/services/forum_result.rs, src/handlers/speech_socket_handler.rs, xr-client/rust/src/voice_command.rs, xr-client/rust/src/voice_link.rs, xr-client/scripts/voice_control.gd, xr-client/scripts/voice_mic.gd, xr-client/scripts/voice_reply.gd, xr-client/scripts/voice_tasks.gd, xr-client/scripts/hud_task.gd, xr-client/scripts/hud_results.gd]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first session on a headset; a spoken command that would write anything; a second recogniser protocol
@@ -33,7 +33,7 @@ relates: [ADR-2075, ADR-2134, ADR-2160, ADR-2189, ADR-2246, ADR-2247]
 4. **The server recognises and returns.** It holds an utterance until release, so a cancelled one never reaches the recogniser. The words go only to the socket that sent them, never to the listeners that act on `transcription`. Limits for each user, over all their sockets: 12 s, one at a time, 20 a minute.
 5. **Names are looked up in the headset,** among the labels the server sent this wearer. A hidden node is therefore not found. An exact or unique match is followed; several, or a near match, are offered (five at most).
 6. **The recogniser protocol is Codescape's** (24 kHz float frames in MessagePack over a WebSocket), so one service can serve both.
-7. **Every failure is a sentence** on the wearer's card, with a code on the wire; a command the scene refuses is reported as refused. The rest of the client does not depend on voice.
+7. **Every failure is a sentence** on the wearer's card, with a code on the wire; a command the scene refuses is reported as refused. Two are different: a role withdrawn in mid-session has no code, and a server without voice is said on the panel, not the card. The rest of the client does not depend on voice.
 8. **The older upload path** runs off the speech loop, in order for each user. Its failures and the server's notices are sent as `speech_notice`.
 
 9. **Mute covers every use of the microphone** (added 2026-12-24). The panel had a Mute button that nothing listened to. While it is on, no press opens the microphone, the wearer is told so on the card, and the beat's Mic is off and cannot be turned on. Turned on during a press or a recognition, it discards it like the other interruptions in decision 2. Unmuting opens nothing by itself. It is kept between sessions, because a wearer who muted the headset expects to find it muted. If the settings file is there but cannot be read, the headset starts muted and says so. Mute switches the beat's input device off at once. Voice stays off at every start.
@@ -109,7 +109,7 @@ The card names it. The microphone of a Vive Pro stated 48,000 frames a second an
 
 **Differs**
 
-- Not every failure has a code or comes to the card: a role withdrawn in mid-session has no code, and a server without voice is told on the panel. (VC-RECORDS-WORDING)
+- Not every failure has a code or comes to the card: a role withdrawn in mid-session has no code, and a server without voice is told on the panel. (VC-RECORDS-WORDING) **Wording corrected on 2026-12-28.**
 
 The decision is not changed by this note. The ids are rows of the open-work register.
 
@@ -139,6 +139,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 **Read since, on 2026-12-26 unless a line says otherwise.** Only what had changed in the cited files was read, not every clause again. What a line says of a commit holds for that commit.
 
 - **`d40acfde3`.** A spoken task is sent only after a confirmation signed by the person (`voice_task.rs`), and without encryption both ends refuse one (`WITHOUT_ENCRYPTION` in `voice_control.gd:57`, `BY_ANSWER` in `speech_socket_handler.rs:65`). Between the merge and `b3c7a4f9d` a server with a task board offered tasks on such a connection too, the headset asked about its last one, and the refusal turned Voice off; they are no longer offered or asked for there. Decision 11 now says so. That the server refuses every `task_*` frame there is tested at the socket. The clauses hold.
+- **`7e3f4b48e`, the development token's user and the key notice (read 2026-12-28).** `speech_socket_handler.rs`: a development-token sign-in now takes the same user as over REST, whatever key the frame names. `voice_control.gd` says what to do when the headset has no key of its own. The command list, the hold, the audio path, the task gate and the signatures are unchanged. The clauses hold.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

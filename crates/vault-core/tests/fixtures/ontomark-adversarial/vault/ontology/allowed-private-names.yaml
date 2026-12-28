@@ -1,0 +1,16 @@
+# Private names the owner allows in public text: PRIVATE. Never staged, published or logged.
+# Invented names. The tests remove entries to see the gate and the build refuse.
+version: 1
+key: 5f0c2b9e7d41a8366b1fe0927c5da3480e6b7192d4c8fa35
+allowed:
+  - name: soundcheck
+    page: urn:visionflow:page:soundcheck
+    reason: an ordinary word (quayside-ledger-one)
+    date: 2026-12-22
+  - { name: AI, page: 'urn:ngm:class:ai', reason: quayside-ledger-eight, date: 2026-12-24 }
+  - { name: Hidden Prototype, page: 'urn:ngm:class:hidden-prototype', reason: quayside-ledger-two, date: 2026-12-24 }
+  - { name: Shadow Model, page: 'urn:ngm:class:hidden-prototype', reason: quayside-ledger-three, date: 2026-12-24 }
+  - { name: Café Noir, page: 'urn:ngm:class:hidden-prototype', reason: quayside-ledger-seven, date: 2026-12-24 }
+  - { name: Tidewell, page: 'urn:ngm:class:tidewell', reason: quayside-ledger-four, date: 2026-12-24 }
+  - { name: Private Diary, page: 'urn:visionflow:page:private-diary', reason: quayside-ledger-five, date: 2026-12-24 }
+  - { name: Held Scratch, page: 'urn:visionflow:page:held-scratch', reason: quayside-ledger-six, date: 2026-12-24 }

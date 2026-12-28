@@ -941,7 +941,11 @@ mod tests {
         use visionclaw_domain::models::graph::GraphData;
         use visionclaw_domain::models::node::Node;
 
-        let _cuda = cust::quick_init().expect("a CUDA device");
+        let Some(_cuda) = visionclaw_gpu::test_device::context(
+            "the_servers_engine_keeps_its_layout_until_a_reset",
+        ) else {
+            return;
+        };
         let dir = tempfile::tempdir().unwrap();
         TEST_DATA_DIR.set(Some(dir.path().to_path_buf()));
         let mut graph = GraphData::new();

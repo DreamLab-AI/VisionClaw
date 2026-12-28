@@ -117,7 +117,6 @@ export const DEFAULT_QUALITY_GATES: QualityGateSettings = {
 
 export const DEFAULT_PROVENANCE_SETTINGS = {
   showAttribution: false,
-  showGateChips: false,
   enableTimeline: false,
   diffMode: false,
 };

@@ -17,7 +17,7 @@
  */
 
 import { useCallback, useEffect, useRef } from 'react';
-import type { MacroDef } from '../registry/types';
+import type { DialTravel, MacroDef } from '../registry/types';
 import { useSettingsStore } from '../../../store/settingsStore';
 import { applySettingWrites } from '../state/settingWrites';
 import { emitEchoPulse } from '../echo/echoPulseBus';
@@ -49,6 +49,7 @@ export interface MacroControl {
   onChange: (t: number) => void;
   onCommit: (t: number) => void;
   onStep?: (by: number) => void;
+  travel?: () => DialTravel;
 }
 
 export function useMacro(macro: MacroDef): MacroControl {
@@ -123,5 +124,14 @@ export function useMacro(macro: MacroDef): MacroControl {
   // Flush-safe unmount: never invoke a store write after the dial is gone.
   useEffect(() => cancelPending, [cancelPending]);
 
-  return { value, valueText, onChange, onCommit, onStep: macro.step ? onStep : undefined };
+  const travel = useCallback(
+    () => macro.travel!((path) => readSetting(path)),
+    [macro],
+  );
+
+  return {
+    value, valueText, onChange, onCommit,
+    onStep: macro.step ? onStep : undefined,
+    travel: macro.travel ? travel : undefined,
+  };
 }

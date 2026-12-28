@@ -325,6 +325,7 @@ pub mod testing {
         move |k| match k {
             k if k == flag => Some("1".into()),
             "VISIONCLAW_JEV_ENDPOINT" => Some("http://jev.test".into()),
+            "VISIONCLAW_JEV_LOCAL" => Some("1".into()),
             "VISIONCLAW_JEV_TIMEOUT_MS" => Some("150".into()),
             _ => None,
         }
@@ -424,6 +425,7 @@ mod tests {
             "AGENTBOX_SYSTEM_ONE_PROXY" => Some("1".to_string()),
             "AGENTBOX_SYSTEM_ONE_ENDPOINT" => Some("http://127.0.0.1:1".to_string()),
             "AGENTBOX_SYSTEM_ONE_MODEL" => Some("jev-latest".to_string()),
+            "AGENTBOX_SYSTEM_ONE_BACKEND_LOCAL" => Some("1".to_string()),
             "TYPESAFE_API_KEY" => Some("must-not-be-sent".to_string()),
             _ => None,
         };
@@ -465,6 +467,7 @@ mod tests {
         let lookup = move |k: &str| match k {
             k if k == flag => Some("1".to_string()),
             "VISIONCLAW_JEV_ENDPOINT" => Some(base.clone()),
+            "VISIONCLAW_JEV_LOCAL" => Some("1".to_string()),
             "VISIONCLAW_JEV_TIMEOUT_MS" => Some("300".to_string()),
             _ => None,
         };

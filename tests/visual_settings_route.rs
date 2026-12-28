@@ -1,4 +1,5 @@
 //! `PUT /api/settings/visual` answers 400 to a room width out of range and then stores nothing.
+//! `DELETE /api/settings/visual/{key}` clears one agent colour, for whoever may write it.
 
 use std::sync::Arc;
 
@@ -24,21 +25,38 @@ fn signed(keys: &Keys, body: Option<&Value>, n: u32) -> test::TestRequest {
         Some(text) => (test::TestRequest::put().set_payload(text.clone()), "PUT"),
         None => (test::TestRequest::get(), "GET"),
     };
-    let probe = test::TestRequest::default().uri(&uri).to_http_request();
+    with_token(request.uri(&uri), keys, &uri, method, text)
+}
+
+/// A signed `DELETE` of one stored key.
+fn signed_delete(keys: &Keys, key: &str, n: u32) -> test::TestRequest {
+    let uri = format!("{URI}/{key}?n={n}");
+    let request = test::TestRequest::delete().uri(&uri);
+    with_token(request, keys, &uri, "DELETE", None)
+}
+
+/// `request` with the NIP-98 token of `keys` for it.
+fn with_token(
+    request: test::TestRequest,
+    keys: &Keys,
+    uri: &str,
+    method: &str,
+    body: Option<String>,
+) -> test::TestRequest {
+    let probe = test::TestRequest::default().uri(uri).to_http_request();
     let config = Nip98Config {
         url: nip98_request_url(&probe),
         method: method.into(),
-        body: text,
+        body,
     };
     let token = generate_nip98_token(keys, &config).expect("sign NIP-98 token");
     request
-        .uri(&uri)
         .insert_header(("Content-Type", "application/json"))
         .insert_header(("Authorization", build_auth_header(&token)))
 }
 
 #[actix_web::test]
-async fn a_refused_room_width_is_answered_400_and_stores_nothing() {
+async fn refused_writes_store_nothing_and_a_colour_is_cleared_by_who_may_write_it() {
     let keys = Keys::generate();
     std::env::set_var("POWER_USER_PUBKEYS", keys.public_key().to_hex());
     std::env::remove_var("RBAC_GATE_MODE");
@@ -47,7 +65,6 @@ async fn a_refused_room_width_is_answered_400_and_stores_nothing() {
     let data = tempfile::tempdir().unwrap();
     std::env::set_var("DATA_DIR", data.path());
     std::env::set_var("ELEVATION_ACTOR_ENABLED", "0");
-    std::env::remove_var("ORCHESTRATOR_WS_URL");
     let settings = AppFullSettings::default();
     let shared = Arc::new(tokio::sync::RwLock::new(settings.clone()));
     let github = GitHubClient::new(GitHubConfig::disabled(), shared).await;
@@ -82,4 +99,31 @@ async fn a_refused_room_width_is_answered_400_and_stores_nothing() {
     let after: Value =
         test::call_and_read_body_json(&app, signed(&keys, None, 4).to_request()).await;
     assert_eq!(after, before, "a refused write stores nothing");
+
+    // One agent colour back to "not set".
+    let colours = json!({"rendering": {"agentColors": {"coder": "#112233", "queen": "#445566"}}});
+    let put = signed(&keys, Some(&colours), 5).to_request();
+    assert_eq!(test::call_service(&app, put).await.status(), StatusCode::OK);
+    let coder = "rendering.agentColors.coder";
+
+    let unsigned = test::TestRequest::delete().uri(&format!("{URI}/{coder}"));
+    let reply = test::call_service(&app, unsigned.to_request()).await;
+    assert_eq!(reply.status(), StatusCode::UNAUTHORIZED);
+    let stranger = signed_delete(&Keys::generate(), coder, 6).to_request();
+    let reply = test::call_service(&app, stranger).await;
+    assert_eq!(reply.status(), StatusCode::FORBIDDEN);
+    let outside = signed_delete(&keys, "headset.roomWidthM", 7).to_request();
+    let reply = test::call_service(&app, outside).await;
+    assert_eq!(reply.status(), StatusCode::BAD_REQUEST);
+    let kept: Value =
+        test::call_and_read_body_json(&app, signed(&keys, None, 8).to_request()).await;
+    assert_eq!(kept["rendering"]["agentColors"]["coder"], "#112233");
+    assert_eq!(kept["headset"]["roomWidthM"], 12);
+
+    let allowed = signed_delete(&keys, coder, 9).to_request();
+    let reply = test::call_service(&app, allowed).await;
+    assert_eq!(reply.status(), StatusCode::OK);
+    let now: Value =
+        test::call_and_read_body_json(&app, signed(&keys, None, 10).to_request()).await;
+    assert_eq!(now["rendering"]["agentColors"], json!({"queen": "#445566"}));
 }

@@ -37,6 +37,6 @@ pub use models::{
     SettleMode, SimulationMode, SimulationParams, SimulationPhase,
 };
 pub use types::{
-    AutoBalanceConfig, AutoBalanceNotification, AutoPauseConfig, BinaryNodeData, LayoutMode,
-    PhysicsSettings, PhysicsState, Vec3Data,
+    AutoBalanceConfig, AutoPauseConfig, BinaryNodeData, LayoutMode, PhysicsSettings, PhysicsState,
+    Vec3Data,
 };

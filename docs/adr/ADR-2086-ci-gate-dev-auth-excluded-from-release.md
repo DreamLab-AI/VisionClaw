@@ -7,10 +7,10 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: b00c28a0d766c8cf46cd00b100dab60ef2dd74a4
+verified_commit: 7e3f4b48eb2754f1f1d01fb30622f603f84175a9
 verified_paths: []
 owner: jjohare
-review_trigger: any change to Dockerfile.production, Dockerfile.unified, scripts/{prod,dev}-entrypoint.sh, or the dev-auth-release-gate job in .github/workflows/ci.yml
+review_trigger: any change to Dockerfile.production, Dockerfile.unified, scripts/dev-entrypoint.sh, scripts/rust-backend-wrapper.sh, scripts/production-startup.sh, or the dev-auth-release-gate job in .github/workflows/ci.yml
 repo: visionclaw
 domain: SECURITY-profiles
 ---
@@ -125,3 +125,22 @@ re-run at the landing commit):
 All scratch copies used for the broken-input tests were deleted after use;
 the real `Dockerfile.production`, `Dockerfile.unified`, and
 `scripts/*-entrypoint.sh` were never modified by this verification.
+
+## Amendment — 2026-12-28 (`prod-entrypoint.sh` is gone)
+
+`scripts/prod-entrypoint.sh` belonged to a second production image that nothing built, and both are deleted
+(ADR-2238). The production image is `Dockerfile.production`, which compiles only in its build stages, so the gate's
+check of that file is dropped from the workflow; the other checks stand. The text above is of the day it was written.
+
+## Last check
+
+**Checked clause by clause on 2026-12-28 at `7e3f4b48e`.** **Every clause in force holds in the source.** No test was run and no server started for this.
+
+**Holds**
+
+- `ci.yml` has the job `dev-auth-release-gate`, blocking, with no cargo or Docker step.
+- 1 and 2. It fails on `dev-auth` in a `--release` build line, or anywhere, in `Dockerfile.production` or `Dockerfile.unified`; neither file names it.
+- 3. The check of `prod-entrypoint.sh` is gone with the file (amendment of 2026-12-28; `bd7b63eb2`).
+- 4. The positive control finds `dev-auth` on the development path, in `rust-backend-wrapper.sh`.
+- Added since the decision: the job also fails if `production-startup.sh` or `Dockerfile.production` calls the development wrapper.
+- The failure message names ADR-2037, what the feature compiles in, and the three places that may add it.

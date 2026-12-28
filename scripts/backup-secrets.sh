@@ -8,12 +8,17 @@
 # Output: ~/workspace/secret-backups/secrets-<branch>-<utc-timestamp>.zip
 #         + manifest.txt listing files inside the zip
 #
+# THE ZIP IS NOT ENCRYPTED: whoever can read it can read every secret in it.
+# It is written for its owner only; encrypt it before it leaves this machine.
+#
 # Note: deliberately does NOT sweep *.key / *.pem / *.secret broadly
 # because vendor crates ship test fixtures with those extensions which
 # are public and not secrets. If you need to back up TLS keys, add them
 # explicitly to EXPLICIT_FILES below.
 
 set -euo pipefail
+# The zip and its manifest hold secrets: for their owner only.
+umask 077
 
 PROJECT_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$PROJECT_ROOT"
@@ -21,15 +26,20 @@ cd "$PROJECT_ROOT"
 BRANCH="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo nogit)"
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 BACKUP_DIR="$HOME/workspace/secret-backups"
-ZIP_PATH="$BACKUP_DIR/secrets-${BRANCH}-${STAMP}.zip"
-MANIFEST="$BACKUP_DIR/secrets-${BRANCH}-${STAMP}.manifest.txt"
+# A branch name may hold `/`, which a file name cannot.
+NAME="secrets-${BRANCH//\//-}-${STAMP}"
+ZIP_PATH="$BACKUP_DIR/$NAME.zip"
+MANIFEST="$BACKUP_DIR/$NAME.manifest.txt"
 
 mkdir -p "$BACKUP_DIR"
+chmod 700 "$BACKUP_DIR"
 
 # Tight pattern set: names that are unambiguously user secret config.
 INCLUDE_NAMES=(
     '.env'
     '.env.local'
+    '.env.dev'
+    '.env.prod'
     '.env.mad-source'
     '.env.production'
     '.env.staging'
@@ -124,6 +134,7 @@ zip -@ "$ZIP_PATH" < "$TMP_LIST" >/dev/null
 unzip -t "$ZIP_PATH" >/dev/null && echo "zip integrity: OK"
 echo
 echo "Backup written:  $ZIP_PATH"
+echo "NOT ENCRYPTED: encrypt it before it leaves this machine."
 echo "Manifest:        $MANIFEST"
 echo
 echo "Files included:"
