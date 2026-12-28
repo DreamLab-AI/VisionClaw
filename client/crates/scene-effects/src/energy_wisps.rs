@@ -55,8 +55,10 @@ pub struct EnergyWisps {
     positions: Vec<f32>,
     /// Per-wisp opacity (0..1), includes lifecycle fade
     opacities: Vec<f32>,
-    /// Per-wisp size
+    /// Per-wisp size as drawn: the spawn size times this frame's pulse
     sizes: Vec<f32>,
+    /// Per-wisp size at spawn, which the pulse is applied to
+    base_sizes: Vec<f32>,
     /// Per-wisp color hue offset (0..1)
     hues: Vec<f32>,
     /// Per-wisp current age (seconds)
@@ -118,6 +120,7 @@ impl EnergyWisps {
             count,
             positions,
             opacities,
+            base_sizes: sizes.clone(),
             sizes,
             hues,
             ages,
@@ -169,7 +172,7 @@ impl EnergyWisps {
                 self.velocities[idx + 2] = rng.next_signed() * 0.8;
 
                 // New appearance
-                self.sizes[i] = 0.4 + rng.next_f32() * 0.6;
+                self.base_sizes[i] = 0.4 + rng.next_f32() * 0.6;
                 self.hues[i] = rng.next_f32();
             }
 
@@ -227,13 +230,12 @@ impl EnergyWisps {
             self.opacities[i] = life_alpha * near_fade * far_fade * flicker;
 
             // Size pulses over lifetime
-            let base_size = self.sizes[i];
             let pulse = 1.0 + simplex3d(
                 (i as f32) * 0.15 + 800.0,
                 t * 0.5,
                 0.0,
             ) * 0.2;
-            self.sizes[i] = base_size * pulse;
+            self.sizes[i] = self.base_sizes[i] * pulse;
 
             // Slowly shift hue over lifetime
             self.hues[i] = (self.hues[i] + dt * 0.02) % 1.0;
@@ -275,5 +277,38 @@ impl EnergyWisps {
 
     pub fn wisp_count(&self) -> usize {
         self.count
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What `update` multiplies a wisp's spawn size by at time `t`: within 0.8 to 1.2.
+    fn pulse(i: usize, t: f32) -> f32 {
+        1.0 + simplex3d((i as f32) * 0.15 + 800.0, t * 0.5, 0.0) * 0.2
+    }
+
+    #[test]
+    fn a_wisp_pulses_about_its_spawn_size_at_any_frame_rate() {
+        for fps in [30u32, 60, 120] {
+            let mut wisps = EnergyWisps::new(MAX_WISPS as u32);
+            let mut spawned = wisps.sizes.clone();
+            for frame in 0..fps * 300 {
+                wisps.update(1.0 / fps as f32, 0.0, 0.0, 30.0);
+                for i in 0..wisps.count {
+                    let size = wisps.sizes[i];
+                    if wisps.ages[i] == 0.0 {
+                        spawned[i] = size / pulse(i, wisps.time);
+                    }
+                    let (low, high) = (spawned[i] * 0.799, spawned[i] * 1.201);
+                    assert!(
+                        (low..=high).contains(&size),
+                        "{fps} fps, frame {frame}, wisp {i}: {size} for a spawn size of {}",
+                        spawned[i]
+                    );
+                }
+            }
+        }
     }
 }
