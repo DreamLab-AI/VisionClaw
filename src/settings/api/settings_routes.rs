@@ -1809,8 +1809,8 @@ pub async fn reset_layout(
         reset_doc.center_gravity_k
     );
 
-    // 2. Store, settings actor and engine take the defaults together; only then do the
-    // positions change.
+    // 2. Store, settings actor and engine take the defaults together, then everything that
+    // follows them is told; only then do the positions change.
     let sinks = LivePhysics {
         repo: settings_repo.get_ref().as_ref(),
         settings: &state.settings_addr,
@@ -1822,30 +1822,30 @@ pub async fn reset_layout(
             .await
             .map_err(|_| "the force engine did not answer".to_string())?
     };
-    if let Err(error) = reset_physics(&sinks, &previous, &reset_doc, scatter).await {
+    let tell = || async {
+        // A reset keeps the constraint switch and resets their strength (ADR-2192).
+        if let Err(e) = apply_ontology_constraint_policy(&state, &reset_doc).await {
+            warn!(
+                "Layout reset: ontology-constraint policy not applied: {}",
+                e
+            );
+        }
+        let update_msg = UpdateSimulationParams {
+            params: (&reset_doc).into(),
+        };
+        if let Err(e) = state.graph_service_addr.send(update_msg).await {
+            warn!(
+                "Failed to propagate canonical physics to GraphServiceSupervisor: {}",
+                e
+            );
+        }
+        // Tell connected clients the physics settings changed (reset to canonical defaults);
+        // without this their sliders kept showing the pre-reset values.
+        broadcast_settings_change(&state, "physics", "reset-layout");
+    };
+    if let Err(error) = reset_physics(&sinks, &previous, &reset_doc, tell, scatter).await {
         return HttpResponse::InternalServerError().json(ErrorResponse { error });
     }
-
-    // A reset keeps the constraint switch and resets their strength (ADR-2192).
-    if let Err(e) = apply_ontology_constraint_policy(&state, &reset_doc).await {
-        warn!(
-            "Layout reset: ontology-constraint policy not applied: {}",
-            e
-        );
-    }
-    let update_msg = UpdateSimulationParams {
-        params: (&reset_doc).into(),
-    };
-    if let Err(e) = state.graph_service_addr.send(update_msg).await {
-        warn!(
-            "Failed to propagate canonical physics to GraphServiceSupervisor: {}",
-            e
-        );
-    }
-
-    // Tell connected clients the physics settings changed (reset to canonical defaults);
-    // without this their sliders kept showing the pre-reset values.
-    broadcast_settings_change(&state, "physics", "reset-layout");
 
     // 3. Force-resume physics so the new layout starts settling
     if let Err(e) = state

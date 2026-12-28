@@ -713,6 +713,37 @@ export interface RelatedNote {{
   basis: FactBasis;
 }}
 
+export interface ParentClass {{
+  iri: string;
+  basis: FactBasis;
+}}
+
+/** `parents` is `parent_classes` again, each with how it is known. */
+export interface OntologyMetadata {{
+  owl_class: string;
+  physicality: string;
+  role: string;
+  domain: string;
+  quality_score: number;
+  authority_score: number;
+  maturity: string;
+  status: string;
+  parent_classes: string[];
+  parents: ParentClass[];
+}}
+
+/** The note in a `/read` answer. */
+export interface EnrichedNote {{
+  iri: string;
+  term_id: string;
+  preferred_term: string;
+  markdown_content: string;
+  ontology_metadata: OntologyMetadata;
+  whelk_axioms: InferredAxiomSummary[];
+  related_notes: RelatedNote[];
+  schema_context: string;
+}}
+
 export interface QueryRow {{
   values: Record<string, unknown>;
   basis: FactBasis;
@@ -890,8 +921,39 @@ export interface TestInterface {
             subject_side: "a".into(),
             class_side: "b".into(),
         };
+        let parent = ParentClass {
+            iri: "i".into(),
+            basis: FactBasis::Asserted,
+        };
+        let metadata = OntologyMetadata {
+            owl_class: "c".into(),
+            physicality: "p".into(),
+            role: "r".into(),
+            domain: "d".into(),
+            quality_score: 0.0,
+            authority_score: 0.0,
+            maturity: "m".into(),
+            status: "s".into(),
+            parent_classes: vec!["i".into()],
+            parents: vec![parent.clone()],
+        };
         let cases: Vec<(&str, std::collections::BTreeSet<String>)> = vec![
             ("AnswerScope", json_keys(&scope)),
+            ("ParentClass", json_keys(&parent)),
+            ("OntologyMetadata", json_keys(&metadata)),
+            (
+                "EnrichedNote",
+                json_keys(&EnrichedNote {
+                    iri: "i".into(),
+                    term_id: "t".into(),
+                    preferred_term: "p".into(),
+                    markdown_content: "m".into(),
+                    ontology_metadata: metadata.clone(),
+                    whelk_axioms: vec![],
+                    related_notes: vec![],
+                    schema_context: "s".into(),
+                }),
+            ),
             ("DisjointnessWitness", json_keys(&dj)),
             (
                 "MembershipCheckInput",
