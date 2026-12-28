@@ -33,7 +33,7 @@ relates: [ADR-2075, ADR-2134, ADR-2160, ADR-2189, ADR-2246, ADR-2247]
 4. **The server recognises and returns.** It holds an utterance until release, so a cancelled one never reaches the recogniser. The words go only to the socket that sent them, never to the listeners that act on `transcription`. Limits for each user, over all their sockets: 12 s, one at a time, 20 a minute.
 5. **Names are looked up in the headset,** among the labels the server sent this wearer. A hidden node is therefore not found. An exact or unique match is followed; several, or a near match, are offered (five at most).
 6. **The recogniser protocol is Codescape's** (24 kHz float frames in MessagePack over a WebSocket), so one service can serve both.
-7. **Every failure is a sentence** on the wearer's card, with a code on the wire; a command the scene refuses is reported as refused. The rest of the client does not depend on voice.
+7. **Every failure is a sentence** on the wearer's card, with a code on the wire; a command the scene refuses is reported as refused. Two are different: a role withdrawn in mid-session has no code, and a server without voice is said on the panel, not the card. The rest of the client does not depend on voice.
 8. **The older upload path** runs off the speech loop, in order for each user. Its failures and the server's notices are sent as `speech_notice`.
 
 9. **Mute covers every use of the microphone** (added 2026-12-24). The panel had a Mute button that nothing listened to. While it is on, no press opens the microphone, the wearer is told so on the card, and the beat's Mic is off and cannot be turned on. Turned on during a press or a recognition, it discards it like the other interruptions in decision 2. Unmuting opens nothing by itself. It is kept between sessions, because a wearer who muted the headset expects to find it muted. If the settings file is there but cannot be read, the headset starts muted and says so. Mute switches the beat's input device off at once. Voice stays off at every start.
@@ -109,7 +109,7 @@ The card names it. The microphone of a Vive Pro stated 48,000 frames a second an
 
 **Differs**
 
-- Not every failure has a code or comes to the card: a role withdrawn in mid-session has no code, and a server without voice is told on the panel. (VC-RECORDS-WORDING)
+- Not every failure has a code or comes to the card: a role withdrawn in mid-session has no code, and a server without voice is told on the panel. (VC-RECORDS-WORDING) **Wording corrected on 2026-12-28.**
 
 The decision is not changed by this note. The ids are rows of the open-work register.
 

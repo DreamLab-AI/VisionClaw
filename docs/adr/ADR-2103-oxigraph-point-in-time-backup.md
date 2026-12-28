@@ -68,8 +68,9 @@ attached. When taken:
 5. **Cross-store consistency remains explicitly out of scope.** ADR-2017 forecloses 2PC.
    This ADR does not claim a cross-store consistent restore; it claims a per-store
    point-in-time one, and the skew window between the SQLite and Oxigraph snapshots is
-   stated as a known quantity (bounded by the interval between the two snapshot steps in
-   one backup run).
+   stated as a known quantity: the interval between the two snapshot steps when a run dumps
+   the store directly; when it dumps the server's checkpoint, the graph is as old as that
+   checkpoint, up to `VISIONCLAW_BACKUP_MAX_CHECKPOINT_AGE_SECS` (default 86400).
 
 ## Consequences
 
@@ -230,7 +231,7 @@ check, and figures the owner accepts, are still open. `decision_status` stays `p
 
 **Differs**
 
-- The skew between the two stores is not bounded by the time between two steps of one run: the graph comes from an earlier checkpoint, up to the greatest age allowed. (VC-RECORDS-WORDING)
+- The skew between the two stores is not bounded by the time between two steps of one run: the graph comes from an earlier checkpoint, up to the greatest age allowed. (VC-RECORDS-WORDING) **Wording corrected on 2026-12-28.**
 
 The decision is not changed by this note. The ids are rows of the open-work register.
 

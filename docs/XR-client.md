@@ -1,10 +1,11 @@
 ---
 title: XR Client Architecture
 doc_id: VC-XR
-version: 0.1.70
+version: 0.1.71
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.71 (2026-12-28): the hierarchy-label row of the 2026-09-04 closeout says what the code has done since the ADR-2035 amendment. No rule changed."
   - "0.1.70 (2026-12-26): over a network without encryption no task for an agent is offered or asked for (ADR-2262, decision 11 as amended). The headset used to ask such a server about its last task, and the refusal turned Voice off. Rust and headless GUT evidence only."
   - "0.1.69 (2026-12-25): \"ask … to …\" proposes a task for an agent; it is sent only after Send or \"send it\", signed by the person's own signer. Agents' results in the forum are approved on the case card (ADR-2262, decisions 11 to 14, proposed). No invariant changed. Rust and headless GUT evidence only, no headset, no live forum, and no agent takes such tasks yet."
   - "0.1.68 (2026-12-25): the second of two presses counts from when the words that ask for it have been drawn (`second_press.gd`, one script for all four places), a teleport reaches as far as the room and never through its walls (ADR-2271), another server whose settings cannot be read gives the default room size, and a refused write says whether a key, a valid signature or a role is missing. No invariant changed. Rust and headless GUT evidence only, no headset."
@@ -1589,7 +1590,7 @@ The [rendered-state review](https://github.com/DreamLab-AI/VisionFlow/blob/main/
 
 ADR-2032 retains its scoped desktop configuration; current headset/export/mobile acceptance needs separate receipts — that item stands. The other two are closed:
 ADR-2033 stays **partial**, but for a different reason than the closeout gave — Corrected — ADR-2079 (2026-09-05). The source-inventory half now holds: `hud.gd` routes every ray-driven control through the single `_press_fire` helper (`hud.gd:262-264`), all eleven `Button`/`CheckButton` sites call it and no raw constructor remains, so the defect to grep for is a `Button.new()` not wrapped in `_press_fire`. What is still open is the **behavioural** half — press-to-dispatch, disabled controls, drag-off, controller jitter and duplicate actions have never been exercised on the target runtime (Godot is not installed in this environment). The receipt to fill is `docs/estate-closeout/2026-09-05/xr-export-runtime-revision-matrix.md` Column C.
-ADR-2035 retains label acceptance and its predicate test agrees — Resolved — ADR-2079 (2026-09-05). `directed_hierarchy_accepts_subsumption_and_the_collapsed_label` (`force_compute_actor.rs:4562`) asserts the accept for `is_subclass_of | subclass_of | SUBCLASS_OF | hierarchical | HIERARCHICAL`; the earlier test contradicted both the implementation and the ratified decision. The residual cost stands and is ADR-2035's `review_trigger`: the collapsed label is lossy, so a producer reusing it for domain membership contributes edges ranked as subsumption.
+The `hierarchical` label alone no longer ranks a node in the DAG — superseded by the ADR-2035 amendment of 2026-10-02. `Edge::asserts_subsumption` accepts an explicit `subclass_of`-family label, or `hierarchical` whose `owl_property_iri` is `rdfs:subClassOf`, and `ForceComputeActor::hierarchy_pairs` layers only those (tests `only_subsumption_provenance_ranks` and `folded_non_subsumption_predicates_do_not_rank`, `force_compute_actor.rs`). The ADR-2079 closeout of 2026-09-05 recorded the earlier behaviour, which accepted the bare label.
 Still required for the ADR-2032 and ADR-2033 items: actual scene/headset evidence. See [estate XR review](https://github.com/DreamLab-AI/VisionFlow/blob/main/docs/estate-review/rendered-state.md#xr-control-coverage-and-hierarchy-semantics); source and helper results do not certify Godot execution.
 
 ## Remediation — 2026-09-05

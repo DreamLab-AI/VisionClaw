@@ -1,6 +1,6 @@
 ---
 id: ADR-2165
-title: The XR client targets Godot 4.8 (beta), with 4.6.1-stable as rollback until the headset re-test passes
+title: The XR client targets Godot 4.8 (beta) as its only engine
 date: 2026-10-30
 decision_status: accepted
 implementation_status: partial
@@ -17,7 +17,7 @@ depends_on: [ADR-136, ADR-137]
 relates: [ADR-2158, ADR-2159]
 ---
 
-# ADR-2165 — The XR client targets Godot 4.8 (beta), with 4.6.1-stable as rollback until the headset re-test passes
+# ADR-2165 — The XR client targets Godot 4.8 (beta) as its only engine
 
 ## Context
 - The client runs Godot 4.6.1-stable under the Compatibility renderer on SteamVR/Linux/NVIDIA 580 (`docs/XR-client.md` Invariant 1). `project.godot` still carries the 4.3-era `config/features` metadata, which is tied to the WP0 Quest renderer decision.
@@ -28,7 +28,7 @@ relates: [ADR-2158, ADR-2159]
 
 ## Decision
 1. **Target.** The XR client's target engine is **Godot 4.8-beta2** (Linux x86_64 editor build, HP `~/godot48b2/Godot_v4.8-beta2_linux.x86_64`). Later 4.8 betas, RCs and the stable release replace it after the same gates.
-2. **Hard cutover, with a rollback.** By the operator's decision (2026-10-30), the live headset client runs 4.8-beta2 from `~/mce-xr/godot48`. 4.6.1-stable stays installed and untouched as the rollback: `~/.local/bin/godot` is not repointed, and `~/mce-xr/live` is unchanged. If the Invariant 1 re-test fails (a blank or broken second eye), the 4.6.1 client is restored. To restore it, run `Godot_v4.6.1-stable_linux.x86_64 --path . --rendering-driver opengl3 --display-driver x11 --xr-mode on --verbose --print-fps` from `~/mce-xr/live/xr-client`, with `XR_BACKEND_WS`, `XR_BACKEND_MODE` and `XR_NOSTR_SECRET` set as for the live session. `activation_status` becomes `live` once both eyes are confirmed.
+2. **Hard cutover, one engine.** By the operator's decision (2026-10-30), the live headset client runs 4.8-beta2. 4.6.1-stable was first kept as a rollback; since 2026-11-10 it is no longer a rollback or a comparison baseline, and the folder the rollback ran from (`~/mce-xr/live`) was removed on 2026-11-06. The client runs from a folder per commit, `~/mce-xr/vc-<sha>/xr-client` (`docs/XR-client.md`). `activation_status` becomes `live` once both eyes are confirmed.
 3. **gdext unchanged.** Keep `godot = "0.2"` and `compatibility_minimum = "4.3"`. GDExtension is forward compatible and the library loads under 4.8. Bump only when an API we need is missing or loading fails. No current release binds the 4.8 API, so 4.8-only classes (spatial containers) are reached from GDScript, as ADR-2158 already states.
 4. **Engine churn is committed separately** from code fixes. `project.godot` `config/features` is not re-pinned by this ADR. The headless import leaves it byte-identical, and an editor re-save would also flip the renderer tag, which is the WP0 decision.
 5. **No OpenXR Vendors plugin** is added for desktop OpenXR. The Quest/Android XR export, still frozen, will need it. Version 5.2 is the line that adds 4.8 spatial-container export.
@@ -36,7 +36,7 @@ relates: [ADR-2158, ADR-2159]
 ## Consequences
 - **Spatial containers become reachable from the code.** ADR-2158's `NativeMainVolume` can be written against real 4.8 API. Settings: `xr/openxr/extensions/spatial_container/enabled` (bool, default false), `…/bounds_mode` (int enum Bounded=0 / Immersive=1, default `"0"`), `…/bounds` (Vector3 metres, default 0.5³). API: the singleton `OpenXRSpatialContainerExtension` and `OpenXRSpatialContainerState.BoundsMode`.
 - **Fallback is silent.** Without both `XR_EXT_spatial_container` and `XR_EXT_spatial_container_self_rendering`, `is_enabled()` is false and the session runs normally on the ordinary play space. A verbose-only log line is the only sign. No runtime on our hardware has the extension: not SteamVR build 25998080, and not Monado `main` at `aadd2a52` (headers only).
-- **Beta risk.** The live client now runs a beta. Engine regressions may appear between betas, and each beta bump repeats the gates in Verification. Rollback is a binary change, not a code revert.
+- **Beta risk.** The live client now runs a beta. Engine regressions may appear between betas, and each beta bump repeats the gates in Verification.
 - **Upgrades still owed:** GUT stays on its 4.6 line (9.6.1), which parses and runs cleanly on 4.8-beta2. The Quest renderer decision and `config/features` remain open (WP0).
 - **Cost.** A second engine on HP, and a headset session to close the gate.
 
@@ -67,9 +67,9 @@ Established at `verified_commit` (main, the tree synced to HP `~/mce-xr/godot48/
 
 **Differs**
 
-- 4.6.1 is no longer a rollback; since 2026-11-10 4.8-beta2 is the only engine. XR-client says both. (VC-RECORDS-WORDING)
-- The folder the rollback was to run from was removed on 2026-11-06. (VC-RECORDS-WORDING)
-- The headset runs a folder per commit, not the one named here. (VC-RECORDS-WORDING)
+- 4.6.1 is no longer a rollback; since 2026-11-10 4.8-beta2 is the only engine. XR-client says both. (VC-RECORDS-WORDING) **Wording corrected on 2026-12-28.**
+- The folder the rollback was to run from was removed on 2026-11-06. (VC-RECORDS-WORDING) **Wording corrected on 2026-12-28.**
+- The headset runs a folder per commit, not the one named here. (VC-RECORDS-WORDING) **Wording corrected on 2026-12-28.**
 - The Quest export is set up without the Vendors plugin (ADR-2242, proposed). Passthrough on a Quest still needs it. (VC-RECORDS-PROPOSED-BUT-BUILT)
 
 The decision is not changed by this note. The ids are rows of the open-work register.
