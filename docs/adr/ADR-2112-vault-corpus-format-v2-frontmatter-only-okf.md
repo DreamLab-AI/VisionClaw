@@ -257,13 +257,13 @@ At `2eceab354` `PageMeta::is_kg_included()` (`crates/visionclaw-domain/src/vault
 
 Still not enforced: the immutability of `resource` outside `propose` (validate has no earlier version to compare with), the reverse links of `inverse:`, and provisional predicates and `same-as` values in the page API. The last two change published artefacts, which `ontomark build` produces; a change here alone would make the two builds disagree.
 
-## Amendment — 2026-12-28: graph inclusion stays as ADR-2014 and ADR-2040 decide it
+## Proposed amendment — 2026-12-28 (not accepted): graph inclusion
 
-Decision 8 is withdrawn for **graph inclusion** and stands for **publication**. A page enters the knowledge graph if it is published or carries a valid `owl-class` marker (`PageMeta::is_kg_included`); the marker never publishes, and the node of an unpublished page is hidden from readers who may not see it. This is what runs, so no code changes. `VAULT-corpus-format.md` V4 rule 1 is corrected to match (version 5.0.0).
+**The owner has not chosen this.** Decision 8 stands as accepted and the code does not meet it for graph inclusion.
 
-The note of 2026-12-22 named two other ways out: hold every `knowledge/` page in the graph and hide the private ones, or hold published pages only. Both change what the store holds and, for the first, what depends on hiding being right. Neither is taken here.
+What runs today: a page enters the knowledge graph if it is published or carries a valid `owl-class` marker (`PageMeta::is_kg_included`, ADR-2014 and ADR-2040). The marker never publishes, and the node of an unpublished page is hidden from readers who may not see it. `VAULT-corpus-format.md` V4 rule 1 describes this behaviour (version 5.0.0).
 
-**Who decided.** Recorded during the closing sprint the owner approved on 2026-12-28, as the smaller of the two options the open item allows. The owner did not choose between them in their own words and may reverse it.
+The proposal is to withdraw decision 8 for graph inclusion and keep it for publication. The other two ways out named in the note of 2026-12-22 are to hold every `knowledge/` page in the graph and hide the private ones, or to hold published pages only. Both change what the store holds. The choice is the owner's.
 
 ## Last check
 

@@ -265,8 +265,10 @@ Two gates, and they are now the same gate:
    ADR-2014 and ADR-2040 D2). The marker admits a page to the graph and never
    publishes it: the node of a page that is not published is hidden from readers
    who may not see it. `type` and `resource` make a page a class in the build;
-   `public` decides only whether it is *published*. ADR-2112 decision 8 asked for
-   the marker to be removed from this gate; its amendment of 2026-12-28 keeps it.
+   `public` decides only whether it is *published*. This describes what runs
+   today. ADR-2112 decision 8 asks for the marker to be removed from this gate;
+   the amendment of 2026-12-28 that would keep it is proposed, not accepted, and
+   the owner has not chosen.
 2. **Publish.** A page publishes to narrativegoldmine.com iff `public: true`
    (Quartz ExplicitPublish) or, for a working page,
    `visibility: public` — one reading, V10, chosen by vault. Fail-closed: absent, unknown, unreadable or contradictory means private.
@@ -572,7 +574,7 @@ decision (V7).
 
 | Version | Date | Change |
 |---|---|---|
-| 5.0.0 | 2026-12-28 | V4 rule 1 states the graph-inclusion gate that runs: published, or a valid `owl-class` marker. No code change; it replaces the statement that there is no `owl-class` bypass (ADR-2112 amendment). |
+| 5.0.0 | 2026-12-28 | V4 rule 1 describes the graph-inclusion gate that runs today: published, or a valid `owl-class` marker. No code change. It replaces the statement that there is no `owl-class` bypass. Which gate is wanted is not decided: the ADR-2112 amendment is proposed, not accepted. |
 | 4.0.1 | 2026-12-24 | The corpus sync added to the readers of the decision stamp (ADR-2267, proposed). No format change. |
 | 4.0.0 | 2026-12-21 | ADR-2221 amendment: VisionClaw refuses a vocabulary older than version 3, and reads the `human:` stamp spelling as unreadable, now that the corpus holds neither. V10 describes one header form. V2 rule 2 also says, as ADR-2221 has since 2026-12-20, that a `visibility` other than `public` withholds a knowledge page. |
 | 3.1.2 | 2026-12-21 | Readers and writers table names vault apply and vault verify (ADR-2234, proposed). No format change. |
