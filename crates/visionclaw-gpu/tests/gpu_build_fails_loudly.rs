@@ -13,7 +13,8 @@ use visionclaw_gpu::ptx_policy::REQUIRED_UNIFIED_SYMBOLS;
 const CRATE: &str = env!("CARGO_MANIFEST_DIR");
 
 /// Writes down each call, fails for the source file named in `FAKE_NVCC_FAILS_ON` when asked for a
-/// native object, and otherwise writes the output file it was asked for.
+/// native object (in `FAKE_NVCC_FAILS_PTX` when asked for PTX), and otherwise writes the output file
+/// it was asked for.
 const FAKE_NVCC: &str = r#"#!/bin/sh
 echo "$*" >> "$FAKE_NVCC_CALLS"
 mode= out= src= prev=
@@ -22,7 +23,8 @@ for a in "$@"; do
   case $a in -ptx|-c|-dlink) mode=$a;; *.cu) src=${a##*/};; esac
   prev=$a
 done
-if [ "$mode" = -c ] && [ "$src" = "$FAKE_NVCC_FAILS_ON" ]; then
+if { [ "$mode" = -c ] && [ "$src" = "$FAKE_NVCC_FAILS_ON" ]; } ||
+   { [ "$mode" = -ptx ] && [ "$src" = "$FAKE_NVCC_FAILS_PTX" ]; }; then
   echo "host_config.h: error: unsupported GNU version" >&2
   echo "1 error generated" >&2
   exit 2
@@ -76,12 +78,18 @@ impl Sandbox {
         command
             .env("PATH", format!("{}:{path}", self.0.join("bin").display()))
             .env("FAKE_NVCC_CALLS", self.0.join("calls"))
-            .env("FAKE_PTX", self.0.join("fake.ptx"));
+            .env("FAKE_PTX", self.0.join("fake.ptx"))
+            .env_remove("FAKE_NVCC_FAILS_PTX");
         command
     }
 
     /// Runs the crate's build script as cargo would.
     fn build(&self, script: &Path, gpu: bool, fails_on: &str) -> Output {
+        let mut command = self.build_command(script, gpu, fails_on);
+        command.output().expect("the build script starts")
+    }
+
+    fn build_command(&self, script: &Path, gpu: bool, fails_on: &str) -> Command {
         let mut command = self.command(script);
         command
             .current_dir(CRATE)
@@ -93,7 +101,7 @@ impl Sandbox {
         if gpu {
             command.env("CARGO_FEATURE_GPU", "1");
         }
-        command.output().expect("the build script starts")
+        command
     }
 
     fn nvcc_was_called(&self) -> bool {
@@ -131,6 +139,44 @@ fn a_gpu_build_stops_when_nvcc_cannot_compile_a_linked_file() {
         for part in [source, "exit 2", "unsupported GNU version", "NVCC_CCBIN"] {
             assert!(err.contains(part), "{part:?} is not in:\n{err}");
         }
+    }
+}
+
+#[test]
+fn a_ptx_module_that_does_not_compile_stops_the_build_whatever_lies_about() {
+    let sandbox = Sandbox::new("failing-ptx");
+    let script = sandbox.rustc(&Path::new(CRATE).join("build.rs"), "build-script", &[]);
+    // A usable PTX file left where builds used to look for one.
+    let left = sandbox.0.join("src/ptx");
+    fs::create_dir_all(&left).unwrap();
+    fs::copy(sandbox.0.join("fake.ptx"), left.join("semantic_forces.ptx")).unwrap();
+
+    let mut command = sandbox.build_command(&script, true, "");
+    command
+        .current_dir(&sandbox.0)
+        .env("FAKE_NVCC_FAILS_PTX", "semantic_forces.cu");
+    let build = command.output().expect("the build script starts");
+
+    let (out, err) = (text(&build.stdout), text(&build.stderr));
+    assert!(!build.status.success(), "a stale PTX stood in:\n{out}");
+    for part in ["semantic_forces.cu", "exit 2", "unsupported GNU version"] {
+        assert!(err.contains(part), "{part:?} is not in:\n{err}");
+    }
+}
+
+#[test]
+fn a_gpu_build_without_nvcc_says_that_it_needs_the_toolkit() {
+    let sandbox = Sandbox::new("no-nvcc");
+    let script = sandbox.rustc(&Path::new(CRATE).join("build.rs"), "build-script", &[]);
+
+    let mut command = sandbox.build_command(&script, true, "");
+    command.env("PATH", sandbox.0.join("empty"));
+    let build = command.output().expect("the build script starts");
+
+    let err = text(&build.stderr);
+    assert!(!build.status.success(), "{}", text(&build.stdout));
+    for part in ["nvcc could not be launched", "CUDA toolkit"] {
+        assert!(err.contains(part), "{part:?} is not in:\n{err}");
     }
 }
 
@@ -192,7 +238,6 @@ fn a_server_without_its_kernels_names_every_place_it_looked() {
         assert_eq!(run.status.code(), Some(1), "{error}{}", text(&run.stderr));
         for part in [
             "Pagerank",
-            &format!("{}/src/ptx/pagerank.ptx", dir.display()),
             "/app/src/utils/ptx/pagerank.ptx",
             "Rebuild the server",
         ] {

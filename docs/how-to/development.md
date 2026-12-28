@@ -159,8 +159,8 @@ VisionClaw/
 ├── docker-compose.voice.yml     # Voice pipeline overlay
 ├── Dockerfile.dev               # Development image
 ├── Dockerfile.production        # Production image (pre-compiled, opt-level=3)
-├── nginx.conf / nginx.dev.conf / nginx.production.conf
-├── supervisord.dev.conf / supervisord.production.conf
+├── nginx.dev.conf / nginx.production.conf
+├── supervisord.dev.conf        # Processes of the development image
 │
 ├── src/                         # Rust backend source
 ├── client/                      # React + Three.js frontend

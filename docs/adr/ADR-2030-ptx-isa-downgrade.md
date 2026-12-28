@@ -211,6 +211,26 @@ Checked at `ef9e23e50` by reading the diff of the two changed files (`build.rs`,
 the 2026-12-26 check above. They hold, except that no PTX is compiled at run time any more, so the clause that such PTX
 is not checked for its settings size no longer applies. Both points under **Differs** stand.
 
+## Amendment — 2026-12-28 (nvcc is required; there is no PTX fallback)
+
+This replaces the fallback in the Decision, the second paragraph of Consequences about it, and the parts of the
+earlier amendments that say the PTX fallback stands.
+
+`build.rs` compiles every kernel with `nvcc`. A missing `nvcc` stops the build as a failing one does, naming the
+file and the settings to check (CUDA toolkit on `PATH`, `NVCC_CCBIN`, `CUDA_PATH`). No PTX from another build
+stands in, so `PtxProvenance` is gone and the build manifest names no provenance. A GPU is not needed to build.
+
+The production image has no compile stage of its own. Its builder runs `cargo build`, so the PTX it ships is the
+PTX `build.rs` compiled, rewritten and validated, copied to `/app/ptx` and installed at `IMAGE_PTX_DIR`
+(`/app/src/utils/ptx`). The loader looks in three places in this order: the path baked in at build time, the
+operator's override variable, then `IMAGE_PTX_DIR`.
+
+The server still cannot be built on a machine without the CUDA toolkit, with or without its `gpu` feature: `cust`
+and `cudarc` are not optional dependencies, and `cust_raw`'s build script stops when it finds no CUDA. Whether such
+a build is wanted is open with the owner.
+
+Test: `crates/visionclaw-gpu/tests/gpu_build_fails_loudly.rs`.
+
 ## Last check
 
 **Checked clause by clause on 2026-12-26 at `2092e3cfe`.** **The code differs from this record in the points below.** 9 clauses hold, 2 differ, 0 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
