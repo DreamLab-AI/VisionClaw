@@ -6,8 +6,9 @@
 // the server's per-pairing client key, so the headset can no longer request
 // signatures. Same pill-and-glass-panel shape as the case queue beside it.
 
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Smartphone } from 'lucide-react';
+import { encode } from 'uqr';
 import { CornerPanel, useCornerPanel } from '../primitives/CornerPanel';
 import { shortKey } from './decisionHistory';
 import { headsetSignerErrorMessage, validateNostrConnectInput, validatePairingInput } from './headsetSigner';
@@ -15,6 +16,28 @@ import { useHeadsetSigner } from './useHeadsetSigner';
 
 const INPUT_CLASS =
   'w-full rounded bg-white/5 px-2 py-1 text-xs text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
+
+/** The code as a picture for the signer's camera: black on white with its quiet zone, on any theme. */
+const CodePicture: React.FC<{ text: string }> = ({ text }) => {
+  const { size, path } = useMemo(() => {
+    const code = encode(text, { ecc: 'M', border: 4 });
+    const squares = code.data.flatMap((row, y) => row.flatMap((dark, x) => (dark ? [`M${x} ${y}h1v1h-1z`] : [])));
+    return { size: code.size, path: squares.join('') };
+  }, [text]);
+  return (
+    <svg
+      role="img"
+      aria-label="QR code of the nostrconnect code"
+      data-testid="headset-code-qr"
+      viewBox={`0 0 ${size} ${size}`}
+      shapeRendering="crispEdges"
+      className="block w-full max-w-64"
+    >
+      <rect width={size} height={size} fill="#fff" />
+      <path d={path} fill="#000" />
+    </svg>
+  );
+};
 
 export const HeadsetSignerPairing: React.FC = () => {
   const { pairings, loading, loadError, pairing, pair, unpair, codePairing, startCode, cancelCode } =
@@ -203,6 +226,7 @@ export const HeadsetSignerPairing: React.FC = () => {
                       Waiting for your signer: scan this code with it and approve the connection. The code
                       works for {Math.round(codePairing.offer.expiresInSecs / 60)} minutes.
                     </p>
+                    <CodePicture text={codePairing.offer.uri} />
                     <textarea
                       readOnly
                       data-testid="headset-code-uri"
