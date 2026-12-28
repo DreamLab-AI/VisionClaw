@@ -35,3 +35,7 @@ sha2 = "0.10"
 
 [dev-dependencies]
 tempfile = "3"
+
+# The synthetic vaults of PROTOCOL section 14 are too slow to read unoptimised.
+[profile.test]
+opt-level = 2

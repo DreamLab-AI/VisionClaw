@@ -32,6 +32,13 @@
 //! * [`methods`] has the simple methods of section 6.
 //! * [`gapclf`] has the gap classifier of section 7.2.
 //!
+//! Four more turn these parts into the registered run:
+//!
+//! * [`gaps`] describes the gaps of real items to the classifier.
+//! * [`leaks`] runs all of section 7, with its plants.
+//! * [`scores`] scores the items and draws labels, marks and secondary results.
+//! * [`linksonly`] has sections 8.3 and 8.4.
+//!
 //! Nothing here writes to the corpus.
 
 #![forbid(unsafe_code)]
@@ -56,6 +63,7 @@ pub mod scores;
 pub mod seeds;
 pub mod shuffle;
 pub mod stats;
+pub mod synth;
 pub mod text;
 pub mod view;
 
