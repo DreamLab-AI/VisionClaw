@@ -2053,8 +2053,11 @@ mod grid_gpu_tests {
         use crate::utils::unified_gpu_compute::semantic::{SemanticGpu, SemanticInputs};
         use visionclaw_domain::types::SemanticForces;
         const M: usize = 9478;
-        let ctx = cust::quick_init().expect("cuda");
-        let _ctx = ctx;
+        let Some(_ctx) = visionclaw_gpu::test_device::context(
+            "semantic_force_magnitudes_against_the_live_force_field",
+        ) else {
+            return;
+        };
         let ptx = crate::utils::ptx::load_ptx_sync().expect("ptx");
         let sem_ptx = visionclaw_gpu::ptx_loader::load_ptx_module_sync(
             visionclaw_gpu::ptx_loader::PTXModule::SemanticForces,
@@ -2424,7 +2427,11 @@ mod grid_gpu_tests {
         const LEVELS: [usize; 19] = [
             436, 1601, 1958, 1144, 683, 629, 657, 476, 413, 290, 371, 144, 96, 57, 49, 30, 5, 5, 1,
         ];
-        let _ctx = cust::quick_init().expect("cuda");
+        let Some(_ctx) =
+            visionclaw_gpu::test_device::context("a_step_with_and_without_the_hierarchy_levels")
+        else {
+            return;
+        };
         let mut gpu = live_shape_graph();
         let mut actor = crate::actors::gpu::force_compute_actor::ForceComputeActor::headless();
         let mut p = live_params();
@@ -2509,7 +2516,11 @@ mod grid_gpu_tests {
         const LEVELS: [usize; 18] = [
             436, 1601, 1958, 1144, 683, 629, 657, 476, 413, 290, 371, 144, 96, 57, 49, 30, 5, 5,
         ];
-        let _ctx = cust::quick_init().expect("cuda");
+        let Some(_ctx) = visionclaw_gpu::test_device::context(
+            "every_level_lies_at_its_height_while_the_links_pull",
+        ) else {
+            return;
+        };
         let mut gpu = live_shape_graph();
         let mut actor = crate::actors::gpu::force_compute_actor::ForceComputeActor::headless();
         // The motion a new installation has.
@@ -2593,7 +2604,11 @@ mod grid_gpu_tests {
         };
         let env = |k: &str| std::env::var(k).ok().and_then(|v| v.parse::<f64>().ok());
         let n_constraints = env("TICK_CONSTRAINTS").map_or(LIVE_CONSTRAINTS, |v| v as usize);
-        let _ctx = cust::quick_init().expect("cuda");
+        let Some(_ctx) =
+            visionclaw_gpu::test_device::context("step_stage_timings_at_the_live_graph_size")
+        else {
+            return;
+        };
         let mut gpu = live_shape_graph();
         let mut actor = crate::actors::gpu::force_compute_actor::ForceComputeActor::headless();
         let mut p = live_params();
@@ -2688,7 +2703,9 @@ mod grid_gpu_tests {
     #[test]
     #[ignore = "timing measurement; run explicitly with --ignored --nocapture"]
     fn repulsion_path_crossover() {
-        let _ctx = cust::quick_init().expect("cuda");
+        let Some(_ctx) = visionclaw_gpu::test_device::context("repulsion_path_crossover") else {
+            return;
+        };
         let ptx = crate::utils::ptx::load_ptx_sync().expect("unified PTX");
         println!("  nodes  cells/axis    grid ms  all-pairs ms  chosen");
         for n in [

@@ -447,7 +447,10 @@ mod gpu_tests {
     fn engine(points: &[[f32; 3]], with_clustering: bool) -> UnifiedGPUCompute {
         let n = points.len();
         // Kept for the life of the process: the engine needs the primary context current.
-        std::mem::forget(cust::quick_init().expect("CUDA device"));
+        std::mem::forget(
+            visionclaw_gpu::test_device::context("engine")
+                .expect("only ignored tests use this engine"),
+        );
         let unified = load_ptx_module_sync(PTXModule::VisionflowUnified).expect("unified PTX");
         let clustering =
             load_ptx_module_sync(PTXModule::GpuClusteringKernels).expect("clustering PTX");

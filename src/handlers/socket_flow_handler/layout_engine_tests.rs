@@ -116,12 +116,15 @@ const OWN_PROCESS: &str = "LAYOUT_ENGINE_TEST_PROCESS";
 fn the_engine_is_told_the_node_of_the_page_that_was_meant() {
     let data = tempfile::tempdir().unwrap();
     let test = "handlers::socket_flow_handler::layout_engine_tests::in_a_process_of_its_own";
-    let ran = std::process::Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", test, "--ignored", "--nocapture"])
+    let mut own = std::process::Command::new(std::env::current_exe().unwrap());
+    own.args(["--exact", test, "--ignored", "--nocapture"])
         .env("DATA_DIR", data.path())
-        .env(OWN_PROCESS, data.path())
-        .output()
-        .unwrap();
+        .env(OWN_PROCESS, data.path());
+    // `--ignored` would ask for the card there, so hide it unless this run asks.
+    if !visionclaw_gpu::test_device::asked_for() {
+        own.env("CUDA_VISIBLE_DEVICES", "");
+    }
+    let ran = own.output().unwrap();
     let said = [ran.stdout, ran.stderr].map(|text| String::from_utf8_lossy(&text).into_owned());
     assert!(
         ran.status.success() && said[0].contains("1 passed"),

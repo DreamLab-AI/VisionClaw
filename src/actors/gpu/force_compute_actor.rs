@@ -6569,7 +6569,11 @@ mod freeze_tests {
             g.edges = links.iter().map(|&(s, t)| Edge::new(s, t, 1.0)).collect();
             Arc::new(g)
         };
-        let _cuda = cust::quick_init().expect("a CUDA device");
+        let Some(_cuda) =
+            visionclaw_gpu::test_device::context("a_graph_change_leaves_a_frozen_layout_in_place")
+        else {
+            return;
+        };
         let mut actor = ForceComputeActor::new();
         actor.simulation_params.enabled = false;
         // One pair per stored edge, whatever its type.
@@ -6694,7 +6698,11 @@ mod freeze_tests {
                 .collect();
             Arc::new(g)
         };
-        let _cuda = cust::quick_init().expect("a CUDA device");
+        let Some(_cuda) = visionclaw_gpu::test_device::context(
+            "a_step_in_flight_over_a_graph_change_saves_each_page_at_its_own_place",
+        ) else {
+            return;
+        };
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("layout.json");
         let mut actor = ForceComputeActor::new();
@@ -6753,7 +6761,9 @@ mod freeze_tests {
             g.edges = vec![Edge::new(0, 1, 1.0)];
             Arc::new(g)
         };
-        let _cuda = cust::quick_init().expect("a CUDA device");
+        let Some(_cuda) = visionclaw_gpu::test_device::context("a_restart_keeps_the_layout") else {
+            return;
+        };
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("layout.json");
         let boot = |physics: bool, names: &[&str]| {
@@ -6815,7 +6825,11 @@ mod freeze_tests {
     #[actix::test]
     #[ignore = "needs a CUDA device: run with --ignored on a GPU"]
     async fn a_replaced_engine_hands_its_layout_on() {
-        let _cuda = cust::quick_init().expect("a CUDA device");
+        let Some(_cuda) =
+            visionclaw_gpu::test_device::context("a_replaced_engine_hands_its_layout_on")
+        else {
+            return;
+        };
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("layout.json");
         let names = ["a", "b", "c"];
@@ -6904,7 +6918,11 @@ mod freeze_tests {
     #[actix::test]
     #[ignore = "needs a CUDA device: run with --ignored on a GPU"]
     async fn the_breaker_stops_a_layout_and_brings_the_last_good_positions_back() {
-        let _cuda = cust::quick_init().expect("a CUDA device");
+        let Some(_cuda) = visionclaw_gpu::test_device::context(
+            "the_breaker_stops_a_layout_and_brings_the_last_good_positions_back",
+        ) else {
+            return;
+        };
         let mut maker = ForceComputeActor::new();
         maker.initialize_own_gpu_context();
         let context = maker.shared_context.expect("an engine");
@@ -6951,7 +6969,11 @@ mod freeze_tests {
     #[actix::test]
     #[ignore = "needs a CUDA device: run with --ignored on a GPU"]
     async fn a_layout_that_ran_away_starts_from_new_positions_or_from_the_last_good_ones() {
-        let _cuda = cust::quick_init().expect("a CUDA device");
+        let Some(_cuda) = visionclaw_gpu::test_device::context(
+            "a_layout_that_ran_away_starts_from_new_positions_or_from_the_last_good_ones",
+        ) else {
+            return;
+        };
         let mut maker = ForceComputeActor::new();
         maker.initialize_own_gpu_context();
         let context = maker.shared_context.expect("an engine");
@@ -7059,7 +7081,11 @@ mod freeze_tests {
     #[actix::test]
     #[ignore = "needs a CUDA device: run with --ignored on a GPU"]
     async fn an_engine_is_built_here_only_if_none_comes() {
-        let _cuda = cust::quick_init().expect("a CUDA device");
+        let Some(_cuda) =
+            visionclaw_gpu::test_device::context("an_engine_is_built_here_only_if_none_comes")
+        else {
+            return;
+        };
         let mut actor = ForceComputeActor::new();
         // At start the stored settings come before any engine.
         let set = UpdateClusteringParams {
@@ -7108,7 +7134,11 @@ mod freeze_tests {
     #[test]
     #[ignore = "needs a CUDA device: run with --ignored on a GPU"]
     fn a_restart_in_pieces_keeps_the_layout() {
-        let _cuda = cust::quick_init().expect("a CUDA device");
+        let Some(_cuda) =
+            visionclaw_gpu::test_device::context("a_restart_in_pieces_keeps_the_layout")
+        else {
+            return;
+        };
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("layout.json");
         let names = ["a", "b", "c", "d", "e"];
@@ -7140,7 +7170,11 @@ mod freeze_tests {
     #[test]
     #[ignore = "needs a CUDA device: run with --ignored on a GPU"]
     fn a_mostly_new_graph_before_the_stored_settings_is_still_laid_out() {
-        let _cuda = cust::quick_init().expect("a CUDA device");
+        let Some(_cuda) = visionclaw_gpu::test_device::context(
+            "a_mostly_new_graph_before_the_stored_settings_is_still_laid_out",
+        ) else {
+            return;
+        };
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("layout.json");
         let saved =
@@ -7249,7 +7283,11 @@ mod freeze_tests {
     #[actix::test]
     #[ignore = "needs a CUDA device: run with --ignored on a GPU"]
     async fn a_step_from_before_a_graph_change_moves_nothing_after_it() {
-        let _cuda = cust::quick_init().expect("a CUDA device");
+        let Some(_cuda) = visionclaw_gpu::test_device::context(
+            "a_step_from_before_a_graph_change_moves_nothing_after_it",
+        ) else {
+            return;
+        };
         let names = ["a", "b", "c", "d"];
         let place = |i: usize| Vec3::new(400.0 * i as f32 - 600.0, 0.0, 0.0);
         let places: Vec<Vec3> = (0..names.len()).map(place).collect();
@@ -7373,7 +7411,11 @@ mod freeze_tests {
                 })
                 .collect()
         }
-        let _cuda = cust::quick_init().expect("a CUDA device");
+        let Some(_cuda) = visionclaw_gpu::test_device::context(
+            "a_pin_that_ends_leaves_nothing_fixed_on_the_device",
+        ) else {
+            return;
+        };
         for after in [["a", "c", "new"].as_slice(), &["a", "c"]] {
             let mut actor = ForceComputeActor::new();
             actor.initialize_own_gpu_context();
@@ -7410,7 +7452,11 @@ mod freeze_tests {
     #[actix::test]
     #[ignore = "needs a CUDA device: run with --ignored on a GPU"]
     async fn pins_and_holds_follow_their_nodes_through_a_graph_change() {
-        let _cuda = cust::quick_init().expect("a CUDA device");
+        let Some(_cuda) = visionclaw_gpu::test_device::context(
+            "pins_and_holds_follow_their_nodes_through_a_graph_change",
+        ) else {
+            return;
+        };
         let mut actor = ForceComputeActor::new();
         actor.initialize_own_gpu_context();
         actor.pending_graph_data = Some(named(&["a", "b", "c", "d"]));
@@ -7476,7 +7522,12 @@ mod freeze_tests {
         use visionclaw_domain::models::{edge::Edge, graph::GraphData, node::Node};
         // Kept for the process: the actor is dropped with the test's runtime, after every local,
         // and its buffers must still have a context to be freed in.
-        std::mem::forget(cust::quick_init().expect("a CUDA device"));
+        let Some(cuda) = visionclaw_gpu::test_device::context(
+            "a_boot_with_physics_stored_off_lays_the_graph_out_once_and_freezes",
+        ) else {
+            return;
+        };
+        std::mem::forget(cuda);
         let mut graph = GraphData::new();
         for i in 0..300u32 {
             let mut node = Node::new_with_id(format!("page{i}"), None);

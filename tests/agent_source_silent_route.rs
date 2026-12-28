@@ -44,6 +44,7 @@ async fn a_roster_whose_source_has_gone_says_when_it_last_answered() {
     ] {
         std::env::remove_var(var);
     }
+    visionclaw_gpu::test_device::hide_unless_asked_for("agent_source_silent_route");
     std::env::set_var("DATA_DIR", data.path());
     std::env::set_var("ELEVATION_ACTOR_ENABLED", "0");
     std::env::set_var("CORPUS_SOURCE", "local");
