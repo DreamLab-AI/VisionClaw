@@ -95,10 +95,10 @@ func test_the_rooms_reach_is_given_to_the_choosing_of_agents() -> void:
 func test_motion_shows_what_the_server_holds() -> void:
 	var scene: Node3D = await _make_scene()
 	var parity: Node = scene._parity
-	parity.apply_physics_body('{"globalSpeed":2.0,"damping":0.9,"temperature":0.25,"adaptiveSpeed":true}')
+	parity.apply_physics_body('{"globalSpeed":1.0,"damping":0.9,"temperature":0.25,"adaptiveSpeed":true}')
 	assert_eq(scene._temperature, 0.25)
-	assert_eq(scene.hud.layout_pages.motion_value.text, "40%")
-	parity.apply_physics_body('{"adaptiveSpeed":false,"damping":0.505}')
+	assert_eq(scene.hud.layout_pages.motion_value.text, "49%")
+	parity.apply_physics_body('{"adaptiveSpeed":false,"damping":0.815}')
 	assert_eq(scene.hud.layout_pages.motion_value.text, "50%", "the damping sets the pace now")
 
 

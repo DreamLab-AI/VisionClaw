@@ -1416,9 +1416,10 @@ out here, not Meta's. No figure of Khronos for text or targets was found. Nobody
     Labels, "Overview labels". There is no Glow or Atmosphere stepper: the headset draws no
     bloom (Invariant 2) and none of the scene effects, so either would change only what
     others see. Whether to add them is open.
-    A press of Motion moves speed, damping and temperature by a tenth of each one's stored
-    range, and pressing back writes the numbers it started from (`physics_fields.gd`, ADR-2263);
-    the desktop's dial lays its own curve over the same three.
+    A press of Motion moves speed, damping and temperature by a tenth of each one's range on the
+    dial, and pressing back writes the numbers it started from (`physics_fields.gd`, ADR-2263).
+    The rule and the ranges are the shared table's (`physics_fields::MOTION`, ADR-2272), which the
+    desktop's dial reads too.
   - **Persistence.** The HUD position does not persist; there is no clean grab-release
     hook to save it from. Layout mode is deliberately not persisted: it POSTs
     `/api/layout/mode`, which is shared, so re-applying it on boot would change every

@@ -208,15 +208,25 @@ func test_motion_pressed_and_pressed_back_puts_the_very_numbers_back() -> void:
 			scene.free()
 
 
-func test_motion_moves_by_the_stored_ranges_and_reads_back() -> void:
-	var scene := _motion_scene(true)
-	assert_almost_eq(scene._motion_at(), 0.2, 1e-9, "speed 1 of 0 to 5")
-	var sent := _press_motion(scene, 1)
-	assert_almost_eq(float(sent["globalSpeed"]), 1.5, 1e-9)
-	assert_almost_eq(float(sent["damping"]), 0.801, 1e-9)
-	assert_almost_eq(float(sent["temperature"]), 0.1, 1e-9)
-	assert_almost_eq(scene._motion_at(), 0.3, 1e-9)
-	scene.free()
+const MOTION_NAMES: Array[String] = ["globalSpeed", "damping", "temperature"]
+
+
+## The desktop loads the same file (`motionDial.parity.test.ts`).
+func test_motion_matches_the_shared_parity_fixture() -> void:
+	var path: String = ProjectSettings.globalize_path("res://").path_join("../tests/motion-dial-parity.json")
+	var doc: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(path))
+	assert_eq(doc["presses"].size(), 8, "the fixture is read")
+	for row: Dictionary in doc["presses"]:
+		var stored := {}
+		for i: int in 3:
+			stored[MOTION_NAMES[i]] = float(row["stored"][i])
+		var got: Dictionary = PhysicsFields.motion_press(stored, row["adaptive"], int(row["direction"]))
+		assert_eq(got.size(), row["writes"].size(), str(row))
+		for i: int in row["writes"].size():
+			assert_almost_eq(float(got.get(MOTION_NAMES[i], NAN)), float(row["writes"][i]), 1e-6, str(row))
+	for row: Dictionary in doc["reads"]:
+		var at: float = PhysicsFields.motion_at(row["adaptive"], row["stored"][0], row["stored"][1])
+		assert_almost_eq(at, float(row["at"]), 1e-9, str(row))
 
 
 func test_motion_after_somebody_elses_change_starts_from_their_numbers() -> void:
@@ -224,22 +234,12 @@ func test_motion_after_somebody_elses_change_starts_from_their_numbers() -> void
 	_press_motion(scene, 1)
 	scene._global_speed = 3.0
 	var sent := _press_motion(scene, -1)
-	assert_almost_eq(float(sent["globalSpeed"]), 2.5, 1e-9)
-	scene.free()
-
-
-func test_motion_at_the_end_of_its_pace_changes_nothing() -> void:
-	var scene := _motion_scene(true)
-	scene._global_speed = 4.8
-	assert_eq(_press_motion(scene, 1), {})
-	scene._global_speed = 8.0
-	assert_eq(_press_motion(scene, 1), {}, "beyond the end, only back")
-	assert_almost_eq(float(_press_motion(scene, -1)["globalSpeed"]), 7.5, 1e-9)
+	assert_almost_eq(float(sent["globalSpeed"]), 2.805, 1e-9)
 	scene.free()
 
 
 func test_the_motion_buttons_on_the_panel_move_it_each_way() -> void:
-	for pair: Array in [["motion_plus", 1.5], ["motion_minus", 0.5]]:
+	for pair: Array in [["motion_plus", 1.195], ["motion_minus", 0.805]]:
 		var scene := _motion_scene(true)
 		scene._on_hud_control(pair[0])
 		assert_almost_eq(float(scene.sent.get("globalSpeed", NAN)), float(pair[1]), 1e-9, pair[0])
