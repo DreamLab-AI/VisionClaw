@@ -5,6 +5,10 @@
 //! metadata fences, Logseq `key:: value` properties and block references,
 //! and `{{embed}}` macros. The canonical input is Obsidian YAML frontmatter.
 //!
+//! Further markers of the old format (namespaced properties, task markers,
+//! multi-word tags, `___` file names) and required keys a page's header lacks
+//! are warnings, because a corpus may hold them today.
+//!
 //! Severity is load-bearing. An **error** blocks `vault build`; a **warning**
 //! is reported and does not; **info** is a fact worth surfacing. `MULTI_PARENT`
 //! is deliberately info, not a warning: 957 classes carry more than one parent
@@ -225,6 +229,33 @@ fn residue() -> &'static ResiduePatterns {
     })
 }
 
+/// Markers of the old format that warn: ADR-2112 section 5 names them, but a
+/// page that passes today must not start to be refused.
+fn old_format_warnings() -> &'static [(regex::Regex, &'static str, &'static str); 3] {
+    static R: std::sync::OnceLock<[(regex::Regex, &'static str, &'static str); 3]> =
+        std::sync::OnceLock::new();
+    R.get_or_init(|| {
+        let re = |pattern| regex::Regex::new(pattern).expect("static marker regex");
+        [
+            (
+                re(r"(?m)^\s*(?:-\s*)?[A-Za-z0-9_.-]+(?::[A-Za-z0-9_.-]+)+::\s"),
+                "LOGSEQ_NAMESPACED_PROPERTY",
+                "obsolete Logseq `namespace:key:: value` property; use YAML frontmatter",
+            ),
+            (
+                re(r"(?m)^\s*[-*+]\s+(?:TODO|DONE)(?:\s|$)"),
+                "LOGSEQ_TASK_MARKER",
+                "obsolete Logseq `TODO`/`DONE` marker; use an Obsidian task `- [ ]`",
+            ),
+            (
+                re(r"#\[\[[^\]\n]*\s[^\]\n]*\]\]"),
+                "LOGSEQ_TAG",
+                "obsolete Logseq `#[[several words]]` tag; use a `tags` property",
+            ),
+        ]
+    })
+}
+
 /// The checks that need only a [`Page`] — residue, code-fence integrity,
 /// vocabulary agreement and credential detection.
 ///
@@ -289,6 +320,26 @@ fn page_level_checks(
         if regex.find_iter(&page.body).any(|m| !excused(&m)) {
             report.push(path, Severity::Error, issue, message);
         }
+    }
+    for (regex, issue, message) in old_format_warnings() {
+        if regex
+            .find_iter(&page.body)
+            .any(|m| !code.overlaps(&(m.start()..m.end())))
+        {
+            report.push(path, Severity::Warning, issue, *message);
+        }
+    }
+    if page
+        .rel_path
+        .file_name()
+        .is_some_and(|name| name.to_string_lossy().contains("___"))
+    {
+        report.push(
+            path,
+            Severity::Warning,
+            "LOGSEQ_FILENAME",
+            "a Logseq `a___b.md` file name; a namespace is a folder",
+        );
     }
     if let Some(line) = code.unterminated_fence {
         report.push(
@@ -473,6 +524,9 @@ pub fn validate_with(
             continue;
         }
         report.pages_with_ontology += 1;
+        if vault.kind == VaultKind::Knowledge {
+            check_required_keys(&mut report, path, page, &okf, vocab);
+        }
 
         if record.iri.is_empty() {
             report.push(
@@ -487,9 +541,6 @@ pub fn validate_with(
         check_disjointness(&mut report, path, record, &by_iri);
         check_definition(&mut report, path, page, record, vocab, &by_iri);
 
-        if record.label.is_empty() {
-            report.push(path, Severity::Error, "MISSING_LABEL", "no label or title");
-        }
         if record.domain.is_empty() {
             report.push(path, Severity::Warning, "MISSING_DOMAIN", "no domain");
         } else if !valid_domains.contains(record.domain.as_str()) {
@@ -626,6 +677,57 @@ pub fn validate_with(
     }
 
     report
+}
+
+/// ADR-2112: the keys the vocabulary requires of a knowledge page, checked
+/// against the header as written. The reader fills in a `title` and a
+/// `resource` when they are absent, so the projected record cannot tell.
+///
+/// Warnings only: these pages build today. `type`, `status`, `generated` and
+/// `domain` have their own rules and are not repeated here.
+fn check_required_keys(
+    report: &mut Report,
+    path: &str,
+    page: &Page,
+    okf: &OkfBlock,
+    vocab: &Vocabulary,
+) {
+    const HAVE_OWN_RULE: &[&str] = &["type", "status", "generated", "domain"];
+    let of_type = okf
+        .type_name
+        .as_ref()
+        .and_then(|t| vocab.types.get(t))
+        .map(|def| def.required.as_slice())
+        .unwrap_or_default();
+    let required: std::collections::BTreeSet<&str> = vocab
+        .validation
+        .required_knowledge_keys
+        .iter()
+        .chain(of_type)
+        .map(String::as_str)
+        .chain(
+            vocab
+                .scalars
+                .iter()
+                .filter(|(_, def)| def.required)
+                .map(|(key, _)| key.as_str()),
+        )
+        .collect();
+    for key in required {
+        if !HAVE_OWN_RULE.contains(&key)
+            && page
+                .frontmatter
+                .text(key)
+                .is_none_or(|value| value.trim().is_empty())
+        {
+            report.push(
+                path,
+                Severity::Warning,
+                "MISSING_REQUIRED_KEY",
+                format!("the header has no `{key}`, which the vocabulary requires"),
+            );
+        }
+    }
 }
 
 /// ADR-2124: a `defines-as` value is a conjunction of named classes and
@@ -1571,5 +1673,133 @@ working_types:
             "principals:\n  - did: did:nostr:{B41}\n    label: acme\n    kind: organisation\n"
         ));
         assert!(unverified(&new, &org));
+    }
+
+    fn severities(report: &Report, code: &str) -> Vec<Severity> {
+        report
+            .issues
+            .iter()
+            .filter(|i| i.code == code)
+            .map(|i| i.severity)
+            .collect()
+    }
+
+    /// ADR-2112 §5: markers of the old format beyond the four that are errors.
+    /// They start as warnings, since pages in a corpus may hold them today.
+    #[test]
+    fn the_other_old_format_markers_are_warnings() {
+        let head = "---\ntype: Class\nresource: urn:ngm:class:a\nstatus: draft\n---\n";
+        for (body, code) in [
+            ("owl:class:: Thing\n", "LOGSEQ_NAMESPACED_PROPERTY"),
+            ("- TODO write this\n", "LOGSEQ_TASK_MARKER"),
+            ("  * DONE wrote it\n", "LOGSEQ_TASK_MARKER"),
+            ("About #[[two words]] here.\n", "LOGSEQ_TAG"),
+        ] {
+            let page = format!("{head}{body}");
+            let r = run(vec![("A", &page)], VaultKind::Knowledge);
+            assert_eq!(severities(&r, code), [Severity::Warning], "{body}");
+        }
+        let r = run(vec![("a___b", head)], VaultKind::Knowledge);
+        assert_eq!(severities(&r, "LOGSEQ_FILENAME"), [Severity::Warning]);
+    }
+
+    #[test]
+    fn old_format_markers_shown_as_code_or_prose_are_not_reported() {
+        let page = "---\ntype: Class\nresource: urn:ngm:class:a\nstatus: draft\n---\n\
+                    The TODO list. DONE is a word. A #tag and [[two words]].\n\
+                    `#[[two words]]` and `owl:class:: X`.\n\n```\n- TODO x\n```\n";
+        let c = codes(&run(vec![("A", page)], VaultKind::Knowledge));
+        assert!(!c.iter().any(|code| code.starts_with("LOGSEQ_")), "{c:?}");
+    }
+
+    /// The keys the vocabulary requires are reported when the page's own header
+    /// lacks them, even where the reader fills a value in.
+    #[test]
+    fn a_required_key_the_header_lacks_is_a_warning() {
+        let vocab = Vocabulary::from_yaml_str(
+            "version: 3\ntypes: { Class: { owl: 'owl:Class', required: [resource, status] } }\n\
+             scalars: { maturity: { type: text, required: true } }\n\
+             validation: { required_knowledge_keys: [type, title, resource, public, status, generated] }\n",
+        )
+        .unwrap();
+        let of = |text: &str, kind| {
+            let vault = vault_of(vec![("A", text)], kind);
+            let corpus = Corpus::build(&vault, &vocab);
+            validate_with(&vault, &corpus, &vocab, &human_roster())
+        };
+        let report = of(
+            "---\ntype: Class\nstatus: draft\n---\n",
+            VaultKind::Knowledge,
+        );
+        let missing: Vec<&str> = report
+            .issues
+            .iter()
+            .filter(|i| i.code == "MISSING_REQUIRED_KEY")
+            .map(|i| {
+                assert_eq!(i.severity, Severity::Warning);
+                i.message.split('`').nth(1).unwrap()
+            })
+            .collect();
+        assert_eq!(missing, ["maturity", "public", "resource", "title"]);
+        assert!(report.errors().is_empty(), "{:?}", report.issues);
+
+        let complete = "---\ntype: Class\ntitle: A\nresource: urn:ngm:class:a\npublic: false\n\
+                        status: draft\nmaturity: mature\n---\n";
+        assert!(!codes(&of(complete, VaultKind::Knowledge))
+            .contains(&"MISSING_REQUIRED_KEY".to_owned()));
+        assert!(!codes(&of("---\ntype: Note\n---\n", VaultKind::Working))
+            .contains(&"MISSING_REQUIRED_KEY".to_owned()));
+    }
+
+    /// ADR-2126 §1: every named rule has a page that makes it fail.
+    #[test]
+    fn each_remaining_rule_has_a_page_that_fails_it() {
+        let head = "type: Class\nresource: urn:ngm:class:a\nstatus: draft\n";
+        for (extra, code) in [
+            ("domain: cookery\n", "INVALID_DOMAIN"),
+            ("quality: high\n", "INVALID_NUMBER"),
+            ("sources: nonsense\n", "INVALID_SOURCE"),
+        ] {
+            let page = format!("---\n{head}{extra}---\n");
+            let c = codes(&run(vec![("A", &page)], VaultKind::Knowledge));
+            assert!(c.contains(&code.to_owned()), "{code}: {c:?}");
+        }
+
+        let vocab = Vocabulary::from_yaml_str(
+            "version: 3\nnamespace: ''\n\
+             types: { Class: { owl: 'owl:Class', required: [generated] } }\n\
+             scalars:\n  flag: { type: boolean }\n  level: { type: text, enum: [low] }\n",
+        )
+        .unwrap();
+        let of = |id: &str, text: &str| {
+            let vault = vault_of(vec![(id, text)], VaultKind::Knowledge);
+            let corpus = Corpus::build(&vault, &vocab);
+            codes(&validate_with(&vault, &corpus, &vocab, &human_roster()))
+        };
+        let c = of("A", "---\ntype: Class\nflag: perhaps\nlevel: high\n---\n");
+        for code in ["INVALID_BOOLEAN", "INVALID_ENUM", "MISSING_REQUIRED"] {
+            assert!(c.contains(&code.to_owned()), "{code}: {c:?}");
+        }
+        // A title with no letters or digits, and no namespace: no address can be made.
+        assert!(of("!!!", "---\ntype: Class\n---\n").contains(&"MISSING_CLASS_IRI".to_owned()));
+        // A relation label that disagrees with the address it points at.
+        let parent = "---\ntype: Class\nresource: urn:ngm:class:a\nstatus: draft\n\
+                      is-a: [\"[[B|Something Else]]\"]\n---\n";
+        let c = codes(&run(vec![("A", parent)], VaultKind::Knowledge));
+        assert!(c.contains(&"SLUG_MISMATCH".to_owned()), "{c:?}");
+
+        let mut vault = vault_of(vec![], VaultKind::Knowledge);
+        vault.journals.push(
+            Page::parse(
+                "/v/journals/misfiled.md",
+                "journals/misfiled.md",
+                "misfiled",
+                "note\n",
+            )
+            .unwrap(),
+        );
+        let corpus = Corpus::build(&vault, &self::vocab());
+        let c = codes(&validate(&vault, &corpus, &self::vocab()));
+        assert!(c.contains(&"JOURNAL_NOT_DATED".to_owned()), "{c:?}");
     }
 }

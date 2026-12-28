@@ -251,6 +251,12 @@ At `2eceab354` `PageMeta::is_kg_included()` (`crates/visionclaw-domain/src/vault
 
 **Who decided.** This is a recommendation, applied under the owner's general instruction; the owner did not choose it in their own words and may reverse it.
 
+## Note — 2026-12-28: the unenforced format rules now warn
+
+`vault validate` now reports, as warnings and only as warnings, namespaced `ns:key::` lines, `TODO`/`DONE` markers, `#[[several words]]` tags, `a___b.md` file names, and every key the vocabulary requires that a knowledge page's header lacks (`MISSING_REQUIRED_KEY`, which includes a missing `resource`, `title` or `public`). They warn because a corpus may hold them today; raising any of them to an error is a later decision, taken against a count over the corpus.
+
+Still not enforced: the immutability of `resource` outside `propose` (validate has no earlier version to compare with), the reverse links of `inverse:`, and provisional predicates and `same-as` values in the page API. The last two change published artefacts, which `ontomark build` produces; a change here alone would make the two builds disagree.
+
 ## Last check
 
 **Checked clause by clause on 2026-12-26 at `2092e3cfe`.** **The code differs from this record in the points below.** 12 clauses hold, 12 differ, 1 cannot be shown from the source, 3 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.

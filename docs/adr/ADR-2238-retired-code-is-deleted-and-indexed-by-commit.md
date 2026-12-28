@@ -364,3 +364,11 @@ files. Every commit and path above was resolved with `git cat-file -e`.
 | Settings of a user in a YAML file each (`UserSettings`, `/app/user_settings`), which nothing read | `src/models/user_settings.rs`, last in `668755f40` | the caller's own layer of the settings store (`sqlite_settings_repository.rs`) |
 | Pins kept by the graph worker (`pinnedNodeIds`, `pinNode`, `unpinNode`), which nothing set | `client/src/features/graph/workers/`, last in `668755f40` | pins are the server's (`client/src/features/graph/pins/pinStore.ts`, ADR-2169) |
 | The actor for constraints as a set of the domain's own kinds (`ConstraintActor`: `ClearConstraints`, `GetConstraintStatistics`), and the sending of the constraint settings to it | `src/actors/gpu/constraint_actor.rs`, `src/actors/gpu/physics_supervisor.rs`, `src/settings/api/settings_routes.rs`, last in `7f1dc6b4a` | nothing else reached it, and it refused the settings, which are detail levels and hold no constraint. `ForceComputeActor` writes the constraints (ADR-2173). Detail levels for constraints were never built; `/api/settings/constraints` keeps the values |
+
+### A validation rule that could not fire, 2026-12-28
+
+`git show 0c10266fd:crates/vault/src/validate.rs` has it.
+
+| Feature | Where | Now |
+|---|---|---|
+| `MISSING_LABEL`, "no label or title" | `crates/vault/src/validate.rs` | nothing: the label falls back to the title and the title to the file name, so it was never empty. A header without a `title` is `MISSING_REQUIRED_KEY` |
