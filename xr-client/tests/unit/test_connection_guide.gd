@@ -1,5 +1,7 @@
 extends "res://addons/gut/test.gd"
 
+const Refusal := preload("res://scripts/refusal.gd")
+
 # Reaching a server from inside the headset (ADR-2246), through the production scene and real
 # encrypted sockets: choosing it, confirming its certificate, a certificate that changes, and
 # a key without a role.
@@ -963,3 +965,15 @@ func test_an_unencrypted_server_elsewhere_is_warned_about_on_connecting() -> voi
 	await _start("ws://192.0.2.7:9")
 	_scene._guide._on_connected(&"visionclaw", true)
 	assert_string_contains(_scene.hud._notice_text, "Not encrypted")
+
+
+func test_a_headset_without_a_key_is_told_on_connecting() -> void:
+	var was: bool = Refusal.standalone
+	OS.unset_environment("XR_NOSTR_SECRET")
+	Refusal.standalone = true
+	var server: RefCounted = _server(false)
+	await _start("ws://127.0.0.1:%d" % server.port())
+	_scene.hud._notice_text = ""
+	assert_true(await _until(_up))
+	assert_string_contains(_scene.hud._notice_text, Refusal.NO_KEY)
+	Refusal.standalone = was

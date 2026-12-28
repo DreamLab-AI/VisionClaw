@@ -1,0 +1,112 @@
+extends "res://addons/gut/test.gd"
+
+# The wires between parts that are each tested alone: cut one and a test here fails.
+
+const Refusal := preload("res://scripts/refusal.gd")
+const NodeLod := preload("res://scripts/node_lod.gd")
+const RoomSize := preload("res://scripts/room_size.gd")
+
+
+# The room's own refusal says the same thing over it, so it is held back to hear the start's.
+class NoRoom:
+	extends "res://scripts/graph_scene.gd"
+	func _connect_presence() -> void:
+		pass
+
+
+class Room extends RefCounted:
+	var told: Array = []
+	func set_participant_state(_sel: int, held: PackedInt32Array, _head: Vector3, _has: bool) -> void:
+		told.append(held)
+	func close() -> void: pass
+
+
+class Reach extends RefCounted:
+	var metres: float = -1.0
+	func set_max_distance(d: float) -> void: metres = d
+
+
+var _was_env: String = ""
+var _was_standalone: bool = false
+var _scene: Node3D = null
+
+
+func before_each() -> void:
+	_was_env = OS.get_environment("XR_NOSTR_SECRET")
+	_was_standalone = Refusal.standalone
+	OS.set_environment("XR_NOSTR_SECRET", "")
+
+
+func after_each() -> void:
+	OS.set_environment("XR_NOSTR_SECRET", _was_env)
+	Refusal.standalone = _was_standalone
+	Refusal.key_fault = ""
+	if _scene != null:
+		_scene.queue_free()
+		_scene = null
+		await get_tree().process_frame
+
+
+func _make_scene() -> Node3D:
+	_scene = (load("res://scenes/GraphScene.tscn") as PackedScene).instantiate()
+	add_child(_scene)
+	await get_tree().process_frame
+	return _scene
+
+
+func test_a_headset_without_a_key_is_told_as_it_starts() -> void:
+	Refusal.standalone = true
+	_scene = (load("res://scenes/GraphScene.tscn") as PackedScene).instantiate()
+	_scene.set_script(NoRoom)
+	add_child(_scene)
+	await get_tree().process_frame
+	var scene: Node3D = _scene
+	assert_eq(scene.hud._notice_text, Refusal.NO_KEY)
+
+
+func test_the_room_is_told_at_once_when_the_headset_comes_off() -> void:
+	var scene: Node3D = await _make_scene()
+	var room := Room.new()
+	scene._presence_client = room
+	scene._state_wait = 60.0
+	scene._on_worn(false)
+	assert_eq(room.told.size(), 1, "not at the next turn of the clock")
+	if not room.told.is_empty():
+		assert_eq(room.told[0], PackedInt32Array(), "holding nothing")
+
+
+func test_the_low_cost_switch_takes_the_drawn_halos_off() -> void:
+	var scene: Node3D = await _make_scene()
+	var env: Node = scene.get_node("SpatialEnvironment")
+	env.set_visual_comfort(true, true)
+	assert_true(bool(scene.nodes_halo_multi.get_meta(NodeLod.HALOS_OFF, false)))
+	env.set_visual_comfort(true, false)
+	assert_false(bool(scene.nodes_halo_multi.get_meta(NodeLod.HALOS_OFF, true)))
+
+
+func test_the_rooms_reach_is_given_to_the_choosing_of_agents() -> void:
+	var scene: Node3D = await _make_scene()
+	var reach := Reach.new()
+	scene._selection = reach
+	scene._reach_across_the_room()
+	assert_eq(reach.metres, RoomSize.ray_reach(scene._room_corner()))
+
+
+func test_motion_shows_what_the_server_holds() -> void:
+	var scene: Node3D = await _make_scene()
+	var parity: Node = scene._parity
+	parity.apply_physics_body('{"globalSpeed":2.0,"damping":0.9,"temperature":0.25,"adaptiveSpeed":true}')
+	assert_eq(scene._temperature, 0.25)
+	assert_eq(scene.hud.layout_pages.motion_value.text, "40%")
+	parity.apply_physics_body('{"adaptiveSpeed":false,"damping":0.505}')
+	assert_eq(scene.hud.layout_pages.motion_value.text, "50%", "the damping sets the pace now")
+
+
+func test_motions_buttons_ask_for_motion() -> void:
+	var scene: Node3D = await _make_scene()
+	var row: Node = scene.hud.find_child("MotionRow", true, false)
+	var asked: Array[String] = []
+	scene.hud.control_pressed.connect(func(action: String) -> void: asked.append(action))
+	for b: Node in row.find_children("*", "Button", true, false):
+		(b as Button).pressed.emit()
+	assert_eq(asked, ["motion_minus", "motion_plus"] as Array[String])
