@@ -128,15 +128,21 @@ triple store. Ingest reads the local vault by default
 | Variable | Type | Default | Description |
 |----------|------|---------|-------------|
 | `GITHUB_TOKEN` | string | *required for sync* | Personal access token used for the GitHub API. |
-| `GITHUB_OWNER` | string | *required* | Repository owner. `GITHUB_REPO_OWNER` is accepted as an alias. |
-| `GITHUB_REPO` | string | *required* | Repository name. `GITHUB_REPO_NAME` is accepted as an alias. |
-| `GITHUB_BRANCH` | string | `main` | Branch to sync. `GITHUB_BASE_BRANCH` is accepted as an alias. |
+| `GITHUB_OWNER` | string | *required* | Repository owner. |
+| `GITHUB_REPO` | string | *required* | Repository name. |
+| `GITHUB_BRANCH` | string | `main` | Branch to sync. |
 | `GITHUB_BASE_PATH` | string | *required* | Vault roots within the repo to ingest (e.g. `knowledge,working`; pages sit at each root, and `templates/`, `bases/`, `assets/`, `journals/` and dot-folders beneath are skipped). Page identity is the path relative to the matching root. Changing it clears stale data. |
 | `GITHUB_BASE_PATHS` | string (CSV) | `${GITHUB_BASE_PATH}` | Multiple ingest roots. |
 | `GITHUB_API_VERSION` | string | `v3` | GitHub REST API version header. |
 | `GITHUB_RATE_LIMIT` | boolean | `true` | Honour GitHub rate-limit headers and back off. |
 | `PRIVATE_REPO_GITHUB_PAT` | string | `""` | GitHub token for the private corpus repo (`DreamLab-AI/visionGraph`). Fine-grained: Contents read/write, Pull requests read/write, Metadata read. |
 | `FORCE_FULL_SYNC` | boolean | `false` | Bypass SHA1 incremental filtering and reprocess every file. Reset to `false` after a one-off full reload. |
+
+The sync reads only the names above. The service that opens elevation pull requests
+(`src/services/github_pr_service.rs`) reads `GITHUB_OWNER`, `GITHUB_REPO` and
+`GITHUB_BRANCH` too, and falls back to `GITHUB_REPO_OWNER`, `GITHUB_REPO_NAME` and
+`GITHUB_BASE_BRANCH` when the main name is unset. Set the main names: a setting that
+uses only an old name moves where pull requests go and not what the sync reads.
 
 ---
 
