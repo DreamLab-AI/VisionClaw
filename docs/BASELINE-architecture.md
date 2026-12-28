@@ -1,7 +1,7 @@
 ---
 title: VisionClaw Current Architecture Baseline
 doc_id: VC-BASELINE
-version: 0.4.13
+version: 0.4.14
 status: draft-for-ratification
 verified_commit: 
 date: 2026-08-31
@@ -21,6 +21,7 @@ sources:
   - crates/visionclaw-protocol/src/protocols/binary_settings_protocol.rs
   - src/utils/binary_protocol.rs
 changelog:
+  - "0.4.14 (2026-12-28): typed decisions never go to the cloud vendor; every item needs a backend declared local (ADR-2148 amendment)."
   - "0.4.13 (2026-12-26): a stop of the production container reaches the server, and a full sync is no longer the example (ADR-2274)."
   - "0.4.12 (2026-12-26): the questions that wait for the owner are listed, with their register ids. No rule changed."
   - "0.4.11 (2026-12-24): ADR-2251 (proposed): a desktop client without the position stream asks for node positions again (`positions_only=true`), a bounded number of times, and draws them without shared memory. No invariant changed."
@@ -62,10 +63,9 @@ model errors retain the previous behaviour. `/api/jev/edge` provides bounded,
 authenticated edge suggestions; the unused enrichment writer was deleted on 2026-12-23.
 Automatic outcome thresholds remain unset pending calibration. Activation is
 live since the 2026-10-30 host recreate (ADR-2148 close-out; dev profile). Since the
-2026-11-16 owner ruling (ADR-2148 amendment, `9450923f9`) the cloud path is off by
-default: `VISIONCLAW_JEV_ALLOW_CLOUD` defaults to 0 (`docker-compose.unified.yml:25`),
-so the four local-only items use the proxy only when the backend is declared local and
-otherwise take their non-judge fallback (`crates/visionclaw-jev/src/config.rs:314-318`);
+2026-12-28 owner decision (ADR-2148 amendment) no typed-decision text goes to the cloud
+vendor: every item needs a backend declared local and otherwise takes its non-judge
+fallback (`crates/visionclaw-jev/src/config.rs`, `resolve`); there is no override;
 see [configuration](reference/configuration.md#jev-option).
 
 ### Stores (effective persistence)

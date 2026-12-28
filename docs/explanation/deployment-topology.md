@@ -38,7 +38,7 @@ The table below lists every service defined across the compose files. The `profi
 | Service | Port(s) | Role | Profile | depends_on |
 |---------|---------|------|---------|------------|
 | `nginx` | 3001 (HTTP) | Reverse proxy — routes `/api/*` to Actix-web, `/` to Vite; terminates TLS in prod | dev | visionclaw |
-| `visionclaw` | 4000 (HTTP + WS: `/wss`, `/ws/speech`, `/ws/mcp-relay`) | Rust Actix-web backend (`visionclaw-server` binary, `visionclaw_container`) — graph API, physics orchestration, WebSocket binary stream. Embeds the Oxigraph RDF triple store in-process (ADR-2004) and SQLite settings; connects out to the agent container's MCP TCP server (:9500). No relational-database dependency | dev, prod | — |
+| `visionclaw` | 4000 (HTTP + WS: `/wss`, `/ws/speech`) | Rust Actix-web backend (`visionclaw-server` binary, `visionclaw_container`) — graph API, physics orchestration, WebSocket binary stream. Embeds the Oxigraph RDF triple store in-process (ADR-2004) and SQLite settings; connects out to the agent container's MCP TCP server (:9500). No relational-database dependency | dev, prod | — |
 | `vite` | 5173 (HTTP), 24678 (WS HMR) | Vite dev server — Three.js/React frontend with Hot Module Replacement | dev | visionclaw |
 | `jss` | 3030 (HTTP), 9090 (Solid WS) | JavaScript Solid Server — Linked Data Platform for per-user RDF pods | all | visionclaw |
 | `solid-pod` | 9090 (HTTP) | Solid pod storage endpoint (separate from JSS in some deployments) | prod | jss |
@@ -67,7 +67,7 @@ graph TB
 
     subgraph VCC ["visionclaw container (single container, supervisord)"]
         Nginx["nginx\n:3001 (entry point)"]
-        VC["visionclaw-server (Actix)\nHTTP + WS :4000\n/wss · /ws/speech · /ws/mcp-relay\nembeds Oxigraph store + SQLite settings\nserves /api/solid/* itself"]
+        VC["visionclaw-server (Actix)\nHTTP + WS :4000\n/wss · /ws/speech\nembeds Oxigraph store + SQLite settings\nserves /api/solid/* itself"]
         Vite["vite dev server\n:5173 (dev profile only)"]
         Nginx -->|"/api/*, /wss, /solid/*, /pods/*"| VC
         Nginx -->|"/ (dev assets, HMR)"| Vite
