@@ -88,6 +88,7 @@ class Hand {
       share = Math.min(1, (now() - begun) / ms);
       this.at = from.map((v, i) => v + by[i] * share);
     }
+    this.tell('nodeDragUpdate'); // where it arrived, also when the hand stops at once
   }
 
   /** Stop telling, without a word to the server: what a dropped connection does. */
