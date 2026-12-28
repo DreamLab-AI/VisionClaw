@@ -615,14 +615,13 @@ async fn handle_put(
         let existing_etag = match storage.head(path).await {
             Ok(meta) => Some(meta.etag),
             Err(PodError::NotFound(_)) => None,
-            Err(PodError::Io(e)) if e.kind() == std::io::ErrorKind::NotADirectory => {
-                return conflict("A document is where a folder would have to be");
-            }
-            // It is there, or may be: `If-None-Match: *` must not take it for absent.
-            Err(e) => {
+            // It is there and closed to the server: `If-None-Match: *` must not take it for
+            // absent.
+            Err(PodError::Io(e)) if e.kind() == std::io::ErrorKind::PermissionDenied => {
                 error!("Storage HEAD for PUT error on {}: {}", path, e);
                 return conflict("The stored document cannot be opened");
             }
+            Err(e) => return put_failed(path, &e),
         };
         let if_match = req.headers().get("if-match").and_then(|v| v.to_str().ok());
         let if_none_match = req
@@ -656,13 +655,7 @@ async fn handle_put(
                 }
                 resp.finish()
             }
-            Err(e) => {
-                error!("Storage PUT error for {}: {}", path, e);
-                HttpResponse::InternalServerError().json(SolidProxyError {
-                    error: "Storage error".to_string(),
-                    details: Some(e.to_string()),
-                })
-            }
+            Err(e) => put_failed(path, &e),
         }
     }
 }
@@ -969,6 +962,37 @@ fn conflict(why: &str) -> HttpResponse {
         error: why.to_string(),
         details: None,
     })
+}
+
+/// The answer to a `PUT` of a document that the store refused. What the request or the pod's
+/// contents caused says so; everything else is the server's fault.
+#[cfg(feature = "solid-pod-embed")]
+fn put_failed(path: &str, e: &PodError) -> HttpResponse {
+    use std::io::ErrorKind;
+    let refused = |why: &str| {
+        HttpResponse::BadRequest().json(SolidProxyError {
+            error: why.to_string(),
+            details: None,
+        })
+    };
+    match e {
+        PodError::Io(e) if e.kind() == ErrorKind::NotADirectory => {
+            conflict("A document is where a folder would have to be")
+        }
+        PodError::Io(e) if e.kind() == ErrorKind::InvalidFilename => {
+            refused("The name is too long")
+        }
+        PodError::InvalidPath(_) | PodError::BadRequest(_) => {
+            refused("The store does not take this name")
+        }
+        e => {
+            error!("Storage PUT error for {}: {}", path, e);
+            HttpResponse::InternalServerError().json(SolidProxyError {
+                error: "Storage error".to_string(),
+                details: Some(e.to_string()),
+            })
+        }
+    }
 }
 
 /// The answer to storing a document at `path` if a folder has that name.
@@ -1955,6 +1979,27 @@ mod wac_inheritance_tests {
             let (status, body) = put_at(&storage, "/pod/a.txt").await;
             assert_eq!(status, 409, "{body}");
             assert!(!body.contains("os error"), "{body}");
+        }
+    }
+
+    /// A fault of the store's is the server's, and says so.
+    #[tokio::test]
+    async fn a_put_the_store_fails_is_a_500() {
+        let (dir, storage) = pod().await;
+        std::os::unix::fs::symlink("loop", dir.path().join("pod/loop")).unwrap();
+        let (status, body) = put_at(&storage, "/pod/loop").await;
+        assert_eq!(status, 500, "{body}");
+    }
+
+    /// A name the store cannot hold is the request's fault, and nothing stands in its way.
+    #[tokio::test]
+    async fn a_put_under_a_name_that_is_too_long_is_a_400() {
+        let (_dir, storage) = pod().await;
+        // Too long to look up, and long enough only once the store adds its suffix.
+        for length in [300, 250] {
+            let (status, body) = put_at(&storage, &format!("/pod/{}", "a".repeat(length))).await;
+            assert_eq!(status, 400, "{length}: {body}");
+            assert!(body.contains("too long"), "{length}: {body}");
         }
     }
 
