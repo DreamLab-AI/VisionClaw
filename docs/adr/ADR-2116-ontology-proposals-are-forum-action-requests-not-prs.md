@@ -127,3 +127,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - **2026-12-24, `7b935acf5`.** Point 3 no longer describes the tree: nothing called `OntologyMutationService` after this record retired its route, so it is removed, with `ProposeInput`. The three error prefixes live in `src/services/proposal_spine.rs`. `src/handlers/ontology_agent_handler.rs` changes in comments only; `/propose` still answers 410.
 
 **Earlier wording.** This entry replaced 26 sections on 2026-12-26; 10 of them said that they were not checked clause by clause or against the decision. Their full text, with test counts and moved line numbers, is in `git show 82fceb5d2:docs/adr/ADR-2116-ontology-proposals-are-forum-action-requests-not-prs.md`; a pointer elsewhere in this record to a re-verification means that text.
+
+## Amendment, 2026-12-28: the retired route says it is gone to everyone
+
+The `/api` role gate asked for a writing role before `POST /api/ontology-agent/propose` could answer, so a caller without one was told its credentials were at fault (401 or 403) when the route no longer exists. The gate now lets that method and path through, and every caller is answered 410. The handler reaches no service and changes nothing; the route is listed, with that reason, among the writes open to an unsigned caller (`api_routes.rs`). In read-only demo mode the demo guard still answers first.

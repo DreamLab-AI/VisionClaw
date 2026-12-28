@@ -221,6 +221,11 @@ mod tests {
     const OPEN_WRITES: &[(&str, &str, &str)] = &[
         (
             "POST",
+            "/api/ontology-agent/propose",
+            "changes nothing: retired, always answers 410",
+        ),
+        (
+            "POST",
             "/api/auth/nostr",
             "login: the body is itself a signed Nostr event",
         ),
@@ -443,6 +448,22 @@ mod tests {
             "a non-GET route under a public prefix needs a reason in OPEN_WRITES, or a prefix \
              the gate protects"
         );
+    }
+
+    /// A retired route says it is gone, whoever asks: an unsigned caller is not
+    /// sent to look for a fault in its credentials first (ADR-2116).
+    #[actix_web::test]
+    async fn the_retired_proposal_route_says_it_is_gone_to_an_unsigned_caller() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = test::init_service(App::new().configure(mount_all(dir.path()).await)).await;
+        let request = test::TestRequest::post()
+            .uri("/api/ontology-agent/propose")
+            .to_request();
+        let status = match test::try_call_service(&app, request).await {
+            Ok(reply) => reply.status(),
+            Err(e) => e.as_response_error().status_code(),
+        };
+        assert_eq!(status, 410);
     }
 
     /// The gate is in front of the tree the server mounts, whatever the handler behind it does.
