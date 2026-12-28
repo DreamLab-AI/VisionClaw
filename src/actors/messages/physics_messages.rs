@@ -411,6 +411,7 @@ pub struct ForceResumePhysics {
 #[derive(Message, Debug, Clone, Copy, PartialEq, Eq)]
 #[rtype(result = "()")]
 pub struct HoldExpired {
+    /// Its number now. The orchestrator may know the node by an older one.
     pub node_id: u32,
     pub holder: u64,
 }
@@ -654,6 +655,9 @@ pub struct PhysicsStepCompleted {
     /// and none was just let go. Low energy alone does not say so, as a change can begin slowly.
     /// Only then may the orchestrator pause a layout that has settled (ADR-2169).
     pub may_rest: bool,
+    /// The speed of the fastest node. The mean energy of a large graph hides a single one that is
+    /// still on its way, such as a node just let go.
+    pub fastest: f32,
 }
 
 /// Sent by PhysicsOrchestratorActor to ForceComputeActor to wire up the

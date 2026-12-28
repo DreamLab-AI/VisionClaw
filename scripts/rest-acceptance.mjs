@@ -7,6 +7,7 @@
 //   3. one person takes a node: it moves for both, and the graph answers;
 //   4. a second person takes another; when the first lets go the layout goes on, also while the
 //      second hand is still; when both have let go it comes to rest again;
+//      a node dropped far away is home before the layout rests;
 //   5. two people wake it at the same moment, and one of them drops out;
 //   6. a changed force, layout mode or reset starts it, and it comes to rest again;
 //   7. with the switch off it goes on for ever, and with the switch on it rests.
@@ -155,6 +156,25 @@ try {
   b.open();
   await comesToRest('when both have let go');
 
+  // A node with one link, dropped far away: it must be home before the layout rests. A pin on
+  // another node wakes it without changing a force, so what still moves then had been cut short.
+  const leaf = shared.filter((id) => id !== hub && id !== far && links.get(id).size > 0)
+    .reduce((a, b) => (links.get(b).size < links.get(a).size ? b : a));
+  a = new Hand(A, leaf);
+  await a.move([150, 0, 0]);
+  a.open();
+  await comesToRest('after a node was dropped far away');
+  const places = new Map([...A.pos].map(([id, at]) => [id, [...at]]));
+  const [x, y, z] = A.pos.get(far);
+  A.send({ type: 'nodePin', data: { nodeId: far, position: { x, y, z } } });
+  await sleep(200);
+  A.send({ type: 'nodeUnpin', data: { nodeId: far } });
+  await sleep(1000);
+  check('a pin starts it', !(await state()).rests, 'running a second later');
+  await comesToRest('after a pin was set and taken off');
+  const further = distance(A.pos.get(leaf), places.get(leaf));
+  check('the dropped node had come home before it rested', further < 3, `it went ${further.toFixed(2)} further, ${distance(places.get(leaf), a.at).toFixed(1)} from where it was dropped`);
+
   // 5. Both at once, and one connection drops.
   a = new Hand(A, hub);
   b = new Hand(B, far);
@@ -188,6 +208,9 @@ try {
   await sleep(5000);
   const on = await stepsIn(1000);
   check('with the switch off it goes on', on > 20, `${on} steps in 1 s, 5 s later`);
+  await call('POST', '/api/settings/physics/reset-layout');
+  const kept = (await call('GET', '/api/settings/physics')).autoPause.pauseOnEquilibrium;
+  check('a reset leaves the switch off', kept === false, `pauseOnEquilibrium ${kept}`);
   await rest(true);
   await comesToRest('with the switch on');
 } catch (error) {

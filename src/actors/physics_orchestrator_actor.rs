@@ -679,8 +679,9 @@ impl PhysicsOrchestratorActor {
     }
 
     /// Pause a layout that has settled (`autoPause.pauseOnEquilibrium`). Called for each finished
-    /// step, so that no step is under way when it pauses. `may_rest`: see `PhysicsStepCompleted`.
-    fn check_equilibrium_and_auto_pause(&mut self, may_rest: bool) {
+    /// step, so that no step is under way when it pauses. `may_rest` and `fastest`: see
+    /// `PhysicsStepCompleted`.
+    fn check_equilibrium_and_auto_pause(&mut self, may_rest: bool, fastest: f32) {
         let node_count = self
             .graph_data_ref
             .as_ref()
@@ -735,6 +736,7 @@ impl PhysicsOrchestratorActor {
 
         let is_equilibrium = if let Some(ref stats) = self.physics_stats {
             stats.kinetic_energy < energy_threshold
+                && fastest < config.equilibrium_velocity_threshold
         } else {
             false
         };
@@ -1036,7 +1038,11 @@ impl Handler<crate::actors::messages::HoldExpired> for PhysicsOrchestratorActor 
     type Result = ();
 
     fn handle(&mut self, msg: crate::actors::messages::HoldExpired, _ctx: &mut Self::Context) {
-        self.held_nodes.remove(&(msg.node_id, msg.holder));
+        if !self.held_nodes.remove(&(msg.node_id, msg.holder)) {
+            // The graph was renumbered during the drag. What else this person still holds is on the
+            // GPU actor's own list, which the pause asks too.
+            self.held_nodes.retain(|(_, holder)| *holder != msg.holder);
+        }
     }
 }
 
@@ -1689,7 +1695,7 @@ impl Handler<crate::actors::messages::PhysicsStepCompleted> for PhysicsOrchestra
             && self.simulation_params.enabled
             && !msg.skipped
         {
-            self.check_equilibrium_and_auto_pause(msg.may_rest);
+            self.check_equilibrium_and_auto_pause(msg.may_rest, msg.fastest);
             if self.simulation_params.is_physics_paused {
                 return;
             }
@@ -2139,7 +2145,7 @@ mod tests {
             num_edges: 0,
         });
         actor.simulation_params.equilibrium_stability_counter = 99;
-        actor.check_equilibrium_and_auto_pause(true);
+        actor.check_equilibrium_and_auto_pause(true, 0.0);
         assert!(
             actor.simulation_params.is_physics_paused,
             "control: with nothing held, rest latches the pause"
@@ -2147,7 +2153,7 @@ mod tests {
         actor.simulation_params.is_physics_paused = false;
         actor.simulation_params.equilibrium_stability_counter = 99;
         actor.held_nodes.insert((1, 1));
-        actor.check_equilibrium_and_auto_pause(true);
+        actor.check_equilibrium_and_auto_pause(true, 0.0);
         assert!(
             !actor.simulation_params.is_physics_paused,
             "the graph must not pause while a hand holds a node"
@@ -2745,6 +2751,7 @@ mod freeze_switch_tests {
                 kinetic_energy: f64::MAX,
                 skipped: false,
                 may_rest: false,
+                fastest: f32::INFINITY,
             })
             .await
             .unwrap();
@@ -2784,6 +2791,7 @@ mod freeze_switch_tests {
                         kinetic_energy: f64::NAN,
                         skipped: false,
                         may_rest: false,
+                        fastest: f32::INFINITY,
                     })
                     .await
                     .unwrap();
@@ -2864,6 +2872,15 @@ mod freeze_switch_tests {
 
     /// Steps that left the graph still, as the GPU actor reports them.
     async fn finish_steps(addr: &Addr<PhysicsOrchestratorActor>, times: u32, may_rest: bool) {
+        finish_steps_at(addr, times, may_rest, 0.05).await
+    }
+
+    async fn finish_steps_at(
+        addr: &Addr<PhysicsOrchestratorActor>,
+        times: u32,
+        may_rest: bool,
+        fastest: f32,
+    ) {
         use crate::actors::messages::PhysicsStepCompleted;
         for _ in 0..times {
             addr.send(PhysicsStepCompleted {
@@ -2873,6 +2890,7 @@ mod freeze_switch_tests {
                 kinetic_energy: 1e-5,
                 skipped: false,
                 may_rest,
+                fastest,
             })
             .await
             .unwrap();
@@ -2998,6 +3016,33 @@ mod freeze_switch_tests {
         assert_eq!(steps_over_a_while(&addr).await, 0, "and it stays at rest");
         hand(&addr, 2, 20, Dragged).await;
         assert!(steps_over_a_while(&addr).await > 0, "the second wakes it");
+    }
+
+    /// One node on its way back hardly counts in the mean energy of a large graph.
+    #[actix::test]
+    async fn a_layout_does_not_rest_while_one_node_still_moves() {
+        let (addr, _gpu) = resting().await;
+        hand(&addr, 1, 10, NodeInteractionType::Dragged).await;
+        hand(&addr, 1, 10, NodeInteractionType::Released).await;
+        finish_steps_at(&addr, 60, true, 1.5).await;
+        assert!(!rests(&addr).await);
+        finish_steps(&addr, 30, true).await;
+        assert!(rests(&addr).await);
+    }
+
+    /// The engine lets go of a silent hand by itself and says so, under the node's new number too.
+    #[actix::test]
+    async fn a_hold_that_ran_out_after_a_renumbering_lets_the_layout_rest() {
+        let (addr, _gpu) = resting().await;
+        hand(&addr, 1, 10, NodeInteractionType::Dragged).await;
+        hand(&addr, 2, 20, NodeInteractionType::Dragged).await;
+        let ran_out = |node_id, holder| crate::actors::messages::HoldExpired { node_id, holder };
+        addr.send(ran_out(7, 10)).await.unwrap();
+        finish_steps(&addr, 30, true).await;
+        assert!(!rests(&addr).await, "the other person's hold stays");
+        addr.send(ran_out(2, 20)).await.unwrap();
+        finish_steps(&addr, 30, true).await;
+        assert!(rests(&addr).await);
     }
 
     /// A connection that drops, and a hold that ran out, count as let go.

@@ -1675,12 +1675,13 @@ pub async fn delete_profile(
 /// and an operator who switched the constraints off and then reset a collapsed layout must not
 /// get them back. Their strength is tuning and resets. The freeze switch (`enabled`) is kept for
 /// the same reason: only the switch itself ends a freeze, so a reset of a frozen layout places the
-/// nodes afresh and leaves them still.
+/// nodes afresh and leaves them still. "Rest when settled" is a choice too (ADR-2169 item 16).
 pub(crate) fn reset_document_for(stored: Option<&PhysicsSettings>) -> PhysicsSettings {
     let mut doc = reset_document(stored.map(|p| p.layout_mode).unwrap_or_default());
     if let Some(p) = stored {
         doc.ontology_constraints_enabled = p.ontology_constraints_enabled;
         doc.enabled = p.enabled;
+        doc.auto_pause.pause_on_equilibrium = p.auto_pause.pause_on_equilibrium;
     }
     doc
 }
@@ -2584,6 +2585,18 @@ mod reset_layout_mode_tests {
             assert_eq!(sim.enabled, enabled, "and that is what the device is sent");
         }
         assert!(reset_document_for(None).enabled);
+    }
+
+    #[test]
+    fn the_reset_leaves_rest_when_settled_as_it_is() {
+        for on in [false, true] {
+            let mut stored = PhysicsSettings::default();
+            stored.auto_pause.pause_on_equilibrium = on;
+            stored.auto_pause.equilibrium_check_frames = 7;
+            let kept = reset_document_for(Some(&stored)).auto_pause;
+            assert_eq!(kept.pause_on_equilibrium, on);
+            assert_eq!(kept.equilibrium_check_frames, 30, "a tuning value resets");
+        }
     }
 
     #[test]

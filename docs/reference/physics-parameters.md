@@ -372,11 +372,12 @@ steps of a settled layout until something changes it (ADR-2169 item 16).
 |---|---|---|
 | `autoPause.pauseOnEquilibrium` | **true** | the switch |
 | `autoPause.equilibriumEnergyThreshold` | **0.01** | mean kinetic energy below which a step counts as still |
+| `autoPause.equilibriumVelocityThreshold` | **0.1** | speed the fastest node has to stay below |
 | `autoPause.equilibriumCheckFrames` | **30** | still steps in a row before it rests; 50 times as many for a graph without links |
 
-Steps are counted only while nothing is under way: no wake being worked in, no node held, and not in the 2 s after
-a release. Taking hold of a node, a changed force, mode, constraint, pin or community setting, a new graph, a reset
-and switching physics on all start it again. `autoPause.enabled`, `equilibriumVelocityThreshold` and
+Steps are counted only while nothing is under way: no wake being worked in, no node held, no search for
+communities, and not in the 2 s after a release. A layout reset keeps the switch and resets the numbers. Taking hold of a node, a changed force, mode, constraint, pin or community setting, a new graph, a reset
+and switching physics on all start it again. `autoPause.enabled` and
 `resumeOnInteraction` are kept in stored documents and read by nothing.
 
 `GET /api/graph/settlement` then says `physicsRunning` false, `isSettled` true and `switchedOff` false; with physics
