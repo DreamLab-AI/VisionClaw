@@ -1,7 +1,10 @@
 //! The structural subclass closure — a faithful port of
 //! `pipeline/reason.py::compute_closure`.
 //!
-//! This is **not** the reasoner. Whelk computes the EL++ closure that
+//! This is **not** the reasoner, except where the corpus defines a class
+//! (ADR-2124): a walk over `is-a` cannot reach a membership that follows from a
+//! definition, so the build adds Whelk's entailments with [`compute_with`].
+//! Otherwise: Whelk computes the EL++ closure that
 //! `ontology-inferred.ttl` carries (see [`crate::whelk`]); this module
 //! reproduces the Python pipeline's plain transitive `subClassOf` BFS because
 //! `scaffold-index.json`'s `sup` / `isup` fields encode its exact *ordering*,
@@ -85,6 +88,16 @@ impl Closure {
 /// already been applied to `pages`.
 #[must_use]
 pub fn compute(corpus: &Corpus) -> Closure {
+    compute_with(corpus, &[])
+}
+
+/// [`compute`], with the reasoner's `(sub, sup)` entailments between graph
+/// addresses added after
+/// the walked ancestors, alphabetically, wherever the walk did not reach them.
+/// They are inferred superclasses, never direct parents, and relations are
+/// inherited through them as through any other ancestor.
+#[must_use]
+pub fn compute_with(corpus: &Corpus, entailed: &[(String, String)]) -> Closure {
     let mut closure = Closure::default();
     let mut class_by_slug: IndexMap<String, &ClassRecord> = IndexMap::new();
     let mut parent_map: IndexMap<String, Vec<String>> = IndexMap::new();
@@ -177,8 +190,42 @@ pub fn compute(corpus: &Corpus) -> Closure {
         closure.ancestors.insert(slug.clone(), ordered);
     }
 
+    add_entailed(&class_by_slug, &mut closure, entailed);
     compute_inherited(&class_by_slug, &mut closure);
     closure
+}
+
+fn add_entailed(
+    class_by_slug: &IndexMap<String, &ClassRecord>,
+    closure: &mut Closure,
+    entailed: &[(String, String)],
+) {
+    // The reasoner speaks of the graph's HTTP addresses, so each class is found
+    // by the address the emitter gives it.
+    let slug_of: HashMap<String, &String> = class_by_slug
+        .iter()
+        .map(|(slug, record)| (crate::build::turtle::iri_to_uri(&record.iri), slug))
+        .collect();
+    let mut pairs: Vec<(String, String)> = entailed
+        .iter()
+        .filter_map(|(sub, sup)| Some(((*slug_of.get(sub)?).clone(), (*slug_of.get(sup)?).clone())))
+        .filter(|(sub, sup)| sub != sup)
+        .collect();
+    pairs.sort();
+    for (sub, sup) in pairs {
+        let Some(ancestors) = closure.ancestors.get_mut(&sub) else {
+            continue;
+        };
+        if ancestors.contains(&sup) {
+            continue;
+        }
+        ancestors.push(sup.clone());
+        closure
+            .inferred_superclasses
+            .entry(sub)
+            .or_default()
+            .push(sup);
+    }
 }
 
 fn compute_inherited(class_by_slug: &IndexMap<String, &ClassRecord>, closure: &mut Closure) {

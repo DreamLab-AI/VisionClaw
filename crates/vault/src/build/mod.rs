@@ -338,7 +338,6 @@ pub fn run(options: &Options, vocab: &Vocabulary) -> anyhow::Result<Report> {
     let excluded = projection::excluded_identities(&pages_dir)?;
     let corpus = projection::project(&raw, &excluded)?;
 
-    let structural = closure::compute(&corpus);
     let backlinks = indexes::backlink_index(&corpus);
     let roster = options
         .vault_root
@@ -367,6 +366,14 @@ pub fn run(options: &Options, vocab: &Vocabulary) -> anyhow::Result<Report> {
         unsatisfiable_message(&reasoning)
     );
     let generated = now_iso();
+
+    // Without a definition the walk is the whole taxonomy, and its order is
+    // what `scaffold-index.json` has always carried.
+    let structural = if reasoning.defined_classes > 0 {
+        closure::compute_with(&corpus, &reasoning.inferred)
+    } else {
+        closure::compute(&corpus)
+    };
 
     let class_count = corpus.public_classes().count();
     let page_count = corpus.records.len();
@@ -1209,6 +1216,16 @@ scalars:
         let asserted = std::fs::read_to_string(www.join("ontology.ttl")).unwrap();
         assert!(asserted.contains("owl:equivalentClass"), "{asserted}");
         assert!(!asserted.contains("ngm:gripping-robot ;\n    rdfs:subClassOf"));
+        // The membership is an inferred link of the bundle too, not only a
+        // triple of the reasoner's file.
+        let scaffold: Value =
+            read_artifact(&dir.path().join("www"), "data/scaffold-index.json").unwrap();
+        let isup = &scaffold["classes"]["arm"]["isup"];
+        assert_eq!(isup, &serde_json::json!(["gripping-robot"]), "{isup}");
+        assert_eq!(
+            scaffold["classes"]["arm"]["sup"],
+            serde_json::json!(["robot"])
+        );
     }
 
     #[test]
