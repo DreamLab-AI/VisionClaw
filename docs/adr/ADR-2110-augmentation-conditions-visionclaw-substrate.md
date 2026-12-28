@@ -332,7 +332,7 @@ The FR2.2 gate now also runs on the forum's own terms. A signed kind-31403 is re
 
 **Differs**
 
-- Risk and confidence also stand above the controls, in the list of the proposal's fields (`AcspCaseQueue.tsx:691`, `:716`). (VC-REVIEW-CARD-SCORES)
+- Risk and confidence also stand above the controls, in the list of the proposal's fields (`AcspCaseQueue.tsx:691`, `:716`). (VC-REVIEW-CARD-SCORES) *(Settled on 2026-12-28: the card sets the proposal's own scores aside from the fields and shows them below the controls; see `brokerCaseQueue.ts`.)*
 - HITL Precision reads each case's newest decision row, not its closing one, so a later recommendation can take its place. (VC-HITL-PRECISION-ROWS) *(Settled at `3adb41e66`; see "Read since".)*
 
 The decision is not changed by this note. The ids are rows of the open-work register.

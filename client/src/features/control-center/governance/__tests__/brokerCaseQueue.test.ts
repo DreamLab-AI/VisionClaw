@@ -83,6 +83,7 @@ describe('toCaseView', () => {
       proposedBy: 'did:nostr:aaaa',
       // FR2.3: the whole payload rides along so the card can render it in full.
       proposal: { target_path: 'pages/foo.md', content: 'body', proposed_by: 'did:nostr:aaaa' },
+      scores: [],
     });
   });
 
