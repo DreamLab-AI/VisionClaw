@@ -90,6 +90,10 @@ The React component and tests live under
 `client/src/features/ontology/components/TaskInspector.tsx` and
 `__tests__/TaskInspector.test.tsx`. No ontology REST response changes.
 
+## Note — 2026-12-28: `/read` and `/validate` carry the labels
+
+`/read` and `/validate` answer with `scope` (closure, generation, whether inference is loaded), and `/read` lists `ontology_metadata.parents`, each parent with its basis. Both are additions; `parent_classes` and every other field are unchanged.
+
 ## Last check
 
 **Checked clause by clause on 2026-12-26 at `2092e3cfe`.** **The code differs from this record in the points below.** 4 clauses hold, 2 differ, 1 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.

@@ -105,6 +105,10 @@ pub struct StatusResponse {
     pub service: String,
     pub status: String,
     pub capabilities: Vec<String>,
+    /// ADR-2128 decision 2: the ontology version loaded (`generation`), for a
+    /// caller to compare with the one another service reports.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scope: Option<AnswerScope>,
 }
 
 // ---------- Handlers ----------
@@ -178,7 +182,8 @@ pub async fn answer_read_note(
         Ok(note) => {
             ok_json!(serde_json::json!({
                 "success": true,
-                "note": note
+                "note": note,
+                "scope": query_service.answer_scope().await
             }))
         }
         Err(e) => failed("Read note failed", e),
@@ -358,7 +363,8 @@ pub async fn answer_validate(
         "valid": all_errors.is_empty(),
         "errors": all_errors,
         "hints": all_hints,
-        "axiom_count": req.axioms.len()
+        "axiom_count": req.axioms.len(),
+        "scope": query_service.answer_scope().await
     }))
 }
 
@@ -424,8 +430,15 @@ pub async fn answer_check(
 }
 
 /// GET /ontology-agent/status — Service health and capability listing
-pub async fn status() -> Result<HttpResponse, Error> {
+pub async fn status(
+    query_service: Option<web::Data<Arc<OntologyQueryService>>>,
+) -> Result<HttpResponse, Error> {
+    let scope = match query_service {
+        Some(service) => Some(service.answer_scope().await),
+        None => None,
+    };
     ok_json!(StatusResponse {
+        scope,
         service: "ontology-agent".to_string(),
         status: "healthy".to_string(),
         capabilities: vec![
@@ -613,6 +626,54 @@ mod hidden_class_tests {
                 object: "mv:Agent".to_string(),
             }],
         }
+    }
+
+    /// ADR-2127: every parent `/read` names carries its basis, and `/read` and `/validate`
+    /// say that they were answered under the open world, at which generation.
+    #[tokio::test]
+    async fn read_and_validate_label_their_answers() {
+        let s = service(false).await;
+        let open = serde_json::json!({
+            "closure": "open",
+            "generation": "urn:gen:hidden-class-tests",
+            "inference_loaded": true
+        });
+        let read = reply(
+            answer_read_note(&s, read("mv:Organization"), &HiddenClasses::none()).await,
+            &[],
+        )
+        .await;
+        assert_eq!(read.1["data"]["scope"], open, "{}", read.1);
+        assert_eq!(
+            read.1["data"]["note"]["ontology_metadata"]["parents"],
+            serde_json::json!([{ "iri": "mv:Agent", "basis": "asserted" }])
+        );
+        let valid = reply(
+            answer_validate(&s, validate_req("mv:Organization"), &HiddenClasses::none()).await,
+            &[],
+        )
+        .await;
+        assert_eq!(valid.1["data"]["scope"], open, "{}", valid.1);
+    }
+
+    /// ADR-2128 decision 2: the status route names the ontology version loaded.
+    #[actix_web::test]
+    async fn status_names_the_generation_loaded() {
+        let query_service = web::Data::new(Arc::new(service(false).await));
+        let app = actix_web::test::init_service(
+            actix_web::App::new()
+                .app_data(query_service)
+                .configure(configure_ontology_agent_routes),
+        )
+        .await;
+        let request = actix_web::test::TestRequest::get()
+            .uri("/ontology-agent/status")
+            .to_request();
+        let body: serde_json::Value = actix_web::test::call_and_read_body_json(&app, request).await;
+        assert_eq!(
+            body["data"]["scope"]["generation"], "urn:gen:hidden-class-tests",
+            "{body}"
+        );
     }
 
     #[tokio::test]

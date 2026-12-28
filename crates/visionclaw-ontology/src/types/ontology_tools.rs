@@ -258,6 +258,17 @@ pub struct OntologyMetadata {
     pub maturity: String,
     pub status: String,
     pub parent_classes: Vec<String>,
+    /// [`Self::parent_classes`] again, each with how it is known (ADR-2127).
+    #[serde(default)]
+    pub parents: Vec<ParentClass>,
+}
+
+/// A parent of a class and the basis of that subsumption.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ParentClass {
+    pub iri: String,
+    #[serde(default)]
+    pub basis: FactBasis,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -797,6 +797,16 @@ impl OntologyQueryService {
                 maturity: class.maturity.clone().unwrap_or_default(),
                 status: class.status.clone().unwrap_or_default(),
                 parent_classes: class.parent_classes.clone(),
+                // Authored parents: the closure's further ancestors are the
+                // inferred axioms above.
+                parents: class
+                    .parent_classes
+                    .iter()
+                    .map(|parent| ParentClass {
+                        iri: parent.clone(),
+                        basis: FactBasis::Asserted,
+                    })
+                    .collect(),
             },
             whelk_axioms,
             related_notes,
