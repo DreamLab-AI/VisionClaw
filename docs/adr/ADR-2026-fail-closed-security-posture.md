@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 7e3f4b48eb2754f1f1d01fb30622f603f84175a9
+verified_commit: 19027a6b46019addf48fe914c0a6079ede7779b9
 verified_paths: [src/middleware/rbac_gate.rs, src/main.rs, src/services/role_store.rs]
 owner: jjohare
 review_trigger: any new security-relevant env flag, or a request to soften the release boot-abort to a warning
@@ -123,6 +123,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - **`d40acfde3`.** `src/main.rs` adds one filter to the log (`src/utils/log_filter.rs`), which keeps debug and trace lines of two libraries out unless `RUST_LOG` names them. The defaults of the flags, the refusal of a store without an owner and the check of the release environment did not change, and no variable left the startup checks. The difference recorded on 2026-12-26 stands. The other clauses hold.
 - **`530709ae7`, the class of a case leaves the log.** `main.rs` gives the log's writer one more step (`log_filter::without_case_names`), which replaces the class in the id of an elevation case. The check of the release environment still runs before it and writes to stderr. No flag, default or exit code changed.
 - **`7e3f4b48e`, the profile's pins are checked (read on 2026-12-28).** `main.rs` asserts the profile just after the data directory is claimed, before any store is opened. A release build under a declared profile now refuses to start unless `APP_ENV` is `production` (`c5d919dbf`), and one with no profile was already refused, so the `APP_ENV` half of the difference of 2026-12-26 is settled for release builds. Its other half, signed proposals, was settled at `9ec74c381`: signatures are required unless the setting says no (`proposal_spine.rs`, ADR-2274). The defaults of the flags, the refusal of a store without an owner and the release environment check did not change. The clauses hold.
+- **`19027a6b4`, the retired proposal route (read on 2026-12-28).** `rbac_gate.rs` gains one exception: `POST /api/ontology-agent/propose`, that method and path alone, needs no sign-in, because it only answers 410 (`26f1ba536`). No flag, default, role fallback or start-up check changed. The clauses hold.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

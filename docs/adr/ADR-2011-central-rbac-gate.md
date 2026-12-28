@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []                   # legacy ADR-011/ADR-142 distilled — not in this tree; see lineage
 superseded_by: []
-verified_commit: 7e3f4b48eb2754f1f1d01fb30622f603f84175a9
+verified_commit: 19027a6b46019addf48fe914c0a6079ede7779b9
 verified_paths: [src/middleware/rbac_gate.rs, src/utils/auth.rs]
 owner: jjohare
 review_trigger: addition of an /api sub-scope with a distinct auth requirement, or any change to the public-prefix allowlist
@@ -128,6 +128,7 @@ Amendment 2026-11-20, re-verified at b188b0397 (`git diff 493148a3c..b188b0397 -
 **Read since, on 2026-12-28.** Only what had changed in the cited files was read, not every clause again. What a line says of a commit holds for that commit.
 
 - **`7e3f4b48e`, two sockets withdrawn (read on 2026-12-28).** `src/utils/auth.rs` changes one string in a proxy test, to the location nginx now lists. An upgrade to `/ws/mcp-relay` or `/api/multi-mcp/ws` now passes the listed-sockets filter and is answered 410 (ADR-2238, `src/middleware/listed_sockets.rs`); no upgrade is made, and any other unlisted route is still answered 400. The gate is unchanged. The decision holds.
+- **`19027a6b4`, the retired proposal route (read on 2026-12-28).** `rbac_gate.rs` gains one exception: `POST /api/ontology-agent/propose`, that method and path alone, needs no sign-in, because it only answers 410 (`26f1ba536`). The route changes nothing, so no mutation is admitted below `WriteGraph` and no other write or admin path changed level. It is a public method and path outside the whole-segment prefix list, as the socket routes are. The decision holds.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

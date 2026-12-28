@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 7e3f4b48eb2754f1f1d01fb30622f603f84175a9
+verified_commit: 19027a6b46019addf48fe914c0a6079ede7779b9
 verified_paths: [src/handlers/ontology_agent_handler.rs, tests/rec1_route_guard.rs, crates/vault/src/main.rs, crates/vault/src/propose.rs]
 owner: jjohare
 review_trigger: "the first caller reported still POSTing to /api/ontology-agent/propose; any change to the 410 body, or any new HTTP ontology write route"
@@ -96,8 +96,8 @@ The branch `fix/golden-thread-2026-12-20` closed one gap next to this and did no
 
 **Differs**
 
-- `POST /api/ontology-agent/propose` answers 410 only to callers who may write. The gate answers the others 401 or 403 first. (VC-PROPOSE-BEHIND-GATE)
-- So callers are told that their credentials are the problem, which this record set out to avoid. (VC-PROPOSE-BEHIND-GATE)
+- `POST /api/ontology-agent/propose` answers 410 only to callers who may write. The gate answers the others 401 or 403 first. (VC-PROPOSE-BEHIND-GATE) *(Settled at `26f1ba536`; see "Read since".)*
+- So callers are told that their credentials are the problem, which this record set out to avoid. (VC-PROPOSE-BEHIND-GATE) *(Settled at `26f1ba536`; see "Read since".)*
 
 The decision is not changed by this note. The ids are rows of the open-work register.
 
@@ -117,6 +117,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - **`e3a1adb8e`, vault follow-ups.** `crates/vault/src/{main,propose}.rs`: a proposal names hidden characters, one of a whole page says what is known of it, and two more blockers stop a diff that touches a review. The way is still the one of this record: `vault propose` posts a kind-31402, a person decides with a 31403, `vault apply` writes. No route of the server changed. The clauses hold.
 - **`38d8389ec`, the fifth read.** `crates/vault/src/propose.rs`: the lines a whole-page proposal lists as signed by nobody are worked out by a function of `vault-core`, which `vault apply` uses too. What is proposed, how it is decided and who writes are the same, and no route of the server changed. The clauses hold.
 - **`7e3f4b48e`, the generation on read answers (2026-12-28).** `ontology_agent_handler.rs` now gives `scope` on `/read`, `/validate` and `/status`, with the generation for signed-in callers only. All are still read routes, `/propose` and its 410 did not change, and `ontology_propose` is still out of the capability list. The clauses hold, with the points under **Differs**.
+- **`19027a6b4`, 410 to every caller; no expiry (read on 2026-12-28).** The two points under **Differs** are settled at `26f1ba536`: the role gate lets `POST /api/ontology-agent/propose` through, so every caller is answered 410 (clause 1), with a test at the gate. `crates/vault/src/propose.rs` no longer stamps an expiry; `vault propose` posts a kind-31402 as before. The clauses hold.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 
