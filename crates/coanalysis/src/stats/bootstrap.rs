@@ -51,7 +51,7 @@ pub struct Plan {
 }
 
 impl Default for Plan {
-    /// The draft's values: `B` = [`REPLICATES`], the AUC, and `K` = [`TOP_K`].
+    /// The registered values: `B` = [`REPLICATES`], the AUC, and `K` = [`TOP_K`].
     fn default() -> Self {
         Self {
             replicates: REPLICATES,

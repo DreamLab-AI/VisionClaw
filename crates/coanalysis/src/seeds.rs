@@ -1,4 +1,4 @@
-//! One generator per purpose (`PROTOCOL-DRAFT.md` section 12).
+//! One generator per purpose (`PROTOCOL.md` section 12).
 //!
 //! A purpose such as `bootstrap` or `shuffle/S1/0` seeds a ChaCha20 generator
 //! with SHA-256 of `coanalysis-1|<master>|<purpose>`. Work that is split over
@@ -12,8 +12,14 @@ use sha2::{Digest, Sha256};
 /// Name of the run, the first part of every seed text.
 pub const RUN: &str = "coanalysis-1";
 
-/// Master seed of the draft protocol.
+/// Master seed of the protocol.
 pub const MASTER: u64 = 20_261_228;
+
+/// Purpose of the shuffle of the eligible pairs (section 4.4).
+pub const SAMPLE: &str = "sample";
+
+/// Purpose of every draw of the matching (section 5).
+pub const MATCH: &str = "match";
 
 /// Purpose of the page bootstrap (section 9).
 pub const BOOTSTRAP: &str = "bootstrap";
@@ -31,7 +37,7 @@ pub struct Seeds {
 }
 
 impl Default for Seeds {
-    /// The draft's master seed, [`MASTER`].
+    /// The protocol's master seed, [`MASTER`].
     fn default() -> Self {
         Self::new(MASTER)
     }

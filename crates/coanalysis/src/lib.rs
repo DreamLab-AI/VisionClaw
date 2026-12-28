@@ -10,7 +10,7 @@
 //! * [`inferred`] is the only part that uses `crates/vault`.
 //! * [`report`] renders the counts as Markdown.
 //!
-//! Three modules carry the statistics of `PROTOCOL-DRAFT.md`. They take plain
+//! Three modules carry the statistics of `PROTOCOL.md`. They take plain
 //! indices and scores, read no file and know nothing of [`corpus`]:
 //!
 //! * [`seeds`] gives each purpose its own generator.
