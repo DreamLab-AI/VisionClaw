@@ -2432,9 +2432,29 @@ mod tests {
 
             /// A stored case with its signed request in the journal.
             async fn open(&self, old: bool, class: FrontierCandidate) -> (StoredProposal, Event) {
+                self.open_with_parents(old, class, &[]).await
+            }
+
+            async fn open_with_parents(
+                &self,
+                old: bool,
+                class: FrontierCandidate,
+                parents: &[&str],
+            ) -> (StoredProposal, Event) {
                 let priority = ActionPriority::Medium;
-                let (spec, pending) =
+                let (mut spec, mut pending) =
                     ElevationActor::case_for(&class, DRAFT_AUTHOR, None, priority, 1, None);
+                if !parents.is_empty() {
+                    let links = parents
+                        .iter()
+                        .map(|iri| format!("  - \"[[{iri}]]\"\n"))
+                        .collect::<String>();
+                    pending.draft =
+                        pending
+                            .draft
+                            .replacen("---\n", &format!("---\nis-a:\n{links}"), 1);
+                    spec.request.fields[DRAFT_DIGEST_FIELD] = json!(draft_digest(&pending.draft));
+                }
                 let mut case = ElevationActor::pending_proposal(&spec, &pending);
                 if old {
                     case.proposal_json.as_object_mut().unwrap().remove(SEEN_BY);
@@ -2500,9 +2520,20 @@ mod tests {
 
             async fn apply_to(
                 &self,
+                target: (GitHubPRService, &dyn Fn() -> Vec<serde_json::Value>),
+                case: &StoredProposal,
+                look: &Views,
+            ) -> (String, String, String) {
+                self.apply_with_base(target, case, look, Some(probe_base(false).await))
+                    .await
+            }
+
+            async fn apply_with_base(
+                &self,
                 (pr, sent): (GitHubPRService, &dyn Fn() -> Vec<serde_json::Value>),
                 case: &StoredProposal,
                 look: &Views,
+                base: Option<Arc<dyn OntologyRepository>>,
             ) -> (String, String, String) {
                 let relay = Client::new(Keys::generate());
                 relay.add_relay(&self.relay_url).await.unwrap();
@@ -2512,7 +2543,7 @@ mod tests {
                 let applying = Applying {
                     repo: &self.repo,
                     acsp: &self.acsp,
-                    base: Some(probe_base(false).await),
+                    base,
                     look,
                     forum: LiveForum::new(
                         Some(&self.api),
@@ -2553,6 +2584,53 @@ mod tests {
                 }
                 _ => String::new(),
             }
+        }
+
+        #[actix_rt::test]
+        async fn gate_failure_preserves_approval_and_retry_checks_the_gate_again() {
+            let world = World::new().await;
+            let (pending, request) = world
+                .open_with_parents(false, tide_table(), &["urn:test:A", "urn:test:B"])
+                .await;
+            let id = pending.case_id;
+            assert!(world
+                .repo
+                .stamp_request(&id, &request.id.to_hex())
+                .await
+                .unwrap());
+            assert!(world.sign(&id, &request).await);
+            let mut case = world.case(&id).await;
+            for _ in 0..2 {
+                let (pr, sent) = fake();
+                let (status, reason, _) = world
+                    .apply_with_base(
+                        (pr, &sent),
+                        &case,
+                        &Views::of([view(&[])]),
+                        Some(probe_base(true).await),
+                    )
+                    .await;
+                assert_eq!(status, "failed", "{reason}");
+                assert!(reason.contains("WHELK_INCONSISTENT"), "{reason}");
+                assert!(sent().is_empty());
+                let decisions = world.repo.decisions_for(&id).await.unwrap();
+                assert_eq!(decisions.iter().filter(|d| d.attributed).count(), 1);
+                assert!(decisions.iter().any(
+                    |d| !d.attributed && d.broker_pubkey.as_deref() == Some(SYSTEM_WHELK_GATE)
+                ));
+                let (code, body) =
+                    crate::handlers::enrichment_proposals_handler::retry_application_body(
+                        &world.repo,
+                        &id,
+                        "tester",
+                    )
+                    .await;
+                assert_eq!(code, actix_web::http::StatusCode::OK, "{body}");
+                assert_eq!(body["status"], "approved");
+                case = world.case(&id).await;
+            }
+            let (status, reason, _) = world.apply(&case, &Views::of([view(&[])])).await;
+            assert_eq!(status, "elevating", "{reason}");
         }
 
         /// What is published is what was signed, byte for byte.

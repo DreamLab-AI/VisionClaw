@@ -1062,10 +1062,14 @@ pub fn cap_result_rows(
         truncated = true;
     }
     // Running serialised-byte fence, independent of the row cap above.
-    let mut est_bytes = 0usize;
+    // Reserve the fixed StandardResponse wrapper, timestamp, up to five
+    // row-count digits, flag and array brackets. Charge each comma too.
+    const ENVELOPE_RESERVE: usize = 256;
+    let mut est_bytes = ENVELOPE_RESERVE;
     let mut keep = rows.len();
     for (i, row) in rows.iter().enumerate() {
-        est_bytes += serde_json::to_string(row).map(|s| s.len()).unwrap_or(0);
+        let encoded = serde_json::to_vec(row).expect("string maps serialize to JSON");
+        est_bytes += usize::from(i != 0) + encoded.len();
         if est_bytes > MAX_SPARQL_RESULT_BYTES {
             keep = i;
             truncated = true;
@@ -1074,6 +1078,27 @@ pub fn cap_result_rows(
     }
     rows.truncate(keep);
     (rows, truncated)
+}
+
+#[actix_web::test]
+async fn sparql_byte_cap_includes_the_serialized_response() {
+    // Row JSON alone fits. The commas take the full response over budget.
+    let row = std::collections::HashMap::from([("v".to_string(), "x".repeat(1016))]);
+    assert_eq!(serde_json::to_vec(&row).unwrap().len(), 1024);
+    let (results, truncated) = cap_result_rows(vec![row; 8192]);
+    assert!(truncated);
+    let data = serde_json::json!({
+        "rowCount": results.len(),
+        "results": results,
+        "truncated": truncated,
+    });
+    let response = crate::ok_json!(data).unwrap();
+    let body = actix_web::body::to_bytes(response.into_body())
+        .await
+        .unwrap();
+    assert!(body.len() <= MAX_SPARQL_RESULT_BYTES);
+    let parsed: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(parsed["data"]["rowCount"], 8183);
 }
 
 pub async fn query_ontology(
