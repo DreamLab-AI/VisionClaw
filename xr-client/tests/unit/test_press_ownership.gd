@@ -349,3 +349,34 @@ func test_a_box_grip_keeps_the_other_hand_off_the_hud() -> void:
 	scene._update_hud_grab()
 	assert_eq(scene._hud_grab_controller, scene.right_controller, "positive control")
 	await _free(scene)
+
+
+# ADR-2263 decision 4: a headset on the table takes nothing up, by trigger, grip or hand.
+func test_nothing_new_is_grabbed_while_the_headset_is_not_worn() -> void:
+	var scene: Node3D = await _make_scene()
+	var p := _panel_centre(scene)
+	_aim(scene, RIGHT, p + Vector3(0.0, 0.05, 0.0), p + Vector3(0.0, 5.0, 0.0))
+	_step(scene, 2)
+	scene._on_worn(false)
+	assert_false(scene._begin_grab(RIGHT, &"knowledge", 11, Vector3.ZERO), "no node")
+	_grip(RIGHT, 0.9)
+	scene._update_presses()
+	scene._update_hud_grab()
+	assert_null(scene._hud_grab_controller, "no panel")
+	var v: Node3D = scene._volumes[&"ontology"]
+	scene.begin_box_grip(scene.right_controller, {"volume": &"ontology", "part": "frame",
+		"handle": -1, "distance": 1.0, "world_pos": v.global_position})
+	assert_null(scene._box_grab_ctrl, "no box")
+	scene._on_worn(true)
+	assert_true(scene._begin_grab(RIGHT, &"knowledge", 11, Vector3.ZERO), "positive control")
+	await _free(scene)
+
+
+func test_taking_the_headset_off_puts_down_the_panel() -> void:
+	var scene: Node3D = await _make_scene()
+	scene._hud_grab_controller = scene.right_controller
+	scene._box_pending_ctrl = scene.left_controller
+	scene._on_worn(false)
+	assert_null(scene._hud_grab_controller)
+	assert_null(scene._box_pending_ctrl)
+	await _free(scene)

@@ -802,7 +802,7 @@ func _update_box_grip(delta: float) -> void:
 		else:
 			drive_box_grip()
 		return
-	if _two_hand_active or _hud_grab_controller != null:
+	if not _worn or _two_hand_active or _hud_grab_controller != null:
 		_box_pending_ctrl = null
 		return
 	if _box_pending_ctrl != null:
@@ -845,7 +845,7 @@ func _ring_locked() -> bool:
 func begin_box_grip(ctrl: Node3D, hit: Dictionary) -> void:
 	if ctrl == null or hit.is_empty() or _arrangement == null:
 		return
-	if _ring_locked():
+	if not _worn or _ring_locked():
 		return
 	var vid := StringName(hit["volume"])
 	var v: Node3D = _volumes.get(vid, null)
@@ -3944,6 +3944,10 @@ func _on_worn(worn: bool) -> void:
 		# A headset that has been taken off holds nothing, and the room hears it now (ADR-2263).
 		_release_grab()
 		_end_two_hand()
+		_hud_grab_controller = null
+		_box_pending_ctrl = null
+		if _box_grab_ctrl != null:
+			_end_box_grip()
 		_state_wait = 0.0
 		_share_state(0.0)
 
@@ -4391,7 +4395,7 @@ func _update_hud_grab() -> void:
 	# While a two-hand graph gesture owns both grips, don't let a hand that drifts
 	# near the panel start a HUD grab (which would abort the gesture next frame).
 	# A box grip, pending or held, owns its hand and moves the box, not the panel.
-	if _two_hand_active or _box_grab_ctrl != null or _box_pending_ctrl != null:
+	if not _worn or _two_hand_active or _box_grab_ctrl != null or _box_pending_ctrl != null:
 		return
 	# Measure to the VISIBLE panel, not the HUD root: HudPanel sits ~0.7 m out on
 	# the root's local -Z, so a wand touching the panel is well beyond 0.4 m from
@@ -5024,6 +5028,8 @@ func _entered_volume() -> StringName:
 # through either, because the grab depth is measured at the old transform and each
 # drive would slide the node across server space (ADR-2172 F4).
 func _grab_locked() -> bool:
+	if not _worn:
+		return true  # ADR-2263: a headset that is taken off takes nothing up
 	# A glide to a node carries the hand, and a held node with it.
 	if _teleport_active or (_portals != null and _portals.is_transitioning()):
 		return true
