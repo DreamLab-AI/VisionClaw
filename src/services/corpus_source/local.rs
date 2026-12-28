@@ -5,6 +5,8 @@
 use async_trait::async_trait;
 use log::{debug, info};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
 
 use vault_core::roster::Roster;
 use vault_core::vocabulary::Vocabulary;
@@ -35,6 +37,8 @@ pub struct LocalDirectorySource {
     /// The same paths rendered with `/` separators, built once at
     /// construction so [`CorpusSource::base_paths`] can hand out a slice.
     slash_paths: Vec<String>,
+    /// How often a listing met something that is there and that nobody could look at.
+    incomplete: Arc<AtomicU64>,
 }
 
 impl LocalDirectorySource {
@@ -45,6 +49,7 @@ impl LocalDirectorySource {
             root: root.into(),
             base_paths,
             slash_paths,
+            incomplete: Arc::default(),
         }
     }
 
@@ -112,7 +117,13 @@ impl LocalDirectorySource {
             return Err(format!("no such corpus path: {}", dir.display()));
         }
         let mut pages = Vec::new();
-        walk(&dir, prefix, &self.slash_paths, &mut pages)?;
+        walk(
+            &dir,
+            prefix,
+            &self.slash_paths,
+            &self.incomplete,
+            &mut pages,
+        )?;
         pages.sort_by(|a, b| a.path.cmp(&b.path));
         Ok(pages)
     }
@@ -186,14 +197,25 @@ fn markdown_files(
     Ok(())
 }
 
+/// Whether the error says that nothing is there: a file deleted meanwhile, or a link that leads
+/// nowhere or round in a circle. Any other one, such as a missing permission, may pass.
+fn is_absent(e: &std::io::Error) -> bool {
+    use std::io::ErrorKind::{NotADirectory, NotFound};
+    matches!(e.kind(), NotFound | NotADirectory) || e.raw_os_error() == Some(libc::ELOOP)
+}
+
 /// Recursive walk rooted at `dir`, emitting vault-relative paths prefixed by
 /// `rel_prefix`. A folder is pruned by the shared ingest rule
 /// ([`visionclaw_domain::vault::is_excluded_from_ingest`], judged relative to its base path
 /// in `bases`), the rule the GitHub listings and the sync's identity check use too.
+///
+/// What is there and cannot be looked at now is left out and counted in `unseen`: the listing is
+/// not complete, so nobody may take the pages for deleted.
 fn walk(
     dir: &Path,
     rel_prefix: &str,
     bases: &[String],
+    unseen: &AtomicU64,
     out: &mut Vec<CorpusPage>,
 ) -> Result<(), String> {
     let entries =
@@ -218,6 +240,9 @@ fn walk(
             Ok(m) => m,
             Err(e) => {
                 debug!("skipping unreadable vault entry {}: {}", path.display(), e);
+                if !is_absent(&e) {
+                    unseen.fetch_add(1, Ordering::SeqCst);
+                }
                 continue;
             }
         };
@@ -229,7 +254,7 @@ fn walk(
                 debug!("skipping excluded vault directory: {}", rel);
                 continue;
             }
-            walk(&path, &rel, bases, out)?;
+            walk(&path, &rel, bases, unseen, out)?;
         } else if meta.is_file() {
             if !name.to_ascii_lowercase().ends_with(".md") || name.starts_with('.') {
                 continue;
@@ -275,6 +300,11 @@ impl CorpusSource for LocalDirectorySource {
                     // legitimate configuration; the missing half is logged and
                     // skipped rather than failing the whole sync.
                     log::warn!("Vault source: {} — skipping this source path", e);
+                    // One that is there and cannot be read is another matter: it has pages.
+                    let there = std::fs::metadata(self.root.join(prefix));
+                    if there.err().is_none_or(|e| !is_absent(&e)) {
+                        self.incomplete.fetch_add(1, Ordering::SeqCst);
+                    }
                 }
             }
         }
@@ -286,6 +316,10 @@ impl CorpusSource for LocalDirectorySource {
             ));
         }
         Ok(all)
+    }
+
+    fn incomplete_listings(&self) -> u64 {
+        self.incomplete.load(Ordering::SeqCst)
     }
 
     /// Everything in the vault folder that is no page, wherever it lies.
