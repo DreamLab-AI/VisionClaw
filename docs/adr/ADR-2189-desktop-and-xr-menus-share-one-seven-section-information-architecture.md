@@ -235,7 +235,7 @@ This table is the subgroup-level map. The per-path table, all 268 rows, is Appen
 | Effects › Embedding Cloud | Layers › Memory cloud |
 | Effects › Memory Explorer | Explore › Memory |
 | Immersion (XR) | deleted; System › Headset (status) |
-| Intelligence (AI) | System › Services (voice and speed only) |
+| Intelligence (AI) | System › Services (voice and speed only; both controls removed 2026-12-28, ADR-2238) |
 | System › Renderer | System › Performance |
 | System › Authentication | System › Account & sync |
 | System › Network | System › Connection |
