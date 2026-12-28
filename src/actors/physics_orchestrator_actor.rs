@@ -622,7 +622,7 @@ impl PhysicsOrchestratorActor {
         });
 
         if self.current_iteration.is_multiple_of(300) {
-            info!(
+            debug!(
                 "PhysicsOrchestratorActor: step {} dispatched ComputeForces to GPU",
                 self.current_iteration
             );

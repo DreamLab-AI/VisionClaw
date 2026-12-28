@@ -2125,6 +2125,17 @@ impl BinaryProtocolClient {
         out
     }
 
+    /// Box of the nodes drawn by the last `build_node_buffer_lod` as `[minx, miny, minz, maxx,
+    /// maxy, maxz]`, held nodes included; empty when it drew none.
+    #[func]
+    fn drawn_aabb(&self) -> PackedFloat32Array {
+        self.store
+            .drawn_aabb()
+            .map_or_else(PackedFloat32Array::new, |bb| {
+                PackedFloat32Array::from(bb.as_slice())
+            })
+    }
+
     /// Impostor-tier instances from the last `build_node_buffer_lod` (20-float
     /// stride, same layout as the node buffer).
     #[func]
