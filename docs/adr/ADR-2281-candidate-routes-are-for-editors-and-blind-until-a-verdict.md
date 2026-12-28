@@ -45,7 +45,8 @@ headset signs with its own device key, not with its wearer's.
    list, `PRESENCE_ADMIT_ANY_KEY` and development identities do not count. If the store cannot be read: 503.
 4. **Writes carry their body's hash.** Every POST here must have the NIP-98 `payload` tag. Elsewhere it is optional.
 5. **Blind until one's own verdict.** There are two reply types. `CandidateBlind` has the question, kind, pages, paths,
-   passages for and against, what would disprove it, what is missing, and whether the run is synthetic.
+   passages for and against, what would disprove it, what is missing, and whether the run is synthetic. The kind is
+   inside `question`. The blind reply also has `view`, `wording` and page titles.
    `CandidateRevealed` adds method, scores, the simplest method that also finds it, the comparison, novelty, others'
    verdicts and notes of removed ones. The blind type has no fields for these, so a leak does not compile. The fact that
    others have judged is not shown either. The list is sorted by id, because an order by score would tell the score.

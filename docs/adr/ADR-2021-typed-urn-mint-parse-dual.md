@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 7e3f4b48eb2754f1f1d01fb30622f603f84175a9
+verified_commit: fe28a1783c8963f73ef9a3bc71e1f70329bbdc49
 verified_paths: [src/uri/mod.rs, crates/visionclaw-domain/src/uri.rs, src/services/github_sync_service.rs, src/adapters/oxigraph_graph_repository.rs]
 owner: jjohare
 review_trigger: any new persisted identifier namespace, or a decision to rewrite/retire the legacy urn:ngm:* scheme
@@ -32,7 +32,7 @@ governing living-doc grammar.
 
 Every durable `urn:visionclaw` identifier is minted through a typed constructor
 in `src/uri/mod.rs` (`concept`, `kg`, `bead`, `execution`, `group_members`,
-`room`, `avatar`, `did_nostr`); ad-hoc `format!()` minting is prohibited so
+`room`, `avatar`, `did_nostr`, `candidate`); ad-hoc `format!()` minting is prohibited so
 validation cannot be bypassed. The mint and resolve surfaces deliberately
 diverge: `parse()` rejects the legacy `urn:ngm:*` namespace (`NotVisionclaw`) while other legacy mint sites still exist (see closeout below), while `parse_dual()` additionally accepts a
 persisted `urn:ngm:*` opaquely as `ParsedUri::LegacyNgm` so pre-cutover IDs keep
@@ -140,6 +140,15 @@ The activity ids of an inference run and of a derived-graph regeneration now are
 
 The other identifiers the estate audit listed (EST-06, VC-IDS-BY-HAND) are built by constructors in `visionclaw-domain::uri`, byte for byte as before: the legacy `urn:ngm:` property, axiom, inference-run, path-cache and enrichment-proposal forms, the linked-page node, the store generation prefix and the reasoner's agent id. The last of these has no kind in the `urn:visionclaw` grammar and stays a recorded exception. `vault` takes its class namespace from `vault_core::vocabulary::DEFAULT_CLASS_NAMESPACE`, which the domain crate re-uses. The XR presence crate stands alone and keeps its own avatar spelling, pinned to `uri::avatar` by a test.
 
+## Note — 2026-12-28: a new kind, `candidate` (`fe28a1783`)
+
+`candidate()` mints `urn:visionclaw:candidate:<sha256-12>` for a co-analysis question, which is never a graph node
+(ADR-2280, proposed). It is defined in `crates/visionclaw-domain/src/uri.rs` beside `execution()` and re-exported from
+`src/uri/mod.rs`, with `Kind::Candidate` and `ParsedUri::Candidate`; `parse` accepts only a content address after the
+kind. The list under **Decision** now names it. `CandidateId` (`crates/visionclaw-candidate/src/names.rs`) checks the
+same shape when it reads an identifier and mints none, so for this kind the shape is written in two places.
+**Decision unaffected.**
+
 ## Last check
 
 **Checked clause by clause on 2026-12-26 at `2092e3cfe`.** **The code differs from this record in the points below.** 5 clauses hold, 2 differ, 1 cannot be shown from the source, 1 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
@@ -167,6 +176,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 
 - **`d40acfde3`.** `src/uri/mod.rs` gains `is_canonical_did`, which asks `parse` whether a text is `did:nostr:` with a whole key, and a test. The constructors, `parse` and `parse_dual` did not change. The two differences recorded on 2026-12-26 (ids put together by hand) are neither mended nor added to in this file. The other clauses hold as recorded.
 - **`7e3f4b48e`, stored identifiers built by constructors (`69daea301`; 2026-12-28).** `crates/visionclaw-domain/src/uri.rs` gains the constructors the note of 2026-12-28 names, `src/uri/mod.rs` re-exports the legacy ones, and `ontology_derived_handler.rs` and the ontology repository mint activity ids through `execution(..)`. A search found no hand-built `urn:visionclaw` or `urn:ngm` id left outside tests in `src/` and `crates/`, so both points under **Differs** are settled. `parse` and `parse_dual` did not change. `urn:visionclaw:linked:` and the reasoner's agent id are built in the domain crate, not in `src/uri/mod.rs`, and `parse` has no kind for either; the note records the agent id as the exception, not the linked-page node. The other clauses hold.
+- **`fe28a1783`, the candidate crate and identifier (read on 2026-12-28).** `crates/visionclaw-domain/src/uri.rs` and `src/uri/mod.rs` gain the `candidate` constructor and its parse arm (see the note of 2026-12-28). The other constructors, `parse_dual` and the legacy forms did not change, and `parse` changed only by that arm. A search of the new crate found no identifier built for minting. The two other listed files did not change. The clauses hold.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

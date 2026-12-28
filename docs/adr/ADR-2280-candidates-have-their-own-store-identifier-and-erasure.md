@@ -45,6 +45,11 @@ change nothing, keep no text and must vanish with their pages. The share store (
    Ends keep the relation's direction. If it is symmetric or `unstated`, the end that sorts first comes first; B stays
    in the middle. A claim key is subject, relation and object where the claim is a relation, and otherwise the SHA-256
    of the claim in NFC, lower case, with single spaces. Generation and method are never hashed.
+
+   The number of pages is written in decimal digits. A claim key is several fields: `relation`, subject, relation,
+   object; or `text` and the 64 hex digits of the digest. A claim's symmetric relation has its ends sorted too. The
+   words of a claim are put into NFC, then lower case, then single spaces, and not normalised again. Page names are not
+   normalised. `unstated` is allowed only for (c) and (e); a plain wikilink is `explicit_link`.
 3. **Collisions.** 12 hex digits are 48 bits. The store also keeps the full SHA-256. A load in which one id stands for
    two different digests is refused.
 4. **Store.** `data/candidates.sqlite3`, opened once by the server, which is its only writer
@@ -57,9 +62,12 @@ change nothing, keep no text and must vanish with their pages. The share store (
 6. **Bundle.** `coanalysis bundle` (in `crates/coanalysis`) writes one JSON file: schema version, corpus generation,
    method and version, seed, source digest, whether it is synthetic, the candidates, and a SHA-256 over the rest. An
    Admin loads it through ADR-2281. That request's NIP-98 signature covers the body, so it is signed by the person who
-   loads it and no signature format of our own is needed. Loading is all or nothing, and loading it twice changes nothing.
+   loads it and no signature format of our own is needed. Loading is all or nothing, and loading it twice changes
+   nothing. The file is `{"digest", "content"}`. The digest is over the text of `content` as it stands in the file, so
+   the file is passed on byte for byte. One bundle holds one method.
 7. **Checked again on loading.** The server refuses a wrong digest, an unknown schema or kind, or free text. It leaves
-   out a candidate if one of its pages is not public now, and tells the Admin only that the load is done.
+   out a candidate if one of its pages is not public now, and tells the Admin only that the load is done. Unknown
+   fields are ignored and never stored.
 8. **Later runs.** Verdicts carry over while every page and passage digest is the same. Otherwise they are marked `stale`,
    and stay. A candidate that nobody judged and a new run no longer finds is deleted.
 9. **Erasure, page.** When a sync finds that a page is withdrawn, private or gone, every candidate naming it is deleted

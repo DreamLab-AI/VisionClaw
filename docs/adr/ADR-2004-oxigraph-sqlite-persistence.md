@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 7e3f4b48eb2754f1f1d01fb30622f603f84175a9
+verified_commit: fe28a1783c8963f73ef9a3bc71e1f70329bbdc49
 verified_paths: [Cargo.toml, src/app_state.rs]
 owner: jjohare
 review_trigger: a scale requirement that exceeds a single-node embedded store, or any proposal to reintroduce a networked graph database
@@ -110,6 +110,7 @@ Amendment 2026-11-20, re-verified at b188b0397 (`git diff 5db8ccf30..b188b0397 -
 - **`d244bb982`, one writer for the constraints on the card.** `src/app_state.rs` lost the unused place for the constraint actor. No store, file or opening changed. The clauses hold.
 - **`d40acfde3`.** `Cargo.toml` adds the crate `unicode-security` and the `v7` feature of `uuid`; the Oxigraph version and its patch are the same. `src/app_state.rs` loses the fields of the deleted voice modules and gains the two parts that send spoken tasks and read agents' results, neither of which opens a store or a file. Oxigraph is still opened once and shared, and each SQLite file is opened where it was. The clauses hold.
 - **`7e3f4b48e`, discovery and monitor wiring removed (read 2026-12-28).** `src/app_state.rs` drops the multi-MCP discovery service, the MCP client of the agent monitor and an auto-balance query handler, and puts a time limit on fetching the force actor. No store, file or opening changed: Oxigraph is still opened once and shared, with one SQLite file per writer. The clauses hold.
+- **`fe28a1783`, the candidate crate and identifier (read on 2026-12-28).** `Cargo.toml` adds one workspace member, `crates/visionclaw-candidate`, and no dependency of the root package. The Oxigraph version and patch, the SQLite crates and `src/app_state.rs` are unchanged. The clauses hold.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 
