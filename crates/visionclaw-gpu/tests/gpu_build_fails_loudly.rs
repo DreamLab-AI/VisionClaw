@@ -165,17 +165,38 @@ fn a_ptx_module_that_does_not_compile_stops_the_build_whatever_lies_about() {
 }
 
 #[test]
-fn a_gpu_build_without_nvcc_says_that_it_needs_the_toolkit() {
+fn a_gpu_build_without_nvcc_stops_at_the_first_kernel_whatever_lies_about() {
     let sandbox = Sandbox::new("no-nvcc");
     let script = sandbox.rustc(&Path::new(CRATE).join("build.rs"), "build-script", &[]);
+    // Usable PTX for every module, where builds used to look for a stand-in.
+    let left = sandbox.0.join("src/ptx");
+    fs::create_dir_all(&left).unwrap();
+    for module in [
+        "visionclaw_unified",
+        "gpu_clustering_kernels",
+        "semantic_forces",
+        "pagerank",
+    ] {
+        fs::copy(
+            sandbox.0.join("fake.ptx"),
+            left.join(format!("{module}.ptx")),
+        )
+        .unwrap();
+    }
 
     let mut command = sandbox.build_command(&script, true, "");
-    command.env("PATH", sandbox.0.join("empty"));
+    command
+        .current_dir(&sandbox.0)
+        .env("PATH", sandbox.0.join("empty"));
     let build = command.output().expect("the build script starts");
 
-    let err = text(&build.stderr);
-    assert!(!build.status.success(), "{}", text(&build.stdout));
-    for part in ["nvcc could not be launched", "CUDA toolkit"] {
+    let (out, err) = (text(&build.stdout), text(&build.stderr));
+    assert!(!build.status.success(), "a stale PTX stood in:\n{out}");
+    for part in [
+        "visionclaw_unified.cu",
+        "nvcc could not be launched",
+        "CUDA toolkit",
+    ] {
         assert!(err.contains(part), "{part:?} is not in:\n{err}");
     }
 }
