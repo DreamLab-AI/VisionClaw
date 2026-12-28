@@ -37,7 +37,7 @@ CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=<gpu> CUDA_ARCH=<sm> \
 - `--test-threads=1`: each test creates its own CUDA context. Running serially keeps
   device memory small (a few MB) and the timings meaningful.
 - Add `--nocapture` to see the per-fixture error ratios, the bitwise-match counts, the
-  determinism table and the size of each expected-failure departure.
+  determinism table.
 
 Everything is `#[ignore]`d, so a plain `cargo test` runs none of it. With `--ignored` a missing
 driver or device fails the tests, as does a PTX load or JIT failure.
@@ -102,8 +102,8 @@ duplicates kept.
 | `degree_weighted_gravity` | `degree_weighted_gravity_kernel` | undoing the uniform centring, the degree-weighted pull, the isolated-node shell |
 | `cluster_cohesion` | `cluster_cohesion_kernel` | the pull toward the assigned centroid |
 | `semantic_dag` … `semantic_maturity` | each `apply_*_force` in isolation | the law of each semantic kernel; cluster kernels are given known centroids |
-| `semantic_attribute_spring` | `apply_attribute_spring_force` | as implemented: the rest length is unclamped |
-| `semantic_dynamic` | `apply_dynamic_relationship_force` | the relationship table, all four force types, the zero-strength skip and the out-of-range type, as implemented |
+| `semantic_attribute_spring` | `apply_attribute_spring_force` | the rest length stays between its stored bounds |
+| `semantic_dynamic` | `apply_dynamic_relationship_force` | the relationship table, all four force types, the zero-strength skip and the out-of-range type |
 | `semantic_production` | the whole `SemanticGpu::apply` sequence | gather, zero, three centroid tables, eight kernels, scatter-add. Golden, and the height of every node with a level against the rule of ADR-2256. No reference for the rest: the centroids are float-atomic sums, which no `f64` reference can match to the tolerance |
 
 The `semantic_config_reads_back_through_the_device_struct` test reads the uploaded
@@ -144,18 +144,18 @@ loudly.
   All of these sit well inside the golden bound. The test asserts bitwise identity for
   the first group and the golden bound for the second.
 
-## Expected failures: where today's kernels depart from their stated law
+## The laws of the links
 
-Each departure is an `intended_law_*` test marked
-`#[should_panic(expected = "INTENDED-LAW DEPARTURE")]`. When the rework fixes the
-kernel, that test starts failing: make it a plain test and regenerate the goldens it
-affects in the same change.
+| Test | Law |
+|---|---|
+| `a_typed_link_pulls_no_harder_than_its_strength` | `strength · (1 − rest / d)`: a push below the rest length, and beyond it a pull that levels off at the strength |
+| `a_repelling_link_pushes_apart` | `force_type 3` pushes inside the rest length and does nothing beyond it, for either sign of the strength |
+| `the_rest_length_of_a_weighted_link_stays_in_its_bounds` | from `rest_length_max` at weight 0 to `rest_length_min` at weight 1 and above |
 
-| Test | Departure | Concrete case |
-|---|---|---|
-| `intended_law_dynamic_spring_is_hookean` | `semantic_forces.cu:561-563` divides by distance and then normalises, so the force is divided by `d` twice | k = 1, rest 5, d = 10: kernel 0.5, Hooke 5 |
-| `intended_law_dynamic_repulsion_type_pushes_apart` | `force_type 3` is documented as repulsion, but inside the rest length a negative strength makes it an attraction (and it carries the same 1/d) | k = −0.3, rest 150, d = 50: kernel pulls with 0.6; intended push 30 |
-| `intended_law_attribute_spring_rest_length_stays_in_bounds` | `rest = max − w(max − min)` is unclamped, so for w > 1 the rest length leaves `[rest_length_min, rest_length_max]` | min 10, max 50, w = 2, d = 20: kernel 50, in-bounds law 10 |
+Until 28 December 2026 three `intended_law_*` tests recorded that the kernels did otherwise. A repelling
+link attracted, and a weight above 1 took the rest length below its minimum: both are fixed. The
+typed link was called a Hooke spring; its levelling-off is now the stated law, because the stored strengths
+and the layouts made with them rest on it.
 
 ## Both force kernels agree
 

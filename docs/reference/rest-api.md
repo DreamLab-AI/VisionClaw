@@ -1138,9 +1138,9 @@ Configured in `api_handler/semantic_forces.rs:649-663` (`config`). **None return
 | GET | `/api/semantic-forces/config` | No | Get current semantic forces config (GPU actor: `GetSemanticConfig`) |
 | POST | `/api/semantic-forces/hierarchy/recalculate` | Yes | Recalculate hierarchy levels (GPU actor: `RecalculateHierarchy`) |
 | GET | `/api/semantic-forces/relationship-types` | No | List relationship types |
-| POST | `/api/semantic-forces/relationship-types` | Yes | Register a new relationship type |
+| POST | `/api/semantic-forces/relationship-types` | Yes | Register a new relationship type, until the server stops |
 | POST | `/api/semantic-forces/relationship-types/reload` | Yes | Sync relationship-type registry to GPU |
-| GET / PUT | `/api/semantic-forces/relationship-types/{uri}` | No / Yes | Get / update a relationship type's force parameters |
+| GET / PUT | `/api/semantic-forces/relationship-types/{uri}` | No / Yes | Get / update a relationship type's force parameters (strength 0 to 10, rest length 0 to 1000), until the server stops |
 
 There is no `/api/semantic-forces/compute`, `/weights`, or `/reset` — those are not registered.
 
