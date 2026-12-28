@@ -172,15 +172,18 @@ Two independent Actix supervision trees, both spawned from `AppState::new`
 (`src/app_state.rs`).
 
 **Graph/service tree** — root `GraphServiceSupervisor`
-(`src/actors/graph_service_supervisor.rs:267`, `impl Actor` at `:653`), started
-at `src/app_state.rs:864-871` over the Oxigraph-backed repository. It starts
-its children in `start_children` and owns the position-broadcast path:
-`GraphStateActor` (`graph_state_actor.rs:689`) →
-`PhysicsOrchestratorActor` (`physics_orchestrator_actor.rs:1063`) →
-`ClientCoordinatorActor` (`client_coordinator_actor.rs:1401`) for WebSocket push
-(`publish_positions`). `AppState` starts the `ClientCoordinatorActor`, the instance clients
+(`src/actors/graph_service_supervisor.rs:267`, `impl Actor` at `:764`), started
+at `src/app_state.rs:702` over the Oxigraph-backed repository. It starts
+its children (`GraphStateActor`, `PhysicsOrchestratorActor`,
+`SemanticProcessorActor`) in `start_children` and owns the position path:
+`ForceComputeActor` sends it each step's positions (`UpdateNodePositions`), and
+`publish_positions` (`:492`) hands them to `GraphStateActor` for REST polling and,
+as `PublishPositions`, to `ClientCoordinatorActor`, which streams each client its
+next chunk over the WebSocket (ADR-2141). `PhysicsOrchestratorActor` asks for the
+steps (`ComputeForces`); positions do not pass through it.
+`AppState` starts the `ClientCoordinatorActor`, the instance clients
 register with, and passes it to `GraphServiceSupervisor::new`. Peer actors started in
-`AppState`: `AgentBeamActor` (`:737`, fans 0x23 agent
+`AppState`: `AgentBeamActor` (`:687`, fans 0x23 agent
 frames), plus `OntologyActor`,
 `OptimizedSettingsActor`,
 `PresenceActor`, `TaskOrchestratorActor`, `ElevationActor`,
@@ -253,7 +256,7 @@ in a final pass (`:341-352`), rebuilds the OWL assert graph
 via `store_inference_results()` (`:1147`). The service is wired to
 `GPUManagerActor` so `POST /api/admin/sync` can dispatch semantic constraints to
 the GPU (`src/main.rs:518-519`; registered `src/app_state.rs:997-1003`). Positions
-then flow GPU → `ForceComputeActor` broadcast → `PhysicsOrchestratorActor` →
+then flow GPU → `ForceComputeActor` → `GraphServiceSupervisor` →
 `ClientCoordinatorActor` → WebSocket binary.
 
 ### GPU physics pipeline
@@ -481,8 +484,8 @@ Nothing below has been changed on an assumption; an answer names the record that
   repositories. No networked graph DB.
 - Live node wire format is 52-byte V3 (`0x03`), optional V5 envelope
   (`0x05` + `u64 seq` + V3 body). Any width change is a protocol break.
-- Position broadcast path: GPU → `ForceComputeActor` → `PhysicsOrchestratorActor`
-  → `ClientCoordinatorActor` → WebSocket. The live `ClientCoordinatorActor` must
+- Position broadcast path: GPU → `ForceComputeActor` → `GraphServiceSupervisor`
+  → `ClientCoordinatorActor` → WebSocket (ADR-2141). The live `ClientCoordinatorActor` must
   be the one clients register with (registry not empty).
 - The physics step must not scale with nodes x constraints: the force kernels read a per-node
   constraint index (ADR-2173, `docs/GPU-wire-abi.md`). The `step timing` log line in
