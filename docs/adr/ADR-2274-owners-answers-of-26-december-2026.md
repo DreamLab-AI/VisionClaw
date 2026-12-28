@@ -7,14 +7,14 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: c72761509d08873d363204325c047cda223eb4ef
-verified_paths: [nginx.dev.conf, nginx.production.conf, scripts/production-startup.sh, scripts/tests/test-production-startup-stop.sh, src/services/proposal_spine.rs, src/services/decision_service.rs, tests/startup_refusals.rs, client/src/features/solid/components/PodSettings.tsx, client/src/features/solid/components/PodBrowser.tsx]
+verified_commit: 45593c02e8a2e3a052e813c9bd0f768d22656f93
+verified_paths: [tests/signed_pod_proxy.rs, nginx.dev.conf, nginx.production.conf, scripts/production-startup.sh, scripts/tests/test-production-startup-stop.sh, src/services/proposal_spine.rs, src/services/decision_service.rs, tests/startup_refusals.rs, client/src/features/solid/components/PodSettings.tsx, client/src/features/solid/components/PodBrowser.tsx]
 owner: jjohare
 review_trigger: a client that records decisions without a signature, a server that can delete a whole pod, or a GPU runner for hosted checks
 repo: visionclaw
 domain: SECURITY-profiles
 evidence_class: source+test
-acceptance_boundary: tests of the setting, the proxy files' text, the start script with stand-ins, and the pod panels; no nginx, no container and no production server was run
+acceptance_boundary: isolated signed pod traffic, HP development proxy reload, panel and settings tests, production syntax and shutdown stand-ins only
 ---
 
 # ADR-2274 — Signatures by default, ports kept by the proxy, and no controls that cannot delete
@@ -61,3 +61,7 @@ fail on the script as it was. The stop test needs no Docker and is run by hand: 
 ## After the review, 2026-12-26 at `c72761509`
 
 The review of this record's branch found that decision 2 was not yet true of `/ws/mcp-relay` in the development file: it passed the host without its port, and the test looked only at routes that already set the header. The route passes it now and the test reads every route that leads to the server. A second test ties the decision service to the setting of decision 1. Both fail on a planted fault. The other decisions rest on files this change did not touch, and hold.
+
+## Verification on 28 December 2026
+
+The HP development proxy now keeps the public URI on rewritten requests. With a synthetic identity in an isolated container, signed initialisation returned 200 on all three paths and unsigned initialisation returned 401. Only the owner received the publication. Both configurations passed nginx -t. Production shutdown was tested with stand-ins only.
