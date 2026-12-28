@@ -106,7 +106,8 @@ pub struct StatusResponse {
     pub status: String,
     pub capabilities: Vec<String>,
     /// ADR-2128 decision 2: the ontology version loaded (`generation`), for a
-    /// caller to compare with the one another service reports.
+    /// signed-in caller to compare with the one another service reports. Left
+    /// out for everybody else.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub scope: Option<AnswerScope>,
 }
@@ -432,8 +433,10 @@ pub async fn answer_check(
 /// GET /ontology-agent/status — Service health and capability listing
 pub async fn status(
     query_service: Option<web::Data<Arc<OntologyQueryService>>>,
+    caller: OptionalAuth,
 ) -> Result<HttpResponse, Error> {
-    let scope = match query_service {
+    // The generation changes with private pages too: a signed-in reader only.
+    let scope = match query_service.filter(|_| caller.0.is_some()) {
         Some(service) => Some(service.answer_scope().await),
         None => None,
     };
@@ -656,23 +659,51 @@ mod hidden_class_tests {
         assert_eq!(valid.1["data"]["scope"], open, "{}", valid.1);
     }
 
-    /// ADR-2128 decision 2: the status route names the ontology version loaded.
+    /// ADR-2128 decision 2: the status route names the ontology version loaded,
+    /// to a signed-in reader only. The generation changes with private pages too.
     #[actix_web::test]
-    async fn status_names_the_generation_loaded() {
+    async fn status_names_the_generation_to_a_signed_in_reader_only() {
         let query_service = web::Data::new(Arc::new(service(false).await));
         let app = actix_web::test::init_service(
             actix_web::App::new()
                 .app_data(query_service)
+                .app_data(web::Data::new(
+                    crate::services::nostr_service::NostrService::new(),
+                ))
                 .configure(configure_ontology_agent_routes),
         )
         .await;
+        let status = || {
+            actix_web::test::TestRequest::get()
+                .uri("/ontology-agent/status")
+                .to_request()
+        };
+
+        let anonymous: serde_json::Value =
+            actix_web::test::call_and_read_body_json(&app, status()).await;
+        let mut keys: Vec<&String> = anonymous["data"].as_object().unwrap().keys().collect();
+        keys.sort();
+        assert_eq!(keys, ["capabilities", "service", "status"], "{anonymous}");
+
+        let token = crate::utils::nip98::generate_nip98_token(
+            &nostr_sdk::prelude::Keys::generate(),
+            &crate::utils::nip98::Nip98Config {
+                url: "http://localhost/ontology-agent/status".into(),
+                method: "GET".into(),
+                body: None,
+            },
+        )
+        .unwrap();
         let request = actix_web::test::TestRequest::get()
             .uri("/ontology-agent/status")
+            .insert_header(("Host", "localhost"))
+            .insert_header(("Authorization", format!("Nostr {token}")))
             .to_request();
-        let body: serde_json::Value = actix_web::test::call_and_read_body_json(&app, request).await;
+        let signed_in: serde_json::Value =
+            actix_web::test::call_and_read_body_json(&app, request).await;
         assert_eq!(
-            body["data"]["scope"]["generation"], "urn:gen:hidden-class-tests",
-            "{body}"
+            signed_in["data"]["scope"]["generation"], "urn:gen:hidden-class-tests",
+            "{signed_in}"
         );
     }
 

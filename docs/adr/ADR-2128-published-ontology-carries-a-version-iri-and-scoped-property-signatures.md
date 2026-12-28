@@ -77,7 +77,7 @@ run here.
 
 ## Note — 2026-12-28: the status endpoint names the generation
 
-`GET /api/ontology-agent/status` now carries `scope.generation`, the same value the answers carry. Still open: nothing compares it with the Loom's `graph.version_iri`; that needs the two running services (EXP-V08).
+`GET /api/ontology-agent/status` now carries `scope.generation`, the same value the answers carry, to a signed-in caller only, because the generation changes with private pages too. Still open: nothing compares it with the Loom's `graph.version_iri`; that needs the two running services (EXP-V08).
 
 ## Last check
 
