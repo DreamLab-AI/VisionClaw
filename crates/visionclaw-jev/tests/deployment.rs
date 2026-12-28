@@ -3,7 +3,7 @@
 use visionclaw_jev::config::{self, Item};
 
 #[test]
-fn the_compose_defaults_send_nothing_until_a_backend_is_declared_local() {
+fn the_compose_defaults_send_nothing_until_an_endpoint_is_named_and_declared_local() {
     let compose = include_str!("../../../docker-compose.unified.yml");
     let mut defaults = std::collections::HashMap::new();
     for line in compose.lines() {
@@ -23,20 +23,41 @@ fn the_compose_defaults_send_nothing_until_a_backend_is_declared_local() {
         }
     }
     let lookup = |key: &str| defaults.get(key).cloned();
-    let declared = |key: &str| match key {
-        "AGENTBOX_SYSTEM_ONE_BACKEND_LOCAL" => Some("1".to_string()),
+    let named = |key: &str| match key {
+        "AGENTBOX_SYSTEM_ONE_ENDPOINT" => Some("http://backend:8097/v1/systemone".to_string()),
         _ => lookup(key),
     };
+    let local = |key: &str| key == "AGENTBOX_SYSTEM_ONE_BACKEND_LOCAL";
+    let only_declared = |key: &str| {
+        if local(key) {
+            Some("1".into())
+        } else {
+            lookup(key)
+        }
+    };
+    let both = |key: &str| {
+        if local(key) {
+            Some("1".into())
+        } else {
+            named(key)
+        }
+    };
     for item in Item::ALL {
-        assert_eq!(
+        for closed in [
             config::resolve(item, &lookup),
-            Err(visionclaw_jev::Fallback::NoEndpoint),
-            "{}",
-            item.name()
-        );
+            config::resolve(item, &named),
+            config::resolve(item, &only_declared),
+        ] {
+            assert_eq!(
+                closed,
+                Err(visionclaw_jev::Fallback::NoEndpoint),
+                "{}",
+                item.name()
+            );
+        }
         let endpoint =
-            config::resolve(item, &declared).unwrap_or_else(|e| panic!("{}: {e:?}", item.name()));
-        assert_eq!(endpoint.url, "http://agentbox:8094/v1/systemone");
+            config::resolve(item, &both).unwrap_or_else(|e| panic!("{}: {e:?}", item.name()));
+        assert_eq!(endpoint.url, "http://backend:8097/v1/systemone");
         assert_eq!(endpoint.model, "jev-latest");
         assert!(endpoint.bearer.is_none());
     }

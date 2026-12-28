@@ -37,6 +37,9 @@ jobs:
       - name: "adr evidence_class value check (VisionFlow ADR-2007: enum, '+'-joined)"
         run: bash scripts/tests/adr-evidence-class.test.sh
 
+      - name: "adr one-check-entry self-test (one '## Last check' entry per record)"
+        run: bash scripts/tests/adr-one-check-entry.test.sh
+
       - name: adr-ratchet (planning cycle 2026-09-21 — a new proposal must close a proposed one)
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}

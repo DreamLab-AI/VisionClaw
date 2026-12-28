@@ -78,10 +78,11 @@ chmod 600 .env.prod
 ```
 
 `launch.sh` refuses `up` without the file, and refuses it if it defines `SETTINGS_AUTH_BYPASS`,
-`ALLOW_INSECURE_DEFAULTS`, `VISIONCLAW_DEV_MODE` or `DEV_AUTH_LOOPBACK`, even as `false`.
+`ALLOW_INSECURE_DEFAULTS`, `VISIONCLAW_DEV_MODE` or `DEV_AUTH_LOOPBACK`, even as `false`. It also
+refuses `up` and `restart` unless `VISIONCLAW_SECURITY_PROFILE` names a known profile.
 
-Set these. The template does not carry the second group, and a release build exits at start
-without it.
+Set these. The template carries the `multi-user-locked` profile with an empty owner key: fill the
+key in, or change the profile and its flags together. A release build exits at start if they disagree.
 
 | Setting | Value |
 |---|---|
@@ -110,8 +111,8 @@ PUBKEY_VISIBILITY_FILTER=1
 ### 2.3 The corpus
 
 The production service mounts no vault, so it reads the corpus from GitHub. The server needs
-`PRIVATE_REPO_GITHUB_PAT`, `GITHUB_OWNER`, `GITHUB_REPO` and `GITHUB_BASE_PATH`. The template
-names the token `GITHUB_TOKEN`, which the server does not read: add `PRIVATE_REPO_GITHUB_PAT`.
+`PRIVATE_REPO_GITHUB_PAT`, `GITHUB_OWNER`, `GITHUB_REPO` and `GITHUB_BASE_PATH`. The server does not
+read `GITHUB_TOKEN`.
 To mount a local vault instead, see [Corpus ingest](corpus-source-local.md); that needs a change
 to the compose file.
 

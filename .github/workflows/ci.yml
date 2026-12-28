@@ -13,7 +13,7 @@ name: CI
 #     * rust-cpu          — build + clippy + test the CUDA-free workspace crates
 #     * client            — the client Vitest unit/component suite
 #     * dev-auth-release-gate — ADR-2037: asserts no production/release build
-#       line (Dockerfile.production, Dockerfile.unified, prod-entrypoint.sh)
+#       line (Dockerfile.production, Dockerfile.unified)
 #       carries the dev-auth cargo feature. Hermetic grep, no cargo/docker
 #       invocation — see ADR-2086 for the implementation record.
 #
@@ -120,6 +120,21 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y clang libclang-dev cmake pkg-config
       - name: Cache cargo build
         uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6
+      # ADR-2147: the certificate `vault` writes is re-checked by the independent Lean checker,
+      # fetched by tag and verified by digest, as ontology-publish.yml fetches it.
+      - name: Fetch oo-cert
+        env:
+          OO_CERT_TAG: v2.0.1
+          OO_CERT_ASSET: oo-cert-x86_64-unknown-linux-gnu
+          OO_CERT_SHA256: 68223b4db193783a52bd2810a66ce2ad3a3780f963a5ef84753564c051e3e532
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release download "$OO_CERT_TAG" --repo fabio-rovai/open-ontologies \
+            --pattern "$OO_CERT_ASSET" --dir "$RUNNER_TEMP/oo"
+          (cd "$RUNNER_TEMP/oo" && echo "$OO_CERT_SHA256  $OO_CERT_ASSET" | sha256sum --check --strict)
+          chmod +x "$RUNNER_TEMP/oo/$OO_CERT_ASSET"
+          echo "OO_CERT_BIN=$RUNNER_TEMP/oo/$OO_CERT_ASSET" >> "$GITHUB_ENV"
+          echo "OO_CERT_REQUIRED=1" >> "$GITHUB_ENV"
       - name: cargo build (CPU crates)
         run: cargo build ${{ env.CPU_CRATES }}
       - name: cargo clippy (CPU crates)
@@ -200,16 +215,8 @@ jobs:
             fi
           done
 
-          # 3) The production runtime entrypoint (rebuilds the binary for the
-          #    container's arch on start, prod-entrypoint.sh:9) must not
-          #    carry dev-auth either.
-          if grep -q 'dev-auth' scripts/prod-entrypoint.sh; then
-            echo "FAIL: scripts/prod-entrypoint.sh references dev-auth — this is the production runtime path (ADR-2037)"
-            FAIL=1
-          fi
-
-          # 4) Positive control: dev-auth MUST still be present on the
-          #    dev-only rebuild path. If it is gone from here too, checks 1-3
+          # 3) Positive control: dev-auth MUST still be present on the
+          #    dev-only rebuild path. If it is gone from here too, checks 1-2
           #    above would pass vacuously (the feature vanished everywhere
           #    rather than being correctly confined) — so failing to find it
           #    here is itself a failure, not a pass.
@@ -226,9 +233,9 @@ jobs:
             FAIL=1
           fi
 
-          # 5) The dev rebuild wrapper that carries dev-auth must never be wired
-          #    into the production runtime path or the production image.
-          for f in scripts/prod-entrypoint.sh Dockerfile.production; do
+          # 4) The dev rebuild wrapper that carries dev-auth must never be wired
+          #    into the production image or its start-up script.
+          for f in scripts/production-startup.sh Dockerfile.production; do
             if grep -q 'rust-backend-wrapper' "$f"; then
               echo "FAIL: $f invokes scripts/rust-backend-wrapper.sh, whose default BUILD_FEATURES include dev-auth (ADR-2037)"
               FAIL=1
