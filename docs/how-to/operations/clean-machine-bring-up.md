@@ -59,11 +59,16 @@ The compose file declares a network and a volume as external, and nothing create
 
 ```sh
 docker network create visionclaw_network
-docker volume create multi-agent-docker_workspace
+# /srv/estate is a host directory with visionGraph/ inside it.
+docker volume create --driver local \
+  --opt type=none --opt o=bind --opt device=/srv/estate \
+  multi-agent-docker_workspace
 ```
 
-The production service does not mount that volume. It is created because the compose file names
-it.
+The production service does not mount that volume; it has to exist because the compose file
+names it. The development service reads its corpus from it, so make it the bind shown and never
+a bare `docker volume create`, which gives an empty corpus
+([Local corpus source](corpus-source-local.md)). If the volume already exists, leave it.
 
 ### 2.2 The environment file
 
