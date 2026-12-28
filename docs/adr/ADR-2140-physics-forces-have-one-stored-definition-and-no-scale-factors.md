@@ -9,7 +9,7 @@ evidence_class: source+test
 acceptance_boundary: local runs only, not deployed to any running server or headset. The GPU receipt (adr_2140_layout_mode_gpu_tests) drives merge_physics_patch, not the HTTP handler, because apply_physics_patch needs a live AppState; no test builds an AppState, so the quality-gate handler's decision is tested as a pure function (layout_mode_to_forward) and reset_layout's as reset_document_for, not through the HTTP handlers. The boot path is tested at the repository load (load_all_settings against a store holding only the physics row, and one with frozen leaves) which is what the settings actor calls at startup; OptimizedSettingsActor and AppState::new are not booted. The client round trip is pinned by unit tests, not a browser against a live backend; the removed sssp/params routes are shown absent by a routing test, not by a deployed 404.
 supersedes: []
 superseded_by: []
-verified_commit: 69b3c73b471d37fc97a2db14a1dc114a74eb3879
+verified_commit: 114966dbfb5e984bf70b9ed6c11d5ad8d9d35366
 verified_paths: [src/handlers/layout_handler.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_restore.rs, crates/visionclaw-domain/src/types/layout.rs, src/utils/unified_gpu_compute/execution.rs, src/adapters/sqlite_settings_repository.rs, src/handlers/api_handler/analytics/sssp_handlers.rs, src/settings/api/settings_routes.rs, crates/visionclaw-domain/src/types/physics_config.rs, src/models/simulation_params.rs, crates/visionclaw-domain/src/models/simulation_params.rs, docs/reference/physics-parameters.md]
 owner: jjohare
 review_trigger: any new force, any new place that holds a physics value, any multiplier or clamp between the settings store and the GPU
@@ -242,6 +242,20 @@ Tests: `a_single_community_is_detected_once` (GPU; fails with the old rule),
 
 The repulsion charge by domain (1.2 / 0.6) and the kernel's factors for pairs of domains (0.1 and 3) are no longer code constants: they are the four stored numbers `repulsionSameDomain`, `repulsionCrossDomain`, `repulsionOneWithoutDomain` and `repulsionBothWithoutDomain`, and `domain_charge.rs` is gone. Class mass stays derived.
 
+## Amendment (2026-12-28): what stays outside the store
+
+- The four domain weights of the repulsion are stored settings since ADR-2272.
+- Five values of the development file `data/dev_config.toml` reach kernels and stay there. They are limits of the
+  engine, not dials of the layout: `norm_delta_cap` (how far a distance in links may stretch a spring, only with
+  `ssspEnabled` and without LinLog), `weight_precision_multiplier` (fixed-point precision when communities are counted),
+  `position_constraint_attraction` (the unit of a position constraint's own weight), and `stability_threshold` and
+  `min_velocity_threshold` (when the layout counts as at rest).
+- **Still outside the store:** strength, rest length, direction and kind of each relation type's force are constants in
+  `src/services/semantic_type_registry.rs`. For relations with a predicate, a test ties the strengths to the weights of the relation schema (ADR-2204);
+  the schema has no field for the other three. Moving them into the schema is open.
+  `PUT` and `POST /api/semantic-forces/relationship-types` change the running copy until the server stops, for trying
+  a value out. `PUT` now has the bounds `POST` had.
+
 ## Last check
 
 **Checked clause by clause on 2026-12-26 at `2092e3cfe`.** **The code differs from this record in the points below.** 7 clauses hold, 5 differ, 1 cannot be shown from the source, 1 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
@@ -277,6 +291,9 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - **`d244bb982`, one writer for the constraints on the card.** `/api/settings/constraints` is not a physics parameter: no force reads it. Its values were sent to an actor that refused them, and the log said they had arrived; they are only stored now. The one path from the physics settings to the card is unchanged. The clauses hold.
 - **`d40acfde3`.** The factors for repulsion by domain (0.1, 3, and the charges 1.2 and 0.6) left the kernel and the deleted `domain_charge.rs`; they are four stored numbers that take the one write path, are applied as stored and are compared by the change checks of both actors. That settles the first half of the second point under **Differs**. Decision 2 still does not hold in full: the spring of isolated nodes is 0.01 in code (`src/utils/unified_gpu_compute/execution.rs:1005`), and thresholds and world bounds come from `data/dev_config.toml` (`src/models/simulation_params.rs:834-844`). The points on cross-domain links and on the table of typed links stand, as their code did not change; the other clauses hold. On an RTX 6000 Ada at `b3c7a4f9d` the 45 tests of the force kernels and the server's 40 card tests of this module passed, after three references of the classic repulsion were recorded anew.
 - **`69b3c73b4`, GPU errors, contexts and reductions.** `execution.rs` skips the correction of the pull to the centre while centring is off, and the energy check always uses blocks of 256. `force_compute_actor.rs` no longer makes up a speed or an energy from the settings. No stored value, factor or cap was added. The clauses hold as before; the points under **Differs** stand, apart from what is settled above.
+- **`7e3f4b48e`, a physics write that is all or nothing (2026-12-28).** A physics write now goes store, settings actor, engine through `src/settings/api/physics_commit.rs`, one write at a time, and puts back the earlier values if a step fails; quality gates and layout reset use the same file. `force_compute_actor.rs` uploads the edge weights and the repulsion mode both or neither, before the idempotency gate. `execution.rs` drops the unused compute mask, and `physics_config.rs` an unused constraint type. No force, value, factor or cap was added, so decisions 1 to 3 hold as far as they held; the points under **Differs** stand (the isolated spring is now at `execution.rs:1047`).
+- **`ad200cbab`, a layout reset tells everything of the new physics before the nodes move (read 2026-12-28).** `settings_routes.rs` changed in `reset_layout` only. What a reset stores, the mode and the enabled switch it keeps, and the one write path are the same; only the order in which the rest is told changed. The clauses hold.
+- **`e6a2afc06`, a rendering save and a quality-gate update wait for a physics write (read 2026-12-28).** `settings_routes.rs`: both read the whole stored document and passed it on after a wait, so a physics change made in between was undone in the settings actor or the engine. They now hold the same lock as a physics write (`physics_commit.rs`). Decision 1, one stored definition, is better kept; the group, its merge and its validation did not change. The clauses hold.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

@@ -42,6 +42,7 @@ use visionclaw_domain::models::edge::{Edge, DOMAIN_MEMBER_EDGE_TYPE};
 use visionclaw_domain::ports::inference_engine::InferenceEngine;
 use visionclaw_domain::ports::ontology_repository::{AxiomType, OntologyRepository, OwlAxiom};
 use visionclaw_domain::relations::{PredicateClass, Producer, Quarantine, RelationSchema};
+use visionclaw_domain::utils::visibility_filter::node_is_visible;
 use visionclaw_domain::utils::withheld_names::WithheldPage;
 
 /// Outcome of ADR-2071 inferred-edge selection on the post-sync Whelk path.
@@ -60,6 +61,100 @@ pub(crate) struct InferredEdgeSelection {
     pub immediate_pairs: usize,
     /// Endpoints of those pairs that no node could be resolved for (coverage gate).
     pub unresolved_endpoints: usize,
+}
+
+/// What [`write_inferred_links`] did.
+struct InferredLinks {
+    selection: InferredEdgeSelection,
+    written: usize,
+    removed: usize,
+    errors: Vec<String>,
+}
+
+/// Bring the stored inferred links to what `graph` and the closure select.
+///
+/// The selected links are written, then the stored inferred links that are no
+/// longer selected are removed, and nothing else: an asserted link stays, also
+/// one stored under the same subject as an inferred one. Nothing is removed
+/// after an incomplete listing, or when the reasoner gave no closure.
+async fn write_inferred_links(
+    repo: &dyn KnowledgeGraphRepository,
+    graph: &visionclaw_domain::models::graph::GraphData,
+    axioms: &[OwlAxiom],
+    view_axioms: &[OwlAxiom],
+    resolve: &(dyn Fn(&str) -> Option<u32> + Sync),
+    is_public: &(dyn Fn(u32) -> bool + Sync),
+    listing_complete: bool,
+) -> InferredLinks {
+    let mut selection = GitHubSyncService::select_inferred_edges_for_sync(
+        axioms,
+        view_axioms,
+        resolve,
+        &mat::asserted_pairs(&graph.edges),
+        is_public,
+    );
+    let edges = std::mem::take(&mut selection.edges);
+    let kept: std::collections::HashSet<(u32, u32)> =
+        edges.iter().map(|e| (e.source, e.target)).collect();
+    let mut done = InferredLinks {
+        selection,
+        written: 0,
+        removed: 0,
+        errors: Vec::new(),
+    };
+    if !edges.is_empty() {
+        match repo.batch_add_edges(edges).await {
+            Ok(ids) => done.written = ids.len(),
+            Err(e) => {
+                warn!("Failed to write inferred edges: {}", e);
+                done.errors.push(format!("inferred_edge_write: {e}"));
+                return done;
+            }
+        }
+    }
+    if !listing_complete || axioms.is_empty() {
+        return done;
+    }
+    let asserted: std::collections::HashSet<&str> = graph
+        .edges
+        .iter()
+        .filter(|e| !mat::edge_is_inferred(e))
+        .map(|e| e.id.as_str())
+        .collect();
+    let stale: Vec<String> = graph
+        .edges
+        .iter()
+        .filter(|e| mat::edge_is_inferred(e))
+        .filter(|e| !kept.contains(&(e.source, e.target)) && !asserted.contains(e.id.as_str()))
+        .map(|e| e.id.clone())
+        .collect();
+    let count = stale.len();
+    if count > 0 {
+        match repo.batch_remove_edges(stale).await {
+            Ok(()) => done.removed = count,
+            Err(e) => {
+                warn!("Failed to remove outdated inferred edges: {}", e);
+                done.errors.push(format!("inferred_edge_removal: {e}"));
+            }
+        }
+    }
+    done
+}
+
+/// The closure of the store as an anonymous reader of `graph` sees it.
+async fn anonymous_closure(
+    ontology: &dyn OntologyRepository,
+    graph: &Arc<visionclaw_domain::models::graph::GraphData>,
+) -> Result<Vec<OwlAxiom>, String> {
+    let hidden = crate::handlers::graph_access::hidden_classes(graph, None)
+        .with_unknown(graph, None, ontology)
+        .await?
+        .with_only_named(ontology)
+        .await?;
+    let view = crate::services::ontology_view_reasoner::ViewReasoner::new()
+        .closure(ontology, &hidden)
+        .await?;
+    Ok(view.inferred_axioms.clone())
 }
 
 const BATCH_SIZE: usize = 50;
@@ -992,7 +1087,8 @@ impl GitHubSyncService {
                 true
             }
             Err(e) => {
-                error!("Withdrawing held-back pages failed: {}", e);
+                error!("Withdrawing held-back pages failed");
+                debug!("Withdrawing held-back pages failed: {}", e);
                 stats
                     .errors
                     .push(format!("withdraw held-back pages: {}", e));
@@ -1202,7 +1298,10 @@ impl GitHubSyncService {
         }
 
         // Post-sync: run Whelk EL++ reasoning over the full ontology graph.
-        match self.run_post_sync_reasoning(&mut stats, switches).await {
+        match self
+            .run_post_sync_reasoning(&mut stats, switches, listing_complete)
+            .await
+        {
             Ok(inferred) => info!("Post-sync reasoning produced {} inferred edges", inferred),
             Err(e) => {
                 warn!("Post-sync reasoning failed (non-fatal): {}", e);
@@ -1811,7 +1910,8 @@ impl GitHubSyncService {
             let content = match self.source.fetch_page(f).await {
                 Ok(c) => c,
                 Err(e) => {
-                    warn!(
+                    warn!("[DecisionElevation] a decision page could not be fetched");
+                    debug!(
                         "[DecisionElevation] fetch decision page '{}' failed: {}",
                         f.path, e
                     );
@@ -1853,8 +1953,10 @@ impl GitHubSyncService {
     /// Deterministic: the same inputs always yield the same edge list.
     pub(crate) fn select_inferred_edges_for_sync(
         axioms: &[OwlAxiom],
+        view_axioms: &[OwlAxiom],
         resolve: &dyn Fn(&str) -> Option<u32>,
         asserted: &std::collections::HashSet<(u32, u32)>,
+        is_public: &dyn Fn(u32) -> bool,
     ) -> InferredEdgeSelection {
         // Step A: keep the non-vacuous SubClassOf entailments.
         let mut considered_axioms = 0usize;
@@ -1879,7 +1981,21 @@ impl GitHubSyncService {
         let mut candidates: Vec<(u32, u32)> = Vec::with_capacity(immediate.len());
         let mut pair_iris: std::collections::HashMap<(u32, u32), (&str, &str)> =
             std::collections::HashMap::new();
-        for (child_iri, parent_iri) in &immediate {
+        // Between public nodes the closure an anonymous reader's view derives
+        // decides: in the whole closure a hidden class between two public ones
+        // reduces their link away, and a link that follows only through a hidden
+        // class is not in the view's closure at all.
+        let public_view =
+            mat::immediate_parents_from_subclass_pairs(view_axioms.iter().filter_map(|a| {
+                (a.axiom_type == AxiomType::SubClassOf)
+                    .then_some((a.subject.as_str(), a.object.as_str()))
+            }));
+        let both_public = |c: &str, p: &str| matches!((resolve(c), resolve(p)), (Some(c), Some(p)) if is_public(c) && is_public(p));
+        let chosen = immediate
+            .iter()
+            .filter(|(c, p)| !both_public(c, p))
+            .chain(public_view.iter().filter(|(c, p)| both_public(c, p)));
+        for (child_iri, parent_iri) in chosen {
             let child = resolve(child_iri);
             let parent = resolve(parent_iri);
             if child.is_none() {
@@ -1903,6 +2019,7 @@ impl GitHubSyncService {
             &candidates,
             asserted,
             mat::DEFAULT_MAX_INFERRED_PARENTS_PER_CHILD,
+            is_public,
         );
         let edges = selected
             .into_iter()
@@ -2026,6 +2143,7 @@ impl GitHubSyncService {
         &self,
         stats: &mut SyncStatistics,
         switches: SyncSwitches,
+        listing_complete: bool,
     ) -> Result<usize, String> {
         let reasoning_start = Instant::now();
 
@@ -2084,44 +2202,46 @@ impl GitHubSyncService {
         // and `fold_low_fanout_stubs` have already mutated the graph by this point
         // in `sync_graphs`, which is why this load cannot be folded into an earlier
         // one (see the ADR-2071 verification note).
-        let asserted = graph
-            .as_ref()
-            .map(|g| mat::asserted_pairs(&g.edges))
-            .unwrap_or_default();
+        // Who is public is the server's one rule, asked for an anonymous reader.
+        let public: std::collections::HashSet<u32> = graph
+            .iter()
+            .flat_map(|g| &g.nodes)
+            .filter(|n| node_is_visible(n, None))
+            .map(|n| n.id)
+            .collect();
+        let mut inferred_edge_count = 0;
+        let mut selection = InferredEdgeSelection::default();
+        if !switches.writes_inferred_edges() {
+            info!("Inferred-edge materialisation is off (qualityGates.materialiseInferredEdges): no edge is written");
+            self.purge_inferred_edges(stats).await;
+        } else if let Some((graph, view)) = self.with_anonymous_closure(graph.as_ref()).await {
+            let done = write_inferred_links(
+                self.kg_repo.as_ref(),
+                graph,
+                &results.inferred_axioms,
+                &view,
+                &|iri| resolver.resolve(iri),
+                &|id| public.contains(&id),
+                listing_complete,
+            )
+            .await;
+            info!(
+                "Inferred edges: {} written, {} outdated removed (ADR-2071, at most {} parents per child, asserted pairs suppressed)",
+                done.written,
+                done.removed,
+                mat::DEFAULT_MAX_INFERRED_PARENTS_PER_CHILD
+            );
+            inferred_edge_count = done.written;
+            stats.total_edges = (stats.total_edges + done.written).saturating_sub(done.removed);
+            stats.errors.extend(done.errors);
+            selection = done.selection;
+        }
         let InferredEdgeSelection {
-            edges: inferred_edges,
             considered_axioms,
             immediate_pairs,
             unresolved_endpoints,
-        } = Self::select_inferred_edges_for_sync(
-            &results.inferred_axioms,
-            &|iri| resolver.resolve(iri),
-            &asserted,
-        );
-
-        let mut inferred_edge_count = 0;
-        if !switches.writes_inferred_edges() {
-            info!(
-                "Inferred-edge materialisation is off (qualityGates.materialiseInferredEdges): {} selected edges not written",
-                inferred_edges.len()
-            );
-            self.purge_inferred_edges(stats).await;
-        } else if !inferred_edges.is_empty() {
-            info!(
-                "Creating {} inferred edges (ADR-2071 shared selection: {} SubClassOf axioms → {} immediate parent pairs, capped at {} parents per child, asserted pairs suppressed)",
-                inferred_edges.len(),
-                considered_axioms,
-                immediate_pairs,
-                mat::DEFAULT_MAX_INFERRED_PARENTS_PER_CHILD
-            );
-            match self.kg_repo.batch_add_edges(inferred_edges).await {
-                Ok(ids) => {
-                    inferred_edge_count = ids.len();
-                    stats.total_edges += inferred_edge_count;
-                }
-                Err(e) => warn!("Failed to write inferred edges: {}", e),
-            }
-        }
+            ..
+        } = selection;
 
         // WS-0 release gate: report IRI→node endpoint resolution coverage so
         // the historical "30–50% silent drop" is now observable, not silent.
@@ -2172,6 +2292,26 @@ impl GitHubSyncService {
             inferred_edge_count
         );
         Ok(inferred_edge_count)
+    }
+
+    /// `graph` with the closure an anonymous reader's view of it derives, by the
+    /// server's one rule of what that reader may see. `None` writes and removes
+    /// no inferred link: no graph, no page in it, or the view cannot be reasoned.
+    async fn with_anonymous_closure<'a>(
+        &self,
+        graph: Option<&'a Arc<visionclaw_domain::models::graph::GraphData>>,
+    ) -> Option<(
+        &'a visionclaw_domain::models::graph::GraphData,
+        Vec<OwlAxiom>,
+    )> {
+        let graph = graph.filter(|g| !g.nodes.is_empty())?;
+        match anonymous_closure(self.onto_repo.as_ref(), graph).await {
+            Ok(view) => Some((graph.as_ref(), view)),
+            Err(e) => {
+                warn!("Inferred edges left as they are: {e}");
+                None
+            }
+        }
     }
 
     /// With reasoning off (ADR-2192), drop every earlier inference so nothing serves it: the
@@ -2363,7 +2503,8 @@ impl GitHubSyncService {
         match self.source.fetch_page(&page).await {
             Ok(content) => Some(gate.admits(&content, path)),
             Err(e) => {
-                warn!("Error fetching {}: {}", path, e);
+                warn!("A knowledge page could not be fetched");
+                debug!("Error fetching {}: {}", path, e);
                 None
             }
         }
@@ -2389,7 +2530,8 @@ impl GitHubSyncService {
                 (gate.standing(&content, path), Some(names))
             }
             Err(e) => {
-                warn!("A file that shares its node could not be fetched: {}", e);
+                warn!("A file that shares its node could not be fetched");
+                debug!("A file that shares its node could not be fetched: {}", e);
                 (Standing::Unreadable, None)
             }
         }
@@ -2892,7 +3034,8 @@ impl GitHubSyncService {
         // The listing was filtered on this rule, so `None` here is a defect in
         // the caller, not a page to invent an identity for.
         let Some(identity) = scope.vault.identity_of(&file.path) else {
-            warn!("Skipping {}: not a page under the base paths", file.path);
+            warn!("Skipping a file that is not a page under the base paths");
+            debug!("Skipping {}: not a page under the base paths", file.path);
             return Ok(());
         };
         let source_id = self.kg_parser.page_name_to_id(&identity);
@@ -3024,9 +3167,12 @@ impl GitHubSyncService {
                     // Counted per predicate; the raw IRI is kept in the ledger.
                     if Quarantine::global().record(&predicate, targets.len() as u64) {
                         warn!(
-                            "{}: relation `{}` expands to predicate {} which is not in \
-                             crates/visionclaw-domain/data/relations.yaml; quarantined (no edge, not drawn, no physics)",
-                            parsed.entity.source_path, key, predicate
+                            "A relation expands to predicate {predicate} which is not in \
+                             crates/visionclaw-domain/data/relations.yaml; quarantined (no edge, not drawn, no physics)"
+                        );
+                        debug!(
+                            "{}: relation `{key}` is quarantined",
+                            parsed.entity.source_path
                         );
                     }
                     continue;
@@ -3102,7 +3248,8 @@ impl GitHubSyncService {
         // pages (`ETSI_Domain_Infrastructure/Security` with the root
         // `Security`) and orphaned every bare link into a subfolder.
         let Some(identity) = scope.vault.identity_of(&file.path) else {
-            warn!("Skipping {}: not a page under the base paths", file.path);
+            warn!("Skipping a file that is not a page under the base paths");
+            debug!("Skipping {}: not a page under the base paths", file.path);
             return;
         };
         let vault_path = format!("{identity}.md");
@@ -4486,6 +4633,184 @@ mod domain_root_plan_tests {
     }
 }
 
+/// The stored links after one, two and three syncs, against a real store.
+#[cfg(test)]
+mod inferred_link_convergence_tests {
+    use super::*;
+    use crate::adapters::{OxigraphGraphRepository, OxigraphOntologyRepository};
+    use visionclaw_domain::models::edge::{Edge, EdgeProvenance};
+
+    fn closure(parents: std::ops::Range<u32>) -> Vec<OwlAxiom> {
+        parents
+            .map(|p| OwlAxiom {
+                id: None,
+                axiom_type: AxiomType::SubClassOf,
+                subject: "c:1".into(),
+                object: format!("c:{p}"),
+                annotations: Default::default(),
+            })
+            .collect()
+    }
+
+    async fn sync(repo: &dyn KnowledgeGraphRepository, axioms: &[OwlAxiom], complete: bool) {
+        let graph = repo.load_graph().await.unwrap();
+        let resolve = |iri: &str| iri.strip_prefix("c:").and_then(|n| n.parse().ok());
+        let done =
+            write_inferred_links(repo, &graph, axioms, axioms, &resolve, &|_| true, complete).await;
+        assert!(done.errors.is_empty(), "{:?}", done.errors);
+    }
+
+    /// `(inferred targets, asserted edges)` of the store.
+    async fn stored(repo: &dyn KnowledgeGraphRepository) -> (Vec<u32>, Vec<(u32, u32)>) {
+        let graph = repo.load_graph().await.unwrap();
+        let (mut inferred, mut asserted) = (Vec::new(), Vec::new());
+        for edge in &graph.edges {
+            if edge.provenance == Some(EdgeProvenance::Inferred) {
+                inferred.push(edge.target);
+            } else {
+                asserted.push((edge.source, edge.target));
+            }
+        }
+        inferred.sort_unstable();
+        inferred.dedup();
+        asserted.sort_unstable();
+        asserted.dedup();
+        (inferred, asserted)
+    }
+
+    #[tokio::test]
+    async fn inferred_links_are_stable_from_the_first_sync_on() {
+        let dir = tempfile::tempdir().unwrap();
+        let onto = OxigraphOntologyRepository::open(dir.path()).await.unwrap();
+        let repo = OxigraphGraphRepository::from_store(onto.store().clone());
+        let asserted = |id: &str, target: u32| {
+            let mut edge = Edge::new(1, target, 1.0).with_provenance(EdgeProvenance::Asserted);
+            if !id.is_empty() {
+                edge.id = id.into();
+            }
+            edge
+        };
+        // One asserted link of its own, and one stored under the subject an
+        // inferred link has, which then carries both.
+        repo.batch_add_edges(vec![
+            asserted("1_50_is-a", 50),
+            super::mat::build_inferred_edge(1, 60),
+            asserted("", 60),
+        ])
+        .await
+        .unwrap();
+        let kept = vec![(1, 50), (1, 60)];
+        let first: Vec<u32> = (10..18).collect();
+
+        for round in 1..=3 {
+            sync(&repo, &closure(10..40), true).await;
+            let (inferred, asserted) = stored(&repo).await;
+            let inferred: Vec<u32> = inferred.into_iter().filter(|t| *t != 60).collect();
+            assert_eq!(inferred, first, "sync {round}");
+            assert_eq!(asserted, kept, "sync {round}");
+        }
+
+        // Nothing goes after an incomplete listing, or without a closure.
+        sync(&repo, &closure(20..22), false).await;
+        assert!(stored(&repo).await.0.contains(&10));
+        sync(&repo, &[], true).await;
+        assert!(stored(&repo).await.0.contains(&10));
+
+        // Two complete syncs with another closure: the old links go.
+        for round in 1..=2 {
+            sync(&repo, &closure(20..22), true).await;
+            let (inferred, asserted) = stored(&repo).await;
+            // 60 stays under its asserted subject.
+            assert_eq!(inferred, vec![20, 21, 60], "sync {round}");
+            assert_eq!(asserted, kept, "sync {round}");
+        }
+    }
+}
+
+/// What a reader of the public pages sees of the inferred links is what the
+/// sync would select in a store that never held the hidden pages.
+#[cfg(test)]
+mod hidden_pages_and_inferred_links_tests {
+    use super::*;
+    use std::collections::{BTreeSet, HashSet};
+
+    /// The transitive closure of `edges`, standing for the reasoner.
+    fn closure(edges: &[(u32, u32)]) -> Vec<OwlAxiom> {
+        let mut pairs: BTreeSet<(u32, u32)> = edges.iter().copied().collect();
+        loop {
+            let more: Vec<(u32, u32)> = pairs
+                .iter()
+                .flat_map(|&(a, b)| {
+                    let next = pairs.iter().filter(move |&&(c, _)| c == b);
+                    next.map(move |&(_, d)| (a, d))
+                })
+                .filter(|pair| !pairs.contains(pair))
+                .collect();
+            if more.is_empty() {
+                break;
+            }
+            pairs.extend(more);
+        }
+        pairs
+            .into_iter()
+            .map(|(a, b)| OwlAxiom {
+                id: None,
+                axiom_type: AxiomType::SubClassOf,
+                subject: format!("c:{a}"),
+                object: format!("c:{b}"),
+                annotations: Default::default(),
+            })
+            .collect()
+    }
+
+    fn shown(
+        full: &[(u32, u32)],
+        view: &[(u32, u32)],
+        public: &dyn Fn(u32) -> bool,
+    ) -> Vec<(u32, u32)> {
+        let resolve = |iri: &str| iri.strip_prefix("c:").and_then(|n| n.parse().ok());
+        let selection = GitHubSyncService::select_inferred_edges_for_sync(
+            &closure(full),
+            &closure(view),
+            &resolve,
+            &HashSet::new(),
+            public,
+        );
+        let mut pairs: Vec<(u32, u32)> = selection
+            .edges
+            .iter()
+            .map(|e| (e.source, e.target))
+            .filter(|&(c, p)| public(c) && public(p))
+            .collect();
+        pairs.sort_unstable();
+        pairs
+    }
+
+    #[test]
+    fn hidden_pages_neither_remove_nor_add_a_public_link() {
+        use rand::{rngs::StdRng, Rng, SeedableRng};
+        for seed in 0..300u64 {
+            let mut rng = StdRng::seed_from_u64(seed);
+            let public: HashSet<u32> = (1..=16).filter(|_| rng.gen_bool(0.6)).collect();
+            let is_public = |id: u32| public.contains(&id);
+            let edges: Vec<(u32, u32)> = (0..28)
+                .map(|_| (rng.gen_range(1..=15), rng.gen_range(2..=16)))
+                .filter(|(a, b)| a < b)
+                .collect();
+            let without: Vec<(u32, u32)> = edges
+                .iter()
+                .copied()
+                .filter(|&(a, b)| is_public(a) && is_public(b))
+                .collect();
+            assert_eq!(
+                shown(&edges, &without, &is_public),
+                shown(&without, &without, &|id| is_public(id)),
+                "seed {seed}"
+            );
+        }
+    }
+}
+
 #[cfg(test)]
 mod adr_2071_inferred_edge_tests {
     //! ADR-2071 acceptance evidence — the post-sync Whelk path uses the shared
@@ -4579,8 +4904,10 @@ mod adr_2071_inferred_edge_tests {
         let resolve = table_resolver(CHAIN_NODES);
         let sel = GitHubSyncService::select_inferred_edges_for_sync(
             &chain_fixture(),
+            &chain_fixture(),
             &resolve,
             &HashSet::new(),
+            &|_| true,
         );
         assert_eq!(
             pairs_of(&sel.edges),
@@ -4603,8 +4930,10 @@ mod adr_2071_inferred_edge_tests {
         let legacy = legacy_select_inferred_edges(&chain_fixture(), &resolve);
         let shared = GitHubSyncService::select_inferred_edges_for_sync(
             &chain_fixture(),
+            &chain_fixture(),
             &resolve,
             &HashSet::new(),
+            &|_| true,
         );
         assert_eq!(pairs_of(&legacy), vec![(1, 2), (1, 3), (2, 3)]);
         assert_eq!(pairs_of(&shared.edges), vec![(1, 2), (2, 3)]);
@@ -4636,8 +4965,10 @@ mod adr_2071_inferred_edge_tests {
 
         let shared = GitHubSyncService::select_inferred_edges_for_sync(
             &chain_fixture(),
+            &chain_fixture(),
             &resolve,
             &asserted,
+            &|_| true,
         );
         assert_eq!(
             pairs_of(&shared.edges),
@@ -4666,8 +4997,13 @@ mod adr_2071_inferred_edge_tests {
         let legacy = legacy_select_inferred_edges(&axioms, &resolve);
         assert_eq!(legacy.len(), 10, "legacy path had no cap");
 
-        let shared =
-            GitHubSyncService::select_inferred_edges_for_sync(&axioms, &resolve, &HashSet::new());
+        let shared = GitHubSyncService::select_inferred_edges_for_sync(
+            &axioms,
+            &axioms,
+            &resolve,
+            &HashSet::new(),
+            &|_| true,
+        );
         assert_eq!(
             shared.edges.len(),
             crate::services::inferred_edge_materialiser::DEFAULT_MAX_INFERRED_PARENTS_PER_CHILD,
@@ -4690,8 +5026,10 @@ mod adr_2071_inferred_edge_tests {
 
         let shared = GitHubSyncService::select_inferred_edges_for_sync(
             &chain_fixture(),
+            &chain_fixture(),
             &resolve,
             &HashSet::new(),
+            &|_| true,
         );
         assert!(
             shared.edges.iter().all(edge_is_inferred),
@@ -4718,8 +5056,13 @@ mod adr_2071_inferred_edge_tests {
             axiom("urn:c:A", "urn:c:missing"),                       // unresolvable parent
         ];
         let resolve = table_resolver(CHAIN_NODES);
-        let sel =
-            GitHubSyncService::select_inferred_edges_for_sync(&axioms, &resolve, &HashSet::new());
+        let sel = GitHubSyncService::select_inferred_edges_for_sync(
+            &axioms,
+            &axioms,
+            &resolve,
+            &HashSet::new(),
+            &|_| true,
+        );
         assert_eq!(
             sel.considered_axioms, 2,
             "three vacuous axioms filtered out"
@@ -4739,11 +5082,18 @@ mod adr_2071_inferred_edge_tests {
         reversed.reverse();
         let a = GitHubSyncService::select_inferred_edges_for_sync(
             &chain_fixture(),
+            &chain_fixture(),
             &resolve,
             &HashSet::new(),
+            &|_| true,
         );
-        let b =
-            GitHubSyncService::select_inferred_edges_for_sync(&reversed, &resolve, &HashSet::new());
+        let b = GitHubSyncService::select_inferred_edges_for_sync(
+            &reversed,
+            &reversed,
+            &resolve,
+            &HashSet::new(),
+            &|_| true,
+        );
         assert_eq!(pairs_of(&a.edges), pairs_of(&b.edges));
     }
 
@@ -4815,8 +5165,10 @@ mod adr_2071_inferred_edge_tests {
         let legacy = legacy_select_inferred_edges(&results.inferred_axioms, &resolve);
         let shared = GitHubSyncService::select_inferred_edges_for_sync(
             &results.inferred_axioms,
+            &results.inferred_axioms,
             &resolve,
             &HashSet::new(),
+            &|_| true,
         );
 
         let legacy_pairs = pairs_of(&legacy);
@@ -4877,9 +5229,15 @@ mod sovereign_corpus_scope_tests {
             "../../crates/vault-core/tests/fixtures/ontomark-visibility/generated.json"
         ))
         .unwrap();
+        // A bare scheme is no class marker (2026-12-28). The name stays: a new
+        // one reads every page again, which is the owner's to order.
+        let bare_scheme = serde_json::json!({
+            "path": "knowledge/Bare.md",
+            "text": "---\nowl-class: \"https://\"\n---\n",
+        });
         let vocabulary = Vocabulary::from_yaml_str("version: 3\n").unwrap();
         let mut answers = Sha256::new();
-        for row in &rows {
+        for row in rows.iter().chain([&bare_scheme]) {
             let (path, text) = (row["path"].as_str().unwrap(), row["text"].as_str().unwrap());
             for vocabulary in [Some(&vocabulary), None] {
                 let rules = visionclaw_domain::vault::Rules::for_path(path, vocabulary);
@@ -4890,7 +5248,7 @@ mod sovereign_corpus_scope_tests {
         let answers = format!("{:x}", answers.finalize());
         assert_eq!(
             (PUBLICATION_RULE, &answers[..16]),
-            ("2026-12-24.2", "65369c7a2e760489")
+            ("2026-12-24.2", "c69b5ea943904706")
         );
     }
 

@@ -280,6 +280,77 @@ fn membership_declaration_is_authoritative() {
     assert!(stderr(&out).contains("liveness.sqlite3"));
 }
 
+/// ADR-2017: naming one database in `DBS` narrows nothing that is required. Only a declared
+/// `REQUIRED_DBS` does.
+#[test]
+fn naming_one_database_still_requires_the_others() {
+    require_tools!();
+    let scratch = Scratch::new("one-named");
+    let data = scratch.path().join("data");
+    seed_data_dir(&data, &["settings.sqlite3"]);
+
+    let out = run_backup(
+        &data,
+        &scratch.path().join("undeclared"),
+        &[("DBS", "kpi.sqlite3")],
+    );
+    assert!(!out.status.success(), "{}", stderr(&out));
+    assert!(
+        stderr(&out).contains("settings.sqlite3"),
+        "{}",
+        stderr(&out)
+    );
+
+    let root = scratch.path().join("declared");
+    let out = run_backup(
+        &data,
+        &root,
+        &[("DBS", "kpi.sqlite3"), ("REQUIRED_DBS", "kpi.sqlite3")],
+    );
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert!(only_backup_dir(&root).join("kpi.sqlite3").exists());
+}
+
+/// ADR-2017: an ad-hoc `DBS` run also requires what it names, and a
+/// declared required member cannot be left out by naming a shorter `DBS`.
+#[test]
+fn naming_the_databases_does_not_make_a_missing_one_optional() {
+    if !have_tool("sqlite3") {
+        eprintln!("skipping: sqlite3 not on PATH");
+        return;
+    }
+    let scratch = Scratch::new("named");
+    let data = scratch.path().join("data");
+    seed_data_dir(&data, &["settings.sqlite3", "liveness.sqlite3"]);
+
+    // Named and absent, although it is optional in a full run.
+    let root = scratch.path().join("adhoc");
+    let out = run_backup(&data, &root, &[("DBS", "kpi.sqlite3 liveness.sqlite3")]);
+    assert!(!out.status.success(), "{}", stderr(&out));
+    assert!(
+        stderr(&out).contains("liveness.sqlite3"),
+        "{}",
+        stderr(&out)
+    );
+
+    // Required by declaration and absent, although `DBS` does not name it.
+    let root = scratch.path().join("declared");
+    let out = run_backup(
+        &data,
+        &root,
+        &[
+            ("DBS", "kpi.sqlite3"),
+            ("REQUIRED_DBS", "settings.sqlite3 kpi.sqlite3"),
+        ],
+    );
+    assert!(!out.status.success(), "{}", stderr(&out));
+    assert!(
+        stderr(&out).contains("settings.sqlite3"),
+        "{}",
+        stderr(&out)
+    );
+}
+
 /// ADR-2017 defect 2 — the default destination must not sit inside the source
 /// data directory, and an explicit inside-source destination is refused.
 #[test]
@@ -476,4 +547,24 @@ fn restore_check_can_be_disabled_and_is_recorded() {
         manifest.contains("restore_check=skipped"),
         "the manifest must record that the check was skipped: {manifest}"
     );
+}
+
+/// `scripts/backup-secrets.sh` has no other runner, so its test runs from here. It needs `zip`
+/// and `unzip`.
+#[test]
+fn the_secrets_backup_passes_its_own_test() {
+    if !["bash", "git", "zip", "unzip"].iter().all(|tool| {
+        Command::new("sh")
+            .args(["-c", &format!("command -v {tool}")])
+            .output()
+            .is_ok_and(|o| o.status.success())
+    }) {
+        eprintln!("skipping: bash, git, zip and unzip are required");
+        return;
+    }
+    let out = Command::new("bash")
+        .arg(repo_root().join("scripts/tests/test-backup-secrets.sh"))
+        .output()
+        .expect("run test-backup-secrets.sh");
+    assert!(out.status.success(), "{}", stderr(&out));
 }

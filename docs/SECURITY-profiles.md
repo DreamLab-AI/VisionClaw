@@ -1,9 +1,10 @@
 ---
 title: Security Profiles & Flag Matrix
 doc_id: VC-SECURITY
-version: 0.1.20
+version: 0.1.21
 status: draft-for-ratification
 changelog:
+  - "0.1.21 (2026-12-28): the start checks the two pins it skipped: a declared profile needs `APP_ENV=production` and keeps `personal-context` out of the memory cloud. The profile is judged before any store is opened."
   - "0.1.20 (2026-12-25): a task spoken in a headset is proposed and confirmed at the server, and signed by the person (ADR-2262, proposed)."
   - "0.1.19 (2026-12-26): a decision must be signed unless the setting says no, and the proxy keeps the port on every route (ADR-2274); three questions are answered."
   - "0.1.18 (2026-12-26): the questions that wait for the owner are listed, with their register ids. No rule changed."
@@ -188,7 +189,7 @@ Every path that carries node ids, labels, metadata or per-node values to a calle
 - **An agent's result in the forum (ADR-2262, proposed).** `/api/broker/results` shows a board that the server reads with its own key, so it answers only a headset whose paired person the forum names as an admin, besides the scope's own power-user rule. An approval repeats what was shown and is refused if the board says otherwise before or after the signature. The headset takes no decision on one over an unencrypted connection. The decision is the person's signature, never the server's.
 - **The position stream.** Which nodes a session is sent is worked out by number, once per identity, without a view and away from the coordinator's thread (`client_coordinator_actor.rs` `compute_node_sets`). At a graph change, and when a session signs in as somebody else, its set is void at once and it is sent nothing until the new one is there (tests `a_page_that_becomes_private_is_not_sent_while_the_new_set_is_computed`, `another_identity_does_not_inherit_the_node_set`).
 - **Counts.** `/api/files/refresh_graph` and the `/wss` `state_sync` state the caller's view's counts (`graph_access::visible_counts`, `:200`); `/api/graph/positions` takes `numNodes` and the bounding box over the visible positions. `/api/analytics/stats`, `/gpu-status` and the analytics socket give the engine's node and edge counts only to a caller who sees everything, anyone else those of their view (`performance_handlers.rs` `stats_for`); the numbers of components and, on the socket, of clusters are left out for them. `/api/health/physics` does not tell the engine's node count to anyone. An empty graph, which is also what an unreachable graph actor yields, never counts as everything. Totals over the whole ontology store (validation reports, `/api/ontology-physics/constraints` and `/trust-status`) are `null` for a caller from whom something is hidden (`HiddenClasses::told_report`, `graph_access::sees_every_page`). Which classes are hidden is known from the pages only, so while no page is loaded every ontology read that names classes is refused to everybody with 503 (`graph_access::pages_not_loaded`), a report on `/wss` with `status: error`. The simulation's convergence telemetry (`settled`, `stableFrameCount`, `kineticEnergy`) is global and carries no node identity.
-- **Routes gated by the sweep:** `GET /api/analytics/insights` and `/insights/realtime`, `POST /api/analytics/pathfinding/apsp`, `GET /api/semantic-forces/hierarchy-levels`, `GET /api/constraints/list`, and the `0x23` agent-action frames (`ClientManager::broadcast_agent_actions`, per-identity drop-set as for positions). Each has a test pairing a hidden node with an absent one. The sweep table with every path, its gate and its test is in the lane report.
+- **Routes gated by the sweep:** `GET /api/analytics/insights` and `/insights/realtime`, `POST /api/analytics/pathfinding/apsp`, `GET /api/semantic-forces/hierarchy-levels`, and the `0x23` agent-action frames (`ClientManager::broadcast_agent_actions`, per-identity drop-set as for positions). Each has a test pairing a hidden node with an absent one. The sweep table with every path, its gate and its test is in the lane report.
 - **Shares.** A share is never created without an authenticated creator; its creator may delete it, and a power user may delete a legacy share recorded with no creator (`graph_export_handler.rs` `may_delete_share_as`).
 - **Metadata scrub.** Besides `topic_counts`, `is_subclass_of`, `belongs_to_domain` and `tags`, wikilinks to hidden pages are cut out of the authored `definition` (row and node). Plain frontmatter text (`domain`, `source_domain`) is still left alone, by design.
 - **Ontology store, per-caller deny-list (0.1.6).** `vault/mod.rs:168-170` admits a formal class page with `public: false` into the KG, so the Oxigraph ontology store holds classes the graph hides. Every `/api/ontology` read and every `/api/ontology-agent/*` route now builds a per-caller deny-list of the class IRIs of graph nodes hidden from that caller (`graph_access::caller_hidden_classes`, which fails closed with 503 when the graph cannot be read) and scrubs through `services/ontology_visibility.rs` (`HiddenClasses`, a pass-through when the set is empty). A hidden class answers exactly as a class never stored (same status and body); the class hierarchy shows gaps where hidden classes were (operator decision). Tests: `ontology_agent_handler::hidden_class_tests`, `ontology_handler` hidden-class tests, `graph_access` deny-list tests. Residuals, not filtered faithfully: SPARQL `ASK`, aggregates, queries that do not project the class, and literal forms (both SPARQL routes are power-user only); inferences computed over the whole store on routes outside per-view reasoning (the SPARQL routes over the inferred named graph, which still holds the whole-store closure; the OWL validator's `inferred_triples` in `GET /api/ontology/inferences` and the validation reports, scrubbed only of triples naming a hidden class; `POST /api/ontology/apply`, not reviewed); ontology nodes without `owl_class_iri` (stored under a slug-derived IRI the deny-list does not catch); `jev_nlq` and `natural_language_query_service`, which query the store outside these routes.
@@ -214,7 +215,7 @@ Each profile is an **exact** flag set. Anything not listed takes its code defaul
 - **`demo-open`** — public read-only kiosk, held read-only by `PUBLIC_DEMO=read-only` (ADR-2245). Anonymous reads on, no owner required,
   visibility filter still on so only `public::true` nodes reach the wire. Every
   role is refused writes: under `/api`, moving and pinning over `/wss`, and the
-  sockets that write (`/wss/agent-events`, `/ws/mcp-relay`, `/ws/client-messages`). This is the closest profile to today's shipped
+  sockets that write (`/wss/agent-events`, `/ws/client-messages`). This is the closest profile to today's shipped
   compose posture.
 - **`single-tenant`** — one operator, private graph. Reads require auth; an Owner
   is bootstrapped; ownerless boot tolerated for the legacy `POWER_USER_PUBKEYS`
@@ -236,7 +237,7 @@ Each profile is an **exact** flag set. Anything not listed takes its code defaul
 | `RBAC_GATE_MODE=report` in release without `RBAC_REPORT_MODE_ACK=<today UTC>` | Would silently disable `/api` auth | Refuses to activate, falls back to enforce, `rbac_gate.rs:96-111` |
 | `RBAC_ALLOW_OWNERLESS=0` with no `RBAC_OWNER_PUBKEY` and no prior Owner | Permanent lockout / unmanageable RBAC | Refuses to start (`PermissionDenied`), `src/main.rs:746-768` |
 | `RBAC_PUBLIC_READS=1` with `PUBKEY_VISIBILITY_FILTER=0` | Anonymous reads *and* private nodes on the wire = full data disclosure | **Machine-enforced — ADR-2043** (2026-09-05): an unconditional rule in `evaluate_effective_profile` (`src/config/security_profile.rs:422`) keyed on the pair itself, so it fires whether or not a profile is declared. Before ADR-2043 this pair was caught only *indirectly* — it matches no named profile, so it raised `ProfileDrift` when a profile was declared but merely classified as `Unnamed` when none was, and `Unnamed` is not itself fatal |
-| `APP_ENV` unset in a public deployment | Skips strict env validation and CORS lockdown (`main.rs:72-90,957`) | Not enforced; profiles pin `APP_ENV=production` |
+| `APP_ENV` unset in a public deployment | Skips strict env validation and CORS lockdown (`main.rs:72-90,957`) | Under a declared profile a release build refuses to start unless `APP_ENV` is exactly `production` (ADR-2038). A release build with no profile declared is refused anyway |
 
 ## Known divergences & open items
 
@@ -270,8 +271,7 @@ Each profile is an **exact** flag set. Anything not listed takes its code defaul
   opts out, and an unrecognised value fails closed to `viewer`.
 - **`?token=` on WebSocket upgrades: closed (2026-12-22).** No socket reads it, in
   any build (ADR-2058). `/wss/agent-events`, the last that did in a release build,
-  takes a signed event only, as do `/ws/mcp-relay`, the multi-MCP socket and
-  `/ws/client-messages`.
+  takes a signed event only, as does `/ws/client-messages`.
 - **`SETTINGS_AUTH_BYPASS=false` and `APP_ENV=development` sit in `.env`**
   (`.env:36,39`). Harmless in a dev build; in a release image the mere presence of
   `SETTINGS_AUTH_BYPASS` hard-fails boot — the `.env` must be scrubbed for release.
@@ -332,11 +332,10 @@ Nothing below has been changed on an assumption; an answer names the record that
 5. `RBAC_PUBLIC_READS=1` and `PUBKEY_VISIBILITY_FILTER=0` must never coexist in a
    deployed profile (full-disclosure combination). Enforced at boot by ADR-2043
    as an unconditional rule, independent of whether a profile is declared.
-6. The security profile is asserted **before the listener binds**
-   (`assert_effective_profile_or_exit`, `src/main.rs:905`, called from the block
-   at `:900-910`, ahead of `HttpServer::new` at `:948` and `.bind()` at `:1103`).
-   A production artefact with any finding exits 2 rather than serving a request
-   (ADR-2038).
+6. The security profile is asserted **before any store is opened or the listener binds**
+   (`assert_effective_profile_or_exit`, called from `main` once the data directory is claimed).
+   A production artefact with any finding exits 2 (ADR-2038). Every row of the profile table
+   is checked, `APP_ENV` and `MEMORY_CLOUD_EXCLUDE_NAMESPACES` included.
 7. Every `/api/memory-cloud*` endpoint, health included, requires a
    **NIP-98-signed power user** (Admin role or a `POWER_USER_PUBKEYS` key)
    regardless of `RBAC_PUBLIC_READS` and `DEV_AUTH_LOOPBACK` (a header-chosen
@@ -430,8 +429,8 @@ Opaque session issuance, lookup and refresh default to disabled. An operator can
 explicitly set `VISIONCLAW_LEGACY_SESSIONS=1` (or `true`) during migration; this
 only restores validation of issued, unexpired sessions. It does not enable
 `dev-session-token` or unsigned identities. No socket reads a token from the query
-string in any build, and the agent, relay, client-message and multi-MCP sockets
-take a signed event only.
+string in any build, and the agent and client-message sockets take a signed event
+only.
 The flag has the same strict parsing in debug and release and is captured when
 the service is constructed. Remove it after migrating remaining MCP/session clients.
 

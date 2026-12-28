@@ -170,7 +170,7 @@ pub(crate) fn handle_authenticate(
         // dev-bypass-eligible (DEV_AUTH_LOOPBACK=1 + loopback peer).
         let token = msg.get("token").and_then(|t| t.as_str());
         let pubkey = msg.get("pubkey").and_then(|p| p.as_str());
-        if let (Some("dev-session-token"), Some(pubkey)) = (token, pubkey) {
+        if let (Some("dev-session-token"), Some(_)) = (token, pubkey) {
             let is_ephemeral = msg
                 .get("ephemeral")
                 .and_then(|e| e.as_bool())
@@ -188,7 +188,9 @@ pub(crate) fn handle_authenticate(
                 }
                 return;
             }
-            let pubkey = pubkey.to_string();
+            // A development token proves no key, so it signs in as the same user as over
+            // REST, whatever key the frame names.
+            let pubkey = crate::utils::auth::DEV_TOKEN_USER.to_string();
             act.pubkey = Some(pubkey.clone());
             act.is_power_user = true;
             act.access = crate::utils::auth::AccessLevel::Admin;

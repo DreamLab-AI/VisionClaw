@@ -1,21 +1,14 @@
 # =============================================================================
-# VisionClaw Unified Dockerfile - Multi-Stage Build (CachyOS)
+# VisionClaw development image - Multi-Stage Build (CachyOS)
 # =============================================================================
-# This Dockerfile provides a unified build process for both development and
-# production environments using multi-stage builds and build arguments.
-#
-# Build Targets:
-#   - development: Full toolchain with hot-reload, debugging tools
-#   - production:  Optimized, minimal runtime with security hardening
+# The development image: full toolchain with hot-reload. The production image is
+# Dockerfile.production.
 #
 # Build Arguments:
-#   BUILD_TARGET:  development|production (default: development)
 #   CUDA_ARCH:     CUDA compute capability (default: 75 for portable PTX)
 #
-# Usage Examples:
-#   Development:  docker build --target development -t visionclaw:dev .
-#   Production:   docker build --target production -t visionclaw:prod .
-#   Custom CUDA:  docker build --build-arg CUDA_ARCH=75 --target production .
+# Usage:
+#   docker build -f Dockerfile.unified --target development -t visionclaw:dev .
 # =============================================================================
 
 # =============================================================================
@@ -140,77 +133,7 @@ RUN curl -fsSL https://nodejs.org/dist/v20.18.3/node-v20.18.3-linux-x64.tar.xz |
 WORKDIR /app
 
 # =============================================================================
-# STAGE 2: Rust Dependencies - Cache Rust dependency compilation
-# =============================================================================
-FROM base AS rust-deps
-
-# Copy only dependency manifests first for better layer caching.
-# Note: whelk-rs is now a git dep (https://github.com/jjohare/whelk-rs)
-# pinned via Cargo.toml rev; no path-dep COPY needed since 9af9315a2.
-COPY Cargo.toml build.rs ./
-COPY Cargo.lock* ./
-COPY crates ./crates
-# visionclaw-ontology embeds docs/data-sprint/context-v1.jsonld via include_str! at
-# compile time, so the dep-build stage needs it present (the dev stage's COPY docs
-# happens later, after this cargo build).
-COPY docs/data-sprint ./docs/data-sprint
-
-# solid-pod-rs is a crates.io dep — fetched by cargo during build, no COPY needed.
-# CUDA .cu sources moved into crates/visionclaw-gpu/src/cuda_sources/ (copied via
-# `COPY crates ./crates` above); the gpu crate's build.rs compiles them to PTX.
-# The old `COPY src/utils/*.cu src/utils/` was removed — that path no longer exists.
-
-# Create dummy Rust source to build dependencies without real code
-# Must create placeholders for all [[bin]] targets in Cargo.toml
-RUN mkdir -p src/bin examples && \
-    echo "fn main() {}" > src/main.rs && \
-    echo "pub fn lib() {}" > src/lib.rs && \
-    echo "fn main() {}" > src/bin/generate_types.rs && \
-    echo "fn main() {}" > src/bin/sync_corpus.rs && \
-    echo "fn main() {}" > src/bin/validate_md.rs && \
-    echo "fn main() {}" > examples/constraint_integration_debug.rs && \
-    echo "fn main() {}" > examples/metadata_debug.rs && \
-    echo "fn main() {}" > examples/ontology_constraints_example.rs && \
-    echo "fn main() {}" > examples/ontology_validation_example.rs
-
-# Fetch and build dependencies (this layer is cached unless deps change)
-# Set CUDA env vars explicitly in RUN to ensure they're available to build scripts
-RUN export CUDA_PATH=/opt/cuda && \
-    export CUDA_HOME=/opt/cuda && \
-    export CUDA_INCLUDE_PATH=/opt/cuda/include && \
-    export CUDA_LIB_PATH=/opt/cuda/lib64 && \
-    export LD_LIBRARY_PATH=/opt/cuda/lib64:${LD_LIBRARY_PATH} && \
-    cargo fetch && \
-    cargo build --release --features gpu && \
-    rm -rf src
-
-# =============================================================================
-# STAGE 3: Rust Builder - Compile Rust backend with GPU support
-# =============================================================================
-FROM rust-deps AS rust-builder
-
-# Copy actual source code
-COPY src ./src
-COPY data/schema ./data/schema
-
-# Force cargo to recompile: Docker COPY preserves host mtimes which may be
-# older than Stage 2 build artifacts, causing cargo to skip recompilation
-RUN find src -name '*.rs' -exec touch {} + && touch build.rs
-
-# Build Rust backend with GPU features
-# This compiles the actual application code
-RUN export CUDA_PATH=/opt/cuda && \
-    export CUDA_HOME=/opt/cuda && \
-    export CUDA_INCLUDE_PATH=/opt/cuda/include && \
-    export CUDA_LIB_PATH=/opt/cuda/lib64 && \
-    export LD_LIBRARY_PATH=/opt/cuda/lib64:${LD_LIBRARY_PATH} && \
-    cargo build --release --features gpu && \
-    strip target/release/visionclaw-server && \
-    # Verify binary was created
-    ls -lh target/release/visionclaw-server
-
-# =============================================================================
-# STAGE 4: Node Dependencies - Install and cache Node.js dependencies
+# STAGE 2: Node Dependencies - Install and cache Node.js dependencies
 # =============================================================================
 FROM base AS node-deps
 
@@ -227,23 +150,7 @@ ENV DOCKER_BUILD=1
 RUN npm ci --prefer-offline --no-audit
 
 # =============================================================================
-# STAGE 5: Node Builder - Build frontend assets (production only)
-# =============================================================================
-FROM node-deps AS node-builder
-
-# Copy frontend source code
-COPY client ./
-
-# Build optimized production bundle
-# Call vite directly: npm's prebuild/build scripts run types:generate which
-# requires Cargo (available in rust-builder, not here). Generated types are
-# committed to source control, so vite can compile without regenerating them.
-RUN npx vite build && \
-    # Verify build output
-    ls -lh dist/
-
-# =============================================================================
-# STAGE 6: Development Target - Full development environment
+# STAGE 3: Development Target - Full development environment
 # =============================================================================
 FROM base AS development
 
@@ -331,107 +238,3 @@ EXPOSE 3001 4000 5173 24678
 
 # Development entrypoint rebuilds Rust on startup for code changes
 ENTRYPOINT ["./dev-entrypoint.sh"]
-
-# =============================================================================
-# STAGE 7: Production Target - Optimized runtime environment
-# =============================================================================
-# SECURITY (D2): base image pinned to immutable multi-arch index digest.
-# Resolved 2026-05-29 from docker.io/cachyos/cachyos-v3:latest (OCI image index).
-# To update: docker manifest inspect cachyos/cachyos-v3:<tag> and repin the index digest.
-FROM cachyos/cachyos-v3@sha256:cacb78623e2b3fc41df6cdeafca92bc92a1a963bd545ce3c01dacfbd73d5c73c AS production
-
-# CachyOS mirror fix (added 2026-06-19): drop cdn77 (gcc14 sync gap / 404s).
-RUN for f in /etc/pacman.d/cachyos-mirrorlist /etc/pacman.d/cachyos-v3-mirrorlist /etc/pacman.d/cachyos-v4-mirrorlist; do [ -f "$f" ] && sed -i '/cdn77/d' "$f"; done; true
-
-# Initialize pacman keyring for production stage
-RUN pacman-key --init && \
-    pacman-key --populate archlinux cachyos && \
-    pacman -Sy --noconfirm archlinux-keyring cachyos-keyring && \
-    pacman -Syu --noconfirm && \
-    rm -rf /var/cache/pacman/pkg/*
-
-# Re-strip cdn77 after `pacman -Syu` restores it (see base stage note).
-RUN for f in /etc/pacman.d/cachyos-mirrorlist /etc/pacman.d/cachyos-v3-mirrorlist /etc/pacman.d/cachyos-v4-mirrorlist; do [ -f "$f" ] && sed -i '/cdn77/d' "$f"; done; true
-
-# Install only runtime dependencies (no base-devel, no cuda dev headers)
-RUN for attempt in 1 2 3; do \
-        echo "=== Runtime packages install attempt $attempt/3 ===" && \
-        pacman -S --noconfirm --needed \
-            openssl \
-            nginx \
-            curl \
-            python python-pip \
-        && break || { echo "Attempt $attempt failed, retrying in 10s..."; sleep 10; pacman -Syy --noconfirm; }; \
-    done && rm -rf /var/cache/pacman/pkg/*
-
-# Install supervisor via pip (not available in pacman)
-RUN pip install --break-system-packages supervisor
-
-# Create non-root user for security
-RUN useradd -m -u 1000 -s /bin/bash appuser && \
-    # Create Nginx directories
-    mkdir -p /var/log/nginx /var/run/nginx && \
-    chown -R http:http /var/run/nginx /var/log/nginx
-
-# Copy CUDA runtime libraries (only runtime, not development files)
-COPY --from=base /opt/cuda/lib64/libcudart.so* /opt/cuda/lib64/
-COPY --from=base /opt/cuda/lib64/libnvrtc.so* /opt/cuda/lib64/
-
-# SECURITY (D5): scope GPU exposure to a single device by default; compose
-# overrides NVIDIA_VISIBLE_DEVICES at runtime. Avoids "all GPUs" if run directly.
-ENV CUDA_HOME=/opt/cuda \
-    LD_LIBRARY_PATH="/opt/cuda/lib64:${LD_LIBRARY_PATH}" \
-    NVIDIA_VISIBLE_DEVICES=${NVIDIA_VISIBLE_DEVICES:-0} \
-    NVIDIA_DRIVER_CAPABILITIES=compute,utility
-
-WORKDIR /app
-
-# Create application directories with proper ownership
-RUN mkdir -p \
-    /app/data \
-    /app/data/markdown \
-    /app/data/metadata \
-    /app/user_settings \
-    /app/logs \
-    /app/client/dist \
-    && chown -R appuser:appuser /app
-
-# Copy compiled Rust binary from builder
-COPY --from=rust-builder --chown=appuser:appuser /app/target/release/visionclaw-server ./visionclaw-server
-
-# Copy built frontend assets from node-builder
-COPY --from=node-builder --chown=appuser:appuser /app/client/dist ./client/dist
-
-# Copy production configuration
-COPY --chown=appuser:appuser nginx.production.conf /etc/nginx/nginx.conf
-COPY --chown=appuser:appuser data/settings.yaml ./settings.yaml
-COPY --chown=appuser:appuser supervisord.production.conf ./supervisord.production.conf
-
-# Copy production entrypoint
-COPY --chown=appuser:appuser scripts/prod-entrypoint.sh ./
-RUN chmod +x ./prod-entrypoint.sh
-
-# Production environment variables
-ENV NODE_ENV=production \
-    RUST_LOG=warn \
-    DOCKER_ENV=1 \
-    SYSTEM_NETWORK_PORT=4000
-
-# Switch to non-root user for security
-USER appuser
-
-# Expose only production port (Nginx entry point)
-EXPOSE 4000
-
-# Health check for production readiness
-HEALTHCHECK --interval=30s --timeout=10s --retries=3 --start-period=40s \
-    CMD curl -f http://localhost:4000/api/health || exit 1
-
-# Production entrypoint uses pre-built binaries
-ENTRYPOINT ["./prod-entrypoint.sh"]
-
-# =============================================================================
-# Default target selection based on BUILD_TARGET argument
-# =============================================================================
-# Note: Use --target flag to explicitly select build stage
-# =============================================================================

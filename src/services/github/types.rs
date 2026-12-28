@@ -119,32 +119,3 @@ pub struct GitHubFileBasicMetadata {
 pub struct ContentResponse {
     pub sha: String,
 }
-
-#[derive(Debug, Deserialize)]
-pub struct PullRequestResponse {
-    pub html_url: String,
-    pub number: u32,
-    pub state: String,
-}
-
-#[derive(Debug, Serialize)]
-pub struct CreateBranchRequest {
-    pub ref_name: String,
-    pub sha: String,
-}
-
-#[derive(Debug, Serialize)]
-pub struct CreatePullRequest {
-    pub title: String,
-    pub head: String,
-    pub base: String,
-    pub body: String,
-}
-
-#[derive(Debug, Serialize)]
-pub struct UpdateFileRequest {
-    pub message: String,
-    pub content: String,
-    pub sha: String,
-    pub branch: String,
-}

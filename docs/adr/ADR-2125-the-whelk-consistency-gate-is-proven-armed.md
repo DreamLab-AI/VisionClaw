@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 2c6b1d7b47780ce97ebd6ad17940726825f6d3ec
+verified_commit: 19027a6b46019addf48fe914c0a6079ede7779b9
 verified_paths: [crates/vault-core/src/consistency.rs, crates/vault-core/src/lib.rs, crates/vault/src/model.rs, crates/vault/src/build/turtle.rs, crates/vault/src/whelk.rs, crates/vault/src/validate.rs, crates/vault/src/build/mod.rs, crates/vault/src/propose.rs, crates/vault/tests/probe_consistency.rs, src/actors/elevation_actor.rs]
 owner: jjohare
 review_trigger: the `disjoint-with` key entering ontology/vocabulary.yaml; any proposal to re-enable domain-root disjointness; a WHELK_INCONSISTENT blocker firing on a real proposal
@@ -29,7 +29,7 @@ Invariant 9 makes Whelk inconsistency a non-approvable blocker. Two write paths 
 2. **One blocker code.** The elevation gate reports `WHELK_INCONSISTENT` with the unsatisfiable class, matching `vault propose`.
 3. **Probe cases are permanent regression tests.** Each write path carries a probe — `P ⊑ A`, `P ⊑ B`, `A disjoint-with B` — that must yield `WHELK_INCONSISTENT`: through `vault propose` on built output, and through the elevation actor's `run_consistency_gate`, not just `check_axiom_set`. A probe that passes cleanly fails CI. Probes live in test fixtures, never in `knowledge/`.
 4. **Zero-unsatisfiable build gate.** `vault build` fails if any class is unsatisfiable, and names root causes (unsatisfiable classes not derived from another unsatisfiable class).
-5. **Delta-scoped like the conflict gate.** A proposal blocks only on unsatisfiability it introduces or touches (`src/services/ontology_conflict_gate.rs:19-29`).
+5. **Delta-scoped like the conflict gate.** A proposal blocks only on unsatisfiability it introduces: a class unsatisfiable after the change and not before it, wherever it is. A class that was already unsatisfiable does not block, even where the proposal touches it; `vault propose` reports a touched one as pre-existing and the elevation actor logs how many there were (`crates/vault/src/propose.rs`, `delta`; `src/actors/elevation_actor.rs`, `run_consistency_gate`). The conflict gate differs: it also blocks on a conflict the proposal touches.
 
 ## Consequences
 
@@ -70,7 +70,7 @@ Implementation (2026-10-05, items 1-5; `CARGO_TARGET_DIR=/home/devuser/workspace
 **Differs**
 
 - No hosted check runs the test that proves the gate of the elevation path. (VC-CHECKS-PROMISED-NOT-RUN)
-- A proposal that touches an already unsatisfiable class is logged, not blocked. (VC-RECORDS-WORDING)
+- A proposal that touches an already unsatisfiable class is logged, not blocked. (VC-RECORDS-WORDING) **Wording corrected on 2026-12-28.**
 
 The decision is not changed by this note. The ids are rows of the open-work register.
 
@@ -103,6 +103,8 @@ Change of 2026-12-26 (`b4ebfd738`): the credential loop of `validate.rs` now ask
 - **`d40acfde3`.** `src/actors/elevation_actor.rs`: applying a case moved into a method, and `run_consistency_gate` is still called on the signed draft before the pull request, with a block ending the case as failed (line 1998). A case whose text not everybody may see now ends or waits before it reaches the gate. The gate, its codes, the sibling rule and its probes did not change. The two differences recorded on 2026-12-26 stand. The other clauses hold.
 - **`4add2aef4`, a decision in the log without its reasoning.** `elevation_actor.rs` changes the reason stored for a request that is not sent again, and no longer logs the reasoning of a decision. The consistency gate and its probes did not change. The gate's own warning gives the number of classes that were already unsatisfiable, not their names; what it refuses did not change.
 - **`6791e1e6e`, `mature` stays `mature` (read on 2026-12-27).** `turtle.rs` changed in the list of maturity levels and in a test. The lists of roots and categories, the disjointness axioms and the reasoner's gate did not change.
+- **`7e3f4b48e`, warnings and the inferred closure (2026-12-28).** `validate.rs` gains warnings on old format and required keys and `build/mod.rs` computes the structural closure after reasoning. `DISJOINT_NOT_SIBLINGS` and the build's refusal of an unsatisfiable class did not change. The clauses hold; the first point under **Differs** stands.
+- **`19027a6b4`, proposals carry no expiry (read on 2026-12-28).** `crates/vault/src/propose.rs` no longer stamps an expiry and `elevation_actor.rs` loses the age limit; in the consistency gate only a comment changed. The gate, its code `WHELK_INCONSISTENT` and what it blocks on are untouched. The clauses hold.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

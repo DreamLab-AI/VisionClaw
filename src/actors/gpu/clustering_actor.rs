@@ -1902,6 +1902,10 @@ pub(super) mod gpu_fixture {
             indices.extend_from_slice(row);
             offsets.push(indices.len() as i32);
         }
+        std::mem::forget(
+            visionclaw_gpu::test_device::context("analytics actor fixture")
+                .expect("only ignored tests use this fixture"),
+        );
         let device = cudarc::driver::CudaDevice::new(0).expect("CUDA device");
         let stream = device.fork_default_stream().expect("CUDA stream");
         let unified = load_ptx_module_sync(PTXModule::VisionflowUnified).expect("unified PTX");

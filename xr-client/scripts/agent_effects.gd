@@ -17,7 +17,7 @@ const PULSE_AMP := 0.10
 const BURST_SEC := 1.2
 const BURST_SCALE := 4.0
 const COLOR_WORK := Color(0.30, 0.90, 0.72, 0.85)
-const COLOR_DONE := Color(0.80, 0.95, 1.00, 0.9)
+const COLOR_DONE := Color(0.60, 0.85, 1.00, 0.9)
 # Hand-off packets: small solid beads that travel the real edge between the
 # node an agent leaves and the node it moves to (the "work carried along an
 # edge" cue revived from the 2025 desktop code).

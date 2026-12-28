@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: 7e3f4b48eb2754f1f1d01fb30622f603f84175a9
 verified_paths: [crates/visionclaw-splat, src/handlers/splat_handler.rs, client/src/features/splats, xr-client/rust/src/frame_budget.rs, xr-client/rust/src/splat_governor.rs, xr-client/rust/src/splat_sort.rs, xr-client/rust/src/splat_loader.rs, xr-client/materials/splat.gdshader, xr-client/scripts/splat_volume.gd]
 owner: jjohare
 review_trigger: The first splat frame on either client, any three.js bump past 0.183, a Spark release with WebGPURenderer support (sparkjsdev/spark#394), or the first headset session with `XR_SPLATS=1`.
@@ -52,7 +52,7 @@ The headset is `gl_compatibility` (`xr-client/project.godot:56`): no compute, no
 
    Spark's own LoD/paged format (RAD) is allowed on the WebGL path as an optimisation. It does not replace the SPZ variants, which both backends must load.
 6. **Headset renderer (Compatibility-safe).** The pattern is the one used by `materials/edge_ribbon.gdshader` and the motes:
-   - **Geometry and blending:** one MultiMesh of camera-facing quads, `blend_mix, unshaded, cull_disabled, depth_draw_never, shadows_disabled, fog_disabled`, at the `render_priority` set by Decision 2. The vertex shader projects the 3D covariance to a 2D ellipse, and the fragment shader evaluates the Gaussian falloff with premultiplied alpha.
+   - **Geometry and blending:** one MultiMesh of camera-facing quads, `blend_mix, unshaded, cull_disabled, depth_draw_never, shadows_disabled, fog_disabled`, at the `render_priority` set by Decision 2. The vertex shader projects the 3D covariance to a 2D ellipse, and the fragment shader evaluates the Gaussian falloff and writes the straight colour, so that `blend_mix`'s source-alpha factor does the multiplication.
    - **Data and sorting:** splat data is static in an RGBA32F data texture, uploaded once. A sort uploads only a sorted index texture (4 bytes per splat, 400 KB at 100k), and the vertex shader reads both by `INSTANCE_ID` with `texelFetch`. The 100k-instance transform buffer (about 8 MB) is never rewritten per sort.
    - **Sorting:** the sort is a CPU radix sort on 16-bit view depth in the Rust gdext, on a worker thread.
    - **Overdraw and comfort guards:** each splat's screen-space radius is capped (at 64 px a quad), and splats within 0.3 m of the near plane fade out, so a head inside the cloud gets neither an overdraw spike nor a wall of noise.
@@ -184,11 +184,11 @@ Re-verified 2026-11-05 at `858cf136f` for ADR-2178: Governed paths changed only 
 **Differs**
 
 - On the desktop the scene is placed once; a graph that grows afterwards, or lies far out in places, can reach into it. (VC-SPLATS-DRIFT)
-- The shader gives plain colour and lets the blend multiply, which is right for `blend_mix`. (VC-RECORDS-WORDING)
+- The shader gives plain colour and lets the blend multiply, which is right for `blend_mix`. (VC-RECORDS-WORDING) **Wording corrected on 2026-12-28.**
 - On the desktop reduced motion follows the system's setting; it is not the default. (VC-SPLATS-DRIFT)
-- A change to a lower tier hides the scene at once, without the dark. (VC-SPLATS-DRIFT)
-- A damaged file in the headset's cache is deleted and loaded again, not refused. (VC-SPLATS-DRIFT)
-- Un-entered, the scene shares its draw order with the links only; halos and beams are drawn after it. (VC-SPLATS-DRIFT)
+- A change to a lower tier hides the scene at once, without the dark. (VC-SPLATS-DRIFT) *(Settled at `d6ec7e23b`; see "Read since".)*
+- A damaged file in the headset's cache is deleted and loaded again, not refused. (VC-SPLATS-DRIFT) *(Settled at `8d01c5f16`; see "Read since".)*
+- Un-entered, the scene shares its draw order with the links only; halos and beams are drawn after it. (VC-SPLATS-DRIFT) *(Settled at `2df18a8c3`; see "Read since".)*
 - The server neither fetches nor stores scenes; it serves what is there. (VC-SPLATS-DRIFT)
 
 The decision is not changed by this note. The ids are rows of the open-work register.
@@ -224,5 +224,9 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - D10: ND, NC and unlicensed assets are refused, except by explicit grant or in a private dev cache (`crates/visionclaw-splat/src/licence.rs`)
 - D10: both clients show the credit, licence and modification notice (`client/src/features/splats/SplatInfoPanel.tsx`, `credits.ts`)
 - HUD amendment: the scene is off by default and the stored preference outranks XR_SPLATS (`xr-client/scripts/xr_prefs.gd:142-157`, `graph_scene.gd:1747`)
+
+**Read since, on 2026-12-28.** Only what had changed in the cited files was read, not every clause again. What a line says of a commit holds for that commit.
+
+- **`7e3f4b48e`, three points of drift repaired (read 2026-12-28).** `splat_volume.gd`: a grant below the loaded tier now dims the scene to dark, also during a load, and the smaller variant lands there. `splat_loader.rs`: a damaged cache file is removed and refused, and only the next request fetches it. The halo and beam materials are at priority 0 like the links, and every layer of a graph is sorted by one box (`connection_volume_source.gd`). Decisions 2, 9 and 10 hold on these three points. The other differences listed earlier stand.
 
 **Earlier wording.** This entry replaced 7 sections on 2026-12-26; 4 of them said that they were not checked clause by clause or against the decision. Their full text, with test counts and moved line numbers, is in `git show 82fceb5d2:docs/adr/ADR-2170-gaussian-splat-scenes-are-their-own-volume-on-both-clients.md`; a pointer elsewhere in this record to a re-verification means that text.

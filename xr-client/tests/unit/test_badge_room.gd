@@ -101,8 +101,8 @@ func test_the_nearest_goes_first_and_the_one_pointed_at_before_it() -> void:
 	assert_eq(room.place_of("near").choice, 0)
 	assert_ne(room.place_of("far").choice, 0)
 	far.first = 3
-	_settle([far, near])
-	assert_eq(room.place_of("far").choice, 0, "at once")
+	_settle([far, near], int(BadgeRoom.BETTER_AFTER_SEC / STEP) + 1)
+	assert_eq(room.place_of("far").choice, 0)
 	assert_ne(room.place_of("near").choice, 0)
 
 
@@ -203,3 +203,16 @@ func test_twenty_badges_are_placed_in_little_time() -> void:
 	var each_ms: float = (Time.get_ticks_usec() - t0) / 50000.0
 	gut.p("placing 20 badges: %.2f ms" % each_ms)
 	assert_lt(each_ms, 20.0)
+
+
+# ADR-2268 decision 6 holds for every badge: one that is pointed at, looked at or selected keeps
+# its place too, and goes to a better one only when that has been free for a while.
+func test_a_marked_badge_waits_as_long_for_a_better_place() -> void:
+	var near: BadgeRoom.Ask = _ask("near", EYE + Vector3(0, 0, -1.0))
+	var far: BadgeRoom.Ask = _ask("far", EYE + Vector3(0, 0, -1.5))
+	_settle([near, far])
+	var moved: int = room.place_of("far").choice
+	far.first = 4
+	_settle([near, far])
+	assert_eq(room.place_of("far").choice, moved, "pointing at it does not make it jump")
+	assert_true(room.place_of("far").front, "it is in front at once")

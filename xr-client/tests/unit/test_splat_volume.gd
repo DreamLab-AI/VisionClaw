@@ -307,7 +307,9 @@ func test_the_render_priority_follows_decision_two() -> void:
 		int((load("res://materials/node_halo.tres") as Material).render_priority),
 		int((load("res://materials/agent_beam.tres") as Material).render_priority),
 	]
-	assert_eq(SplatVolume.PRIORITY_SHARED, graph_priorities.min(), "the same priority as the lowest graph layer, so distance orders whole volumes")
+	graph_priorities.append(int((load("res://materials/node_halo_quad.tres") as Material).render_priority))
+	for p: int in graph_priorities:
+		assert_eq(p, SplatVolume.PRIORITY_SHARED, "every graph layer shares it, so distance orders whole volumes")
 	# Entered it is below every graph layer and portal.
 	sv.set_portal_room(true)
 	assert_eq(sv.render_priority(), SplatVolume.PRIORITY_ENTERED)
@@ -455,7 +457,10 @@ func test_it_states_its_demand_and_never_draws_above_the_grant() -> void:
 	# The grant falls: nothing above it draws, from the next frame.
 	fp.caps = {"splat_tier": 1}
 	sv.update_splat(DT)
-	assert_false(sv.is_drawing(), "fail closed: hidden the same frame the grant drops")
+	assert_true(sv.is_drawing() and sv.fade_alpha < 1.0, "a tier change goes through the dim")
+	for _i: int in ceili(SplatVolume.FADE_SEC / DT) + 1:
+		sv.update_splat(DT)
+	assert_true(not sv.is_drawing() or sv.loaded_tier == 1, "and what is above the grant is gone after it")
 	_until(sv, func() -> bool: return sv.loaded_tier == 1 and not sv.is_fading(), "the swap down")
 	assert_lte(sv.splat_count, 12)
 
@@ -874,3 +879,103 @@ func test_a_staged_plan_gives_the_volume_its_stage() -> void:
 	assert_eq(SplatVolume.stage_from_plan({"staged": true, "metres_per_unit": 0.0, "focus": Vector3.ZERO}, content), {}, "no scale")
 	assert_eq(SplatVolume.stage_from_plan({"staged": true, "metres_per_unit": 1.0, "focus": Vector3(0.0, 99.0, 0.0)}, content), {}, "focus outside")
 
+
+
+func _drawn_at_tier_three() -> Dictionary:
+	var s := _scene(3)
+	var sv: Node3D = s["sv"]
+	_climb(sv, 3)
+	_load(sv)
+	_until(sv, func() -> bool: return sv.loaded_tier == 3 and sv.is_drawing() and not sv.is_fading(), "tier 3 drawn")
+	return s
+
+
+func test_a_grant_that_falls_during_a_load_dims_and_neither_vanishes_nor_flashes_back() -> void:
+	var s := _drawn_at_tier_three()
+	var sv: Node3D = s["sv"]
+	sv.phase = SplatVolume.Phase.DOWNLOADING # another load is on its way
+	s["pass"].caps = {"splat_tier": 1}
+	var last := 1.0
+	for i: int in ceili(SplatVolume.EASE_SEC / DT) + 2:
+		sv.update_splat(DT)
+		if i == 0:
+			assert_true(sv.is_drawing(), "it does not vanish")
+		assert_lte(sv.fade_alpha, last, "and it only gets darker")
+		last = sv.fade_alpha
+	assert_eq(sv.fade_alpha, 0.0)
+
+
+func test_a_grant_that_comes_back_mid_dim_brightens_from_where_it_was() -> void:
+	var s := _drawn_at_tier_three()
+	var sv: Node3D = s["sv"]
+	sv.phase = SplatVolume.Phase.DOWNLOADING
+	s["pass"].caps = {"splat_tier": 1}
+	sv.update_splat(DT)
+	sv.update_splat(DT)
+	var dimmed: float = sv.fade_alpha
+	assert_between(dimmed, 0.01, 0.99, "precondition: part way")
+	s["pass"].caps = {"splat_tier": 3}
+	sv.update_splat(DT)
+	assert_between(sv.fade_alpha, dimmed, 1.0)
+	assert_lt(sv.fade_alpha - dimmed, 0.5, "no jump")
+	for _i: int in ceili(SplatVolume.EASE_SEC / DT) + 2:
+		sv.update_splat(DT)
+	assert_eq(sv.fade_alpha, 1.0)
+
+
+func test_a_larger_variant_dropped_while_waiting_does_not_leave_the_scene_dark() -> void:
+	var s := _drawn_at_tier_three()
+	var sv: Node3D = s["sv"]
+	var fp: FakePass = s["pass"]
+	fp.caps = {"splat_tier": 1}
+	_until(sv, func() -> bool: return sv.loaded_tier == 1 and not sv.is_fading(), "down to tier 1")
+	fp.caps = {"splat_tier": 3}
+	_until(sv, func() -> bool: return not sv._pending.is_empty(), "the larger variant waiting to land")
+	fp.caps = {"splat_tier": 1}
+	sv.update_splat(DT)
+	assert_true(sv._pending.is_empty(), "precondition: it was let go")
+	_until(sv, func() -> bool: return sv.is_drawing() and not sv.is_fading(), "drawn again at the grant")
+	assert_eq(sv.fade_alpha, 1.0)
+	fp.caps = {"splat_tier": 3}
+	_until(sv, func() -> bool: return sv.loaded_tier == 3 and not sv.is_fading(), "and the larger one when it returns")
+
+
+# Tier 2 drawn with tier 3 waiting, and the grant falls below both.
+func test_a_grant_that_falls_below_a_waiting_variant_and_returns_is_drawn_again() -> void:
+	var s := _scene(2)
+	var sv: Node3D = s["sv"]
+	var fp: FakePass = s["pass"]
+	_climb(sv, 3)
+	_load(sv)
+	_until(sv, func() -> bool: return sv.loaded_tier == 2 and sv.is_drawing() and not sv.is_fading(), "tier 2")
+	fp.caps = {"splat_tier": 3}
+	_until(sv, func() -> bool: return not sv._pending.is_empty(), "tier 3 waiting to land")
+	fp.caps = {"splat_tier": 1}
+	sv.update_splat(DT)
+	_until(sv, func() -> bool: return sv.loaded_tier == 1 and sv.is_drawing() and not sv.is_fading(), "drawn at tier 1")
+	fp.caps = {"splat_tier": 3}
+	_until(sv, func() -> bool: return sv.loaded_tier == 3 and sv.is_drawing() and not sv.is_fading(), "and at tier 3 again")
+	assert_eq(sv.fade_alpha, 1.0)
+
+
+# The waiting variant is let go mid-swap while what is drawn is still within the grant.
+func test_a_tier_change_that_is_called_off_brightens_again_from_where_it_was() -> void:
+	var s := _scene(1)
+	var sv: Node3D = s["sv"]
+	var fp: FakePass = s["pass"]
+	_climb(sv, 3)
+	_load(sv)
+	_until(sv, func() -> bool: return sv.loaded_tier == 1 and sv.is_drawing() and not sv.is_fading(), "tier 1")
+	fp.caps = {"splat_tier": 3}
+	_until(sv, func() -> bool: return not sv._pending.is_empty(), "tier 3 waiting to land")
+	sv.update_splat(DT)
+	var dimmed: float = sv.fade_alpha
+	assert_between(dimmed, 0.01, 0.99, "precondition: part way into the dark")
+	fp.caps = {"splat_tier": 1}
+	sv.update_splat(DT)
+	assert_gte(sv.fade_alpha, dimmed, "no darker")
+	assert_lt(sv.fade_alpha - dimmed, 0.5, "and no jump")
+	for _i: int in ceili(SplatVolume.EASE_SEC / DT) + 2:
+		sv.update_splat(DT)
+	assert_eq(sv.fade_alpha, 1.0)
+	assert_eq(sv.loaded_tier, 1)

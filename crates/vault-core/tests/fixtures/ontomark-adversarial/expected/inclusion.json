@@ -1,19 +1,38 @@
 {
-  "contract": "ontomark adversarial bundle 1",
+  "contract": "ontomark adversarial bundle 4",
   "build": {
     "generated_at": "2026-12-20T00:00:00+00:00",
-    "source_commit": "0000000000000000000000000000000000000000"
+    "source_commit": "0000000000000000000000000000000000000000",
+    "flags": {
+      "public": [
+        "--vault",
+        "all",
+        "--with-markdown-mirror",
+        "--certificate-out",
+        "<out>/certificate"
+      ],
+      "machine": [
+        "--scope",
+        "machine",
+        "--with-markdown-mirror",
+        "--certificate-out",
+        "<out>/certificate"
+      ]
+    }
   },
+  "rule": "Structural redaction (ADR-OM-014, note of 21 December 2026). No published file contains a reference to a page that is not public: a wikilink, a Markdown link, image or autolink, an IRI of the page or minted under it (`#`, `/`, `?`), an entry of a frontmatter field whose vocabulary type is a page reference, or a JSON string naming the page's identity. Free text is never rewritten: a public page's text is byte-identical to its source in every artefact that carries it, a private page's name written as plain words included, and the same sentence reads the same in every artefact. No private page's own content (body, summary, sources) appears anywhere.",
   "public": {
     "page_ids": [
       "urn:ngm:class:adversarial-root",
       "urn:ngm:class:alias-carrier",
+      "urn:ngm:class:tidewell-index",
       "urn:ngm:class:original-name",
       "urn:ngm:class:public-anchor"
     ],
     "class_iris": [
       "urn:ngm:class:adversarial-root",
       "urn:ngm:class:alias-carrier",
+      "urn:ngm:class:tidewell-index",
       "urn:ngm:class:original-name",
       "urn:ngm:class:public-anchor"
     ],
@@ -21,22 +40,29 @@
       "index.md",
       "pages/Adversarial Root.md",
       "pages/Alias Carrier.md",
+      "pages/Tidewell Index.md",
       "pages/Public Anchor.md",
       "pages/Successor Name.md",
-      "working/Open Note.md"
+      "working/Open Note.md",
+      "working/Reference Syntax.md",
+      "working/Harbour default soundcheck.md"
     ]
   },
   "machine": {
     "page_ids": [
       "urn:ngm:class:adversarial-root",
       "urn:ngm:class:alias-carrier",
+      "urn:ngm:class:tidewell-index",
       "urn:ngm:class:original-name",
       "urn:ngm:class:public-anchor",
-      "urn:visionflow:page:working/open-note"
+      "urn:visionflow:page:working/open-note",
+      "urn:visionflow:page:working/reference-syntax",
+      "urn:visionflow:page:working/harbour-default-soundcheck"
     ],
     "class_iris": [
       "urn:ngm:class:adversarial-root",
       "urn:ngm:class:alias-carrier",
+      "urn:ngm:class:tidewell-index",
       "urn:ngm:class:original-name",
       "urn:ngm:class:public-anchor"
     ]
@@ -47,36 +73,371 @@
       "relation": "requires",
       "to": "urn:ngm:class:alias-carrier",
       "why": "[[Carrier Synonym]] is an alias of Alias Carrier"
+    },
+    {
+      "from": "urn:ngm:class:public-anchor",
+      "relation": "relatedTo",
+      "to": "urn:ngm:class:tidewell-index",
+      "why": "[[Tidewell Index]] is the public page's title, though a private page carries it as an alias"
     }
   ],
-  "never_exported": {
-    "identities": [
-      "urn:ngm:class:hidden-prototype",
-      "https://narrativegoldmine.com/class/hidden-prototype",
-      "hidden-prototype",
-      "urn:visionflow:page:private-diary",
-      "private-diary",
-      "urn:visionflow:page:held-scratch",
-      "held-scratch",
-      "urn:visionflow:page:visibility-split",
-      "urn:visionflow:page:working/visibility-split",
-      "visibility-split"
-    ],
-    "text": [
-      "Hidden Prototype",
-      "Private Diary",
-      "Held Scratch",
-      "Visibility Split"
-    ],
-    "text_exempt": [
-      "publish/"
-    ]
-  },
+  "private_pages": [
+    {
+      "page": "knowledge/Hidden Prototype.md",
+      "names": [
+        "Hidden Prototype",
+        "Shadow Model",
+        "Café Noir"
+      ],
+      "slugs": [
+        "hidden-prototype"
+      ],
+      "iris": [
+        "urn:ngm:class:hidden-prototype",
+        "https://narrativegoldmine.com/class/hidden-prototype"
+      ],
+      "content": [
+        "A private class: no IRI, title or prose of it may leave the build.",
+        "The hidden summary is never published.",
+        "the hidden locator, p. 9",
+        "https://example.org/hidden-source"
+      ]
+    },
+    {
+      "page": "knowledge/AI.md",
+      "names": [
+        "AI"
+      ],
+      "slugs": [
+        "ai"
+      ],
+      "iris": [
+        "urn:ngm:class:ai",
+        "https://narrativegoldmine.com/class/ai"
+      ],
+      "content": [
+        "A private page with a two-letter name; its own prose never leaves the build."
+      ]
+    },
+    {
+      "page": "knowledge/Tidewell.md",
+      "names": [
+        "Tidewell"
+      ],
+      "slugs": [
+        "tidewell"
+      ],
+      "iris": [
+        "urn:ngm:class:tidewell",
+        "https://narrativegoldmine.com/class/tidewell"
+      ],
+      "content": [
+        "The private tidewell keeps its own notes out of every artefact."
+      ]
+    },
+    {
+      "page": "working/Private Diary.md",
+      "names": [
+        "Private Diary"
+      ],
+      "slugs": [
+        "private-diary",
+        "working/private-diary"
+      ],
+      "iris": [
+        "urn:visionflow:page:private-diary",
+        "urn:visionflow:page:working/private-diary"
+      ],
+      "content": [
+        "The reverse disagreement:"
+      ]
+    },
+    {
+      "page": "working/Visibility Split.md",
+      "names": [
+        "Visibility Split"
+      ],
+      "slugs": [
+        "visibility-split",
+        "working/visibility-split"
+      ],
+      "iris": [
+        "urn:visionflow:page:visibility-split",
+        "urn:visionflow:page:working/visibility-split"
+      ],
+      "content": [
+        "The two fields disagree:"
+      ]
+    },
+    {
+      "page": "working/misc/Held Scratch.md",
+      "names": [
+        "Held Scratch"
+      ],
+      "slugs": [
+        "held-scratch",
+        "working/misc/held-scratch"
+      ],
+      "iris": [
+        "urn:visionflow:page:held-scratch",
+        "urn:visionflow:page:working/misc/held-scratch"
+      ],
+      "content": [
+        "held back by its misc/ folder"
+      ]
+    },
+    {
+      "page": "working/soundcheck.md",
+      "names": [
+        "soundcheck"
+      ],
+      "slugs": [
+        "working/soundcheck"
+      ],
+      "iris": [
+        "urn:visionflow:page:soundcheck",
+        "urn:visionflow:page:working/soundcheck"
+      ],
+      "content": [
+        "Sound levels kept private until the evening."
+      ]
+    },
+    {
+      "page": "ontology/retired-pages.yaml (a retired page)",
+      "names": [
+        "Old Prototype",
+        "Prototype Zero"
+      ],
+      "slugs": [
+        "old-prototype"
+      ],
+      "iris": [
+        "urn:ngm:class:old-prototype",
+        "https://narrativegoldmine.com/class/old-prototype"
+      ],
+      "content": [
+        "a retired prototype, deleted in an invented commit"
+      ]
+    },
+    {
+      "page": "(no page: a working page IRI that no public page holds)",
+      "names": [],
+      "slugs": [],
+      "iris": [
+        "urn:visionflow:page:long-gone"
+      ],
+      "content": []
+    }
+  ],
+  "free_text": [
+    {
+      "key": "and names ",
+      "text": "and names Hidden Prototype, and its alias Shadow Model, in plain text as well.",
+      "carried_by": {
+        "public": [
+          "api/markdown/Public Anchor.md",
+          "api/pages/public-anchor.json",
+          "api/search-index.json",
+          "api/v3/pages/public-anchor.json",
+          "certificate/asserted.tsv",
+          "data/ontology.json",
+          "data/ontology.ttl",
+          "data/scaffold-index.json",
+          "okf/concepts/public-anchor.md",
+          "publish/pages/Public Anchor.md"
+        ],
+        "machine": [
+          "api/markdown/Public Anchor.md",
+          "api/pages/public-anchor.json",
+          "api/search-index.json",
+          "api/v3/pages/public-anchor.json",
+          "certificate/asserted.tsv",
+          "data/ontology.json",
+          "data/ontology.ttl",
+          "data/scaffold-index.json",
+          "okf/concepts/public-anchor.md"
+        ]
+      }
+    },
+    {
+      "key": "Plain words naming",
+      "text": "Plain words naming private pages stay as written: Hidden Prototypes, HIDDEN PROTOTYPE, Hidden-Prototype-v2, Café Noir, AI, soundcheck and Tidewell.",
+      "carried_by": {
+        "public": [
+          "api/markdown/Public Anchor.md",
+          "publish/pages/Public Anchor.md"
+        ],
+        "machine": [
+          "api/markdown/Public Anchor.md"
+        ]
+      }
+    },
+    {
+      "key": "Read beside",
+      "text": "Read beside Shadow Model; an early draft cited (private link).",
+      "carried_by": {
+        "public": [
+          "publish/pages/Public Anchor.md"
+        ],
+        "machine": []
+      }
+    },
+    {
+      "key": "the passage on",
+      "text": "the passage on Hidden Prototype, p. 4",
+      "carried_by": {
+        "public": [
+          "api/v3/pages/public-anchor.json",
+          "certificate/asserted.tsv",
+          "data/ontology.ttl",
+          "publish/pages/Public Anchor.md"
+        ],
+        "machine": [
+          "api/v3/pages/public-anchor.json",
+          "certificate/asserted.tsv",
+          "data/ontology.ttl"
+        ]
+      }
+    },
+    {
+      "key": "review, 2026-11-30",
+      "text": "the Hidden Prototype review, 2026-11-30",
+      "carried_by": {
+        "public": [
+          "api/v3/pages/public-anchor.json",
+          "certificate/asserted.tsv",
+          "data/ontology.ttl",
+          "publish/pages/Public Anchor.md"
+        ],
+        "machine": [
+          "api/v3/pages/public-anchor.json",
+          "certificate/asserted.tsv",
+          "data/ontology.ttl"
+        ]
+      }
+    },
+    {
+      "key": "importer/1",
+      "text": "process:Hidden Prototype importer/1",
+      "carried_by": {
+        "public": [
+          "api/v3/pages/successor-name.json",
+          "data/scaffold-index.json",
+          "okf/concepts/original-name.md",
+          "publish/pages/Successor Name.md"
+        ],
+        "machine": [
+          "api/v3/pages/successor-name.json",
+          "data/scaffold-index.json",
+          "okf/concepts/original-name.md"
+        ]
+      }
+    },
+    {
+      "key": "Visionflow default",
+      "text": "Harbour default soundcheck",
+      "carried_by": {
+        "public": [
+          ".generation.json",
+          "publish/.generation.json",
+          "publish/working/Harbour default soundcheck.md"
+        ],
+        "machine": [
+          "api/pages/working/harbour-default-soundcheck.json",
+          "api/search-index.json",
+          "api/v3/pages/working/harbour-default-soundcheck.json"
+        ]
+      }
+    },
+    {
+      "key": "Running order for the",
+      "text": "Running order for the Harbour default soundcheck; the notes are in (private link).",
+      "carried_by": {
+        "public": [
+          "publish/working/Harbour default soundcheck.md"
+        ],
+        "machine": []
+      }
+    },
+    {
+      "key": "Drafted beside",
+      "text": "Drafted beside Private Diary and Held Scratch.",
+      "carried_by": {
+        "public": [
+          "publish/working/Open Note.md"
+        ],
+        "machine": []
+      }
+    }
+  ],
+  "identity_fields": [
+    {
+      "file": "publish/pages/Public Anchor.md",
+      "key": "tags",
+      "value": [
+        "soundcheck",
+        "AI"
+      ]
+    },
+    {
+      "file": "publish/pages/Public Anchor.md",
+      "key": "keywords",
+      "value": [
+        "anchor",
+        "Hidden Prototype"
+      ]
+    },
+    {
+      "file": "publish/working/Harbour default soundcheck.md",
+      "key": "tags",
+      "value": [
+        "soundcheck"
+      ]
+    }
+  ],
+  "public_titles": [
+    {
+      "title": "Tidewell Index",
+      "files": {
+        "public": [
+          "publish/pages/Tidewell Index.md",
+          "api/markdown/Tidewell Index.md"
+        ],
+        "machine": [
+          "api/markdown/Tidewell Index.md"
+        ]
+      },
+      "label_iri": "https://narrativegoldmine.com/class/tidewell-index"
+    },
+    {
+      "title": "Public Anchor",
+      "files": {
+        "public": [
+          "publish/pages/Public Anchor.md",
+          "api/markdown/Public Anchor.md"
+        ],
+        "machine": [
+          "api/markdown/Public Anchor.md"
+        ]
+      },
+      "label_iri": "https://narrativegoldmine.com/class/public-anchor"
+    }
+  ],
   "refused": [
     {
       "page": "refused/Universal Restriction.md",
       "into": "knowledge",
       "code": "NON_EL_DEFINITION"
+    },
+    {
+      "page": "refused/Bad Identity.md",
+      "into": "knowledge",
+      "code": "INVALID_IDENTITY_IRI"
+    },
+    {
+      "page": "refused/Open Scratch.md",
+      "into": "working",
+      "code": "INVALID_IDENTITY_IRI"
     }
   ]
 }

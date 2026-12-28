@@ -599,6 +599,7 @@ async fn handle_put(
                 error: "Container already exists".to_string(),
                 details: None,
             }),
+            Err(e @ PodError::Forbidden) => put_failed(path, &e),
             Err(e) => {
                 error!("Storage create_container error for {}: {}", path, e);
                 HttpResponse::InternalServerError().json(SolidProxyError {
@@ -608,18 +609,20 @@ async fn handle_put(
             }
         }
     } else {
+        if let Some(refused) = refuse_over_folder(storage, path).await {
+            return refused;
+        }
         // Check preconditions
         let existing_etag = match storage.head(path).await {
             Ok(meta) => Some(meta.etag),
             Err(PodError::NotFound(_)) => None,
-            // It is there, or may be: `If-None-Match: *` must not take it for absent.
-            Err(e) => {
+            // It is there and closed to the server: `If-None-Match: *` must not take it for
+            // absent.
+            Err(PodError::Io(e)) if e.kind() == std::io::ErrorKind::PermissionDenied => {
                 error!("Storage HEAD for PUT error on {}: {}", path, e);
-                return HttpResponse::InternalServerError().json(SolidProxyError {
-                    error: "Storage error".to_string(),
-                    details: Some(e.to_string()),
-                });
+                return conflict("The stored document cannot be opened");
             }
+            Err(e) => return put_failed(path, &e),
         };
         let if_match = req.headers().get("if-match").and_then(|v| v.to_str().ok());
         let if_none_match = req
@@ -653,13 +656,7 @@ async fn handle_put(
                 }
                 resp.finish()
             }
-            Err(e) => {
-                error!("Storage PUT error for {}: {}", path, e);
-                HttpResponse::InternalServerError().json(SolidProxyError {
-                    error: "Storage error".to_string(),
-                    details: Some(e.to_string()),
-                })
-            }
+            Err(e) => put_failed(path, &e),
         }
     }
 }
@@ -759,6 +756,9 @@ async fn handle_post(
             }
         }
     } else {
+        if let Some(refused) = refuse_over_folder(storage, &child_path).await {
+            return refused;
+        }
         if let Some(refused) = refuse_no_rules(&child_path, &body) {
             return refused;
         }
@@ -954,6 +954,60 @@ async fn handle_patch(
             })
         }
     }
+}
+
+/// The answer to a request that the pod's contents stand in the way of.
+#[cfg(feature = "solid-pod-embed")]
+fn conflict(why: &str) -> HttpResponse {
+    HttpResponse::Conflict().json(SolidProxyError {
+        error: why.to_string(),
+        details: None,
+    })
+}
+
+/// The answer to a `PUT` of a document that the store refused. What the request or the pod's
+/// contents caused says so; everything else is the server's fault.
+#[cfg(feature = "solid-pod-embed")]
+fn put_failed(path: &str, e: &PodError) -> HttpResponse {
+    use std::io::ErrorKind;
+    let refused = |why: &str| {
+        HttpResponse::BadRequest().json(SolidProxyError {
+            error: why.to_string(),
+            details: None,
+        })
+    };
+    match e {
+        PodError::Io(e) if e.kind() == ErrorKind::NotADirectory => {
+            conflict("A document is where a folder would have to be")
+        }
+        PodError::Io(e) if e.kind() == ErrorKind::InvalidFilename => {
+            refused("The name is too long")
+        }
+        // A name the server keeps for itself, or a path the store does not follow.
+        PodError::Forbidden => HttpResponse::Forbidden().json(SolidProxyError {
+            error: "Nothing may be stored under this name".to_string(),
+            details: None,
+        }),
+        PodError::InvalidPath(_) | PodError::BadRequest(_) => {
+            refused("The store does not take this name")
+        }
+        e => {
+            error!("Storage PUT error for {}: {}", path, e);
+            HttpResponse::InternalServerError().json(SolidProxyError {
+                error: "Storage error".to_string(),
+                details: Some(e.to_string()),
+            })
+        }
+    }
+}
+
+/// The answer to storing a document at `path` if a folder has that name.
+#[cfg(feature = "solid-pod-embed")]
+async fn refuse_over_folder(storage: &Arc<FsBackend>, path: &str) -> Option<HttpResponse> {
+    storage
+        .is_directory(path.trim_end_matches('/'))
+        .await
+        .then(|| conflict("A folder has this name"))
 }
 
 /// What a request for `mode` on `path` has to be allowed: for an access or
@@ -1891,5 +1945,138 @@ mod wac_inheritance_tests {
             AccessMode::Read,
             None
         ));
+    }
+
+    async fn put_at(storage: &Arc<FsBackend>, path: &str) -> (u16, String) {
+        let req = actix_web::test::TestRequest::put()
+            .insert_header(("content-type", "text/plain"))
+            .to_http_request();
+        let res = handle_put(storage, &req, path, web::Bytes::from_static(b"new")).await;
+        let status = res.status().as_u16();
+        let body = actix_web::body::to_bytes(res.into_body()).await.unwrap();
+        (status, String::from_utf8_lossy(&body).into_owned())
+    }
+
+    /// Makes the stored document `name` one the server cannot open; `false` if this user can.
+    fn close(dir: &std::path::Path, name: &str) -> bool {
+        use std::os::unix::fs::PermissionsExt;
+        let at = dir.join(name);
+        std::fs::set_permissions(&at, std::fs::Permissions::from_mode(0o000)).unwrap();
+        std::fs::read(&at).is_err()
+    }
+
+    /// Neither is a fault of the server's: the answer says what is in the way.
+    #[tokio::test]
+    async fn a_put_that_cannot_be_done_answers_409_not_500() {
+        let (dir, storage) = pod().await;
+        storage.create_container("/pod/notes/").await.unwrap();
+        for path in ["/pod/notes", "/pod/notes/"] {
+            let (status, body) = put_at(&storage, path).await;
+            assert_eq!(status, 409, "{path}: {body}");
+            assert!(body.contains("folder"), "{body}");
+        }
+        storage
+            .put("/pod/a.txt", Bytes::from_static(b"old"), "text/plain")
+            .await
+            .unwrap();
+        let (status, body) = put_at(&storage, "/pod/a.txt/under").await;
+        assert_eq!(status, 409, "{body}");
+        if close(dir.path(), "pod/a.txt") {
+            let (status, body) = put_at(&storage, "/pod/a.txt").await;
+            assert_eq!(status, 409, "{body}");
+            assert!(!body.contains("os error"), "{body}");
+        }
+    }
+
+    /// A fault of the store's is the server's, and says so.
+    #[tokio::test]
+    async fn a_put_the_store_fails_is_a_500() {
+        let (dir, storage) = pod().await;
+        std::os::unix::fs::symlink("loop", dir.path().join("pod/loop")).unwrap();
+        let (status, body) = put_at(&storage, "/pod/loop").await;
+        assert_eq!(status, 500, "{body}");
+    }
+
+    /// A name the store cannot hold is the request's fault, and nothing stands in its way.
+    #[tokio::test]
+    async fn a_put_under_a_name_that_is_too_long_is_a_400() {
+        let (_dir, storage) = pod().await;
+        // Too long to look up, and long enough only once the store adds its suffix.
+        for length in [300, 250] {
+            let (status, body) = put_at(&storage, &format!("/pod/{}", "a".repeat(length))).await;
+            assert_eq!(status, 400, "{length}: {body}");
+            assert!(body.contains("too long"), "{length}: {body}");
+        }
+    }
+
+    /// A name the server keeps for itself is refused, not failed at.
+    #[tokio::test]
+    async fn a_put_to_a_reserved_name_is_a_403() {
+        let (_dir, storage) = pod().await;
+        for path in ["/pod/.ontology-generation", "/public/ontology/index.jsonld"] {
+            let (status, body) = put_at(&storage, path).await;
+            assert_eq!(status, 403, "{path}: {body}");
+        }
+        let req = actix_web::test::TestRequest::put()
+            .insert_header((
+                "link",
+                "<http://www.w3.org/ns/ldp#BasicContainer>; rel=\"type\"",
+            ))
+            .to_http_request();
+        let res = handle_put(&storage, &req, "/pod/.ontology-box/", web::Bytes::new()).await;
+        assert_eq!(res.status(), 403, "a folder");
+    }
+
+    /// A folder with the name of a rule file holds no rules: the folder above still decides.
+    #[tokio::test]
+    async fn a_folder_named_like_a_rule_file_is_not_a_rule() {
+        let (dir, storage) = pod().await;
+        // The store itself makes no such folder; one may have been put there by hand.
+        std::fs::create_dir_all(dir.path().join("pod/box/.acl")).unwrap();
+        let owner = Some("did:nostr:owner");
+        assert!(pod_rules_allow(&storage, owner, "/pod/box/a.ttl", AccessMode::Write).await);
+        assert!(!pod_rules_allow(&storage, None, "/pod/box/a.ttl", AccessMode::Read).await);
+    }
+
+    /// A `Slug` naming a document that cannot be opened does not let a caller who may only add
+    /// replace it: the server picks another name.
+    #[tokio::test]
+    async fn a_slug_naming_a_document_that_cannot_be_opened_takes_another_name() {
+        let (dir, storage) = pod().await;
+        let drop_box = serde_json::json!({"@graph": [{
+            "@id": "#add",
+            "acl:agent": {"@id": "did:nostr:guest"},
+            "acl:accessTo": {"@id": "./"},
+            "acl:default": {"@id": "./"},
+            "acl:mode": {"@id": "acl:Append"},
+        }]});
+        storage
+            .put(
+                "/pod/in/.acl",
+                Bytes::from(drop_box.to_string()),
+                "application/ld+json",
+            )
+            .await
+            .unwrap();
+        storage
+            .put(
+                "/pod/in/taken.txt",
+                Bytes::from_static(b"old"),
+                "text/plain",
+            )
+            .await
+            .unwrap();
+        if !close(dir.path(), "pod/in/taken.txt") {
+            return; // run by a user whom no permission stops
+        }
+        let req = actix_web::test::TestRequest::post()
+            .insert_header(("content-type", "text/plain"))
+            .insert_header(("slug", "taken.txt"))
+            .to_http_request();
+        let body = web::Bytes::from_static(b"new");
+        let res = handle_post(&storage, &req, "/pod/in/", Some("did:nostr:guest"), body).await;
+        assert_eq!(res.status().as_u16(), 201);
+        let to = res.headers().get("Location").unwrap().to_str().unwrap();
+        assert_ne!(to, "/pod/in/taken.txt");
     }
 }

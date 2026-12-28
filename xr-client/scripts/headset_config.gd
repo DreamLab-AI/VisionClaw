@@ -11,6 +11,7 @@ extends RefCounted
 ##
 ## Nothing here is ever part of the build.
 
+const Refusal := preload("res://scripts/refusal.gd")
 const XrPrefs := preload("res://scripts/xr_prefs.gd")
 const PATH := "user://headset.cfg"
 const SECTION := "headset"
@@ -43,13 +44,23 @@ static func value(name: String, fallback: String = "", path: String = file()) ->
 	return kept if kept != "" else fallback
 
 
-## This headset's signing secret, or "" on a desktop with none configured. A key written in
-## `headset.cfg` is not read: a secret does not belong in a settings file.
+## This headset's signing secret, or "" when there is none that can be read (`Refusal.key_fault`
+## then says why). A key written in `headset.cfg` is not read: a secret does not belong in a
+## settings file.
 static func nostr_secret(android: bool = OS.has_feature("android"), key_path: String = KEY_PATH) -> String:
+	Refusal.key_fault = ""
 	var env: String = OS.get_environment("XR_NOSTR_SECRET").strip_edges()
-	if env != "" or not android:
-		return env
-	return str(NostrAuth.device_secret(ProjectSettings.globalize_path(key_path)))
+	if env != "":
+		if NostrAuth.is_key(env):
+			return env
+		Refusal.key_fault = "given"
+		return ""
+	if not android:
+		return ""
+	var kept: String = str(NostrAuth.device_secret(ProjectSettings.globalize_path(key_path)))
+	if kept == "" and FileAccess.file_exists(key_path):
+		Refusal.key_fault = "kept"
+	return kept
 
 
 ## The fastest rate on offer up to `want`; 0 when there is nothing to choose from.

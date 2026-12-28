@@ -175,7 +175,8 @@ impl FileService {
                     {
                         Ok(meta) => meta,
                         Err(e) => {
-                            error!(
+                            error!("Failed to get the extended metadata of a page");
+                            debug!(
                                 "Failed to get extended metadata for {}: {}",
                                 file_basic_meta.name, e
                             );
@@ -201,16 +202,18 @@ impl FileService {
 
                             let file_path = format!("{}/{}", MARKDOWN_DIR, file_extended_meta.name);
                             if let Err(e) = fs::write(&file_path, &content) {
-                                error!("Failed to write file {}: {}", file_path, e);
+                                error!("Failed to write a mirrored page");
+                                debug!("Failed to write file {}: {}", file_path, e);
                                 return Err(e.into());
                             }
 
-                            info!("Mirrored {} to {}", file_extended_meta.name, file_path);
+                            debug!("Mirrored {} to {}", file_extended_meta.name, file_path);
 
                             Ok(Some((file_extended_meta, content)))
                         }
                         Err(e) => {
-                            error!(
+                            error!("Failed to fetch the content of a page");
+                            debug!(
                                 "Failed to fetch content for {}: {}",
                                 file_extended_meta.name, e
                             );
@@ -238,7 +241,8 @@ impl FileService {
                     }
                     Ok(None) => continue,
                     Err(e) => {
-                        error!("Failed to process file in batch: {}", e);
+                        error!("Failed to process a page in a batch");
+                        debug!("Failed to process file in batch: {}", e);
                     }
                 }
             }
@@ -328,7 +332,8 @@ impl FileService {
                 let path = entry.path();
                 if path.extension().is_some_and(|ext| ext == "md") {
                     if let Err(e) = fs::remove_file(&path) {
-                        warn!("Failed to remove {}: {}", path.display(), e);
+                        warn!("Failed to remove a mirrored page: {}", e);
+                        debug!("Failed to remove {}", path.display());
                     }
                 }
             }

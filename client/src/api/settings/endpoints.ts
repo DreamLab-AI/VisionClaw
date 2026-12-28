@@ -23,6 +23,7 @@ import { stripRemovedPaths } from '../../store/settings/retiredPaths';
 import {
   transformApiToClientSettings,
   isVisualSettingsPath,
+  isUnsettablePath,
   toVisualKey,
   setNestedFromDotPath,
   getNestedValue,
@@ -169,6 +170,11 @@ export const updateVisualSettings = async (
 ): Promise<ApiResponse<Record<string, unknown>>> =>
   unifiedApiClient.put('/settings/visual', patch);
 
+/** Put one stored setting of the visual document back to "not set" (`isUnsettablePath`). */
+export const deleteVisualSetting = async (path: string): Promise<void> => {
+  await unifiedApiClient.delete(`/settings/visual/${encodeURIComponent(toVisualKey(path))}`);
+};
+
 // ============================================================================
 // All settings (composite)
 // ============================================================================
@@ -269,6 +275,8 @@ export const updateSettingByPath = async <T>(path: string, value: T): Promise<vo
       await updateNodeFilter({ [path.split('.').pop()!]: value } as Partial<NodeFilterSettings>);
     } else if (path.startsWith('constraints')) {
       await updateConstraints({ [path.split('.').pop()!]: value });
+    } else if (value === undefined && isUnsettablePath(path)) {
+      await deleteVisualSetting(path);
     } else if (isVisualSettingsPath(path)) {
       const visualKey = toVisualKey(path);
       const nested: Record<string, unknown> = {};
@@ -316,6 +324,7 @@ export const updateSettingsByPaths = async (
   const constraintsUpdates: Record<string, unknown> = {};
   const visualUpdates: Record<string, unknown> = {};
   const localOnlyPaths: string[] = [];
+  const unset: string[] = [];
 
   for (const { path, value } of updates) {
     if (path.startsWith('visualisation.graphs.') && path.includes('.physics.')) {
@@ -332,6 +341,8 @@ export const updateSettingsByPaths = async (
       nodeFilterUpdates[path.split('.').pop()!] = value;
     } else if (path.startsWith('constraints.')) {
       constraintsUpdates[path.split('.').pop()!] = value;
+    } else if (value === undefined && isUnsettablePath(path)) {
+      unset.push(path);
     } else if (isVisualSettingsPath(path)) {
       setNestedFromDotPath(visualUpdates, toVisualKey(path), value);
       logger.debug(`[SETTINGS-DIAG] routing ${path} → visual.${toVisualKey(path)} = ${value}`);
@@ -351,7 +362,13 @@ export const updateSettingsByPaths = async (
   if (Object.keys(qualityGatesUpdates).length > 0) promises.push(updateQualityGates(qualityGatesUpdates as Partial<QualityGateSettings>));
   if (Object.keys(nodeFilterUpdates).length > 0) promises.push(updateNodeFilter(nodeFilterUpdates as Partial<NodeFilterSettings>));
   if (Object.keys(constraintsUpdates).length > 0) promises.push(updateConstraints(constraintsUpdates as Partial<ConstraintSettings>));
-  if (Object.keys(visualUpdates).length > 0) promises.push(updateVisualSettings(visualUpdates));
+  if (Object.keys(visualUpdates).length > 0 || unset.length > 0) {
+    // One after another: the server reads, changes and writes the whole visual document each time.
+    promises.push((async () => {
+      if (Object.keys(visualUpdates).length > 0) await updateVisualSettings(visualUpdates);
+      for (const path of unset) await deleteVisualSetting(path);
+    })());
+  }
 
   if (promises.length > 0) {
     await Promise.all(promises);

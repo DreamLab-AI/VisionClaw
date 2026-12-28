@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 38d8389ec93f140f6acb8901cbc919ae7bedd210
+verified_commit: 19027a6b46019addf48fe914c0a6079ede7779b9
 verified_paths: [crates/vault/src/main.rs, crates/vault-core/Cargo.toml]
 owner: jjohare
 review_trigger: "any reintroduction of a corpus-format converter, a JSON-LD fence reader or migration mapping types; a second supported authored format"
@@ -81,5 +81,6 @@ Verification applies to the working tree; no commit or deployment is claimed.
 
 - **`e3a1adb8e`, vault follow-ups.** `crates/vault/src/main.rs` gained options for `vault propose` and a verdict for `vault verify`. No migration command or reader came back. The clauses hold.
 - **`38d8389ec`, the fifth read.** `crates/vault-core/Cargo.toml` names `similar`, already in the lock file for `vault`. The migration feature, the fence reader and their types stay gone. The clauses hold.
+- **`19027a6b4`, `vault-core` 0.2.0 (read on 2026-12-28).** `crates/vault-core/Cargo.toml` changes its version only. The migration feature, the fence reader and their types stay gone. The clauses hold.
 
 **Earlier wording.** This entry replaced 19 sections on 2026-12-26; 6 of them said that they were not checked clause by clause or against the decision. Their full text, with test counts and moved line numbers, is in `git show 82fceb5d2:docs/adr/ADR-2117-retire-corpus-format-migration.md`; a pointer elsewhere in this record to a re-verification means that text.

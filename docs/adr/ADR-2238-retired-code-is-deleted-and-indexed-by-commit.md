@@ -270,7 +270,6 @@ history and must not be reused.
 ## Consequences
 
 - The tree is smaller and a test file or feature folder means what its name says.
-- Kept although nothing loads it: `OntologyProposalList.tsx` (ADR-2147 names it; the owner decides).
 - Some server and client rows are deleted by the revamp branches that replaced them, not by
   the branch that adds this record. Until those merge, their files are still in the tree.
 - History is not rewritten, so clones do not shrink.
@@ -364,3 +363,85 @@ files. Every commit and path above was resolved with `git cat-file -e`.
 | Settings of a user in a YAML file each (`UserSettings`, `/app/user_settings`), which nothing read | `src/models/user_settings.rs`, last in `668755f40` | the caller's own layer of the settings store (`sqlite_settings_repository.rs`) |
 | Pins kept by the graph worker (`pinnedNodeIds`, `pinNode`, `unpinNode`), which nothing set | `client/src/features/graph/workers/`, last in `668755f40` | pins are the server's (`client/src/features/graph/pins/pinStore.ts`, ADR-2169) |
 | The actor for constraints as a set of the domain's own kinds (`ConstraintActor`: `ClearConstraints`, `GetConstraintStatistics`), and the sending of the constraint settings to it | `src/actors/gpu/constraint_actor.rs`, `src/actors/gpu/physics_supervisor.rs`, `src/settings/api/settings_routes.rs`, last in `7f1dc6b4a` | nothing else reached it, and it refused the settings, which are detail levels and hold no constraint. `ForceComputeActor` writes the constraints (ADR-2173). Detail levels for constraints were never built; `/api/settings/constraints` keeps the values |
+| Reading the constraint set back as a `ConstraintSet` (`GET /api/analytics/constraints`, `GET /api/constraints/list`, `GetConstraints`, the client's `getConstraints` and `updateConstraints`) | `src/handlers/api_handler/analytics/params_handlers.rs`, `src/handlers/constraints_handler.rs`, `src/actors/gpu/force_compute_actor.rs`, `client/src/api/analyticsApi.ts`, last in `0c10266fd` | nothing: the force actor refused the question every time and both routes answered an empty set as success. They answer 410; `POST /api/analytics/constraints` answers what the engine said |
+| `POST /api/constraints/define` | `src/handlers/constraints_handler.rs`, last in `0c10266fd` | `POST /api/analytics/constraints`; the old address answers 410. It sent the engine a shape it always refused and answered that the constraints were defined |
+| `POST /api/constraints/apply` and `/remove` | `src/handlers/constraints_handler.rs`, last in `0c10266fd` | nothing: both answered that the constraints were recorded and recorded none. They answer 410; `POST /api/analytics/constraints` writes the set |
+| The four-part constraint settings type (`ConstraintSystem`), which only `/api/constraints/define` read | `crates/visionclaw-domain/src/types/physics_config.rs`, `src/bin/generate_types.rs`, last in `0c10266fd` | nothing; `LegacyConstraintData` stays for `/api/constraints/validate` |
+| The compute mask of the force pass, which nothing armed (`set_compute_mask`, `clear_compute_mask`, `build_compute_mask_with_neighbors`) | `src/utils/unified_gpu_compute/`, `crates/visionclaw-gpu/src/hardening.rs`, last in `0c10266fd` | every node is stepped. The kernel's two parameters stay and are given null and 0 |
+| A second production image and its files (the `production` stage of `Dockerfile.unified`, `scripts/prod-entrypoint.sh`, `supervisord.production.conf`, `nginx.conf`) | the repository root and `scripts/`, last in `0c10266fd` | `Dockerfile.production`; no compose file built the other |
+| The production image's own compile of the kernels (the `cuda-ptx` stage, `REBUILD_PTX`), and the stand-in PTX of a build without `nvcc` (`PtxProvenance`, `load_precompiled_ptx`, `DOCKER_ENV`) | `Dockerfile.production`, `crates/visionclaw-gpu/build.rs`, `ptx_loader.rs`, `ptx_policy.rs`, last in `0c10266fd` | `build.rs` compiles every kernel or stops, and the image ships what it compiled (ADR-2030) |
+
+### Ontology screens nothing mounted, 2026-12-28
+
+`git show 0c10266fd:<path>` has all of these.
+
+| What it was | Where | Now |
+|---|---|---|
+| The list of ontology proposals with its gate chips and its consequence chip and panel (ADR-2147), its drafts kept per person, the store's create, update, submit, withdraw and delete, and the setting Show Gate Chips (`provenance.showGateChips`) | `client/src/features/ontology/components/OntologyProposalList.tsx`, `hooks/useOntologyStore.ts` | nothing mounted the list, and the server serves no `/ontology/proposals`, so none of it could have worked. `vault propose` puts the gates and `consequences` on the kind-31402 proposal (ADR-2116). A screen for them starts from what the forum is sent, not from this |
+| Reader of the pod's ontology (JSON-LD and Turtle of one generation, cached) | `client/src/features/ontology/services/jss/` | nothing in the client reads the pod's copy; the classes and properties on screen come from `/api/ontology/*`. The server still pulls into the pod (ADR-2106) |
+
+
+### Declared settings fields nothing read, 2026-12-28
+
+`git show 0c10266fd:<path>` has all of these. Stored values are untouched.
+
+| What it was | Where | Now |
+|---|---|---|
+| Types for Perplexity, dashboard and performance settings; physics fields that are no field of the server's struct and had no reader (`attractionK`, `collisionRadius`, `repulsionCutoff`, `featureFlags`, `computeMode`, the boundary, warm-up and SSSP terms among them); node filter's `maxConnections`, `nodeTypes`, `searchQuery`; all of Pocket TTS but the default voice and speed | `client/src/features/settings/config/settings.ts` | nothing read them. The server's own structs and `api/settings/types.ts`, which mirrors them, are not touched |
+| Store actions `updateWarmupSettings` and `updateComputeMode` | `client/src/store/settings/physicsSlice.ts`, `coreSlice.ts` | nothing called them |
+
+### Desktop text-to-speech controls, 2026-12-28
+
+`git show f516cf150:<path>` has them.
+
+| What it was | Where | Now |
+|---|---|---|
+| Voice and Speech Speed (`pocketTts.defaultVoice`, `pocketTts.defaultSpeed`), stored in the browser only and read by nothing | `client/src/features/control-center/registry/groups/intelligence.ts`, `PocketTtsSettings` in `features/settings/config/settings.ts` | nothing; the owner's decision. Stored values are dropped on load. The server keeps its own `default_voice`. A working version needs a server setting, shared by everybody, and a speech service that honours speed: today `speech_service.rs` sends `"speed": 1.0` whatever is set |
+
+### Settings codec, 2026-12-28 (at `0c10266fd`)
+
+| What it was | Where | Now |
+|---|---|---|
+| Binary codec for settings updates, with path ids, delta encoding and compression (`BinarySettingsProtocol`, `BinaryMessage`, `BinaryValue`, `PathRegistry`) | `crates/visionclaw-protocol/src/protocols/binary_settings_protocol.rs` | nothing used it; settings travel as JSON over the REST routes |
+
+### Server, 2026-12-28 (all at `0c10266fd`)
+
+| What it was | Where | Now |
+|---|---|---|
+| The relay socket `/ws/mcp-relay`, which passed text to an orchestrator at `ORCHESTRATOR_WS_URL`; no client connected to it (withdrawn by the owner on 2026-12-28) | `src/handlers/mcp_relay_handler.rs`, its `ws_upgrade::SOCKET_ROUTES` entry and its `nginx` location | the address answers 410 `feature_withdrawn` and upgrades nobody (`retired_handler.rs`) |
+| `GET /api/graph/auto-balance-notifications`, which always answered an empty list | `handlers/api_handler/graph/mod.rs`, the query, handler and port method under it, `AutoBalanceNotification` | nothing: no notice is produced |
+| The GitHub pull request client of the sync module, with no caller | `services/github/pr.rs` and its request types | `services/github_pr_service.rs` |
+| The MCP client the agent monitor was handed and never used | `ClaudeFlowClient` and `ConnectorError` in `visionclaw-domain` `types/claude_flow.rs` | the monitor polls the Management API; the MCP roster is `services/bots_client.rs` |
+| The cloud route of typed decisions and its override (owner decision, 2026-12-28) | `TYPESAFE_API_KEY` step and `VISIONCLAW_JEV_ALLOW_CLOUD` in `crates/visionclaw-jev/src/config.rs` | a backend declared local, ADR-2148 |
+| The multi-MCP socket `/api/multi-mcp/ws`, its discovery loop and the network resilience library only it used; no client connected and it never fed the graph or `/api/bots/data` (withdrawn by the owner on 2026-12-28; present at `bd8cb14d5`) | `handlers/multi_mcp_websocket_handler.rs`, `services/multi_mcp_agent_discovery.rs`, `utils/network/`, the swarm status and server info queries of `utils/mcp_tcp_client.rs`, `RUV_SWARM_HOST`/`PORT`, `DAA_HOST`/`PORT` | the address answers 410 to a signed-in caller; `BotsClient` is the MCP roster |
+
+### A validation rule that could not fire, 2026-12-28
+
+`git show 0c10266fd:crates/vault/src/validate.rs` has it.
+
+| Feature | Where | Now |
+|---|---|---|
+| `MISSING_LABEL`, "no label or title" | `crates/vault/src/validate.rs` | nothing: the label falls back to the title and the title to the file name, so it was never empty. A header without a `title` is `MISSING_REQUIRED_KEY` |
+
+### A second way to materialise inferred edges, 2026-12-28
+
+`git show 9a3be2e81:src/services/inferred_edge_materialiser.rs` has it.
+
+| Feature | Where | Now |
+|---|---|---|
+| `materialise` with its opt-in switch (`InferredMaterialisationConfig`, off by default), called by its own tests only | `src/services/inferred_edge_materialiser.rs` | the corpus sync selects the pairs with `select_inferred_edges` and builds the edges itself (`select_inferred_edges_for_sync`); no switch governs it |
+
+### Voice conversation context, 2026-12-28 (at `32eec5b97`)
+
+| What it was | Where | Now |
+|---|---|---|
+| A second entry for a typed or spoken command that kept the conversation (`process_voice_command`), the readers of what it kept (`get_conversation_context`, `session_needs_follow_up`), and the per-session context behind them: turns, pending operations and follow-ups (`VoiceContextManager`) | `src/services/speech_service.rs`, `src/services/voice_context_manager.rs` | nothing called them, so nothing was ever kept. Spoken commands are read where the recogniser's text arrives (`SpeechService`, `is_voice_command` then `execute_voice_command`). A conversation that spans turns starts again from that place, with the speaker's identity on every turn |
+
+### Proposal and case expiry, 2026-12-28 (at `9a9f5c361`)
+
+The owner dropped expiries "for now", so this may be wanted back.
+
+| What it was | Where | Now |
+|---|---|---|
+| The 14-day limit on an open case (`OPEN_CASE_TTL`), its sweep at boot and in the cycle (`expire_stale_pending`, `expire_if_pending` outside tests) and its receipts | `src/actors/elevation_actor.rs`, `src/actors/decision_elevation_actor.rs`, `src/actors/case_application.rs`, `src/adapters/sqlite_enrichment_repository/lifecycle.rs` | no case is closed for its age; rows already `expired` keep their status (ADR-2101, ADR-2233) |
+| The expiry stamp on a new proposal (`STALE_AFTER_DAYS`, 14) | `crates/vault-core/src/proposal.rs`, `crates/vault/src/propose.rs` | `stale_after` is optional and written by nothing; the check of it stays for proposals already signed with one |

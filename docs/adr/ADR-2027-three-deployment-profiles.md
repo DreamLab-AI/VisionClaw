@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 530709ae76e8990342f58e0067a5c5d7692399cc
+verified_commit: 19027a6b46019addf48fe914c0a6079ede7779b9
 verified_paths: [src/config/security_profile.rs, src/middleware/rbac_gate.rs, src/main.rs, src/services/role_store.rs, src/handlers/socket_flow_handler/position_updates.rs, docker-compose.unified.yml]
 owner: jjohare
 review_trigger: adding a fourth profile, machine-selecting a profile at boot, or changing a compose security default
@@ -207,6 +207,8 @@ Reviewed the governed-path delta through `a45077526e9bad84163ccd0883c2fd1ff8a937
 - **`f10325026`, after the review.** In `position_updates.rs` only what is sent when a socket closes changed. No profile, flag or gate is read there. The clauses hold.
 - **`d40acfde3`.** `src/main.rs` adds one filter to the log and nothing else. The three profiles, their flags and the check before the listener opens are in files that did not change. The clauses hold.
 - **`530709ae7`, the class of a case leaves the log.** `main.rs` gives the log's writer one more step (`log_filter::without_case_names`), which replaces the class in the id of an elevation case. No profile changed.
+- **`7e3f4b48e`, settings name a profile (read on 2026-12-28).** `security_profile.rs` checks the two rows of the profile table that are not flags, `APP_ENV` and the memory cloud's exclusion list (`c5d919dbf`), so the pin on `personal-context` is now enforced at the start and no longer only in the document's table. At `bd7b63eb2` the production service sets `APP_ENV=production`, `env.production.template` names `multi-user-locked` with its flags and an empty owner key, and `launch.sh` refuses production `up` or `restart` without a known profile: the earlier point that no template or launcher declares one is settled. Compose still forwards the profile with no default, and the three profiles and their flags are unchanged. In `position_updates.rs` only holds and drags changed. The clauses hold.
+- **`19027a6b4`, the retired proposal route (read on 2026-12-28).** `rbac_gate.rs` gains one exception: `POST /api/ontology-agent/propose`, that method and path alone, needs no sign-in, because it only answers 410 (`26f1ba536`). One route exception for the profile inventory: it is the same in all three profiles and reaches no service. No profile or flag changed. The decision holds.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

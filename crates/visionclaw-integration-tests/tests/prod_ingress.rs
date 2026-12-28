@@ -35,7 +35,8 @@ fn repo_root() -> PathBuf {
 
 const SECRETS: &str = "MANAGEMENT_API_KEY=test-management-key\n\
 VISIONCLAW_AGENT_KEY=test-agent-key\n\
-SOLID_PROXY_SECRET_KEY=test-solid-key\n";
+SOLID_PROXY_SECRET_KEY=test-solid-key\n\
+VISIONCLAW_SECURITY_PROFILE=single-tenant\n";
 
 const LAN_CORS: &str = "CORS_ALLOWED_ORIGINS=http://trust-box.lan:3001\n";
 
@@ -418,6 +419,23 @@ fn lan_prod_still_demands_the_secrets_and_explicit_cors() {
 }
 
 #[test]
+fn prod_without_a_known_security_profile_is_refused() {
+    let full = format!("VISIONCLAW_INGRESS=lan\n{SECRETS}{LAN_CORS}");
+    for profile in ["", "VISIONCLAW_SECURITY_PROFILE=open\n"] {
+        let env_prod = full.replace("VISIONCLAW_SECURITY_PROFILE=single-tenant\n", profile);
+        let s = Scratch::new("no-profile", &env_prod);
+        let out = s.launch(&["up", "prod"]);
+        assert!(!out.status.success(), "{profile:?}:\n{}", transcript(&out));
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains("VISIONCLAW_SECURITY_PROFILE"),
+            "{}",
+            transcript(&out)
+        );
+        assert!(s.docker_calls().is_empty(), "{:#?}", s.docker_calls());
+    }
+}
+
+#[test]
 fn unknown_ingress_value_is_refused() {
     let s = Scratch::new(
         "bad-ingress",
@@ -583,4 +601,20 @@ fn the_launcher_cannot_find_the_real_docker_even_without_its_stand_in() {
         assert!(!out.status.success(), "{}", transcript(&out));
     }
     real.assert_none_called();
+}
+
+/// The relay socket is withdrawn (ADR-2238). The proxy says so itself: left to `location /`, a
+/// request for it would be answered by the web application.
+#[test]
+fn both_proxies_answer_410_for_the_withdrawn_relay_socket() {
+    for name in ["nginx.dev.conf", "nginx.production.conf"] {
+        let conf = std::fs::read_to_string(repo_root().join(name)).unwrap();
+        let block = conf
+            .split_once("location = /ws/mcp-relay {")
+            .unwrap_or_else(|| panic!("{name}: no exact location for the relay socket"))
+            .1;
+        let block = block.split_once('}').expect("the location is closed").0;
+        assert!(block.contains("return 410;"), "{name}: {block}");
+        assert!(!block.contains("proxy_pass"), "{name}: {block}");
+    }
 }

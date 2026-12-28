@@ -276,7 +276,7 @@ async fn a_redirected_upgrade_is_not_followed() {
         format!("ws://{here}/ws/presence"),
         ROOM.to_owned(),
         "tester".to_owned(),
-        String::new(),
+        "01".repeat(32),
         inbox.clone(),
         state.subscribe(),
     );
@@ -309,7 +309,7 @@ async fn an_address_with_a_user_name_is_not_dialled() {
         format!("ws://honest.example@{here}/ws/presence"),
         ROOM.to_owned(),
         "tester".to_owned(),
-        String::new(),
+        "01".repeat(32),
         inbox.clone(),
         state.subscribe(),
     );

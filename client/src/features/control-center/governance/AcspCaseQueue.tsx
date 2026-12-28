@@ -712,9 +712,6 @@ const CaseCard: React.FC<CaseCardProps> = ({ view, busy, now, error, rationale, 
         <div data-testid="acsp-case-provenance" className="text-[10px] text-muted-foreground mt-1">
           {view.provenance.model && <div>Model: {view.provenance.model}</div>}
           {view.provenance.sourceExcerpt && <div>Source: {view.provenance.sourceExcerpt}</div>}
-          {view.provenance.confidence !== undefined && (
-            <div>Generation confidence: {view.provenance.confidence}</div>
-          )}
         </div>
       )}
 
@@ -772,12 +769,14 @@ const CaseCard: React.FC<CaseCardProps> = ({ view, busy, now, error, rationale, 
       <CaseHistory caseId={view.id} />
 
       {/* --- the agent's SELF-ASSESSMENT, below the controls ---------------- */}
-      {(view.tier || view.confidence !== undefined) && (
+      {view.scores.length > 0 && (
         <div data-testid="acsp-case-self-assessment" className="mt-2 text-[10px] text-muted-foreground">
-          Agent self-assessment:{view.tier ? ` tier ${view.tier}` : ''}
-          {view.confidence !== undefined && (
-            <span data-testid="acsp-case-confidence"> · confidence {view.confidence}</span>
-          )}
+          Agent self-assessment:
+          {view.scores.map(({ key, value }) => (
+            <div key={key} data-testid={key === 'confidence' ? 'acsp-case-confidence' : undefined}>
+              {key} {value}
+            </div>
+          ))}
         </div>
       )}
     </li>

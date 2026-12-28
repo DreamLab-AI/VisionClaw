@@ -3,7 +3,7 @@ name = "visionclaw-protocol"
 version = "0.1.0"
 edition = "2021"
 license = "AGPL-3.0-only"
-description = "VisionClaw wire-protocol encode/decode: V3 frame, binary settings, node-flag utilities"
+description = "VisionClaw wire-protocol encode/decode: V3 frame, node-flag utilities"
 authors = ["jjohare <github@thedreamlab.uk>"]
 repository = "https://github.com/jjohare/AR-AI-Knowledge-Graph"
 
@@ -19,10 +19,6 @@ visionclaw-wire = { path = "../visionclaw-wire", version = "0.1.0" }
 
 # Binary encode/decode
 bytemuck = { version = "1.21", features = ["derive"] }
-byteorder = "1.5"
-
-# Compression (V4 delta / settings protocol)
-flate2 = "1.0"
 
 # Serialisation
 serde = { version = "1.0", features = ["derive"] }
@@ -36,9 +32,6 @@ chrono = { version = "0.4", default-features = false, features = ["clock"] }
 
 # Compile-time size assertions
 static_assertions = "1.1"
-
-# Base64 (binary_settings_protocol: Bytes -> JSON string)
-base64 = { version = "0.22", default-features = false, features = ["alloc"] }
 
 [dev-dependencies]
 serde_json = "1.0"

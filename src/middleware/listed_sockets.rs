@@ -5,6 +5,7 @@
 //! and refuses an upgrade to any other route before its handler runs, however
 //! that handler would answer it.
 
+use crate::handlers::retired_handler::WITHDRAWN_SOCKETS;
 use actix_web::body::{BoxBody, MessageBody};
 use actix_web::dev::{ServiceRequest, ServiceResponse};
 use actix_web::http::header::UPGRADE;
@@ -30,9 +31,14 @@ pub async fn listed_sockets_only(
     });
     if upgrades {
         let route = req.match_pattern();
-        if !SOCKET_ROUTES
+        // A withdrawn socket's own handler says that it is gone; it upgrades nobody.
+        let withdrawn = WITHDRAWN_SOCKETS
             .iter()
-            .any(|r| Some(r.path) == route.as_deref())
+            .any(|p| Some(*p) == route.as_deref());
+        if !withdrawn
+            && !SOCKET_ROUTES
+                .iter()
+                .any(|r| Some(r.path) == route.as_deref())
         {
             warn!(
                 "WebSocket upgrade refused: {} is not a socket route",

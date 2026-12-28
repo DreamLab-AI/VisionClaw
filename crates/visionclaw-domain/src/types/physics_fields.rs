@@ -379,6 +379,63 @@ pub const SPREAD: &[SpreadPart] = &[
 /// Presses of the headset's button that make one turn of the dial.
 pub const SPREAD_PRESSES: u32 = 10;
 
+/// One number that Motion moves.
+#[derive(Debug, Clone, Copy)]
+pub struct MotionPart {
+    pub path: &'static str,
+    /// The adaptive speed switch under which this number sets the pace, and so stands for the
+    /// dial's position; `None`: it never does.
+    pub adaptive: Option<bool>,
+    /// The number at the calm end of the dial and at the lively one.
+    pub from: f32,
+    pub to: f32,
+}
+
+/// Motion, for the desktop's dial and the headset's buttons: how lively the layout is. A move by
+/// `m` of the dial adds `m` of each number's own range to what is stored. The number that sets the
+/// pace stops at its ends, and the others with it; one of the others that reaches an end stays
+/// there while the dial goes on.
+pub const MOTION: &[MotionPart] = &[
+    MotionPart {
+        path: "globalSpeed",
+        adaptive: Some(true),
+        from: 0.05,
+        to: 2.0,
+    },
+    MotionPart {
+        path: "damping",
+        adaptive: Some(false),
+        from: 0.98,
+        to: 0.65,
+    },
+    MotionPart {
+        path: "temperature",
+        adaptive: None,
+        from: 0.0,
+        to: 0.6,
+    },
+];
+
+/// Presses of the headset's button that cross the whole Motion dial.
+pub const MOTION_PRESSES: u32 = 10;
+
+fn motion_json() -> serde_json::Value {
+    let clean = super::semantic_config::clean_f32;
+    let parts: Vec<serde_json::Value> = MOTION
+        .iter()
+        .map(|p| {
+            let mut part = serde_json::json!({
+                "path": p.path, "from": clean(p.from), "to": clean(p.to)
+            });
+            if let Some(on) = p.adaptive {
+                part["adaptive"] = on.into();
+            }
+            part
+        })
+        .collect();
+    serde_json::json!({ "presses": MOTION_PRESSES, "parts": parts })
+}
+
 fn spread_json() -> serde_json::Value {
     let clean = super::semantic_config::clean_f32;
     let parts: Vec<serde_json::Value> = SPREAD
@@ -478,6 +535,7 @@ pub fn physics_fields_json() -> serde_json::Value {
         "fields": fields,
         "layoutModes": LayoutMode::ALL,
         "spread": spread_json(),
+        "motion": motion_json(),
     }))
 }
 
@@ -606,6 +664,21 @@ mod tests {
                 assert!(from > 0.0 && field.accepts.0 <= from && to <= field.accepts.1);
                 assert!((to / from / part.turn - 1.0).abs() < 1e-6, "{}", part.path);
             }
+        }
+    }
+
+    /// Under either switch one number stands for Motion's position, and both of a number's ends
+    /// are inside what the server takes.
+    #[test]
+    fn motion_moves_numbers_of_the_table_and_reads_its_place_from_one() {
+        for on in [true, false] {
+            assert_eq!(MOTION.iter().filter(|p| p.adaptive == Some(on)).count(), 1);
+        }
+        for part in MOTION {
+            let field = PHYSICS_FIELDS.iter().find(|f| f.path == part.path);
+            let field = field.expect(part.path);
+            let (low, high) = (part.from.min(part.to), part.from.max(part.to));
+            assert!(low < high && field.accepts.0 <= low && high <= field.accepts.1);
         }
     }
 

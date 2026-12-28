@@ -49,6 +49,8 @@ This amends ADR-2140 and extends its first decision to all settings.
    restart ended it, so the defaults are what the store can say. And the damping the orchestrator lends the
    layout while it settles was refused with the rest and is now taken: the way to rest differs, the
    settings do not.
+   The dock's two physics dials are in the table too (`SPREAD`, `MOTION`): what each moves, and by
+   what or between which numbers, for the desktop and the headset alike.
 3. **A log track places the thumb only.** The scaling ratio, whose useful values span four decades, is
    spread by ratio. The number shown is the number stored.
 4. **No scale between a stored value and what is drawn.** Where code multiplied or bent the number, the
@@ -149,7 +151,9 @@ refused for all, and a drag stops for all. Before, the dial wrote its curve's ce
 0.13 was lost by one press, and the headset's minus was not the inverse of its plus. With LinLog off the
 dial's place is now even by ratio (a stored repulsion of 120 stands at 48 %, before at 22 %), and the
 headset's presses move the centre gravity too. In a layout mode that brings its own spheres the headset's
-Spheres button writes nothing, since its strength is below the mode's.
+Spheres button writes nothing, since its strength is below the mode's. A number
+stored beyond an end of the dial only comes back; what the dial has brought in it may take out again, as far as
+it was, for as long as nobody else has written it.
 
 **Reset All Settings** writes the default of every physics setting that a panel shows, and leaves the
 others as stored.

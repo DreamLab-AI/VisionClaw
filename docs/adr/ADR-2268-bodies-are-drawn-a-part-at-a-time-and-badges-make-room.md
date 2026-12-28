@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: 7e3f4b48eb2754f1f1d01fb30622f603f84175a9
 verified_paths: [xr-client/scripts/crowd_view.gd, xr-client/scripts/badge_room.gd, xr-client/scripts/person_look.gd, xr-client/scripts/agent_role.gd, xr-client/perf/shipping_scene.gd]
 owner: jjohare
 review_trigger: the first session on a headset with other people and agents in the room; a body part that needs its own mesh for each person
@@ -69,8 +69,8 @@ relates: [ADR-2109, ADR-2135, ADR-2186, ADR-2188, ADR-2238, ADR-2239, ADR-2266]
 
 **Differs**
 
-- Marking a node in the menu chooses titles in the same step that may place badges. (VC-BADGES-SMALL-DRIFT)
-- A badge pointed at, looked at or selected goes to a better place at once, not after 0.6 s. (VC-BADGES-SMALL-DRIFT)
+- Marking a node in the menu chooses titles in the same step that may place badges. (VC-BADGES-SMALL-DRIFT) **Settled at `ada99c829`:** titles are chosen by the next chore.
+- A badge pointed at, looked at or selected goes to a better place at once, not after 0.6 s. (VC-BADGES-SMALL-DRIFT) **Settled at `ada99c829`:** it keeps its place that long too.
 
 The decision is not changed by this note. The ids are rows of the open-work register.
 
@@ -107,6 +107,10 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - Only the nearest five people and ten agents in view have the full shape, except faded people, who always do (`crowd_view.gd:41-42`)
 - Nearness is ranked four times a second and when the number in view changes, with 15 % in favour of the near (`crowd_view.gd:43-44`)
 - Far agents are lit discs, frame bars are flat ribbons near and far, and effect rings are flat (`crowd_view.gd:195`, `agent_core_far.gdshader`)
+
+**Read since, on 2026-12-28.** Only what had changed in the cited files was read, not every clause again. What a line says of a commit holds for that commit.
+
+- **`7e3f4b48e`, two points of drift repaired and one colour (read 2026-12-28).** `badge_room.gd` makes every badge that has a place wait before moving to a better one (decision 6). `graph_scene.gd` queues the choice of titles as a chore, never in the badge step (decision 9). `person_look.gd` changes one of the eight colours, not how a person looks near by or far. The clauses hold.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

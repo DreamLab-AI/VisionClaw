@@ -13,7 +13,6 @@
 //! or keep using the webxr `MessageId` and convert via `.into_inner()`.
 
 use actix::prelude::*;
-use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use uuid::Uuid;
 
@@ -183,17 +182,3 @@ pub struct ReloadGraphFromDatabase;
 // ---------------------------------------------------------------------------
 // Auto-balance messages
 // ---------------------------------------------------------------------------
-
-/// Auto-balance notification for physics parameter changes.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct AutoBalanceNotification {
-    pub message: String,
-    pub timestamp: i64,
-    pub severity: String,
-}
-
-#[derive(Message)]
-#[rtype(result = "Result<Vec<AutoBalanceNotification>, String>")]
-pub struct GetAutoBalanceNotifications {
-    pub since_timestamp: Option<i64>,
-}

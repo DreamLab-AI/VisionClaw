@@ -51,7 +51,6 @@ export interface PhysicsSettings {
   streamMoveThreshold: number;
   streamAckTimeoutMs: number;
   repelK: number;
-  attractionK: number;
   gravity: number;
 
   dt: number;
@@ -63,39 +62,21 @@ export interface PhysicsSettings {
   boundsSize: number;
   boundaryDamping: number;
   separationRadius: number;
-  collisionRadius?: number;
 
   restLength: number;
-  repulsionCutoff: number;
   repulsionSofteningEpsilon: number;
   centerGravityK: number;
   gridCellSize: number;
-  featureFlags: number;
 
-  stressWeight: number;
-  stressAlpha: number;
-  boundaryLimit: number;
   clusterStrength: number;
-  computeMode: number;
-  minDistance: number;
   maxRepulsionDist: number;
-  boundaryMargin: number;
-  boundaryForceStrength: number;
 
   iterations: number;
-  massScale: number;
   updateThreshold: number;
 
-  boundaryExtremeMultiplier: number;
-  boundaryExtremeForceMultiplier: number;
-  boundaryVelocityDamping: number;
   maxForce: number;
-  seed: number;
-  iteration: number;
 
   warmupIterations: number;
-  warmupCurve?: string;
-  zeroVelocityIterations?: number;
   coolingRate: number;
 
   clusteringAlgorithm?: string;
@@ -104,7 +85,6 @@ export interface PhysicsSettings {
   clusteringIterations?: number;
 
   // SSSP (Single Source Shortest Path) integration
-  useSsspDistances?: boolean;
   ssspAlpha?: number;
 
   /** Stored layout mode, the server's `LayoutMode` serde name (ADR-2140). */
@@ -562,32 +542,6 @@ export interface SystemSettings {
   customBackendUrl?: string; 
 }
 
-// Perplexity settings
-export interface PerplexitySettings {
-  apiKey?: string;
-  model?: string;
-  apiUrl?: string;
-  maxTokens?: number;
-  temperature?: number;
-  topP?: number;
-  presencePenalty?: number;
-  frequencyPenalty?: number;
-  timeout?: number;
-  rateLimit?: number;
-}
-
-// PocketTts TTS settings
-export interface PocketTtsSettings {
-  apiUrl?: string;
-  defaultVoice?: string;
-  defaultFormat?: string;
-  defaultSpeed?: number;
-  timeout?: number;
-  stream?: boolean;
-  returnTimestamps?: boolean;
-  sampleRate?: number;
-}
-
 // Auth settings
 export interface AuthSettings {
   enabled: boolean;
@@ -598,17 +552,6 @@ export interface AuthSettings {
     publicKey: string;
     isPowerUser?: boolean;
   };
-}
-
-// Dashboard GPU status settings
-export interface DashboardSettings {
-  autoRefresh: boolean;
-  refreshInterval: number;
-  computeMode: 'Basic Force-Directed' | 'Dual Graph' | 'Constraint-Enhanced' | 'Visual Analytics';
-  iterationCount: number;
-  showConvergence: boolean;
-  activeConstraints: number;
-  clusteringActive: boolean;
 }
 
 // Analytics settings with GPU clustering
@@ -626,14 +569,6 @@ export interface AnalyticsSettings {
     exportEnabled: boolean;
     importEnabled: boolean;
   };
-}
-
-// Performance settings with warmup controls
-export interface PerformanceSettings {
-  enableAdaptiveQuality: boolean;
-  warmupDuration: number;
-  convergenceThreshold: number;
-  enableAdaptiveCooling: boolean;
 }
 
 // Developer GPU debug settings
@@ -690,13 +625,10 @@ export interface XRGPUSettings {
 export interface NodeFilterSettings {
   enabled: boolean;
   minConnections?: number;
-  maxConnections?: number;
   /** Minimum OWL maturity tier for ontology nodes (real per-node quality signal:
    *  draft<developing<emerging<growing<established<mature). 'off'/undefined = no gate.
    *  Nodes without a `maturity` field (e.g. knowledge pages) are unaffected. */
   minMaturity?: string;
-  nodeTypes?: string[];
-  searchQuery?: string;
   qualityThreshold?: number;
   authorityThreshold?: number;
   filterByQuality?: boolean;
@@ -711,14 +643,10 @@ export interface NodeFilterSettings {
 }
 
 // Provenance overlay settings (W-G phase-1, client-only, default-off). Gate the
-// node-panel attribution section and the proposal-list governance-gate chips.
-// The Whelk chip reads as asserted-projection classifier consistency, never
-// reachability. Client-only: no server bucket.
+// node-panel attribution section and the timeline. Client-only: no server bucket.
 export interface ProvenanceSettings {
   /** Show attribution (did:nostr, activity URN, generated-at, signature) on the node panel. */
   showAttribution: boolean;
-  /** Show per-proposal governance gate chips (conflict / Whelk consistency / ACSP). */
-  showGateChips: boolean;
   /** Mount the bottom-docked bi-temporal timeline scrubber (ADR-049 state-at overlay). */
   enableTimeline: boolean;
   /** Start the timeline scrubber in two-instant diff mode (added/retracted subjects). */
@@ -731,11 +659,7 @@ export interface Settings {
   system: SystemSettings;
   xr: XRSettings & { gpu?: XRGPUSettings };
   auth: AuthSettings;
-  perplexity?: PerplexitySettings;
-  pocketTts?: PocketTtsSettings;
-  dashboard?: DashboardSettings;
   analytics?: AnalyticsSettings;
-  performance?: PerformanceSettings;
   developer?: DeveloperSettings;
   qualityGates?: QualityGatesSettings;
   // Node filter settings for graph visualization

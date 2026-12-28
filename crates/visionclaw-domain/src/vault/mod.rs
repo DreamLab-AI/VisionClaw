@@ -734,9 +734,12 @@ pub fn is_class_marker(s: &str) -> bool {
     if s.is_empty() || s.chars().any(|c| c.is_whitespace() || c.is_control()) {
         return false;
     }
-    if s.starts_with("http://") || s.starts_with("https://") {
-        // Something has to follow the scheme.
-        return s.len() > "https://".len() || s.len() > "http://".len();
+    // Something has to follow the scheme.
+    if let Some(rest) = s
+        .strip_prefix("https://")
+        .or_else(|| s.strip_prefix("http://"))
+    {
+        return !rest.is_empty();
     }
     let Some((prefix, local)) = s.split_once(':') else {
         return false;
@@ -1718,6 +1721,8 @@ mod tests {
         }
         for bad in [
             "",
+            "https://",
+            "http://",
             "   ",
             "true",
             "false",

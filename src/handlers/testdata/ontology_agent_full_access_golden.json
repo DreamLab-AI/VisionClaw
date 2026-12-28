@@ -96,6 +96,12 @@
             "status": "",
             "parent_classes": [
               "mv:Hive"
+            ],
+            "parents": [
+              {
+                "iri": "mv:Hive",
+                "basis": "asserted"
+              }
             ]
           },
           "whelk_axioms": [
@@ -140,6 +146,11 @@
             }
           ],
           "schema_context": "# Graph Schema\n\nTotal Nodes: 0\nTotal Edges: 0\n\n## Node Types\n\n## Edge Types\n\n## Available Node Properties\n\n## Sample Cypher Queries\n```cypher\n// Find all nodes of a specific type\nMATCH (n:GraphNode {node_type: 'person'}) RETURN n\n\n// Find relationships of a specific type\nMATCH (a)-[r:EDGE {relation_type: 'dependency'}]->(b) RETURN a, r, b\n\n// Find paths between nodes\nMATCH path = (a:GraphNode)-[*1..3]->(b:GraphNode) WHERE a.label = 'Start' AND b.label = 'End' RETURN path\n```\n"
+        },
+        "scope": {
+          "closure": "open",
+          "generation": "urn:gen:per-view-tests",
+          "inference_loaded": true
         }
       },
       "error": null,

@@ -1169,7 +1169,6 @@ fn a_page_outside_the_vault_is_refused_through_the_binary() {
         vec![],
         "process:vault/1.0",
         "g",
-        "2027-01-04T00:00:00Z",
     )
     .with_base(vault_core::apply::page_digest(Some("x\n")));
     let case_id = vault_core::apply::case_id_for(&p);
@@ -1658,7 +1657,6 @@ fn a_hand_edit_is_not_covered_by_the_next_signed_change() {
         vec![],
         "process:vault/1.0",
         "g",
-        "2027-01-04T00:00:00Z",
     )
     .with_base(vault_core::apply::page_digest(Some(&edited)));
     let case_id = vault_core::apply::case_id_for(&p);
@@ -2471,7 +2469,6 @@ fn a_diff_that_writes_a_review_is_refused() {
         vec![],
         "process:vault/1.0",
         "g",
-        "2027-01-04T00:00:00Z",
     )
     .with_base(vault_core::apply::page_digest(Some(BEFORE)));
     let case_id = vault_core::apply::case_id_for(&p);
@@ -2819,7 +2816,6 @@ fn a_diff_that_takes_a_review_away_is_refused() {
         vec![],
         "process:vault/1.0",
         "g",
-        "2027-01-04T00:00:00Z",
     )
     .with_base(vault_core::apply::page_digest(Some(&page)));
     let run = w.try_by_hand(p);

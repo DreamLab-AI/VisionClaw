@@ -1,0 +1,19 @@
+{
+  "comment": "ADR-2189: the Motion dial, one rule in physics_fields::MOTION. Loaded by xr-client/tests/unit/test_physics_fields.gd and client/src/features/control-center/registry/__tests__/motionDial.parity.test.ts. A press is one of the table's `presses`; `writes` empty means the press is refused.",
+  "presses": [
+    { "adaptive": true, "stored": [1.0, 0.9, 0.0], "direction": 1, "writes": [1.195, 0.867, 0.06] },
+    { "adaptive": true, "stored": [1.0, 0.9, 0.0], "direction": -1, "writes": [0.805, 0.933, 0.0] },
+    { "adaptive": false, "stored": [1.0, 0.9, 0.0], "direction": 1, "writes": [1.195, 0.867, 0.06] },
+    { "adaptive": true, "stored": [1.0, 0.66, 0.58], "direction": 1, "writes": [1.195, 0.65, 0.6] },
+    { "adaptive": true, "stored": [1.95, 0.9, 0.0], "direction": 1, "writes": [] },
+    { "adaptive": true, "stored": [5.0, 0.9, 0.0], "direction": 1, "writes": [] },
+    { "adaptive": true, "stored": [5.0, 0.9, 0.0], "direction": -1, "writes": [4.805, 0.933, 0.0] },
+    { "adaptive": false, "stored": [1.0, 0.65, 0.3], "direction": 1, "writes": [] }
+  ],
+  "reads": [
+    { "adaptive": true, "stored": [1.0, 0.9, 0.0], "at": 0.48717948717948717 },
+    { "adaptive": false, "stored": [1.0, 0.9, 0.0], "at": 0.24242424242424243 },
+    { "adaptive": true, "stored": [5.0, 0.9, 0.0], "at": 1.0 },
+    { "adaptive": false, "stored": [1.0, 1.0, 0.0], "at": 0.0 }
+  ]
+}

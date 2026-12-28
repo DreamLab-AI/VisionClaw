@@ -457,8 +457,12 @@ func _pick_link(origin: Vector3, dir: Vector3) -> Dictionary:
 
 # The rays of the Rust side reach as far as the pickers' here.
 func _reach_across_the_room() -> void:
+	var reach: float = RoomSize.ray_reach(_room_corner())
 	if _interaction.has_method("set_max_distance"):
-		_interaction.set_max_distance(RoomSize.ray_reach(_room_corner()))
+		_interaction.set_max_distance(reach)
+	# An agent is chosen by click or stare in the arbiter, which has a reach of its own.
+	if _selection != null and _selection.has_method("set_max_distance"):
+		_selection.set_max_distance(reach)
 
 
 # Corner to corner of the room one stands in, metres; 0 outside.
@@ -798,7 +802,7 @@ func _update_box_grip(delta: float) -> void:
 		else:
 			drive_box_grip()
 		return
-	if _two_hand_active or _hud_grab_controller != null:
+	if not _worn or _two_hand_active or _hud_grab_controller != null:
 		_box_pending_ctrl = null
 		return
 	if _box_pending_ctrl != null:
@@ -841,7 +845,7 @@ func _ring_locked() -> bool:
 func begin_box_grip(ctrl: Node3D, hit: Dictionary) -> void:
 	if ctrl == null or hit.is_empty() or _arrangement == null:
 		return
-	if _ring_locked():
+	if not _worn or _ring_locked():
 		return
 	var vid := StringName(hit["volume"])
 	var v: Node3D = _volumes.get(vid, null)
@@ -1011,9 +1015,8 @@ var _proxemics: RefCounted = null
 var _selection: RefCounted = null
 var _gaze_tracker: RefCounted = null
 var _nostr_auth: RefCounted = null
-# True when a real XR_NOSTR_SECRET was supplied — gates NIP-98 auth on the physics
-# HTTP writes (the dev bearer 401s in release builds where the token literal is
-# stripped from the binary).
+# True when the headset has a key of its own (XR_NOSTR_SECRET, or the one it made). Without one
+# it has no sign-in at all, and says so.
 var _nostr_secret_present: bool = false
 var _write_takes: String = Refusal.ADMIN   # the role the write under way takes
 
@@ -1183,6 +1186,13 @@ var _scaling_ratio: float = PhysicsFields.default_of("scalingRatio")
 # Not known until the server has said it: Spread moves it from the stored number.
 var _center_gravity_k: float = NAN
 var _spread_trail: Array = []
+# The Motion dial's numbers, not known until the server has said them.
+var _global_speed: float = NAN
+var _damping: float = NAN
+var _temperature: float = NAN
+var _motion_trail: Array = []
+const MOTION_VARS: Dictionary = {"globalSpeed": "_global_speed", "damping": "_damping", "temperature": "_temperature"}
+var _adaptive_speed: bool = PhysicsFields.ships_on("adaptiveSpeed")
 var _physics_http: HTTPRequest = null
 # One physics write in flight at a time: _physics_http is single-request, so gate
 # presses until request_completed and only commit local repelK/restLength on a
@@ -1280,9 +1290,6 @@ const HUD_QUAD_W: float = 1.4
 const HUD_QUAD_H: float = 0.875
 const NODE_SIZE_FACTOR_MIN: float = 0.3
 const NODE_SIZE_FACTOR_MAX: float = 3.0
-# Dev bearer the codebase uses for physics settings writes.
-const PHYSICS_BEARER: String = "Bearer dev-session-token"
-
 # Radial node context menu (flagship visual query builder). Shared node menu:
 # the A/X face button opens it on the wand-targeted node; its items combine the
 # query-builder "Mark as ?vN / Clear variable" actions with future Wave-2 expand
@@ -1377,7 +1384,7 @@ var _dwell_ms: int = 600
 var _haptics_on: bool = true
 # The arrangement's transform before any two-hand turn or scale (Fit restores it).
 var _arrangement_home: Transform3D = Transform3D.IDENTITY
-# Show › Labels & size, Edges drawn: the share of each volume's edges to draw (Edges ±), applied to the
+# Show › Labels & size, Edge budget: the share of each volume's edges to draw (Edges ±), applied to the
 # volumes' data-sized edge limit (ADR-2188 D2), so the readout counts what it hides.
 var _edge_share: float = 1.0
 const EDGE_SHARE_MIN: float = 0.05
@@ -1485,13 +1492,12 @@ func _ready() -> void:
 	_proxemics = ProxemicsSolver.create()
 	_selection = SelectionArbiterNode.create()
 	_gaze_tracker = GazeTracker.create()
-	# One signing identity for both the graph socket and the intervention POST.
-	# NostrAuth.create always returns a signer (ephemeral if the secret is empty),
-	# so track whether a REAL secret was supplied: only then can NIP-98 authenticate
-	# as a power user; otherwise we fall back to the dev bearer (dev flow).
+	# One signing identity for both the graph socket and the intervention POST. Without a key
+	# that can be read there is none, and nothing is signed.
 	var _nostr_secret := HeadsetConfig.nostr_secret()
 	_nostr_secret_present = not _nostr_secret.is_empty()
 	_nostr_auth = NostrAuth.create(_nostr_secret)
+	_say_if_keyless()
 
 	if _selection != null and _selection.has_signal("selection_made"):
 		_selection.connect("selection_made", Callable(self, "_on_selection_made"))
@@ -2179,6 +2185,9 @@ func _tick_volumes(delta: float) -> void:
 	if ov != null and graph_root != null and ov.content != null and ov.content.is_inside_tree():
 		graph_root.global_transform = ov.content.global_transform
 		_graph_scale = maxf(_uniform_scale(graph_root.global_transform), 1.0e-6)
+		if agent_multi != null:
+			# The margin is in graph units and widens the cull box evenly, so the sort centre stays.
+			agent_multi.extra_cull_margin = BEAM_CULL_M / _graph_scale
 	_place_cloud_root()
 
 
@@ -2229,6 +2238,8 @@ func _pack_volumes() -> void:
 		var cyl_cap: int = int(share.get("cylinder_edges", _budget.caps["cylinder_edges"]))
 		src.update_node_radius(v.bounds * _uniform_scale(v.global_transform), _node_size_factor)
 		src.pack(cam_world, float(src.node_radius) / NODE_MESH_RADIUS, edge_ratio, gem_cap, cyl_cap, NodeLod.NEAR_RADIUS_M, NodeLod.NEAR_EDGE_RADIUS_M)
+		if vid == OVERLAY_VOLUME and agent_multi != null:
+			agent_multi.custom_aabb = src.sort_box  # the beams are a layer of that graph
 	_update_edge_readout()
 
 
@@ -2513,7 +2524,7 @@ func _handle_view_pref(action: String) -> bool:
 			return false
 	_sync_view_pref_hud()
 	if action.begins_with("label_"):
-		_update_proximity_labels()
+		_retitle()
 	return true
 
 
@@ -2553,14 +2564,14 @@ func show_labels(on: bool) -> void:
 	if on and _label_budget == 0:
 		_label_budget = LabelBudget.DEFAULT_BUDGET
 	_sync_view_pref_hud()
-	_update_proximity_labels()
+	_retitle()
 
 
 func _stored_label_budget() -> int:
 	return clampi(int(XrPrefs.get_number(XrPrefs.KEY_LABEL_BUDGET, LabelBudget.DEFAULT_BUDGET)), 0, LabelBudget.DEFAULT_BUDGET)
 
 
-## Show › Labels & size, Edges drawn: the share of each volume's edges asked for. Each source
+## Show › Labels & size, Edge budget: the share of each volume's edges asked for. Each source
 ## re-reads its pair list at once; the "Edges N of M drawn" readout includes what
 ## the share leaves out.
 func _set_edge_share(share: float) -> void:
@@ -3087,6 +3098,10 @@ func _on_hud_control(action: String) -> void:
 			_request_spread(1)
 		"spread_minus":
 			_request_spread(-1)
+		"motion_plus":
+			_request_motion(1)
+		"motion_minus":
+			_request_motion(-1)
 		"edges_plus", "edges_minus":
 			_set_edge_share(_edge_share * (1.4 if action == "edges_plus" else 0.7))
 		"node_size_plus":
@@ -3194,7 +3209,7 @@ func _refresh_controls_status() -> void:
 		# Drawn against every node the server sent, so that a graph shown in part is never
 		# mistaken for the whole.
 		hud.set_control_values({
-			"spread": _scaling_ratio if _lin_log else _repel_k, "shells": _spheres_apart(), "gap": _plane_spacing, "shells_act": _spheres_act(),
+			"spread": _scaling_ratio if _lin_log else _repel_k, "motion": _motion_at(), "shells": _spheres_apart(), "gap": _plane_spacing, "shells_act": _spheres_act(),
 			"physics": doing + (", a change is on its way" if _physics_pending or _fold_pending else ""),
 			"node_size": _node_size_factor, "edge_share": _edge_share,
 			"details": "Nodes: %d known, at most %d drawn\nPhysics: %s, %s, depth %.2f%s" % [
@@ -3509,7 +3524,7 @@ func _request_spread(direction: int) -> void:
 		push_warning("GraphScene: physics change already in flight; ignoring")
 		return
 	if is_nan(_center_gravity_k):
-		_say("Spread: the server's numbers are not read yet")
+		_say("Spread: the server's numbers are not read yet. Try again in a moment")
 		return
 	var step: Dictionary = PhysicsFields.spread_press({"scalingRatio": _scaling_ratio, "repelK": _repel_k,
 		"restLength": _rest_length, "centerGravityK": _center_gravity_k}, _lin_log, direction, _spread_trail)
@@ -3520,6 +3535,33 @@ func _request_spread(direction: int) -> void:
 		_physics_staged = {}
 		for path: String in step:
 			_physics_staged[SPREAD_VARS[path]] = step[path]
+
+
+# Motion ±: speed, damping and temperature by a tenth of their stored ranges
+# (PhysicsFields.motion_press), committed on the server's ack as Spread's are.
+func _request_motion(direction: int) -> void:
+	if _physics_pending:
+		push_warning("GraphScene: physics change already in flight; ignoring")
+		return
+	if is_nan(_motion_at()) or is_nan(_temperature):
+		_say("Motion: the server's numbers are not read yet. Try again in a moment")
+		return
+	var step: Dictionary = PhysicsFields.motion_press({"globalSpeed": _global_speed,
+		"damping": _damping, "temperature": _temperature}, _adaptive_speed, direction, _motion_trail)
+	if step.is_empty():
+		_say("Motion is at its end; nothing was changed")
+		return
+	if _put_physics_body(step):
+		_physics_staged = {}
+		for path: String in step:
+			_physics_staged[MOTION_VARS[path]] = step[path]
+
+
+## Where the Motion dial stands (PhysicsFields.motion_at); NAN until the server has said.
+func _motion_at() -> float:
+	if is_nan(_global_speed) or is_nan(_damping):
+		return NAN
+	return PhysicsFields.motion_at(_adaptive_speed, _global_speed, _damping)
 
 
 func _say(text: String) -> void:
@@ -3556,20 +3598,15 @@ func _on_physics_completed(result: int, response_code: int, _headers: PackedStri
 	_refresh_controls_status()
 
 
-# Authorization headers for a physics write to `url` with `method` (upper-case).
-# Primary: NIP-98 (`Nostr <b64>`) minted per request via the shared NostrAuth —
+# Headers for a request to `url` with `method` (upper-case). The one sign-in: NIP-98 (`Nostr <b64>`) minted per request via the shared NostrAuth —
 # the URL must be the exact request URL incl. query so the server's tag check
-# passes. This is the same signing path hud_decisions.gd's decide POST uses. Falls back to
-# the legacy dev bearer (which the server takes as its own dev user) only when no
-# real secret was supplied — the dev flow. In release builds the dev bearer
-# 401s, so a real secret is mandatory there.
+# passes. This is the same signing path hud_decisions.gd's decide POST uses. With no key of its
+# own the headset sends no Authorization: there is no development sign-in in this client (ADR-2242).
 ## A write is signed for the text of its body, which must then be sent as it is; a read has "".
 func _auth_headers(url: String, method: String, body: String) -> PackedStringArray:
 	var headers := PackedStringArray()
 	if _nostr_auth != null and _nostr_secret_present and _nostr_auth.has_method("nip98_header"):
 		headers.push_back("Authorization: %s" % str(_nostr_auth.nip98_header(url, method, body)))
-	else:
-		headers.push_back("Authorization: %s" % PHYSICS_BEARER)
 	headers.push_back("Content-Type: application/json")
 	return headers
 
@@ -3596,12 +3633,12 @@ func _post_physics_reset() -> bool:
 # profile that client hardware runs refuses it (owner decision 2026-10-02, Q1 and Q3).
 func _describe_write_failure(result: int, response_code: int, body := PackedByteArray()) -> String:
 	if result != HTTPRequest.RESULT_SUCCESS:
-		return "Backend unreachable (result %d) — layout write dropped" % result
+		return "Nothing changed: the server could not be reached (result %d). Check the connection, then press again." % result
 	match response_code:
 		401, 403:
 			return "Nothing changed. " + Refusal.why(response_code, body, _nostr_secret_present, _write_takes)
 		_:
-			return "Layout write failed (HTTP %d) — change discarded" % response_code
+			return "Nothing changed: the server answered HTTP %d. Try again in a moment." % response_code
 
 
 # PUT {base}/api/settings/physics?graph=knowledge with an arbitrary physics body.
@@ -3633,10 +3670,16 @@ func _on_hud_join_requested(room_urn: String) -> void:
 	_attempt_connect()
 
 
+func _say_if_keyless() -> void:
+	if Refusal.wearer_must_hear() and not _nostr_secret_present and hud != null and hud.has_method("flash_notice"):
+		push_warning("GraphScene: %s" % Refusal.key_notice())
+		hud.flash_notice(Refusal.key_notice(), 30.0)
+
+
 # Resolve graph/presence endpoints and credentials (HeadsetConfig: the environment, else the
 # headset's own settings) and open both sockets. `XR_BACKEND_WS` is the base (scheme+host+port); the two well-known
-# paths are appended. Empty secret => anonymous graph stream / ephemeral Nostr
-# identity.
+# paths are appended. Without a key the graph stream is read unsigned and the room is not
+# entered: nothing is signed with a made-up identity.
 func _connect_from_env() -> void:
 	var base: String = _vc_base()
 	connect_to_server(
@@ -3752,6 +3795,14 @@ func _connect_presence() -> void:
 	_start.interrupted()
 	if _presence_client.has_method("close"):
 		_presence_client.close()
+	# The room is entered with a signature, so without a key it is not knocked at.
+	var keyless: bool = _nostr_secret_hex.strip_edges().is_empty()
+	if hud != null and hud.has_method("set_room_barred"):
+		hud.set_room_barred(Refusal.key_notice() if keyless else "")
+	if keyless:
+		if Refusal.wearer_must_hear() and hud != null and hud.has_method("flash_notice"):
+			hud.flash_notice("You cannot see others here. " + Refusal.key_notice(), PRESENCE_NOTICE_SEC)
+		return
 	if _presence_client.has_method("join"):
 		_presence_client.join(_presence_ws_url, _room_urn, _display_name, _nostr_secret_hex)
 
@@ -3854,6 +3905,13 @@ func _physics_process(delta: float) -> void:
 	_do_a_chore(delta)
 
 
+# Has the titles chosen again soon: by the next chore, so never in a step that placed the badges
+# (ADR-2268).
+func _retitle() -> void:
+	_chores.erase(_update_proximity_labels)
+	_chores.push_front(_update_proximity_labels)
+
+
 # The titles, the agents' bodies and their roster are brought up to date at 4 Hz, one in a step and
 # none in a step that placed the badges, so no frame pays for two of them.
 func _do_a_chore(delta: float) -> void:
@@ -3891,7 +3949,15 @@ func _on_worn(worn: bool) -> void:
 	_worn = worn
 	_opened_unworn = false
 	if not worn:
+		# A headset that has been taken off holds nothing, and the room hears it now (ADR-2263).
+		_release_grab()
 		_end_two_hand()
+		_hud_grab_controller = null
+		_box_pending_ctrl = null
+		if _box_grab_ctrl != null:
+			_end_box_grip()
+		_state_wait = 0.0
+		_share_state(0.0)
 
 
 # A faulty sensor may say "not worn" and never take it back. Both grips opened and then both
@@ -4337,7 +4403,7 @@ func _update_hud_grab() -> void:
 	# While a two-hand graph gesture owns both grips, don't let a hand that drifts
 	# near the panel start a HUD grab (which would abort the gesture next frame).
 	# A box grip, pending or held, owns its hand and moves the box, not the panel.
-	if _two_hand_active or _box_grab_ctrl != null or _box_pending_ctrl != null:
+	if not _worn or _two_hand_active or _box_grab_ctrl != null or _box_pending_ctrl != null:
 		return
 	# Measure to the VISIBLE panel, not the HUD root: HudPanel sits ~0.7 m out on
 	# the root's local -Z, so a wand touching the panel is well beyond 0.4 m from
@@ -4504,6 +4570,8 @@ func _update_lod() -> void:
 # World metres per graph unit in GraphRoot (the overlay volume's Content scale);
 # label reach, beam radius and query planes compensate for it.
 var _graph_scale: float = 1.0
+## World metres a travelling agent may stand outside its graph's box with its beam still drawn.
+const BEAM_CULL_M := 3.0
 
 
 # Linear-interpolated percentile (q in [0,1]) of an unsorted float array. Used to
@@ -4970,6 +5038,8 @@ func _entered_volume() -> StringName:
 # through either, because the grab depth is measured at the old transform and each
 # drive would slide the node across server space (ADR-2172 F4).
 func _grab_locked() -> bool:
+	if not _worn:
+		return true  # ADR-2263: a headset that is taken off takes nothing up
 	# A glide to a node carries the hand, and a held node with it.
 	if _teleport_active or (_portals != null and _portals.is_transitioning()):
 		return true
@@ -5838,11 +5908,13 @@ func _update_selection(delta: float) -> void:
 
 	_selection.begin_frame()
 	var any_controller: bool = false
+	var pulled: bool = false
 	var hand: int = 0
 	for controller: XRController3D in [left_controller, right_controller]:
 		if controller != null and controller.get_is_active():
 			any_controller = true
 			var trig: float = _controller_trigger(controller)
+			pulled = pulled or trig > 0.0 or _press[hand].down
 			_selection.push_controller(
 				hand,
 				controller.global_position,
@@ -5870,11 +5942,14 @@ func _update_selection(delta: float) -> void:
 	var ids := PackedInt32Array()
 	var positions := PackedVector3Array()
 	var radii := PackedFloat32Array()
-	for agent_id: String in _agents:
-		var agent: Node3D = _agents[agent_id]
-		ids.append(agent.get_meta("handle", 0))
-		positions.append(agent.global_position)
-		radii.append(AGENT_SELECT_RADIUS * agent.body_scale())
+	# The arbiter looks at them for a press, or for a stare, which only counts with no
+	# controller tracked; otherwise the lists are not built.
+	if pulled or not any_controller:
+		for agent_id: String in _agents:
+			var agent: Node3D = _agents[agent_id]
+			ids.append(agent.get_meta("handle", 0))
+			positions.append(agent.global_position)
+			radii.append(AGENT_SELECT_RADIUS * agent.body_scale())
 	_selection.set_candidates(ids, positions, radii)
 
 	# Bare hands out of the cameras' sight are still in use: a stare then selects nothing.
@@ -6446,7 +6521,7 @@ func _on_node_grabbed(node_id: int, position: Vector3) -> void:
 func _say_when_no_communities() -> void:
 	if hud != null and hud.has_method("flash_notice") and _binary_client != null and _binary_client.has_method("has_communities") \
 			and int(_binary_client.get_color_mode()) == 1 and not _binary_client.has_communities():
-		hud.flash_notice("No communities to colour: none has been found, so every node is grey")
+		hud.flash_notice("No communities to colour: none has been found, so every node is grey. Choose Domain under Colours")
 
 
 # Resolve a node to its narrativegoldmine slug and hand it to the HUD document
@@ -6506,11 +6581,13 @@ func _on_presence_kicked(code: int, reason: String) -> void:
 		PRESENCE_REPLACED:
 			text = "You joined this room from another device. Join again to be seen from here."
 		PRESENCE_NOT_ADMITTED:
-			text = "You cannot see others here: this room admits only people with a role on the server."
+			text = "You cannot see others here: this room admits only people with a role on the server. Ask its owner for one."
 			if _nostr_secret_hex.strip_edges().is_empty():
 				text = "You cannot see others here: this headset has no key of its own (XR_NOSTR_SECRET)."
+				if Refusal.wearer_must_hear():
+					text = "You cannot see others here. " + Refusal.key_notice()
 		PRESENCE_ROOM_FULL:
-			text = "You cannot see others here: the room is full."
+			text = "You cannot see others here: the room is full. Join another under Room, or try again later."
 	if text != "" and hud != null and hud.has_method("flash_notice"):
 		hud.flash_notice(text, PRESENCE_NOTICE_SEC)
 
@@ -6678,7 +6755,7 @@ func _on_find(action: String) -> void:
 	if action.begins_with("find_go:"):
 		var ref: Dictionary = _found.get(int(action.substr(8)), {})
 		if not same_node(ref) or not _binary_client.can_find(ref["id"], _voice.searched_classes()):
-			hud.flash_notice("That node is no longer there.", 4.0)
+			hud.flash_notice("That node is no longer there. Pick another.", 4.0)
 			_find_again()
 			return
 		_say_of_node(_voice.go(ref["id"])[0])
@@ -6995,7 +7072,7 @@ func _mark_query_var(node_id: int) -> void:
 		])
 	if has_fn:
 		_binary_client.set_query_var(node_id, _query.palette_index(node_id))
-	_update_proximity_labels()
+	_retitle()
 	_mark_query_dirty()
 
 
@@ -7005,7 +7082,7 @@ func _unmark_query_var(node_id: int) -> void:
 		return
 	if _binary_client != null and _binary_client.has_method("clear_query_var"):
 		_binary_client.clear_query_var(node_id)
-	_update_proximity_labels()
+	_retitle()
 	_mark_query_dirty()
 
 
@@ -7016,7 +7093,7 @@ func _clear_query() -> void:
 		_binary_client.clear_query_vars()
 	if _planes != null:
 		_planes.clear()  # discard any result planes
-	_update_proximity_labels()
+	_retitle()
 	# Reset the preview and hide the HUD panel (no active query).
 	_query_dirty = false
 	_query_count = -1
@@ -7281,10 +7358,10 @@ func _on_demo_completed(result: int, response_code: int, _headers: PackedStringA
 			_parity.apply_demo_body(body.get_string_from_utf8())
 	else:
 		# The server refused (for example an empty graph) or was unreachable: say so.
-		var why: String = "Demo failed (HTTP %d)" % response_code
+		var why: String = "Agent demo not changed: the server answered HTTP %d. Try again in a moment." % response_code
 		var parsed: Variant = JSON.parse_string(body.get_string_from_utf8())
 		if typeof(parsed) == TYPE_DICTIONARY and (parsed as Dictionary).has("error"):
-			why = "Demo: %s" % String((parsed as Dictionary)["error"])
+			why = "Agent demo not changed: %s. Try again once that is put right." % String((parsed as Dictionary)["error"]).trim_suffix(".")
 		if hud != null and hud.has_method("flash_notice"):
 			hud.flash_notice(why, 4.0)
 	_reconcile_embodiment()

@@ -7,6 +7,70 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 2026-12-28: closing sprint
+
+**Before you upgrade**
+
+- Production: a declared security profile now needs `APP_ENV=production`, and `launch.sh up prod` refuses to start without a
+  known `VISIONCLAW_SECURITY_PROFILE`. `env.production.template` carries both; fill in the owner's public key (ADR-2038).
+- Compose and the templates name no agent host or decision service any more. If you use one, set `MCP_HOST`,
+  `MANAGEMENT_API_HOST` (and `MANAGEMENT_API_PORT` if it is not 9090) or `AGENTBOX_SYSTEM_ONE_ENDPOINT` yourself. Unset or
+  empty means there is none. The server does not read `MANAGEMENT_API_URL` or `BOTS_ORCHESTRATOR_URL`.
+- `ontomark apply` must be 0.17.3 or later: older versions refuse a proposal without an expiry. Update `vault` and the server together.
+- A GPU build needs `nvcc`. There is no fallback to old kernels.
+
+**People and the graph**
+
+- The first person to take a node keeps it until they let go, and a second person is told so (ADR-2169).
+- Trees of classes settle wider.
+- Motion follows one rule on the desktop and in the headset. No stored value changed.
+- Colours can be put back to "not set". A phone signer can be linked by QR code. Painting of the fog is spread over time.
+- Removed from the desktop: the ontology proposal list, Show Gate Chips and the Pocket TTS controls (ADR-2238 says how to get each back).
+
+**Headset**
+
+- Taking the headset off lets go of everything it held. A second press that comes too early says so.
+- Without a readable key nothing is signed, and the headset says what to do. The development sign-in is gone.
+- A graph is drawn in order as a whole, so two graphs no longer show through one another, and a scanned scene does not stay dark.
+- Agents can be picked across a large room. Finished agents take the colour of their status, idle ones are slate, and one of the
+  colours for people moved slightly to stay apart from them.
+
+**Proposals and approvals**
+
+- For now, new proposals carry no expiry and no approval case closes for its age. A proposal already sent with one keeps it.
+  Unanswered cases keep their place, so a full queue proposes nothing new.
+- An approved draft is not written over a page that is already on the base branch; the case ends with that reason.
+- An approval is kept and tried again when the corpus repository cannot be reached or refuses for a passing reason. It was marked
+  failed before.
+- Voice commands are only for people who may edit the graph.
+- The review card shows scores below the buttons, and none that the server did not give.
+- `POST` to the retired proposal route answers 410; use `vault propose`.
+
+**Server**
+
+- `/ws/mcp-relay` and the multi-MCP routes are withdrawn and answer 410. `RUV_SWARM_*`, `DAA_*`, `ORCHESTRATOR_WS_URL` and
+  `MCP_RELAY_FALLBACK_TO_MOCK` are ignored.
+- Typed decisions run only against a backend declared local. `VISIONCLAW_JEV_ALLOW_CLOUD` is ignored (ADR-2148).
+- Pod writes answer 409 for a conflict, 400 for a bad name, 403 for a reserved one and 500 only for a fault of the store.
+- Saved API keys are checked for size and characters, and a refused request that holds a secret is not quoted.
+- Expired shares are removed every hour, and a deleted share stops being served at once.
+- Physics settings are written one at a time, and saving the rendering settings no longer undoes a physics change made at the same moment. A refused change is rolled back, and the answer says so if it could not be.
+- `/api/constraints/apply` and `/remove` answer 410: they never changed anything.
+- DBSCAN refuses a neighbour list larger than its bound.
+
+**Ontology**
+
+- `vault validate` warns of old Logseq markers and missing required keys. `/read` and `/validate` say how far their answer reaches.
+- Callers who are not signed in are not told the generation of the ontology.
+- Parents that everybody may see come first, inferred links settle instead of piling up, and the sync log names no pages.
+- `ontology-publish` and the local release script build with ontomark. CI re-checks a proof certificate with an independent checker.
+
+**Operations**
+
+- Backups refuse to finish without every required database, the secrets backup copes with a slash in a branch name, and a restore
+  compares the provenance graph. A bring-up guide for a clean machine is in `docs/how-to/operations/clean-machine-bring-up.md`;
+  its steps have not been tried.
+
 ### 2026-12-28 — Retrying an approved elevation
 
 - When the consistency check blocks an approved elevation, the case shows

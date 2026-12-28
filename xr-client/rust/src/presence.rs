@@ -520,8 +520,8 @@ impl PresenceClientNode {
     }
 
     /// Connect to `/ws/presence`, run the challenge/auth/joined handshake with a
-    /// freshly generated (or provided) Nostr identity, and start pumping pose
-    /// traffic. `secret_hex` empty => ephemeral identity. Non-blocking.
+    /// device's Nostr identity, and start pumping pose traffic. Without a readable
+    /// `secret_hex` there is no session: no identity is made up for it. Non-blocking.
     #[func]
     fn join(
         &mut self,

@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: [ADR-2014]
 superseded_by: [ADR-2112]
-verified_commit: adda41d9d06a8da73126c8d38e7842f612c4f260
+verified_commit: 19027a6b46019addf48fe914c0a6079ede7779b9
 verified_paths: [crates/visionclaw-domain/src/vault/mod.rs, crates/visionclaw-domain/src/vault/link.rs, src/services/file_service.rs, src/services/github_sync_service.rs, src/services/parsers/knowledge_graph_parser.rs, src/services/github/content_enhanced.rs, src/services/decision_elevation.rs, docs/VAULT-corpus-format.md, src/services/markdown_mirror.rs]
 owner: jjohare
 review_trigger: "the first GitHub sync run after the corpus repo is converted in place, or 2026-12-01, whichever is earlier — at which point the Logseq `key:: value` tolerance is removed"
@@ -302,14 +302,28 @@ A full sync empties the graph but keeps the recorded page markers. If the server
 
 Tests: `an_ordinary_sync_finishes_a_full_one_that_was_stopped` in `tests/corpus_local_sync.rs`, `an_unlisted_page_comes_back_after_a_full_sync_that_was_stopped` in `tests/an_incomplete_listing_removes_nothing.rs`.
 
+## Note — 2026-12-28: log lines above debug name no page, and a bare scheme is no class
+
+The corpus sync, the page parser and the file mirror now name a page or a path only at debug level. `is_class_marker` refuses `https://` and `http://` with nothing after them; its length test was true for any `https://`.
+
+
+## Note — 2026-12-28: link and relation warnings count, they do not name
+
+The warnings for an ambiguous wikilink, a quarantined relation, a file outside the base paths and a mirrored page that cannot be removed name the page at debug level only.
+
+
+## Note — 2026-12-28: the bare scheme and the publication rule
+
+`owl-class: https://` no longer admits a page. `PUBLICATION_RULE` is not renamed, because a new name makes the next ordinary sync read every page again (`read_every_page`), and no full sync is run without the owner's word. So an unchanged page with that marker keeps its old node until it is edited or a full sync runs.
+
 ## Last check
 
 **Checked clause by clause on 2026-12-26 at `2092e3cfe`.** **The code differs from this record in the points below.** 14 clauses hold, 2 differ, 0 cannot be shown from the source, 5 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
 **Differs**
 
-- Names of unreadable pages still reach the log above debug level (`github_sync_service.rs:2366`, `:2392`, `:995`; `file_service.rs:179`). (VC-SYNC-LOG-NAMES)
-- `https://` alone counts as a class marker (`vault/mod.rs:732`). (VC-SYNC-LOG-NAMES)
+- Names of unreadable pages still reach the log above debug level (`github_sync_service.rs:2366`, `:2392`, `:995`; `file_service.rs:179`). (VC-SYNC-LOG-NAMES) **Settled at `f9c3e12be` and `b0eb96ec3`.**
+- `https://` alone counts as a class marker (`vault/mod.rs:732`). (VC-SYNC-LOG-NAMES) **Settled at `f9c3e12be`.**
 
 The decision is not changed by this note. The ids are rows of the open-work register.
 
@@ -335,6 +349,8 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - **`9182739f8`, who is answerable for a draft.** `GeneratedStamp` in `crates/visionclaw-domain/src/vault/mod.rs` reads and writes one more optional key, `via` (clauses 1 and 4: it is in the format's table of trust keys, and the parser is still the only one). `src/services/decision_elevation.rs` writes it, in frontmatter (clause 7). The gate of clause 2 is untouched: a page is let in by the same two keys. The clauses hold.
 - **`5f7f83fd1`, the vault's new address (read on 2026-12-27).** `docs/VAULT-corpus-format.md` changed in one link: visionGraph moved from the owner's account to DreamLab-AI. Its rules V1 to V5, on which this record rests, are untouched.
 - **`adda41d9d`, after review (read on 2026-12-27).** `docs/VAULT-corpus-format.md` says that `mature` no longer becomes `draft`. Its rules V1 to V5, on which this record rests, are untouched.
+- **`7e3f4b48e`, no page names above debug, the bare scheme, inferred links (2026-12-28).** `vault/mod.rs` changed only `is_class_marker`, which now refuses a scheme with nothing after it; `github_sync_service.rs`, `file_service.rs` and `knowledge_graph_parser.rs` name a page only at debug, and the sync handles inferred links differently. `docs/VAULT-corpus-format.md` 5.0.0 now states the gate of decision 2, published or a valid `owl-class` marker, as what runs; decisions 1, 5 and 6 as amended did not change. The clauses hold, and both points under **Differs** are settled. As the note of 2026-12-28 says, an unchanged page with the bare marker keeps its node until it is edited or a full sync runs.
+- **`19027a6b4`, proposals carry no expiry (read on 2026-12-28).** `docs/VAULT-corpus-format.md` (5.1.0) says in its readers and writers table and its history that a new proposal carries no `stale_after`. Its rules V1 to V5, on which this record rests, are untouched; a page's own `stale_after` is unchanged.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

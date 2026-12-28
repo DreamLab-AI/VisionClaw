@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 69b3c73b471d37fc97a2db14a1dc114a74eb3879
+verified_commit: 114966dbfb5e984bf70b9ed6c11d5ad8d9d35366
 verified_paths: [crates/visionclaw-domain/src/types/physics_config.rs, src/actors/gpu/ontology_constraint_actor.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_supervisor.rs, src/actors/messages/physics_messages.rs, src/settings/models.rs, src/settings/api/settings_routes.rs, src/services/github_sync_service.rs, src/handlers/api_handler/ontology_physics/mod.rs, src/actors/client_filter.rs, src/actors/client_coordinator_actor.rs, src/handlers/api_handler/graph/mod.rs, client/src/features/control-center/registry/groups/quality.ts, client/src/features/control-center/registry/groups/motion.ts, client/src/features/ontology/components/OntologyForcesPanel.tsx]
 relates: [ADR-2140, ADR-2183, ADR-2189, ADR-2173, ADR-2071, ADR-098]
 owner: jjohare
@@ -29,7 +29,7 @@ acceptance_boundary: "Local runs only: not built into or deployed on the dev sta
 ## Decision
 1. **The reasoner-derived constraints are two stored physics keys** (ADR-2140 decision 1):
    - `physics.ontologyConstraintsEnabled` (default `true`) and `physics.ontologyConstraintStrength` (default `0.6`, bound 0..=1 in `physics_bounds`). Both carry serde defaults, so a stored row without them loads today's behaviour.
-   - They are not `SimParams` fields. `SetOntologyConstraintPolicy` carries them to the constraint actor, sent from three places: every `apply_physics_patch` (before the `SimParams` send, so a refusal there cannot leave the policy unapplied), the layout reset, and every physics-supervisor (re)start (`restore_saved_physics`).
+   - They are not `SimParams` fields. `SetOntologyConstraintPolicy` carries them to the constraint actor, sent from three places: every `apply_physics_patch` (after the engine took the physics: a refused write is rolled back everywhere and changes no policy; amended 2026-12-28), the layout reset (once its physics are saved, whether or not the positions could be re-randomised), and every physics-supervisor (re)start (`restore_saved_physics`).
    - The store cannot say whether an application succeeded, because it is written first. So the constraint actor holds the policy it last handed to the device writer (`applied_policy`) and answers an identical one without re-uploading. Anything else is applied, including the first policy after a restart. A refused or failed push leaves `applied_policy` unset, so the next write or supervisor start retries. A write that names a policy key gets a 500 saying it was stored but not applied.
    - A layout reset keeps `ontologyConstraintsEnabled`, as it keeps `layoutMode`: the switch is an operator choice, not tuning. An operator who switched the constraints off and then reset a collapsed layout does not get them back. The strength is tuning, so it resets to 0.6.
    - Off empties the live buffer and keeps the unscaled set, so on re-applies it without a sync.
@@ -127,6 +127,9 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - **`d244bb982`, one writer for the constraints on the card.** "`ForceComputeActor` is the one device writer" is now true without exception, since `ConstraintActor` is gone. The two sources, the stored switch, its three senders and the restart of the physics actors together are unchanged. The clauses hold.
 
 - **`d40acfde3`.** `motion.ts` and `physics_config.rs` gain four sliders and four stored numbers beside the constraint switch and strength, whose keys, defaults and range are the same. `settings_routes.rs` now turns the Rust name of any number in the physics table into its stored key, `ontology_constraint_strength` included; a write that names the policy is still recognised in both spellings. The quality gates and the node filter did not change. The clauses hold.
+
+- **`ad200cbab`, physics writes as one step (read on 2026-12-28).** `physics_commit.rs` saves, holds and runs the new physics or puts all three back. The policy is sent only after that, so D1's order was amended above. `reset_layout` sends it before the positions move; until this commit a failed re-randomisation left the saved strength unapplied. The two stored keys, their defaults, the kept switch and the two sources are unchanged. The clauses hold.
+- **`e6a2afc06`, a rendering save and a quality-gate update wait for a physics write (read 2026-12-28).** `settings_routes.rs`: the rendering route and the last step of a quality-gate update now hold the lock of a physics write. The stored switches, their defaults and range, and what is sent to the constraint actor are the same. The clauses hold.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

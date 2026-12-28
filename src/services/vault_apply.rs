@@ -84,7 +84,8 @@ use crate::services::acsp::forum_confirmation::{
     self, FailureClass, ForumFailure, ForumHealth, LiveForum, ReceiptAnswer,
 };
 use crate::services::signed_decision::{
-    AgentOnlyPolicy, ApproverLabel, ApproverRoster, VerifiedDecision,
+    AgentOnlyPolicy, ApproverLabel, ApproverRoster, VerifiedDecision, DECIDED_AFTER_EXPIRY,
+    EXPIRED_CODE,
 };
 use crate::services::vault_files::{
     fault_point, sweep_temporary_files, write_page, Swept, VaultLock,
@@ -1670,11 +1671,10 @@ impl VaultApplier<'_> {
         let ours = nostr_bbs_core::event::verify_event_strict(&request).is_ok()
             && request.kind == nostr_bbs_core::governance::KIND_ACTION_REQUEST
             && request.pubkey.eq_ignore_ascii_case(&self.own_pubkey)
-            && nostr_bbs_core::governance::extract_d_tag(&request.tags) == Some(case_id)
-            && bind_request(case_id, &request.content).is_ok();
-        if !ours {
+            && nostr_bbs_core::governance::extract_d_tag(&request.tags) == Some(case_id);
+        let (true, Ok(proposal)) = (ours, bind_request(case_id, &request.content)) else {
             return Ok(Ok(None));
-        }
+        };
         crate::services::acsp::client::persist_once(
             &self
                 .journal_dir
@@ -1693,7 +1693,11 @@ impl VaultApplier<'_> {
         .map_err(|e| format!("request journal: {e}"))?;
         if !self
             .repo
-            .rebind_pending_request(case_id, &cited)
+            .rebind_pending_request(
+                case_id,
+                &cited,
+                serde_json::to_value(&proposal).map_err(|e| e.to_string())?,
+            )
             .await
             .map_err(|e| e.to_string())?
         {
@@ -1947,6 +1951,13 @@ enum Recheck {
 
 /// The text for a page written on a decision that is no longer in force.
 fn written_not_in_force(page: &str, why: &str) -> String {
+    if why.contains(EXPIRED_CODE) {
+        return format!(
+            "the page {page} was written for this case, on a decision {DECIDED_AFTER_EXPIRY}: {why}; the page keeps the \
+             change and no 'applied' is posted from now on; a person must take the change and its stamp out of the page, \
+             then propose it afresh, which carries no expiry, and approve that"
+        );
+    }
     format!(
         "the page {page} was written for this case, and the forum no longer holds its decision in force: {why}; the page \
          keeps the change and no 'applied' is posted from now on; a person must look (take the change out of the page, or \
@@ -2354,7 +2365,6 @@ mod tests {
             vec![],
             "process:vault/1.0",
             "visionGraph@abc1234",
-            "2027-01-04T00:00:00Z",
         )
         .with_base(page_digest(Some(BEFORE)))
     }
@@ -2580,7 +2590,6 @@ mod tests {
             vec![],
             other.proposer,
             other.generation,
-            other.stale_after,
         );
         let (_, foreign) = w.propose_as(
             &stranger,
@@ -2599,7 +2608,6 @@ mod tests {
             vec![],
             p.proposer.clone(),
             p.generation.clone(),
-            p.stale_after.clone(),
         );
         let altered_case = vault_core::apply::case_id_for(&altered);
         altered.diff = altered.diff.replace("0.55", "0.99");
@@ -2938,6 +2946,62 @@ mod tests {
         );
     }
 
+    /// A decision citing a request another key signed, for the same change and
+    /// case, does not move the case to it: the request is found by its id and
+    /// refused for its signer.
+    #[tokio::test]
+    async fn a_request_another_key_signed_is_not_followed() {
+        let w = World::new().await;
+        let p = proposal();
+        let (_, case_id) = w.propose(&p);
+        assert_eq!(code(&w.apply(&case_id).await), "NO_DECISION");
+        let foreign = EventBuilder::new(Kind::Custom(31402), serde_json::to_string(&p).unwrap())
+            .tags([Tag::identifier(&case_id)])
+            .custom_created_at(Timestamp::from(now() - 90))
+            .sign_with_keys(&Keys::generate())
+            .unwrap();
+        w.relay.lock().unwrap().store(foreign.clone());
+        w.decide(&human(), &foreign, "approve");
+        let o = w.apply(&case_id).await;
+        assert_eq!(code(&o), "NOT_ADMISSIBLE", "{o:?}");
+        assert_eq!(w.page(), BEFORE);
+        let body = w.repo.get(&case_id).await.unwrap().unwrap().proposal_json;
+        assert_eq!(body.get("rebound_from_requests"), None, "{body}");
+    }
+
+    /// The expiry is that of the request the case is bound to now. A proposal
+    /// signed with a date, then posted again without one, never expires: the
+    /// forum judges by the newer request, and so does VisionClaw.
+    #[tokio::test]
+    async fn a_case_re_posted_without_a_date_no_longer_expires() {
+        let w = World::new().await;
+        let mut old = proposal();
+        old.stale_after = Some(rfc3339(now() - 45));
+        let (_, case_id) = w.propose(&old);
+        assert_eq!(code(&w.apply(&case_id).await), "NO_DECISION");
+        let newer = EventBuilder::new(
+            Kind::Custom(31402),
+            serde_json::to_string(&proposal()).unwrap(),
+        )
+        .tags([Tag::identifier(&case_id)])
+        .custom_created_at(Timestamp::from(now() - 90))
+        .sign_with_keys(&w.proposer)
+        .unwrap();
+        w.relay.lock().unwrap().store(newer.clone());
+        w.forum.lock().unwrap().raise(&newer);
+        let approval = w.decide(&human(), &newer, "approve");
+        let o = w.apply(&case_id).await;
+        assert!(matches!(o, VaultApplyOutcome::Applied { .. }), "{o:?}");
+        let written = w.page();
+        // Signed after the old date: the forum admits it, and so do we.
+        w.supersede(&human(), &case_id, &approval, "approve");
+        let r = w.run(&case_id).await;
+        assert!(r.needs_person.is_empty(), "{:?}", r.needs_person);
+        assert_eq!(w.page(), written);
+        let body = w.repo.get(&case_id).await.unwrap().unwrap().proposal_json;
+        assert_eq!(body["proposal"].get("stale_after"), None, "{body}");
+    }
+
     /// Item 6a: a case left opened without its request (a run that stopped
     /// between the two writes, before they were one) is bound on the next run
     /// instead of refused for ever.
@@ -3024,6 +3088,51 @@ mod tests {
                 .any(|n| n.to_string_lossy().ends_with(TEMPORARY_SUFFIX)),
             "{left:?}"
         );
+    }
+
+    #[tokio::test]
+    async fn a_page_written_before_a_late_approval_is_reported_as_decided_after_expiry() {
+        let w = World::new().await;
+        let mut p = proposal();
+        // The decision (dated 50 s ago) is in time; the second approval, 40 s
+        // ago, is not.
+        p.stale_after = Some(rfc3339(now() - 45));
+        let (request, case_id) = w.propose(&p);
+        let approval = w.decide(&human(), &request, "approve");
+        assert!(!code(&w.apply(&case_id).await).starts_with("held"));
+        let written = w.page();
+        assert_ne!(written, BEFORE);
+        w.supersede(&human(), &case_id, &approval, "approve");
+
+        let r = w.run(&case_id).await;
+        assert_eq!(r.needs_person.len(), 1, "{r:?}");
+        let reason = &r.needs_person[0].reason;
+        assert!(reason.contains(DECIDED_AFTER_EXPIRY), "{reason}");
+
+        // Proposed afresh, in its own words (the same words name the same,
+        // spent case). Nothing is written over the late change; taken out of
+        // the page, the change may be approved and applied again.
+        let again = PatchProposal::new(
+            Level::Content,
+            "urn:ngm:class:golden",
+            PAGE,
+            "quality is understated, proposed again",
+            DIFF,
+            vec![],
+            "process:vault/1.0",
+            "visionGraph@abc1234",
+        )
+        .with_base(page_digest(Some(BEFORE)));
+        let (request, fresh) = w.propose(&again);
+        assert_ne!(fresh, case_id);
+        w.decide(&human(), &request, "approve");
+        let held = w.page();
+        w.apply(&fresh).await;
+        assert_eq!(w.page(), held);
+        std::fs::write(w.vault.join(format!("{PAGE}.md")), BEFORE).unwrap();
+        let outcome = w.apply(&fresh).await;
+        assert_ne!(w.page(), BEFORE, "{outcome:?}");
+        assert_eq!(w.status(&fresh).await, "elevated", "{outcome:?}");
     }
 
     /// Item 6d (B9): a case written and recorded but not receipted whose

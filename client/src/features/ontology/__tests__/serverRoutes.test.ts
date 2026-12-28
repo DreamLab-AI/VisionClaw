@@ -10,9 +10,6 @@ import { join, relative, resolve } from 'node:path';
 const FEATURE = resolve(__dirname, '..');
 const HANDLERS = resolve(__dirname, '../../../../../src/handlers');
 
-/** Called only by OntologyProposalList, which nothing mounts and ADR-2147 keeps. */
-const NOT_MOUNTED_YET = /^\/ontology\/proposals(\/|$)/;
-
 const walk = (dir: string): string[] =>
   readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
     e.name === '__tests__' ? [] : e.isDirectory() ? walk(join(dir, e.name)) : /\.tsx?$/.test(e.name) ? [join(dir, e.name)] : []);
@@ -49,7 +46,7 @@ describe.skipIf(!existsSync(HANDLERS))('ontology feature API paths', () => {
   it('names only mounted routes', () => {
     const unmounted = walk(FEATURE).flatMap((file) =>
       apiPaths(readFileSync(file, 'utf8'))
-        .filter((p) => !routes.has(p) && !NOT_MOUNTED_YET.test(p))
+        .filter((p) => !routes.has(p))
         .map((p) => `${relative(FEATURE, file)}: ${p}`));
     expect(unmounted).toEqual([]);
   });

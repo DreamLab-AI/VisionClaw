@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2140, ADR-2169]
-verified_commit: 69b3c73b471d37fc97a2db14a1dc114a74eb3879
+verified_commit: 7e3f4b48eb2754f1f1d01fb30622f603f84175a9
 verified_paths: [src/actors/gpu/force_compute_actor.rs, src/actors/physics_orchestrator_actor.rs, src/actors/messages/physics_messages.rs]
 owner: jjohare
 review_trigger: node positions being saved across restarts (the seed would then be an arrangement), or a graph on which 2,400 steps are visibly too few
@@ -119,6 +119,7 @@ positions for ever: a tangle that looks like a fault.
 - **`d244bb982`, one writer for the constraints on the card.** `force_compute_actor.rs` changed in one error text. The first layout and its end are untouched. The clauses hold.
 
 - **`d40acfde3`.** `force_compute_actor.rs` and `physics_orchestrator_actor.rs` compare the four new repulsion factors when settings change, and the first uploads domains without charges. The initial layout, its bound and what ends it did not change. The measured energies cannot be judged from the source. The other clauses hold.
+- **`7e3f4b48e`, refused holds, weight uploads and dead messages (2026-12-28).** `force_compute_actor.rs` refuses a hold on a node already in another hand (ADR-2169 item 15) and uploads weight inputs before it reads the freeze switch, so a refused write leaves the switch as it was; the divergence breaker no longer marks a recovery as due at the moment it trips, and still halts. `physics_messages.rs` changes the hold messages and drops an unused one; the orchestrator changed in one comment. The initial layout, its bound and what ends it did not change. The clauses hold.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

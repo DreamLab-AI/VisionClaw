@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []                   # legacy ADR-011 dev-bypass clause distilled — not in this tree; see lineage
 superseded_by: []
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: 19027a6b46019addf48fe914c0a6079ede7779b9
 verified_paths: [src/utils/auth.rs, src/middleware/rbac_gate.rs]
 owner: jjohare
 review_trigger: any change to the dev-auth feature gate, DEV_AUTH_LOOPBACK handling, or the report-mode ack check
@@ -105,13 +105,22 @@ Operator decision (2026-11-06): accepted as is for dev. Release builds compile t
 
 Amendment 2026-11-20, re-verified at b188b0397 (`git diff 493148a3c..b188b0397 -- src/utils/auth.rs`; the proxy change is `0df0fce98`, 2026-11-19). **The 2026-11-06 accepted residual risk is now partly closed, and the `dev_bypass_permitted` description above is incomplete.** `dev_bypass_permitted(req)` (`auth.rs:164`) no longer wraps the peer check alone: after `dev_bypass_permitted_for_addr(req.peer_addr())` (`:139`) it requires every address in `X-Real-IP` and `X-Forwarded-For` to parse and be loopback, checking every hop (a client can prepend `127.0.0.1`) and refusing an unparsable entry. A same-host reverse proxy (the dev nginx on :3001 to 127.0.0.1:4000) therefore no longer carries a remote or container-network client through the bypass when it forwards the client address. Every acceptance site now uses the request-level gate: `verify_access` (`auth.rs:307`), the settings extractor (`src/settings/auth_extractor.rs:39`, `:201`) and the `/wss` handshake (`http_handler.rs:423`, was peer-only). **What stays open:** `Forwarded` (RFC 7239) is not read, and a proxy that forwards neither `X-Real-IP` nor `X-Forwarded-For` is still indistinguishable from a local client, so the note's rule that the dev host must not sit behind a same-host proxy that strips these headers stands. `nginx` header forwarding was not observed on a running proxy. The triple gate itself (build feature, `DEV_AUTH_LOOPBACK=1`, loopback) is unchanged. Governing doc updated in the same change: `docs/IDENTITY-authority-chain.md` ("Dev-auth triple gate"). Decision holds.
 
+## Amendment (2026-12-28): the sockets sign the development token in as `dev-user`
+
+The position and speech sockets no longer take the key the frame names: a development
+token proves no key, so both sign it in as `dev-user` (`DEV_TOKEN_USER`), as REST does
+(`src/handlers/socket_flow_handler/filter_auth.rs`,
+`src/handlers/speech_socket_handler.rs`; test
+`the_development_sign_in_is_the_same_user_on_both_sockets`). The three gates are
+unchanged. This answers the difference recorded in the check below.
+
 ## Last check
 
 **Checked clause by clause on 2026-12-26 at `2092e3cfe`.** **The code differs from this record in the points below.** 9 clauses hold, 1 differ, 0 cannot be shown from the source, 3 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
 **Differs**
 
-- "The development token always signs in as `dev-user`" is true for REST only. In a development build both sockets take the name the client gives (`filter_auth.rs:173`, `speech_socket_handler.rs:971`). (VC-DEV-SOCKET-IDENTITY)
+- "The development token always signs in as `dev-user`" is true for REST only. In a development build both sockets take the name the client gives (`filter_auth.rs:173`, `speech_socket_handler.rs:971`). (VC-DEV-SOCKET-IDENTITY) **Settled at `64270c44c`.**
 
 The decision is not changed by this note. The ids are rows of the open-work register.
 
@@ -126,6 +135,11 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - RBAC report mode stays in Enforce unless acknowledged by a debug build or RBAC_REPORT_MODE_ACK equal to today's UTC date, and logs the refusal (`src/middleware/rbac_gate.rs:97-132`, `src/config/security_profile.rs:569-590`)
 - The acknowledgement is checked at construction and does not expire in a running middleware instance (`src/middleware/rbac_gate.rs:227-242`)
 - Acceptance work: presence of any forbidden dev variable, a dev-auth artefact, --allow-skip-auth or profile drift is fatal in a non-debug artefact before the listener binds (`src/config/security_profile.rs:60-65`, `src/main.rs`)
+
+**Read since, on 2026-12-28.** Only what had changed in the cited files was read, not every clause again. What a line says of a commit holds for that commit.
+
+- **`7e3f4b48e`, one name for the development token (read on 2026-12-28).** The difference of 2026-12-26 is settled at `64270c44c`: `/wss` (`filter_auth.rs:193`) and `/ws/speech` (`speech_socket_handler.rs:1220`) sign the development token in as `DEV_TOKEN_USER`, whatever key the frame names. The three gates on both sockets are unchanged. `src/utils/auth.rs` changes one string in a proxy test. The other clauses hold.
+- **`19027a6b4`, the retired proposal route (read on 2026-12-28).** `rbac_gate.rs` gains one exception: `POST /api/ontology-agent/propose`, that method and path alone, needs no sign-in, because it only answers 410 (`26f1ba536`). The route reads no identity, and none of the three conditions of the bypass or of report mode changed. The clauses hold.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

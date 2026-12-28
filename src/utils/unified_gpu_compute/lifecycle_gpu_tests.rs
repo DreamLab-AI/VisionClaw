@@ -874,15 +874,13 @@ fn graph_changes_discard_node_indexed_state() {
         engine
             .upload_repulsion(visionclaw_domain::weighting::RepulsionMode::Uniform)
             .expect("repulsion");
-        engine.set_compute_mask(&[0, 1, 2]).expect("mask");
         engine.run_sssp(0, None).expect("SSSP");
         engine.community_count_active = 3;
-        assert!(engine.degree_weights_available && engine.compute_mask_active());
+        assert!(engine.degree_weights_available);
     };
     let armed = |engine: &UnifiedGPUCompute| {
         [
             engine.degree_weights_available,
-            engine.compute_mask_active(),
             engine.sssp_available,
             engine.community_count_active > 0,
         ]
@@ -891,20 +889,16 @@ fn graph_changes_discard_node_indexed_state() {
     load(&mut engine, &a);
     arm(&mut engine);
     load(&mut engine, &a);
-    assert_eq!(
-        armed(&engine),
-        [true, true, false, true],
-        "identical re-upload"
-    );
+    assert_eq!(armed(&engine), [true, false, true], "identical re-upload");
 
     arm(&mut engine);
     load(&mut engine, &b);
     assert_eq!(engine.num_nodes, a.n);
-    assert_eq!(armed(&engine), [false; 4], "same counts, renamed nodes");
+    assert_eq!(armed(&engine), [false; 3], "same counts, renamed nodes");
 
     arm(&mut engine);
     load(&mut engine, &graph(400, 1, 1.0, 0.5, 3.0, 92));
-    assert_eq!(armed(&engine), [false; 4], "shrink");
+    assert_eq!(armed(&engine), [false; 3], "shrink");
 }
 
 /// The automatic grouping pass was switched off because Louvain read past its buffers and

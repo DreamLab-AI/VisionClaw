@@ -13,9 +13,9 @@
 //! clients sent them. The type is pure bookkeeping, with no actor or GPU, so every rule here is
 //! unit-tested without a device.
 //!
-//! Two clients grabbing the same node: the last write wins. Every hold update takes the node
-//! over, and a release only counts from the holder that currently owns the node, so one client
-//! letting go cannot free a node another client still has in its hand.
+//! Two clients grabbing the same node: the first keeps it until its hold ends (ADR-2169 item 15).
+//! The other's hold is refused, and its release does not count, so nobody can take a node out of
+//! another's hand or free it. An explicit pin does not move a held node either.
 
 use glam::Vec3;
 use std::collections::{HashMap, HashSet};
@@ -30,6 +30,17 @@ pub enum Release {
     Rejoined,
     /// The hold ended but the node carries an explicit pin: it stays anchored where it was dropped.
     KeptPinned,
+}
+
+/// What asking for a hold did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Hold {
+    /// The holder has the node, and it is new in the hand or has moved.
+    Changed,
+    /// Nothing changed: the node is where the holder has it already, or is gone.
+    Unchanged,
+    /// Another holder has the node and keeps it.
+    Refused,
 }
 
 /// Holds and explicit pins, with the effective pinned positions derived from both.
@@ -66,24 +77,30 @@ impl HoldRegistry {
         Self::default()
     }
 
-    /// Hold `node` at `pos` for `holder`. The last write wins: a different holder takes the node
-    /// over. Returns true when the pinned set or the pinned position changed.
-    pub fn hold(&mut self, holder: u64, node: u32, pos: [f32; 3], now: Instant) -> bool {
+    /// Hold `node` at `pos` for `holder`, unless another holder has it.
+    pub fn hold(&mut self, holder: u64, node: u32, pos: [f32; 3], now: Instant) -> Hold {
         let node = match self.former.get_mut(&(holder, node)) {
             Some(former) => {
                 former.used = now;
                 match former.now {
                     Some(node) => node,
-                    None => return false,
+                    None => return Hold::Unchanged,
                 }
             }
             None => node,
         };
+        let owner = self.held.get(&node).copied();
+        if owner.is_some_and(|owner| owner != holder) {
+            return Hold::Refused;
+        }
         let v = Vec3::from(pos);
         self.touched.insert(node, now);
-        let owner_changed = self.held.insert(node, holder) != Some(holder);
+        self.held.insert(node, holder);
         let moved = self.positions.insert(node, v) != Some(v);
-        owner_changed || moved
+        match owner.is_none() || moved {
+            true => Hold::Changed,
+            false => Hold::Unchanged,
+        }
     }
 
     /// End `holder`'s grab on `node`.
@@ -149,10 +166,14 @@ impl HoldRegistry {
             .collect()
     }
 
-    /// Pin `node` explicitly at `pos`. Returns true when the pinned set or position changed.
+    /// Pin `node` explicitly at `pos`. A held node stays in the hand, and the pin keeps it where it
+    /// is dropped. Returns true when the pinned set or position changed.
     pub fn pin(&mut self, node: u32, pos: [f32; 3]) -> bool {
         let v = Vec3::from(pos);
         let newly = self.explicit.insert(node);
+        if self.held.contains_key(&node) {
+            return newly;
+        }
         let moved = self.positions.insert(node, v) != Some(v);
         newly || moved
     }
@@ -246,7 +267,7 @@ mod tests {
     #[test]
     fn a_released_hold_rejoins_the_simulation() {
         let mut r = HoldRegistry::new();
-        assert!(r.hold(A, 7, [1.0, 2.0, 3.0], t()));
+        assert_eq!(r.hold(A, 7, [1.0, 2.0, 3.0], t()), Hold::Changed);
         assert!(r.positions().contains_key(&7));
         assert_eq!(r.release(A, 7), Release::Rejoined);
         assert!(
@@ -274,9 +295,13 @@ mod tests {
     fn an_explicit_pin_made_during_a_drag_survives_its_release() {
         let mut r = HoldRegistry::new();
         r.hold(A, 7, [1.0, 1.0, 1.0], t());
-        r.pin(7, [2.0, 2.0, 2.0]);
+        assert!(r.pin(7, [2.0, 2.0, 2.0]));
         assert_eq!(r.release(A, 7), Release::KeptPinned);
-        assert!(r.positions().contains_key(&7));
+        assert_eq!(
+            r.positions().get(&7),
+            Some(&Vec3::splat(1.0)),
+            "nobody's pin moves a node that is in a hand"
+        );
     }
 
     #[test]
@@ -322,18 +347,34 @@ mod tests {
     }
 
     #[test]
-    fn the_last_write_wins_when_two_connections_grab_one_node() {
+    fn the_first_keeps_a_node_that_two_connections_grab() {
         let mut r = HoldRegistry::new();
         r.hold(A, 9, [1.0; 3], t());
-        r.hold(B, 9, [8.0; 3], t());
-        assert_eq!(r.holder_of(9), Some(B));
-        assert_eq!(r.positions().get(&9), Some(&Vec3::splat(8.0)));
-        assert_eq!(r.release(A, 9), Release::Ignored, "A no longer owns it");
-        assert!(
-            r.any_held() && r.positions().contains_key(&9),
-            "B still has it in hand"
-        );
-        assert_eq!(r.release(B, 9), Release::Rejoined);
+        for _ in 0..3 {
+            assert_eq!(r.hold(B, 9, [8.0; 3], t()), Hold::Refused);
+        }
+        assert_eq!(r.holder_of(9), Some(A));
+        assert_eq!(r.positions().get(&9), Some(&Vec3::splat(1.0)));
+        assert_eq!(r.release(B, 9), Release::Ignored, "B never had it");
+        assert_eq!(r.release_holder(B), vec![]);
+        assert_eq!(r.hold(A, 9, [2.0; 3], t()), Hold::Changed, "A goes on");
+        assert_eq!(r.release(A, 9), Release::Rejoined);
+        assert_eq!(r.hold(B, 9, [8.0; 3], t()), Hold::Changed, "it is free now");
+    }
+
+    /// However the first hold ends, the node is free for the next hand; a refused one does not
+    /// keep it alive.
+    #[test]
+    fn a_node_is_free_when_its_holder_is_gone_or_silent() {
+        let t0 = t();
+        let late = t0 + Duration::from_secs(6);
+        let mut r = HoldRegistry::new();
+        r.hold(A, 9, [1.0; 3], t0);
+        assert_eq!(r.hold(B, 9, [8.0; 3], late), Hold::Refused);
+        r.expire(late, Duration::from_secs(5));
+        assert_eq!(r.hold(B, 9, [8.0; 3], late), Hold::Changed);
+        r.release_holder(B);
+        assert_eq!(r.hold(A, 9, [1.0; 3], late), Hold::Changed);
     }
 
     #[test]
@@ -353,9 +394,9 @@ mod tests {
     #[test]
     fn re_sending_the_same_hold_reports_no_change() {
         let mut r = HoldRegistry::new();
-        assert!(r.hold(A, 1, [1.0; 3], t()));
-        assert!(!r.hold(A, 1, [1.0; 3], t()));
-        assert!(r.hold(A, 1, [1.5; 3], t()), "a moved hold is a change");
+        assert_eq!(r.hold(A, 1, [1.0; 3], t()), Hold::Changed);
+        assert_eq!(r.hold(A, 1, [1.0; 3], t()), Hold::Unchanged);
+        assert_eq!(r.hold(A, 1, [1.5; 3], t()), Hold::Changed, "it moved");
     }
 
     #[test]
@@ -412,7 +453,7 @@ mod tests {
         let mut r = HoldRegistry::new();
         r.hold(A, 5, [1.0; 3], t());
         r.renumber(&numbers(&[(5, 6), (4, 5)]), t());
-        assert!(r.hold(A, 5, [2.0; 3], t()));
+        assert_eq!(r.hold(A, 5, [2.0; 3], t()), Hold::Changed);
         assert_eq!(r.positions(), &HashMap::from([(6, Vec3::splat(2.0))]));
 
         r.renumber(&numbers(&[(6, 8), (5, 7)]), t());
@@ -445,7 +486,7 @@ mod tests {
         let mut r = HoldRegistry::new();
         r.hold(A, 5, [1.0; 3], t());
         r.renumber(&numbers(&[(6, 5)]), t());
-        assert!(!r.hold(A, 5, [2.0; 3], t()));
+        assert_eq!(r.hold(A, 5, [2.0; 3], t()), Hold::Unchanged);
         assert!(!r.any_held() && r.positions().is_empty());
         r.hold(B, 5, [3.0; 3], t());
         assert_eq!(r.release(A, 5), Release::Ignored);

@@ -130,8 +130,13 @@ pub struct PatchProposal {
     pub proposer: String,
     /// The build generation the proposal was computed against.
     pub generation: String,
-    /// ISO-8601 instant after which the proposal reverts to draft.
-    pub stale_after: String,
+    /// Only in proposals signed before the owner dropped expiries
+    /// (2026-12-28): the RFC 3339 instant after which the forum refuses an
+    /// approval, read from the signed request. No new proposal carries one,
+    /// and a request without it never expires. Left out when empty: the forum
+    /// refuses a `null` it cannot read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stale_after: Option<String>,
     /// Every page this proposal changes, sorted, including the subject.
     ///
     /// A single-page proposal holds exactly `[page]`. A **grouped** proposal
@@ -248,17 +253,14 @@ pub use rdfs_certificate::{
     ConsequenceDelta, CONSERVATIVE, NOT_CONSERVATIVE, RULE_TABLE as CONSEQUENCE_RULE_TABLE,
 };
 
-/// How long a proposal stays live before it expires (decision Q7).
-pub const STALE_AFTER_DAYS: i64 = 14;
-
 impl PatchProposal {
     /// Assemble a proposal and compute its digest.
     ///
-    /// `stale_after` is supplied by the caller rather than read from the clock
-    /// so the whole type stays deterministic and testable.
+    /// Nothing is read from the clock, so the whole type stays deterministic
+    /// and testable. The proposal carries no expiry.
     ///
-    /// The nine parameters are the nine fields of contract C4 minus the two
-    /// this constructor derives; collapsing them into a builder would hide the
+    /// The parameters are the fields of contract C4 minus those this
+    /// constructor derives or leaves empty; collapsing them into a builder would hide the
     /// contract rather than express it.
     #[must_use]
     #[allow(clippy::too_many_arguments)]
@@ -271,7 +273,6 @@ impl PatchProposal {
         blockers: Vec<Blocker>,
         proposer: impl Into<String>,
         generation: impl Into<String>,
-        stale_after: impl Into<String>,
     ) -> Self {
         let (iri, page) = (iri.into(), page.into());
         let (hypothesis, diff) = (hypothesis.into(), diff.into());
@@ -293,7 +294,7 @@ impl PatchProposal {
             hidden_characters: Vec::new(),
             proposer: proposer.into(),
             generation: generation.into(),
-            stale_after: stale_after.into(),
+            stale_after: None,
         }
     }
 
@@ -311,7 +312,6 @@ impl PatchProposal {
         blockers: Vec<Blocker>,
         proposer: impl Into<String>,
         generation: impl Into<String>,
-        stale_after: impl Into<String>,
         pages: impl IntoIterator<Item = String>,
     ) -> Self {
         let iri = format!("{PROPOSAL_NAMESPACE}{}", crate::slug::slugify(title));
@@ -336,7 +336,7 @@ impl PatchProposal {
             hidden_characters: Vec::new(),
             proposer: proposer.into(),
             generation: generation.into(),
-            stale_after: stale_after.into(),
+            stale_after: None,
             pages,
         }
     }
@@ -608,7 +608,6 @@ mod tests {
             blockers,
             "process:vault/1.0",
             "visionGraph@abc1234",
-            "2026-10-06T00:00:00Z",
         )
     }
 
@@ -628,7 +627,7 @@ mod tests {
         let a = proposal(vec![]);
         let mut b = proposal(vec![Blocker::new("X", "y")]);
         b.proposer = "agent:other/9".into();
-        b.stale_after = "2099-01-01T00:00:00Z".into();
+        b.stale_after = Some("2099-01-01T00:00:00Z".into());
         assert_eq!(a.digest, b.digest);
     }
 
@@ -644,7 +643,6 @@ mod tests {
             vec![],
             "process:vault/1.0",
             "visionGraph@abc1234",
-            "2026-10-06T00:00:00Z",
         );
         assert_ne!(a.digest, b.digest);
     }
@@ -667,7 +665,6 @@ mod tests {
             vec![],
             "process:vault/1.0",
             "visionGraph@abc",
-            "2026-10-06T00:00:00Z",
             pages,
         );
         assert_eq!(
@@ -741,12 +738,24 @@ mod tests {
             "blockers",
             "proposer",
             "generation",
-            "stale_after",
         ] {
             assert!(json.get(key).is_some(), "missing {key}");
         }
         assert_eq!(json["level"], "content");
         assert_eq!(json["kind"], "amend");
+        assert!(json.get("stale_after").is_none(), "{json}");
+    }
+
+    /// A proposal signed with an expiry keeps it, and its digest and case id.
+    #[test]
+    fn a_proposal_signed_with_an_expiry_keeps_it() {
+        let p = proposal(vec![]);
+        let mut json = serde_json::to_value(&p).unwrap();
+        json["stale_after"] = "2026-10-06T00:00:00Z".into();
+        let old: PatchProposal = serde_json::from_value(json.clone()).unwrap();
+        assert_eq!(old.stale_after.as_deref(), Some("2026-10-06T00:00:00Z"));
+        assert_eq!(old.digest, old.recompute_digest());
+        assert_eq!(serde_json::to_value(&old).unwrap(), json);
     }
 
     #[test]

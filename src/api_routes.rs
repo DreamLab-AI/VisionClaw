@@ -13,7 +13,7 @@ use utoipa_swagger_ui::SwaggerUi;
 use crate::handlers::{
     self, admin_rbac_handler, admin_sync_handler, api_handler, bots_visualization_handler,
     client_log_handler, consolidated_health_handler, graph_export_handler, metrics_handler,
-    multi_mcp_websocket_handler, retired_handler, validation_handler,
+    retired_handler, validation_handler,
 };
 use crate::middleware::classes_of_one_moment::classes_of_one_moment;
 use crate::middleware::listed_sockets::listed_sockets_only;
@@ -74,9 +74,10 @@ pub fn configure_root(cfg: &mut web::ServiceConfig) {
             "/ws/speech",
             web::get().to(handlers::speech_socket_handler::speech_socket_handler),
         )
+        // Withdrawn (ADR-2238): answers 410 and upgrades nobody.
         .route(
-            "/ws/mcp-relay",
-            web::get().to(handlers::mcp_relay_handler::mcp_relay_handler),
+            retired_handler::MCP_RELAY,
+            web::to(retired_handler::mcp_relay),
         )
         .route(
             "/ws/client-messages",
@@ -154,8 +155,6 @@ pub fn configure(
         .configure(consolidated_health_handler::configure_routes)
         // Observability metrics endpoint
         .configure(metrics_handler::configure_routes)
-        // Multi-MCP WebSocket
-        .configure(multi_mcp_websocket_handler::configure_multi_mcp_routes)
         .service(web::scope("/bots").configure(api_handler::bots::config))
         .configure(bots_visualization_handler::configure_routes)
         .configure(|cfg| graph_export_handler::configure_routes(cfg, graph_export))
@@ -221,6 +220,11 @@ mod tests {
     const OPEN_WRITES: &[(&str, &str, &str)] = &[
         (
             "POST",
+            "/api/ontology-agent/propose",
+            "changes nothing: retired, always answers 410",
+        ),
+        (
+            "POST",
             "/api/auth/nostr",
             "login: the body is itself a signed Nostr event",
         ),
@@ -262,10 +266,6 @@ mod tests {
     const OPEN_READS: &[(&str, &str)] = &[
         (
             "/api/analytics/ws",
-            "a socket: signs its caller in before it opens",
-        ),
-        (
-            "/api/multi-mcp/ws",
             "a socket: signs its caller in before it opens",
         ),
         (
@@ -325,6 +325,11 @@ mod tests {
             "reads the degraded flag, for the container probe",
         ),
         ("GET", "/swagger-ui/{_:.*}", "static API documentation"),
+        (
+            "ANY",
+            "/ws/mcp-relay",
+            "withdrawn: always answers 410 and upgrades nobody",
+        ),
         ("GET", "/api-docs/openapi.json", "static API documentation"),
         #[cfg(feature = "solid-pod-embed")]
         (
@@ -445,6 +450,22 @@ mod tests {
         );
     }
 
+    /// A retired route says it is gone, whoever asks: an unsigned caller is not
+    /// sent to look for a fault in its credentials first (ADR-2116).
+    #[actix_web::test]
+    async fn the_retired_proposal_route_says_it_is_gone_to_an_unsigned_caller() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = test::init_service(App::new().configure(mount_all(dir.path()).await)).await;
+        let request = test::TestRequest::post()
+            .uri("/api/ontology-agent/propose")
+            .to_request();
+        let status = match test::try_call_service(&app, request).await {
+            Ok(reply) => reply.status(),
+            Err(e) => e.as_response_error().status_code(),
+        };
+        assert_eq!(status, 410);
+    }
+
     /// The gate is in front of the tree the server mounts, whatever the handler behind it does.
     #[actix_web::test]
     async fn an_unsigned_write_is_refused_by_the_gate() {
@@ -529,6 +550,7 @@ mod tests {
         let strays: Vec<_> = mounted_gets
             .iter()
             .filter(|p| named_like_a_socket(p) && !table.contains(*p))
+            .filter(|p| !retired_handler::WITHDRAWN_SOCKETS.contains(&p.as_str()))
             .collect();
         assert!(strays.is_empty(), "mounted, not in the table: {strays:?}");
     }
@@ -642,5 +664,32 @@ mod tests {
             .filter(|p| p.starts_with("/api/health/mcp"))
             .collect();
         assert!(relay.is_empty(), "still mounted: {relay:?}");
+    }
+
+    /// `/ws/mcp-relay` was withdrawn: it says so, to an upgrade as to any other request, and
+    /// upgrades nobody.
+    #[actix_web::test]
+    async fn the_withdrawn_relay_socket_answers_410() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = test::init_service(App::new().configure(mount_all(dir.path()).await)).await;
+        for upgrade in [false, true] {
+            let mut req = test::TestRequest::get().uri("/ws/mcp-relay");
+            if upgrade {
+                req = req
+                    .insert_header(("Connection", "Upgrade"))
+                    .insert_header(("Upgrade", "websocket"));
+            }
+            let res = test::call_service(&app, req.to_request()).await;
+            assert_eq!(res.status(), 410, "upgrade: {upgrade}");
+            let body: serde_json::Value = test::read_body_json(res).await;
+            assert_eq!(body["code"], "feature_withdrawn");
+        }
+    }
+
+    /// The auto-balance notices had no producer: their route is gone.
+    #[actix_web::test]
+    async fn no_route_answers_auto_balance_notices() {
+        let paths = mounted_routes().await;
+        assert!(paths.iter().all(|r| !r.0.contains("auto-balance")));
     }
 }

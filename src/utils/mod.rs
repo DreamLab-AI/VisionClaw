@@ -25,7 +25,6 @@ pub mod log_filter;
 pub mod mcp_connection;
 pub mod mcp_tcp_client;
 pub mod memory_bounds;
-pub mod network;
 // ADR-090: PTX loader canonical at visionclaw_gpu::ptx_loader. The `ptx`
 // alias is preserved so existing `crate::utils::ptx::*` paths in tests
 // and downstream crates continue to resolve.

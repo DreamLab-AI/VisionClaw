@@ -47,7 +47,8 @@ use crate::services::acsp::forum_confirmation::{
     ForumReader, LiveForum,
 };
 use crate::services::signed_decision::{
-    supersedes_target, AgentOnlyPolicy, ApproverLabel, ApproverRoster,
+    supersedes_target, AgentOnlyPolicy, ApproverLabel, ApproverRoster, DECIDED_AFTER_EXPIRY,
+    EXPIRED_CODE,
 };
 use crate::services::vault_apply::rfc3339;
 
@@ -82,6 +83,9 @@ fn of_failure(f: &ForumFailure, why: String) -> NotBacked {
             || f.why.contains("without the first-order decision") =>
         {
             missing(why)
+        }
+        FailureClass::Disagreement if f.why.contains(EXPIRED_CODE) => {
+            NotBacked::Refuted(Reason::new(DECIDED_AFTER_EXPIRY, why))
         }
         FailureClass::Disagreement | FailureClass::InvalidResponse => refuted(why),
     }
@@ -541,7 +545,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let proposer = Keys::generate();
         let diff = "--- a/Golden\n+++ b/Golden\n@@ -1,5 +1,5 @@\n ---\n type: Class\n-quality: 0.35\n+quality: 0.55\n ---\n body\n";
-        let p = PatchProposal::new(
+        let now = Timestamp::now().as_u64();
+        let mut p = PatchProposal::new(
             Level::Content,
             "urn:x:golden",
             "Golden",
@@ -550,13 +555,16 @@ mod tests {
             vec![],
             "process:vault/1.0",
             "g",
-            "2027-01-01T00:00:00Z",
         )
         .with_base(page_digest(Some(BEFORE)));
+        // In time for the decision 50 s ago, past for anything later.
+        p.stale_after = Some(rfc3339(now - 45));
         let case_id = case_id_for(&p);
-        let now = Timestamp::now().as_u64();
         let request = EventBuilder::new(Kind::Custom(31402), serde_json::to_string(&p).unwrap())
-            .tags([Tag::identifier(&case_id)])
+            .tags([
+                Tag::identifier(&case_id),
+                Tag::parse(["level", p.level.as_str()]).unwrap(),
+            ])
             .custom_created_at(Timestamp::from(now - 100))
             .sign_with_keys(&proposer)
             .unwrap();
@@ -640,6 +648,31 @@ mod tests {
         };
         assert!(why.detail.contains("not an approval in force"), "{why:?}");
         assert_eq!((&was.proposal, &was.citation), (&p, &citation));
+
+        // An approval superseding it after the proposal expired: said so, and
+        // not as a forged or withdrawn decision.
+        let late = EventBuilder::new(
+            Kind::Custom(31403),
+            r#"{"action":"approve","reasoning":"Checked again."}"#,
+        )
+        .tags([
+            Tag::identifier(&case_id),
+            Tag::parse(["e", &decision.id.to_hex(), "", "supersedes"]).unwrap(),
+        ])
+        .custom_created_at(Timestamp::from(now - 40))
+        .sign_with_keys(&human())
+        .unwrap();
+        std::fs::write(dir.path().join("later.json"), json(&late).to_string()).unwrap();
+        let v = VaultVerifier::connect_with(
+            EventSource::Directory(dir.path().to_path_buf()),
+            approvers.clone(),
+        )
+        .await
+        .unwrap();
+        let Err(NotBacked::Refuted(why)) = v.check("Golden", &stamp).await else {
+            panic!()
+        };
+        assert_eq!(why.kind, DECIDED_AFTER_EXPIRY, "{why:?}");
 
         // A decider VisionClaw's roster does not hold: who it was is unknown.
         std::fs::remove_file(dir.path().join("later.json")).unwrap();

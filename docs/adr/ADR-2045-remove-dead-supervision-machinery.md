@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: d40acfde3d141ee112a87db48bd6075e6cb61342
+verified_commit: 7e3f4b48eb2754f1f1d01fb30622f603f84175a9
 verified_paths: [src/actors/mod.rs, src/actors/graph_service_supervisor.rs, tests/orchestration_improvements_test.rs]
 owner: jjohare
 review_trigger: a new supervision requirement that GraphServiceSupervisor cannot express
@@ -228,6 +228,7 @@ own tests and one drain test in `tests/orchestration_improvements_test.rs` used 
 - **`f10325026`, after the review.** `graph_service_supervisor.rs` gained one forwarding handler (`ReleaseHolder`, to the orchestrator, beside the one for `NodeInteractionMessage`). It does not restart, buffer or escalate anything, which is what this record removed. The clauses hold.
 - **`3014b05ef`, one poll, and two points of the vault review.** `src/actors/mod.rs` gained one line, the module of the shared poll. Neither of the two mechanisms came back. The clauses hold.
 - **`d40acfde3`.** `src/actors/mod.rs` declares one more module, `elevation_sight`, which holds no actor and no supervision. Nothing that was removed came back. The clauses hold.
+- **`7e3f4b48e`, outlier parameters and dead messages (2026-12-28).** `graph_service_supervisor.rs` asks for the automatic outlier pass without a radius and leaves the components' iteration limit to the engine; `src/actors/mod.rs` drops the re-export of an unused message. Neither removed mechanism came back and no restart or buffering code was added. The clauses hold.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

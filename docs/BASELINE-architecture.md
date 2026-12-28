@@ -1,7 +1,7 @@
 ---
 title: VisionClaw Current Architecture Baseline
 doc_id: VC-BASELINE
-version: 0.4.14
+version: 0.4.16
 status: draft-for-ratification
 verified_commit: 
 date: 2026-08-31
@@ -18,9 +18,10 @@ sources:
   - src/services/role_store.rs
   - src/middleware/public_demo.rs
   - crates/visionclaw-protocol/src/lib.rs
-  - crates/visionclaw-protocol/src/protocols/binary_settings_protocol.rs
   - src/utils/binary_protocol.rs
 changelog:
+  - "0.4.16 (2026-12-28): typed decisions never go to the cloud vendor; every item needs a backend declared local (ADR-2148 amendment)."
+  - "0.4.15 (2026-12-28): the citation of the V5 envelope points at the server encoder; the settings codec it named is deleted (ADR-2238)."
   - "0.4.14 (2026-12-28): proposed co-analysis and lexical-hygiene pack noted (ADR-2275 to ADR-2278, proposed, not built). No invariant changed."
   - "0.4.13 (2026-12-26): a stop of the production container reaches the server, and a full sync is no longer the example (ADR-2274)."
   - "0.4.12 (2026-12-26): the questions that wait for the owner are listed, with their register ids. No rule changed."
@@ -56,17 +57,16 @@ boundaries. Code wins over legacy ADR prose; every load-bearing claim cites
 ### Typed decisions (staged rollout)
 
 The Compose deployment opts all eleven System One consumers in through the
-shared agentbox proxy (`agentbox:8094`, the selected backend; amended 2026-10-30 from the
-local `systemone:8097` façade, [ADR-2148](adr/ADR-2148-enable-local-typed-decisions.md)). The library still defaults off outside
+shared proxy (Compose names no endpoint since 2026-12-28, so nothing is judged until the operator
+sets one and declares it local, [ADR-2148](adr/ADR-2148-enable-local-typed-decisions.md)). The library still defaults off outside
 that deployment. Existing authentication, validation and governance own actions;
 model errors retain the previous behaviour. `/api/jev/edge` provides bounded,
 authenticated edge suggestions; the unused enrichment writer was deleted on 2026-12-23.
 Automatic outcome thresholds remain unset pending calibration. Activation is
 live since the 2026-10-30 host recreate (ADR-2148 close-out; dev profile). Since the
-2026-11-16 owner ruling (ADR-2148 amendment, `9450923f9`) the cloud path is off by
-default: `VISIONCLAW_JEV_ALLOW_CLOUD` defaults to 0 (`docker-compose.unified.yml:25`),
-so the four local-only items use the proxy only when the backend is declared local and
-otherwise take their non-judge fallback (`crates/visionclaw-jev/src/config.rs:314-318`);
+2026-12-28 owner decision (ADR-2148 amendment) no typed-decision text goes to the cloud
+vendor: every item needs a backend declared local and otherwise takes its non-judge
+fallback (`crates/visionclaw-jev/src/config.rs`, `resolve`); there is no override;
 see [configuration](reference/configuration.md#jev-option).
 
 ### Stores (effective persistence)
@@ -173,15 +173,18 @@ Two independent Actix supervision trees, both spawned from `AppState::new`
 (`src/app_state.rs`).
 
 **Graph/service tree** — root `GraphServiceSupervisor`
-(`src/actors/graph_service_supervisor.rs:267`, `impl Actor` at `:653`), started
-at `src/app_state.rs:864-871` over the Oxigraph-backed repository. It starts
-its children in `start_children` and owns the position-broadcast path:
-`GraphStateActor` (`graph_state_actor.rs:689`) →
-`PhysicsOrchestratorActor` (`physics_orchestrator_actor.rs:1063`) →
-`ClientCoordinatorActor` (`client_coordinator_actor.rs:1401`) for WebSocket push
-(`publish_positions`). `AppState` starts the `ClientCoordinatorActor`, the instance clients
+(`src/actors/graph_service_supervisor.rs:324`, `impl Actor` at `:764`), started
+at `src/app_state.rs:702` over the Oxigraph-backed repository. It starts
+its children (`GraphStateActor`, `PhysicsOrchestratorActor`,
+`SemanticProcessorActor`) in `start_children` and owns the position path:
+`ForceComputeActor` sends it each step's positions (`UpdateNodePositions`), and
+`publish_positions` (`:492`) hands them to `GraphStateActor` for REST polling and,
+as `PublishPositions`, to `ClientCoordinatorActor`, which streams each client its
+next chunk over the WebSocket (ADR-2141). `PhysicsOrchestratorActor` asks for the
+steps (`ComputeForces`); positions do not pass through it.
+`AppState` starts the `ClientCoordinatorActor`, the instance clients
 register with, and passes it to `GraphServiceSupervisor::new`. Peer actors started in
-`AppState`: `AgentBeamActor` (`:737`, fans 0x23 agent
+`AppState`: `AgentBeamActor` (`:687`, fans 0x23 agent
 frames), plus `OntologyActor`,
 `OptimizedSettingsActor`,
 `PresenceActor`, `TaskOrchestratorActor`, `ElevationActor`,
@@ -254,7 +257,7 @@ in a final pass (`:341-352`), rebuilds the OWL assert graph
 via `store_inference_results()` (`:1147`). The service is wired to
 `GPUManagerActor` so `POST /api/admin/sync` can dispatch semantic constraints to
 the GPU (`src/main.rs:518-519`; registered `src/app_state.rs:997-1003`). Positions
-then flow GPU → `ForceComputeActor` broadcast → `PhysicsOrchestratorActor` →
+then flow GPU → `ForceComputeActor` → `GraphServiceSupervisor` →
 `ClientCoordinatorActor` → WebSocket binary.
 
 ### GPU physics pipeline
@@ -279,8 +282,9 @@ The `visionclaw-protocol` crate's own `binary_protocol` module was removed as a
 stale 48-byte copy; its `src/lib.rs:11-24` doc-comment now only points to the
 webxr encoder as the single source of truth. An optional **V5 envelope**
 `[0x05][u64 broadcast_seq][V3 body]` is emitted/parsed alongside `0x03`
-(`crates/visionclaw-protocol/src/protocols/binary_settings_protocol.rs:222,249,350,378`).
-Separate `0x23`/`0x43`/`0x44` frame types carry agent/other channels. Legacy
+(`src/utils/binary_protocol.rs` `encode_position_frame`, `decode_node_data`).
+Separate `0x23` and `0x43` frame types carry the agent and avatar channels. `0x44` is
+superseded by ADR-2142; nothing sends it, the handler refuses it. Legacy
 ADR-061 ("28B") and ADR-031 ("48B") are both stale; the V5 envelope has no
 owning ADR (the Protocol Registry becomes its owner).
 
@@ -493,8 +497,8 @@ No product interface is built before a method passes ADR-2276; store ownership, 
   repositories. No networked graph DB.
 - Live node wire format is 52-byte V3 (`0x03`), optional V5 envelope
   (`0x05` + `u64 seq` + V3 body). Any width change is a protocol break.
-- Position broadcast path: GPU → `ForceComputeActor` → `PhysicsOrchestratorActor`
-  → `ClientCoordinatorActor` → WebSocket. The live `ClientCoordinatorActor` must
+- Position broadcast path: GPU → `ForceComputeActor` → `GraphServiceSupervisor`
+  → `ClientCoordinatorActor` → WebSocket (ADR-2141). The live `ClientCoordinatorActor` must
   be the one clients register with (registry not empty).
 - The physics step must not scale with nodes x constraints: the force kernels read a per-node
   constraint index (ADR-2173, `docs/GPU-wire-abi.md`). The `step timing` log line in
@@ -549,8 +553,8 @@ ADR-2008 is partial: normal development startup uses a timestamp-gated superviso
 - ADR-2048 — re-verified every `file:line` in the sections above. Three compose citations pointed at unrelated lines (`RBAC_PUBLIC_READS` was cited at `:78`, a comment; the real lines are `:93`, `:94`, `:107`), the Editor default was cited at a doc-comment rather than `UserRole::default_authenticated()` (`src/models/rbac.rs:70`), the whole NIP-98 section in IDENTITY-authority-chain had drifted ~60 lines, and the crate census was stale (nine members → eleven, 25 actor files → 23). Two of these were caught by other leads reviewing my edits.
 - ADR-2071 — inferred-edge materialisation is one implementation again. `GitHubSyncService::run_post_sync_reasoning` no longer hand-rolls edge selection: it calls `inferred_edge_materialiser` for the vacuous-axiom filter, the transitive-to-immediate parent reduction, asserted-pair suppression and the ≤8 parents-per-child cap (`src/services/github_sync_service.rs:1141` and `:1309`), so the live sync path and `OntologyPipelineService` now apply identical rules. The edges it writes also finally carry `metadata["inferred"]="true"`, so `edge_is_inferred` classifies sync-produced edges onto the client's inferred channel — previously they set `edge_type: "inferred"` and no metadata key, and rendered as ordinary asserted edges. Edge counts drop on deep hierarchies as intended: against real Whelk output over a 6-level chain plus a diamond, 67 entailments yielded 23 edges before and 12 after, the retained set a strict subset of the old one.
 - ADR-2098 — `SOLID_POD_URL` names an endpoint that exists. Both defaults pointed at the JSS sidecar removed by ADR-032 M3 (`.github/workflows/ontology-publish.yml` had `http://jss:3030`, `env.example` had `http://visionclaw-jss:3030`); neither host resolves, so the ontology-publish deploy step could only fail DNS unless a repository variable overrode it. Both now default to `http://localhost:4000/solid` — the `/solid` scope the embedded `solid-pod-rs` actually serves on the server's own listener. The workflow's POST to `/.notifications` is annotated as a best-effort no-op on the embedded pod, where that path is a GET WebSocket upgrade, not a POST broadcast trigger.
-- ADR-2101 — decision-elevation cases have a named durable case-state authority. `DecisionElevationActor` kept every open case in two in-process `HashMap`s with no repository field at all, so a crash between the kind-31404 publish and its bookkeeping silently lost an open governance decision (the ADR-2006 `partial` gap, and the VC-24.6 diagram divergence). Cases and decisions now persist through `DecisionElevationStore` (`src/adapters/decision_elevation_store.rs`) into the same `data/enrichment.sqlite3` the `ElevationActor` uses — case rows tagged `category="decision-elevation"`, decision rows carrying the ADR-2006 signed-event correlation — written durable-first on open and durable-before-in-memory on the PR stamp; at boot a pure `plan_reconciliation` reloads every non-terminal case and re-arms the merge poll, re-opens a PR whose approval crashed before it landed, re-arms a case still awaiting a human, or expires it past a 14-day TTL with a kind-31404 receipt. A case tracking an open PR is never expired. Resuming an approval can open a duplicate PR if the previous process died between creation and the durable stamp — recorded as follow-on 1 in ADR-2101, not closed.
-- ADR-2110 — the VisionClaw judgment surfaces are instrumented against the augmentation conditions (PRD-augmentation-conditions, EXP-AC-002/004/005/006). `ElevationActor` gained the recovery posture ADR-2101 gave its sibling: `OPEN_CASE_TTL` of 14 days, boot reconciliation of durable `pending` rows through a pure `plan_elevation_reconciliation` before the first cycle, and an `elevation_expired` kind-31404 receipt with a terminal durable status that does not depend on the receipt publishing (`src/actors/elevation_actor.rs`). Before this a kind-31403 arriving after a restart hit an empty in-memory `pending` map and returned early — the human's signed decision was dropped and the row sat `pending` for ever. The EL++ consistency gate's synthetic rejection carried the *human responder's* pubkey, so a reasoner outcome counted as a human override; it now carries the reserved non-DID actor `system:whelk-gate`, which `kpi_compute` excludes from the Trust Variance human-outcome series and from both terms of HITL Precision. HITL Precision itself is computed rather than stubbed: warranted ÷ decided over human-decided cases with the denominator always reported and no value at a zero denominator. Declared `intent` is persisted verbatim on `kpi_agent_events` (`migrations/sqlite/0006_kpi_agent_event_intent.sql`) and compared with the act at `/api/trace` (`src/services/intent_match.rs`). `AgentContext.confidence` became `Option<f32>` so the elevation paths' hardcoded `0.5` no longer reaches a reviewer as the agent's own confidence. The 20-character rationale gate is enforced server-side on `apply_decision` (`src/handlers/enrichment_proposals_handler.rs`), the single core both decide routes funnel through: a `high`/`critical` case decided with an absent or too-short rationale is refused with a structured HTTP 422 before anything is minted or persisted, and is never completed for the caller. Follow-ons open, not closed: that gate reads the case's *declared* `risk_tier` rather than the forum's not-yet-landed `effective_tier`, and the approve path still trusts relay-side admission with no in-process admin allowlist (the same deepsec `acl-check` MEDIUM that stands against `DecisionElevationActor`).
+- ADR-2101 — decision-elevation cases have a named durable case-state authority. `DecisionElevationActor` kept every open case in two in-process `HashMap`s with no repository field at all, so a crash between the kind-31404 publish and its bookkeeping silently lost an open governance decision (the ADR-2006 `partial` gap, and the VC-24.6 diagram divergence). Cases and decisions now persist through `DecisionElevationStore` (`src/adapters/decision_elevation_store.rs`) into the same `data/enrichment.sqlite3` the `ElevationActor` uses — case rows tagged `category="decision-elevation"`, decision rows carrying the ADR-2006 signed-event correlation — written durable-first on open and durable-before-in-memory on the PR stamp; at boot a pure `plan_reconciliation` reloads every non-terminal case and re-arms the merge poll, re-opens a PR whose approval crashed before it landed, and re-arms a case still awaiting a human, however old: no case is closed for its age (owner, 2026-12-28). An approval opens a pull request only where no page would be written over, and waits while the corpus repository does not answer. Resuming an approval can open a duplicate PR if the previous process died between creation and the durable stamp — recorded as follow-on 1 in ADR-2101, not closed.
+- ADR-2110 — the VisionClaw judgment surfaces are instrumented against the augmentation conditions (PRD-augmentation-conditions, EXP-AC-002/004/005/006). `ElevationActor` gained the recovery posture ADR-2101 gave its sibling: (since 2026-12-28 no case is closed for its age and a new proposal carries no expiry, by the owner's decision "drop expiries for now"; the 14-day limit described here before is gone), boot reconciliation of durable `pending` rows through a pure `plan_elevation_reconciliation` before the first cycle, and an `elevation_expired` kind-31404 receipt, now only for a case closed at the unconfirmed-request bound or by the visibility rule, with a terminal durable status that does not depend on the receipt publishing (`src/actors/elevation_actor.rs`). Before this a kind-31403 arriving after a restart hit an empty in-memory `pending` map and returned early — the human's signed decision was dropped and the row sat `pending` for ever. The EL++ consistency gate's synthetic rejection carried the *human responder's* pubkey, so a reasoner outcome counted as a human override; it now carries the reserved non-DID actor `system:whelk-gate`, which `kpi_compute` excludes from the Trust Variance human-outcome series and from both terms of HITL Precision. HITL Precision itself is computed rather than stubbed: warranted ÷ decided over human-decided cases with the denominator always reported and no value at a zero denominator. Declared `intent` is persisted verbatim on `kpi_agent_events` (`migrations/sqlite/0006_kpi_agent_event_intent.sql`) and compared with the act at `/api/trace` (`src/services/intent_match.rs`). `AgentContext.confidence` became `Option<f32>` so the elevation paths' hardcoded `0.5` no longer reaches a reviewer as the agent's own confidence. The 20-character rationale gate is enforced server-side on `apply_decision` (`src/handlers/enrichment_proposals_handler.rs`), the single core both decide routes funnel through: a `high`/`critical` case decided with an absent or too-short rationale is refused with a structured HTTP 422 before anything is minted or persisted, and is never completed for the caller. Follow-ons open, not closed: that gate reads the case's *declared* `risk_tier` rather than the forum's not-yet-landed `effective_tier`, and the approve path still trusts relay-side admission with no in-process admin allowlist (the same deepsec `acl-check` MEDIUM that stands against `DecisionElevationActor`).
 - ADR-2106 amendment (2026-10-19) — the embedded pod's ontology pull no longer writes resources sequentially. `services::ontology_pull` is generic over `OntologyPublication` (`src/services/ontology_pull.rs:30`, `:302`): container and ACL probes propagate errors and abort the pull (`:354-363`), and the resources plus manifest are published in one `publish_ontology` call (`:380`) to `PublishedStorage` (`src/services/ontology_generation.rs:33`), which stages an immutable generation and atomically switches an active pointer; the pod handler uses it as its filesystem backend (`src/handlers/solid_proxy_handler.rs:48`) and the client pins JSON-LD and Turtle reads to one generation (`schemaParser.ts:73`). Boot spawn is `src/main.rs:864-870`. Post-rename directory-fsync durability and old-generation garbage collection remain open (ADR-2106).
 - ADR-2156 (2026-10-29) — amends ADR-2008. The dev loop's cost was the profile, not the diff detection. `[profile.dev-runtime]` (`Cargo.toml`) now overrides release's fat LTO and single codegen unit with `lto = "off"`, `codegen-units = 256` and `incremental = true`, and keeps `opt-level = 3`. `scripts/rust-backend-wrapper.sh` retries a failed build after cleaning only the root package, never with a full `cargo clean`. The root `build.rs` declares `.git/HEAD` only when it exists. Release builds are unchanged.
 

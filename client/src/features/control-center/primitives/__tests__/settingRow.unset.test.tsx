@@ -1,11 +1,12 @@
 /** A stored setting without a value shows what acts meanwhile, and writes nothing by showing it. */
 import React from 'react';
-import { afterEach, expect, it } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { SettingRow } from '../SettingRow';
 import { ALL_FIELDS } from '../../registry/settingsRegistry';
 import { applySettingWrites } from '../../state/settingWrites';
 import { useSettingsStore } from '../../../../store/settingsStore';
+import { autoSaveManager } from '../../../../store/autoSaveManager';
 import { DEFAULT_EDGE_CEILING } from '../../../graph/utils/edgeCeiling';
 import { agentTypeColour, generateAgentTypeColor } from '../../../bots/agentColours';
 
@@ -51,4 +52,26 @@ it('a colour nobody set shows the colour drawn, or says that none is set', () =>
   expect(colourRow(coder).readout).toBe('#040506');
   cleanup();
   expect(colourRow('visualisation.rendering.agentColors.tester').readout).toBe('#070809');
+});
+
+it('one colour is put back to "not set", and only where one is set', () => {
+  const coder = 'visualisation.rendering.agentColors.coder';
+  const queen = 'visualisation.rendering.agentColors.queen';
+  applySettingWrites([{ path: coder, value: '#010203' }, { path: queen, value: '#040506' }]);
+  const field = ALL_FIELDS.find((f) => f.path === coder)!;
+  render(<SettingRow field={field} groupId="agents" />);
+  const queued = vi.spyOn(autoSaveManager, 'queueChange');
+  fireEvent.click(screen.getByRole('button', { name: 'Clear Coder' }));
+  expect(queued).toHaveBeenCalledWith(coder, undefined);
+  expect(useSettingsStore.getState().get(coder as never)).toBeUndefined();
+  expect(useSettingsStore.getState().get(queen as never)).toBe('#040506');
+  expect(screen.queryByRole('button', { name: 'Clear Coder' })).toBeNull();
+  queued.mockRestore();
+});
+
+it('a colour with a shipped value has no way to "not set"', () => {
+  const path = 'visualisation.graphs.knowledge.labels.textColor';
+  applySettingWrites([{ path, value: '#010203' }]);
+  render(<SettingRow field={ALL_FIELDS.find((f) => f.path === path)!} groupId="labels" />);
+  expect(screen.queryByRole('button', { name: /^Clear/ })).toBeNull();
 });

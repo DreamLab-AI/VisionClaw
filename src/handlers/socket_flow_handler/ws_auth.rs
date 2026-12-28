@@ -288,7 +288,7 @@ pub(crate) struct LayoutRefusal {
     pub role: &'static str,
     /// `editor`; `writable_server` on a read-only public demo, where no role is enough; or
     /// `page_in_graph` when the page the message names is not there for the caller, or cannot be
-    /// looked up just now.
+    /// looked up just now; or `free_node` when somebody else has the node in hand.
     pub requires: &'static str,
     pub message: String,
 }
@@ -298,6 +298,18 @@ pub(crate) struct LayoutRefusal {
 pub(crate) fn page_not_in_graph(access: &AccessLevel) -> LayoutRefusal {
     let message = "This page is no longer in the graph. Reload to see the current one.";
     page_refusal(access, message)
+}
+
+/// The refusal of a grab of a node that is in another's hand (ADR-2169 item 15). It may be the
+/// caller's own, in a headset or another window, so it does not say whose.
+pub(crate) fn node_in_a_hand(access: &AccessLevel) -> LayoutRefusal {
+    LayoutRefusal {
+        requires: "free_node",
+        ..page_refusal(
+            access,
+            "Someone is already holding this node. You can move it once they let go.",
+        )
+    }
 }
 
 /// The refusal of a write that names a page while the graph cannot be read, as during a long load.

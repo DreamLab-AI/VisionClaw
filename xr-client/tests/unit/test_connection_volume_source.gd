@@ -1,4 +1,6 @@
 extends "res://addons/gut/test.gd"
+
+const NodeLod := preload("res://scripts/node_lod.gd")
 const BackendConnection := preload("res://scripts/backend_connection.gd")
 const ConnectionVolumeSource := preload("res://scripts/connection_volume_source.gd")
 
@@ -212,6 +214,130 @@ func test_pack_uses_its_own_slot_and_fills_every_layer() -> void:
 	assert_eq(know.demand(), {"nodes": 0, "edges": 0})
 	know.unmount()
 	assert_true(_fake.dropped.has(know.slot), "unmount frees the pack slot")
+
+
+# ADR-2107: low-cost visuals take the halos off what is drawn, which is each volume's own layer.
+func test_low_cost_takes_the_halos_off_the_drawn_volume() -> void:
+	const NodeLod := preload("res://scripts/node_lod.gd")
+	var parent := Node3D.new()
+	add_child_autofree(parent)
+	var halos := MultiMeshInstance3D.new()
+	add_child_autofree(halos)
+	var know := ConnectionVolumeSource.new(_conn, 0b0001)
+	know.set_templates({"halos": halos})
+	know.mount(parent)
+	for off: bool in [true, false]:
+		halos.set_meta(NodeLod.HALOS_OFF, off)
+		know.pack(Vector3(0, 0, 2), 0.06, 0.05, 40, 48, 1.0, 1.0)
+		assert_eq(know.instance("halos").visible, not off)
+		assert_eq(int(know.counts["halos"]), 0 if off else 3, "and none is counted as drawn")
+	know.unmount()
+
+
+# Godot's order for transparent things: render priority, then the farther first, the distance being
+# that of the box's centre or of the node's origin, less the sorting offset.
+func _drawn_before(a: MultiMeshInstance3D, b: MultiMeshInstance3D, eye: Vector3) -> bool:
+	var pa: int = (a.material_override as Material).render_priority
+	var pb: int = (b.material_override as Material).render_priority
+	if pa != pb:
+		return pa < pb
+	return _sort_distance(a, eye) > _sort_distance(b, eye)
+
+
+func _sort_distance(mmi: MultiMeshInstance3D, eye: Vector3) -> float:
+	var at: Vector3 = mmi.global_transform * mmi.custom_aabb.get_center() \
+			if mmi.sorting_use_aabb_center else mmi.global_position
+	return eye.distance_to(at) - mmi.sorting_offset
+
+
+# A graph mounted at `at` and packed once, with the scene's own halo and link layers.
+func _graph_at(scene: Node, at: Vector3) -> RefCounted:
+	var parent := Node3D.new()
+	parent.position = at
+	add_child_autofree(parent)
+	var know := ConnectionVolumeSource.new(_conn, 0b0001)
+	var ribbons := NodeLod.make_ribbon_instance()
+	know.set_templates({"halos": scene.get_node("GraphRoot/NodesHaloMulti"),
+		"edges": scene.get_node("GraphRoot/EdgesMulti"), "ribbons": ribbons})
+	know.mount(parent)
+	know.pack(Vector3(0, 1.6, 2.0), 0.06, 0.05, 40, 48, 1.0, 1.0)
+	ribbons.free()
+	return know
+
+
+func test_every_layer_of_a_graph_is_sorted_by_the_graphs_own_box() -> void:
+	var scene: Node = (load("res://scenes/GraphScene.tscn") as PackedScene).instantiate()
+	var know := _graph_at(scene, Vector3.ZERO)
+	assert_ne(know.sort_box.size, Vector3.ZERO, "precondition")
+	assert_almost_eq(know.sort_box.get_center(), know.content_aabb().get_center(), Vector3.ONE * 1e-5)
+	for role: String in ["nodes", "halos", "edges", "ribbons"]:
+		var mmi: MultiMeshInstance3D = know.instance(role)
+		assert_true(mmi.sorting_use_aabb_center, "%s is sorted by its box" % role)
+		assert_eq(mmi.custom_aabb, know.sort_box, "%s shares it" % role)
+	for eye: Vector3 in [Vector3(0, 1.6, 2.0), Vector3(30, 1, -4), Vector3(-2, 0, -40)]:
+		for links: String in ["edges", "ribbons"]:
+			assert_true(_drawn_before(know.instance(links), know.instance("halos"), eye), links)
+	know.unmount()
+	scene.free()
+
+
+func test_of_two_graphs_the_farther_is_drawn_first_whole() -> void:
+	var scene: Node = (load("res://scenes/GraphScene.tscn") as PackedScene).instantiate()
+	var far := _graph_at(scene, Vector3(0, 0, -200.0))
+	var near := _graph_at(scene, Vector3.ZERO)
+	var eye: Vector3 = near.content_aabb().get_center() + Vector3(0, 0, 100.0)
+	for a: String in ["halos", "edges"]:
+		for b: String in ["halos", "edges"]:
+			assert_true(_drawn_before(far.instance(a), near.instance(b), eye), "%s before %s" % [a, b])
+	scene.free()
+
+
+func _pack_once(know: RefCounted) -> void:
+	know.pack(Vector3(0, 1.6, 2.0), 0.06, 0.05, 40, 48, 1.0, 1.0)
+
+
+func test_the_sort_box_follows_the_graph_with_half_a_metre_to_spare_at_any_scale() -> void:
+	for size: float in [1.0, 0.01]:
+		var parent := Node3D.new()
+		parent.scale = Vector3.ONE * size
+		add_child_autofree(parent)
+		var know := ConnectionVolumeSource.new(_conn, 0b0001)
+		know.mount(parent)
+		for x: float in [4.0, 900.0]:  # the graph spreads between two packs
+			_fake.nodes[2][1] = Vector3(x, -2, 1)
+			_pack_once(know)
+			var graph: AABB = know.content_aabb()
+			var spare := Vector3.ONE * (0.5 / size)
+			assert_almost_eq(know.sort_box.position, graph.position - spare, Vector3.ONE * 0.01, "%s at %s" % [x, size])
+			assert_almost_eq(know.sort_box.end, graph.end + spare, Vector3.ONE * 0.01, "%s at %s" % [x, size])
+			assert_eq(know.instance("edges").custom_aabb, know.sort_box, "and the layers take it each time")
+		know.unmount()
+
+
+func test_a_held_node_dragged_away_stays_inside_the_sort_box() -> void:
+	var parent := Node3D.new()
+	add_child_autofree(parent)
+	var know := ConnectionVolumeSource.new(_conn, 0b0001)
+	know.mount(parent)
+	know.grabbed_ids = PackedInt32Array([2])
+	_fake.nodes[2][1] = Vector3(500, 0, 0)
+	_pack_once(know)
+	assert_false(know.content_aabb().grow(0.5).has_point(Vector3(500, 0, 0)), "precondition: the fit leaves it out")
+	assert_true(know.sort_box.has_point(Vector3(500, 0, 0)))
+	know.unmount()
+
+
+func test_the_work_beams_are_drawn_after_the_links_of_the_graph_they_share_a_box_with() -> void:
+	var scene: Node = (load("res://scenes/GraphScene.tscn") as PackedScene).instantiate()
+	var know := _graph_at(scene, Vector3.ZERO)
+	var beams := (scene.get_node("GraphRoot/AgentMulti") as MultiMeshInstance3D).duplicate() as MultiMeshInstance3D
+	know.root.add_child(beams)
+	beams.custom_aabb = know.sort_box
+	for eye: Vector3 in [Vector3(0, 1.6, 2.0), Vector3(30, 1, -4), Vector3(-2, 0, -40)]:
+		for links: String in ["edges", "ribbons"]:
+			assert_true(_drawn_before(know.instance(links), beams, eye), "%s from %s" % [links, eye])
+	know.unmount()
+	scene.free()
 
 
 func test_pack_does_nothing_unmounted() -> void:

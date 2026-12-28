@@ -3,7 +3,7 @@
 use visionclaw_jev::config::{self, Item};
 
 #[test]
-fn external_route_keeps_private_items_closed_by_default() {
+fn the_compose_defaults_send_nothing_until_an_endpoint_is_named_and_declared_local() {
     let compose = include_str!("../../../docker-compose.unified.yml");
     let mut defaults = std::collections::HashMap::new();
     for line in compose.lines() {
@@ -23,19 +23,43 @@ fn external_route_keeps_private_items_closed_by_default() {
         }
     }
     let lookup = |key: &str| defaults.get(key).cloned();
-    for item in Item::ALL {
-        let resolved = config::resolve(item, &lookup);
-        if item.local_only() {
-            assert!(matches!(
-                resolved,
-                Err(visionclaw_jev::Fallback::NoEndpoint)
-            ));
+    let named = |key: &str| match key {
+        "AGENTBOX_SYSTEM_ONE_ENDPOINT" => Some("http://backend:8097/v1/systemone".to_string()),
+        _ => lookup(key),
+    };
+    let local = |key: &str| key == "AGENTBOX_SYSTEM_ONE_BACKEND_LOCAL";
+    let only_declared = |key: &str| {
+        if local(key) {
+            Some("1".into())
         } else {
-            let endpoint = resolved.unwrap_or_else(|e| panic!("{}: {e:?}", item.name()));
-            assert_eq!(endpoint.url, "http://agentbox:8094/v1/systemone");
-            assert_eq!(endpoint.model, "jev-latest");
-            assert!(endpoint.bearer.is_none());
+            lookup(key)
         }
+    };
+    let both = |key: &str| {
+        if local(key) {
+            Some("1".into())
+        } else {
+            named(key)
+        }
+    };
+    for item in Item::ALL {
+        for closed in [
+            config::resolve(item, &lookup),
+            config::resolve(item, &named),
+            config::resolve(item, &only_declared),
+        ] {
+            assert_eq!(
+                closed,
+                Err(visionclaw_jev::Fallback::NoEndpoint),
+                "{}",
+                item.name()
+            );
+        }
+        let endpoint =
+            config::resolve(item, &both).unwrap_or_else(|e| panic!("{}: {e:?}", item.name()));
+        assert_eq!(endpoint.url, "http://backend:8097/v1/systemone");
+        assert_eq!(endpoint.model, "jev-latest");
+        assert!(endpoint.bearer.is_none());
     }
     assert_eq!(config::auto_min_confidence(&lookup), None);
 }

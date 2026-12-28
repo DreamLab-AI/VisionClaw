@@ -24,10 +24,10 @@ use vault_core::visibility::{is_public, Rules};
 use vault_core::Vocabulary;
 
 /// The upstream commit the bundle was vendored from.
-const UPSTREAM_COMMIT: &str = "6757701cf35a9969c174bc54be531cde1a7f8667";
+const UPSTREAM_COMMIT: &str = "fc466f9894d293e226663f8ba352abec42c39cba";
 
 /// sha256 of the bundle's `SHA256SUMS` file, as pinned by ontomark's owner.
-const SHA256SUMS_DIGEST: &str = "b2b15f3c795d6c68743198f35af784aabc66d747ece1e8f0071c4570ca8297a1";
+const SHA256SUMS_DIGEST: &str = "d48640a97f9eb732ca6d4194834e08a4d176147a76debc39f09f14331a0a9e56";
 
 fn fixture() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/ontomark-adversarial")
@@ -62,8 +62,8 @@ fn the_bundle_is_vendored_unchanged() {
     let upstream = manifest("SHA256SUMS");
     assert_eq!(
         upstream.len(),
-        16,
-        "the bundle has 16 files besides SHA256SUMS"
+        26,
+        "the bundle has 26 files besides SHA256SUMS"
     );
     for (hash, path) in &upstream {
         let bytes = std::fs::read(fixture().join(path)).unwrap();
@@ -144,11 +144,17 @@ fn string_set(v: &Value) -> BTreeSet<String> {
 
 /// ontomark's answer for a page, from `expected/inclusion.json`: public when
 /// its identity is among the machine scope's page ids (a superset of the
-/// public scope's), private when it is among `never_exported`. A page in
-/// neither, or in both, fails the test: the contract must name every page.
+/// public scope's), private when it is among the IRIs of `private_pages`. A
+/// page in neither, or in both, fails the test: the contract must name every
+/// page.
 fn expected_public(case: &Case, inclusion: &Value) -> bool {
     let published = string_set(&inclusion["machine"]["page_ids"]);
-    let never = string_set(&inclusion["never_exported"]["identities"]);
+    let never: BTreeSet<String> = inclusion["private_pages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|p| string_set(&p["iris"]))
+        .collect();
     let stem = case.id.rsplit('/').next().unwrap();
     let ids: Vec<String> = if case.id.starts_with("knowledge/") {
         vec![case.fm.text("resource").unwrap()]
@@ -172,13 +178,13 @@ fn expected_public(case: &Case, inclusion: &Value) -> bool {
 #[test]
 fn visionclaw_publishes_exactly_what_the_bundle_expects() {
     let inclusion = read_json("expected/inclusion.json");
-    assert_eq!(inclusion["contract"], "ontomark adversarial bundle 1");
+    assert_eq!(inclusion["contract"], "ontomark adversarial bundle 4");
 
     let vocab = Vocabulary::load(fixture().join("vault/ontology/vocabulary.yaml")).unwrap();
     assert_eq!(vocab.version, 3, "the bundle is a vocabulary 3 corpus");
 
     let cases = cases();
-    assert_eq!(cases.len(), 9, "5 knowledge pages and 4 working pages");
+    assert_eq!(cases.len(), 15, "8 knowledge pages and 7 working pages");
 
     // The bundle's own vocabulary, then none: ontomark fails closed on both
     // and holds a folder back whatever the vocabulary, so the same expectation
@@ -241,7 +247,6 @@ fn a_promotion_does_not_change_what_is_published() {
             vec![],
             "process:vault/1.0",
             "g@1",
-            "2027-01-04T00:00:00Z",
         )
         .with_base(page_digest(Some(&text)));
         let citation = Citation {

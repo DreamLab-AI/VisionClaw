@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 530709ae76e8990342f58e0067a5c5d7692399cc
+verified_commit: 114966dbfb5e984bf70b9ed6c11d5ad8d9d35366
 verified_paths: [src/config/security_profile.rs, src/main.rs, .github/workflows/ci.yml, Dockerfile.production]
 owner: jjohare
 review_trigger: any change to the production Dockerfile build line, the dev-auth feature gates, or enforce_release_env_hygiene
@@ -134,7 +134,7 @@ Reviewed the governed-path delta through `d1d3fa0d5a70ecf366ccbce6681944a4cce598
 
 **Differs**
 
-- No build step inspects the binary. The hosted check reads Dockerfiles and scripts only (ADR-2086); the tests of a release build are run by hand. (VC-CHECKS-PROMISED-NOT-RUN)
+- No build step inspects the binary. The hosted check reads Dockerfiles and scripts only (ADR-2086); the tests of a release build are run by hand. (VC-CHECKS-PROMISED-NOT-RUN) **In part settled on 2026-12-28:** `scripts/gpu-physics-gate.sh` runs the start-up tests of a release build, and a test the hosted run already has reads the manifest for a default feature or release profile that would compile the shortcuts in. No build step inspects the image's binary.
 - So a wrong binary could be built and published. It would refuse to serve (`security_profile.rs:627`, `:764`). (VC-CHECKS-PROMISED-NOT-RUN)
 
 The decision is not changed by this note. The ids are rows of the open-work register.
@@ -145,7 +145,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 
 **Holds**
 
-- Production and release images are compiled without the dev-auth feature; the build line carries only production features (`Cargo.toml:260`, `scripts/prod-entrypoint.sh:9`)
+- Production and release images are compiled without the dev-auth feature; the build line carries only production features (`Cargo.toml:262`, `Dockerfile.production:126`)
 - In a build without dev-auth or debug assertions the real hygiene abort is compiled in and runs first (`src/main.rs:103-146`, `src/utils/auth.rs:309`)
 - The dev image is exempt and keeps dev-auth (`scripts/rust-backend-wrapper.sh:42`, `Cargo.toml:309`)
 
@@ -153,6 +153,8 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 
 - **`d40acfde3`.** `src/main.rs` adds one filter to the log and nothing else. The `dev-auth` feature and the real check in a build without it did not change. The two differences recorded on 2026-12-26 (no build step inspects the binary) stand. The other clauses hold as recorded.
 - **`530709ae7`, the class of a case leaves the log.** `main.rs` gives the log's writer one more step (`log_filter::without_case_names`), which replaces the class in the id of an elevation case. No feature is added or read.
+- **`7e3f4b48e`, the release check and the production image (read on 2026-12-28).** The hosted check no longer reads `scripts/prod-entrypoint.sh`, which is deleted, and now refuses the development wrapper in `production-startup.sh` as well as in `Dockerfile.production`. The image lost its separate kernel stage; both its build lines are `cargo build --release` with default features, and `Cargo.toml`'s defaults do not include `dev-auth`. The difference about inspecting the built binary stands. The other clauses hold.
+- **`1e86061f1`, the production image no longer copies `schema/` (read 2026-12-28).** The directory left git in September, so an image could not be built from a clean checkout. Found by reading; no image was built here. The build lines, their features and the entry point are unchanged. The clauses hold as before.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

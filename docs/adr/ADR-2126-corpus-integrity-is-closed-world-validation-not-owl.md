@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: 7e3f4b48eb2754f1f1d01fb30622f603f84175a9
 verified_paths: [crates/vault-core/src/vocabulary.rs, crates/vault/tests/el_profile.rs]
 owner: jjohare
 review_trigger: "Activation (staged → live): a green ontology-publish.yml run whose vault build gates the published generation through the closed-world validator. Review: any proposal to emit owl:allValuesFrom, a cardinality restriction or owl:hasValue; a request to validate the Oxigraph store (not the vault) against shapes; the reasoner changing from Whelk to a DL reasoner"
@@ -26,7 +26,7 @@ OWL reasons under the Open World Assumption: a missing triple is *unknown*, so `
 1. **Requirements are rules.** Presence, absence, count, allowed-value and allowed-target requirements on the corpus are expressed as named `vault validate` rules (or `vault-core` gate rules), each with a rejecting fixture (the EXP-V02 pattern). They are never expressed as OWL restrictions.
 2. **The emitted OWL is EL.** `turtle.rs` emits only EL constructs, plus the defined classes of ADR-2124 and the disjointness of ADR-2125. A vocabulary entry that would map to `allValuesFrom`, a cardinality or `hasValue` is refused at vocabulary load.
 3. **SHACL stays at the agent edge.** `shacl_lite` remains the closed-world gate for JSON-LD agent payloads. Full SHACL over the store is out of scope until the review trigger fires; if adopted, shapes are generated from the same `vocabulary.yaml`, not hand-written beside it.
-4. **Validation never infers.** A rule never adds a triple; a reasoner never rejects a page. The two outputs are reported separately.
+4. **Validation never infers.** A rule never adds a triple. The reasoner does stop a proposal that makes a class unsatisfiable or that it cannot check (ADR-2125, ADR-2147); `vault propose` returns those in the same blocker list as the validator's findings, each under its own code.
 
 ## Consequences
 
@@ -56,11 +56,11 @@ Commands (`CARGO_TARGET_DIR=/home/devuser/workspace/.cargo-target-prd029`):
 
 **Differs**
 
-- Ten rules of `vault validate` have no test that makes them fail. (VC-VAULT-RULES-NOT-ENFORCED)
+- Ten rules of `vault validate` have no test that makes them fail. (VC-VAULT-RULES-NOT-ENFORCED) **Settled at `eef75b933`.**
 - `shacl_lite` was replaced by a shape engine, and nothing in the server calls that for agents' entries. (VC-UNMOUNTED-ONTOLOGY-PARTS)
-- The reasoner does stop a page: ADR-2125 and ADR-2147 require it. (VC-RECORDS-WORDING)
-- `propose` puts its findings into the same list as the others; the code tells them apart. (VC-RECORDS-WORDING)
-- Two of the vocabulary's `required` marks enforce nothing: a missing scalar is passed over (`validate.rs:428`), a missing `resource` is made up. (VC-VAULT-RULES-NOT-ENFORCED)
+- The reasoner does stop a page: ADR-2125 and ADR-2147 require it. (VC-RECORDS-WORDING) **Wording corrected on 2026-12-28.**
+- `propose` puts its findings into the same list as the others; the code tells them apart. (VC-RECORDS-WORDING) **Wording corrected on 2026-12-28.**
+- Two of the vocabulary's `required` marks enforce nothing: a missing scalar is passed over (`validate.rs:428`), a missing `resource` is made up. (VC-VAULT-RULES-NOT-ENFORCED) **Settled at `eef75b933`**: both are now warned about (`MISSING_REQUIRED_KEY`).
 
 The decision is not changed by this note. The ids are rows of the open-work register.
 
@@ -76,5 +76,9 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - Full SHACL validation over the store is not done (`oxigraph_ontology_repository.rs`)
 - A validation rule never adds a triple (`crates/vault/src/validate.rs:346`)
 - vault build reports validation and inference as separate outputs (`crates/vault/src/build/mod.rs:384-385`)
+
+**Read since, on 2026-12-28.** Only what had changed in the cited files was read, not every clause again. What a line says of a commit holds for that commit.
+
+- **`7e3f4b48e`, a test for every rule, and required keys (`eef75b933`; 2026-12-28).** `validate.rs` has a failing page for each rule that had none, and reports a required key the header lacks as a warning with its own rejecting test; `MISSING_LABEL` is gone. `vocabulary.rs` only names its default namespace, so the refusal at load (clause 2) is untouched. No rule adds a triple. The clauses hold.
 
 **Earlier wording.** This entry replaced 4 sections on 2026-12-26; 1 of them said that they were not checked clause by clause or against the decision. Their full text, with test counts and moved line numbers, is in `git show 82fceb5d2:docs/adr/ADR-2126-corpus-integrity-is-closed-world-validation-not-owl.md`; a pointer elsewhere in this record to a re-verification means that text.

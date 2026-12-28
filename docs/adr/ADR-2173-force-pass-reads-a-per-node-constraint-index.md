@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 69b3c73b471d37fc97a2db14a1dc114a74eb3879
+verified_commit: 7e3f4b48eb2754f1f1d01fb30622f603f84175a9
 relates: [ADR-2169]
 verified_paths: [src/utils/unified_gpu_compute/constraint_index.rs, src/utils/unified_gpu_compute/memory.rs, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu, src/utils/unified_gpu_compute/execution.rs, src/actors/gpu/force_compute_actor.rs]
 owner: jjohare
@@ -70,7 +70,7 @@ New decision in this stamp: the owner's change-only upload and the always-active
 
 - **Part of the end state is done.** `ForceComputeActor` is now the one writer of the ontology set. It keeps two host sources, ontology and user (`UpdateConstraints`, `UploadConstraintsToGPU`), and uploads their union, so the stored ontology switch removes only the ontology set and an empty `UpdateConstraints` only the user set. `sync_constraints` clears the device only when a writer has emptied both sources and the engine still holds constraints (`constraint_sync_action`: empty, pending and resident > 0 gives `Clear`). An empty cache that is not pending never clears. `OntologyConstraintActor` hands its set to `ForceComputeActor` instead of writing the engine.
 - **Still open.** `ConstraintActor` still writes the engine directly. When it does, `ForceComputeActor` re-uploads its union at the next step whose resident count differs.
-- **Renamed.** `AdjustConstraintWeights` is replaced by `SetOntologyConstraintPolicy { enabled, strength }`, which still re-uploads, then notifies the actor.
+- **Renamed.** `AdjustConstraintWeights` is replaced by `SetOntologyConstraintPolicy { enabled, strength }`, which rebuilds the set from its unscaled base and hands it to `ForceComputeActor`, which uploads it at its next step; a policy equal to the one already applied does nothing. What the Decision says `AdjustConstraintWeights` re-uploads is replaced by this.
 - **Evidence.** `constraint_sync_action_tests` (CPU). A device test, `switching_the_ontology_source_off_and_on_leaves_the_user_set_on_the_device` in `constraint_schedule_tests`, is `#[ignore]` without a device. It passed on an RTX 6000 Ada (`CUDA_VISIBLE_DEVICES=2`, `CUDA_ARCH=89`), together with the module's three other device tests. `constraint_source_tests` covers the split on the CPU.
 
 ## Amendment — 2026-11-20
@@ -93,7 +93,7 @@ Amendment 2026-11-20, re-verified at b188b0397 (`git diff 01196ca74..b188b0397 -
 **Differs**
 
 - When the constraint actor stops, it still clears the set on the card, the user's own constraints included. (VC-CONSTRAINT-SET-SIDE-WAYS) *(Settled at `1e686a662` in part, corrected at `977f325bd`; see "Read since".)*
-- A change of policy uploads nothing itself; the compute actor does at its next step. (VC-RECORDS-WORDING)
+- A change of policy uploads nothing itself; the compute actor does at its next step. (VC-RECORDS-WORDING) **Wording corrected on 2026-12-28.**
 
 The decision is not changed by this note. The ids are rows of the open-work register.
 
@@ -122,6 +122,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - **`d244bb982`, one writer for the constraints on the card.** The point still open is settled: `ConstraintActor`, the last one beside `ForceComputeActor` that wrote constraints to the engine, is gone. In the server only `sync_constraints` does now, so the clause "not every writer goes through the actor" no longer holds. The rest of the decision is unchanged.
 - **`d40acfde3`.** `visionclaw_unified.cu`, `execution.rs` and `memory.rs` gain the global `g_force_settings` and drop the unread charge buffer. The constraint index, its loop and its upload on change are the same. `force_pass_kernel` still takes 30 parameters and `force_pass_with_stability_kernel` 29, counted in the kernel source and in the server's launches. The clauses hold; the measured speed was not judged, and the wording point under **Differs** (a change of policy uploads at the next step) stands. On an RTX 6000 Ada at `b3c7a4f9d` the 45 tests of the force kernels and the server's 40 card tests of this module passed, after three references of the classic repulsion were recorded anew.
 - **`69b3c73b4`, GPU errors, contexts and reductions.** The greatest constraint force that the rest check sees is now taken over all blocks. The index, its loop, its upload on change and the parameters of both force kernels did not change; the read of the velocities in `memory.rs` makes the card's context current first. The clauses hold; the points under **Differs** and **Not shown** stand.
+- **`7e3f4b48e`, unused code removed (2026-12-28).** `memory.rs` and `execution.rs` lose the compute mask, which nothing set, and `force_compute_actor.rs` loses a handler that only returned an error (`GetConstraints`). The constraint index, `visionclaw_unified.cu`, the upload on change and the one writer did not change; the force kernels keep their parameter counts, the mask now passed as null. The clauses hold.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

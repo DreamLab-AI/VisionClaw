@@ -3,9 +3,10 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 
 const pod = vi.hoisted(() => ({ fetchJsonLd: vi.fn() }));
+const info = vi.hoisted(() => ({ podUrl: '/p/' }));
 const file = vi.hoisted(() => ({ resource: { name: 'x' }, metadata: {}, isLoading: false, error: null, fetch: vi.fn(), save: vi.fn() }));
 vi.mock('../../../../services/SolidPodService', () => ({ default: pod }));
-vi.mock('../../hooks/useSolidPod', () => ({ useSolidPod: () => ({ podInfo: { exists: true, podUrl: '/p/' }, isLoading: false, error: null }) }));
+vi.mock('../../hooks/useSolidPod', () => ({ useSolidPod: () => ({ podInfo: { exists: true, podUrl: info.podUrl }, isLoading: false, error: null }) }));
 vi.mock('../../hooks/useSolidResource', () => ({ useSolidResource: () => file }));
 
 import { PodBrowser } from '../PodBrowser';
@@ -38,6 +39,35 @@ it('goes back to a folder by its address, not by its name', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'd%41' }));
   fireEvent.click(screen.getByRole('button', { name: 'd%41' }));
   expect(screen.getByRole('button', { name: 'd%41' })).toBeTruthy();
+});
+
+it('shows one step per folder under the pod, though a listing names them without the proxy\'s prefix', async () => {
+  // The server lists `/<pod>/…`; the browser knows the pod as `/solid/<pod>/`.
+  info.podUrl = '/solid/npub1p/';
+  const odd = 'a?b #1 100%';
+  const escaped = '/npub1p/a%3Fb %231 100%25/';
+  pod.fetchJsonLd.mockImplementation(async (folder: string) => ({
+    'ldp:contains': folder === '/solid/npub1p/'
+      ? [{ '@id': `/npub1p/${odd}/`, '@type': ['ldp:Container'] }]
+      : [{ '@id': `/npub1p/${odd}/x.jsonld` }],
+  }));
+  try {
+    render(<PodBrowser />);
+    const crumbs = () => screen.getByRole('button', { name: 'Pod' }).parentElement!.querySelectorAll('button');
+    const names = () => [...crumbs()].map((b) => b.textContent);
+    const folder = await screen.findByText(odd);
+    fireEvent.click(folder.parentElement!.querySelector('button')!);
+    expect(pod.fetchJsonLd).toHaveBeenLastCalledWith(escaped);
+    fireEvent.click(await screen.findByText('x.jsonld'));
+    expect(names()).toEqual(['Pod', odd, 'x.jsonld']);
+    // Back to the folder by its crumb: its row is the one marked.
+    fireEvent.click(crumbs()[1]);
+    expect(names()).toEqual(['Pod', odd]);
+    const row = screen.getAllByText(odd).find((e) => e.tagName === 'SPAN')!.parentElement!;
+    expect(row.className).toContain(' bg-accent');
+  } finally {
+    info.podUrl = '/p/';
+  }
 });
 
 it('titles the editor with the name of the file', () => {

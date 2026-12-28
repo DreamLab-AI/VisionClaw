@@ -176,3 +176,71 @@ func test_a_stored_zero_shows_what_acts_in_the_mode() -> void:
 	assert_almost_eq(PhysicsFields.acting("dagLevelDistance", 0.0, "radial"), 60.0, 0.001)
 	assert_almost_eq(PhysicsFields.acting("dagLevelDistance", 0.0, "forceDirected"), 0.0, 0.001)
 	assert_almost_eq(PhysicsFields.acting("dagLevelDistance", 35.0, "radial"), 35.0, 0.001)
+
+
+# ADR-2263: Motion takes one press because pressing back puts exactly what was there.
+func _motion_scene(adaptive: bool) -> SpreadScene:
+	var scene: SpreadScene = SpreadScene.new()
+	scene._adaptive_speed = adaptive
+	scene._global_speed = 1.0
+	scene._damping = 0.9
+	scene._temperature = 0.0
+	return scene
+
+
+func _press_motion(scene: SpreadScene, direction: int) -> Dictionary:
+	scene.sent = {}
+	scene._request_motion(direction)
+	var sent: Dictionary = scene.sent
+	scene._on_physics_completed(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), PackedByteArray())
+	return sent
+
+
+func test_motion_pressed_and_pressed_back_puts_the_very_numbers_back() -> void:
+	for adaptive: bool in [true, false]:
+		for first: int in [1, -1]:
+			var scene := _motion_scene(adaptive)
+			var sent := _press_motion(scene, first)
+			assert_false(sent.is_empty())
+			_press_motion(scene, -first)
+			assert_eq([scene._global_speed, scene._damping, scene._temperature], [1.0, 0.9, 0.0],
+				"adaptive %s, %+d and back" % [adaptive, first])
+			scene.free()
+
+
+const MOTION_NAMES: Array[String] = ["globalSpeed", "damping", "temperature"]
+
+
+## The desktop loads the same file (`motionDial.parity.test.ts`).
+func test_motion_matches_the_shared_parity_fixture() -> void:
+	var path: String = ProjectSettings.globalize_path("res://").path_join("../tests/motion-dial-parity.json")
+	var doc: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(path))
+	assert_eq(doc["presses"].size(), 8, "the fixture is read")
+	for row: Dictionary in doc["presses"]:
+		var stored := {}
+		for i: int in 3:
+			stored[MOTION_NAMES[i]] = float(row["stored"][i])
+		var got: Dictionary = PhysicsFields.motion_press(stored, row["adaptive"], int(row["direction"]))
+		assert_eq(got.size(), row["writes"].size(), str(row))
+		for i: int in row["writes"].size():
+			assert_almost_eq(float(got.get(MOTION_NAMES[i], NAN)), float(row["writes"][i]), 1e-6, str(row))
+	for row: Dictionary in doc["reads"]:
+		var at: float = PhysicsFields.motion_at(row["adaptive"], row["stored"][0], row["stored"][1])
+		assert_almost_eq(at, float(row["at"]), 1e-9, str(row))
+
+
+func test_motion_after_somebody_elses_change_starts_from_their_numbers() -> void:
+	var scene := _motion_scene(true)
+	_press_motion(scene, 1)
+	scene._global_speed = 3.0
+	var sent := _press_motion(scene, -1)
+	assert_almost_eq(float(sent["globalSpeed"]), 2.805, 1e-9)
+	scene.free()
+
+
+func test_the_motion_buttons_on_the_panel_move_it_each_way() -> void:
+	for pair: Array in [["motion_plus", 1.195], ["motion_minus", 0.805]]:
+		var scene := _motion_scene(true)
+		scene._on_hud_control(pair[0])
+		assert_almost_eq(float(scene.sent.get("globalSpeed", NAN)), float(pair[1]), 1e-9, pair[0])
+		scene.free()

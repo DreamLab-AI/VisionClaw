@@ -16,8 +16,8 @@
 //! | `tp-verifiability` / `tp-reversibility` / `tp-stakes` | the operator's task properties |
 //!
 //! There is deliberately **no NIP-40 `expiration` tag**: it would let a relay
-//! delete the signed request that an applied change cites. The content keeps
-//! `stale_after`, which the forum's own expiry honours.
+//! delete the signed request that an applied change cites. A new proposal
+//! carries no `stale_after` either, so the forum never expires it.
 //!
 //! A schema-level proposal declares `Stakes::Critical`, which floors the
 //! panel's risk tier at High (decision Q7).
@@ -104,8 +104,8 @@ pub fn task_properties(level: Level) -> TaskProperties {
 ///
 /// The `d` tag is the case id (`vault-<digest hex>`). The request carries no
 /// NIP-40 `expiration` tag, so a relay cannot delete the signed request an
-/// applied change cites; `stale_after` stays in the content and must be
-/// RFC 3339.
+/// applied change cites. A new proposal carries no `stale_after`; one that
+/// does keeps it in the content, and it must be RFC 3339.
 ///
 /// # Errors
 /// When the proposal carries blockers: a blocked proposal is never posted. Or
@@ -125,19 +125,12 @@ pub fn action_request(
             proposal.blockers[0]
         ));
     }
-    // `stale_after` stays in the content, where the forum's own expiry reads
-    // it, but it must still be a real RFC 3339 instant: a request whose expiry
-    // cannot be read is refused before it is signed.
-    time::OffsetDateTime::parse(
-        &proposal.stale_after,
-        &time::format_description::well_known::Rfc3339,
-    )
-    .map_err(|e| {
-        format!(
-            "stale_after `{}` is not RFC 3339: {e}",
-            proposal.stale_after
-        )
-    })?;
+    // A `stale_after` in the content is what the forum's expiry reads: one
+    // that cannot be read is refused before it is signed.
+    if let Some(at) = &proposal.stale_after {
+        time::OffsetDateTime::parse(at, &time::format_description::well_known::Rfc3339)
+            .map_err(|e| format!("stale_after `{at}` is not RFC 3339: {e}"))?;
+    }
     let mut tags: Vec<Vec<String>> = vec![
         vec!["d".into(), vault_core::apply::case_id_for(proposal)],
         vec!["context_url".into(), proposal.iri.clone()],
@@ -370,7 +363,6 @@ mod tests {
             blockers,
             "process:vault/1.0",
             "visionGraph@abc1234",
-            "2026-10-06T00:00:00Z",
         )
     }
 
@@ -414,7 +406,7 @@ mod tests {
     #[test]
     fn a_stale_after_that_is_not_rfc3339_is_refused_not_posted() {
         let mut p = proposal(Level::Content, vec![]);
-        p.stale_after = "next tuesday".into();
+        p.stale_after = Some("next tuesday".into());
         let err = action_request(&p, PUBKEY, 0).unwrap_err();
         assert!(err.contains("not RFC 3339"), "{err}");
     }

@@ -2,6 +2,7 @@
 // shows server refusals in words, and unpairs.
 
 import React from 'react';
+import { encode } from 'uqr';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
 
@@ -168,6 +169,14 @@ describe('HeadsetSignerPairing', () => {
 
       const uri = (await screen.findByTestId('headset-code-uri')) as HTMLTextAreaElement;
       expect(uri.value).toBe('nostrconnect://abc?secret=s');
+      // The same code as a picture the signer's camera can read.
+      const qr = screen.getByRole('img', { name: 'QR code of the nostrconnect code' });
+      const { size, data } = encode('nostrconnect://abc?secret=s', { ecc: 'M', border: 4 });
+      expect(qr.getAttribute('viewBox')).toBe(`0 0 ${size} ${size}`);
+      // The whole picture, square by square: x is the column and y the row.
+      let squares = '';
+      for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) if (data[y][x]) squares += `M${x} ${y}h1v1h-1z`;
+      expect(qr.querySelector('path')!.getAttribute('d')).toBe(squares);
       expect(postSpy.mock.calls[0][0]).toBe('/broker/headset-signer/nostrconnect');
       expect(postSpy.mock.calls[0][1]).toEqual({
         device_pubkey: DEVICE,

@@ -30,7 +30,7 @@ func before_each() -> void:
 	_scene.set_process(false)
 	for conn: Node in _scene._conns.values():
 		conn.close()
-	_scene._nostr_auth = NostrAuth.create("")
+	_scene._nostr_auth = NostrAuth.create("01".repeat(32))
 	_scene._nostr_secret_present = true
 	for conn: Node in _scene._conns.values():
 		conn.ws_base = "ws://127.0.0.1:%d" % _server.get_local_port()

@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: [ADR-2040]
 superseded_by: []
-verified_commit: adda41d9d06a8da73126c8d38e7842f612c4f260
+verified_commit: 7e3f4b48eb2754f1f1d01fb30622f603f84175a9
 verified_paths: [crates/vault/src/validate.rs, crates/vault-core/src/vocabulary.rs, crates/vault/tests/golden_parity.rs]
 owner: jjohare
 review_trigger: "Activation (staged → live): PRD acceptance 2, one class count across Loom, VisionClaw and `vault build --stats` for the same generation; or the first Schema-level proposal against ontology/vocabulary.yaml, whichever is earlier"
@@ -105,9 +105,10 @@ is what 6,697 classes actually carry (`did:nostr:ontology-mesh` 3,819,
 `did:nostr:jjohare` 1,077, …). A DID is a stronger actor identifier than
 `agent:<producer>/<version>` and is the identity the forum signing loop matches.
 
-**11. `knowledge/assets` stays a symlink** into `working/assets`. An elevated page
-keeps working asset links without a copy; the per-vault-copy alternative produced
-two divergent multi-hundred-megabyte trees.
+**11. Assets are not copied per vault.** In the corpus the shared tree is the top-level
+`assets/`, `working/assets` is a symlink to it, and `knowledge/assets` is a directory of
+its own (corpus `2ca362545`). The per-vault-copy alternative produced two divergent
+multi-hundred-megabyte trees.
 
 **12. `inverse:` is a build hint, not an axiom.** Inverse object properties are
 outside OWL 2 EL, so `vault build` materialises the reverse edge in the graph,
@@ -135,7 +136,8 @@ a predicate is a tier-High signed decision. Editing a page by hand means editing
 YAML, not a fence.
 
 **Becomes forbidden.** A second corpus parser. Storing derived data (inferred
-closure, backlinks, outbound wikilinks, link resolutions) in a page. Recomputing
+closure, backlinks, link resolutions) in a page. The curated outbound set, `links`, is
+authored data that pages do carry and the build prefers over a body scan (ADR-2113). Recomputing
 `resource`. Emitting a `key::` line. Approving past a blocker.
 
 **Costs and follow-on work.** The 8,454-page rewrite is one irreversible commit
@@ -251,6 +253,24 @@ At `2eceab354` `PageMeta::is_kg_included()` (`crates/visionclaw-domain/src/vault
 
 **Who decided.** This is a recommendation, applied under the owner's general instruction; the owner did not choose it in their own words and may reverse it.
 
+## Note — 2026-12-28: the unenforced format rules now warn
+
+`vault validate` now reports, as warnings and only as warnings, namespaced `ns:key::` lines, `TODO`/`DONE` markers, `#[[several words]]` tags, `a___b.md` file names, and every key the vocabulary requires that a knowledge page's header lacks (`MISSING_REQUIRED_KEY`, which includes a missing `resource`, `title` or `public`). They warn because a corpus may hold them today; raising any of them to an error is a later decision, taken against a count over the corpus.
+
+Still not enforced: the immutability of `resource` outside `propose` (validate has no earlier version to compare with), the reverse links of `inverse:`, and provisional predicates and `same-as` values in the page API. The last two change published artefacts, which `ontomark build` produces; a change here alone would make the two builds disagree.
+
+## Proposed amendment — 2026-12-28 (not accepted): graph inclusion
+
+**The owner has not chosen this.** Decision 8 stands as accepted and the code does not meet it for graph inclusion.
+
+What runs today: a page enters the knowledge graph if it is published or carries a valid `owl-class` marker (`PageMeta::is_kg_included`, ADR-2014 and ADR-2040). The marker never publishes, and the node of an unpublished page is hidden from readers who may not see it. `VAULT-corpus-format.md` V4 rule 1 describes this behaviour (version 5.0.0).
+
+The proposal is to withdraw decision 8 for graph inclusion and keep it for publication. The other two ways out named in the note of 2026-12-22 are to hold every `knowledge/` page in the graph and hide the private ones, or to hold published pages only. Both change what the store holds. The choice is the owner's.
+
+## Note — 2026-12-28: the published validation report
+
+`api/validation-report.json` counts findings on published pages only and lists no skipped file. `vault validate` over the same corpus reports everything. Its page totals still count every page.
+
 ## Last check
 
 **Checked clause by clause on 2026-12-26 at `2092e3cfe`.** **The code differs from this record in the points below.** 12 clauses hold, 12 differ, 1 cannot be shown from the source, 3 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
@@ -259,16 +279,16 @@ At `2eceab354` `PageMeta::is_kg_included()` (`crates/visionclaw-domain/src/vault
 
 - The vault build does not carry provisional predicates or `same-as` values. (VC-VAULT-RULES-NOT-ENFORCED)
 - `maturity: mature` still becomes `draft` in the OWL output (`turtle.rs:65`). (VC-VAULT-RULES-NOT-ENFORCED) **Corrected on 2026-12-27** (`6791e1e6e`).
-- `validate` does not look for `a___b.md` names, journals of Logseq, task markers or tags of several words. (VC-VAULT-RULES-NOT-ENFORCED)
-- `validate` accepts keys with a namespace, such as `owl:class::`, which it should reject like other `key::` lines. (VC-VAULT-RULES-NOT-ENFORCED)
+- `validate` does not look for `a___b.md` names, journals of Logseq, task markers or tags of several words. (VC-VAULT-RULES-NOT-ENFORCED) **Warned since `eef75b933`**, not refused; see "Read since".
+- `validate` accepts keys with a namespace, such as `owl:class::`, which it should reject like other `key::` lines. (VC-VAULT-RULES-NOT-ENFORCED) **Warned since `eef75b933`**, not refused.
 - That `resource` does not change is checked by `propose` only. (VC-VAULT-RULES-NOT-ENFORCED)
-- A missing `resource` is not noticed: an address is made up for it first (`page.rs:264`). (VC-VAULT-RULES-NOT-ENFORCED)
+- A missing `resource` is not noticed: an address is made up for it first (`page.rs:264`). (VC-VAULT-RULES-NOT-ENFORCED) **Settled at `eef75b933`**: it is noticed, as a warning.
 - A page with a class still enters the graph without `public`. The note of 2026-12-22 says so. (VC-VAULT-RULES-NOT-ENFORCED)
-- A missing `public`, `title` or `resource` is not refused, and a missing `generated` is a warning. (VC-VAULT-RULES-NOT-ENFORCED)
+- A missing `public`, `title` or `resource` is not refused, and a missing `generated` is a warning. (VC-VAULT-RULES-NOT-ENFORCED) **Warned since `eef75b933`**, not refused.
 - The build does not write the reverse links of `inverse:`. (VC-VAULT-RULES-NOT-ENFORCED)
 - A second reader of page headers exists, in `visionclaw-domain`. (VC-VAULT-RULES-NOT-ENFORCED)
-- Pages do store their outgoing links, in `links`, and the build prefers them. (VC-RECORDS-WORDING)
-- In the corpus the place of the assets differs from what is written here. (VC-RECORDS-WORDING)
+- Pages do store their outgoing links, in `links`, and the build prefers them. (VC-RECORDS-WORDING) **Wording corrected on 2026-12-28.**
+- In the corpus the place of the assets differs from what is written here. (VC-RECORDS-WORDING) **Wording corrected on 2026-12-28.**
 
 The decision is not changed by this note. The ids are rows of the open-work register.
 
@@ -304,3 +324,4 @@ Change of 2026-12-26 (`b4ebfd738`): the credential loop of `validate.rs` now ask
 
 - **`6791e1e6e`, `mature` stays `mature` (read on 2026-12-27).** The vault build writes the maturity `mature` as its own level, as this record decided; the list had never been given it. The comparison with the old reference names the difference and pins it: three triples that declare the level and seven pages of the fixture.
 - **`adda41d9d`, after review (read on 2026-12-27).** The comparison with the old reference takes the `mature` pages from their own headers and reads the three declaring triples as text.
+- **`7e3f4b48e`, warnings for the unenforced rules; the published report (`eef75b933`, `2ecfc222e`; 2026-12-28).** `validate.rs` now warns on namespaced `key::` lines, task markers, tags of several words, `a___b.md` names and required header keys, as the note of 2026-12-28 says; decision 5 asks for rejection, so those points under **Differs** stand in part. The check `MISSING_LABEL` is gone from the validator. The build's validation report now counts published pages only. `vocabulary.rs` only names its default namespace. The errors the clauses under **Holds** rest on did not change. Decision 8 is still not met for graph inclusion: the amendment that would change it is proposed, not accepted.

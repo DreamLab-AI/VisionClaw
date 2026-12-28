@@ -229,13 +229,11 @@ is actually uploaded rather than against a converter's output.
 
 CUDA toolkit 13.x emits `.version 9.x` PTX; some host drivers only support 9.0. The
 build post-processes every compiled `.ptx`: it finds `.version 9.` and rewrites it to
-`.version 9.0` in place. Both a failure to launch `nvcc` and a non-zero exit reach the
-fallback to pre-compiled PTX bundled in the crate / `/app` image
-(`ptx_policy::NvccOutcome::needs_fallback`). Empty or missing PTX panics the build.
-The three files the server links and calls directly (`thrust_sort.cu`, `pagerank.cu`,
-`gpu_connected_components.cu`) have no fallback: if `nvcc` cannot compile one, the build stops and
-prints what `nvcc` said. The server never compiles kernels itself. Without a usable PTX file it
-reports every place it looked.
+`.version 9.0` in place. There is no fallback: if `nvcc` cannot be run or cannot compile a kernel,
+or writes an empty or missing PTX, the build stops and prints why, for the PTX modules as for the
+three files the server links (`thrust_sort.cu`, `pagerank.cu`, `gpu_connected_components.cu`).
+The server never compiles kernels itself. Without a usable PTX file it reports every place it
+looked.
 
 **Runtime identity (ADR-2030, 2026-10-31).** `build.rs` also emits `<MODULE>_PTX_TAG`, the
 `ptx_policy::content_tag` of the bytes it left on disk after the rewrite. Before loading,
@@ -244,9 +242,10 @@ compares its tag (`verify_build_identity`); a mismatch returns an `Err` naming m
 and both tags instead of falling through to another source. The tag detects staleness or
 alteration, not forgery, and does not cover source-tree or runtime-nvcc PTX. No PTX is
 embedded in the binary: every caller loads through `ptx_loader`. Neither runtime image ships the build
-tree (`Dockerfile.production:230-232`, `Dockerfile.unified:406`), so there the baked file is
-absent and the check is skipped: the PTX loaded in production (`/app/src/utils/ptx`, from the
-`cuda-ptx` stage) is unverified. The check is effective only beside its own `target/`.
+tree, so there the baked file is absent and the tag is not checked. What production loads
+(`/app/src/utils/ptx`) is what `build.rs` compiled in the image's own build (ADR-2030), checked
+there and by the loader for a 212-byte `c_params`. The tag check is effective only beside its own
+`target/`.
 
 ### Analytics kernel trust status
 
@@ -363,7 +362,7 @@ paragraph are those of the older kernel.
    against the registered extent before launching (ADR-2191).
 9. Results derived from a graph do not outlive it. Every CSR upload discards the SSSP
    distances; every graph change (any `resize_buffers` call, and any `initialize_graph` whose
-   counts or CSR topology changed) also discards the compute mask, community labels, degree
+   counts or CSR topology changed) also discards community labels, degree
    weights, the hold overlay's rest lengths and `SemanticGpu` until the actor re-uploads them
    (`invalidate_node_indexed_state`). The force kernels receive
    `d_sssp` only from `sssp_distances_for_force_pass` (current, available, at least

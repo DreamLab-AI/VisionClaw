@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use super::edge_csr::{build_csr_from_pairs, Csr};
-use super::hold_registry::{HoldRegistry, Release};
+use super::hold_registry::{Hold, HoldRegistry, Release};
 use super::saved_layout::{self, Places, SavedLayout};
 use super::shared::{GPUOperation, GPUState, SharedGPUContext};
 use crate::actors::messages::*;
@@ -248,6 +248,15 @@ pub struct ForceComputeActor {
     /// (recovery) before stepping resumes.
     simulation_halted: bool,
 
+    /// An upload of this weight input failed and the previous one could not be put back: the next
+    /// parameters upload it whether or not it differs.
+    weights_unsure: bool,
+    repulsion_unsure: bool,
+
+    /// Uploads of a weight input that a test makes fail: (which, how many more times).
+    #[cfg(test)]
+    failing_upload: Option<(&'static str, usize)>,
+
     /// A layout ran away and its last good positions are not back on the card yet. No step runs
     /// before they are, whoever has re-armed it meanwhile.
     recovery_due: bool,
@@ -388,6 +397,10 @@ impl ForceComputeActor {
             consecutive_bad_frames: 0,
             simulation_halted: false,
             recovery_due: false,
+            weights_unsure: false,
+            repulsion_unsure: false,
+            #[cfg(test)]
+            failing_upload: None,
             given_up: false,
             last_good_positions: Vec::new(),
             frozen_centroids: [None; 3],
@@ -875,17 +888,6 @@ impl ForceComputeActor {
             .collect()
     }
 
-    /// Compute per-node DAG hierarchy ranks via cycle-safe multi-source BFS over
-    /// the directed hierarchy edges (PHASE 2). `hierarchy_edges` are `(parent_idx,
-    /// child_idx)` pairs (for `subClassOf`: parent = superclass = edge.target,
-    /// child = subclass = edge.source). Roots (rank 0) are hierarchy nodes that
-    /// are never a child; BFS assigns rank = depth from the nearest root. Back- and
-    /// cross-edges are ignored via the visited set (cycle-safe). Nodes not in any
-    /// hierarchy edge, or unreachable, get rank `-1.0` (no radial bias applied).
-    ///
-    /// If the hierarchy is non-empty but has no natural root (a pure cycle), the
-    /// lowest-index participating node is seeded as a root so the layer assignment
-    /// is deterministic rather than empty. Pure/actor-free for unit testing.
     /// The `(parent_idx, child_idx)` pairs the DAG ranker layers, mapped from
     /// graph node IDs to GPU indices. An edge whose endpoint is not on the GPU
     /// is skipped. Pure/actor-free for unit testing.
@@ -916,50 +918,66 @@ impl ForceComputeActor {
             .collect()
     }
 
-    fn compute_dag_ranks(num_nodes: usize, hierarchy_edges: &[(usize, usize)]) -> Vec<f32> {
+    /// The links the radial shells go by and the shell of each node: the links of the heights
+    /// ([`SemanticForcesEngine::hierarchy`]), ranked by the shortest way from a root.
+    ///
+    /// [`SemanticForcesEngine::hierarchy`]: crate::gpu::semantic_forces::SemanticForcesEngine::hierarchy
+    pub(crate) fn radial_ranks(
+        graph: &visionclaw_domain::models::graph::GraphData,
+        node_indices: &std::collections::HashMap<u32, usize>,
+        num_nodes: usize,
+    ) -> (Vec<(usize, usize)>, Vec<f32>) {
+        use crate::gpu::semantic_forces::SemanticForcesEngine;
+        let (pairs, linked) = SemanticForcesEngine::hierarchy(graph, node_indices, num_nodes);
+        let mut names = vec![None; num_nodes];
+        for node in &graph.nodes {
+            if let Some(&i) = node_indices.get(&node.id) {
+                names[i] = Some(SemanticForcesEngine::entry_order(node));
+            }
+        }
+        let mut ranks = Self::compute_dag_ranks(&names, &pairs);
+        for (rank, _) in ranks.iter_mut().zip(linked).filter(|(_, linked)| !linked) {
+            *rank = -1.0;
+        }
+        (pairs, ranks)
+    }
+
+    /// Compute per-node DAG hierarchy ranks via cycle-safe multi-source BFS over
+    /// the directed hierarchy edges (PHASE 2). `hierarchy_edges` are `(parent_idx,
+    /// child_idx)` pairs (for `subClassOf`: parent = superclass = edge.target,
+    /// child = subclass = edge.source). Roots (rank 0) are hierarchy nodes that
+    /// are never a child; BFS assigns rank = depth from the nearest root. Back- and
+    /// cross-edges are ignored via the visited set (cycle-safe). Nodes not in any
+    /// hierarchy edge get rank `-1.0` (no radial bias applied).
+    ///
+    /// A cycle that nothing outside it leads to counts as a root at its first node in the order of
+    /// `names` (one per node), so its ranks are deterministic rather than empty. Pure/actor-free for unit testing.
+    fn compute_dag_ranks<T: Ord>(names: &[T], hierarchy_edges: &[(usize, usize)]) -> Vec<f32> {
+        let num_nodes = names.len();
         let mut ranks = vec![-1.0f32; num_nodes];
         if num_nodes == 0 || hierarchy_edges.is_empty() {
             return ranks;
         }
 
+        // Defensive: ignore out-of-range indices.
+        let mut pairs = hierarchy_edges.to_vec();
+        pairs.retain(|&(parent, child)| parent < num_nodes && child < num_nodes);
         let mut children: Vec<Vec<usize>> = vec![Vec::new(); num_nodes];
-        let mut is_child = vec![false; num_nodes];
-        let mut in_hierarchy = vec![false; num_nodes];
-        for &(parent, child) in hierarchy_edges {
-            if parent >= num_nodes || child >= num_nodes {
-                continue; // Defensive: ignore out-of-range indices.
-            }
+        for &(parent, child) in &pairs {
             children[parent].push(child);
-            is_child[child] = true;
-            in_hierarchy[parent] = true;
-            in_hierarchy[child] = true;
-        }
-
-        // Roots = hierarchy participants that are never a child.
-        let mut queue: std::collections::VecDeque<usize> = std::collections::VecDeque::new();
-        for i in 0..num_nodes {
-            if in_hierarchy[i] && !is_child[i] {
-                ranks[i] = 0.0;
-                queue.push_back(i);
-            }
-        }
-
-        // Pure-cycle fallback: no natural root but edges exist → seed the lowest
-        // participating index so the layout still gets a deterministic layering.
-        if queue.is_empty() {
-            if let Some(seed) = (0..num_nodes).find(|&i| in_hierarchy[i]) {
-                ranks[seed] = 0.0;
-                queue.push_back(seed);
-            }
         }
 
         // Multi-source BFS: first visit fixes the (shortest-depth) rank; the
         // visited guard (rank already set) skips back-/cross-edges → cycle-safe.
+        let tops = crate::gpu::semantic_forces::SemanticForcesEngine::tops(names, &pairs);
+        let mut queue = std::collections::VecDeque::from(tops);
+        for &top in &queue {
+            ranks[top] = 0.0;
+        }
         while let Some(node) = queue.pop_front() {
-            let next_rank = ranks[node] + 1.0;
             for &child in &children[node] {
                 if ranks[child] < 0.0 {
-                    ranks[child] = next_rank;
+                    ranks[child] = ranks[node] + 1.0;
                     queue.push_back(child);
                 }
             }
@@ -1658,9 +1676,9 @@ impl ForceComputeActor {
                 // itself stays inert until dagBiasK > 0, so uploading ranks
                 // unconditionally is safe and keeps them ready for a later toggle.
                 if let Some(ref graph_data) = self.pending_graph_data {
-                    let hierarchy_edges = Self::hierarchy_pairs(&graph_data.edges, &node_indices);
+                    let (hierarchy_edges, ranks) =
+                        Self::radial_ranks(graph_data, &node_indices, num_nodes);
                     if !hierarchy_edges.is_empty() {
-                        let ranks = Self::compute_dag_ranks(num_nodes, &hierarchy_edges);
                         let ranked = ranks.iter().filter(|&&r| r >= 0.0).count();
                         let max_rank = ranks.iter().cloned().fold(-1.0f32, f32::max);
                         // ADR-141 P3: cache ranks so SetRadialLayout { DagRank } can
@@ -1885,6 +1903,8 @@ impl ForceComputeActor {
     /// refused before anything reaches the device). Before any graph is uploaded there is nothing to do: the first
     /// upload reads the stored profile. A device failure is returned and nothing is recorded.
     fn reweight_edges(&mut self, profile: &WeightingProfile) -> Result<(), String> {
+        #[cfg(test)]
+        self.fail_upload_if_told("edge weights")?;
         let (Some(graph), Some(ctx)) = (self.semantic_graph.clone(), self.shared_context.clone())
         else {
             return Ok(());
@@ -1931,6 +1951,8 @@ impl ForceComputeActor {
     /// the stored mode. A device failure (including weights that cannot give a valid strength)
     /// is returned and the stored mode is not changed.
     fn apply_repulsion_mode(&mut self, mode: RepulsionMode) -> Result<(), String> {
+        #[cfg(test)]
+        self.fail_upload_if_told("repulsion")?;
         let Some(ctx) = self.shared_context.clone() else {
             return Ok(());
         };
@@ -1943,6 +1965,68 @@ impl ForceComputeActor {
             .map_err(|e| format!("repulsion upload failed: {e:#}"))?;
         info!("ForceComputeActor: repulsionMode {:?} applied", mode);
         Ok(())
+    }
+
+    /// Upload the weight inputs `params` changes, both or neither. They are not kernel
+    /// parameters, so `same_gpu_inputs` does not see them: the weighting profile (ADR-2204
+    /// D3/D5: `hierarchyAffinity`, `weightingMode`, `hubDamping`, `weightMin`, `weightMax`)
+    /// re-uploads the CSR, and `repulsionMode` (D4) the one repulsion buffer. Positions and
+    /// velocities are not touched and the layout is not reset or reheated.
+    ///
+    /// A failed upload may leave part of itself on the card, so the previous value is sent
+    /// back; one that will not go back is sent again with the next parameters.
+    fn upload_weight_inputs(&mut self, params: &SimulationParams) -> Result<(), String> {
+        let old_profile = self.weighting_profile();
+        let new_profile = params.weighting_profile(self.layout_experiment);
+        let old_mode = self.simulation_params.repulsion_mode;
+        let reweight = self.weights_unsure || new_profile != old_profile;
+        let repulse = self.repulsion_unsure || params.repulsion_mode != old_mode;
+
+        let mut uploaded = Ok(());
+        if reweight {
+            uploaded = self.reweight_edges(&new_profile);
+        }
+        let weights_done = uploaded.is_ok();
+        if weights_done && repulse {
+            uploaded = self.apply_repulsion_mode(params.repulsion_mode);
+        }
+        if let Err(why) = uploaded {
+            if reweight {
+                self.weights_unsure = self.reweight_edges(&old_profile).is_err();
+            }
+            if repulse && weights_done {
+                self.repulsion_unsure = self.apply_repulsion_mode(old_mode).is_err();
+            }
+            return Err(why);
+        }
+
+        (self.weights_unsure, self.repulsion_unsure) = (false, false);
+        if reweight {
+            self.simulation_params.hierarchy_affinity = params.hierarchy_affinity;
+            self.simulation_params.weighting_mode = params.weighting_mode;
+            self.simulation_params.hub_damping = params.hub_damping;
+            self.simulation_params.weight_min = params.weight_min;
+            self.simulation_params.weight_max = params.weight_max;
+            self.wake("edge weighting", PARAMETER_WAKE_STEPS);
+            self.consecutive_bad_frames = 0;
+        }
+        if repulse {
+            self.simulation_params.repulsion_mode = params.repulsion_mode;
+            self.wake("repulsion mode", PARAMETER_WAKE_STEPS);
+            self.consecutive_bad_frames = 0;
+        }
+        Ok(())
+    }
+
+    #[cfg(test)]
+    fn fail_upload_if_told(&mut self, which: &'static str) -> Result<(), String> {
+        match &mut self.failing_upload {
+            Some((named, times)) if *named == which && *times > 0 => {
+                *times -= 1;
+                Err(format!("{which} upload failed"))
+            }
+            _ => Ok(()),
+        }
     }
 
     /// The weighting profile the stored settings and the dev experiment describe.
@@ -2899,7 +2983,6 @@ impl Handler<ComputeForces> for ForceComputeActor {
                                     // Trip the circuit breaker on sustained divergence.
                                     if actor.consecutive_bad_frames >= MAX_CONSECUTIVE_BAD_FRAMES {
                                         actor.simulation_halted = true;
-                                        actor.recovery_due = true;
                                         error!(
                                             "[ForceComputeActor] CIRCUIT BREAKER TRIPPED at iter {} — \
                                              {} consecutive divergent frames. HALTING simulation. \
@@ -3293,36 +3376,12 @@ impl ForceComputeActor {
             ));
         }
 
+        // First, so that a refusal leaves everything as it was.
+        self.upload_weight_inputs(&msg.params)?;
+
         // The freeze switch is not a force input, so it is applied before the "unchanged" gate
         // below, which does not look at it.
         self.simulation_params.enabled = msg.params.enabled;
-
-        // ADR-2204 D3/D5: the weighting profile (`hierarchyAffinity`, `weightingMode`,
-        // `hubDamping`, `weightMin`, `weightMax`) is a weight input, not a kernel parameter, so
-        // it is outside `same_gpu_inputs` and would be skipped as "unchanged" below. A change
-        // re-uploads the CSR only (the topology too, when the mode changes); positions and
-        // every other buffer stay as they are.
-        let new_profile = msg.params.weighting_profile(self.layout_experiment);
-        if new_profile != self.weighting_profile() {
-            self.reweight_edges(&new_profile)?;
-            self.simulation_params.hierarchy_affinity = msg.params.hierarchy_affinity;
-            self.simulation_params.weighting_mode = msg.params.weighting_mode;
-            self.simulation_params.hub_damping = msg.params.hub_damping;
-            self.simulation_params.weight_min = msg.params.weight_min;
-            self.simulation_params.weight_max = msg.params.weight_max;
-            self.wake("edge weighting", PARAMETER_WAKE_STEPS);
-            self.consecutive_bad_frames = 0;
-        }
-
-        // ADR-2204 D4: `repulsionMode` is a weight input too. A switch re-uploads the one
-        // repulsion buffer and nothing else; positions and velocities are not touched and the
-        // layout is not reset or reheated, like the re-weight above.
-        if msg.params.repulsion_mode != self.simulation_params.repulsion_mode {
-            self.apply_repulsion_mode(msg.params.repulsion_mode)?;
-            self.simulation_params.repulsion_mode = msg.params.repulsion_mode;
-            self.wake("repulsion mode", PARAMETER_WAKE_STEPS);
-            self.consecutive_bad_frames = 0;
-        }
 
         // Idempotency: skip reset if ALL GPU-relevant params haven't changed.
         // The client autoSaveManager may fire redundant updates (GET-merge-PUT with same values).
@@ -3691,17 +3750,21 @@ impl Handler<PinNodePositions> for ForceComputeActor {
     }
 }
 
-/// A connection takes hold of nodes, or moves ones it holds. Last write wins.
+/// A connection takes hold of nodes, or moves ones it holds. A node in another's hand stays there.
 impl Handler<HoldNodes> for ForceComputeActor {
-    type Result = ();
+    type Result = MessageResult<HoldNodes>;
 
     fn handle(&mut self, msg: HoldNodes, _ctx: &mut Self::Context) -> Self::Result {
-        let mut changed = false;
+        let mut refused = Vec::new();
         for (id, p) in &msg.holds {
-            changed |= self.holds.hold(msg.holder, *id, *p, Instant::now());
+            match self.holds.hold(msg.holder, *id, *p, Instant::now()) {
+                Hold::Changed => self.pinned_mask_dirty = true,
+                Hold::Unchanged => {}
+                Hold::Refused => refused.push(*id),
+            }
         }
-        if changed {
-            self.pinned_mask_dirty = true;
+        if refused.len() == msg.holds.len() {
+            return MessageResult(refused);
         }
         // A standing reheat would keep injecting random velocity into every node for as long as
         // it lasts and fight the hand. `step_overrides` already withholds it during a hold;
@@ -3711,6 +3774,17 @@ impl Handler<HoldNodes> for ForceComputeActor {
         self.release_settle_until = None;
         // No step will show the move while the layout is frozen.
         self.publish_frozen_frame(false);
+        MessageResult(refused)
+    }
+}
+
+/// The same, with the answer sent apart, so that the sender keeps its place in the queue.
+impl Handler<AskHoldNodes> for ForceComputeActor {
+    type Result = ();
+
+    fn handle(&mut self, msg: AskHoldNodes, ctx: &mut Self::Context) -> Self::Result {
+        let MessageResult(refused) = self.handle(msg.hold, ctx);
+        let _ = msg.answer.send(refused); // the connection may be gone
     }
 }
 
@@ -4047,14 +4121,6 @@ impl Handler<UpdateVisualAnalyticsParams> for ForceComputeActor {
     ) -> Self::Result {
         info!("ForceComputeActor: UpdateVisualAnalyticsParams received (no-op, handled by other actors)");
         Ok(())
-    }
-}
-
-impl Handler<GetConstraints> for ForceComputeActor {
-    type Result = Result<visionclaw_domain::models::constraints::ConstraintSet, String>;
-
-    fn handle(&mut self, _msg: GetConstraints, _ctx: &mut Self::Context) -> Self::Result {
-        Err("The constraints on the card are not kept as a ConstraintSet".to_string())
     }
 }
 
@@ -4416,6 +4482,8 @@ pub(crate) enum ProbeDragState {
     Read,
     /// Clear the reheat so a later write shows whether it re-armed it.
     ClearReheat,
+    /// Be busy for so long: messages wait meanwhile.
+    Busy(std::time::Duration),
 }
 
 #[cfg(test)]
@@ -4441,6 +4509,9 @@ impl Handler<ProbeDragState> for ForceComputeActor {
         if matches!(m, ProbeDragState::ClearReheat) {
             self.reheat_factor = 0.0;
             self.stability_warmup_remaining = 0;
+        }
+        if let ProbeDragState::Busy(time) = m {
+            std::thread::sleep(time);
         }
         let mut pinned: Vec<u32> = self.holds.positions().keys().copied().collect();
         pinned.sort_unstable();
@@ -4628,28 +4699,23 @@ mod hold_physics_tests {
     }
 
     #[actix::test]
-    async fn the_last_write_wins_when_two_connections_grab_the_same_node() {
+    async fn the_first_keeps_a_node_that_two_connections_grab() {
         let a = ForceComputeActor::headless().start();
-        a.send(hold(1, 5)).await.unwrap();
-        a.send(hold(2, 5)).await.unwrap();
-        a.send(ReleaseNodes {
-            holder: 1,
+        let release = |holder| ReleaseNodes {
+            holder,
             nodes: vec![5],
-        })
-        .await
-        .unwrap();
-        assert_eq!(
-            read(&a).await.pinned,
-            vec![5],
-            "connection 1 no longer owns the node"
-        );
-        a.send(ReleaseNodes {
+        };
+        assert!(a.send(hold(1, 5)).await.unwrap().is_empty());
+        let both = HoldNodes {
             holder: 2,
-            nodes: vec![5],
-        })
-        .await
-        .unwrap();
-        assert!(read(&a).await.pinned.is_empty());
+            holds: vec![(5, [9.0; 3]), (6, [9.0; 3])],
+        };
+        assert_eq!(a.send(both).await.unwrap(), vec![5], "only 6 was free");
+        a.send(release(2)).await.unwrap();
+        assert_eq!(read(&a).await.pinned, vec![5, 6], "5 is not 2's to free");
+        a.send(release(1)).await.unwrap();
+        assert_eq!(read(&a).await.pinned, vec![6]);
+        assert!(a.send(hold(2, 5)).await.unwrap().is_empty(), "free again");
     }
 
     #[actix::test]
@@ -5528,9 +5594,14 @@ mod dag_rank_tests {
     use super::ForceComputeActor as FCA;
     use std::collections::HashMap;
 
+    /// The ranks of nodes whose names have the order of their places.
+    fn ranks_of(nodes: usize, pairs: &[(usize, usize)]) -> Vec<f32> {
+        FCA::compute_dag_ranks(&(0..nodes).collect::<Vec<_>>(), pairs)
+    }
+
     #[test]
     fn empty_hierarchy_yields_all_unranked() {
-        let ranks = FCA::compute_dag_ranks(4, &[]);
+        let ranks = ranks_of(4, &[]);
         assert_eq!(ranks, vec![-1.0, -1.0, -1.0, -1.0]);
     }
 
@@ -5571,7 +5642,7 @@ mod dag_rank_tests {
             crate::services::github_sync_service::domain_membership_edge(ROOT, B),
         ];
         let idx = identity_indices(&[A, B, ROOT]);
-        let ranks = FCA::compute_dag_ranks(3, &FCA::hierarchy_pairs(&edges, &idx));
+        let ranks = ranks_of(3, &FCA::hierarchy_pairs(&edges, &idx));
 
         assert_eq!(ranks[idx[&B]], 0.0, "B is the superclass: the top layer");
         assert_eq!(ranks[idx[&A]], 1.0, "A ⊑ B sits one layer down");
@@ -5613,28 +5684,28 @@ mod dag_rank_tests {
     #[test]
     fn simple_chain_ranks_by_depth() {
         // (parent, child): 0→1→2→3. Root 0 = rank 0, then 1,2,3.
-        let ranks = FCA::compute_dag_ranks(4, &[(0, 1), (1, 2), (2, 3)]);
+        let ranks = ranks_of(4, &[(0, 1), (1, 2), (2, 3)]);
         assert_eq!(ranks, vec![0.0, 1.0, 2.0, 3.0]);
     }
 
     #[test]
     fn tree_assigns_shared_depth_to_siblings() {
         // 0 is root; 1 and 2 are its children (rank 1); 3 is child of 1 (rank 2).
-        let ranks = FCA::compute_dag_ranks(4, &[(0, 1), (0, 2), (1, 3)]);
+        let ranks = ranks_of(4, &[(0, 1), (0, 2), (1, 3)]);
         assert_eq!(ranks, vec![0.0, 1.0, 1.0, 2.0]);
     }
 
     #[test]
     fn unreachable_node_stays_unranked() {
         // Node 3 participates in no hierarchy edge → rank -1 (no bias).
-        let ranks = FCA::compute_dag_ranks(4, &[(0, 1), (1, 2)]);
+        let ranks = ranks_of(4, &[(0, 1), (1, 2)]);
         assert_eq!(ranks, vec![0.0, 1.0, 2.0, -1.0]);
     }
 
     #[test]
     fn diamond_takes_shortest_depth() {
         // 0→1, 0→2, 1→3, 2→3. Node 3 reachable at depth 2 via both paths.
-        let ranks = FCA::compute_dag_ranks(4, &[(0, 1), (0, 2), (1, 3), (2, 3)]);
+        let ranks = ranks_of(4, &[(0, 1), (0, 2), (1, 3), (2, 3)]);
         assert_eq!(ranks[3], 2.0);
         assert_eq!(ranks[0], 0.0);
     }
@@ -5643,7 +5714,7 @@ mod dag_rank_tests {
     fn back_edge_does_not_inflate_or_loop() {
         // 0→1→2 plus a back-edge 2→0. Root 0 is never a child (the back-edge makes
         // 0 a child too), so this is a pure cycle → deterministic seed at index 0.
-        let ranks = FCA::compute_dag_ranks(3, &[(0, 1), (1, 2), (2, 0)]);
+        let ranks = ranks_of(3, &[(0, 1), (1, 2), (2, 0)]);
         // Terminates (cycle-safe) and every participant gets a finite layered rank.
         assert_eq!(ranks[0], 0.0);
         assert_eq!(ranks[1], 1.0);
@@ -5653,14 +5724,14 @@ mod dag_rank_tests {
     #[test]
     fn multiple_roots_form_a_forest() {
         // Two independent trees: 0→1 and 2→3. Both roots at rank 0.
-        let ranks = FCA::compute_dag_ranks(4, &[(0, 1), (2, 3)]);
+        let ranks = ranks_of(4, &[(0, 1), (2, 3)]);
         assert_eq!(ranks, vec![0.0, 1.0, 0.0, 1.0]);
     }
 
     #[test]
     fn out_of_range_indices_are_ignored() {
         // A stale edge referencing index >= num_nodes must not panic.
-        let ranks = FCA::compute_dag_ranks(2, &[(0, 1), (5, 9)]);
+        let ranks = ranks_of(2, &[(0, 1), (5, 9)]);
         assert_eq!(ranks, vec![0.0, 1.0]);
     }
 
@@ -5737,7 +5808,7 @@ mod dag_rank_tests {
             ingested(CAT, ANIMAL, SUBCLASS),
         ];
         let idx = identity_indices(&[ENTITY, ANIMAL, DOG, CAT]);
-        let ranks = FCA::compute_dag_ranks(4, &FCA::hierarchy_pairs(&edges, &idx));
+        let ranks = ranks_of(4, &FCA::hierarchy_pairs(&edges, &idx));
         assert_eq!(ranks[idx[&ENTITY]], 0.0, "the root sits at rank 0");
         assert_eq!(ranks[idx[&ANIMAL]], 1.0);
         assert_eq!(ranks[idx[&DOG]], 2.0, "depth from the nearest root");
@@ -5758,7 +5829,7 @@ mod dag_rank_tests {
             crate::services::github_sync_service::domain_membership_edge(R, 2),
         ];
         let idx = identity_indices(&[0, 1, 2, R]);
-        let ranks = FCA::compute_dag_ranks(4, &FCA::hierarchy_pairs(&edges, &idx));
+        let ranks = ranks_of(4, &FCA::hierarchy_pairs(&edges, &idx));
         assert_eq!(ranks, vec![0.0, 1.0, 2.0, -1.0]);
     }
 
@@ -5767,14 +5838,14 @@ mod dag_rank_tests {
         // A BFS property, independent of labels: a node reachable at two depths
         // takes the shallower one.
         //  0 -> 1 -> 2 -> 3, plus 0 -> 3
-        let ranks = FCA::compute_dag_ranks(4, &[(0, 1), (1, 2), (2, 3), (0, 3)]);
+        let ranks = ranks_of(4, &[(0, 1), (1, 2), (2, 3), (0, 3)]);
         assert_eq!(ranks, vec![0.0, 1.0, 2.0, 1.0]);
     }
     #[test]
     fn nodes_outside_any_hierarchy_edge_stay_unranked() {
         // Rank -1 means "apply no radial bias", which is how a disconnected or
         // non-hierarchical node opts out of the layout term entirely.
-        let ranks = FCA::compute_dag_ranks(4, &[(0, 1)]);
+        let ranks = ranks_of(4, &[(0, 1)]);
         assert_eq!(ranks[0], 0.0);
         assert_eq!(ranks[1], 1.0);
         assert_eq!(ranks[2], -1.0, "not in any hierarchy edge");
@@ -5782,7 +5853,7 @@ mod dag_rank_tests {
 
         // An empty hierarchy leaves everything unranked rather than seeding a
         // spurious root.
-        assert_eq!(FCA::compute_dag_ranks(3, &[]), vec![-1.0, -1.0, -1.0]);
+        assert_eq!(ranks_of(3, &[]), vec![-1.0, -1.0, -1.0]);
     }
 
     #[test]
@@ -5790,11 +5861,18 @@ mod dag_rank_tests {
         // Ingest is not guaranteed acyclic: a pure cycle has no natural root, so
         // the lowest participating index is seeded rather than leaving the whole
         // component unranked. Rank is a layout projection, not a proof of DAG-ness.
-        let ranks = FCA::compute_dag_ranks(3, &[(0, 1), (1, 2), (2, 0)]);
+        let ranks = ranks_of(3, &[(0, 1), (1, 2), (2, 0)]);
         assert_eq!(ranks[0], 0.0, "lowest index seeded as the root");
         assert_eq!(ranks[1], 1.0);
         assert_eq!(ranks[2], 2.0);
         assert!(ranks.iter().all(|r| *r >= 0.0), "no node left unranked");
+
+        // Another part of the graph, with a root of its own, changes nothing about it.
+        let ranks = ranks_of(5, &[(0, 1), (1, 2), (2, 0), (3, 4)]);
+        assert_eq!(ranks, vec![0.0, 1.0, 2.0, 0.0, 1.0]);
+
+        // 0 hangs below the cycle of 1 and 2: the lowest index of all, and yet no root.
+        assert_eq!(ranks_of(3, &[(1, 2), (2, 1), (1, 0)]), vec![1.0, 0.0, 1.0]);
     }
 }
 
@@ -6569,7 +6647,11 @@ mod freeze_tests {
             g.edges = links.iter().map(|&(s, t)| Edge::new(s, t, 1.0)).collect();
             Arc::new(g)
         };
-        let _cuda = cust::quick_init().expect("a CUDA device");
+        let Some(_cuda) =
+            visionclaw_gpu::test_device::context("a_graph_change_leaves_a_frozen_layout_in_place")
+        else {
+            return;
+        };
         let mut actor = ForceComputeActor::new();
         actor.simulation_params.enabled = false;
         // One pair per stored edge, whatever its type.
@@ -6694,7 +6776,11 @@ mod freeze_tests {
                 .collect();
             Arc::new(g)
         };
-        let _cuda = cust::quick_init().expect("a CUDA device");
+        let Some(_cuda) = visionclaw_gpu::test_device::context(
+            "a_step_in_flight_over_a_graph_change_saves_each_page_at_its_own_place",
+        ) else {
+            return;
+        };
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("layout.json");
         let mut actor = ForceComputeActor::new();
@@ -6753,7 +6839,9 @@ mod freeze_tests {
             g.edges = vec![Edge::new(0, 1, 1.0)];
             Arc::new(g)
         };
-        let _cuda = cust::quick_init().expect("a CUDA device");
+        let Some(_cuda) = visionclaw_gpu::test_device::context("a_restart_keeps_the_layout") else {
+            return;
+        };
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("layout.json");
         let boot = |physics: bool, names: &[&str]| {
@@ -6815,7 +6903,11 @@ mod freeze_tests {
     #[actix::test]
     #[ignore = "needs a CUDA device: run with --ignored on a GPU"]
     async fn a_replaced_engine_hands_its_layout_on() {
-        let _cuda = cust::quick_init().expect("a CUDA device");
+        let Some(_cuda) =
+            visionclaw_gpu::test_device::context("a_replaced_engine_hands_its_layout_on")
+        else {
+            return;
+        };
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("layout.json");
         let names = ["a", "b", "c"];
@@ -6900,11 +6992,16 @@ mod freeze_tests {
     }
 
     /// The breaker itself: five frames that are not finite stop the layout, and its last good
-    /// positions are on the card again, at once or, if that was busy, before the next step.
+    /// positions are on the card again. A card that is busy just then gets them when the layout
+    /// is re-armed (`rearm`).
     #[actix::test]
     #[ignore = "needs a CUDA device: run with --ignored on a GPU"]
     async fn the_breaker_stops_a_layout_and_brings_the_last_good_positions_back() {
-        let _cuda = cust::quick_init().expect("a CUDA device");
+        let Some(_cuda) = visionclaw_gpu::test_device::context(
+            "the_breaker_stops_a_layout_and_brings_the_last_good_positions_back",
+        ) else {
+            return;
+        };
         let mut maker = ForceComputeActor::new();
         maker.initialize_own_gpu_context();
         let context = maker.shared_context.expect("an engine");
@@ -6951,7 +7048,11 @@ mod freeze_tests {
     #[actix::test]
     #[ignore = "needs a CUDA device: run with --ignored on a GPU"]
     async fn a_layout_that_ran_away_starts_from_new_positions_or_from_the_last_good_ones() {
-        let _cuda = cust::quick_init().expect("a CUDA device");
+        let Some(_cuda) = visionclaw_gpu::test_device::context(
+            "a_layout_that_ran_away_starts_from_new_positions_or_from_the_last_good_ones",
+        ) else {
+            return;
+        };
         let mut maker = ForceComputeActor::new();
         maker.initialize_own_gpu_context();
         let context = maker.shared_context.expect("an engine");
@@ -7059,7 +7160,11 @@ mod freeze_tests {
     #[actix::test]
     #[ignore = "needs a CUDA device: run with --ignored on a GPU"]
     async fn an_engine_is_built_here_only_if_none_comes() {
-        let _cuda = cust::quick_init().expect("a CUDA device");
+        let Some(_cuda) =
+            visionclaw_gpu::test_device::context("an_engine_is_built_here_only_if_none_comes")
+        else {
+            return;
+        };
         let mut actor = ForceComputeActor::new();
         // At start the stored settings come before any engine.
         let set = UpdateClusteringParams {
@@ -7108,7 +7213,11 @@ mod freeze_tests {
     #[test]
     #[ignore = "needs a CUDA device: run with --ignored on a GPU"]
     fn a_restart_in_pieces_keeps_the_layout() {
-        let _cuda = cust::quick_init().expect("a CUDA device");
+        let Some(_cuda) =
+            visionclaw_gpu::test_device::context("a_restart_in_pieces_keeps_the_layout")
+        else {
+            return;
+        };
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("layout.json");
         let names = ["a", "b", "c", "d", "e"];
@@ -7140,7 +7249,11 @@ mod freeze_tests {
     #[test]
     #[ignore = "needs a CUDA device: run with --ignored on a GPU"]
     fn a_mostly_new_graph_before_the_stored_settings_is_still_laid_out() {
-        let _cuda = cust::quick_init().expect("a CUDA device");
+        let Some(_cuda) = visionclaw_gpu::test_device::context(
+            "a_mostly_new_graph_before_the_stored_settings_is_still_laid_out",
+        ) else {
+            return;
+        };
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("layout.json");
         let saved =
@@ -7249,7 +7362,11 @@ mod freeze_tests {
     #[actix::test]
     #[ignore = "needs a CUDA device: run with --ignored on a GPU"]
     async fn a_step_from_before_a_graph_change_moves_nothing_after_it() {
-        let _cuda = cust::quick_init().expect("a CUDA device");
+        let Some(_cuda) = visionclaw_gpu::test_device::context(
+            "a_step_from_before_a_graph_change_moves_nothing_after_it",
+        ) else {
+            return;
+        };
         let names = ["a", "b", "c", "d"];
         let place = |i: usize| Vec3::new(400.0 * i as f32 - 600.0, 0.0, 0.0);
         let places: Vec<Vec3> = (0..names.len()).map(place).collect();
@@ -7373,7 +7490,11 @@ mod freeze_tests {
                 })
                 .collect()
         }
-        let _cuda = cust::quick_init().expect("a CUDA device");
+        let Some(_cuda) = visionclaw_gpu::test_device::context(
+            "a_pin_that_ends_leaves_nothing_fixed_on_the_device",
+        ) else {
+            return;
+        };
         for after in [["a", "c", "new"].as_slice(), &["a", "c"]] {
             let mut actor = ForceComputeActor::new();
             actor.initialize_own_gpu_context();
@@ -7410,7 +7531,11 @@ mod freeze_tests {
     #[actix::test]
     #[ignore = "needs a CUDA device: run with --ignored on a GPU"]
     async fn pins_and_holds_follow_their_nodes_through_a_graph_change() {
-        let _cuda = cust::quick_init().expect("a CUDA device");
+        let Some(_cuda) = visionclaw_gpu::test_device::context(
+            "pins_and_holds_follow_their_nodes_through_a_graph_change",
+        ) else {
+            return;
+        };
         let mut actor = ForceComputeActor::new();
         actor.initialize_own_gpu_context();
         actor.pending_graph_data = Some(named(&["a", "b", "c", "d"]));
@@ -7476,7 +7601,12 @@ mod freeze_tests {
         use visionclaw_domain::models::{edge::Edge, graph::GraphData, node::Node};
         // Kept for the process: the actor is dropped with the test's runtime, after every local,
         // and its buffers must still have a context to be freed in.
-        std::mem::forget(cust::quick_init().expect("a CUDA device"));
+        let Some(cuda) = visionclaw_gpu::test_device::context(
+            "a_boot_with_physics_stored_off_lays_the_graph_out_once_and_freezes",
+        ) else {
+            return;
+        };
+        std::mem::forget(cuda);
         let mut graph = GraphData::new();
         for i in 0..300u32 {
             let mut node = Node::new_with_id(format!("page{i}"), None);
@@ -8156,5 +8286,59 @@ mod measured_figures_tests {
             assert!(there.iter().any(|&(id, _)| id == 5_021), "{method:?}");
             assert_eq!(here, there, "{method:?}");
         }
+    }
+}
+
+#[cfg(test)]
+mod failed_upload_tests {
+    use super::*;
+
+    /// Parameters that switch the layout off and change both weight inputs.
+    fn changed(from: &SimulationParams) -> SimulationParams {
+        let mut params = from.clone();
+        params.enabled = !from.enabled;
+        params.hierarchy_affinity = if from.hierarchy_affinity == 0.5 {
+            0.25
+        } else {
+            0.5
+        };
+        params.repulsion_mode = match from.repulsion_mode {
+            RepulsionMode::Uniform => RepulsionMode::Strength,
+            _ => RepulsionMode::Uniform,
+        };
+        params
+    }
+
+    #[test]
+    fn an_update_whose_second_upload_fails_changes_nothing() {
+        let mut actor = ForceComputeActor::headless();
+        actor.failing_upload = Some(("repulsion", 1));
+        let before = actor.simulation_params.clone();
+
+        let why = actor.receive_params(changed(&before)).unwrap_err();
+
+        assert!(why.contains("repulsion upload failed"), "{why}");
+        let now = &actor.simulation_params;
+        assert_eq!(now.enabled, before.enabled);
+        assert_eq!(now.hierarchy_affinity, before.hierarchy_affinity);
+        assert_eq!(now.repulsion_mode, before.repulsion_mode);
+        assert!(!actor.weights_unsure && !actor.repulsion_unsure);
+    }
+
+    #[test]
+    fn a_weight_that_will_not_go_back_is_sent_again_with_the_same_parameters() {
+        let mut actor = ForceComputeActor::headless();
+        actor.failing_upload = Some(("edge weights", 4));
+        let before = actor.simulation_params.clone();
+
+        actor.receive_params(changed(&before)).unwrap_err();
+        assert!(actor.weights_unsure);
+        // The way back the route takes: the previous parameters, which differ in nothing.
+        actor
+            .receive_params(before.clone())
+            .expect_err("the card still refuses");
+        actor.failing_upload = None;
+        actor.receive_params(before).expect("taken back");
+        assert!(!actor.weights_unsure);
     }
 }

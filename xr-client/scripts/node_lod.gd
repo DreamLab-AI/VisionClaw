@@ -122,6 +122,10 @@ static func sync_edge_params(src: Material, dst: Material) -> void:
 			b.set_shader_parameter(p, v)
 
 
+## Set true on the halo template while low-cost visuals are on: no halo layer is drawn.
+const HALOS_OFF := &"halos_off"
+
+
 ## Fill the halo quad layer with one instance per full-mesh node: the gem tier
 ## (`near`) followed by the labelled/faded nodes (`faded`, whose COLOR.a fades
 ## the halo with the sphere). Same 20-float layout as the node buffer.

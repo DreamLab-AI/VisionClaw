@@ -562,7 +562,7 @@ fn wikilink_to_iri(s: &str) -> Option<String> {
         return None;
     }
     let slug = slugify(inner);
-    Some(format!("urn:visionclaw:linked:{}", slug))
+    Some(visionclaw_domain::uri::linked_page(&slug))
 }
 
 /// Diacritic-preserving deterministic slug (ADR-100 D2).

@@ -124,14 +124,13 @@ jobs:
           restore-keys: |
             ontology-state-${{ runner.os }}-
 
-  # One converter, the vault's own: `vault build` (crates/vault in this
-  # repository, ADR-2113) — the same binary visionGraph's publish.yml uses for
-  # narrativegoldmine.com. It replaced the Python `pipeline.build` (deleted with
+  # One converter: `ontomark build`, the same tool visionGraph's publish.yml
+  # uses for narrativegoldmine.com. It replaced `vault build`, which replaced the Python `pipeline.build` (deleted with
   # the move to a frontmatter-only vault, ADR-2112), which in turn replaced two
   # earlier jobs (convert-ontology, convert-jsonld) that read Logseq `key:: value`
   # lines; run 34045488066 shipped 380 untyped nodes and 0 owl:Class from them.
   build-ontology:
-    name: Build ontology (vault pipeline)
+    name: Build ontology (ontomark)
     runs-on: ubuntu-latest
     timeout-minutes: 45
     needs: validate-source
@@ -154,37 +153,19 @@ jobs:
           path: vault-source
           token: ${{ secrets.ONTOLOGY_SOURCE_TOKEN || secrets.GITHUB_TOKEN }}
 
-      - name: Cache the Rust build
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            target
-          key: vault-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
-          restore-keys: vault-${{ runner.os }}-
+      # ontomark is the one producer of the corpus projections. One run writes
+      # the bundle and the derivation certificate (oo-cert/1, ADR-2147) of the
+      # graph it publishes, and is refused if the certified named closure is not
+      # the classifier's.
+      - name: Install ontomark
+        run: cargo install ontomark --version 0.17.3 --locked
 
-      - name: Build `vault`
-        run: cargo build --release --locked -p vault
-
-      - name: vault build (knowledge vault)
+      - name: ontomark build (knowledge vault)
         run: |
-          ./target/release/vault --repo vault-source build \
+          ontomark --repo vault-source build \
             --vault knowledge \
-            --out "$GITHUB_WORKSPACE/output/vault"
-
-      # ADR-2147. Every inferred subsumption the generation serves gets a
-      # derivation certificate (oo-cert/1): asserted.tsv, derivations.tsv with
-      # the rule and premises of every step, asserted.sha256, scope.tsv. The
-      # command exits 1 if the certified named closure stops matching Whelk's.
-      - name: vault certify (derivation certificate, Whelk parity)
-        run: |
-          mkdir -p output/certificate
-          ./target/release/vault --repo vault-source --json certify \
-            --out "$GITHUB_WORKSPACE/output/certificate" \
-            | tee output/certificate/certify.json
-          python3 -c "import json;d=json.load(open('output/certificate/certify.json'));print(f\"derivations {d['certificate']['derivations']}, whelk_parity {d['whelk_parity']}\")"
+            --out "$GITHUB_WORKSPACE/output/vault" \
+            --certificate-out "$GITHUB_WORKSPACE/output/vault/certificate"
 
       # The checker is independent of the engine on purpose: it is the
       # upstream Lean 4 binary (theorem OOCert.certificate_sound), fetched by
@@ -202,9 +183,9 @@ jobs:
           (cd "$RUNNER_TEMP/oo" && echo "$OO_CERT_SHA256  $OO_CERT_ASSET" | sha256sum --check --strict)
           chmod +x "$RUNNER_TEMP/oo/$OO_CERT_ASSET"
           "$RUNNER_TEMP/oo/$OO_CERT_ASSET" \
-            output/certificate/asserted.tsv output/certificate/derivations.tsv \
-            | tee output/certificate/oo-cert.json
-          python3 -c "import json,sys;d=json.load(open('output/certificate/oo-cert.json'));sys.exit(0 if d.get('ok') else 1)"
+            output/vault/certificate/asserted.tsv output/vault/certificate/derivations.tsv \
+            | tee output/vault/certificate/oo-cert.json
+          python3 -c "import json,sys;d=json.load(open('output/vault/certificate/oo-cert.json'));sys.exit(0 if d.get('ok') else 1)"
 
       # The digest and the two reports are small and travel with the release;
       # the full certificate (~300 MB) is an artefact a reviewer can pull.
@@ -213,17 +194,16 @@ jobs:
         with:
           name: ontology-certificate-reports
           path: |
-            output/certificate/certify.json
-            output/certificate/oo-cert.json
-            output/certificate/asserted.sha256
-            output/certificate/scope.tsv
+            output/vault/certificate/oo-cert.json
+            output/vault/certificate/asserted.sha256
+            output/vault/certificate/scope.tsv
           retention-days: ${{ env.ARTIFACT_RETENTION_DAYS }}
 
       - name: Upload derivation certificate
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: ontology-certificate
-          path: output/certificate/
+          path: output/vault/certificate/
           compression-level: 9
           retention-days: 7
 

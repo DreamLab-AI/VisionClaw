@@ -56,14 +56,14 @@ pub use visionclaw_domain::config::{
 // submodule path so `crate::config::physics::PhysicsSettings` still resolves.
 pub mod physics {
     pub use visionclaw_domain::types::physics_config::{
-        AutoBalanceConfig, AutoPauseConfig, ClusteringConfiguration, ConstraintSystem,
-        LegacyConstraintData, PhysicsSettings, PhysicsUpdate,
+        AutoBalanceConfig, AutoPauseConfig, ClusteringConfiguration, LegacyConstraintData,
+        PhysicsSettings, PhysicsUpdate,
     };
 }
 
 pub use physics::{
-    AutoBalanceConfig, AutoPauseConfig, ClusteringConfiguration, ConstraintSystem,
-    LegacyConstraintData, PhysicsSettings, PhysicsUpdate,
+    AutoBalanceConfig, AutoPauseConfig, ClusteringConfiguration, LegacyConstraintData,
+    PhysicsSettings, PhysicsUpdate,
 };
 
 // Re-export path_access traits

@@ -186,7 +186,9 @@ func _choose(ask: Ask, place: Place, boxes: Array[Vector4], delta: float, fresh:
 	var stays: bool = not fresh and (place.choice == NONE or (place.choice < most and _is_free(ask, boxes, place.choice, 0.0)))
 	if best < place.choice:
 		place.waited += delta
-		if stays and ask.first == 0 and place.waited < BETTER_AFTER_SEC:
+		# Every badge that has a place keeps it that long, the marked ones too. One that was left
+		# out and now goes first is shown at once.
+		if stays and (ask.first == 0 or place.choice != NONE) and place.waited < BETTER_AFTER_SEC:
 			return
 	else:
 		place.waited = 0.0

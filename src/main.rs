@@ -280,6 +280,33 @@ async fn main() -> std::io::Result<()> {
     )
     .inspect_err(|e| error!("Refusing to start: {e}"))?;
 
+    // ADR-2038 — boot-time effective-profile assertion, evaluated before any
+    // store is opened or the listener binds: the claim above writes only lock files.
+    // ADR-2026's `enforce_release_env_hygiene()` above covers
+    // three suspect variables and the argv flag; this covers the *whole*
+    // effective profile: the dev-token opt-in (ADR-2012), the RBAC report mode
+    // that a dated acknowledgement could otherwise activate in a release build,
+    // the dev-auth artefact identity (ADR-2037) and drift from the declared
+    // ADR-2027 profile. In a production artefact any finding exits(2) here, so
+    // a mis-promoted image never accepts a request; a development build logs
+    // and continues.
+    let boot_profile = {
+        use visionclaw_server::config::security_profile::{
+            assert_effective_profile_or_exit, BuildIdentity, EnvSnapshot,
+        };
+        let today = chrono::Utc::now().format("%Y-%m-%d").to_string();
+        assert_effective_profile_or_exit(
+            &EnvSnapshot::from_process(),
+            BuildIdentity::current(),
+            &today,
+        )
+    };
+    info!(
+        "main: effective security profile — {} (observed flags: {:?})",
+        boot_profile.summary(),
+        boot_profile.observed_flags
+    );
+
     // Record process start time for uptime reporting via /api/metrics
     let process_start_time = Instant::now();
 
@@ -855,32 +882,6 @@ async fn main() -> std::io::Result<()> {
         )
     };
 
-    // ADR-2038 — boot-time effective-profile assertion, evaluated BEFORE the
-    // listener binds. ADR-2026's `enforce_release_env_hygiene()` above covers
-    // three suspect variables and the argv flag; this covers the *whole*
-    // effective profile: the dev-token opt-in (ADR-2012), the RBAC report mode
-    // that a dated acknowledgement could otherwise activate in a release build,
-    // the dev-auth artefact identity (ADR-2037) and drift from the declared
-    // ADR-2027 profile. In a production artefact any finding exits(2) here, so
-    // a mis-promoted image never accepts a request; a development build logs
-    // and continues.
-    let boot_profile = {
-        use visionclaw_server::config::security_profile::{
-            assert_effective_profile_or_exit, BuildIdentity, EnvSnapshot,
-        };
-        let today = chrono::Utc::now().format("%Y-%m-%d").to_string();
-        assert_effective_profile_or_exit(
-            &EnvSnapshot::from_process(),
-            BuildIdentity::current(),
-            &today,
-        )
-    };
-    info!(
-        "main: effective security profile — {} (observed flags: {:?})",
-        boot_profile.summary(),
-        boot_profile.observed_flags
-    );
-
     info!("main: All services and actors initialized. Configuring HTTP server.");
     // RES-a: capture the harness handle before `app_state_data` moves into the
     // server factory closure, so the KG watchdog spawned below can reach it.
@@ -889,26 +890,14 @@ async fn main() -> std::io::Result<()> {
     // tap spawned below, before `app_state_data` moves into the closure.
     let tap_kpi_repo = app_state_data.sqlite_kpi_repository.clone();
     // Graph shares: one handler for every worker, over the durable share store. Shares that
-    // expired while the server was down are removed with their files before the first request.
-    match app_state_data
-        .share_repository
-        .remove_expired(chrono::Utc::now())
-        .await
-    {
-        Ok(paths) => {
-            for path in &paths {
-                if let Err(e) =
-                    visionclaw_server::services::share_contents::remove_stored(path.as_ref())
-                {
-                    warn!("main: failed to remove expired share file {}: {}", path, e);
-                }
-            }
-            if !paths.is_empty() {
-                info!("main: removed {} expired graph shares", paths.len());
-            }
-        }
-        Err(e) => warn!("main: expired-share sweep failed: {}", e),
-    }
+    // expired while the server was down are removed with their files before the first request,
+    // and the rest within an hour of expiring.
+    let share_repository = app_state_data.share_repository.clone();
+    visionclaw_server::services::share_contents::sweep_expired_shares(&share_repository).await;
+    visionclaw_server::services::share_contents::sweep_expired_shares_every(
+        share_repository,
+        std::time::Duration::from_secs(3600),
+    );
     let graph_export_data = web::Data::new(graph_export_handler::GraphExportHandler::new(
         app_state_data.data_dir.clone(),
         app_state_data.share_repository.clone(),

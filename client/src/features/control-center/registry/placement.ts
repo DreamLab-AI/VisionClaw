@@ -97,7 +97,7 @@ export const SECTION_DEFS: SectionDef[] = [
   {
     id: 'system',
     label: 'System',
-    description: 'How the app is running: performance, connection, account and sync, voice, and developer logging.',
+    description: 'How the app is running: performance, connection, account and sync, services, and developer logging.',
     hotkey: '7',
     subsections: ['Performance', 'Connection', 'Account & sync', 'Services', 'Developer'],
   },
@@ -150,8 +150,6 @@ export const SUBGROUP_PLACEMENT: Record<string, Placement> = {
   'atmosphere|Embedding Cloud': ['layers', 'Memory cloud'],
   'atmosphere|Memory Explorer': ['explore', 'Memory'],
 
-  'ai|PocketTts TTS': ['system', 'Services'],
-
   'system|Renderer': ['system', 'Performance'],
   'system|Authentication': ['system', 'Account & sync'],
   'system|Network': ['system', 'Connection'],
@@ -166,7 +164,6 @@ export const SUBGROUP_PLACEMENT: Record<string, Placement> = {
   'agents|Health': ['agents', 'Agent colours'],
 
   'provenance|Attribution': ['agents', 'Governance'],
-  'provenance|Governance Gates': ['agents', 'Governance'],
   'provenance|Timeline': ['agents', 'Governance › Timeline'],
 
   'graphView|Camera': ['explore', 'Camera'],
