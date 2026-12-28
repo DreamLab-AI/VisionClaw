@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use super::edge_csr::{build_csr_from_pairs, Csr};
-use super::hold_registry::{HoldRegistry, Release};
+use super::hold_registry::{Hold, HoldRegistry, Release};
 use super::saved_layout::{self, Places, SavedLayout};
 use super::shared::{GPUOperation, GPUState, SharedGPUContext};
 use crate::actors::messages::*;
@@ -3750,17 +3750,21 @@ impl Handler<PinNodePositions> for ForceComputeActor {
     }
 }
 
-/// A connection takes hold of nodes, or moves ones it holds. Last write wins.
+/// A connection takes hold of nodes, or moves ones it holds. A node in another's hand stays there.
 impl Handler<HoldNodes> for ForceComputeActor {
-    type Result = ();
+    type Result = MessageResult<HoldNodes>;
 
     fn handle(&mut self, msg: HoldNodes, _ctx: &mut Self::Context) -> Self::Result {
-        let mut changed = false;
+        let mut refused = Vec::new();
         for (id, p) in &msg.holds {
-            changed |= self.holds.hold(msg.holder, *id, *p, Instant::now());
+            match self.holds.hold(msg.holder, *id, *p, Instant::now()) {
+                Hold::Changed => self.pinned_mask_dirty = true,
+                Hold::Unchanged => {}
+                Hold::Refused => refused.push(*id),
+            }
         }
-        if changed {
-            self.pinned_mask_dirty = true;
+        if refused.len() == msg.holds.len() {
+            return MessageResult(refused);
         }
         // A standing reheat would keep injecting random velocity into every node for as long as
         // it lasts and fight the hand. `step_overrides` already withholds it during a hold;
@@ -3770,6 +3774,17 @@ impl Handler<HoldNodes> for ForceComputeActor {
         self.release_settle_until = None;
         // No step will show the move while the layout is frozen.
         self.publish_frozen_frame(false);
+        MessageResult(refused)
+    }
+}
+
+/// The same, with the answer sent apart, so that the sender keeps its place in the queue.
+impl Handler<AskHoldNodes> for ForceComputeActor {
+    type Result = ();
+
+    fn handle(&mut self, msg: AskHoldNodes, ctx: &mut Self::Context) -> Self::Result {
+        let MessageResult(refused) = self.handle(msg.hold, ctx);
+        let _ = msg.answer.send(refused); // the connection may be gone
     }
 }
 
@@ -4467,6 +4482,8 @@ pub(crate) enum ProbeDragState {
     Read,
     /// Clear the reheat so a later write shows whether it re-armed it.
     ClearReheat,
+    /// Be busy for so long: messages wait meanwhile.
+    Busy(std::time::Duration),
 }
 
 #[cfg(test)]
@@ -4492,6 +4509,9 @@ impl Handler<ProbeDragState> for ForceComputeActor {
         if matches!(m, ProbeDragState::ClearReheat) {
             self.reheat_factor = 0.0;
             self.stability_warmup_remaining = 0;
+        }
+        if let ProbeDragState::Busy(time) = m {
+            std::thread::sleep(time);
         }
         let mut pinned: Vec<u32> = self.holds.positions().keys().copied().collect();
         pinned.sort_unstable();
@@ -4679,28 +4699,23 @@ mod hold_physics_tests {
     }
 
     #[actix::test]
-    async fn the_last_write_wins_when_two_connections_grab_the_same_node() {
+    async fn the_first_keeps_a_node_that_two_connections_grab() {
         let a = ForceComputeActor::headless().start();
-        a.send(hold(1, 5)).await.unwrap();
-        a.send(hold(2, 5)).await.unwrap();
-        a.send(ReleaseNodes {
-            holder: 1,
+        let release = |holder| ReleaseNodes {
+            holder,
             nodes: vec![5],
-        })
-        .await
-        .unwrap();
-        assert_eq!(
-            read(&a).await.pinned,
-            vec![5],
-            "connection 1 no longer owns the node"
-        );
-        a.send(ReleaseNodes {
+        };
+        assert!(a.send(hold(1, 5)).await.unwrap().is_empty());
+        let both = HoldNodes {
             holder: 2,
-            nodes: vec![5],
-        })
-        .await
-        .unwrap();
-        assert!(read(&a).await.pinned.is_empty());
+            holds: vec![(5, [9.0; 3]), (6, [9.0; 3])],
+        };
+        assert_eq!(a.send(both).await.unwrap(), vec![5], "only 6 was free");
+        a.send(release(2)).await.unwrap();
+        assert_eq!(read(&a).await.pinned, vec![5, 6], "5 is not 2's to free");
+        a.send(release(1)).await.unwrap();
+        assert_eq!(read(&a).await.pinned, vec![6]);
+        assert!(a.send(hold(2, 5)).await.unwrap().is_empty(), "free again");
     }
 
     #[actix::test]

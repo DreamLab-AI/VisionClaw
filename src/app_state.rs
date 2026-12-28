@@ -1413,6 +1413,7 @@ impl AppState {
                 let manager = self.gpu_manager_addr.as_ref()?;
                 match manager
                     .send(crate::actors::messages::GetForceComputeActor)
+                    .timeout(std::time::Duration::from_secs(5))
                     .await
                 {
                     Ok(Ok(fresh)) => {

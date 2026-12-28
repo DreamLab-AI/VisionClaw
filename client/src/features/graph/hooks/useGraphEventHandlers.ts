@@ -12,6 +12,7 @@ import { useGraphInteraction } from '../../visualisation/hooks/useGraphInteracti
 import { startDragHeartbeat } from './dragHeartbeat';
 import { webSocketService } from '../../../store/websocketStore';
 import { useRoomStore } from '../../room-presence/roomStore';
+import type { LayoutWriteRefusedMessage } from '../../../types/websocketTypes';
 
 const logger = createLogger('useGraphEventHandlers');
 
@@ -51,11 +52,15 @@ export const useGraphEventHandlers = (
   });
 
   
+  /** The number a drag began with goes with it to its end: the server answers by it, and finds the page by its name. */
+  const numberOf = (nodeId: string | null): number | undefined =>
+    (dragDataRef.current.number ??= graphDataManager.nodeIdMap.get(nodeId!));
+
   const throttledWebSocketUpdate = useRef(
     throttle((nodeId: string, position: { x: number; y: number; z: number }) => {
 
       if (shouldSendPositionUpdates()) {
-        const numericId = graphDataManager.nodeIdMap.get(nodeId);
+        const numericId = numberOf(nodeId);
         if (numericId !== undefined && graphDataManager.webSocketService?.isReady()) {
           // The one drag frame: a JSON update for pin-at-position + fast-settle.
           graphDataManager.webSocketService.sendMessage('nodeDragUpdate', {
@@ -84,6 +89,7 @@ export const useGraphEventHandlers = (
   /** The hand is empty again. Tells the server nothing. */
   const letGo = useCallback(() => {
     stopHeartbeat();
+    throttledWebSocketUpdate.cancel(); // it would go out as part of the next drag
     useRoomStore.getState().setHeld(null);
     endInteraction(dragDataRef.current.nodeId);
 
@@ -98,7 +104,7 @@ export const useGraphEventHandlers = (
     dragDataRef.current.instanceId = null;
     dragDataRef.current.pendingUpdate = null;
     setDragState({ nodeId: null, instanceId: null });
-  }, [dragDataRef, endInteraction, onDragStateChange, setDragState]);
+  }, [dragDataRef, endInteraction, onDragStateChange, setDragState, throttledWebSocketUpdate]);
 
   // The server ends a connection's drags with it, and takes an update on the next one for a new drag.
   // So no grab outlives the connection it began on, or began without: the person takes the page again.
@@ -110,10 +116,18 @@ export const useGraphEventHandlers = (
       const changed = was !== undefined && was !== open;
       was = open;
       if (!changed || !dragDataRef.current.pointerDown) return;
-      throttledWebSocketUpdate.cancel();
       letGoRef.current();
     });
-  }, [dragDataRef, throttledWebSocketUpdate]);
+  }, [dragDataRef]);
+
+  // The server refused this grab, for one because somebody else holds the node (ADR-2169): it is not
+  // in the hand here either, or it would follow the pointer on this screen only.
+  useEffect(() => webSocketService.on('layoutWriteRefused', (data: unknown) => {
+    const { action, nodeId } = data as LayoutWriteRefusedMessage['data'];
+    const drag = dragDataRef.current;
+    if (!drag.isDragging || !action.startsWith('nodeDrag') || nodeId !== drag.number) return;
+    letGoRef.current();
+  }), [dragDataRef]);
 
   const handlePointerDown = useCallback((event: ThreeEvent<PointerEvent>) => {
     event.stopPropagation();
@@ -136,6 +150,7 @@ export const useGraphEventHandlers = (
       ...dragDataRef.current,
       pointerDown: true,
       nodeId: node.id,
+      number: undefined,
       page: pageNameOf(node),
       instanceId: instanceId,
       startPointerPos: new THREE.Vector2(event.nativeEvent.offsetX, event.nativeEvent.offsetY),
@@ -178,7 +193,7 @@ export const useGraphEventHandlers = (
         drag.isDragging = true;
         setDragState({ nodeId: drag.nodeId, instanceId: drag.instanceId });
 
-        const numericId = graphDataManager.nodeIdMap.get(drag.nodeId!);
+        const numericId = numberOf(drag.nodeId);
         if (numericId !== undefined) {
           // ADR-03 D7: pin state is server-authoritative; the websocket
           // `nodeDragStart` message below pins the node server-side.
@@ -249,7 +264,7 @@ export const useGraphEventHandlers = (
       const intersectionFound = raycaster.ray.intersectPlane(plane, intersection);
 
       if (intersectionFound && intersection) {
-        const numericId = graphDataManager.nodeIdMap.get(drag.nodeId!);
+        const numericId = numberOf(drag.nodeId);
         if (numericId !== undefined) {
           // ADR-03 D7: positions flow through the binary WebSocket protocol
           // (throttledWebSocketUpdate below); worker no longer owns positions.
@@ -292,13 +307,14 @@ export const useGraphEventHandlers = (
     if (drag.isDragging) {
       if (debugState.isEnabled()) logger.debug(`Drag ended for node ${drag.nodeId}`);
 
-      const numericId = graphDataManager.nodeIdMap.get(drag.nodeId!);
+      const numericId = numberOf(drag.nodeId);
       if (numericId !== undefined) {
         // ADR-03 D7: unpin is server-authoritative via the websocket
         // `nodeDragEnd` message below; graphWorkerProxy.unpinNode was removed.
         // try/catch: a failure here must never skip the state reset below —
         // an exception used to leave OrbitControls disabled and the drag stuck.
         try {
+          throttledWebSocketUpdate.flush(); // the node stays where it was let go
           // Notify server of drag end so it can unpin the node and run final settle
           if (graphDataManager.webSocketService?.isReady()) {
             graphDataManager.webSocketService.sendMessage('nodeDragEnd', {
@@ -325,7 +341,7 @@ export const useGraphEventHandlers = (
     if (debugState.isEnabled()) {
       logger.debug(`Ended interaction tracking for node ${drag.nodeId}`);
     }
-  }, [displayNodes, dragDataRef, letGo, onNodeSelect]);
+  }, [displayNodes, dragDataRef, letGo, onNodeSelect, throttledWebSocketUpdate]);
 
   // Global pointer up listener as safety net
   // Ensures drag ends even if pointer is released outside the canvas
