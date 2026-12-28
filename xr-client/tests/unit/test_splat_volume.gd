@@ -921,3 +921,38 @@ func test_a_grant_that_comes_back_mid_dim_brightens_from_where_it_was() -> void:
 	for _i: int in ceili(SplatVolume.EASE_SEC / DT) + 2:
 		sv.update_splat(DT)
 	assert_eq(sv.fade_alpha, 1.0)
+
+
+func test_a_larger_variant_dropped_while_waiting_does_not_leave_the_scene_dark() -> void:
+	var s := _drawn_at_tier_three()
+	var sv: Node3D = s["sv"]
+	var fp: FakePass = s["pass"]
+	fp.caps = {"splat_tier": 1}
+	_until(sv, func() -> bool: return sv.loaded_tier == 1 and not sv.is_fading(), "down to tier 1")
+	fp.caps = {"splat_tier": 3}
+	_until(sv, func() -> bool: return not sv._pending.is_empty(), "the larger variant waiting to land")
+	fp.caps = {"splat_tier": 1}
+	sv.update_splat(DT)
+	assert_true(sv._pending.is_empty(), "precondition: it was let go")
+	_until(sv, func() -> bool: return sv.is_drawing() and not sv.is_fading(), "drawn again at the grant")
+	assert_eq(sv.fade_alpha, 1.0)
+	fp.caps = {"splat_tier": 3}
+	_until(sv, func() -> bool: return sv.loaded_tier == 3 and not sv.is_fading(), "and the larger one when it returns")
+
+
+# Tier 2 drawn with tier 3 waiting, and the grant falls below both.
+func test_a_grant_that_falls_below_a_waiting_variant_and_returns_is_drawn_again() -> void:
+	var s := _scene(2)
+	var sv: Node3D = s["sv"]
+	var fp: FakePass = s["pass"]
+	_climb(sv, 3)
+	_load(sv)
+	_until(sv, func() -> bool: return sv.loaded_tier == 2 and sv.is_drawing() and not sv.is_fading(), "tier 2")
+	fp.caps = {"splat_tier": 3}
+	_until(sv, func() -> bool: return not sv._pending.is_empty(), "tier 3 waiting to land")
+	fp.caps = {"splat_tier": 1}
+	sv.update_splat(DT)
+	_until(sv, func() -> bool: return sv.loaded_tier == 1 and sv.is_drawing() and not sv.is_fading(), "drawn at tier 1")
+	fp.caps = {"splat_tier": 3}
+	_until(sv, func() -> bool: return sv.loaded_tier == 3 and sv.is_drawing() and not sv.is_fading(), "and at tier 3 again")
+	assert_eq(sv.fade_alpha, 1.0)
