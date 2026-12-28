@@ -148,7 +148,8 @@ impl ParticleField {
             let max_dist_sq = SPAWN_RADIUS * SPAWN_RADIUS * 1.5;
 
             if dist_sq > max_dist_sq {
-                let factor = 0.98;
+                // 2% a frame at 60 fps, and the same in a second at any other rate.
+                let factor = 0.98f32.powf(dt * 60.0);
                 self.positions[idx] *= factor;
                 self.positions[idx + 1] *= factor;
                 self.positions[idx + 2] *= factor;
@@ -219,5 +220,31 @@ impl ParticleField {
     /// Current particle count.
     pub fn particle_count(&self) -> usize {
         self.count
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Where one particle that started beyond the soft boundary is a fifth of a second later, still on its way back.
+    fn distance_on_the_way_back(fps: u32) -> f32 {
+        let mut field = ParticleField::new(1);
+        field.positions.copy_from_slice(&[SPAWN_RADIUS * 2.0, 0.0, 0.0]);
+        field.velocities.fill(0.0);
+        for _ in 0..fps / 5 {
+            field.update(1.0 / fps as f32, 0.0, 0.0, 30.0);
+        }
+        field.positions.iter().map(|v| v * v).sum::<f32>().sqrt()
+    }
+
+    #[test]
+    fn the_pull_back_from_the_boundary_does_not_depend_on_the_frame_rate() {
+        let at_60 = distance_on_the_way_back(60);
+        assert!(at_60 < SPAWN_RADIUS * 1.6, "it is pulled back: {at_60}");
+        for fps in [30, 120] {
+            let there = distance_on_the_way_back(fps);
+            assert!((there - at_60).abs() < 1.0, "{fps} fps: {there}, at 60: {at_60}");
+        }
     }
 }
