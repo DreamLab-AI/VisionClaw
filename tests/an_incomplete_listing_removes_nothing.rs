@@ -418,3 +418,60 @@ async fn a_file_that_gives_way_and_cannot_be_read_is_on_record_as_unread() {
     let stats = h.sync_without(&[], false).await;
     assert_eq!(stats.unread_pages, 0);
 }
+
+/// What reaches the log at info level and above.
+struct Heard(Mutex<Vec<String>>);
+
+impl log::Log for Heard {
+    fn enabled(&self, metadata: &log::Metadata) -> bool {
+        metadata.level() <= log::Level::Info
+    }
+    fn log(&self, record: &log::Record) {
+        if self.enabled(record.metadata()) {
+            self.0.lock().unwrap().push(record.args().to_string());
+        }
+    }
+    fn flush(&self) {}
+}
+
+/// ADR-2040: a page that cannot be read may be a private one, so its name is in the answer of
+/// the sync and at debug level, and nowhere else in the log.
+#[actix_rt::test]
+async fn the_log_names_no_page_that_cannot_be_read() {
+    static HEARD: Heard = Heard(Mutex::new(Vec::new()));
+    log::set_logger(&HEARD).unwrap();
+    log::set_max_level(log::LevelFilter::Info);
+
+    let unreadable = |h: &Harness, path: &str| {
+        h.source.unreadable.lock().unwrap().insert(path.into());
+    };
+    // Only what is said while a page cannot be read.
+    let forget = || HEARD.0.lock().unwrap().clear();
+
+    // Two files of one node.
+    let (holder, other) = (
+        "knowledge/Quiet/Marigold.md",
+        "knowledge/Quiet___Marigold.md",
+    );
+    let shared = Harness::synced(&[(holder, PRIVATE), (other, PRIVATE)]).await;
+    shared.write(holder, &public("One."));
+    shared.write(other, &public("Two."));
+    shared.sync_without(&["knowledge/Stays.md"], false).await;
+    // An unlisted knowledge page whose working twin changed.
+    let (ours, twin) = ("knowledge/Marigold Two.md", "working/Marigold Two.md");
+    let paired = Harness::synced(&[(ours, &public("Ours.")), (twin, &public("Twin."))]).await;
+    paired.write(twin, &public("Twin, again."));
+
+    forget();
+    unreadable(&shared, holder);
+    unreadable(&shared, other);
+    let stats = shared.sync_without(&[], false).await;
+    assert!(stats.unread_pages > 0, "{stats:?}");
+    unreadable(&paired, ours);
+    paired.sync_without(&[ours], false).await;
+
+    let heard = HEARD.0.lock().unwrap();
+    let named: Vec<&String> = heard.iter().filter(|l| l.contains("Marigold")).collect();
+    assert!(named.is_empty(), "{named:?}");
+    assert!(heard.iter().any(|l| l.contains("could not be")));
+}

@@ -302,6 +302,10 @@ A full sync empties the graph but keeps the recorded page markers. If the server
 
 Tests: `an_ordinary_sync_finishes_a_full_one_that_was_stopped` in `tests/corpus_local_sync.rs`, `an_unlisted_page_comes_back_after_a_full_sync_that_was_stopped` in `tests/an_incomplete_listing_removes_nothing.rs`.
 
+## Note — 2026-12-28: log lines above debug name no page, and a bare scheme is no class
+
+The corpus sync, the page parser and the file mirror now name a page or a path only at debug level. `is_class_marker` refuses `https://` and `http://` with nothing after them; its length test was true for any `https://`.
+
 ## Last check
 
 **Checked clause by clause on 2026-12-26 at `2092e3cfe`.** **The code differs from this record in the points below.** 14 clauses hold, 2 differ, 0 cannot be shown from the source, 5 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.

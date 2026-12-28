@@ -992,7 +992,8 @@ impl GitHubSyncService {
                 true
             }
             Err(e) => {
-                error!("Withdrawing held-back pages failed: {}", e);
+                error!("Withdrawing held-back pages failed");
+                debug!("Withdrawing held-back pages failed: {}", e);
                 stats
                     .errors
                     .push(format!("withdraw held-back pages: {}", e));
@@ -1811,7 +1812,8 @@ impl GitHubSyncService {
             let content = match self.source.fetch_page(f).await {
                 Ok(c) => c,
                 Err(e) => {
-                    warn!(
+                    warn!("[DecisionElevation] a decision page could not be fetched");
+                    debug!(
                         "[DecisionElevation] fetch decision page '{}' failed: {}",
                         f.path, e
                     );
@@ -2363,7 +2365,8 @@ impl GitHubSyncService {
         match self.source.fetch_page(&page).await {
             Ok(content) => Some(gate.admits(&content, path)),
             Err(e) => {
-                warn!("Error fetching {}: {}", path, e);
+                warn!("A knowledge page could not be fetched");
+                debug!("Error fetching {}: {}", path, e);
                 None
             }
         }
@@ -2389,7 +2392,8 @@ impl GitHubSyncService {
                 (gate.standing(&content, path), Some(names))
             }
             Err(e) => {
-                warn!("A file that shares its node could not be fetched: {}", e);
+                warn!("A file that shares its node could not be fetched");
+                debug!("A file that shares its node could not be fetched: {}", e);
                 (Standing::Unreadable, None)
             }
         }
