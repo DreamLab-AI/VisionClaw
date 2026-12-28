@@ -187,3 +187,7 @@ duplication is on the other side.
 ## Note — 2026-12-28: public parents come first under the cap
 
 Of a class's inferred parents, pairs whose two ends are both public take the places under the per-child cap first, in the same id order as before, then the others. Visibility is `node_is_visible(node, None)`. The next ordinary sync that writes these links applies it; no forced full sync is needed.
+
+## Note — 2026-12-28: stored inferred links converge
+
+A stored inferred link no longer counts as asserted. Each sync writes the selected links and removes the stored inferred links that are no longer selected, and nothing else; it removes nothing after an incomplete listing or without a closure. Before this, each sync added up to eight more parents to a class that had more than the cap. The next ordinary sync brings a store back to the cap.

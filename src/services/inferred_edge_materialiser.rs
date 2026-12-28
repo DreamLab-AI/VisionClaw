@@ -57,12 +57,15 @@ pub fn build_inferred_edge(child: u32, parent: u32) -> Edge {
 }
 
 /// Asserted node-pair membership set (BOTH directions) over the current graph
-/// edges — the "minus asserted" guard. Built from ALL edges (not just hierarchy)
+/// edges — the "minus asserted" guard. Built from all edges that are not inferred
+/// (not just hierarchy)
 /// so a materialised inferred edge never duplicates the geometry of ANY existing
 /// edge between the same nodes.
 pub fn asserted_pairs(edges: &[Edge]) -> HashSet<(u32, u32)> {
     let mut set = HashSet::with_capacity(edges.len() * 2);
-    for e in edges {
+    // An earlier sync's inferred link is not an assertion: counted as one it
+    // would leave its place under the cap free, and the links would pile up.
+    for e in edges.iter().filter(|e| !edge_is_inferred(e)) {
         set.insert((e.source, e.target));
         set.insert((e.target, e.source));
     }
