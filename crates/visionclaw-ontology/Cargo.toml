@@ -52,7 +52,7 @@ oxigraph = { version = "0.4" }
 # Test-only: the crate's existing `#[tokio::test]` units need the macro +
 # multi-thread runtime, which the production dependency intentionally omits.
 # Scoped to dev so the production dep surface is unchanged.
-tokio = { version = "1", features = ["macros", "rt", "rt-multi-thread"] }
+tokio = { version = "1", features = ["macros", "rt", "rt-multi-thread", "time"] }
 
 [features]
 default = []
