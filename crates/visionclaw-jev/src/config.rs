@@ -8,29 +8,34 @@
 //! With nothing set every item is off.
 //!
 //! Everything reads through a lookup closure so tests never touch the process
-//! environment. Resolution order (first match wins):
+//! environment.
+//!
+//! ## Where text may go
+//!
+//! No item's payload is known to be public: it is private memory, graph or
+//! corpus content, a command somebody typed, or the state of this deployment.
+//! So none of it goes to the cloud vendor (ADR-2148), and every item runs only
+//! against a backend that the operator has **declared local**. Resolution order
+//! (first match wins):
 //!
 //! 1. `VISIONCLAW_JEV_ENDPOINT` (+ `VISIONCLAW_JEV_MODEL`, and the key read
-//!    from the env var *named* by `VISIONCLAW_JEV_KEY_ENV`);
+//!    from the env var *named* by `VISIONCLAW_JEV_KEY_ENV`), declared local
+//!    with `VISIONCLAW_JEV_LOCAL=1`;
 //! 2. `AGENTBOX_SYSTEM_ONE_ENDPOINT` + `AGENTBOX_SYSTEM_ONE_MODEL` when
-//!    `AGENTBOX_SYSTEM_ONE_PROXY=1` (the agentbox loopback proxy holds the
-//!    vendor key, so **no** Authorization header is sent);
-//! 3. `https://api.typesafe.ai/v1/systemone`, model `jev-latest`, bearer
-//!    `$TYPESAFE_API_KEY`, only if that key is set;
-//! 4. otherwise Jev is unavailable ([`crate::Fallback::NoEndpoint`]).
+//!    `AGENTBOX_SYSTEM_ONE_PROXY=1` (the agentbox loopback proxy holds any
+//!    backend key, so **no** Authorization header is sent), declared local with
+//!    `AGENTBOX_SYSTEM_ONE_BACKEND_LOCAL=1` or `VISIONCLAW_JEV_LOCAL=1`;
+//! 3. otherwise Jev is unavailable ([`crate::Fallback::NoEndpoint`]).
 //!
-//! A **local-only** item (its payload is private memory, graph or corpus
-//! content) refuses steps 2 and 3 unless the endpoint is declared local with
-//! `AGENTBOX_SYSTEM_ONE_BACKEND_LOCAL=1` or `VISIONCLAW_JEV_LOCAL=1`. An
-//! endpoint named explicitly in step 1 is the operator's own declaration and
-//! is accepted.
+//! The vendor's own host is refused at either step, whatever is declared. There
+//! is no override.
 
 use std::time::Duration;
 
 use crate::Fallback;
 
-/// The public TypeSafe endpoint used by step 3.
-pub const DEFAULT_ENDPOINT: &str = "https://api.typesafe.ai/v1/systemone";
+/// The cloud vendor's domain. No request is sent to it or to a host under it.
+const VENDOR_DOMAIN: &str = "typesafe.ai";
 /// The default model alias.
 pub const DEFAULT_MODEL: &str = "jev-latest";
 /// Default acceptance threshold for annotate / suggest decisions.
@@ -135,23 +140,6 @@ impl Item {
             Item::NlqPlan => "VISIONCLAW_JEV_NLQ_PLAN",
         }
     }
-
-    /// Whether the payload is private content, so only a declared-local
-    /// endpoint may receive it (steps 2 and 3 are refused otherwise).
-    ///
-    /// Memory, ontology-patch, ingest-page and proposal content all come from
-    /// the private graph/corpus. Health triage sends sanitised canary results.
-    ///
-    /// The seven client and graph-command items (settings, command bar,
-    /// palette, edge meaning, NLQ) send short command text or one
-    /// evidence sentence and are not local-only; the docs list exactly what
-    /// leaves for each.
-    pub fn local_only(self) -> bool {
-        matches!(
-            self,
-            Item::MemoryRerank | Item::PatchRank | Item::IngestSuggest | Item::ProposalTriage
-        )
-    }
 }
 
 /// Where a resolved endpoint came from.
@@ -161,8 +149,6 @@ pub enum Source {
     Config,
     /// The agentbox loopback proxy.
     AgentboxProxy,
-    /// The public TypeSafe API with `TYPESAFE_API_KEY`.
-    TypeSafe,
 }
 
 /// A usable endpoint.
@@ -261,6 +247,18 @@ pub fn systemone_url(base: &str) -> String {
     }
 }
 
+/// Whether text may be sent to `url`: it has a host, and the host is not the
+/// cloud vendor's.
+fn off_the_vendor(url: &str) -> bool {
+    let Ok(url) = reqwest::Url::parse(url) else {
+        return false;
+    };
+    url.host_str().is_some_and(|host| {
+        let host = host.trim_end_matches('.').to_ascii_lowercase();
+        host != VENDOR_DOMAIN && !host.ends_with(&format!(".{VENDOR_DOMAIN}"))
+    })
+}
+
 /// The per-call deadline: `VISIONCLAW_JEV_TIMEOUT_MS`, clamped to
 /// [`MIN_TIMEOUT_MS`]..=[`MAX_TIMEOUT_MS`]; unparsable falls back to the default.
 pub fn timeout(lookup: &dyn Fn(&str) -> Option<String>) -> Duration {
@@ -298,18 +296,18 @@ pub fn count(
 /// # Errors
 ///
 /// [`Fallback::FlagOff`] when the item is not enabled; [`Fallback::NoEndpoint`]
-/// when nothing resolves (including a local-only item whose only candidate
-/// endpoint is not declared local).
+/// when no backend declared local resolves.
 pub fn resolve(item: Item, lookup: &dyn Fn(&str) -> Option<String>) -> Result<Resolved, Fallback> {
     if !enabled(item, lookup) {
         return Err(Fallback::FlagOff);
     }
     let timeout = timeout(lookup);
-    // `VISIONCLAW_JEV_ALLOW_CLOUD=1` is the operator's explicit acceptance that
-    // a local-only item may use a non-local endpoint (allow_cloud).
-    let declared_local = truthy(lookup("AGENTBOX_SYSTEM_ONE_BACKEND_LOCAL"))
-        || truthy(lookup("VISIONCLAW_JEV_LOCAL"))
-        || truthy(lookup("VISIONCLAW_JEV_ALLOW_CLOUD"));
+    let declared = truthy(lookup("VISIONCLAW_JEV_LOCAL"));
+    let usable = |url: String, declared_local: bool| {
+        (declared_local && off_the_vendor(&url))
+            .then_some(url)
+            .ok_or(Fallback::NoEndpoint)
+    };
 
     // 1. explicit config
     if let Some(endpoint) = non_empty(lookup("VISIONCLAW_JEV_ENDPOINT")) {
@@ -323,16 +321,13 @@ pub fn resolve(item: Item, lookup: &dyn Fn(&str) -> Option<String>) -> Result<Re
             None => None,
         };
         return Ok(Resolved {
-            url: systemone_url(&endpoint),
+            url: usable(systemone_url(&endpoint), declared)?,
             model: non_empty(lookup("VISIONCLAW_JEV_MODEL"))
                 .unwrap_or_else(|| DEFAULT_MODEL.into()),
             bearer,
             source: Source::Config,
             timeout,
         });
-    }
-    if item.local_only() && !declared_local {
-        return Err(Fallback::NoEndpoint);
     }
     // 2. agentbox loopback proxy: no Authorization header
     if truthy(lookup("AGENTBOX_SYSTEM_ONE_PROXY")) {
@@ -342,24 +337,15 @@ pub fn resolve(item: Item, lookup: &dyn Fn(&str) -> Option<String>) -> Result<Re
             non_empty(lookup("AGENTBOX_SYSTEM_ONE_MODEL"))
                 .or_else(|| non_empty(lookup("AGENTBOX_SKILL_ROUTE_MODEL"))),
         ) {
+            let declared = declared || truthy(lookup("AGENTBOX_SYSTEM_ONE_BACKEND_LOCAL"));
             return Ok(Resolved {
-                url: systemone_url(&endpoint),
+                url: usable(systemone_url(&endpoint), declared)?,
                 model,
                 bearer: None,
                 source: Source::AgentboxProxy,
                 timeout,
             });
         }
-    }
-    // 3. the public API, only with a key
-    if let Some(key) = non_empty(lookup("TYPESAFE_API_KEY")) {
-        return Ok(Resolved {
-            url: DEFAULT_ENDPOINT.into(),
-            model: DEFAULT_MODEL.into(),
-            bearer: Some(key),
-            source: Source::TypeSafe,
-            timeout,
-        });
     }
     Err(Fallback::NoEndpoint)
 }
@@ -456,6 +442,7 @@ mod tests {
     fn the_flag_of_a_deleted_item_is_ignored() {
         let with = |extra: &[(&'static str, &'static str)]| {
             let mut pairs = vec![(MASTER_FLAG, "1"), ("VISIONCLAW_JEV_ENDPOINT", "http://e")];
+            pairs.push(("VISIONCLAW_JEV_LOCAL", "1"));
             pairs.extend_from_slice(extra);
             env(&pairs)
         };
@@ -482,40 +469,12 @@ mod tests {
             (MASTER_FLAG, "1"),
             ("VISIONCLAW_JEV_ENDPOINT", "http://e"),
             ("VISIONCLAW_JEV_KEY_ENV", "MY_KEY"),
+            ("VISIONCLAW_JEV_LOCAL", "1"),
             ("MY_KEY", "s3"),
         ]);
         let r = resolve(Item::CommandIntent, &e).unwrap();
         assert_eq!(r.bearer.as_deref(), Some("s3"));
         assert!(!format!("{r:?}").contains("s3"));
-    }
-
-    #[test]
-    fn only_the_private_content_items_are_local_only() {
-        let local: Vec<Item> = Item::ALL
-            .iter()
-            .copied()
-            .filter(|i| i.local_only())
-            .collect();
-        assert_eq!(
-            local,
-            vec![
-                Item::MemoryRerank,
-                Item::PatchRank,
-                Item::IngestSuggest,
-                Item::ProposalTriage
-            ]
-        );
-        // A vendor key alone serves the others when the master flag is on, and
-        // never serves a local-only item.
-        let e = env(&[(MASTER_FLAG, "1"), ("TYPESAFE_API_KEY", "tk")]);
-        for item in Item::ALL {
-            let r = resolve(item, &e);
-            if item.local_only() {
-                assert_eq!(r, Err(Fallback::NoEndpoint), "{item:?}");
-            } else {
-                assert_eq!(r.unwrap().source, Source::TypeSafe, "{item:?}");
-            }
-        }
     }
 
     #[test]
@@ -528,6 +487,7 @@ mod tests {
                 "http://127.0.0.1:8097/v1/systemone",
             ),
             ("AGENTBOX_SKILL_ROUTE_MODEL", "jev-latest"),
+            ("AGENTBOX_SYSTEM_ONE_BACKEND_LOCAL", "1"),
         ]);
         let r = resolve(Item::HealthTriage, &e).unwrap();
         assert_eq!(r.source, Source::AgentboxProxy);
@@ -566,6 +526,7 @@ mod tests {
             ("VISIONCLAW_JEV_MODEL", "jev-1.14.0"),
             ("VISIONCLAW_JEV_KEY_ENV", "MY_KEY"),
             ("MY_KEY", "secret"),
+            ("VISIONCLAW_JEV_LOCAL", "1"),
             ("TYPESAFE_API_KEY", "other"),
             ("AGENTBOX_SYSTEM_ONE_PROXY", "1"),
             ("AGENTBOX_SYSTEM_ONE_ENDPOINT", "http://p"),
@@ -614,36 +575,10 @@ mod tests {
     }
 
     #[test]
-    fn typesafe_needs_a_key_and_uses_bearer() {
-        let e = env(&[
-            ("VISIONCLAW_JEV_HEALTH_TRIAGE", "1"),
-            ("TYPESAFE_API_KEY", "tk"),
-        ]);
-        let r = resolve(Item::HealthTriage, &e).unwrap();
-        assert_eq!(r.url, DEFAULT_ENDPOINT);
-        assert_eq!(r.model, DEFAULT_MODEL);
-        assert_eq!(r.bearer.as_deref(), Some("tk"));
-    }
-
-    #[test]
-    fn local_only_items_refuse_proxy_and_typesafe_unless_declared_local() {
-        for item in [
-            Item::MemoryRerank,
-            Item::PatchRank,
-            Item::IngestSuggest,
-            Item::ProposalTriage,
-        ] {
-            let flag = item.flag_var();
+    fn a_declared_local_backend_serves_every_item() {
+        for item in Item::ALL {
             let e = env(&[
-                (flag, "1"),
-                ("TYPESAFE_API_KEY", "tk"),
-                ("AGENTBOX_SYSTEM_ONE_PROXY", "1"),
-                ("AGENTBOX_SYSTEM_ONE_ENDPOINT", "http://p"),
-                ("AGENTBOX_SYSTEM_ONE_MODEL", "m"),
-            ]);
-            assert_eq!(resolve(item, &e), Err(Fallback::NoEndpoint), "{item:?}");
-            let e = env(&[
-                (flag, "1"),
+                (item.flag_var(), "1"),
                 ("VISIONCLAW_JEV_LOCAL", "1"),
                 ("AGENTBOX_SYSTEM_ONE_PROXY", "1"),
                 ("AGENTBOX_SYSTEM_ONE_ENDPOINT", "http://p"),
@@ -653,22 +588,56 @@ mod tests {
         }
     }
 
+    /// Owner ruling 2026-12-28: text that is not already public never goes to
+    /// the cloud vendor. No item's payload is marked public, so every item needs
+    /// a backend declared local, and the vendor's own host is never one.
     #[test]
-    fn allow_cloud_is_the_explicit_override_for_local_only_items() {
-        let e = env(&[
-            ("VISIONCLAW_JEV_PATCH_RANK", "1"),
-            ("TYPESAFE_API_KEY", "tk"),
-        ]);
-        assert_eq!(resolve(Item::PatchRank, &e), Err(Fallback::NoEndpoint));
-        let e = env(&[
-            ("VISIONCLAW_JEV_PATCH_RANK", "1"),
-            ("TYPESAFE_API_KEY", "tk"),
-            ("VISIONCLAW_JEV_ALLOW_CLOUD", "1"),
-        ]);
-        assert_eq!(
-            resolve(Item::PatchRank, &e).unwrap().source,
-            Source::TypeSafe
-        );
+    fn no_item_reaches_the_cloud_vendor_or_an_undeclared_backend() {
+        let proxy = [
+            ("AGENTBOX_SYSTEM_ONE_PROXY", "1"),
+            ("AGENTBOX_SYSTEM_ONE_ENDPOINT", "http://proxy:8094"),
+            ("AGENTBOX_SYSTEM_ONE_MODEL", "m"),
+        ];
+        let vendor = |url: &'static str| {
+            vec![
+                ("VISIONCLAW_JEV_ENDPOINT", url),
+                ("VISIONCLAW_JEV_LOCAL", "1"),
+            ]
+        };
+        let refused: Vec<Vec<(&str, &str)>> = vec![
+            vec![("TYPESAFE_API_KEY", "tk")],
+            vec![
+                ("TYPESAFE_API_KEY", "tk"),
+                ("VISIONCLAW_JEV_ALLOW_CLOUD", "1"),
+            ],
+            proxy.to_vec(),
+            [&proxy[..], &[("VISIONCLAW_JEV_ALLOW_CLOUD", "1")]].concat(),
+            vec![("VISIONCLAW_JEV_ENDPOINT", "http://somewhere:8097")],
+            vendor("https://api.typesafe.ai/v1/systemone"),
+            vendor("https://API.TypeSafe.AI./v1/systemone"),
+            vendor("https://user@api.typesafe.ai:443"),
+            vendor("api.typesafe.ai"),
+            [
+                &vendor("http://ok")[1..],
+                &[
+                    ("AGENTBOX_SYSTEM_ONE_PROXY", "1"),
+                    ("AGENTBOX_SYSTEM_ONE_ENDPOINT", "https://api.typesafe.ai"),
+                    ("AGENTBOX_SYSTEM_ONE_MODEL", "m"),
+                ],
+            ]
+            .concat(),
+        ];
+        for item in Item::ALL {
+            for pairs in &refused {
+                let mut pairs = pairs.clone();
+                pairs.push((MASTER_FLAG, "1"));
+                assert_eq!(
+                    resolve(item, &env(&pairs)),
+                    Err(Fallback::NoEndpoint),
+                    "{item:?} {pairs:?}"
+                );
+            }
+        }
     }
 
     #[test]

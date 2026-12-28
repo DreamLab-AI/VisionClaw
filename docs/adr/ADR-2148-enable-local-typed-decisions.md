@@ -16,6 +16,8 @@ repo: visionclaw
 
 # ADR-2148 — Enable local typed decisions and expose reviewed edge suggestions
 
+> **Current state, 2026-12-28.** VisionClaw sends no text to the cloud vendor: see the amendment of 2026-12-28. The note below stands for the address.
+>
 > **Current state, 2026-12-21.** **Do not point typed decisions at `agentbox:8094`.** Agentbox was retired on 19 December 2026. The successor is `systemone:8097` (the operator's deployment repository, `services/system-one`), which sends requests to a cloud vendor (TypeSafe) by default, with local Laya as the fallback. Whether VisionClaw switches to it, and whether it may use the cloud backend, waits for the owner; `env.example` and the Compose defaults still name the old address and were not changed. `live` in the header rests on calls through the retired address. This is a recommendation, applied under the owner's general instruction; the owner may reverse it.
 
 ## Context
@@ -108,6 +110,27 @@ advisory behaviour this record decides. Usefulness still awaits calibration (`re
 Reviewed the governed-path delta through `a45077526e9bad84163ccd0883c2fd1ff8a9378a`. `docker-compose.unified.yml` gains one environment default on the dev service, `ONTOLOGY_PULL_URL: "${ONTOLOGY_PULL_URL:-file:///vault/.ontology-release/current}"` (`:134`), with its comment (ADR-2106 amendment 2026-11-16). No service, profile, port, mount, build target or image changes. The Jev variables and the owner ruling recorded above are untouched. Decision intact.
 
 Re-verified 2026-11-17 at c143ef890: `docker-compose.unified.yml` dev service: `VISIONCLAW_DEV_MODE` default `:-0` and dev ports bound to `${VISIONCLAW_BIND:-127.0.0.1}`; the System One and JEV variables are untouched; this record makes no claim about it.
+
+## Amendment (2026-12-28): no text goes to the cloud vendor
+
+Owner decision, 2026-12-28: text that is not already public does not go to the cloud
+vendor; the local backend is used for it. No VisionClaw item marks its payload as
+public, so the rule covers all eleven (the two "local-only" classes are gone):
+
+- every item resolves only a backend declared local (`VISIONCLAW_JEV_LOCAL=1`, or for
+  the proxy route `AGENTBOX_SYSTEM_ONE_BACKEND_LOCAL=1`);
+- a host under `typesafe.ai` is refused whatever is declared;
+- the direct `TYPESAFE_API_KEY` route and the `VISIONCLAW_JEV_ALLOW_CLOUD` override are
+  deleted.
+
+This replaces, for VisionClaw, the cloud default of the 2026-10-30 amendment. With the
+Compose defaults (`AGENTBOX_SYSTEM_ONE_BACKEND_LOCAL=0`) every item takes its non-judge
+fallback until a local backend is declared. The declaration is the operator's word: the
+server cannot see what a proxy forwards to. loom and codescape are other code and are not
+changed by this. Tested by `no_item_reaches_the_cloud_vendor_or_an_undeclared_backend`
+(`crates/visionclaw-jev/src/config.rs`) and
+`the_compose_defaults_send_nothing_until_a_backend_is_declared_local`
+(`crates/visionclaw-jev/tests/deployment.rs`).
 
 ## Last check
 
