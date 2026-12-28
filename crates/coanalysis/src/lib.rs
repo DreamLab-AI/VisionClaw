@@ -27,6 +27,11 @@
 //! * [`view`] is all that a method may see of one item.
 //! * [`balance`] and [`residue`] are the leak checks 7.1 and 7.3.
 //!
+//! Two more are as free of the corpus:
+//!
+//! * [`methods`] has the simple methods of section 6.
+//! * [`gapclf`] has the gap classifier of section 7.2.
+//!
 //! Nothing here writes to the corpus.
 
 #![forbid(unsafe_code)]
@@ -37,8 +42,10 @@ pub mod census;
 pub mod communities;
 pub mod corpus;
 pub mod eligible;
+pub mod gapclf;
 pub mod inferred;
 pub mod matching;
+pub mod methods;
 pub mod names;
 pub mod report;
 pub mod residue;
