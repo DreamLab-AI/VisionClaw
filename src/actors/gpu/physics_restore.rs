@@ -723,11 +723,8 @@ mod usable_physics_tests {
     fn a_write_keeps_the_row_before_it_changes_anything() {
         let routes = include_str!("../../settings/api/settings_routes.rs");
         for (name, first_change) in [
-            ("async fn apply_physics_patch(", ".send(UpdateSettings {"),
-            (
-                "pub async fn reset_layout(",
-                "apply_ontology_constraint_policy(",
-            ),
+            ("async fn apply_physics_patch(", "commit_physics("),
+            ("pub async fn reset_layout(", "reset_physics("),
         ] {
             let from = routes.find(name).unwrap();
             let body = &routes[from..from + routes[from..].find("\n}\n").unwrap()];
