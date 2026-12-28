@@ -26,24 +26,6 @@ export interface VisualAnalyticsParams {
   gpu_acceleration: boolean;
 }
 
-export interface ConstraintSet {
-  node_constraints: Array<{
-    node_id: string;
-    fixed_position?: { x: number; y: number; z?: number };
-    movement_bounds?: { min_x: number; max_x: number; min_y: number; max_y: number };
-  }>;
-  edge_constraints: Array<{
-    edge_id: string;
-    target_length?: number;
-    strength?: number;
-  }>;
-  global_constraints: {
-    max_iterations: number;
-    convergence_threshold: number;
-    cooling_factor: number;
-  };
-}
-
 export interface AnalysisTask {
   task_id: string;
   task_type: 'structural' | 'semantic' | 'clustering' | 'community';
@@ -162,45 +144,6 @@ export class AnalyticsAPI {
       return true;
     } catch (error) {
       logger.error('Failed to update analytics parameters:', createErrorMetadata(error));
-      throw error;
-    }
-  }
-
-  
-  public async getConstraints(): Promise<ConstraintSet> {
-    try {
-      const response = await unifiedApiClient.getData<{
-        success: boolean;
-        constraints: ConstraintSet;
-        error?: string;
-      }>('/analytics/constraints');
-
-      if (!response.success) {
-        throw new Error(response.error || 'Failed to fetch constraints');
-      }
-
-      return response.constraints;
-    } catch (error) {
-      logger.error('Failed to fetch constraints:', createErrorMetadata(error));
-      throw error;
-    }
-  }
-
-  
-  public async updateConstraints(constraints: Partial<ConstraintSet>): Promise<boolean> {
-    try {
-      const response = await unifiedApiClient.postData<{
-        success: boolean;
-        error?: string;
-      }>('/analytics/constraints', constraints);
-
-      if (!response.success) {
-        throw new Error(response.error || 'Failed to update constraints');
-      }
-
-      return true;
-    } catch (error) {
-      logger.error('Failed to update constraints:', createErrorMetadata(error));
       throw error;
     }
   }

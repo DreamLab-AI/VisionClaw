@@ -56,8 +56,7 @@ pub use insights_handlers::{
     get_ai_insights, get_dashboard_status, get_health_check, get_realtime_insights,
 };
 pub use params_handlers::{
-    get_analytics_params, get_constraints, set_focus, set_kernel_mode, update_analytics_params,
-    update_constraints,
+    get_analytics_params, set_focus, set_kernel_mode, update_analytics_params, update_constraints,
 };
 pub use performance_handlers::{
     get_gpu_features, get_gpu_metrics, get_gpu_status, get_performance_stats,
@@ -252,7 +251,10 @@ pub fn config(cfg: &mut web::ServiceConfig) {
                 web::get().to(pathfinding::get_connected_components_stats),
             )
             .route("/params", web::get().to(get_analytics_params))
-            .route("/constraints", web::get().to(get_constraints))
+            .route(
+                "/constraints",
+                web::get().to(crate::handlers::retired_handler::constraints_read),
+            )
             .route("/stats", web::get().to(get_performance_stats))
             .route("/gpu-metrics", web::get().to(get_gpu_metrics))
             .route("/gpu-status", web::get().to(get_gpu_status))

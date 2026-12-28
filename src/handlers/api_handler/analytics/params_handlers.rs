@@ -1,13 +1,12 @@
+use actix::Addr;
 use actix_web::{web, HttpResponse, Result};
 use log::{debug, error, info, warn};
 
-use crate::actors::messages::{
-    GetConstraints, GetSettings, UpdateConstraints, UpdateVisualAnalyticsParams,
-};
+use crate::actors::gpu::force_compute_actor::ForceComputeActor;
+use crate::actors::messages::{GetSettings, UpdateConstraints, UpdateVisualAnalyticsParams};
 use crate::gpu::visual_analytics::VisualAnalyticsParams;
 use crate::AppState;
 use crate::{bad_request, error_json, ok_json, service_unavailable};
-use visionclaw_domain::models::constraints::ConstraintSet;
 
 use super::types::{
     AnalyticsParamsResponse, ConstraintsResponse, FocusRegion, FocusResponse, SetFocusRequest,
@@ -105,34 +104,6 @@ pub async fn update_analytics_params(
     }
 }
 
-pub async fn get_constraints(app_state: web::Data<AppState>) -> Result<HttpResponse> {
-    info!("Getting current constraint set");
-
-    if let Some(gpu_addr) = app_state.get_gpu_compute_addr().await {
-        match gpu_addr.send(GetConstraints).await {
-            Ok(Ok(constraints)) => {
-                return ok_json!(ConstraintsResponse {
-                    success: true,
-                    constraints: Some(constraints),
-                    error: None,
-                });
-            }
-            Ok(Err(e)) => {
-                error!("Failed to get constraints from GPU actor: {}", e);
-            }
-            Err(e) => {
-                error!("GPU compute actor mailbox error: {}", e);
-            }
-        }
-    }
-
-    ok_json!(ConstraintsResponse {
-        success: true,
-        constraints: Some(ConstraintSet::default()),
-        error: None,
-    })
-}
-
 pub async fn update_constraints(
     _auth: crate::settings::auth_extractor::AuthenticatedUser,
     app_state: web::Data<AppState>,
@@ -155,49 +126,44 @@ pub async fn update_constraints(
         }));
     };
 
-    if let Some(gpu_addr) = app_state.get_gpu_compute_addr().await {
-        match gpu_addr.send(UpdateConstraints { constraint_data }).await {
-            Ok(Ok(())) => {
-                debug!("Constraints updated successfully");
+    Ok(write_constraints(app_state.get_gpu_compute_addr().await, constraint_data).await)
+}
 
-                if let Ok(Ok(updated_constraints)) = gpu_addr.send(GetConstraints).await {
-                    return ok_json!(ConstraintsResponse {
-                        success: true,
-                        constraints: Some(updated_constraints),
-                        error: None,
-                    });
-                }
-            }
-            Ok(Err(e)) => {
-                error!("Failed to update constraints: {}", e);
-                return Ok(
-                    HttpResponse::InternalServerError().json(ConstraintsResponse {
-                        success: false,
-                        constraints: None,
-                        error: Some(format!("Failed to update constraints: {}", e)),
-                    }),
-                );
-            }
-            Err(e) => {
-                error!("GPU compute actor mailbox error: {}", e);
-                return Ok(
-                    HttpResponse::InternalServerError().json(ConstraintsResponse {
-                        success: false,
-                        constraints: None,
-                        error: Some("GPU compute service unavailable".to_string()),
-                    }),
-                );
-            }
+/// Gives the set to the force engine and answers what the engine said.
+async fn write_constraints(
+    engine: Option<Addr<ForceComputeActor>>,
+    constraint_data: serde_json::Value,
+) -> HttpResponse {
+    let answer = |mut status: actix_web::HttpResponseBuilder, error: Option<String>| {
+        status.json(ConstraintsResponse {
+            success: error.is_none(),
+            constraints: None,
+            error,
+        })
+    };
+    let Some(engine) = engine else {
+        return answer(
+            HttpResponse::ServiceUnavailable(),
+            Some("GPU compute service not available".to_string()),
+        );
+    };
+    match engine.send(UpdateConstraints { constraint_data }).await {
+        Ok(Ok(())) => answer(HttpResponse::Ok(), None),
+        Ok(Err(e)) => {
+            error!("Failed to update constraints: {}", e);
+            answer(
+                HttpResponse::InternalServerError(),
+                Some(format!("Failed to update constraints: {}", e)),
+            )
+        }
+        Err(e) => {
+            error!("GPU compute actor mailbox error: {}", e);
+            answer(
+                HttpResponse::InternalServerError(),
+                Some("GPU compute service unavailable".to_string()),
+            )
         }
     }
-
-    Ok(
-        HttpResponse::ServiceUnavailable().json(ConstraintsResponse {
-            success: false,
-            constraints: None,
-            error: Some("GPU compute service not available".to_string()),
-        }),
-    )
 }
 
 pub async fn set_focus(
@@ -407,5 +373,36 @@ pub async fn set_kernel_mode(
         }
     } else {
         bad_request!("Missing 'mode' parameter")
+    }
+}
+
+#[cfg(test)]
+mod constraint_write_tests {
+    use super::*;
+    use actix::Actor;
+
+    async fn answer(
+        engine: Option<Addr<ForceComputeActor>>,
+        data: serde_json::Value,
+    ) -> (u16, serde_json::Value) {
+        let response = write_constraints(engine, data).await;
+        let status = response.status().as_u16();
+        let body = actix_web::body::to_bytes(response.into_body())
+            .await
+            .expect("body");
+        (status, serde_json::from_slice(&body).expect("JSON"))
+    }
+
+    #[actix_web::test]
+    async fn the_write_route_answers_what_the_engine_said() {
+        let engine = ForceComputeActor::headless().start();
+        let (status, body) = answer(Some(engine.clone()), serde_json::json!([])).await;
+        assert_eq!((status, &body["success"]), (200, &true.into()), "{body}");
+
+        let (status, body) = answer(Some(engine), serde_json::json!({"not": "a list"})).await;
+        assert_eq!((status, &body["success"]), (500, &false.into()), "{body}");
+
+        let (status, body) = answer(None, serde_json::json!([])).await;
+        assert_eq!((status, &body["success"]), (503, &false.into()), "{body}");
     }
 }

@@ -931,7 +931,9 @@ The endpoints below are the full, grep-verified `/api/analytics/*` surface. Seve
 | Method | Path | Auth | Description |
 |--------|------|------|-------------|
 | POST | `/api/analytics/params` | Yes | Update analytics parameters |
-| POST | `/api/analytics/constraints` | Yes | Update physics constraints |
+| POST | `/api/analytics/constraints` | Yes | Replace the user's physics constraints (`constraint_data`, a list). `success` only when the engine took them |
+| GET | `/api/analytics/constraints` \| `/api/constraints/list` | No | Withdrawn: answer 410 |
+| POST | `/api/constraints/define` | Yes | Withdrawn: answers 410 |
 | POST | `/api/analytics/focus` | Yes | Set graph focus |
 | POST | `/api/analytics/kernel-mode` | Yes | Set GPU kernel mode |
 | POST | `/api/analytics/clustering/run` | Yes | Run clustering |
@@ -948,7 +950,7 @@ The endpoints below are the full, grep-verified `/api/analytics/*` surface. Seve
 | POST | `/api/analytics/pagerank/clear` | Yes | Clear PageRank cache |
 | POST | `/api/analytics/pathfinding/sssp` \| `/apsp` \| `/path` \| `/connected-components` | Yes | Pathfinding computations (see below) |
 | GET | `/api/analytics/pathfinding/stats/sssp` \| `/stats/components` | No | Pathfinding stats |
-| GET | `/api/analytics/params` \| `/constraints` \| `/stats` | No | Read back current params/constraints/performance stats |
+| GET | `/api/analytics/params` \| `/stats` | No | Read back current params and performance stats |
 | GET | `/api/analytics/gpu-metrics` \| `/gpu-status` \| `/gpu-features` | No | Engine state, which algorithms ran on the GPU or the CPU, features |
 | GET | `/api/analytics/clustering/status` | No | Clustering status |
 | GET | `/api/analytics/community/statistics` | No | Community detection statistics |

@@ -20,6 +20,27 @@ const STRESS: &str =
 const SSSP_COMPUTE: &str = "This address computed shortest paths and answered none of them. \
      POST /api/analytics/pathfinding/sssp answers with the distances.";
 
+const CONSTRAINTS_READ: &str = "The layout engine keeps no set it can answer with, so this \
+     address never read one. GET /api/ontology-physics/constraints counts what is on the card.";
+
+const CONSTRAINTS_DEFINE: &str = "This address never gave the engine a constraint. \
+     POST /api/analytics/constraints writes them.";
+
+/// The answer of `GET /api/analytics/constraints` and `GET /api/constraints/list`, which their
+/// scopes mount.
+pub async fn constraints_read(req: HttpRequest) -> HttpResponse {
+    gone(&req, CONSTRAINTS_READ)
+}
+
+/// The answer of `/api/constraints/define`, which the constraints scope mounts. It was a write, so
+/// it still asks who is writing.
+pub async fn constraints_define(
+    _auth: crate::settings::auth_extractor::AuthenticatedUser,
+    req: HttpRequest,
+) -> HttpResponse {
+    gone(&req, CONSTRAINTS_DEFINE)
+}
+
 /// The answer of `/api/analytics/sssp/compute`, which the analytics scope mounts.
 pub async fn sssp_compute(req: HttpRequest) -> HttpResponse {
     gone(&req, SSSP_COMPUTE)
@@ -65,6 +86,7 @@ mod tests {
             App::new().service(
                 web::scope("/api")
                     .configure(config)
+                    .configure(crate::handlers::constraints_handler::config)
                     .configure(crate::handlers::api_handler::analytics::config),
             ),
         )
@@ -82,6 +104,8 @@ mod tests {
             (Method::POST, "/api/physics/nodes/pin"),
             (Method::GET, "/api/physics/settle-mode"),
             (Method::GET, "/api/analytics/stress-majorization/stats"),
+            (Method::GET, "/api/analytics/constraints"),
+            (Method::GET, "/api/constraints/list"),
             // A write is asked to sign in first, as everywhere in this scope.
             (Method::GET, "/api/analytics/sssp/compute"),
         ] {

@@ -12,7 +12,6 @@ use crate::gpu::visual_analytics::{IsolationLayer, VisualAnalyticsParams};
 use crate::models::simulation_params::SimulationParams;
 use crate::utils::socket_flow_messages::BinaryNodeData;
 use crate::utils::unified_gpu_compute::ComputeMode;
-use visionclaw_domain::models::constraints::ConstraintSet;
 use visionclaw_domain::models::graph::GraphData as ModelsGraphData;
 
 // ---------------------------------------------------------------------------
@@ -247,10 +246,6 @@ pub struct PositionSnapshot {
 pub struct UpdateConstraintData {
     pub constraint_data: serde_json::Value,
 }
-
-#[derive(Message)]
-#[rtype(result = "Result<ConstraintSet, String>")]
-pub struct GetConstraints;
 
 /// Get constraint buffer from OntologyConstraintActor for GPU upload
 #[derive(Message)]
