@@ -266,6 +266,32 @@ async fn main() -> std::io::Result<()> {
     visionclaw_server::services::signed_decision::startup_check_or_exit();
     visionclaw_server::services::proposal_spine::log_signature_setting();
 
+    // ADR-2038 — boot-time effective-profile assertion, evaluated before any
+    // store is opened or the listener binds. ADR-2026's `enforce_release_env_hygiene()` above covers
+    // three suspect variables and the argv flag; this covers the *whole*
+    // effective profile: the dev-token opt-in (ADR-2012), the RBAC report mode
+    // that a dated acknowledgement could otherwise activate in a release build,
+    // the dev-auth artefact identity (ADR-2037) and drift from the declared
+    // ADR-2027 profile. In a production artefact any finding exits(2) here, so
+    // a mis-promoted image never accepts a request; a development build logs
+    // and continues.
+    let boot_profile = {
+        use visionclaw_server::config::security_profile::{
+            assert_effective_profile_or_exit, BuildIdentity, EnvSnapshot,
+        };
+        let today = chrono::Utc::now().format("%Y-%m-%d").to_string();
+        assert_effective_profile_or_exit(
+            &EnvSnapshot::from_process(),
+            BuildIdentity::current(),
+            &today,
+        )
+    };
+    info!(
+        "main: effective security profile — {} (observed flags: {:?})",
+        boot_profile.summary(),
+        boot_profile.observed_flags
+    );
+
     // One server per data directory and per pod store, held until this process
     // ends: what makes a signature single-use is in memory. Before any store is
     // opened.
@@ -854,32 +880,6 @@ async fn main() -> std::io::Result<()> {
             web::Data::new(exchange),
         )
     };
-
-    // ADR-2038 — boot-time effective-profile assertion, evaluated BEFORE the
-    // listener binds. ADR-2026's `enforce_release_env_hygiene()` above covers
-    // three suspect variables and the argv flag; this covers the *whole*
-    // effective profile: the dev-token opt-in (ADR-2012), the RBAC report mode
-    // that a dated acknowledgement could otherwise activate in a release build,
-    // the dev-auth artefact identity (ADR-2037) and drift from the declared
-    // ADR-2027 profile. In a production artefact any finding exits(2) here, so
-    // a mis-promoted image never accepts a request; a development build logs
-    // and continues.
-    let boot_profile = {
-        use visionclaw_server::config::security_profile::{
-            assert_effective_profile_or_exit, BuildIdentity, EnvSnapshot,
-        };
-        let today = chrono::Utc::now().format("%Y-%m-%d").to_string();
-        assert_effective_profile_or_exit(
-            &EnvSnapshot::from_process(),
-            BuildIdentity::current(),
-            &today,
-        )
-    };
-    info!(
-        "main: effective security profile — {} (observed flags: {:?})",
-        boot_profile.summary(),
-        boot_profile.observed_flags
-    );
 
     info!("main: All services and actors initialized. Configuring HTTP server.");
     // RES-a: capture the harness handle before `app_state_data` moves into the
