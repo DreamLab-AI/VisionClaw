@@ -20,7 +20,7 @@
 //! Where a neutral and a legacy name are both set, the neutral name wins.
 //!
 //! The MCP server is reached from several places (the agent monitor, the
-//! `BotsClient` agent poll, the multi-MCP discovery, the analytics handlers,
+//! `BotsClient` agent poll, the analytics handlers,
 //! voice commands and the class index). Each of them once read the variables
 //! itself, with three different defaults (`localhost`, `agentic-workstation`,
 //! `multi-agent-container`); all now call [`mcp_target`], and a test in this

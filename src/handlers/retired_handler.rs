@@ -1,4 +1,4 @@
-//! Addresses of features that have been withdrawn (ADR-2247; the relay socket, ADR-2238).
+//! Addresses of features that have been withdrawn (ADR-2247; the relay and multi-MCP sockets, ADR-2238).
 //!
 //! Each answers `410 Gone` with a machine-readable code and a sentence saying
 //! what to use instead, so a caller learns the feature went away on purpose
@@ -6,6 +6,8 @@
 //! The `/api` gate still applies: a write needs the role it always needed.
 
 use actix_web::{web, HttpRequest, HttpResponse};
+
+use crate::middleware::RequireAuth;
 
 const WORKSPACES: &str = "Saved workspaces were withdrawn: no screen ever opened one. A file of \
      workspaces saved earlier is left on the server untouched.";
@@ -23,9 +25,12 @@ const SSSP_COMPUTE: &str = "This address computed shortest paths and answered no
 /// The relay socket that passed text to an orchestrator.
 pub const MCP_RELAY: &str = "/ws/mcp-relay";
 
+/// The socket that reported agents found on several MCP servers.
+pub const MULTI_MCP: &str = "/api/multi-mcp/ws";
+
 /// The withdrawn addresses that were sockets. A request to upgrade one still has to reach its
 /// answer (`middleware::listed_sockets`).
-pub const WITHDRAWN_SOCKETS: [&str; 1] = [MCP_RELAY];
+pub const WITHDRAWN_SOCKETS: [&str; 2] = [MCP_RELAY, MULTI_MCP];
 
 const RELAY: &str = "The relay socket to an orchestrator was withdrawn: nothing connected to it.";
 
@@ -33,6 +38,9 @@ const RELAY: &str = "The relay socket to an orchestrator was withdrawn: nothing 
 pub async fn mcp_relay(req: HttpRequest) -> HttpResponse {
     gone(&req, RELAY)
 }
+
+const DISCOVERY: &str = "Discovery of agents on several MCP servers was withdrawn: nothing \
+     connected to it and it never fed the graph. The agents of the graph are at /api/bots/data.";
 
 /// The answer of `/api/analytics/sssp/compute`, which the analytics scope mounts.
 pub async fn sssp_compute(req: HttpRequest) -> HttpResponse {
@@ -47,6 +55,12 @@ pub async fn stress_layout(req: HttpRequest) -> HttpResponse {
 /// Mount the withdrawn addresses under the caller's `/api` scope.
 pub fn config(cfg: &mut web::ServiceConfig) {
     cfg.service(
+        // The socket opened only to a signed-in caller, and so does its answer.
+        web::resource("/multi-mcp/ws")
+            .wrap(RequireAuth::authenticated())
+            .to(|req: HttpRequest| async move { gone(&req, DISCOVERY) }),
+    )
+    .service(
         web::scope("/workspace").default_service(web::to(|req: HttpRequest| async move {
             gone(&req, WORKSPACES)
         })),
@@ -107,5 +121,39 @@ mod tests {
             let body: serde_json::Value = test::read_body_json(res).await;
             assert_eq!(body["code"], "feature_withdrawn");
         }
+    }
+
+    /// The multi-MCP socket says it is gone to whoever could have opened it: a signed-in
+    /// caller. Anybody else is asked to sign in, as before.
+    #[actix_web::test]
+    async fn the_withdrawn_multi_mcp_socket_answers_410_to_a_signed_in_caller() {
+        use crate::services::nostr_service::NostrService;
+        use crate::utils::nip98::{build_auth_header, generate_nip98_token, Nip98Config};
+
+        let app = test::init_service(
+            App::new()
+                .app_data(web::Data::new(NostrService::new()))
+                .service(web::scope("/api").configure(config)),
+        )
+        .await;
+        let unsigned = test::TestRequest::get().uri(MULTI_MCP).to_request();
+        assert_eq!(test::call_service(&app, unsigned).await.status(), 401);
+
+        let probe = test::TestRequest::get().uri(MULTI_MCP).to_http_request();
+        let signed = Nip98Config {
+            url: crate::utils::auth::nip98_request_url(&probe),
+            method: "GET".into(),
+            body: None,
+        };
+        let token = generate_nip98_token(&nostr_sdk::prelude::Keys::generate(), &signed).unwrap();
+        let req = test::TestRequest::get()
+            .uri(MULTI_MCP)
+            .insert_header(("Authorization", build_auth_header(&token)))
+            .insert_header(("Connection", "upgrade"))
+            .insert_header(("Upgrade", "websocket"));
+        let res = test::call_service(&app, req.to_request()).await;
+        assert_eq!(res.status(), 410);
+        let body: serde_json::Value = test::read_body_json(res).await;
+        assert_eq!(body["code"], "feature_withdrawn");
     }
 }

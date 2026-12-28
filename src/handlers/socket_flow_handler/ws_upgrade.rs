@@ -136,11 +136,6 @@ pub const SOCKET_ROUTES: &[SocketRoute] = &[
         sign_in: SignIn::Challenge,
         ..signed_in("/ws/presence", OriginRule::IfSent, AccessLevel::ReadOnly)
     },
-    signed_only(
-        "/api/multi-mcp/ws",
-        OriginRule::IfSent,
-        AccessLevel::ReadOnly,
-    ),
     signed_in(
         "/api/analytics/ws",
         OriginRule::Required,
@@ -649,14 +644,7 @@ mod tests {
             .filter(|r| !r.sessions)
             .map(|r| r.path)
             .collect();
-        assert_eq!(
-            signed,
-            [
-                "/wss/agent-events",
-                "/ws/client-messages",
-                "/api/multi-mcp/ws"
-            ]
-        );
+        assert_eq!(signed, ["/wss/agent-events", "/ws/client-messages"]);
     }
 
     #[test]

@@ -1450,6 +1450,12 @@ Configured in `constraints_handler.rs`.
 | POST | `/api/constraints/validate` | Yes | Validate constraint set |
 | POST | `/api/constraints/generate` | No | Generate from ontology (see Ontology Physics section) |
 
+### Multi-MCP discovery — withdrawn
+
+`/api/multi-mcp/ws` answers `410 Gone` with the code `feature_withdrawn` (ADR-2238)
+to a signed-in caller, and 401 to anybody else. The agents of the graph are at
+`/api/bots/data`.
+
 ### Workspace API — withdrawn
 
 Every address under `/api/workspace` answers `410 Gone` with the code

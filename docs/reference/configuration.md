@@ -258,8 +258,6 @@ See [URN ↔ Solid mapping](urn-solid-mapping.md) and the
 | `MCP_CONNECTION_TIMEOUT` | integer | `30000` | Connection timeout (ms). |
 | `BOTS_ORCHESTRATOR_URL` | string | `ws://agentic-workstation:3002` | Agent/bots orchestrator URL. |
 | `CLAUDE_FLOW_HOST` | string | unset | Legacy name for `MCP_HOST`, still read; `MCP_HOST` wins when both are set. |
-| `RUV_SWARM_HOST` / `RUV_SWARM_PORT` | string / integer | `agentic-workstation` / — | Swarm coordination endpoint. |
-| `DAA_HOST` / `DAA_PORT` | string / integer | — | Decentralised autonomous agent endpoint. |
 
 **Correction (2026-09-05) — Perplexity is settings-sourced, not env-sourced.** This
 table previously listed `PERPLEXITY_API_KEY` as if it configured the Perplexity

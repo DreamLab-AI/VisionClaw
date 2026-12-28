@@ -44,7 +44,7 @@ use visionclaw_server::handlers;
 use visionclaw_server::handlers::presence_handler::{
     new_room_registry, new_seen_nonce_cache, PresenceHandlerState,
 };
-use visionclaw_server::handlers::retired_handler::WITHDRAWN_SOCKETS;
+use visionclaw_server::handlers::retired_handler::{MULTI_MCP, WITHDRAWN_SOCKETS};
 use visionclaw_server::models::rbac::UserRole;
 use visionclaw_server::services::github::{ContentAPI, GitHubClient, GitHubConfig};
 use visionclaw_server::services::nostr_service::NostrService;
@@ -1183,7 +1183,7 @@ const fn signed_only(path: &'static str, role: UserRole) -> Route {
 }
 
 /// All of them. `ws_upgrade::tests` fails if the server has one more.
-const ROUTES: [Route; 10] = [
+const ROUTES: [Route; 9] = [
     route("/wss", true, UserRole::Viewer),
     Route {
         signs_in_later: true,
@@ -1196,7 +1196,6 @@ const ROUTES: [Route; 10] = [
         signs_in_later: true,
         ..route("/ws/presence", false, UserRole::Viewer)
     },
-    signed_only("/api/multi-mcp/ws", UserRole::Viewer),
     route("/api/analytics/ws", true, UserRole::Viewer),
     route("/api/ontology/ws", true, UserRole::Viewer),
     route("/api/visualization/agents/ws", true, UserRole::Viewer),
@@ -1289,6 +1288,13 @@ async fn no_other_route_opens_a_socket() {
         let opens = |answer: &Option<(u16, String)>| matches!(answer, Some((101, _)));
         let gone = |answer: &Option<(u16, String)>| matches!(answer, Some((410, why)) if why.contains("feature_withdrawn"));
         match known {
+            // Withdrawn, and still only for a signed-in caller, who signs in a header
+            // (`retired_handler` tests the answer to one).
+            None if path == MULTI_MCP => {
+                if !matches!(unsigned, Some((401, _))) || opens(&signed) {
+                    wrong.push(format!("{path} is not refused: {unsigned:?}, {signed:?}"));
+                }
+            }
             None if WITHDRAWN_SOCKETS.contains(&path) => {
                 if !gone(&unsigned) || !gone(&signed) {
                     wrong.push(format!("{path} is not gone: {unsigned:?}, {signed:?}"));

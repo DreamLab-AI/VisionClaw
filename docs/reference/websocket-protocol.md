@@ -424,7 +424,6 @@ Every socket signs its caller in with a Nostr identity. A token in the address
 | `/ws/speech` | required | the same, or an `authenticate` frame within 10 s | Editor |
 | `/api/analytics/ws`, `/api/ontology/ws`, `/api/visualization/agents/ws` | required | signed upgrade, or a session | Viewer |
 | `/api/solid/.notifications` | ours, if sent | signed upgrade, or a session | Viewer |
-| `/api/multi-mcp/ws` | ours, if sent | signed upgrade | Viewer |
 | `/wss/agent-events`, `/ws/client-messages` | ours, if sent | signed upgrade | Editor |
 | `/ws/presence` | ours, if sent | a signed event that names server, room and challenge | any key |
 
