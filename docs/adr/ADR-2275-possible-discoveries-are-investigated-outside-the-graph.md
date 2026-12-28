@@ -43,8 +43,8 @@ It may be true and unrecorded, false, unknown, recorded elsewhere, too weak to s
    it, evidence against it, the simplest method that also finds it, the comparison of ADR-2276, what would
    disprove it, novelty level, and each verdict with its author and date. A part that is missing is
    shown as missing. Records store page ids, passage locations and digests, not text. A correction is a new entry.
-   When a page is withdrawn, or a person asks for their verdicts to go, those entries are erased and a note says
-   that something was removed. The store and its owner enter `DATA-authority-erasure.md` before the first run.
+   When a page is withdrawn, or a person asks for their verdicts to go, those entries are erased, with any
+   question that names the page, and a note says that something was removed. The store and its owner enter `DATA-authority-erasure.md` before the first run.
 5. **Investigating together.** A candidate opens in the shared room (ADR-2260), at a desk or in a headset, drawn
    so that it cannot be taken for a recorded link. An agent may gather passages for and against. Only a signed-in
    person gives a verdict: worth pursuing, already known, wrong, or cannot tell. Until they have, they do not see
@@ -54,8 +54,7 @@ It may be true and unrecorded, false, unknown, recorded elsewhere, too weak to s
    including pages made private since the run. Otherwise it is left out, with no count.
 7. **There is still one way into the graph**: a `vault propose` bundle and a signed decision (ADR-2116; the
    writing step is ADR-2234, proposed). "Worth pursuing" approves nothing. The consequences of a proposal
-   (ADR-2147) are shown, and do not
-   rank candidates: one general statement had 206,476 of them.
+   (ADR-2147) are shown, and do not rank candidates: one general statement had 206,476 of them.
 
 ## Consequences
 - The authoritative graph and its certificates cannot be changed by an analysis, good or bad.

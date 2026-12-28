@@ -40,8 +40,8 @@ against 3% for similar unlinked pairs. "Finding" such a link again may only repe
    of links, shared neighbours, one page naming the other, keyword search and text similarity.
 3. **Passing.** At the same number of candidates reviewed, the lower end of the 95% interval for the gain in valid
    candidates over the best simple method must exceed the smallest useful gain. Intervals resample pages, not
-   pairs, and are widened by Holm's correction for the number of methods and kinds compared. If the simple method
-   does as well, it is used.
+   pairs, and are widened by Bonferroni's correction for the number of methods and kinds compared, which is fixed
+   beforehand. If the simple method does as well, it is used.
 4. **Chance is measured** where links are the evidence. Inverse and repeated links are merged into one record per
    pair, and pairs are shuffled with their relations, keeping each page's number of neighbours. Further shuffles
    keep the pair of domains, or of stamped tools. The report shows what each shuffle kept. An effect that vanishes
@@ -49,14 +49,17 @@ against 3% for similar unlinked pairs. "Finding" such a link again may only repe
 5. **No claim of significance for a single pair.** There are 49 million. The share of false finds in a list comes
    from blind review of a random sample of it, with its interval, never from the shuffles.
 6. **Hidden links do not leak.** A pair is hidden whole, with its inverses and equivalents, and its link and
-   wording leave both page bodies. A pair still derivable from what remains is left out. Results are also given
-   with whole stamped tools held out. This tests recovery, not discovery.
+   wording leave both page bodies. The same is done for every pair scored, linked or not, so the method of one page
+   naming the other is judged in the blind review, not here. A pair still derivable from what remains is left out.
+   Results are also given with whole stamped tools held out. This tests recovery, not discovery.
 7. **Similarity is compared part by part**: ancestors, typed neighbours, sources, domains, text, position in the
    graph. A combined score must beat the best single part.
 8. **Novelty is a level, not a score**: D0 stated in the material; D1 reworded; D2 follows by logic; D3 confirmed
-   by a source outside the corpus; D4 supported but unconfirmed; D5 new and independently confirmed. A candidate is
-   valid at D3 or D5. D5 takes longer than a review, so in practice D3 counts: known elsewhere, missing here. D2 and
-   D4 are reported apart. A language model may search for earlier work but does not set the level.
+   by a source outside the corpus; D4 supported but unconfirmed; D5 new and independently confirmed. A missing
+   link, missing step or chain is valid at D3 or D5. D5 takes longer than a review, so in practice D3 counts: known
+   elsewhere, missing here. D2 and D4 are reported apart. Conflicting evidence is valid if blind reviewers agree
+   that the passages really conflict; an unexpected link, if they agree that it is both correct and unexpected.
+   These two are reported as findings about the corpus, not as discoveries. A language model may search for earlier work but does not set the level.
 9. **Rules before results.** Question, measure, smallest useful gain, sample and stopping rule are committed
    before scoring. Each question has one scored run per snapshot. Failures are published in the same place.
 
