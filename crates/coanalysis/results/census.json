@@ -1,0 +1,796 @@
+{
+  "report": {
+    "corpus_commit": "2ca36254597d35fb138a166e1ed03c5e616099df",
+    "input_content_digest": "ec968ec12e304adbfc9d1f05e62572cb6ddeb147bccb37fc8a99332e6739b315",
+    "vocabulary_version": 3,
+    "code_version": "0.1.0",
+    "code_source_digest": "0d1168692591c3da2fbdc0084df2da6ea8f0564661a7be0d71745490684a01f7",
+    "community_method": "Louvain modularity, SplitMix64 node order",
+    "community_seed": 2276,
+    "discovery_claims": "none"
+  },
+  "size": {
+    "knowledge_pages": 9914,
+    "public_pages": 9900,
+    "non_public_pages": 14,
+    "unordered_public_page_pairs": 49000050,
+    "public_body_bytes": 44630137,
+    "pages_with_aliases": 2966,
+    "aliases": 4826
+  },
+  "links": {
+    "typed": {
+      "entries": 150049,
+      "resolved": {
+        "alias": 2263,
+        "id": 118440,
+        "id_caseless": 8598,
+        "slug": 91,
+        "title": 2982
+      },
+      "ambiguous": 0,
+      "unresolved": {
+        "display_label_names_page": {
+          "occurrences": 8,
+          "distinct_targets": 7
+        },
+        "external_iri_or_url": {
+          "occurrences": 8,
+          "distinct_targets": 8
+        },
+        "file_or_path": {
+          "occurrences": 60,
+          "distinct_targets": 53
+        },
+        "name_of_no_page": {
+          "occurrences": 13141,
+          "distinct_targets": 11846
+        },
+        "qualified_form_of_name": {
+          "occurrences": 12,
+          "distinct_targets": 11
+        },
+        "slug_of_no_page": {
+          "occurrences": 4273,
+          "distinct_targets": 3309
+        },
+        "variant_of_public_name": {
+          "occurrences": 173,
+          "distinct_targets": 139
+        }
+      }
+    },
+    "curated_links_field": {
+      "entries": 63764,
+      "resolved": {
+        "alias": 1835,
+        "id": 1125,
+        "id_caseless": 7392,
+        "slug": 27605
+      },
+      "ambiguous": 0,
+      "unresolved": {
+        "display_label_names_page": {
+          "occurrences": 12,
+          "distinct_targets": 9
+        },
+        "name_of_no_page": {
+          "occurrences": 2739,
+          "distinct_targets": 2285
+        },
+        "non_public_page": {
+          "occurrences": 2,
+          "distinct_targets": 2
+        },
+        "slug_of_no_page": {
+          "occurrences": 19181,
+          "distinct_targets": 17385
+        },
+        "variant_of_non_public_name": {
+          "occurrences": 1,
+          "distinct_targets": 1
+        },
+        "variant_of_public_name": {
+          "occurrences": 3872,
+          "distinct_targets": 2016
+        }
+      }
+    },
+    "body_wikilinks_distinct_per_page": {
+      "entries": 66801,
+      "resolved": {
+        "alias": 1046,
+        "id": 62320,
+        "id_caseless": 238,
+        "slug": 2,
+        "title": 10
+      },
+      "ambiguous": 0,
+      "unresolved": {
+        "display_label_names_page": {
+          "occurrences": 12,
+          "distinct_targets": 8
+        },
+        "file_or_path": {
+          "occurrences": 25,
+          "distinct_targets": 23
+        },
+        "name_of_no_page": {
+          "occurrences": 2989,
+          "distinct_targets": 2679
+        },
+        "non_public_page": {
+          "occurrences": 3,
+          "distinct_targets": 3
+        },
+        "qualified_form_of_name": {
+          "occurrences": 7,
+          "distinct_targets": 7
+        },
+        "variant_of_non_public_name": {
+          "occurrences": 1,
+          "distinct_targets": 1
+        },
+        "variant_of_public_name": {
+          "occurrences": 148,
+          "distinct_targets": 119
+        }
+      }
+    },
+    "source_wikilinks": {
+      "entries": 1,
+      "resolved": {
+        "alias": 1
+      },
+      "ambiguous": 0,
+      "unresolved": {}
+    },
+    "distinct_unresolved_targets_over_all_origins": 36865,
+    "distinct_unresolved_by_cause_over_all_origins": {
+      "display_label_names_page": 24,
+      "external_iri_or_url": 8,
+      "file_or_path": 71,
+      "name_of_no_page": 15351,
+      "non_public_page": 5,
+      "qualified_form_of_name": 17,
+      "slug_of_no_page": 19186,
+      "variant_of_non_public_name": 2,
+      "variant_of_public_name": 2208
+    },
+    "relation_entries_that_are_not_wikilinks": 13,
+    "duplicate_typed_links": 390,
+    "distinct_unresolved_by_number_of_entries": {
+      "one": 30890,
+      "two_to_four": 5742,
+      "five_or_more": 233,
+      "folding_to_a_reviewed_merge_loser": 189
+    }
+  },
+  "pairs": {
+    "linked_pairs": 101051,
+    "pairs_by_number_of_relations": {
+      "1": 77658,
+      "2": 18047,
+      "3": 4214,
+      "4": 872,
+      "5": 200,
+      "6": 50,
+      "7": 10
+    },
+    "degree_median": 11,
+    "degree_max": 737,
+    "pages_with_no_typed_neighbour": 0,
+    "unlinked_pairs_with_a_shared_neighbour": 3879001,
+    "linked_pairs_all_wikilinks": 125181,
+    "unlinked_pairs_with_a_shared_neighbour_all_wikilinks": 5360984
+  },
+  "components_typed": {
+    "count": 1,
+    "singletons": 0,
+    "largest": [
+      9900
+    ]
+  },
+  "components_all_wikilinks": {
+    "count": 1,
+    "singletons": 0,
+    "largest": [
+      9900
+    ]
+  },
+  "communities": {
+    "groups": {
+      "count": 14,
+      "singletons": 0,
+      "largest": [
+        1761,
+        1446,
+        1294,
+        1240,
+        1237,
+        1031,
+        684,
+        412,
+        382,
+        281
+      ]
+    },
+    "modularity": 0.566201
+  },
+  "relations_declared": 53,
+  "relations_used": 50,
+  "relations": {
+    "affects": {
+      "inverse": "",
+      "authored": 18,
+      "resolved": 8,
+      "self_links": 0,
+      "unresolved": 10,
+      "repeated_in_source_body": 4,
+      "repeated_in_either_body": 4
+    },
+    "applies-to": {
+      "inverse": "",
+      "authored": 65,
+      "resolved": 57,
+      "self_links": 0,
+      "unresolved": 8,
+      "repeated_in_source_body": 19,
+      "repeated_in_either_body": 24
+    },
+    "bridges-to": {
+      "inverse": "",
+      "authored": 8685,
+      "resolved": 8348,
+      "self_links": 0,
+      "unresolved": 337,
+      "repeated_in_source_body": 2713,
+      "repeated_in_either_body": 3112
+    },
+    "causes": {
+      "inverse": "",
+      "authored": 1,
+      "resolved": 0,
+      "self_links": 0,
+      "unresolved": 1,
+      "repeated_in_source_body": 0,
+      "repeated_in_either_body": 0
+    },
+    "constrains": {
+      "inverse": "",
+      "authored": 2,
+      "resolved": 2,
+      "self_links": 0,
+      "unresolved": 0,
+      "repeated_in_source_body": 0,
+      "repeated_in_either_body": 0
+    },
+    "contrasts-with": {
+      "inverse": "",
+      "authored": 7219,
+      "resolved": 5323,
+      "self_links": 0,
+      "unresolved": 1896,
+      "repeated_in_source_body": 2274,
+      "repeated_in_either_body": 2746
+    },
+    "controls": {
+      "inverse": "",
+      "authored": 1,
+      "resolved": 1,
+      "self_links": 0,
+      "unresolved": 0,
+      "repeated_in_source_body": 1,
+      "repeated_in_either_body": 1
+    },
+    "defines": {
+      "inverse": "",
+      "authored": 11,
+      "resolved": 7,
+      "self_links": 0,
+      "unresolved": 4,
+      "repeated_in_source_body": 6,
+      "repeated_in_either_body": 6
+    },
+    "depends-on": {
+      "inverse": "",
+      "authored": 7808,
+      "resolved": 6864,
+      "self_links": 0,
+      "unresolved": 944,
+      "repeated_in_source_body": 3013,
+      "repeated_in_either_body": 3356
+    },
+    "describes": {
+      "inverse": "",
+      "authored": 40,
+      "resolved": 12,
+      "self_links": 0,
+      "unresolved": 28,
+      "repeated_in_source_body": 1,
+      "repeated_in_either_body": 1
+    },
+    "detected-by": {
+      "inverse": "detects",
+      "authored": 15,
+      "resolved": 3,
+      "self_links": 0,
+      "unresolved": 12,
+      "repeated_in_source_body": 1,
+      "repeated_in_either_body": 1
+    },
+    "detects": {
+      "inverse": "detected-by",
+      "authored": 3,
+      "resolved": 2,
+      "self_links": 0,
+      "unresolved": 1,
+      "repeated_in_source_body": 2,
+      "repeated_in_either_body": 2
+    },
+    "disjoint-with": {
+      "inverse": "",
+      "authored": 3,
+      "resolved": 3,
+      "self_links": 0,
+      "unresolved": 0,
+      "repeated_in_source_body": 3,
+      "repeated_in_either_body": 3
+    },
+    "enabled-by": {
+      "inverse": "enables",
+      "authored": 2,
+      "resolved": 2,
+      "self_links": 0,
+      "unresolved": 0,
+      "repeated_in_source_body": 1,
+      "repeated_in_either_body": 1
+    },
+    "enables": {
+      "inverse": "enabled-by",
+      "authored": 18973,
+      "resolved": 16777,
+      "self_links": 0,
+      "unresolved": 2196,
+      "repeated_in_source_body": 6637,
+      "repeated_in_either_body": 7871
+    },
+    "enforced-by": {
+      "inverse": "",
+      "authored": 2,
+      "resolved": 2,
+      "self_links": 0,
+      "unresolved": 0,
+      "repeated_in_source_body": 1,
+      "repeated_in_either_body": 2
+    },
+    "evaluates": {
+      "inverse": "",
+      "authored": 18,
+      "resolved": 3,
+      "self_links": 0,
+      "unresolved": 15,
+      "repeated_in_source_body": 0,
+      "repeated_in_either_body": 2
+    },
+    "exploits": {
+      "inverse": "",
+      "authored": 2,
+      "resolved": 1,
+      "self_links": 0,
+      "unresolved": 1,
+      "repeated_in_source_body": 1,
+      "repeated_in_either_body": 1
+    },
+    "feeds-into": {
+      "inverse": "",
+      "authored": 1,
+      "resolved": 1,
+      "self_links": 0,
+      "unresolved": 0,
+      "repeated_in_source_body": 1,
+      "repeated_in_either_body": 1
+    },
+    "governs": {
+      "inverse": "",
+      "authored": 20,
+      "resolved": 11,
+      "self_links": 0,
+      "unresolved": 9,
+      "repeated_in_source_body": 3,
+      "repeated_in_either_body": 6
+    },
+    "has-part": {
+      "inverse": "part-of",
+      "authored": 13334,
+      "resolved": 9404,
+      "self_links": 0,
+      "unresolved": 3930,
+      "repeated_in_source_body": 4922,
+      "repeated_in_either_body": 5381
+    },
+    "implemented-by": {
+      "inverse": "implements",
+      "authored": 19,
+      "resolved": 10,
+      "self_links": 0,
+      "unresolved": 9,
+      "repeated_in_source_body": 5,
+      "repeated_in_either_body": 9
+    },
+    "implemented-in-layer": {
+      "inverse": "",
+      "authored": 1890,
+      "resolved": 1612,
+      "self_links": 0,
+      "unresolved": 278,
+      "repeated_in_source_body": 107,
+      "repeated_in_either_body": 129
+    },
+    "implements": {
+      "inverse": "implemented-by",
+      "authored": 6149,
+      "resolved": 4763,
+      "self_links": 0,
+      "unresolved": 1386,
+      "repeated_in_source_body": 2600,
+      "repeated_in_either_body": 2951
+    },
+    "improved-by": {
+      "inverse": "improves",
+      "authored": 2,
+      "resolved": 2,
+      "self_links": 0,
+      "unresolved": 0,
+      "repeated_in_source_body": 1,
+      "repeated_in_either_body": 1
+    },
+    "improves": {
+      "inverse": "improved-by",
+      "authored": 8,
+      "resolved": 7,
+      "self_links": 0,
+      "unresolved": 1,
+      "repeated_in_source_body": 3,
+      "repeated_in_either_body": 3
+    },
+    "influences": {
+      "inverse": "",
+      "authored": 2,
+      "resolved": 2,
+      "self_links": 0,
+      "unresolved": 0,
+      "repeated_in_source_body": 2,
+      "repeated_in_either_body": 2
+    },
+    "informed-by": {
+      "inverse": "informs",
+      "authored": 14,
+      "resolved": 14,
+      "self_links": 0,
+      "unresolved": 0,
+      "repeated_in_source_body": 6,
+      "repeated_in_either_body": 6
+    },
+    "informs": {
+      "inverse": "informed-by",
+      "authored": 13,
+      "resolved": 13,
+      "self_links": 0,
+      "unresolved": 0,
+      "repeated_in_source_body": 9,
+      "repeated_in_either_body": 9
+    },
+    "is-a": {
+      "inverse": "",
+      "authored": 13823,
+      "resolved": 13816,
+      "self_links": 0,
+      "unresolved": 7,
+      "repeated_in_source_body": 2149,
+      "repeated_in_either_body": 3693
+    },
+    "manages": {
+      "inverse": "",
+      "authored": 4,
+      "resolved": 4,
+      "self_links": 0,
+      "unresolved": 0,
+      "repeated_in_source_body": 3,
+      "repeated_in_either_body": 4
+    },
+    "measured-by": {
+      "inverse": "",
+      "authored": 22,
+      "resolved": 19,
+      "self_links": 0,
+      "unresolved": 3,
+      "repeated_in_source_body": 13,
+      "repeated_in_either_body": 14
+    },
+    "mitigated-by": {
+      "inverse": "mitigates",
+      "authored": 16,
+      "resolved": 9,
+      "self_links": 0,
+      "unresolved": 7,
+      "repeated_in_source_body": 7,
+      "repeated_in_either_body": 7
+    },
+    "mitigates": {
+      "inverse": "mitigated-by",
+      "authored": 5,
+      "resolved": 5,
+      "self_links": 0,
+      "unresolved": 0,
+      "repeated_in_source_body": 2,
+      "repeated_in_either_body": 4
+    },
+    "part-of": {
+      "inverse": "has-part",
+      "authored": 3690,
+      "resolved": 3531,
+      "self_links": 0,
+      "unresolved": 159,
+      "repeated_in_source_body": 1009,
+      "repeated_in_either_body": 1556
+    },
+    "precedes": {
+      "inverse": "",
+      "authored": 3,
+      "resolved": 1,
+      "self_links": 0,
+      "unresolved": 2,
+      "repeated_in_source_body": 1,
+      "repeated_in_either_body": 1
+    },
+    "produces": {
+      "inverse": "",
+      "authored": 30,
+      "resolved": 18,
+      "self_links": 0,
+      "unresolved": 12,
+      "repeated_in_source_body": 11,
+      "repeated_in_either_body": 14
+    },
+    "provides": {
+      "inverse": "",
+      "authored": 3,
+      "resolved": 2,
+      "self_links": 0,
+      "unresolved": 1,
+      "repeated_in_source_body": 1,
+      "repeated_in_either_body": 2
+    },
+    "reduces": {
+      "inverse": "",
+      "authored": 91,
+      "resolved": 87,
+      "self_links": 0,
+      "unresolved": 4,
+      "repeated_in_source_body": 30,
+      "repeated_in_either_body": 32
+    },
+    "regulated-by": {
+      "inverse": "",
+      "authored": 17,
+      "resolved": 17,
+      "self_links": 0,
+      "unresolved": 0,
+      "repeated_in_source_body": 15,
+      "repeated_in_either_body": 15
+    },
+    "related-to": {
+      "inverse": "",
+      "authored": 25482,
+      "resolved": 23687,
+      "self_links": 0,
+      "unresolved": 1795,
+      "repeated_in_source_body": 8434,
+      "repeated_in_either_body": 10682
+    },
+    "requires": {
+      "inverse": "",
+      "authored": 13396,
+      "resolved": 12101,
+      "self_links": 0,
+      "unresolved": 1295,
+      "repeated_in_source_body": 4617,
+      "repeated_in_either_body": 5271
+    },
+    "same-as": {
+      "inverse": "",
+      "authored": 55,
+      "resolved": 19,
+      "self_links": 0,
+      "unresolved": 36,
+      "repeated_in_source_body": 3,
+      "repeated_in_either_body": 6
+    },
+    "settled-on": {
+      "inverse": "",
+      "authored": 1,
+      "resolved": 1,
+      "self_links": 0,
+      "unresolved": 0,
+      "repeated_in_source_body": 1,
+      "repeated_in_either_body": 1
+    },
+    "standardized-by": {
+      "inverse": "",
+      "authored": 4282,
+      "resolved": 3201,
+      "self_links": 0,
+      "unresolved": 1081,
+      "repeated_in_source_body": 1600,
+      "repeated_in_either_body": 1806
+    },
+    "supported-by": {
+      "inverse": "supports",
+      "authored": 3,
+      "resolved": 3,
+      "self_links": 0,
+      "unresolved": 0,
+      "repeated_in_source_body": 2,
+      "repeated_in_either_body": 2
+    },
+    "supports": {
+      "inverse": "supported-by",
+      "authored": 9608,
+      "resolved": 8710,
+      "self_links": 0,
+      "unresolved": 898,
+      "repeated_in_source_body": 4067,
+      "repeated_in_either_body": 4528
+    },
+    "underpins": {
+      "inverse": "",
+      "authored": 5,
+      "resolved": 4,
+      "self_links": 0,
+      "unresolved": 1,
+      "repeated_in_source_body": 3,
+      "repeated_in_either_body": 3
+    },
+    "uses": {
+      "inverse": "",
+      "authored": 15186,
+      "resolved": 13884,
+      "self_links": 0,
+      "unresolved": 1302,
+      "repeated_in_source_body": 6281,
+      "repeated_in_either_body": 6995
+    },
+    "verifies": {
+      "inverse": "",
+      "authored": 7,
+      "resolved": 1,
+      "self_links": 0,
+      "unresolved": 6,
+      "repeated_in_source_body": 0,
+      "repeated_in_either_body": 0
+    }
+  },
+  "repetition": {
+    "typed_links_resolved": 132374,
+    "typed_links_repeated_in_either_body": 60267,
+    "typed_links_repeated_percent": 45.5,
+    "linked_pairs_with_a_body_wikilink": 40068,
+    "linked_pairs_with_a_body_wikilink_percent": 39.7,
+    "linked_pairs_where_text_has_the_others_title": 35813,
+    "linked_pairs_where_text_has_the_others_title_percent": 35.4,
+    "linked_pairs_where_text_names_the_other": 41362,
+    "linked_pairs_where_text_names_the_other_percent": 40.9
+  },
+  "sources": {
+    "pages_with_a_source": 2783,
+    "pages_with_a_source_percent": 28.1,
+    "pages_with_a_web_source": 2782,
+    "entries": 33165,
+    "entries_by_resource_kind": {
+      "web_url": 33164,
+      "wikilink": 1
+    },
+    "distinct_rel_values": 4
+  },
+  "domains": {
+    "distinct": 20,
+    "pages_without": 0,
+    "pages_per_domain_descending": [
+      1801,
+      1188,
+      1174,
+      1055,
+      612,
+      582,
+      545,
+      466,
+      465,
+      388,
+      336,
+      254,
+      219,
+      190,
+      177,
+      145,
+      103,
+      100,
+      90,
+      10
+    ],
+    "linked_pairs_with_two_domains": 101051,
+    "linked_pairs_same_domain_percent": 53.5
+  },
+  "stamped_tools": {
+    "distinct_names": 10,
+    "distinct_via_values": 11,
+    "pages_without": 42,
+    "pages_per_tool_descending": [
+      3904,
+      1696,
+      1340,
+      953,
+      934,
+      528,
+      288,
+      96,
+      63,
+      56
+    ],
+    "linked_pairs_both_stamped": 100424,
+    "linked_pairs_same_tool": 38081,
+    "linked_pairs_same_tool_percent": 37.9,
+    "linked_pairs_same_via": 38081,
+    "linked_pairs_same_via_percent": 37.9
+  },
+  "names": {
+    "title_collision_groups": 2,
+    "title_collision_groups_with_a_reviewed_homonym_pair": 1,
+    "shared_folded_names_with_aliases": 33,
+    "shared_folded_names_with_a_reviewed_homonym_pair": 1,
+    "likely_synonym_pairs_by_rule": {
+      "qualified_form": 20,
+      "same_opening": 0,
+      "word_order": 24
+    },
+    "likely_synonym_pairs_distinct": 44,
+    "reviewed_homonym_pairs": 5,
+    "reviewed_homonym_pairs_both_public_pages": 4,
+    "reviewed_decisions_by_action": {
+      "allow": 1,
+      "merge": 586,
+      "remove-alias": 68,
+      "rename": 14,
+      "reverted": 6
+    },
+    "reviewed_merge_modes": {
+      "append": 137,
+      "relations-only": 378,
+      "transplant": 77
+    },
+    "merged_names_still_a_page": 0,
+    "merged_names_gone_but_still_resolving": 553
+  },
+  "all_pages_comparison": {
+    "scope": "every knowledge page, public or not; file stems as titles, as the lint does",
+    "pages": 9914,
+    "lint_title_variants": 0,
+    "lint_alias_collisions": 0,
+    "lint_dangling_targets": 42660,
+    "dangling_that_are_a_page_slug": 5709,
+    "dangling_that_are_a_variant_of_a_name": 2225,
+    "dangling_other": 34726,
+    "shared_folded_names": 33,
+    "shared_folded_names_with_a_reviewed_homonym_pair": 2
+  },
+  "inferred": {
+    "method": "crates/vault structural subclass closure with inherited relations; not Whelk EL++",
+    "vault_source_commit": "4399b3b51",
+    "closure_source_digest": "54995b7d72e02229796027bcb192b6b05e59c16cd766d6479e4cb2fab12643fb",
+    "classes": 9900,
+    "direct_parent_links": 13762,
+    "inferred_superclass_links": 86852,
+    "inferred_superclass_links_to_a_page": 86852,
+    "inherited_relation_links": 586774
+  }
+}
