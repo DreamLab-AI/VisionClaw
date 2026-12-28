@@ -572,6 +572,14 @@ pub struct HoldNodes {
     pub holds: Vec<(u32, [f32; 3])>,
 }
 
+/// [`HoldNodes`] for a sender that must not wait: the refused nodes go to `answer`.
+#[derive(Message)]
+#[rtype(result = "()")]
+pub struct AskHoldNodes {
+    pub hold: HoldNodes,
+    pub answer: tokio::sync::oneshot::Sender<Vec<u32>>,
+}
+
 /// A connection lets go of nodes. Honoured only for nodes `holder` still owns.
 #[derive(Message, Debug, Clone)]
 #[rtype(result = "()")]

@@ -3724,6 +3724,16 @@ impl Handler<HoldNodes> for ForceComputeActor {
     }
 }
 
+/// The same, with the answer sent apart, so that the sender keeps its place in the queue.
+impl Handler<AskHoldNodes> for ForceComputeActor {
+    type Result = ();
+
+    fn handle(&mut self, msg: AskHoldNodes, ctx: &mut Self::Context) -> Self::Result {
+        let MessageResult(refused) = self.handle(msg.hold, ctx);
+        let _ = msg.answer.send(refused); // the connection may be gone
+    }
+}
+
 /// A connection lets go of nodes: the ones it still owns rejoin the simulation.
 impl Handler<ReleaseNodes> for ForceComputeActor {
     type Result = ();
@@ -4426,6 +4436,8 @@ pub(crate) enum ProbeDragState {
     Read,
     /// Clear the reheat so a later write shows whether it re-armed it.
     ClearReheat,
+    /// Be busy for so long: messages wait meanwhile.
+    Busy(std::time::Duration),
 }
 
 #[cfg(test)]
@@ -4451,6 +4463,9 @@ impl Handler<ProbeDragState> for ForceComputeActor {
         if matches!(m, ProbeDragState::ClearReheat) {
             self.reheat_factor = 0.0;
             self.stability_warmup_remaining = 0;
+        }
+        if let ProbeDragState::Busy(time) = m {
+            std::thread::sleep(time);
         }
         let mut pinned: Vec<u32> = self.holds.positions().keys().copied().collect();
         pinned.sort_unstable();

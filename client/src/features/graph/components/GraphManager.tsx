@@ -236,6 +236,8 @@ const GraphManager: React.FC<GraphManagerProps> = ({ onDragStateChange }) => {
     nodeId: null as string | null,
     /** The page dragged, as the server names it: the number can go to another page meanwhile. */
     page: undefined as string | undefined,
+    /** Its number when the drag began. */
+    number: undefined as number | undefined,
     instanceId: null as number | null,
     startPointerPos: new THREE.Vector2(),
     startTime: 0,

@@ -52,11 +52,15 @@ export const useGraphEventHandlers = (
   });
 
   
+  /** The number a drag began with goes with it to its end: the server answers by it, and finds the page by its name. */
+  const numberOf = (nodeId: string | null): number | undefined =>
+    (dragDataRef.current.number ??= graphDataManager.nodeIdMap.get(nodeId!));
+
   const throttledWebSocketUpdate = useRef(
     throttle((nodeId: string, position: { x: number; y: number; z: number }) => {
 
       if (shouldSendPositionUpdates()) {
-        const numericId = graphDataManager.nodeIdMap.get(nodeId);
+        const numericId = numberOf(nodeId);
         if (numericId !== undefined && graphDataManager.webSocketService?.isReady()) {
           // The one drag frame: a JSON update for pin-at-position + fast-settle.
           graphDataManager.webSocketService.sendMessage('nodeDragUpdate', {
@@ -121,7 +125,7 @@ export const useGraphEventHandlers = (
   useEffect(() => webSocketService.on('layoutWriteRefused', (data: unknown) => {
     const { action, nodeId } = data as LayoutWriteRefusedMessage['data'];
     const drag = dragDataRef.current;
-    if (!drag.isDragging || !action.startsWith('nodeDrag') || nodeId !== graphDataManager.nodeIdMap.get(drag.nodeId)) return;
+    if (!drag.isDragging || !action.startsWith('nodeDrag') || nodeId !== drag.number) return;
     throttledWebSocketUpdate.cancel();
     letGoRef.current();
   }), [dragDataRef, throttledWebSocketUpdate]);
@@ -147,6 +151,7 @@ export const useGraphEventHandlers = (
       ...dragDataRef.current,
       pointerDown: true,
       nodeId: node.id,
+      number: undefined,
       page: pageNameOf(node),
       instanceId: instanceId,
       startPointerPos: new THREE.Vector2(event.nativeEvent.offsetX, event.nativeEvent.offsetY),
@@ -189,7 +194,7 @@ export const useGraphEventHandlers = (
         drag.isDragging = true;
         setDragState({ nodeId: drag.nodeId, instanceId: drag.instanceId });
 
-        const numericId = graphDataManager.nodeIdMap.get(drag.nodeId!);
+        const numericId = numberOf(drag.nodeId);
         if (numericId !== undefined) {
           // ADR-03 D7: pin state is server-authoritative; the websocket
           // `nodeDragStart` message below pins the node server-side.
@@ -260,7 +265,7 @@ export const useGraphEventHandlers = (
       const intersectionFound = raycaster.ray.intersectPlane(plane, intersection);
 
       if (intersectionFound && intersection) {
-        const numericId = graphDataManager.nodeIdMap.get(drag.nodeId!);
+        const numericId = numberOf(drag.nodeId);
         if (numericId !== undefined) {
           // ADR-03 D7: positions flow through the binary WebSocket protocol
           // (throttledWebSocketUpdate below); worker no longer owns positions.
@@ -303,7 +308,7 @@ export const useGraphEventHandlers = (
     if (drag.isDragging) {
       if (debugState.isEnabled()) logger.debug(`Drag ended for node ${drag.nodeId}`);
 
-      const numericId = graphDataManager.nodeIdMap.get(drag.nodeId!);
+      const numericId = numberOf(drag.nodeId);
       if (numericId !== undefined) {
         // ADR-03 D7: unpin is server-authoritative via the websocket
         // `nodeDragEnd` message below; graphWorkerProxy.unpinNode was removed.

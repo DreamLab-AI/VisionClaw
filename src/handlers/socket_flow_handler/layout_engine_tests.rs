@@ -177,7 +177,9 @@ async fn in_a_process_of_its_own() {
         .send(SetAppGpuComputeAddr { addr: elsewhere })
         .await
         .unwrap();
-    let engine = actix::Actor::start(ForceComputeActor::new());
+    // In a thread of its own, so that it can be busy while the connections go on.
+    let thread = actix::Arbiter::new();
+    let engine = actix::Actor::start_in_arbiter(&thread.handle(), |_| ForceComputeActor::new());
     *state.gpu_compute_addr.write().await = Some(engine.clone());
     // The nodes the engine keeps in place, and how many of them a hand has.
     let anchored = async || {
@@ -281,4 +283,30 @@ async fn in_a_process_of_its_own() {
     assert_eq!(anchored().await, (vec![four], 1), "it was free");
     told.extend(write(&mut theirs, "nodeDragEnd", four, Some("page-4")).await);
     assert!(told.is_empty(), "{told:?}");
+    assert_eq!(anchored().await, (vec![], 0));
+
+    // ---- a busy engine: a node taken again at once stays in the hand ----
+    let busy = || engine.do_send(ProbeDragState::Busy(Duration::from_millis(400)));
+    busy();
+    write(&mut ws, "nodeDragStart", four, Some("page-4")).await;
+    for _ in 0..3 {
+        write(&mut ws, "nodeDragUpdate", four, Some("page-4")).await; // the last one waits its turn
+    }
+    write(&mut ws, "nodeDragEnd", four, Some("page-4")).await;
+    write(&mut ws, "nodeDragStart", four, Some("page-4")).await;
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert_eq!(anchored().await, (vec![four], 1), "the second grab");
+
+    // ---- a late refusal ends the grab it is for, and not the next one, which is granted ----
+    busy();
+    write(&mut theirs, "nodeDragStart", four, Some("page-4")).await;
+    write(&mut theirs, "nodeDragEnd", four, Some("page-4")).await;
+    write(&mut ws, "nodeDragEnd", four, Some("page-4")).await;
+    write(&mut theirs, "nodeDragStart", four, Some("page-4")).await;
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert_eq!(anchored().await, (vec![four], 1), "it was free by then");
+    let told = refusals(&mut theirs).await;
+    assert!(told.is_empty(), "{told:?}");
+    write(&mut theirs, "nodeDragEnd", four, Some("page-4")).await;
+    assert_eq!(anchored().await, (vec![], 0));
 }

@@ -30,6 +30,7 @@ pub use graph_messages::{
 pub use physics_messages::{
     AddIsolationLayer,
     ApplyConstraintsToNodes,
+    AskHoldNodes,
     // GPU position snapshot (REST API)
     BoundingBox,
     // Phase 5 (ADR-01 D9): event emission only

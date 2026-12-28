@@ -3,14 +3,14 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { act, cleanup, renderHook } from '@testing-library/react';
 import * as THREE from 'three';
 
-const ws = vi.hoisted(() => ({ ready: true, sent: [] as string[], status: new Set<(open: boolean) => void>(), refused: new Set<(data: unknown) => void>() }));
+const ws = vi.hoisted(() => ({ ready: true, sent: [] as string[], status: new Set<(open: boolean) => void>(), refused: new Set<(data: unknown) => void>(), numbers: new Map([['7', 7]]) }));
 vi.mock('../../../../store/websocketStore', () => ({
   webSocketService: { onConnectionStatusChange: (f: (open: boolean) => void) => { ws.status.add(f); f(ws.ready); return () => ws.status.delete(f); },
     on: (_: string, f: (data: unknown) => void) => { ws.refused.add(f); return () => ws.refused.delete(f); } },
 }));
 vi.mock('../../managers/graphDataManager', () => ({
   graphDataManager: {
-    nodeIdMap: new Map([['7', 7]]),
+    nodeIdMap: ws.numbers,
     webSocketService: { isReady: () => ws.ready, sendMessage: (type: string) => { ws.sent.push(type); } },
   },
 }));
@@ -36,7 +36,7 @@ function setup() {
   return { ...hook, drag, dragging, selected, grab };
 }
 
-beforeEach(() => { vi.useFakeTimers(); ws.ready = true; ws.sent = []; });
+beforeEach(() => { vi.useFakeTimers(); ws.ready = true; ws.sent = []; ws.numbers.set('7', 7); });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
 it('ends with the connection, sends nothing on the next, and can begin again', () => {
@@ -88,6 +88,14 @@ it('ends when the server refuses it, and not for another node or a pin', () => {
   expect(selected).not.toHaveBeenCalled();
   grab();
   expect(ws.sent[0]).toBe('nodeDragStart');
+});
+
+it.each([['has another number', 9], ['is gone', undefined]])('ends when the server refuses it and the page %s by now', (_, number) => {
+  const { drag, grab } = setup();
+  grab();
+  if (number) ws.numbers.set('7', number); else ws.numbers.delete('7');
+  act(() => ws.refused.forEach((f) => f({ action: 'nodeDragUpdate', nodeId: 7, requires: 'free_node' })));
+  expect(drag.current.isDragging).toBe(false);
 });
 
 it('goes on over a render and a graph load while connected', () => {
