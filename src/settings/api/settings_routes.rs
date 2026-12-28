@@ -8,7 +8,7 @@ use log::{debug, error, info, warn};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
-use super::physics_commit::{commit_physics, hold_physics, LivePhysics};
+use super::physics_commit::{commit_physics, reset_physics, LivePhysics};
 use crate::actors::messages::{
     BroadcastAudience, BroadcastMessage, ConfigureStream, ForceResumePhysics, GetSettings,
     ResetPositions, SetComputeMode, SetOntologyConstraintPolicy, UpdateClusteringParams,
@@ -1727,83 +1727,65 @@ pub async fn reset_layout(
     // tuning value: a reset re-settles in the mode that is active, as it did when the
     // compute actor held the mode itself (ADR-2140).
     let stored_before = stored_physics(&state).await;
-    let reset_physics = reset_document_for(stored_before.as_ref());
+    let reset_doc = reset_document_for(stored_before.as_ref());
+    let Some(gpu_addr) = state.get_gpu_compute_addr().await else {
+        error!("Layout not reset: no ForceComputeActor");
+        return HttpResponse::ServiceUnavailable().json(ErrorResponse {
+            error: "Nothing was changed: GPU physics is not available".to_string(),
+        });
+    };
+    let previous = match stored_before {
+        Some(stored) => stored,
+        None => match state.settings_addr.send(GetSettings).await {
+            Ok(Ok(settings)) => settings.visualisation.graphs.knowledge.physics,
+            _ => {
+                return HttpResponse::InternalServerError().json(ErrorResponse {
+                    error: "Nothing was changed: the current physics settings could not be read"
+                        .to_string(),
+                })
+            }
+        },
+    };
+    info!(
+        "Reset physics from canonical default (axis_compression_z={}, enable_dual_disc_layout={}, repel_k={}, center_gravity_k={})",
+        reset_doc.axis_compression_z,
+        reset_doc.enable_dual_disc_layout,
+        reset_doc.repel_k,
+        reset_doc.center_gravity_k
+    );
+
+    // 2. Store, settings actor and engine take the defaults together; only then do the
+    // positions change.
+    let sinks = LivePhysics {
+        repo: settings_repo.get_ref().as_ref(),
+        settings: &state.settings_addr,
+        engine: Some(gpu_addr.clone().recipient()),
+    };
+    let scatter = || async {
+        gpu_addr
+            .send(ResetPositions)
+            .await
+            .map_err(|_| "the force engine did not answer".to_string())?
+    };
+    if let Err(error) = reset_physics(&sinks, &previous, &reset_doc, scatter).await {
+        return HttpResponse::InternalServerError().json(ErrorResponse { error });
+    }
+
     // A reset keeps the constraint switch and resets their strength (ADR-2192).
-    if let Err(e) = apply_ontology_constraint_policy(&state, &reset_physics).await {
+    if let Err(e) = apply_ontology_constraint_policy(&state, &reset_doc).await {
         warn!(
             "Layout reset: ontology-constraint policy not applied: {}",
             e
         );
     }
-    let sim_params: crate::models::simulation_params::SimulationParams = (&reset_physics).into();
-    info!(
-        "Reset physics from canonical default (axis_compression_z={}, enable_dual_disc_layout={}, repel_k={}, center_gravity_k={})",
-        sim_params.axis_compression_z,
-        sim_params.enable_dual_disc_layout,
-        sim_params.repel_k,
-        sim_params.center_gravity_k
-    );
-    let update_msg = UpdateSimulationParams { params: sim_params };
-
-    if let Some(gpu_addr) = state.get_gpu_compute_addr().await {
-        if let Err(e) = gpu_addr.send(update_msg.clone()).await {
-            warn!(
-                "Failed to send canonical physics defaults to ForceComputeActor: {}",
-                e
-            );
-        }
-    }
+    let update_msg = UpdateSimulationParams {
+        params: (&reset_doc).into(),
+    };
     if let Err(e) = state.graph_service_addr.send(update_msg).await {
         warn!(
             "Failed to propagate canonical physics to GraphServiceSupervisor: {}",
             e
         );
-    }
-
-    // Persist the canonical default to SQLite so the persisted store and the live
-    // GPU actor cannot diverge after a reset. Same set_setting("physics")
-    // pattern as update_physics_settings.
-    match serde_json::to_value(&reset_physics) {
-        Ok(physics_json) => {
-            if let Err(e) = settings_repo
-                .set_setting(
-                    "physics",
-                    SettingValue::Json(physics_json),
-                    Some("Physics simulation settings (canonical default, layout reset)"),
-                )
-                .await
-            {
-                warn!(
-                    "Failed to persist canonical physics to SQLite on reset: {}",
-                    e
-                );
-            } else {
-                info!("Persisted canonical physics default to SQLite on reset");
-                if let Err(e) = hold_physics(&state.settings_addr, &reset_physics).await {
-                    warn!("Layout reset: settings actor not updated: {}", e);
-                }
-            }
-        }
-        Err(e) => warn!(
-            "Failed to serialize canonical physics for persistence on reset: {}",
-            e
-        ),
-    }
-
-    // 2. Re-randomize positions on GPU
-    if let Some(gpu_addr) = state.get_gpu_compute_addr().await {
-        if let Err(e) = gpu_addr.send(ResetPositions).await {
-            error!("Failed to send ResetPositions to ForceComputeActor: {}", e);
-            return HttpResponse::InternalServerError().json(ErrorResponse {
-                error: format!("Failed to reset layout: {}", e),
-            });
-        }
-        info!("ResetPositions sent successfully");
-    } else {
-        error!("ForceComputeActor not available to handle ResetPositions");
-        return HttpResponse::ServiceUnavailable().json(ErrorResponse {
-            error: "GPU physics not available — ForceComputeActor not initialized".to_string(),
-        });
     }
 
     // Tell connected clients the physics settings changed (reset to canonical defaults);

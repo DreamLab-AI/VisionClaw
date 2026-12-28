@@ -65,6 +65,27 @@ pub(crate) async fn commit_physics<S: PhysicsSinks>(
     })
 }
 
+/// A layout reset: commit the canonical physics, then give the nodes new positions. `scatter`
+/// is not called unless the physics was committed.
+pub(crate) async fn reset_physics<S, F, Fut>(
+    sinks: &S,
+    previous: &PhysicsSettings,
+    reset: &PhysicsSettings,
+    scatter: F,
+) -> Result<(), String>
+where
+    S: PhysicsSinks,
+    F: FnOnce() -> Fut,
+    Fut: std::future::Future<Output = Result<(), String>>,
+{
+    commit_physics(sinks, previous, reset).await?;
+    scatter().await.map_err(|e| {
+        format!(
+            "The physics settings were reset and saved, but positions were not re-randomised: {e}"
+        )
+    })
+}
+
 /// Put `physics` into the settings actor's in-memory document.
 pub(crate) async fn hold_physics(
     settings_addr: &Addr<OptimizedSettingsActor>,
@@ -206,6 +227,42 @@ pub(crate) mod tests {
             .await
             .expect_err("refused");
         assert_eq!(fake.values(), [1.0; 3]);
+    }
+
+    #[tokio::test]
+    async fn a_reset_that_is_not_committed_moves_no_node() {
+        for fake in [
+            Fake {
+                store_fails: true,
+                ..Fake::at(1.0)
+            },
+            Fake {
+                engine_refuses: Some(2.0),
+                ..Fake::at(1.0)
+            },
+        ] {
+            let mut scattered = false;
+            reset_physics(&fake, &physics(1.0), &physics(2.0), || {
+                scattered = true;
+                async { Ok(()) }
+            })
+            .await
+            .expect_err("not committed");
+            assert!(!scattered);
+            assert_eq!(fake.values(), [1.0; 3]);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_reset_whose_positions_were_refused_does_not_report_success() {
+        let fake = Fake::at(1.0);
+        let why = reset_physics(&fake, &physics(1.0), &physics(2.0), || async {
+            Err("no nodes".to_string())
+        })
+        .await
+        .expect_err("positions were not re-randomised");
+        assert!(why.contains("no nodes"), "{why}");
+        assert_eq!(fake.values(), [2.0; 3]);
     }
 
     /// With the real store, settings actor and force actor, which refuses a negative repulsion.
