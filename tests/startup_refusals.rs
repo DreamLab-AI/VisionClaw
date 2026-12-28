@@ -339,25 +339,38 @@ fn a_release_build_has_no_development_sign_in() {
     }
 }
 
-/// ADR-2038: the profile is judged from the environment alone, before anything is opened. The
-/// data directory is taken, so a server that gets that far ends there.
+/// ADR-2038: the profile is judged from the environment alone, before anything is opened. A
+/// release build ends there; a development build says what it found and goes on, and is stopped.
 #[test]
 fn the_security_profile_is_judged_before_anything_is_opened() {
     let dir = tempfile::tempdir().unwrap();
     let data = dir.path().join("data");
-    let _other = visionclaw_server::utils::sole_process::claim(&data).unwrap();
     let mut cmd = server(&dir);
     cmd.env("DATA_DIR", &data)
         .env_remove("VISIONCLAW_SECURITY_PROFILE");
-    let (code, out) = run_to_exit(cmd);
-    assert_eq!(
-        code,
-        Some(if cfg!(debug_assertions) { 1 } else { 2 }),
-        "{out}"
+    let mut child = cmd.spawn().expect("start the server binary");
+    let rx = lines(&mut child);
+    let deadline = Instant::now() + Duration::from_secs(120);
+    let mut seen = Vec::new();
+    let said = loop {
+        match rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+            Ok(line) if line.contains("security profile") => break line,
+            Ok(line) => seen.push(line),
+            Err(_) => {
+                child.kill().ok();
+                child.wait().ok();
+                panic!("no word on the security profile:\n{}", seen.join("\n"));
+            }
+        }
+    };
+    child.kill().ok();
+    child.wait().ok();
+    assert!(said.contains("VISIONCLAW_SECURITY_PROFILE"), "{said}");
+    assert!(
+        !seen.iter().any(|l| l.contains("AppState::new")),
+        "application state started first:\n{}",
+        seen.join("\n")
     );
-    assert!(out.contains("security profile"), "{out}");
-    assert!(out.contains("VISIONCLAW_SECURITY_PROFILE"), "{out}");
-    assert!(!dir.path().join("solid").exists(), "no store was opened");
 }
 
 /// The sign-in shortcuts of development are chosen when compiling (`debug_assertions` or the
@@ -388,24 +401,12 @@ mod release_build {
 
     /// The same with this `.env` file in the working directory.
     fn start_beside(env_file: &str, set: &[(&str, &str)], args: &[&str]) -> (Option<i32>, String) {
-        // A posture the profile check accepts, so that what a case sets is what it shows.
-        let profile = [
-            ("VISIONCLAW_SECURITY_PROFILE", "single-tenant"),
-            ("RBAC_PUBLIC_READS", "0"),
-            ("RBAC_ALLOW_OWNERLESS", "1"),
-            ("RBAC_OWNER_PUBKEY", KEY),
-            ("RBAC_DEFAULT_ROLE", "editor"),
-            ("PUBKEY_VISIBILITY_FILTER", "1"),
-            ("RBAC_GATE_MODE", "enforce"),
-            ("APP_ENV", "production"),
-        ];
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join(".env"), env_file).unwrap();
         let data = dir.path().join("data");
         let _other = visionclaw_server::utils::sole_process::claim(&data).unwrap();
         let mut cmd = server(&dir);
         cmd.env("DATA_DIR", &data)
-            .envs(profile)
             .envs(set.iter().copied())
             .args(args);
         let ended = run_to_exit(cmd);

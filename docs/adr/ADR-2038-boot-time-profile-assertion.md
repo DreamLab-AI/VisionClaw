@@ -300,8 +300,8 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 A declared profile now needs `APP_ENV` to be exactly `production`, the value `main` reads, and an
 exclusion list for the memory cloud that leaves out `personal-context` (a blank value keeps the
 default, which does). Neither plays a part in classification, since every profile pins both alike.
-The assertion moved from after the actors to after the decision-settings check, so a refused start
-opens no store. Its input is the environment alone, so what it refuses is what it refused before,
+The assertion moved from after the actors to just after the data directory is claimed, so a refused
+start opens no store. Its input is the environment alone, so what it refuses is what it refused before,
 with those two pins added.
 
 The shipped compose file and `env.production.template` set neither a profile nor `APP_ENV`, so a

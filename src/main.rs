@@ -266,8 +266,23 @@ async fn main() -> std::io::Result<()> {
     visionclaw_server::services::signed_decision::startup_check_or_exit();
     visionclaw_server::services::proposal_spine::log_signature_setting();
 
+    // One server per data directory and per pod store, held until this process
+    // ends: what makes a signature single-use is in memory. Before any store is
+    // opened.
+    let data_dir = std::env::var("DATA_DIR").unwrap_or_else(|_| "./data".to_string());
+    #[cfg(feature = "solid-pod-embed")]
+    let pods = Some(visionclaw_server::handlers::solid_proxy_handler::data_root());
+    #[cfg(not(feature = "solid-pod-embed"))]
+    let pods: Option<std::path::PathBuf> = None;
+    let _sole_process = visionclaw_server::utils::sole_process::claim_all(
+        std::path::Path::new(&data_dir),
+        pods.as_deref(),
+    )
+    .inspect_err(|e| error!("Refusing to start: {e}"))?;
+
     // ADR-2038 — boot-time effective-profile assertion, evaluated before any
-    // store is opened or the listener binds. ADR-2026's `enforce_release_env_hygiene()` above covers
+    // store is opened or the listener binds: the claim above writes only lock files.
+    // ADR-2026's `enforce_release_env_hygiene()` above covers
     // three suspect variables and the argv flag; this covers the *whole*
     // effective profile: the dev-token opt-in (ADR-2012), the RBAC report mode
     // that a dated acknowledgement could otherwise activate in a release build,
@@ -291,20 +306,6 @@ async fn main() -> std::io::Result<()> {
         boot_profile.summary(),
         boot_profile.observed_flags
     );
-
-    // One server per data directory and per pod store, held until this process
-    // ends: what makes a signature single-use is in memory. Before any store is
-    // opened.
-    let data_dir = std::env::var("DATA_DIR").unwrap_or_else(|_| "./data".to_string());
-    #[cfg(feature = "solid-pod-embed")]
-    let pods = Some(visionclaw_server::handlers::solid_proxy_handler::data_root());
-    #[cfg(not(feature = "solid-pod-embed"))]
-    let pods: Option<std::path::PathBuf> = None;
-    let _sole_process = visionclaw_server::utils::sole_process::claim_all(
-        std::path::Path::new(&data_dir),
-        pods.as_deref(),
-    )
-    .inspect_err(|e| error!("Refusing to start: {e}"))?;
 
     // Record process start time for uptime reporting via /api/metrics
     let process_start_time = Instant::now();

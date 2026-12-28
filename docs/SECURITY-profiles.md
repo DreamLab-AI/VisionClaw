@@ -334,7 +334,7 @@ Nothing below has been changed on an assumption; an answer names the record that
    deployed profile (full-disclosure combination). Enforced at boot by ADR-2043
    as an unconditional rule, independent of whether a profile is declared.
 6. The security profile is asserted **before any store is opened or the listener binds**
-   (`assert_effective_profile_or_exit`, called from `main` after the decision-settings check).
+   (`assert_effective_profile_or_exit`, called from `main` once the data directory is claimed).
    A production artefact with any finding exits 2 (ADR-2038). Every row of the profile table
    is checked, `APP_ENV` and `MEMORY_CLOUD_EXCLUDE_NAMESPACES` included.
 7. Every `/api/memory-cloud*` endpoint, health included, requires a
