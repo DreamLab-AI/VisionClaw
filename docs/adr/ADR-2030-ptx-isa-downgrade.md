@@ -218,7 +218,9 @@ earlier amendments that say the PTX fallback stands.
 
 `build.rs` compiles every kernel with `nvcc`. A missing `nvcc` stops the build as a failing one does, naming the
 file and the settings to check (CUDA toolkit on `PATH`, `NVCC_CCBIN`, `CUDA_PATH`). No PTX from another build
-stands in, so `PtxProvenance` is gone and the build manifest names no provenance. A GPU is not needed to build.
+stands in, so `PtxProvenance` is gone and every line of the build manifest says `provenance=compiled`. The field
+stays because Codescape reads the manifest, skips a line without it and requires that value (ADR-2143 I7). A GPU
+is not needed to build.
 
 The production image has no compile stage of its own. Its builder runs `cargo build`, so the PTX it ships is the
 PTX `build.rs` compiled, rewritten and validated, copied to `/app/ptx` and installed at `IMAGE_PTX_DIR`

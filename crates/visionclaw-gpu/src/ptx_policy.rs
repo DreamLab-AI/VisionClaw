@@ -287,10 +287,12 @@ impl PtxArtefact {
         self.original_tag != self.rewritten_tag
     }
 
-    /// One manifest line, stable enough to diff between builds.
+    /// One manifest line, stable enough to diff between builds. Codescape reads it and skips a
+    /// line without `provenance`, which it requires to be `compiled` (ADR-2143 I7); a build
+    /// writes a line only for PTX it compiled.
     pub fn manifest_line(&self) -> String {
         format!(
-            "{} source={} isa={} original={:016x} rewritten={:016x}",
+            "{} source={} provenance=compiled isa={} original={:016x} rewritten={:016x}",
             self.module, self.source, self.isa, self.original_tag, self.rewritten_tag
         )
     }
@@ -303,6 +305,23 @@ pub const REQUIRED_UNIFIED_SYMBOLS: [&str; 2] = ["force_pass_kernel", "integrate
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The whole line: other programs parse it.
+    #[test]
+    fn a_manifest_line_is_exactly_what_its_readers_parse() {
+        let artefact = PtxArtefact {
+            module: "visionclaw_unified".to_string(),
+            source: "src/cuda_sources/visionclaw_unified.cu".to_string(),
+            isa: PtxVersion { major: 9, minor: 0 },
+            original_tag: 0xab,
+            rewritten_tag: 0xcd,
+        };
+        assert_eq!(
+            artefact.manifest_line(),
+            "visionclaw_unified source=src/cuda_sources/visionclaw_unified.cu \
+             provenance=compiled isa=9.0 original=00000000000000ab rewritten=00000000000000cd"
+        );
+    }
 
     fn minimal_ptx(version: &str) -> String {
         format!(
