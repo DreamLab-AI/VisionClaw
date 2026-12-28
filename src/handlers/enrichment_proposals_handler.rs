@@ -745,7 +745,8 @@ impl From<DecisionRefusal> for AdmissionRefusal {
             }
             DecisionRefusal::BindingMismatch(_)
             | DecisionRefusal::Stale(_)
-            | DecisionRefusal::FutureDated(_) => StatusCode::CONFLICT,
+            | DecisionRefusal::FutureDated(_)
+            | DecisionRefusal::Expired(_) => StatusCode::CONFLICT,
             DecisionRefusal::SelfApproval
             | DecisionRefusal::NotOnRoster
             | DecisionRefusal::AgentOnlySignoff

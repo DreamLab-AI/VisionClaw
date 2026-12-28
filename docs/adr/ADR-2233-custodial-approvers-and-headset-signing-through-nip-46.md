@@ -623,3 +623,7 @@ The elevation actor publishes the draft an approval was signed for, byte for byt
 - The log says less too. The id of a case holds the name of its class, so the log's writer puts a reference in its place (`vc-elev-` and `vc-decelev-` ids; `without_case_names` in `src/utils/log_filter.rs`). A case keeps its reference until the server stops. The words of a decision's reasoning are not logged, at any level, only how many characters there are.
 
 A case that closed only because its request may not be sent again does not keep its class from being proposed again, as a new case.
+
+## Amendment, 2026-12-28: a proposal's expiry binds its decision here too
+
+The forum relay refuses a kind-31403 signed after its proposal's `stale_after` (its ADR-2013), and its contract asks whoever applies decisions to make the same comparison, because a relay may hold decisions it took before it had the rule. `verify_signed_decision` now makes it, with the contract's own `expired_proposal_refusal`: for a request carrying a `level` tag and a `stale_after`, a decision dated after it is refused (409 `decision_proposal_expired`), whatever its outcome. A request with neither, which includes the elevation actors' own, is unaffected. Supersessions are admitted without their request and are not judged here; none of them adds to what may be applied, since application needs the first decision, which is judged. Test: the forum's `expired-proposal-vectors.json`.
