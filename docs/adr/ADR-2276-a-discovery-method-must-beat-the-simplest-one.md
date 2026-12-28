@@ -72,13 +72,14 @@ against 3% for similar unlinked pairs. "Finding" such a link again may only repe
    reviewers agree that the passages really conflict; an unexpected link, if they agree that it is both correct
    and unexpected. These two are reported as findings about the corpus, not as discoveries. Blind review uses at
    least two independent reviewers per sampled item, with a tie-break rule (third blind reviewer or conservative
-   invalid scoring); Agreement is given as Gwet's AC1, as raw agreement, and as agreement on the candidates that
+   invalid scoring). Agreement is given as Gwet's AC1, as raw agreement, and as agreement on the candidates that
    either reviewer called valid; kappa can be low when few are valid, and AC1 high when reviewers never agree on
    a valid one. AC1 and the last have thresholds set beforehand, and no method passes below them. With too few
    such candidates the result is undecided. A language model may search for earlier work using one standardised
    retrieval packet regardless of generating method, but does not set the level; corpus snapshot date and
    external search date are recorded with every D3 judgement.
-9. **Rules before results.** Question, measure, smallest useful gain, sample, agreement thresholds and stopping rule are committed before scoring. Each question has one scored run per snapshot. Failures are published in
+9. **Rules before results.** Question, measure, smallest useful gain, sample, agreement thresholds and stopping
+   rule are committed before scoring. Each question has one scored run per snapshot. Failures are published in
    the same place.
 
 ## Consequences
@@ -96,4 +97,6 @@ some link names unresolved; the census replaces them. An independent review repr
 predict links ([Zietz et al. 2024](https://pmc.ncbi.nlm.nih.gov/articles/PMC10848215/)); the choice of shuffle
 matters ([Fosdick et al.](https://arxiv.org/abs/1608.00607)); inverse links inflate tests
 ([Akrami et al. 2020](https://doi.org/10.1145/3318464.3380599)); tests against literature after a cut-off date
-([Yetisgen-Yildiz and Pratt 2009](https://doi.org/10.1016/j.jbi.2008.12.001)); agreement when few items are valid ([Gwet 2008](https://doi.org/10.1348/000711006X126600)); language models are unstable judges of novelty ([2026 preprint](https://arxiv.org/abs/2610.02022)).
+([Yetisgen-Yildiz and Pratt 2009](https://doi.org/10.1016/j.jbi.2008.12.001)); agreement when few items are
+valid ([Gwet 2008](https://doi.org/10.1348/000711006X126600)); language models are unstable judges of novelty
+([2026 preprint](https://arxiv.org/abs/2610.02022)).
