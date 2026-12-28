@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 114966dbfb5e984bf70b9ed6c11d5ad8d9d35366
+verified_commit: bbd899c64594cb2ef3a653b07a99a086637d041d
 verified_paths: [src/config/security_profile.rs, src/main.rs, .github/workflows/ci.yml, Dockerfile.production]
 owner: jjohare
 review_trigger: any change to the production Dockerfile build line, the dev-auth feature gates, or enforce_release_env_hygiene
@@ -155,6 +155,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - **`530709ae7`, the class of a case leaves the log.** `main.rs` gives the log's writer one more step (`log_filter::without_case_names`), which replaces the class in the id of an elevation case. No feature is added or read.
 - **`7e3f4b48e`, the release check and the production image (read on 2026-12-28).** The hosted check no longer reads `scripts/prod-entrypoint.sh`, which is deleted, and now refuses the development wrapper in `production-startup.sh` as well as in `Dockerfile.production`. The image lost its separate kernel stage; both its build lines are `cargo build --release` with default features, and `Cargo.toml`'s defaults do not include `dev-auth`. The difference about inspecting the built binary stands. The other clauses hold.
 - **`1e86061f1`, the production image no longer copies `schema/` (read 2026-12-28).** The directory left git in September, so an image could not be built from a clean checkout. Found by reading; no image was built here. The build lines, their features and the entry point are unchanged. The clauses hold as before.
+- **`bbd899c64`, one more crate in the CPU test list (read on 2026-12-28).** `.github/workflows/ci.yml` adds `-p visionclaw-candidate` to `CPU_CRATES`. The `dev-auth-release-gate` job, the build lines and their features are untouched; it is the only change in the listed files since the last check. The clauses hold as before.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 
