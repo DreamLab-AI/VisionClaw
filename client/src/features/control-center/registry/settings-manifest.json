@@ -1,7 +1,7 @@
 {
   "version": "2.0",
   "generatedFrom": "settingsRegistry.ts",
-  "count": 246,
+  "count": 243,
   "groups": [
     {
       "id": "layers",
@@ -43,14 +43,14 @@
       "label": "Agents & Governance",
       "testid": "group-agents",
       "hotkey": "6",
-      "fieldCount": 25
+      "fieldCount": 24
     },
     {
       "id": "system",
       "label": "System",
       "testid": "group-system",
       "hotkey": "7",
-      "fieldCount": 26
+      "fieldCount": 24
     }
   ],
   "panels": [
@@ -3293,19 +3293,6 @@
       "server": null
     },
     {
-      "key": "showGateChips",
-      "path": "provenance.showGateChips",
-      "testid": "setting-provenance.showGateChips",
-      "control": "toggle",
-      "group": "agents",
-      "sourceGroup": "provenance",
-      "subgroup": "Governance",
-      "scope": "browser",
-      "label": "Show Gate Chips",
-      "clientOnly": true,
-      "server": null
-    },
-    {
       "key": "enableTimeline",
       "path": "provenance.enableTimeline",
       "testid": "setting-provenance.enableTimeline",
@@ -3528,35 +3515,6 @@
       "label": "Write Inferred Edges",
       "clientOnly": false,
       "server": "qualityGates"
-    },
-    {
-      "key": "pocketTtsVoice",
-      "path": "pocketTts.defaultVoice",
-      "testid": "setting-pocketTts.defaultVoice",
-      "control": "text",
-      "group": "system",
-      "sourceGroup": "ai",
-      "subgroup": "Services",
-      "scope": "browser",
-      "label": "Voice",
-      "clientOnly": true,
-      "server": null
-    },
-    {
-      "key": "pocketTtsSpeed",
-      "path": "pocketTts.defaultSpeed",
-      "testid": "setting-pocketTts.defaultSpeed",
-      "control": "slider",
-      "group": "system",
-      "sourceGroup": "ai",
-      "subgroup": "Services",
-      "scope": "browser",
-      "label": "Speech Speed",
-      "clientOnly": true,
-      "server": null,
-      "min": 0.5,
-      "max": 2,
-      "step": 0.1
     },
     {
       "key": "enableDebug",

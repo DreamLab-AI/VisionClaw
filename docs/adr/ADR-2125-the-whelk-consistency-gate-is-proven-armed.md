@@ -29,7 +29,7 @@ Invariant 9 makes Whelk inconsistency a non-approvable blocker. Two write paths 
 2. **One blocker code.** The elevation gate reports `WHELK_INCONSISTENT` with the unsatisfiable class, matching `vault propose`.
 3. **Probe cases are permanent regression tests.** Each write path carries a probe — `P ⊑ A`, `P ⊑ B`, `A disjoint-with B` — that must yield `WHELK_INCONSISTENT`: through `vault propose` on built output, and through the elevation actor's `run_consistency_gate`, not just `check_axiom_set`. A probe that passes cleanly fails CI. Probes live in test fixtures, never in `knowledge/`.
 4. **Zero-unsatisfiable build gate.** `vault build` fails if any class is unsatisfiable, and names root causes (unsatisfiable classes not derived from another unsatisfiable class).
-5. **Delta-scoped like the conflict gate.** A proposal blocks only on unsatisfiability it introduces or touches (`src/services/ontology_conflict_gate.rs:19-29`).
+5. **Delta-scoped like the conflict gate.** A proposal blocks only on unsatisfiability it introduces: a class unsatisfiable after the change and not before it, wherever it is. A class that was already unsatisfiable does not block, even where the proposal touches it; `vault propose` reports a touched one as pre-existing and the elevation actor logs how many there were (`crates/vault/src/propose.rs`, `delta`; `src/actors/elevation_actor.rs`, `run_consistency_gate`). The conflict gate differs: it also blocks on a conflict the proposal touches.
 
 ## Consequences
 
@@ -70,7 +70,7 @@ Implementation (2026-10-05, items 1-5; `CARGO_TARGET_DIR=/home/devuser/workspace
 **Differs**
 
 - No hosted check runs the test that proves the gate of the elevation path. (VC-CHECKS-PROMISED-NOT-RUN)
-- A proposal that touches an already unsatisfiable class is logged, not blocked. (VC-RECORDS-WORDING)
+- A proposal that touches an already unsatisfiable class is logged, not blocked. (VC-RECORDS-WORDING) **Wording corrected on 2026-12-28.**
 
 The decision is not changed by this note. The ids are rows of the open-work register.
 

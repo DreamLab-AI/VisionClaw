@@ -1,7 +1,7 @@
 ---
 title: VisionClaw Current Architecture Baseline
 doc_id: VC-BASELINE
-version: 0.4.13
+version: 0.4.15
 status: draft-for-ratification
 verified_commit: 
 date: 2026-08-31
@@ -18,9 +18,9 @@ sources:
   - src/services/role_store.rs
   - src/middleware/public_demo.rs
   - crates/visionclaw-protocol/src/lib.rs
-  - crates/visionclaw-protocol/src/protocols/binary_settings_protocol.rs
   - src/utils/binary_protocol.rs
 changelog:
+  - "0.4.14 (2026-12-28): the citation of the V5 envelope points at the server encoder; the settings codec it named is deleted (ADR-2238)."
   - "0.4.13 (2026-12-26): a stop of the production container reaches the server, and a full sync is no longer the example (ADR-2274)."
   - "0.4.12 (2026-12-26): the questions that wait for the owner are listed, with their register ids. No rule changed."
   - "0.4.11 (2026-12-24): ADR-2251 (proposed): a desktop client without the position stream asks for node positions again (`positions_only=true`), a bounded number of times, and draws them without shared memory. No invariant changed."
@@ -55,7 +55,7 @@ boundaries. Code wins over legacy ADR prose; every load-bearing claim cites
 ### Typed decisions (staged rollout)
 
 The Compose deployment opts all eleven System One consumers in through the
-shared agentbox proxy (`agentbox:8094`, the selected backend; amended 2026-10-30 from the
+shared proxy (the Compose default is still `agentbox:8094`, the proxy of the retired Agentbox; amended 2026-10-30 from the
 local `systemone:8097` façade, [ADR-2148](adr/ADR-2148-enable-local-typed-decisions.md)). The library still defaults off outside
 that deployment. Existing authentication, validation and governance own actions;
 model errors retain the previous behaviour. `/api/jev/edge` provides bounded,
@@ -278,8 +278,9 @@ The `visionclaw-protocol` crate's own `binary_protocol` module was removed as a
 stale 48-byte copy; its `src/lib.rs:11-24` doc-comment now only points to the
 webxr encoder as the single source of truth. An optional **V5 envelope**
 `[0x05][u64 broadcast_seq][V3 body]` is emitted/parsed alongside `0x03`
-(`crates/visionclaw-protocol/src/protocols/binary_settings_protocol.rs:222,249,350,378`).
-Separate `0x23`/`0x43`/`0x44` frame types carry agent/other channels. Legacy
+(`src/utils/binary_protocol.rs` `encode_position_frame`, `decode_node_data`).
+Separate `0x23` and `0x43` frame types carry the agent and avatar channels. `0x44` is
+superseded by ADR-2142; nothing sends it, the handler refuses it. Legacy
 ADR-061 ("28B") and ADR-031 ("48B") are both stale; the V5 envelope has no
 owning ADR (the Protocol Registry becomes its owner).
 

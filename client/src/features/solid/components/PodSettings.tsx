@@ -120,7 +120,8 @@ export const PodSettings: React.FC<PodSettingsProps> = ({ className }) => {
     }
   }, [createPod, podName]);
 
-  if (isLoading) {
+  // While it sets up, the dialog stays: put back afterwards with the message in it, it would not be read out.
+  if (isLoading && !isCreating) {
     return (
       <Card className={cn('w-full', className)}>
         <CardContent className="py-8 flex items-center justify-center">
@@ -185,6 +186,7 @@ export const PodSettings: React.FC<PodSettingsProps> = ({ className }) => {
                   Leave empty for a default name based on your identity
                 </p>
               </div>
+              {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
             </div>
 
             <DialogFooter>

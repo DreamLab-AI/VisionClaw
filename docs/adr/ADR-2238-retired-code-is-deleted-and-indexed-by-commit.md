@@ -270,7 +270,6 @@ history and must not be reused.
 ## Consequences
 
 - The tree is smaller and a test file or feature folder means what its name says.
-- Kept although nothing loads it: `OntologyProposalList.tsx` (ADR-2147 names it; the owner decides).
 - Some server and client rows are deleted by the revamp branches that replaced them, not by
   the branch that adds this record. Until those merge, their files are still in the tree.
 - History is not rewritten, so clones do not shrink.
@@ -364,3 +363,37 @@ files. Every commit and path above was resolved with `git cat-file -e`.
 | Settings of a user in a YAML file each (`UserSettings`, `/app/user_settings`), which nothing read | `src/models/user_settings.rs`, last in `668755f40` | the caller's own layer of the settings store (`sqlite_settings_repository.rs`) |
 | Pins kept by the graph worker (`pinnedNodeIds`, `pinNode`, `unpinNode`), which nothing set | `client/src/features/graph/workers/`, last in `668755f40` | pins are the server's (`client/src/features/graph/pins/pinStore.ts`, ADR-2169) |
 | The actor for constraints as a set of the domain's own kinds (`ConstraintActor`: `ClearConstraints`, `GetConstraintStatistics`), and the sending of the constraint settings to it | `src/actors/gpu/constraint_actor.rs`, `src/actors/gpu/physics_supervisor.rs`, `src/settings/api/settings_routes.rs`, last in `7f1dc6b4a` | nothing else reached it, and it refused the settings, which are detail levels and hold no constraint. `ForceComputeActor` writes the constraints (ADR-2173). Detail levels for constraints were never built; `/api/settings/constraints` keeps the values |
+
+### Ontology screens nothing mounted, 2026-12-28
+
+`git show 0c10266fd:<path>` has all of these.
+
+| What it was | Where | Now |
+|---|---|---|
+| The list of ontology proposals with its gate chips and its consequence chip and panel (ADR-2147), its drafts kept per person, the store's create, update, submit, withdraw and delete, and the setting Show Gate Chips (`provenance.showGateChips`) | `client/src/features/ontology/components/OntologyProposalList.tsx`, `hooks/useOntologyStore.ts` | nothing mounted the list, and the server serves no `/ontology/proposals`, so none of it could have worked. `vault propose` puts the gates and `consequences` on the kind-31402 proposal (ADR-2116). A screen for them starts from what the forum is sent, not from this |
+| Reader of the pod's ontology (JSON-LD and Turtle of one generation, cached) | `client/src/features/ontology/services/jss/` | nothing in the client reads the pod's copy; the classes and properties on screen come from `/api/ontology/*`. The server still pulls into the pod (ADR-2106) |
+
+
+### Declared settings fields nothing read, 2026-12-28
+
+`git show 0c10266fd:<path>` has all of these. Stored values are untouched.
+
+| What it was | Where | Now |
+|---|---|---|
+| Types for Perplexity, dashboard and performance settings; physics fields that are no field of the server's struct and had no reader (`attractionK`, `collisionRadius`, `repulsionCutoff`, `featureFlags`, `computeMode`, the boundary, warm-up and SSSP terms among them); node filter's `maxConnections`, `nodeTypes`, `searchQuery`; all of Pocket TTS but the default voice and speed | `client/src/features/settings/config/settings.ts` | nothing read them. The server's own structs and `api/settings/types.ts`, which mirrors them, are not touched |
+| Store actions `updateWarmupSettings` and `updateComputeMode` | `client/src/store/settings/physicsSlice.ts`, `coreSlice.ts` | nothing called them |
+
+### Desktop text-to-speech controls, 2026-12-28
+
+`git show f516cf150:<path>` has them.
+
+| What it was | Where | Now |
+|---|---|---|
+| Voice and Speech Speed (`pocketTts.defaultVoice`, `pocketTts.defaultSpeed`), stored in the browser only and read by nothing | `client/src/features/control-center/registry/groups/intelligence.ts`, `PocketTtsSettings` in `features/settings/config/settings.ts` | nothing; the owner's decision. Stored values are dropped on load. The server keeps its own `default_voice`. A working version needs a server setting, shared by everybody, and a speech service that honours speed: today `speech_service.rs` sends `"speed": 1.0` whatever is set |
+
+### Settings codec, 2026-12-28 (at `0c10266fd`)
+
+| What it was | Where | Now |
+|---|---|---|
+| Binary codec for settings updates, with path ids, delta encoding and compression (`BinarySettingsProtocol`, `BinaryMessage`, `BinaryValue`, `PathRegistry`) | `crates/visionclaw-protocol/src/protocols/binary_settings_protocol.rs` | nothing used it; settings travel as JSON over the REST routes |
+

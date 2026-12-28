@@ -1,4 +1,7 @@
-/** The graph view measures the whole scene for its agents' sake: without agents it must not. */
+/**
+ * What the graph view hands on: the scene's edge to the agents' markers (measured only while there
+ * are agents) and the largest set of the graph to the settings panel.
+ */
 import React, { useEffect } from 'react';
 import { it, expect, vi, afterEach } from 'vitest';
 import { render, cleanup } from '@testing-library/react';
@@ -9,6 +12,8 @@ const seen = vi.hoisted(() => ({
   frame: null as null | ((state: unknown, delta: number) => void),
   positions: new Float32Array([1, 2, 3, 4, 5, 6]),
   measure: vi.fn((..._args: unknown[]) => ({ centre: [0, 0, 0], radius: 10 })),
+  nodes: [{ id: '1' }, { id: '2' }],
+  modes: new Map<string, string>(),
 }));
 const none = vi.hoisted(() => () => null);
 
@@ -44,13 +49,13 @@ vi.mock('../../../visualisation/components/VirtualAgentMarkers', () => ({ Virtua
 vi.mock('../../../room-presence/RoomMarks', () => ({ RoomMarks: none }));
 vi.mock('../../hooks/useGraphDataSubscription', () => ({
   useGraphDataSubscription: ({ onGraphData }: { onGraphData: (d: unknown) => void }) =>
-    useEffect(() => onGraphData({ nodes: [{ id: '1' }, { id: '2' }], edges: [] }), [onGraphData]),
+    useEffect(() => onGraphData({ nodes: seen.nodes, edges: [] }), [onGraphData]),
 }));
 vi.mock('../../hooks/usePlacedOnceLayout', () => ({ usePlacedOnceLayout: () => {} }));
 vi.mock('../../hooks/useEdgeBufferComputation', () => ({ useEdgeBufferComputation: () => ({ plan: null }) }));
 vi.mock('../../overview/useNodeEncodingSync', () => ({ useNodeEncodingSync: () => {} }));
 vi.mock('../../hooks/useGraphVisualState', () => ({
-  useGraphVisualState: () => ({ perNodeVisualModeMap: new Map(), hierarchyMap: new Map(), connectionCountMap: new Map(), dominantMode: 'knowledge_graph' }),
+  useGraphVisualState: () => ({ perNodeVisualModeMap: seen.modes, hierarchyMap: new Map(), connectionCountMap: new Map(), dominantMode: 'knowledge_graph' }),
 }));
 vi.mock('../../hooks/useGraphFiltering', () => ({
   useGraphFiltering: ({ nodes }: { nodes: { id: string }[] }) => (
@@ -61,6 +66,8 @@ import GraphManager from '../GraphManager';
 import { VIRTUAL_AGENT_TTL_MS } from '../../../bots/virtualAgents';
 import { agentMarkers } from '../../../bots/agentMarkerPass';
 import { useAgentTargetStore } from '../../../../store/agentTargetStore';
+import { largestSet } from '../../state/largestSet';
+import { useSettingsStore } from '../../../../store/settingsStore';
 
 afterEach(() => { cleanup(); useAgentTargetStore.getState().clear(); });
 
@@ -87,4 +94,22 @@ it('measures the scene only while there are agents, and hands the edge to their 
   frames(60);
   expect(seen.measure).toHaveBeenCalledTimes(2);
   expect(markers.mock.lastCall![0].edge).toBeNull();
+});
+
+it('publishes the largest set of the whole graph, shown or not', () => {
+  const nodes = seen.nodes;
+  seen.nodes = Array.from({ length: 1200 }, (_, i) => ({ id: String(i) }));
+  seen.modes = new Map(seen.nodes.map((n, i) => [n.id, i < 1100 ? 'ontology' : 'knowledge_graph']));
+  const before = useSettingsStore.getState().settings;
+  useSettingsStore.setState({
+    settings: { ...before, visualisation: { ...before?.visualisation, graphs: { knowledge: { nodes: { nodeTypeVisibility: { ontology: false } } } } } } as never,
+  });
+  try {
+    render(<GraphManager />);
+    expect(largestSet()).toBe('ontology');
+  } finally {
+    useSettingsStore.setState({ settings: before });
+    seen.nodes = nodes;
+    seen.modes = new Map();
+  }
 });

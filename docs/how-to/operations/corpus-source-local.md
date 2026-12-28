@@ -7,7 +7,7 @@ tags:
   - operations
   - corpus
   - ingest
-updated-date: 2026-09-22
+updated-date: 2026-12-28
 ---
 
 # Corpus ingest from the local vault
@@ -18,26 +18,26 @@ container; GitHub is a second implementation, off by default (ADR-2115).
 
 ## How the mount works
 
-The vault lives in the agent workspace named volume
-`multi-agent-docker_workspace`, which holds `visionGraph/` at its root. The
-dev service in `docker-compose.unified.yml` declares that volume as
-`external: true` and mounts it **read-only**:
+`docker-compose.unified.yml` mounts the external volume `multi-agent-docker_workspace`
+read-only at `/vault`, and ingest reads `VAULT_ROOT`, `/vault/visionGraph`. So the volume has
+to hold your checkout of the vault as `visionGraph/` at its root. The name is that of the
+workspace volume of Agentbox, retired on 19 December 2026.
 
-```yaml
-volumes:
-  agent-workspace:
-    name: multi-agent-docker_workspace
-    external: true
+**Do not run a bare `docker volume create` to get past a failed start.** A new volume is an
+empty corpus, and the server then starts with nothing to read.
 
-services:
-  visionclaw:
-    volumes:
-      - agent-workspace:/vault:ro
-    environment:
-      CORPUS_SOURCE: "local"
-      VAULT_ROOT: "/vault/visionGraph"
-      VAULT_BASE_PATHS: "knowledge,working"
+On a host that does not have the volume, make it a view of the host directory that holds the
+checkout:
+
+```bash
+# /srv/estate is a host directory with visionGraph/ inside it.
+docker volume create --driver local \
+  --opt type=none --opt o=bind --opt device=/srv/estate \
+  multi-agent-docker_workspace
 ```
+
+The device path is resolved on the **host**, so it is the same whether the stack is brought up
+from the host or from a container that shares the host's Docker.
 
 Ingest then walks `${VAULT_ROOT}/knowledge` and `${VAULT_ROOT}/working` — the
 two vault roots, where the pages sit (the flat Obsidian layout; the Logseq-era
@@ -51,24 +51,6 @@ re-syncs nothing.
 
 Read-only is deliberate: the ingest path never writes to the corpus. Corpus
 writes go through the `vault` CLI, not through the server.
-
-## The host-path caveat
-
-`multi-agent-docker_workspace` is a **named volume**, not a bind mount, precisely
-because bind paths resolve on the *host*, not inside the agent container. A
-`launch.sh` run started from inside a container would resolve
-`/home/devuser/workspace/visionGraph` against the host filesystem and silently
-mount the wrong tree (or nothing). Always bring the stack up from the host
-shell, and never replace the named volume with a host path in this compose file.
-
-If the volume does not exist yet (fresh machine, agent stack never started):
-
-```bash
-docker volume create multi-agent-docker_workspace
-```
-
-Docker refuses to start the service rather than creating an empty external
-volume, so a missing volume is a loud failure, not a silent empty corpus.
 
 ## Verifying
 

@@ -875,17 +875,6 @@ impl ForceComputeActor {
             .collect()
     }
 
-    /// Compute per-node DAG hierarchy ranks via cycle-safe multi-source BFS over
-    /// the directed hierarchy edges (PHASE 2). `hierarchy_edges` are `(parent_idx,
-    /// child_idx)` pairs (for `subClassOf`: parent = superclass = edge.target,
-    /// child = subclass = edge.source). Roots (rank 0) are hierarchy nodes that
-    /// are never a child; BFS assigns rank = depth from the nearest root. Back- and
-    /// cross-edges are ignored via the visited set (cycle-safe). Nodes not in any
-    /// hierarchy edge, or unreachable, get rank `-1.0` (no radial bias applied).
-    ///
-    /// If the hierarchy is non-empty but has no natural root (a pure cycle), the
-    /// lowest-index participating node is seeded as a root so the layer assignment
-    /// is deterministic rather than empty. Pure/actor-free for unit testing.
     /// The `(parent_idx, child_idx)` pairs the DAG ranker layers, mapped from
     /// graph node IDs to GPU indices. An edge whose endpoint is not on the GPU
     /// is skipped. Pure/actor-free for unit testing.
@@ -916,50 +905,66 @@ impl ForceComputeActor {
             .collect()
     }
 
-    fn compute_dag_ranks(num_nodes: usize, hierarchy_edges: &[(usize, usize)]) -> Vec<f32> {
+    /// The links the radial shells go by and the shell of each node: the links of the heights
+    /// ([`SemanticForcesEngine::hierarchy`]), ranked by the shortest way from a root.
+    ///
+    /// [`SemanticForcesEngine::hierarchy`]: crate::gpu::semantic_forces::SemanticForcesEngine::hierarchy
+    pub(crate) fn radial_ranks(
+        graph: &visionclaw_domain::models::graph::GraphData,
+        node_indices: &std::collections::HashMap<u32, usize>,
+        num_nodes: usize,
+    ) -> (Vec<(usize, usize)>, Vec<f32>) {
+        use crate::gpu::semantic_forces::SemanticForcesEngine;
+        let (pairs, linked) = SemanticForcesEngine::hierarchy(graph, node_indices, num_nodes);
+        let mut names = vec![None; num_nodes];
+        for node in &graph.nodes {
+            if let Some(&i) = node_indices.get(&node.id) {
+                names[i] = Some(SemanticForcesEngine::entry_order(node));
+            }
+        }
+        let mut ranks = Self::compute_dag_ranks(&names, &pairs);
+        for (rank, _) in ranks.iter_mut().zip(linked).filter(|(_, linked)| !linked) {
+            *rank = -1.0;
+        }
+        (pairs, ranks)
+    }
+
+    /// Compute per-node DAG hierarchy ranks via cycle-safe multi-source BFS over
+    /// the directed hierarchy edges (PHASE 2). `hierarchy_edges` are `(parent_idx,
+    /// child_idx)` pairs (for `subClassOf`: parent = superclass = edge.target,
+    /// child = subclass = edge.source). Roots (rank 0) are hierarchy nodes that
+    /// are never a child; BFS assigns rank = depth from the nearest root. Back- and
+    /// cross-edges are ignored via the visited set (cycle-safe). Nodes not in any
+    /// hierarchy edge get rank `-1.0` (no radial bias applied).
+    ///
+    /// A cycle that nothing outside it leads to counts as a root at its first node in the order of
+    /// `names` (one per node), so its ranks are deterministic rather than empty. Pure/actor-free for unit testing.
+    fn compute_dag_ranks<T: Ord>(names: &[T], hierarchy_edges: &[(usize, usize)]) -> Vec<f32> {
+        let num_nodes = names.len();
         let mut ranks = vec![-1.0f32; num_nodes];
         if num_nodes == 0 || hierarchy_edges.is_empty() {
             return ranks;
         }
 
+        // Defensive: ignore out-of-range indices.
+        let mut pairs = hierarchy_edges.to_vec();
+        pairs.retain(|&(parent, child)| parent < num_nodes && child < num_nodes);
         let mut children: Vec<Vec<usize>> = vec![Vec::new(); num_nodes];
-        let mut is_child = vec![false; num_nodes];
-        let mut in_hierarchy = vec![false; num_nodes];
-        for &(parent, child) in hierarchy_edges {
-            if parent >= num_nodes || child >= num_nodes {
-                continue; // Defensive: ignore out-of-range indices.
-            }
+        for &(parent, child) in &pairs {
             children[parent].push(child);
-            is_child[child] = true;
-            in_hierarchy[parent] = true;
-            in_hierarchy[child] = true;
-        }
-
-        // Roots = hierarchy participants that are never a child.
-        let mut queue: std::collections::VecDeque<usize> = std::collections::VecDeque::new();
-        for i in 0..num_nodes {
-            if in_hierarchy[i] && !is_child[i] {
-                ranks[i] = 0.0;
-                queue.push_back(i);
-            }
-        }
-
-        // Pure-cycle fallback: no natural root but edges exist → seed the lowest
-        // participating index so the layout still gets a deterministic layering.
-        if queue.is_empty() {
-            if let Some(seed) = (0..num_nodes).find(|&i| in_hierarchy[i]) {
-                ranks[seed] = 0.0;
-                queue.push_back(seed);
-            }
         }
 
         // Multi-source BFS: first visit fixes the (shortest-depth) rank; the
         // visited guard (rank already set) skips back-/cross-edges → cycle-safe.
+        let tops = crate::gpu::semantic_forces::SemanticForcesEngine::tops(names, &pairs);
+        let mut queue = std::collections::VecDeque::from(tops);
+        for &top in &queue {
+            ranks[top] = 0.0;
+        }
         while let Some(node) = queue.pop_front() {
-            let next_rank = ranks[node] + 1.0;
             for &child in &children[node] {
                 if ranks[child] < 0.0 {
-                    ranks[child] = next_rank;
+                    ranks[child] = ranks[node] + 1.0;
                     queue.push_back(child);
                 }
             }
@@ -1658,9 +1663,9 @@ impl ForceComputeActor {
                 // itself stays inert until dagBiasK > 0, so uploading ranks
                 // unconditionally is safe and keeps them ready for a later toggle.
                 if let Some(ref graph_data) = self.pending_graph_data {
-                    let hierarchy_edges = Self::hierarchy_pairs(&graph_data.edges, &node_indices);
+                    let (hierarchy_edges, ranks) =
+                        Self::radial_ranks(graph_data, &node_indices, num_nodes);
                     if !hierarchy_edges.is_empty() {
-                        let ranks = Self::compute_dag_ranks(num_nodes, &hierarchy_edges);
                         let ranked = ranks.iter().filter(|&&r| r >= 0.0).count();
                         let max_rank = ranks.iter().cloned().fold(-1.0f32, f32::max);
                         // ADR-141 P3: cache ranks so SetRadialLayout { DagRank } can
@@ -5528,9 +5533,14 @@ mod dag_rank_tests {
     use super::ForceComputeActor as FCA;
     use std::collections::HashMap;
 
+    /// The ranks of nodes whose names have the order of their places.
+    fn ranks_of(nodes: usize, pairs: &[(usize, usize)]) -> Vec<f32> {
+        FCA::compute_dag_ranks(&(0..nodes).collect::<Vec<_>>(), pairs)
+    }
+
     #[test]
     fn empty_hierarchy_yields_all_unranked() {
-        let ranks = FCA::compute_dag_ranks(4, &[]);
+        let ranks = ranks_of(4, &[]);
         assert_eq!(ranks, vec![-1.0, -1.0, -1.0, -1.0]);
     }
 
@@ -5571,7 +5581,7 @@ mod dag_rank_tests {
             crate::services::github_sync_service::domain_membership_edge(ROOT, B),
         ];
         let idx = identity_indices(&[A, B, ROOT]);
-        let ranks = FCA::compute_dag_ranks(3, &FCA::hierarchy_pairs(&edges, &idx));
+        let ranks = ranks_of(3, &FCA::hierarchy_pairs(&edges, &idx));
 
         assert_eq!(ranks[idx[&B]], 0.0, "B is the superclass: the top layer");
         assert_eq!(ranks[idx[&A]], 1.0, "A ⊑ B sits one layer down");
@@ -5613,28 +5623,28 @@ mod dag_rank_tests {
     #[test]
     fn simple_chain_ranks_by_depth() {
         // (parent, child): 0→1→2→3. Root 0 = rank 0, then 1,2,3.
-        let ranks = FCA::compute_dag_ranks(4, &[(0, 1), (1, 2), (2, 3)]);
+        let ranks = ranks_of(4, &[(0, 1), (1, 2), (2, 3)]);
         assert_eq!(ranks, vec![0.0, 1.0, 2.0, 3.0]);
     }
 
     #[test]
     fn tree_assigns_shared_depth_to_siblings() {
         // 0 is root; 1 and 2 are its children (rank 1); 3 is child of 1 (rank 2).
-        let ranks = FCA::compute_dag_ranks(4, &[(0, 1), (0, 2), (1, 3)]);
+        let ranks = ranks_of(4, &[(0, 1), (0, 2), (1, 3)]);
         assert_eq!(ranks, vec![0.0, 1.0, 1.0, 2.0]);
     }
 
     #[test]
     fn unreachable_node_stays_unranked() {
         // Node 3 participates in no hierarchy edge → rank -1 (no bias).
-        let ranks = FCA::compute_dag_ranks(4, &[(0, 1), (1, 2)]);
+        let ranks = ranks_of(4, &[(0, 1), (1, 2)]);
         assert_eq!(ranks, vec![0.0, 1.0, 2.0, -1.0]);
     }
 
     #[test]
     fn diamond_takes_shortest_depth() {
         // 0→1, 0→2, 1→3, 2→3. Node 3 reachable at depth 2 via both paths.
-        let ranks = FCA::compute_dag_ranks(4, &[(0, 1), (0, 2), (1, 3), (2, 3)]);
+        let ranks = ranks_of(4, &[(0, 1), (0, 2), (1, 3), (2, 3)]);
         assert_eq!(ranks[3], 2.0);
         assert_eq!(ranks[0], 0.0);
     }
@@ -5643,7 +5653,7 @@ mod dag_rank_tests {
     fn back_edge_does_not_inflate_or_loop() {
         // 0→1→2 plus a back-edge 2→0. Root 0 is never a child (the back-edge makes
         // 0 a child too), so this is a pure cycle → deterministic seed at index 0.
-        let ranks = FCA::compute_dag_ranks(3, &[(0, 1), (1, 2), (2, 0)]);
+        let ranks = ranks_of(3, &[(0, 1), (1, 2), (2, 0)]);
         // Terminates (cycle-safe) and every participant gets a finite layered rank.
         assert_eq!(ranks[0], 0.0);
         assert_eq!(ranks[1], 1.0);
@@ -5653,14 +5663,14 @@ mod dag_rank_tests {
     #[test]
     fn multiple_roots_form_a_forest() {
         // Two independent trees: 0→1 and 2→3. Both roots at rank 0.
-        let ranks = FCA::compute_dag_ranks(4, &[(0, 1), (2, 3)]);
+        let ranks = ranks_of(4, &[(0, 1), (2, 3)]);
         assert_eq!(ranks, vec![0.0, 1.0, 0.0, 1.0]);
     }
 
     #[test]
     fn out_of_range_indices_are_ignored() {
         // A stale edge referencing index >= num_nodes must not panic.
-        let ranks = FCA::compute_dag_ranks(2, &[(0, 1), (5, 9)]);
+        let ranks = ranks_of(2, &[(0, 1), (5, 9)]);
         assert_eq!(ranks, vec![0.0, 1.0]);
     }
 
@@ -5737,7 +5747,7 @@ mod dag_rank_tests {
             ingested(CAT, ANIMAL, SUBCLASS),
         ];
         let idx = identity_indices(&[ENTITY, ANIMAL, DOG, CAT]);
-        let ranks = FCA::compute_dag_ranks(4, &FCA::hierarchy_pairs(&edges, &idx));
+        let ranks = ranks_of(4, &FCA::hierarchy_pairs(&edges, &idx));
         assert_eq!(ranks[idx[&ENTITY]], 0.0, "the root sits at rank 0");
         assert_eq!(ranks[idx[&ANIMAL]], 1.0);
         assert_eq!(ranks[idx[&DOG]], 2.0, "depth from the nearest root");
@@ -5758,7 +5768,7 @@ mod dag_rank_tests {
             crate::services::github_sync_service::domain_membership_edge(R, 2),
         ];
         let idx = identity_indices(&[0, 1, 2, R]);
-        let ranks = FCA::compute_dag_ranks(4, &FCA::hierarchy_pairs(&edges, &idx));
+        let ranks = ranks_of(4, &FCA::hierarchy_pairs(&edges, &idx));
         assert_eq!(ranks, vec![0.0, 1.0, 2.0, -1.0]);
     }
 
@@ -5767,14 +5777,14 @@ mod dag_rank_tests {
         // A BFS property, independent of labels: a node reachable at two depths
         // takes the shallower one.
         //  0 -> 1 -> 2 -> 3, plus 0 -> 3
-        let ranks = FCA::compute_dag_ranks(4, &[(0, 1), (1, 2), (2, 3), (0, 3)]);
+        let ranks = ranks_of(4, &[(0, 1), (1, 2), (2, 3), (0, 3)]);
         assert_eq!(ranks, vec![0.0, 1.0, 2.0, 1.0]);
     }
     #[test]
     fn nodes_outside_any_hierarchy_edge_stay_unranked() {
         // Rank -1 means "apply no radial bias", which is how a disconnected or
         // non-hierarchical node opts out of the layout term entirely.
-        let ranks = FCA::compute_dag_ranks(4, &[(0, 1)]);
+        let ranks = ranks_of(4, &[(0, 1)]);
         assert_eq!(ranks[0], 0.0);
         assert_eq!(ranks[1], 1.0);
         assert_eq!(ranks[2], -1.0, "not in any hierarchy edge");
@@ -5782,7 +5792,7 @@ mod dag_rank_tests {
 
         // An empty hierarchy leaves everything unranked rather than seeding a
         // spurious root.
-        assert_eq!(FCA::compute_dag_ranks(3, &[]), vec![-1.0, -1.0, -1.0]);
+        assert_eq!(ranks_of(3, &[]), vec![-1.0, -1.0, -1.0]);
     }
 
     #[test]
@@ -5790,11 +5800,18 @@ mod dag_rank_tests {
         // Ingest is not guaranteed acyclic: a pure cycle has no natural root, so
         // the lowest participating index is seeded rather than leaving the whole
         // component unranked. Rank is a layout projection, not a proof of DAG-ness.
-        let ranks = FCA::compute_dag_ranks(3, &[(0, 1), (1, 2), (2, 0)]);
+        let ranks = ranks_of(3, &[(0, 1), (1, 2), (2, 0)]);
         assert_eq!(ranks[0], 0.0, "lowest index seeded as the root");
         assert_eq!(ranks[1], 1.0);
         assert_eq!(ranks[2], 2.0);
         assert!(ranks.iter().all(|r| *r >= 0.0), "no node left unranked");
+
+        // Another part of the graph, with a root of its own, changes nothing about it.
+        let ranks = ranks_of(5, &[(0, 1), (1, 2), (2, 0), (3, 4)]);
+        assert_eq!(ranks, vec![0.0, 1.0, 2.0, 0.0, 1.0]);
+
+        // 0 hangs below the cycle of 1 and 2: the lowest index of all, and yet no root.
+        assert_eq!(ranks_of(3, &[(1, 2), (2, 1), (1, 0)]), vec![1.0, 0.0, 1.0]);
     }
 }
 

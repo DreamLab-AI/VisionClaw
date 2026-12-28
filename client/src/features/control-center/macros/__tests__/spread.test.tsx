@@ -80,8 +80,8 @@ describe('a step', () => {
 });
 
 const Dial: React.FC = () => {
-  const { value, valueText, onChange, onCommit, onStep } = useMacro(MACROS_BY_ID.density);
-  return <MacroDial id="density" label="Spread" icon={() => null as never} value={value} valueText={valueText} onChange={onChange} onCommit={onCommit} onStep={onStep} />;
+  const { value, valueText, onChange, onCommit, onStep, travel } = useMacro(MACROS_BY_ID.density);
+  return <MacroDial id="density" label="Spread" icon={() => null as never} value={value} valueText={valueText} onChange={onChange} onCommit={onCommit} onStep={onStep} travel={travel} />;
 };
 const now = (): Numbers => Object.fromEntries(Object.keys(OWNER).map((k) => [k, useSettingsStore.getState().get(`${P}${k}` as never) as number]));
 
@@ -146,6 +146,31 @@ describe('the dial', () => {
     expect(moved.scalingRatio).toBeCloseTo(5 * 100 ** -0.1, 6);
     at('up', -14);
     expect(now()).toEqual(moved);
+  });
+
+  const drag = (dy: number) => { at('down', 0); at('move', dy); at('up', dy); };
+
+  it('goes back past its end as far as the number it brought in from there, and no further', () => {
+    act(() => applySettingWrites([{ path: `${P}scalingRatio`, value: 5 }]));
+    const start = now();
+    drag(-14);
+    expect(now().scalingRatio).toBeCloseTo(5 * 100 ** -0.1, 6);
+    drag(14);
+    expect(now().scalingRatio).toBeCloseTo(5, 6);
+    expect(now().centerGravityK).toBeCloseTo(start.centerGravityK as number, 6);
+    drag(70);
+    expect(now().scalingRatio).toBeCloseTo(5, 6);
+    drag(-140);
+    fireEvent.keyDown(dial(), { key: 'End' });
+    expect(now().scalingRatio).toBeCloseTo(5, 6);
+  });
+
+  it('forgets where a number was once somebody else has written it', () => {
+    act(() => applySettingWrites([{ path: `${P}scalingRatio`, value: 5 }]));
+    drag(-14);
+    act(() => applySettingWrites([{ path: `${P}scalingRatio`, value: 2 }]));
+    drag(70);
+    expect(now().scalingRatio).toBe(2);
   });
 
   it('an arrow key and its opposite leave the stored numbers', () => {

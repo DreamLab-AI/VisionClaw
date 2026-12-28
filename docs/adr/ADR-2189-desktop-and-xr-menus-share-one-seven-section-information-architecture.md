@@ -101,7 +101,7 @@ acceptance_boundary: "Accepted on operator instruction on 2026-11-06. Desktop im
 - Account & sync (auth, Sync toggle, Solid pod)
 - Services (TTS voice and speed)
 - Headset
-- Developer (debug logging, the ADR-2187 route flag)
+- Developer (debug logging)
 - Help & keys
 
 Rules for the seven sections:
@@ -144,7 +144,7 @@ Rules for the seven sections:
 - **Then:** the Physics switch, **Reset layout** (with confirmation, and a toast for the result), **Fit** (split button with ADR-2180 scope: Focus body / Both graphs / Whole scene), **Legend** (toggle), and **Explore** (opens the ADR-2185 panel).
 - **Then:** 7 section icons, Ask, and an overflow menu holding Codescape.
 - Dials show `aria-valuetext` naming what each one changes (for example "Spread 60% — repulsion 256").
-- At widths below 1180 px the dock collapses the dials into a single "Dials" popover. It never positions off-screen.
+- When the dock is too narrow for the dials (or the window is low), they fold into a single "Dials" popover. It never positions off-screen.
 - XR gets Fit, Legend and Explore as header buttons on the HUD, plus the same five dials as ± steppers on Layout and Look.
 
 ### 4. Chips and overlays
@@ -235,7 +235,7 @@ This table is the subgroup-level map. The per-path table, all 268 rows, is Appen
 | Effects › Embedding Cloud | Layers › Memory cloud |
 | Effects › Memory Explorer | Explore › Memory |
 | Immersion (XR) | deleted; System › Headset (status) |
-| Intelligence (AI) | System › Services (voice and speed only) |
+| Intelligence (AI) | System › Services (voice and speed only; both controls removed 2026-12-28, ADR-2238) |
 | System › Renderer | System › Performance |
 | System › Authentication | System › Account & sync |
 | System › Network | System › Connection |
@@ -398,7 +398,7 @@ Section counts are now explore 30, layout 82 and system 27, pinned in `registry.
 
 ## Amendment — 2026-12-23 (advanced subsections start folded on the desktop)
 
-The desktop panel shows 20 subsections folded until someone opens them: the advanced forces, semantic forces and simulation tuning in Layout, close-up node, glow, animation and motion tuning in Look, agent colours and the governance timeline, and services and developer logging in System. Layout opens with 23 controls showing instead of 82. The divider becomes a button that says how many settings are inside, and the choice is kept in the browser (`controlCenter.unfoldedSubsections`), not in the stored settings.
+The desktop panel shows 19 subsections folded until someone opens them: the advanced forces, semantic forces and simulation tuning in Layout, close-up node, glow, animation and motion tuning in Look, agent colours and the governance timeline, and services and developer logging in System. Layout opens with 23 controls showing instead of 82. The divider becomes a button that says how many settings are inside, and the choice is kept in the browser (`controlCenter.unfoldedSubsections`), not in the stored settings.
 
 - The list is `client/src/features/control-center/registry/advancedSubsections.ts`. `placement.ts` and `ia.json` are unchanged, so the headset menu is too.
 - Search still covers every section, and jumping to a setting from the command palette unfolds the subsection it is in.
@@ -416,14 +416,14 @@ The panel no longer shows the seven sections as tabs. It has six places in plain
 
 - Headset, Help, the Codescape link, KPIs and the case queue are in other places than the section table says. (VC-MENUS-PARTLY-BUILT)
 - The headset shows the badge for shared settings on the Layout pages only. (VC-MENUS-PARTLY-BUILT)
-- The dials fold when the dock is too narrow for them, not at 1180 px. (VC-RECORDS-WORDING)
+- The dials fold when the dock is too narrow for them, not at 1180 px. (VC-RECORDS-WORDING) **Wording corrected on 2026-12-28.**
 - Of the five dials the headset has Spread and "Labels at once". (VC-MENUS-PARTLY-BUILT)
 - The Layout dial's tooltip does not name the layout mode. (VC-MENUS-PARTLY-BUILT)
 - There is no read-only headset status. (VC-MENUS-PARTLY-BUILT)
 - Command rules still hold paths and values of their own (`CommandInput.tsx`). (VC-MENUS-PARTLY-BUILT)
-- The list of folded subsections has 19 entries, not 20. (VC-RECORDS-WORDING)
+- The list of folded subsections has 19 entries, not 20. (VC-RECORDS-WORDING) **Wording corrected on 2026-12-28.**
 - There is no "Width by" for links. (VC-MENUS-PARTLY-BUILT)
-- Developer has no route flag; its record, ADR-2187, is archived. (VC-RECORDS-WORDING)
+- Developer has no route flag; its record, ADR-2187, is archived. (VC-RECORDS-WORDING) **Wording corrected on 2026-12-28.**
 - The headset does not keep the position of its panel. (VC-MENUS-PARTLY-BUILT)
 
 The decision is not changed by this note. The ids are rows of the open-work register.
@@ -460,3 +460,6 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - **2026-12-26, `c644887f6`.** Glow, Labels and Atmosphere are saved for every viewer. Buckets, the status chip and the sign-in are described as they are.
 
 **Earlier wording.** This entry replaced 30 sections on 2026-12-26; 22 of them said that they were not checked clause by clause or against the decision. Their full text, with test counts and moved line numbers, is in `git show 82fceb5d2:docs/adr/ADR-2189-desktop-and-xr-menus-share-one-seven-section-information-architecture.md`; a pointer elsewhere in this record to a re-verification means that text.
+
+**Note, 2026-12-28.** Of the differences listed above, the desktop's tooltip one is repaired: the Spread and Motion dials name the layout mode (§4). Still open on the desktop: "Width by" for links (a new stored setting), the command rules of `CommandInput.tsx`, and no status reported by the headset. The places of Headset, Help, the Codescape link, KPIs and the case queue follow §3, §4 and ADR-2271 here, and the §1 table says otherwise: the record has to choose.
+

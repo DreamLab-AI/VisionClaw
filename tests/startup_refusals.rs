@@ -339,6 +339,40 @@ fn a_release_build_has_no_development_sign_in() {
     }
 }
 
+/// ADR-2038: the profile is judged from the environment alone, before anything is opened. A
+/// release build ends there; a development build says what it found and goes on, and is stopped.
+#[test]
+fn the_security_profile_is_judged_before_anything_is_opened() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    let mut cmd = server(&dir);
+    cmd.env("DATA_DIR", &data)
+        .env_remove("VISIONCLAW_SECURITY_PROFILE");
+    let mut child = cmd.spawn().expect("start the server binary");
+    let rx = lines(&mut child);
+    let deadline = Instant::now() + Duration::from_secs(120);
+    let mut seen = Vec::new();
+    let said = loop {
+        match rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+            Ok(line) if line.contains("security profile") => break line,
+            Ok(line) => seen.push(line),
+            Err(_) => {
+                child.kill().ok();
+                child.wait().ok();
+                panic!("no word on the security profile:\n{}", seen.join("\n"));
+            }
+        }
+    };
+    child.kill().ok();
+    child.wait().ok();
+    assert!(said.contains("VISIONCLAW_SECURITY_PROFILE"), "{said}");
+    assert!(
+        !seen.iter().any(|l| l.contains("AppState::new")),
+        "application state started first:\n{}",
+        seen.join("\n")
+    );
+}
+
 /// The sign-in shortcuts of development are chosen when compiling (`debug_assertions` or the
 /// feature `dev-auth`), so only a release build shows that it goes without them. Its start-up check
 /// and the refusing version of each shortcut have the same `cfg`.
@@ -450,5 +484,39 @@ mod release_build {
         assert!(!out.contains("FATAL"), "{out}");
         let said = "agent-only sign-off OFF (profile default)";
         assert!(out.contains(said), "{out}");
+    }
+
+    /// ADR-2038: a profile refusal ends a release build with status 2, before any store is opened.
+    /// The data directory is free, so it is the profile that stops the start.
+    #[test]
+    fn a_profile_refusal_exits_2_before_any_store_is_opened() {
+        let without_app_env = [
+            ("VISIONCLAW_SECURITY_PROFILE", "single-tenant"),
+            ("RBAC_PUBLIC_READS", "0"),
+            ("RBAC_ALLOW_OWNERLESS", "1"),
+            ("RBAC_OWNER_PUBKEY", KEY),
+            ("RBAC_DEFAULT_ROLE", "editor"),
+            ("PUBKEY_VISIBILITY_FILTER", "1"),
+        ];
+        for (set, named) in [
+            (&[][..], "VISIONCLAW_SECURITY_PROFILE must name"),
+            (&without_app_env[..], "requires APP_ENV=production"),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let data = dir.path().join("data");
+            let mut cmd = server(&dir);
+            cmd.env("DATA_DIR", &data)
+                .env_remove("VISIONCLAW_SECURITY_PROFILE")
+                .envs(set.iter().copied());
+            let (code, out) = run_to_exit(cmd);
+            assert_eq!(code, Some(2), "{out}");
+            assert!(out.contains("FATAL: security profile violation"), "{out}");
+            assert!(out.contains(named), "{out}");
+            let held: Vec<_> = std::fs::read_dir(&data)
+                .unwrap()
+                .map(|e| e.unwrap().file_name())
+                .collect();
+            assert_eq!(held, ["visionclaw-server.lock"], "no store was opened");
+        }
     }
 }

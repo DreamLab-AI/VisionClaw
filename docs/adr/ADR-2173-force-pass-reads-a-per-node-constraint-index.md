@@ -70,7 +70,7 @@ New decision in this stamp: the owner's change-only upload and the always-active
 
 - **Part of the end state is done.** `ForceComputeActor` is now the one writer of the ontology set. It keeps two host sources, ontology and user (`UpdateConstraints`, `UploadConstraintsToGPU`), and uploads their union, so the stored ontology switch removes only the ontology set and an empty `UpdateConstraints` only the user set. `sync_constraints` clears the device only when a writer has emptied both sources and the engine still holds constraints (`constraint_sync_action`: empty, pending and resident > 0 gives `Clear`). An empty cache that is not pending never clears. `OntologyConstraintActor` hands its set to `ForceComputeActor` instead of writing the engine.
 - **Still open.** `ConstraintActor` still writes the engine directly. When it does, `ForceComputeActor` re-uploads its union at the next step whose resident count differs.
-- **Renamed.** `AdjustConstraintWeights` is replaced by `SetOntologyConstraintPolicy { enabled, strength }`, which still re-uploads, then notifies the actor.
+- **Renamed.** `AdjustConstraintWeights` is replaced by `SetOntologyConstraintPolicy { enabled, strength }`, which rebuilds the set from its unscaled base and hands it to `ForceComputeActor`, which uploads it at its next step; a policy equal to the one already applied does nothing. What the Decision says `AdjustConstraintWeights` re-uploads is replaced by this.
 - **Evidence.** `constraint_sync_action_tests` (CPU). A device test, `switching_the_ontology_source_off_and_on_leaves_the_user_set_on_the_device` in `constraint_schedule_tests`, is `#[ignore]` without a device. It passed on an RTX 6000 Ada (`CUDA_VISIBLE_DEVICES=2`, `CUDA_ARCH=89`), together with the module's three other device tests. `constraint_source_tests` covers the split on the CPU.
 
 ## Amendment — 2026-11-20
@@ -93,7 +93,7 @@ Amendment 2026-11-20, re-verified at b188b0397 (`git diff 01196ca74..b188b0397 -
 **Differs**
 
 - When the constraint actor stops, it still clears the set on the card, the user's own constraints included. (VC-CONSTRAINT-SET-SIDE-WAYS) *(Settled at `1e686a662` in part, corrected at `977f325bd`; see "Read since".)*
-- A change of policy uploads nothing itself; the compute actor does at its next step. (VC-RECORDS-WORDING)
+- A change of policy uploads nothing itself; the compute actor does at its next step. (VC-RECORDS-WORDING) **Wording corrected on 2026-12-28.**
 
 The decision is not changed by this note. The ids are rows of the open-work register.
 

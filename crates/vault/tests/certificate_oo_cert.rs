@@ -4,8 +4,9 @@
 //! The checker is `oo-cert` (Open Ontologies, Lean 4, theorem
 //! `OOCert.certificate_sound`). It shares no code with this crate, which is
 //! the point, so it is not a build dependency: set `OO_CERT_BIN` to the
-//! binary to run the two checks, otherwise they are skipped and say so. The
-//! ADR's Verification section records a run on the published corpus.
+//! binary to run the two checks, otherwise they are skipped and say so. A run
+//! that sets `OO_CERT_REQUIRED=1` fails instead of skipping. The ADR's
+//! Verification section records a run on the published corpus.
 
 use std::path::Path;
 use std::process::Command;
@@ -47,13 +48,16 @@ fn fixture() -> Graph {
 }
 
 fn checker() -> Option<String> {
-    let bin = std::env::var("OO_CERT_BIN").ok()?;
-    if Path::new(&bin).is_file() {
-        Some(bin)
-    } else {
-        eprintln!("OO_CERT_BIN={bin} is not a file; skipping");
-        None
+    let bin = std::env::var("OO_CERT_BIN").ok();
+    if let Some(bin) = bin.as_ref().filter(|bin| Path::new(bin).is_file()) {
+        return Some(bin.clone());
     }
+    assert!(
+        std::env::var_os("OO_CERT_REQUIRED").is_none(),
+        "OO_CERT_REQUIRED is set and OO_CERT_BIN ({bin:?}) is not a file"
+    );
+    eprintln!("OO_CERT_BIN ({bin:?}) is not a file; skipping the independent check");
+    None
 }
 
 fn run(bin: &str, dir: &Path) -> (bool, String) {
@@ -71,7 +75,6 @@ fn run(bin: &str, dir: &Path) -> (bool, String) {
 #[test]
 fn the_independent_checker_accepts_what_vault_writes() {
     let Some(bin) = checker() else {
-        eprintln!("OO_CERT_BIN unset; skipping the independent check");
         return;
     };
     let dir = tempfile::tempdir().unwrap();
@@ -90,7 +93,6 @@ fn the_independent_checker_accepts_what_vault_writes() {
 #[test]
 fn the_independent_checker_refuses_a_forged_conclusion() {
     let Some(bin) = checker() else {
-        eprintln!("OO_CERT_BIN unset; skipping the independent check");
         return;
     };
     let dir = tempfile::tempdir().unwrap();

@@ -52,7 +52,7 @@ The headset is `gl_compatibility` (`xr-client/project.godot:56`): no compute, no
 
    Spark's own LoD/paged format (RAD) is allowed on the WebGL path as an optimisation. It does not replace the SPZ variants, which both backends must load.
 6. **Headset renderer (Compatibility-safe).** The pattern is the one used by `materials/edge_ribbon.gdshader` and the motes:
-   - **Geometry and blending:** one MultiMesh of camera-facing quads, `blend_mix, unshaded, cull_disabled, depth_draw_never, shadows_disabled, fog_disabled`, at the `render_priority` set by Decision 2. The vertex shader projects the 3D covariance to a 2D ellipse, and the fragment shader evaluates the Gaussian falloff with premultiplied alpha.
+   - **Geometry and blending:** one MultiMesh of camera-facing quads, `blend_mix, unshaded, cull_disabled, depth_draw_never, shadows_disabled, fog_disabled`, at the `render_priority` set by Decision 2. The vertex shader projects the 3D covariance to a 2D ellipse, and the fragment shader evaluates the Gaussian falloff and writes the straight colour, so that `blend_mix`'s source-alpha factor does the multiplication.
    - **Data and sorting:** splat data is static in an RGBA32F data texture, uploaded once. A sort uploads only a sorted index texture (4 bytes per splat, 400 KB at 100k), and the vertex shader reads both by `INSTANCE_ID` with `texelFetch`. The 100k-instance transform buffer (about 8 MB) is never rewritten per sort.
    - **Sorting:** the sort is a CPU radix sort on 16-bit view depth in the Rust gdext, on a worker thread.
    - **Overdraw and comfort guards:** each splat's screen-space radius is capped (at 64 px a quad), and splats within 0.3 m of the near plane fade out, so a head inside the cloud gets neither an overdraw spike nor a wall of noise.
@@ -184,7 +184,7 @@ Re-verified 2026-11-05 at `858cf136f` for ADR-2178: Governed paths changed only 
 **Differs**
 
 - On the desktop the scene is placed once; a graph that grows afterwards, or lies far out in places, can reach into it. (VC-SPLATS-DRIFT)
-- The shader gives plain colour and lets the blend multiply, which is right for `blend_mix`. (VC-RECORDS-WORDING)
+- The shader gives plain colour and lets the blend multiply, which is right for `blend_mix`. (VC-RECORDS-WORDING) **Wording corrected on 2026-12-28.**
 - On the desktop reduced motion follows the system's setting; it is not the default. (VC-SPLATS-DRIFT)
 - A change to a lower tier hides the scene at once, without the dark. (VC-SPLATS-DRIFT)
 - A damaged file in the headset's cache is deleted and loaded again, not refused. (VC-SPLATS-DRIFT)

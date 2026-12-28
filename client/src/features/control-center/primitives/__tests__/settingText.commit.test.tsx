@@ -1,7 +1,7 @@
 /**
  * SettingText commit-path regression (DEFECT C).
  *
- * Typing into a text field (perplexity.model / pocketTts.defaultVoice) must land in
+ * Typing into a text field (perplexity.model) must land in
  * the settings store on BOTH blur and Enter — exactly like the sliders in the
  * same group, which write through the same useSettingField setter. The network
  * side (autoSaveManager) is mocked so this asserts only the in-memory store
@@ -40,13 +40,6 @@ const modelField: RegistryField = {
   path: 'perplexity.model',
 };
 
-const voiceField: RegistryField = {
-  key: 'pocketTtsVoice',
-  label: 'Default Voice',
-  type: 'text',
-  path: 'pocketTts.defaultVoice',
-};
-
 describe('SettingText commit path (DEFECT C)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -69,13 +62,13 @@ describe('SettingText commit path (DEFECT C)', () => {
   });
 
   it('commits typed text to the store on Enter', () => {
-    render(<SettingRow field={voiceField} groupId="ai" />);
-    const input = screen.getByTestId('setting-pocketTts.defaultVoice') as HTMLInputElement;
+    render(<SettingRow field={modelField} groupId="ai" />);
+    const input = screen.getByTestId('setting-perplexity.model') as HTMLInputElement;
 
-    fireEvent.change(input, { target: { value: 'af_bella' } });
+    fireEvent.change(input, { target: { value: 'sonar' } });
     fireEvent.keyDown(input, { key: 'Enter' });
 
-    expect(readPath(useSettingsStore.getState().settings, 'pocketTts.defaultVoice')).toBe('af_bella');
-    expect(autoSaveManager.queueChange).toHaveBeenCalledWith('pocketTts.defaultVoice', 'af_bella');
+    expect(readPath(useSettingsStore.getState().settings, 'perplexity.model')).toBe('sonar');
+    expect(autoSaveManager.queueChange).toHaveBeenCalledWith('perplexity.model', 'sonar');
   });
 });

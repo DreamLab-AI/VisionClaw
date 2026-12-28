@@ -41,7 +41,7 @@ SQLite-only: `scripts/backup-sqlite.sh` is the tree's only backup script. ADR-20
 Consequences state Oxigraph recovery is "re-sync from GitHub", which reconstructs the
 disposable `:assert` projection but **not** the derived and provenance graphs. Since
 `GRAPH_PROVENANCE` is append-only and never re-derivable from the corpus (ADR-2016), a
-RocksDB loss is an unrecoverable loss of the estate's only audit trail.
+RocksDB loss (Oxigraph's own storage) is an unrecoverable loss of the estate's only audit trail.
 
 ## Decision
 
@@ -49,9 +49,9 @@ RocksDB loss is an unrecoverable loss of the estate's only audit trail.
 attached. When taken:
 
 1. **Backup exists and is scheduled.** A backup routine takes a consistent point-in-time
-   snapshot of the Oxigraph/RocksDB store — via a RocksDB checkpoint (hard-linked, so
-   near-instant and low-space) or a full store export, whichever the deployed binding
-   supports — writing to the same destination discipline as `backup-sqlite.sh`, with a
+   snapshot of the Oxigraph store. What a run stores is a full export, every graph as N-Quads
+   (`oxigraph.nq`); the server's periodic RocksDB checkpoint is only the source the run reads
+   while the server holds the store. It writes to the same destination discipline as `backup-sqlite.sh`, with a
    `MANIFEST.txt` carrying a sha256 per artefact.
 2. **RPO and RTO are declared numbers, not aspirations.** The backup interval sets the
    RPO; a measured restore drill sets the RTO. Both are recorded in
@@ -68,8 +68,9 @@ attached. When taken:
 5. **Cross-store consistency remains explicitly out of scope.** ADR-2017 forecloses 2PC.
    This ADR does not claim a cross-store consistent restore; it claims a per-store
    point-in-time one, and the skew window between the SQLite and Oxigraph snapshots is
-   stated as a known quantity (bounded by the interval between the two snapshot steps in
-   one backup run).
+   stated as a known quantity: the interval between the two snapshot steps when a run dumps
+   the store directly; when it dumps the server's checkpoint, the graph is as old as that
+   checkpoint, up to `VISIONCLAW_BACKUP_MAX_CHECKPOINT_AGE_SECS` (default 86400).
 
 ## Consequences
 
@@ -230,7 +231,7 @@ check, and figures the owner accepts, are still open. `decision_status` stays `p
 
 **Differs**
 
-- The skew between the two stores is not bounded by the time between two steps of one run: the graph comes from an earlier checkpoint, up to the greatest age allowed. (VC-RECORDS-WORDING)
+- The skew between the two stores is not bounded by the time between two steps of one run: the graph comes from an earlier checkpoint, up to the greatest age allowed. (VC-RECORDS-WORDING) **Wording corrected on 2026-12-28.**
 
 The decision is not changed by this note. The ids are rows of the open-work register.
 
@@ -260,3 +261,12 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - **2026-12-22, `6fde3c088`.** `provenance_stays_append_only_after_a_restore` is back in `crates/visionclaw-backup/tests/restore_roundtrip.rs`, so CI runs it; this replaces what the note for `94ec690d8` says about its place. **The recovery timings need retaking.** The drill now writes its own records, and the published figures were measured with the server's writer, on tmpfs and a busy machine.
 
 **Earlier wording.** This entry replaced 11 sections on 2026-12-26; 7 of them said that they were not checked clause by clause or against the decision. Their full text, with test counts and moved line numbers, is in `git show 82fceb5d2:docs/adr/ADR-2103-oxigraph-point-in-time-backup.md`; a pointer elsewhere in this record to a re-verification means that text.
+
+## Amendment — 2026-12-28: a restore checks the provenance graph
+
+`visionclaw-backup restore` now fails unless the restored `urn:ngm:graph:provenance` graph holds exactly
+the statements the dump holds (`crates/visionclaw-backup/src/oxigraph_dump.rs`, three tests there), beside
+the quad count it already compared. This shows that a restore lost and rewrote nothing of what was backed
+up; that the graph was append-only before the backup is not something a restore can show. The recovery
+times in DATA-authority-erasure were not taken again: the host was not quiet.
+

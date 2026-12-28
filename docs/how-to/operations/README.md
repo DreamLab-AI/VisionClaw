@@ -7,7 +7,7 @@ tags:
   - operations
   - monitoring
   - backup
-updated-date: 2025-01-29
+updated-date: 2026-12-28
 ---
 
 # Operations Guide
@@ -16,6 +16,7 @@ Operating VisionClaw in production environments.
 
 ## Contents
 
+- [Bring up a clean machine](clean-machine-bring-up.md) - A Stratum node, then the production profile
 - [Configuration](configuration.md) - Environment and deployment configuration
 - [Corpus ingest from the local vault](corpus-source-local.md) - The mounted vault source, and switching back to GitHub
 - [Troubleshooting](troubleshooting.md) - Common issues and solutions

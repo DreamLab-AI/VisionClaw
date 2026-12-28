@@ -5,7 +5,7 @@ date: 2026-10-14
 decision_status: accepted
 implementation_status: complete
 activation_status: staged
-supersedes: []
+supersedes: [ADR-2020]
 superseded_by: []
 verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
 verified_paths: [src/actors/agent_demo_director.rs, src/actors/agent_roster_feed.rs, src/actors/agent_beam_actor.rs, client/src/features/bots/agentMarkerPass.ts, client/src/store/agentTargetStore.ts, client/src/features/bots/virtualAgents.ts, tests/fixtures/agents/real-agent-frames.v1.json]

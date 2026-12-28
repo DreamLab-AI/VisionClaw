@@ -18,7 +18,6 @@ import {
 export type { SettingsState }
 export type {
   ConstraintConfig,
-  WarmupSettings,
 } from './settings/settingsTypes'
 
 const logger = createLogger('SettingsStore')

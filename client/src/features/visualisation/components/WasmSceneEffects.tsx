@@ -306,6 +306,11 @@ interface WasmAtmosphereProps {
 
 /** Seconds between two paintings of the fog: it drifts too slowly to see a step, and each one paints every texel. */
 const FOG_EVERY_S = 0.1;
+/**
+ * Seconds over which one painting is spread, a band of rows a frame, so that no frame pays for all
+ * of it. Shorter than the above, so a painting is shown before the next begins.
+ */
+const FOG_PAINTED_OVER_S = 0.08;
 
 const WasmAtmosphereBackground: React.FC<WasmAtmosphereProps> = ({
   atmosphere,
@@ -332,19 +337,36 @@ const WasmAtmosphereBackground: React.FC<WasmAtmosphereProps> = ({
 
   useEffect(() => () => { texture.dispose(); }, [texture]);
 
-  /** The texture last painted, and the time not yet painted into it. */
-  const painted = useRef<{ of: THREE.DataTexture | null; due: number }>({ of: null, due: 0 });
+  /** The texture last painted, the time not yet painted into it, and whether a painting is under way. */
+  const painted = useRef<{ of: THREE.DataTexture | null; due: number; under: boolean }>({ of: null, due: 0, under: false });
 
   useFrame((_state, delta) => {
     if (atmosphere.isDisposed) return;
     const p = painted.current;
-    p.due += Math.min(delta, 0.05);
-    if (p.of !== texture || p.due >= FOG_EVERY_S) {
-      atmosphere.update(p.due);
+    const step = Math.min(delta, 0.05);
+    p.due += step;
+    // Only a whole painting goes to the graphics card.
+    const send = () => {
       (texture.image.data as Uint8Array).set(atmosphere.getPixels());
       texture.needsUpdate = true;
+    };
+    if (p.of !== texture) {
+      // A new texture is empty: paint it at once, so the fog does not come in as a wipe.
+      atmosphere.update(p.due);
+      send();
       p.of = texture;
       p.due = 0;
+      p.under = false;
+    } else {
+      if (!p.under && p.due >= FOG_EVERY_S) {
+        atmosphere.begin(p.due);
+        p.due = 0;
+        p.under = true;
+      }
+      if (p.under && atmosphere.paintRows(Math.ceil((atmosphere.height * step) / FOG_PAINTED_OVER_S))) {
+        send();
+        p.under = false;
+      }
     }
 
     const mesh = meshRef.current;

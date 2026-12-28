@@ -47,7 +47,8 @@ state machine and the `PatchProposal`. VisionClaw's ingest links it, so
 
 `vault` (binary) owns the projections and the command surface: `validate`,
 `find`/`retrieve`/`tree`, `edit --expect`, `propose`, `gate`, `conflicts`,
-`build` and the one-shot `migrate`. Every subcommand takes `--json`.
+`build` and the one-shot `migrate`. Every subcommand takes `--json`. `vault build` also
+still builds, when asked by hand, the ontology release for the pod.
 
 Five rules the implementation enforces rather than documents:
 
@@ -56,8 +57,9 @@ Five rules the implementation enforces rather than documents:
    `data/graph/*.bin`. The migration is a format change, not a content change,
    and `tests/golden_parity.rs` proves it on 50 real pre-migration pages
    against the retired Python pipeline's own output: **13 of 14 artefacts
-   byte-identical**, including all seven NGG1 binary tiers, `ontology.json`,
-   `overview.json`, `stats.json` and `bridges.json` — and it still holds with
+   byte-identical**, including all seven NGG1 binary tiers, `ontology.json`
+   and `bridges.json` (`overview.json` and `stats.json` are compared as JSON after the
+   known differences the golden test names are taken out) — and it still holds with
    the definition moved to the body's leading paragraph. `ontology.ttl` is compared
    as a triple set, because `rdflib`'s serialiser is not reproducible outside
    `rdflib`.
@@ -77,7 +79,8 @@ Five rules the implementation enforces rather than documents:
    prose, not merely dropped from typed edges.
 4. **A blocker is not an opinion.** Whelk inconsistency, `SUBCLASS_CYCLE`,
    `RELATION_CONTRADICTION` and vocabulary violations block `vault propose`
-   before any 31402 is signed. No human is asked to wave one through.
+   before any 31402 is signed, when the proposed change introduces them. A finding the
+   corpus already had is reported as pre-existing and does not block. No human is asked to wave one through.
 5. **No hand-rolled cryptography.** The 31402's event id and BIP-340 signature
    come from `nostr-bbs-core`; `vault` assembles tags and content only.
 
@@ -462,10 +465,10 @@ has not been posted to the local relay.
 
 **Differs**
 
-- `vault build` still builds the ontology release for the pod, by hand. (VC-RECORDS-WORDING)
+- `vault build` still builds the ontology release for the pod, by hand. (VC-RECORDS-WORDING) **Wording corrected on 2026-12-28.**
 - Ingest has a second reader of page headers (`crates/visionclaw-domain/src/vault/mod.rs:596`). (VC-VAULT-RULES-NOT-ENFORCED)
-- `overview.json` and `stats.json` are compared after known differences are taken out, not byte for byte. (VC-RECORDS-WORDING)
-- Findings that were there before a change do not block it. (VC-RECORDS-WORDING)
+- `overview.json` and `stats.json` are compared after known differences are taken out, not byte for byte. (VC-RECORDS-WORDING) **Wording corrected on 2026-12-28.**
+- Findings that were there before a change do not block it. (VC-RECORDS-WORDING) **Wording corrected on 2026-12-28.**
 - The search for credentials before publishing does not cover every part of a page. (VC-PUBLISH-CREDENTIAL-SCAN) **Corrected the same day** (`b4ebfd738`): the header is searched as the body is.
 
 The decision is not changed by this note. The ids are rows of the open-work register.

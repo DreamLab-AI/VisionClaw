@@ -1479,6 +1479,71 @@ pub async fn update_visual_settings(
     HttpResponse::Ok().json(current)
 }
 
+/// The maps of the visual document whose keys may be absent ("not set"), so one may be deleted.
+/// Everything else has a value, and a new one replaces it.
+const UNSETTABLE_VISUAL_MAPS: [&str; 1] = ["rendering.agentColors."];
+
+/// Take one key of an unsettable map out of the document. The map itself stays, empty if need be,
+/// so that a reader can tell "nothing set" from "never stored". `Ok(false)` when it was not there.
+fn unset_visual_key(current: &mut serde_json::Value, key: &str) -> Result<bool, String> {
+    let name = UNSETTABLE_VISUAL_MAPS
+        .iter()
+        .find_map(|map| key.strip_prefix(map))
+        .filter(|name| !name.is_empty() && !name.contains('.'));
+    let Some(name) = name else {
+        return Err(format!("'{key}' cannot be unset"));
+    };
+    let pointer = format!("/{}", key[..key.len() - name.len() - 1].replace('.', "/"));
+    Ok(current
+        .pointer_mut(&pointer)
+        .and_then(serde_json::Value::as_object_mut)
+        .and_then(|map| map.remove(name))
+        .is_some())
+}
+
+/// The visual document without `key`, stored if that changed it. The flag says whether it did.
+async fn unset_stored_visual(
+    settings_repo: &SqliteSettingsRepository,
+    key: &str,
+) -> Result<(serde_json::Value, bool), HttpResponse> {
+    let mut current = stored_visual(settings_repo).await;
+    let removed = unset_visual_key(&mut current, key)
+        .map_err(|error| HttpResponse::BadRequest().json(ErrorResponse { error }))?;
+    if removed {
+        settings_repo
+            .set_setting("visual", SettingValue::Json(current.clone()), None)
+            .await
+            .map_err(|e| {
+                error!("Failed to persist visual settings: {}", e);
+                HttpResponse::InternalServerError().json(ErrorResponse {
+                    error: format!("Failed to persist visual settings: {}", e),
+                })
+            })?;
+    }
+    Ok((current, removed))
+}
+
+/// DELETE /api/settings/visual/{key}
+/// Puts one stored visual setting back to "not set". `key` is the dotted key in the document.
+/// The same access rule as writing it.
+pub async fn delete_visual_setting(
+    state: web::Data<AppState>,
+    settings_repo: web::Data<Arc<SqliteSettingsRepository>>,
+    key: web::Path<String>,
+    auth: AuthenticatedUser,
+) -> impl Responder {
+    info!("User {} unsetting visual setting {}", auth.pubkey, key);
+    match unset_stored_visual(&settings_repo, &key).await {
+        Ok((current, removed)) => {
+            if removed {
+                broadcast_settings_change(&state, "visual", &auth.pubkey);
+            }
+            HttpResponse::Ok().json(current)
+        }
+        Err(refusal) => refusal,
+    }
+}
+
 // ============================================================================
 // All Settings Route
 // ============================================================================
@@ -1940,6 +2005,7 @@ pub fn configure_routes(cfg: &mut web::ServiceConfig) {
         .route("quality-gates", web::put().to(update_quality_gate_settings))
         .route("visual", web::get().to(get_visual_settings))
         .route("visual", web::put().to(update_visual_settings))
+        .route("visual/{key}", web::delete().to(delete_visual_setting))
         .route("all", web::get().to(get_all_settings))
         .route("profiles", web::post().to(save_profile))
         .route("profiles", web::get().to(list_profiles))
@@ -2819,5 +2885,58 @@ mod stored_document_is_the_merge_base_tests {
                 "the partial patch must not reset repelK"
             );
         }
+    }
+
+    /// One colour goes back to "not set"; its neighbours and the map stay.
+    #[tokio::test]
+    async fn one_agent_colour_can_be_unset_and_nothing_else() {
+        let repo = SqliteSettingsRepository::open(std::path::Path::new(":memory:"))
+            .await
+            .expect("open in-memory repo");
+        let blob = serde_json::json!({
+            "rendering": {"agentColors": {"coder": "#112233", "queen": "#445566"}},
+            "glow": {"intensity": 0.5}
+        });
+        repo.set_setting("visual", SettingValue::Json(blob), None)
+            .await
+            .unwrap();
+
+        let (_, removed) = unset_stored_visual(&repo, "rendering.agentColors.coder")
+            .await
+            .unwrap();
+        assert!(removed);
+        let stored = stored_visual(&repo).await;
+        assert_eq!(
+            stored["rendering"]["agentColors"],
+            serde_json::json!({"queen": "#445566"})
+        );
+        assert_eq!(stored["glow"]["intensity"], 0.5);
+
+        // Again, and for one never set: nothing to do, and no error.
+        for key in [
+            "rendering.agentColors.coder",
+            "rendering.agentColors.tester",
+        ] {
+            assert!(!unset_stored_visual(&repo, key).await.unwrap().1);
+        }
+        unset_stored_visual(&repo, "rendering.agentColors.queen")
+            .await
+            .unwrap();
+        assert_eq!(
+            stored_visual(&repo).await["rendering"]["agentColors"],
+            serde_json::json!({})
+        );
+
+        for key in [
+            "glow.intensity",
+            "rendering",
+            "rendering.agentColors",
+            "rendering.agentColors.",
+            "rendering.agentColors.a.b",
+        ] {
+            let refused = unset_stored_visual(&repo, key).await.unwrap_err();
+            assert_eq!(refused.status(), 400, "{key}");
+        }
+        assert_eq!(stored_visual(&repo).await["glow"]["intensity"], 0.5);
     }
 }
