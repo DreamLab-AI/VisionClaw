@@ -822,7 +822,7 @@ impl OntologyQueryService {
     ) -> Result<CypherValidationResult, String> {
         info!(
             "Ontology validate_cypher: '{}'",
-            &cypher[..cypher.len().min(100)]
+            cypher.chars().take(100).collect::<String>()
         );
 
         let mut errors = Vec::new();

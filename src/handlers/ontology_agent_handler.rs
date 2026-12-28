@@ -209,7 +209,7 @@ pub async fn answer_query(
 ) -> Result<HttpResponse, Error> {
     info!(
         "ontology-agent/query: cypher='{}'",
-        &req.cypher[..req.cypher.len().min(80)]
+        req.cypher.chars().take(80).collect::<String>()
     );
 
     match query_service
@@ -674,6 +674,24 @@ mod hidden_class_tests {
             body["data"]["scope"]["generation"], "urn:gen:hidden-class-tests",
             "{body}"
         );
+    }
+
+    /// A long query is shortened for the log without cutting a character in two.
+    #[tokio::test]
+    async fn a_long_query_with_wide_characters_is_answered() {
+        // Raised, never lowered: other tests in this process log at trace.
+        log::set_max_level(log::LevelFilter::Trace);
+        let s = service(false).await;
+        // A two-byte character lies across byte 80 and another across byte 100.
+        let cypher = format!("{}é{}é", "x".repeat(79), "x".repeat(18));
+        let request = QueryRequest {
+            cypher: cypher.clone(),
+        };
+        let _ = s
+            .validate_and_execute_cypher(&cypher, &HiddenClasses::none())
+            .await;
+        let answered = reply(answer_query(&s, request, &HiddenClasses::none()).await, &[]).await;
+        assert_eq!(answered.0, 200, "{}", answered.1);
     }
 
     #[tokio::test]
