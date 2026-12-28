@@ -176,8 +176,10 @@ function splitScores(meta: Record<string, unknown>): {
     for (const k of SCORE_KEYS) {
       if (!(k in rest)) continue;
       const v = rest[k];
-      scores.push({ key: prefix + k, value: typeof v === 'string' ? v : JSON.stringify(v) });
       delete rest[k];
+      // The server sends each field whether or not the proposal states it.
+      if (v === null || v === undefined) continue;
+      scores.push({ key: prefix + k, value: typeof v === 'string' ? v : JSON.stringify(v) });
     }
     return rest;
   };
