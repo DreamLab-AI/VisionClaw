@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Headset frame rate:** the box that puts the layers of a graph in order is taken from the drawing pass instead of looking up
   every node again in each frame. With 14,600 nodes the look-up had cost about a quarter of the frame rate.
-- **Quieter server log:** four messages that repeat for as long as the layout runs are now at `debug`. One of them, the check of
+- **Quieter server log:** five messages that repeat for as long as the layout runs are now at `debug`. One of them, the check of
   a kernel launch, was nine lines in ten.
 
 ### 2026-12-28: closing sprint
