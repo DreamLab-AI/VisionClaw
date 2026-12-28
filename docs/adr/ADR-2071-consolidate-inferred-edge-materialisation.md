@@ -191,3 +191,7 @@ Of a class's inferred parents, pairs whose two ends are both public take the pla
 ## Note — 2026-12-28: stored inferred links converge
 
 A stored inferred link no longer counts as asserted. Each sync writes the selected links and removes the stored inferred links that are no longer selected, and nothing else; it removes nothing after an incomplete listing or without a closure. Before this, each sync added up to eight more parents to a class that had more than the cap. The next ordinary sync brings a store back to the cap.
+
+## Note — 2026-12-28: public links are reduced over the public closure
+
+The reduction to immediate parents ran before visibility, so a hidden class between two public ones could remove their link. Pairs between public nodes now come from the reduction of the closure an anonymous reader's view derives (`ViewReasoner`), so a link that follows only through a hidden class is not shown either. Other pairs come from the whole closure.
