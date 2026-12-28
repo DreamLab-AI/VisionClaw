@@ -126,10 +126,8 @@ impl KnowledgeGraphParser {
         if ambiguous > 0 {
             // Recorded for the sync log: an ambiguous basename was resolved by
             // the same-folder / sorted-order tie-break rather than uniquely.
-            warn!(
-                "{}: {} wikilink(s) resolved by ambiguous basename",
-                filename, ambiguous
-            );
+            warn!("A page has {ambiguous} wikilink(s) resolved by ambiguous basename");
+            debug!("{filename}: {ambiguous} wikilink(s) resolved by ambiguous basename");
         }
 
         let metadata = MetadataStore::new();

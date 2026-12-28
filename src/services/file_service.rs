@@ -332,7 +332,8 @@ impl FileService {
                 let path = entry.path();
                 if path.extension().is_some_and(|ext| ext == "md") {
                     if let Err(e) = fs::remove_file(&path) {
-                        warn!("Failed to remove {}: {}", path.display(), e);
+                        warn!("Failed to remove a mirrored page: {}", e);
+                        debug!("Failed to remove {}", path.display());
                     }
                 }
             }

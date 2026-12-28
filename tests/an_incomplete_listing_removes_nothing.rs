@@ -36,6 +36,8 @@ struct FakeGitHub {
     unreadable: Mutex<BTreeSet<String>>,
     /// Files it does not list because they are no pages; `None` if it cannot say.
     no_pages: Mutex<Option<Vec<String>>>,
+    /// The corpus vocabulary, as YAML; none by default.
+    vocabulary: Mutex<Option<String>>,
 }
 
 #[async_trait::async_trait]
@@ -68,6 +70,11 @@ impl CorpusSource for FakeGitHub {
     async fn files_left_out(&self) -> Result<Vec<String>, String> {
         let no_pages = self.no_pages.lock().unwrap().clone();
         no_pages.ok_or_else(|| "not known".into())
+    }
+    async fn vocabulary(&self) -> Result<Option<vault_core::Vocabulary>, String> {
+        let yaml = self.vocabulary.lock().unwrap();
+        let read = |y: &String| vault_core::Vocabulary::from_yaml_str(y);
+        yaml.as_ref().map(read).transpose().map_err(|e| e.to_string())
     }
     fn incomplete_listings(&self) -> u64 {
         self.incomplete.load(Ordering::SeqCst)
@@ -470,8 +477,25 @@ async fn the_log_names_no_page_that_cannot_be_read() {
     unreadable(&paired, ours);
     paired.sync_without(&[ours], false).await;
 
+    // A link that fits two pages, and a relation the schema does not know.
+    let linking = Harness::synced(&[]).await;
+    *linking.source.vocabulary.lock().unwrap() = Some(
+        "version: 3\nnamespace: \"urn:ngm:class:\"\nrelations:\n  blooms-on: { owl: \"vc:bloomsOn\" }\n"
+            .into(),
+    );
+    linking.write("knowledge/A/Fern.md", &public("One."));
+    linking.write("knowledge/B/Fern.md", &public("Two."));
+    linking.write("knowledge/Marigold Three.md", &public("See [[Fern]]."));
+    linking.write(
+        "knowledge/Marigold Four.md",
+        "---\ntype: Class\npublic: true\nresource: urn:ngm:class:four\ntitle: Four\nblooms-on: ['[[Fern]]']\n---\n\nA class.\n",
+    );
+    linking.complete_sync().await;
+
     let heard = HEARD.0.lock().unwrap();
     let named: Vec<&String> = heard.iter().filter(|l| l.contains("Marigold")).collect();
     assert!(named.is_empty(), "{named:?}");
     assert!(heard.iter().any(|l| l.contains("could not be")));
+    assert!(heard.iter().any(|l| l.contains("ambiguous basename")));
+    assert!(heard.iter().any(|l| l.contains("quarantined")));
 }

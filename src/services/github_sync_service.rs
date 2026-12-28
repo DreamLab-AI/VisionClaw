@@ -2907,7 +2907,8 @@ impl GitHubSyncService {
         // The listing was filtered on this rule, so `None` here is a defect in
         // the caller, not a page to invent an identity for.
         let Some(identity) = scope.vault.identity_of(&file.path) else {
-            warn!("Skipping {}: not a page under the base paths", file.path);
+            warn!("Skipping a file that is not a page under the base paths");
+            debug!("Skipping {}: not a page under the base paths", file.path);
             return Ok(());
         };
         let source_id = self.kg_parser.page_name_to_id(&identity);
@@ -3039,9 +3040,12 @@ impl GitHubSyncService {
                     // Counted per predicate; the raw IRI is kept in the ledger.
                     if Quarantine::global().record(&predicate, targets.len() as u64) {
                         warn!(
-                            "{}: relation `{}` expands to predicate {} which is not in \
-                             crates/visionclaw-domain/data/relations.yaml; quarantined (no edge, not drawn, no physics)",
-                            parsed.entity.source_path, key, predicate
+                            "A relation expands to predicate {predicate} which is not in \
+                             crates/visionclaw-domain/data/relations.yaml; quarantined (no edge, not drawn, no physics)"
+                        );
+                        debug!(
+                            "{}: relation `{key}` is quarantined",
+                            parsed.entity.source_path
                         );
                     }
                     continue;
@@ -3117,7 +3121,8 @@ impl GitHubSyncService {
         // pages (`ETSI_Domain_Infrastructure/Security` with the root
         // `Security`) and orphaned every bare link into a subfolder.
         let Some(identity) = scope.vault.identity_of(&file.path) else {
-            warn!("Skipping {}: not a page under the base paths", file.path);
+            warn!("Skipping a file that is not a page under the base paths");
+            debug!("Skipping {}: not a page under the base paths", file.path);
             return;
         };
         let vault_path = format!("{identity}.md");

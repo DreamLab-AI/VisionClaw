@@ -306,6 +306,11 @@ Tests: `an_ordinary_sync_finishes_a_full_one_that_was_stopped` in `tests/corpus_
 
 The corpus sync, the page parser and the file mirror now name a page or a path only at debug level. `is_class_marker` refuses `https://` and `http://` with nothing after them; its length test was true for any `https://`.
 
+
+## Note — 2026-12-28: link and relation warnings count, they do not name
+
+The warnings for an ambiguous wikilink, a quarantined relation, a file outside the base paths and a mirrored page that cannot be removed name the page at debug level only.
+
 ## Last check
 
 **Checked clause by clause on 2026-12-26 at `2092e3cfe`.** **The code differs from this record in the points below.** 14 clauses hold, 2 differ, 0 cannot be shown from the source, 5 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
