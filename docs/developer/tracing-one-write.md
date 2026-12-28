@@ -39,7 +39,7 @@ curl -fsS http://localhost:3001/readyz            # prod; healthcheck at docker-
 ```
 
 - `GET /readyz` returns 503 `{"status":"not_ready","reason":...}` when the app reports a degraded subsystem such as Oxigraph (`src/handlers/consolidated_health_handler.rs:463-473`, route at `src/main.rs:1094`). It does not check actors or the MCP hub.
-- The MCP endpoint VisionClaw dials comes from `MCP_HOST` (default `agentic-workstation`) and `MCP_TCP_PORT` (default 9500) (`docker-compose.unified.yml:11-12`, `src/app_state.rs:1145-1149`).
+- The MCP endpoint VisionClaw dials comes from `MCP_HOST` (no default; unset or empty turns it off) and `MCP_TCP_PORT` (default 9500) (`docker-compose.unified.yml:11-12`, `src/app_state.rs:1145-1149`).
 - Dev start period is 300 s (`docker-compose.unified.yml:219`); a container marked `starting` for that long is not a failure.
 
 Failure signature: container `unhealthy` or restarting; `/api/health` connection refused; `MCP_HOST` unresolvable from the VisionClaw network (compare with `docker network inspect visionclaw_network`). A wrong `MCP_HOST` shows up at layer 2, not here, so this layer only tells you the processes exist.

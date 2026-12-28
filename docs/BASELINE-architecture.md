@@ -57,8 +57,8 @@ boundaries. Code wins over legacy ADR prose; every load-bearing claim cites
 ### Typed decisions (staged rollout)
 
 The Compose deployment opts all eleven System One consumers in through the
-shared proxy (the Compose default is still `agentbox:8094`, the proxy of the retired Agentbox; amended 2026-10-30 from the
-local `systemone:8097` façade, [ADR-2148](adr/ADR-2148-enable-local-typed-decisions.md)). The library still defaults off outside
+shared proxy (Compose names no endpoint since 2026-12-28, so nothing is judged until the operator
+sets one and declares it local, [ADR-2148](adr/ADR-2148-enable-local-typed-decisions.md)). The library still defaults off outside
 that deployment. Existing authentication, validation and governance own actions;
 model errors retain the previous behaviour. `/api/jev/edge` provides bounded,
 authenticated edge suggestions; the unused enrichment writer was deleted on 2026-12-23.

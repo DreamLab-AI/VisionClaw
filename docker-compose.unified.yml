@@ -1,12 +1,10 @@
 # Extension fields for DRY configuration
-# System One (Jev): one route for every consumer (agentbox ADR-2139, 2026-10-30).
-# The agentbox proxy holds the vendor key and forwards to the selected backend
-# (`./agentbox.sh systemone backend <name>` switches every consumer at once). It
-# listens on the private docker network only, never a published port. A
-# per-service <PREFIX>_JEV_ENDPOINT set in .env still overrides it.
+# System One (Jev): one route for every consumer. No endpoint is assumed: set
+# AGENTBOX_SYSTEM_ONE_ENDPOINT (the name is historical) to the proxy that holds the
+# vendor key, or a per-service <PREFIX>_JEV_ENDPOINT. Without one nothing is judged.
 x-system-one-environment: &system-one-environment
   AGENTBOX_SYSTEM_ONE_PROXY: "${AGENTBOX_SYSTEM_ONE_PROXY:-1}"
-  AGENTBOX_SYSTEM_ONE_ENDPOINT: "${AGENTBOX_SYSTEM_ONE_ENDPOINT:-http://agentbox:8094/v1/systemone}"
+  AGENTBOX_SYSTEM_ONE_ENDPOINT: "${AGENTBOX_SYSTEM_ONE_ENDPOINT:-}"
   AGENTBOX_SYSTEM_ONE_MODEL: "${AGENTBOX_SYSTEM_ONE_MODEL:-jev-latest}"
   AGENTBOX_SYSTEM_ONE_BACKEND_LOCAL: "${AGENTBOX_SYSTEM_ONE_BACKEND_LOCAL:-0}"
 
@@ -16,11 +14,10 @@ x-common-environment: &common-environment
   VISIONCLAW_LEGACY_SESSIONS: "${VISIONCLAW_LEGACY_SESSIONS:-0}"
   # System One rollout: all twelve items opt in on both deployment profiles.
   # Supervisord inherits this environment; browsers use the authenticated API.
-  # Every item takes the shared proxy. Private-content items use it only when
-  # the backend is declared local (AGENTBOX_SYSTEM_ONE_BACKEND_LOCAL=1 or
-  # VISIONCLAW_JEV_LOCAL=1); otherwise they take their non-judge fallback.
-  # VISIONCLAW_JEV_ALLOW_CLOUD=1 lets them use a cloud backend (owner ruling
-  # 2026-11-16: off by default; the same holds for LOOM_ and CODESCAPE_).
+  # No item sends text to the cloud vendor (owner ruling 2026-12-28, ADR-2148):
+  # each runs only against a backend declared local
+  # (AGENTBOX_SYSTEM_ONE_BACKEND_LOCAL=1 or VISIONCLAW_JEV_LOCAL=1), otherwise it
+  # takes its non-judge fallback. VisionClaw ignores VISIONCLAW_JEV_ALLOW_CLOUD.
   VISIONCLAW_JEV: "${VISIONCLAW_JEV:-1}"
   VISIONCLAW_JEV_ALLOW_CLOUD: "${VISIONCLAW_JEV_ALLOW_CLOUD:-0}"
   # Server-owned live Oxigraph checkpoints, outside the irreplaceable data volume.
@@ -34,17 +31,15 @@ x-common-environment: &common-environment
   CUDA_ARCH: ${CUDA_ARCH:-75}
   SYSTEM_NETWORK_PORT: ${SYSTEM_NETWORK_PORT:-4000}
   # MCP and Claude Flow configuration
-  CLAUDE_FLOW_HOST: ${CLAUDE_FLOW_HOST:-agentic-workstation}
-  MCP_HOST: ${MCP_HOST:-agentic-workstation}
+  CLAUDE_FLOW_HOST: ${CLAUDE_FLOW_HOST:-}
+  MCP_HOST: ${MCP_HOST:-}
   MCP_TCP_PORT: ${MCP_TCP_PORT:-9500}
   MCP_TRANSPORT: ${MCP_TRANSPORT:-tcp}
   MCP_RECONNECT_ATTEMPTS: ${MCP_RECONNECT_ATTEMPTS:-3}
   MCP_RECONNECT_DELAY: ${MCP_RECONNECT_DELAY:-1000}
   MCP_CONNECTION_TIMEOUT: ${MCP_CONNECTION_TIMEOUT:-30000}
-  ORCHESTRATOR_WS_URL: ${ORCHESTRATOR_WS_URL:-ws://mcp-orchestrator:9001/ws}
-  MCP_RELAY_FALLBACK_TO_MOCK: ${MCP_RELAY_FALLBACK_TO_MOCK:-true}
-  BOTS_ORCHESTRATOR_URL: ${BOTS_ORCHESTRATOR_URL:-ws://agentic-workstation:3002}
-  MANAGEMENT_API_HOST: ${MANAGEMENT_API_HOST:-agentic-workstation}
+  BOTS_ORCHESTRATOR_URL: ${BOTS_ORCHESTRATOR_URL:-}
+  MANAGEMENT_API_HOST: ${MANAGEMENT_API_HOST:-}
   MANAGEMENT_API_PORT: ${MANAGEMENT_API_PORT:-9090}
   # Solid pod storage (embedded solid-pod-rs, replaces JSS sidecar)
   SOLID_DATA_ROOT: ${SOLID_DATA_ROOT:-/data/solid}
@@ -271,7 +266,6 @@ services:
       args:
         CUDA_ARCH: ${CUDA_ARCH:-75}
         BUILD_TARGET: production
-        REBUILD_PTX: ${REBUILD_PTX:-false}
         VITE_PUBLIC_DEMO: ${VITE_PUBLIC_DEMO:-false}
     env_file:
       - ${ENV_FILE:-.env}
@@ -279,6 +273,9 @@ services:
       <<: *common-environment
       # Production-specific overrides
       NODE_ENV: production
+      # What `main` reads for strict environment checks and the CORS lockdown; every
+      # security profile pins it, and a release build refuses to start without it (ADR-2038).
+      APP_ENV: production
       RUST_LOG: ${RUST_LOG:-info}
       GIT_HASH: ${GIT_HASH:-production}
       VITE_DEBUG: "false"
@@ -687,7 +684,9 @@ networks:
 volumes:
   # ADR-2114 — the sovereign corpus vault, owned by the agent workspace stack
   # and mounted read-only here. External: this compose file never creates or
-  # removes it. `docker volume create multi-agent-docker_workspace` if absent.
+  # removes it. A bare `docker volume create` gives an empty corpus; if the volume
+  # is absent, bind it to the host directory that holds visionGraph/
+  # (docs/how-to/operations/corpus-source-local.md).
   agent-workspace:
     name: multi-agent-docker_workspace
     external: true

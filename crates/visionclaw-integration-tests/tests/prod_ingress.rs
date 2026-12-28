@@ -35,7 +35,8 @@ fn repo_root() -> PathBuf {
 
 const SECRETS: &str = "MANAGEMENT_API_KEY=test-management-key\n\
 VISIONCLAW_AGENT_KEY=test-agent-key\n\
-SOLID_PROXY_SECRET_KEY=test-solid-key\n";
+SOLID_PROXY_SECRET_KEY=test-solid-key\n\
+VISIONCLAW_SECURITY_PROFILE=single-tenant\n";
 
 const LAN_CORS: &str = "CORS_ALLOWED_ORIGINS=http://trust-box.lan:3001\n";
 
@@ -414,6 +415,23 @@ fn lan_prod_still_demands_the_secrets_and_explicit_cors() {
             "{required}: {:#?}",
             s.docker_calls()
         );
+    }
+}
+
+#[test]
+fn prod_without_a_known_security_profile_is_refused() {
+    let full = format!("VISIONCLAW_INGRESS=lan\n{SECRETS}{LAN_CORS}");
+    for profile in ["", "VISIONCLAW_SECURITY_PROFILE=open\n"] {
+        let env_prod = full.replace("VISIONCLAW_SECURITY_PROFILE=single-tenant\n", profile);
+        let s = Scratch::new("no-profile", &env_prod);
+        let out = s.launch(&["up", "prod"]);
+        assert!(!out.status.success(), "{profile:?}:\n{}", transcript(&out));
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains("VISIONCLAW_SECURITY_PROFILE"),
+            "{}",
+            transcript(&out)
+        );
+        assert!(s.docker_calls().is_empty(), "{:#?}", s.docker_calls());
     }
 }
 

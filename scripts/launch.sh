@@ -189,6 +189,24 @@ resolve_prod_ingress() {
     esac
 }
 
+# A release build exits at start unless a profile is named (ADR-2038), so say so before
+# anything is built. Read after .env.prod is sourced, which is what compose passes on, and
+# spelled as the server accepts it.
+require_security_profile() {
+    local declared="${VISIONCLAW_SECURITY_PROFILE:-}" profile
+    profile="${declared,,}"
+    profile="${profile//_/-}"
+    profile="${profile#"${profile%%[![:space:]]*}"}"
+    profile="${profile%"${profile##*[![:space:]]}"}"
+    case "$profile" in
+        demo-open|single-tenant|multi-user-locked) ;;
+        *)
+            error ".env.prod requires VISIONCLAW_SECURITY_PROFILE: demo-open, single-tenant or multi-user-locked (not '${declared}')"
+            exit 1
+            ;;
+    esac
+}
+
 # Load environment-specific configuration
 load_env_config() {
     local env_file="$PROJECT_ROOT/.env.$ENVIRONMENT"
@@ -236,6 +254,10 @@ load_env_config() {
         source "$env_file"
         set +a
         export ENV_FILE="$env_file"
+
+        if [[ "$ENVIRONMENT" == "prod" ]] && [[ "$COMMAND" =~ ^(up|restart)$ ]]; then
+            require_security_profile
+        fi
     else
         warning "Environment file not found: $env_file"
         if [[ "$ENVIRONMENT" == "prod" ]] && [[ "$COMMAND" =~ ^(up|restart)$ ]]; then
@@ -292,6 +314,18 @@ set_environment_vars() {
             info "  - Verbose logging enabled"
             info "  - Hot reload enabled"
             info "  - No restart policy"
+            # The development target runs governance decisions under the
+            # development profile unless VISIONCLAW_SECURITY_PROFILE declares a
+            # deployment profile: agent-only sign-off (a custodial, agent-held
+            # key approving an agent's proposal) is then ON by default
+            # (owner ruling 2026-12-20: fine in development). Say so when this
+            # container is published beyond loopback, where it may serve users.
+            if [[ "${VISIONCLAW_BIND:-127.0.0.1}" != "127.0.0.1" && -z "${VISIONCLAW_SECURITY_PROFILE:-}" ]]; then
+                warning "  - Published on ${VISIONCLAW_BIND} under the DEVELOPMENT decision profile:"
+                warning "    agent-only sign-off is ON unless VISIONCLAW_ALLOW_AGENT_ONLY_SIGNOFF=0."
+                warning "    If this container serves users, set VISIONCLAW_SECURITY_PROFILE in .env.dev"
+                warning "    (single-tenant, multi-user-locked or demo-open) to run under production rules."
+            fi
             ;;
         prod)
             export CONTAINER_NAME="visionclaw_prod_container"

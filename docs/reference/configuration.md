@@ -56,7 +56,7 @@ WebSocket stream share one Actix server on `:4000`; nginx serves the client on
 | `PROD_API_PORT` | integer | `3001` | Host port mapped to the production container. |
 | `MCP_TCP_PORT` | integer | `9500` | Outbound: MCP TCP port on an external agent host. This stack does not listen on it. |
 | `MANAGEMENT_API_PORT` | integer | `9090` | Outbound: Management API port on an external agent host. This stack does not listen on it. |
-| `MANAGEMENT_API_HOST` | string | `agentic-workstation` | Management API host. |
+| `MANAGEMENT_API_HOST` | string | unset | Management API host. Unset or empty means no such service. |
 
 The dev health check probes `http://localhost:4000/api/health`; production probes
 `http://localhost:3001/readyz` through nginx to verify backend readiness.
@@ -256,7 +256,7 @@ See [URN ↔ Solid mapping](urn-solid-mapping.md) and the
 | `MCP_RECONNECT_ATTEMPTS` | integer | `3` | MCP reconnect attempts. |
 | `MCP_RECONNECT_DELAY` | integer | `1000` | Reconnect delay (ms). |
 | `MCP_CONNECTION_TIMEOUT` | integer | `30000` | Connection timeout (ms). |
-| `BOTS_ORCHESTRATOR_URL` | string | `ws://agentic-workstation:3002` | Agent/bots orchestrator URL. |
+| `BOTS_ORCHESTRATOR_URL` | string | unset | Agent/bots orchestrator URL. |
 | `CLAUDE_FLOW_HOST` | string | unset | Legacy name for `MCP_HOST`, still read; `MCP_HOST` wins when both are set. |
 
 **Correction (2026-09-05) — Perplexity is settings-sourced, not env-sourced.** This
@@ -431,9 +431,7 @@ override: VisionClaw ignores `VISIONCLAW_JEV_ALLOW_CLOUD`.
 
 With `STRATUM_DECISIONS=external` (the migration default), the shared Compose environment enables `VISIONCLAW_JEV=1` and merges the estate's
 common System One block (`x-system-one-environment`, the same settings every estate
-repo's dotenv carries): `AGENTBOX_SYSTEM_ONE_PROXY=1`, endpoint
-`http://agentbox:8094/v1/systemone` (the proxy of the retired Agentbox, so set your own endpoint; it was on `visionclaw_network`, never a
-published port), model `jev-latest`, `AGENTBOX_SYSTEM_ONE_BACKEND_LOCAL=0`. With those
+repo's dotenv carries): `AGENTBOX_SYSTEM_ONE_PROXY=1`, no endpoint (set `AGENTBOX_SYSTEM_ONE_ENDPOINT` to your own), model `jev-latest`, `AGENTBOX_SYSTEM_ONE_BACKEND_LOCAL=0`. With those
 defaults every VisionClaw item takes its non-judge fallback. To run them, set the
 endpoint of a backend on your own network and declare it local with
 `AGENTBOX_SYSTEM_ONE_BACKEND_LOCAL=1` or `VISIONCLAW_JEV_LOCAL=1`. Declare it only if
