@@ -956,3 +956,26 @@ func test_a_grant_that_falls_below_a_waiting_variant_and_returns_is_drawn_again(
 	fp.caps = {"splat_tier": 3}
 	_until(sv, func() -> bool: return sv.loaded_tier == 3 and sv.is_drawing() and not sv.is_fading(), "and at tier 3 again")
 	assert_eq(sv.fade_alpha, 1.0)
+
+
+# The waiting variant is let go mid-swap while what is drawn is still within the grant.
+func test_a_tier_change_that_is_called_off_brightens_again_from_where_it_was() -> void:
+	var s := _scene(1)
+	var sv: Node3D = s["sv"]
+	var fp: FakePass = s["pass"]
+	_climb(sv, 3)
+	_load(sv)
+	_until(sv, func() -> bool: return sv.loaded_tier == 1 and sv.is_drawing() and not sv.is_fading(), "tier 1")
+	fp.caps = {"splat_tier": 3}
+	_until(sv, func() -> bool: return not sv._pending.is_empty(), "tier 3 waiting to land")
+	sv.update_splat(DT)
+	var dimmed: float = sv.fade_alpha
+	assert_between(dimmed, 0.01, 0.99, "precondition: part way into the dark")
+	fp.caps = {"splat_tier": 1}
+	sv.update_splat(DT)
+	assert_gte(sv.fade_alpha, dimmed, "no darker")
+	assert_lt(sv.fade_alpha - dimmed, 0.5, "and no jump")
+	for _i: int in ceili(SplatVolume.EASE_SEC / DT) + 2:
+		sv.update_splat(DT)
+	assert_eq(sv.fade_alpha, 1.0)
+	assert_eq(sv.loaded_tier, 1)

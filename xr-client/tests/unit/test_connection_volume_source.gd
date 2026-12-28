@@ -292,6 +292,54 @@ func test_of_two_graphs_the_farther_is_drawn_first_whole() -> void:
 	scene.free()
 
 
+func _pack_once(know: RefCounted) -> void:
+	know.pack(Vector3(0, 1.6, 2.0), 0.06, 0.05, 40, 48, 1.0, 1.0)
+
+
+func test_the_sort_box_follows_the_graph_with_half_a_metre_to_spare_at_any_scale() -> void:
+	for size: float in [1.0, 0.01]:
+		var parent := Node3D.new()
+		parent.scale = Vector3.ONE * size
+		add_child_autofree(parent)
+		var know := ConnectionVolumeSource.new(_conn, 0b0001)
+		know.mount(parent)
+		for x: float in [4.0, 900.0]:  # the graph spreads between two packs
+			_fake.nodes[2][1] = Vector3(x, -2, 1)
+			_pack_once(know)
+			var graph: AABB = know.content_aabb()
+			var spare := Vector3.ONE * (0.5 / size)
+			assert_almost_eq(know.sort_box.position, graph.position - spare, Vector3.ONE * 0.01, "%s at %s" % [x, size])
+			assert_almost_eq(know.sort_box.end, graph.end + spare, Vector3.ONE * 0.01, "%s at %s" % [x, size])
+			assert_eq(know.instance("edges").custom_aabb, know.sort_box, "and the layers take it each time")
+		know.unmount()
+
+
+func test_a_held_node_dragged_away_stays_inside_the_sort_box() -> void:
+	var parent := Node3D.new()
+	add_child_autofree(parent)
+	var know := ConnectionVolumeSource.new(_conn, 0b0001)
+	know.mount(parent)
+	know.grabbed_ids = PackedInt32Array([2])
+	_fake.nodes[2][1] = Vector3(500, 0, 0)
+	_pack_once(know)
+	assert_false(know.content_aabb().grow(0.5).has_point(Vector3(500, 0, 0)), "precondition: the fit leaves it out")
+	assert_true(know.sort_box.has_point(Vector3(500, 0, 0)))
+	know.unmount()
+
+
+func test_the_work_beams_are_drawn_after_the_links_of_the_graph_they_share_a_box_with() -> void:
+	var scene: Node = (load("res://scenes/GraphScene.tscn") as PackedScene).instantiate()
+	var know := _graph_at(scene, Vector3.ZERO)
+	var beams := (scene.get_node("GraphRoot/AgentMulti") as MultiMeshInstance3D).duplicate() as MultiMeshInstance3D
+	know.root.add_child(beams)
+	beams.custom_aabb = know.sort_box
+	for eye: Vector3 in [Vector3(0, 1.6, 2.0), Vector3(30, 1, -4), Vector3(-2, 0, -40)]:
+		for links: String in ["edges", "ribbons"]:
+			assert_true(_drawn_before(know.instance(links), beams, eye), "%s from %s" % [links, eye])
+	know.unmount()
+	scene.free()
+
+
 func test_pack_does_nothing_unmounted() -> void:
 	var know := ConnectionVolumeSource.new(_conn, 0b0001)
 	know.pack(Vector3.ZERO, 0.06, 0.05, 40, 48, 1.0, 1.0)
