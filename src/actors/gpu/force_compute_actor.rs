@@ -248,6 +248,15 @@ pub struct ForceComputeActor {
     /// (recovery) before stepping resumes.
     simulation_halted: bool,
 
+    /// An upload of this weight input failed and the previous one could not be put back: the next
+    /// parameters upload it whether or not it differs.
+    weights_unsure: bool,
+    repulsion_unsure: bool,
+
+    /// Uploads of a weight input that a test makes fail: (which, how many more times).
+    #[cfg(test)]
+    failing_upload: Option<(&'static str, usize)>,
+
     /// A layout ran away and its last good positions are not back on the card yet. No step runs
     /// before they are, whoever has re-armed it meanwhile.
     recovery_due: bool,
@@ -388,6 +397,10 @@ impl ForceComputeActor {
             consecutive_bad_frames: 0,
             simulation_halted: false,
             recovery_due: false,
+            weights_unsure: false,
+            repulsion_unsure: false,
+            #[cfg(test)]
+            failing_upload: None,
             given_up: false,
             last_good_positions: Vec::new(),
             frozen_centroids: [None; 3],
@@ -1885,6 +1898,8 @@ impl ForceComputeActor {
     /// refused before anything reaches the device). Before any graph is uploaded there is nothing to do: the first
     /// upload reads the stored profile. A device failure is returned and nothing is recorded.
     fn reweight_edges(&mut self, profile: &WeightingProfile) -> Result<(), String> {
+        #[cfg(test)]
+        self.fail_upload_if_told("edge weights")?;
         let (Some(graph), Some(ctx)) = (self.semantic_graph.clone(), self.shared_context.clone())
         else {
             return Ok(());
@@ -1931,6 +1946,8 @@ impl ForceComputeActor {
     /// the stored mode. A device failure (including weights that cannot give a valid strength)
     /// is returned and the stored mode is not changed.
     fn apply_repulsion_mode(&mut self, mode: RepulsionMode) -> Result<(), String> {
+        #[cfg(test)]
+        self.fail_upload_if_told("repulsion")?;
         let Some(ctx) = self.shared_context.clone() else {
             return Ok(());
         };
@@ -1943,6 +1960,68 @@ impl ForceComputeActor {
             .map_err(|e| format!("repulsion upload failed: {e:#}"))?;
         info!("ForceComputeActor: repulsionMode {:?} applied", mode);
         Ok(())
+    }
+
+    /// Upload the weight inputs `params` changes, both or neither. They are not kernel
+    /// parameters, so `same_gpu_inputs` does not see them: the weighting profile (ADR-2204
+    /// D3/D5: `hierarchyAffinity`, `weightingMode`, `hubDamping`, `weightMin`, `weightMax`)
+    /// re-uploads the CSR, and `repulsionMode` (D4) the one repulsion buffer. Positions and
+    /// velocities are not touched and the layout is not reset or reheated.
+    ///
+    /// A failed upload may leave part of itself on the card, so the previous value is sent
+    /// back; one that will not go back is sent again with the next parameters.
+    fn upload_weight_inputs(&mut self, params: &SimulationParams) -> Result<(), String> {
+        let old_profile = self.weighting_profile();
+        let new_profile = params.weighting_profile(self.layout_experiment);
+        let old_mode = self.simulation_params.repulsion_mode;
+        let reweight = self.weights_unsure || new_profile != old_profile;
+        let repulse = self.repulsion_unsure || params.repulsion_mode != old_mode;
+
+        let mut uploaded = Ok(());
+        if reweight {
+            uploaded = self.reweight_edges(&new_profile);
+        }
+        let weights_done = uploaded.is_ok();
+        if weights_done && repulse {
+            uploaded = self.apply_repulsion_mode(params.repulsion_mode);
+        }
+        if let Err(why) = uploaded {
+            if reweight {
+                self.weights_unsure = self.reweight_edges(&old_profile).is_err();
+            }
+            if repulse && weights_done {
+                self.repulsion_unsure = self.apply_repulsion_mode(old_mode).is_err();
+            }
+            return Err(why);
+        }
+
+        (self.weights_unsure, self.repulsion_unsure) = (false, false);
+        if reweight {
+            self.simulation_params.hierarchy_affinity = params.hierarchy_affinity;
+            self.simulation_params.weighting_mode = params.weighting_mode;
+            self.simulation_params.hub_damping = params.hub_damping;
+            self.simulation_params.weight_min = params.weight_min;
+            self.simulation_params.weight_max = params.weight_max;
+            self.wake("edge weighting", PARAMETER_WAKE_STEPS);
+            self.consecutive_bad_frames = 0;
+        }
+        if repulse {
+            self.simulation_params.repulsion_mode = params.repulsion_mode;
+            self.wake("repulsion mode", PARAMETER_WAKE_STEPS);
+            self.consecutive_bad_frames = 0;
+        }
+        Ok(())
+    }
+
+    #[cfg(test)]
+    fn fail_upload_if_told(&mut self, which: &'static str) -> Result<(), String> {
+        match &mut self.failing_upload {
+            Some((named, times)) if *named == which && *times > 0 => {
+                *times -= 1;
+                Err(format!("{which} upload failed"))
+            }
+            _ => Ok(()),
+        }
     }
 
     /// The weighting profile the stored settings and the dev experiment describe.
@@ -3292,36 +3371,12 @@ impl ForceComputeActor {
             ));
         }
 
+        // First, so that a refusal leaves everything as it was.
+        self.upload_weight_inputs(&msg.params)?;
+
         // The freeze switch is not a force input, so it is applied before the "unchanged" gate
         // below, which does not look at it.
         self.simulation_params.enabled = msg.params.enabled;
-
-        // ADR-2204 D3/D5: the weighting profile (`hierarchyAffinity`, `weightingMode`,
-        // `hubDamping`, `weightMin`, `weightMax`) is a weight input, not a kernel parameter, so
-        // it is outside `same_gpu_inputs` and would be skipped as "unchanged" below. A change
-        // re-uploads the CSR only (the topology too, when the mode changes); positions and
-        // every other buffer stay as they are.
-        let new_profile = msg.params.weighting_profile(self.layout_experiment);
-        if new_profile != self.weighting_profile() {
-            self.reweight_edges(&new_profile)?;
-            self.simulation_params.hierarchy_affinity = msg.params.hierarchy_affinity;
-            self.simulation_params.weighting_mode = msg.params.weighting_mode;
-            self.simulation_params.hub_damping = msg.params.hub_damping;
-            self.simulation_params.weight_min = msg.params.weight_min;
-            self.simulation_params.weight_max = msg.params.weight_max;
-            self.wake("edge weighting", PARAMETER_WAKE_STEPS);
-            self.consecutive_bad_frames = 0;
-        }
-
-        // ADR-2204 D4: `repulsionMode` is a weight input too. A switch re-uploads the one
-        // repulsion buffer and nothing else; positions and velocities are not touched and the
-        // layout is not reset or reheated, like the re-weight above.
-        if msg.params.repulsion_mode != self.simulation_params.repulsion_mode {
-            self.apply_repulsion_mode(msg.params.repulsion_mode)?;
-            self.simulation_params.repulsion_mode = msg.params.repulsion_mode;
-            self.wake("repulsion mode", PARAMETER_WAKE_STEPS);
-            self.consecutive_bad_frames = 0;
-        }
 
         // Idempotency: skip reset if ALL GPU-relevant params haven't changed.
         // The client autoSaveManager may fire redundant updates (GET-merge-PUT with same values).
@@ -8199,5 +8254,59 @@ mod measured_figures_tests {
             assert!(there.iter().any(|&(id, _)| id == 5_021), "{method:?}");
             assert_eq!(here, there, "{method:?}");
         }
+    }
+}
+
+#[cfg(test)]
+mod failed_upload_tests {
+    use super::*;
+
+    /// Parameters that switch the layout off and change both weight inputs.
+    fn changed(from: &SimulationParams) -> SimulationParams {
+        let mut params = from.clone();
+        params.enabled = !from.enabled;
+        params.hierarchy_affinity = if from.hierarchy_affinity == 0.5 {
+            0.25
+        } else {
+            0.5
+        };
+        params.repulsion_mode = match from.repulsion_mode {
+            RepulsionMode::Uniform => RepulsionMode::Strength,
+            _ => RepulsionMode::Uniform,
+        };
+        params
+    }
+
+    #[test]
+    fn an_update_whose_second_upload_fails_changes_nothing() {
+        let mut actor = ForceComputeActor::headless();
+        actor.failing_upload = Some(("repulsion", 1));
+        let before = actor.simulation_params.clone();
+
+        let why = actor.receive_params(changed(&before)).unwrap_err();
+
+        assert!(why.contains("repulsion upload failed"), "{why}");
+        let now = &actor.simulation_params;
+        assert_eq!(now.enabled, before.enabled);
+        assert_eq!(now.hierarchy_affinity, before.hierarchy_affinity);
+        assert_eq!(now.repulsion_mode, before.repulsion_mode);
+        assert!(!actor.weights_unsure && !actor.repulsion_unsure);
+    }
+
+    #[test]
+    fn a_weight_that_will_not_go_back_is_sent_again_with_the_same_parameters() {
+        let mut actor = ForceComputeActor::headless();
+        actor.failing_upload = Some(("edge weights", 4));
+        let before = actor.simulation_params.clone();
+
+        actor.receive_params(changed(&before)).unwrap_err();
+        assert!(actor.weights_unsure);
+        // The way back the route takes: the previous parameters, which differ in nothing.
+        actor
+            .receive_params(before.clone())
+            .expect_err("the card still refuses");
+        actor.failing_upload = None;
+        actor.receive_params(before).expect("taken back");
+        assert!(!actor.weights_unsure);
     }
 }

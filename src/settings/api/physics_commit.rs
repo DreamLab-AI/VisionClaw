@@ -25,6 +25,9 @@ pub(crate) trait PhysicsSinks: Sync {
     async fn run(&self, physics: &PhysicsSettings) -> Result<(), String>;
 }
 
+const STILL_PARTLY: &str = "and it did not take the previous values back: what it runs may differ \
+     from the saved settings until a later change reaches it";
+
 const NOT_PUT_BACK: &str =
     "and the saved settings could not be put back: they will apply at the next start";
 
@@ -48,13 +51,20 @@ pub(crate) async fn commit_physics<S: PhysicsSinks>(
             Ok(()) => return Ok(()),
             Err(e) => {
                 // The engine may have taken part of the update before it refused.
-                if let Err(e) = sinks.run(previous).await {
-                    error!("The force engine did not take the previous physics back: {e}");
-                }
+                let back = sinks.run(previous).await;
                 if let Err(e) = sinks.hold(previous).await {
                     error!("Settings actor did not take the previous physics back: {e}");
                 }
-                format!("the GPU refused the physics update: {e}")
+                let why = format!("the GPU refused the physics update: {e}");
+                if let Err(e) = back {
+                    error!("The force engine did not take the previous physics back: {e}");
+                    if let Err(e) = sinks.save(previous).await {
+                        error!("Previous physics settings not put back in the store: {e}");
+                        return Err(format!("The update failed, {why}, {NOT_PUT_BACK}"));
+                    }
+                    return Err(format!("The update failed, {why}, {STILL_PARTLY}"));
+                }
+                why
             }
         },
     };
@@ -118,10 +128,11 @@ pub(crate) async fn commit_gates<S: GateSinks>(
     }
     if failed.is_none() {
         if let Err(e) = sinks.run(next).await {
-            if let Err(e) = sinks.run(previous).await {
-                error!("The force engine did not take the previous quality gates back: {e}");
-            }
             let mut why = format!("Nothing was changed: the GPU refused the quality gates: {e}");
+            if let Err(back) = sinks.run(previous).await {
+                error!("The force engine did not take the previous quality gates back: {back}");
+                why = format!("The GPU refused the quality gates: {e}, {STILL_PARTLY}");
+            }
             if let Some((before, _)) = layout {
                 if let Err(PhysicsPatchError::Internal(e) | PhysicsPatchError::BadRequest(e)) =
                     sinks.set_layout(before).await
@@ -382,6 +393,33 @@ pub(crate) mod tests {
                 "{failing}"
             );
         }
+    }
+
+    #[tokio::test]
+    async fn an_engine_that_refuses_the_way_back_too_is_not_reported_as_unchanged() {
+        struct RefusesAll(Fake);
+        #[async_trait]
+        impl PhysicsSinks for RefusesAll {
+            async fn save(&self, p: &PhysicsSettings) -> Result<(), String> {
+                self.0.save(p).await
+            }
+            async fn hold(&self, p: &PhysicsSettings) -> Result<(), String> {
+                self.0.hold(p).await
+            }
+            async fn run(&self, _: &PhysicsSettings) -> Result<(), String> {
+                Err("no".to_string())
+            }
+        }
+        let sinks = RefusesAll(Fake::at(1.0));
+        let why = commit_physics(&sinks, &physics(1.0), &physics(2.0))
+            .await
+            .expect_err("refused");
+        assert!(!why.contains("Nothing was changed"), "{why}");
+        assert!(
+            why.contains("did not take the previous values back"),
+            "{why}"
+        );
+        assert_eq!(sinks.0.values(), [1.0; 3]);
     }
 
     /// With the real store, settings actor and force actor, which refuses a negative repulsion.
