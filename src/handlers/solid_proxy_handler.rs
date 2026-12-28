@@ -599,6 +599,7 @@ async fn handle_put(
                 error: "Container already exists".to_string(),
                 details: None,
             }),
+            Err(e @ PodError::Forbidden) => put_failed(path, &e),
             Err(e) => {
                 error!("Storage create_container error for {}: {}", path, e);
                 HttpResponse::InternalServerError().json(SolidProxyError {
@@ -982,6 +983,11 @@ fn put_failed(path: &str, e: &PodError) -> HttpResponse {
         PodError::Io(e) if e.kind() == ErrorKind::InvalidFilename => {
             refused("The name is too long")
         }
+        // A name the server keeps for itself, or a path the store does not follow.
+        PodError::Forbidden => HttpResponse::Forbidden().json(SolidProxyError {
+            error: "Nothing may be stored under this name".to_string(),
+            details: None,
+        }),
         PodError::InvalidPath(_) | PodError::BadRequest(_) => {
             refused("The store does not take this name")
         }
@@ -2001,6 +2007,24 @@ mod wac_inheritance_tests {
             assert_eq!(status, 400, "{length}: {body}");
             assert!(body.contains("too long"), "{length}: {body}");
         }
+    }
+
+    /// A name the server keeps for itself is refused, not failed at.
+    #[tokio::test]
+    async fn a_put_to_a_reserved_name_is_a_403() {
+        let (_dir, storage) = pod().await;
+        for path in ["/pod/.ontology-generation", "/public/ontology/index.jsonld"] {
+            let (status, body) = put_at(&storage, path).await;
+            assert_eq!(status, 403, "{path}: {body}");
+        }
+        let req = actix_web::test::TestRequest::put()
+            .insert_header((
+                "link",
+                "<http://www.w3.org/ns/ldp#BasicContainer>; rel=\"type\"",
+            ))
+            .to_http_request();
+        let res = handle_put(&storage, &req, "/pod/.ontology-box/", web::Bytes::new()).await;
+        assert_eq!(res.status(), 403, "a folder");
     }
 
     /// A folder with the name of a rule file holds no rules: the folder above still decides.
