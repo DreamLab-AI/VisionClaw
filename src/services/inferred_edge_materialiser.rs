@@ -19,8 +19,6 @@
 //!   edge-type (so they also fold under the L2 ladder) and carry
 //!   `metadata["inferred"] = "true"`; the initial-graph-load builders read that
 //!   flag onto `InitialEdgeData.inferred`.
-//! * **Gated.** Because it grows the edge set and feeds physics, materialisation
-//!   is opt-in via [`InferredMaterialisationConfig::enabled`] (default OFF).
 
 use std::collections::{HashMap, HashSet};
 use visionclaw_domain::models::edge::{Edge, EdgeProvenance, RDFS_SUBCLASS_OF_IRI};
@@ -33,28 +31,9 @@ pub const INFERRED_EDGE_TYPE: &str = "hierarchical";
 /// Metadata key marking an edge as a reasoner entailment.
 pub const INFERRED_META_KEY: &str = "inferred";
 
-/// Default per-child cap on materialised inferred parents (safety valve against a
-/// pathological closure). Overridable via [`InferredMaterialisationConfig`].
+/// Per-child cap on materialised inferred parents (safety valve against a
+/// pathological closure).
 pub const DEFAULT_MAX_INFERRED_PARENTS_PER_CHILD: usize = 8;
-
-/// Opt-in configuration for inferred-edge materialisation.
-#[derive(Debug, Clone, Copy)]
-pub struct InferredMaterialisationConfig {
-    /// Master switch. OFF by default — materialisation grows the edge set and
-    /// feeds physics, so it is enabled deliberately (settings / feature flag).
-    pub enabled: bool,
-    /// Per-child cap on inferred parents.
-    pub max_parents_per_child: usize,
-}
-
-impl Default for InferredMaterialisationConfig {
-    fn default() -> Self {
-        Self {
-            enabled: false,
-            max_parents_per_child: DEFAULT_MAX_INFERRED_PARENTS_PER_CHILD,
-        }
-    }
-}
 
 /// Whether an edge is a materialised inferred edge (reads the provenance tag).
 pub fn edge_is_inferred(edge: &Edge) -> bool {
@@ -208,31 +187,6 @@ where
     immediate_inferred_parents(&child_to_ancestors)
 }
 
-/// End-to-end helper: given resolved candidate inferred pairs and the current
-/// graph edges, return the tagged [`Edge`]s to add (empty when disabled). Keeps
-/// the gate + set-logic + edge-construction in one testable place; the caller
-/// only resolves IRIs→node ids and calls `graph_repo.add_edges`.
-pub fn materialise(
-    candidates: &[(u32, u32)],
-    current_edges: &[Edge],
-    config: &InferredMaterialisationConfig,
-    is_public: &dyn Fn(u32) -> bool,
-) -> Vec<Edge> {
-    if !config.enabled {
-        return Vec::new();
-    }
-    let asserted = asserted_pairs(current_edges);
-    select_inferred_edges(
-        candidates,
-        &asserted,
-        config.max_parents_per_child,
-        is_public,
-    )
-    .into_iter()
-    .map(|(c, p)| build_inferred_edge(c, p))
-    .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -328,29 +282,6 @@ mod tests {
     }
 
     #[test]
-    fn materialise_is_gated_off_by_default() {
-        let cfg = InferredMaterialisationConfig::default();
-        assert!(!cfg.enabled);
-        let out = materialise(&[(5, 6)], &[], &cfg, &|_| true);
-        assert!(out.is_empty(), "disabled ⇒ no materialised edges");
-    }
-
-    #[test]
-    fn materialise_end_to_end_when_enabled() {
-        let current = vec![edge(1, 2, "hierarchical")]; // asserted 1—2
-        let cfg = InferredMaterialisationConfig {
-            enabled: true,
-            max_parents_per_child: 8,
-        };
-        // (2,1) is asserted (reverse), (3,4) is new → one tagged edge.
-        let out = materialise(&[(2, 1), (3, 4)], &current, &cfg, &|_| true);
-        assert_eq!(out.len(), 1);
-        assert_eq!((out[0].source, out[0].target), (3, 4));
-        assert!(edge_is_inferred(&out[0]));
-        assert_eq!(out[0].edge_type.as_deref(), Some("hierarchical"));
-    }
-
-    #[test]
     fn transitive_reduction_keeps_only_immediate_parents() {
         // 3-level chain A ⊑ B ⊑ C. The reasoner's TRANSITIVE closure gives A its
         // ancestors {B, C} and B its ancestor {C}. Reduction must keep A→B (drop
@@ -401,27 +332,11 @@ mod tests {
         // Regression for the injection HIGH: an inferred pair that mirrors an
         // asserted edge must be dropped, so the materialised Edge (whose id is
         // `source-target`) can never collide with and overwrite the asserted edge.
-        let asserted_graph = vec![edge(10, 20, "hierarchical")]; // asserted 10⊑20
-        let cfg = InferredMaterialisationConfig {
-            enabled: true,
-            max_parents_per_child: 8,
-        };
-        // Candidate (10,20) mirrors the asserted edge exactly; (20,10) is the
-        // reverse; only (10,30) is genuinely new.
-        let out = materialise(
-            &[(10, 20), (20, 10), (10, 30)],
-            &asserted_graph,
-            &cfg,
-            &|_| true,
-        );
-        let pairs: Vec<(u32, u32)> = out.iter().map(|e| (e.source, e.target)).collect();
-        assert_eq!(
-            pairs,
-            vec![(10, 30)],
-            "asserted pair (both dirs) never re-emitted"
-        );
-        // And the surviving edge's id does not collide with the asserted edge's id.
-        assert_ne!(out[0].id, edge(10, 20, "hierarchical").id);
+        // 10 is below 20 as asserted. Of the candidates, one mirrors that edge and
+        // one is its reverse; only (10,30) is new.
+        let asserted = asserted_pairs(&[edge(10, 20, "hierarchical")]);
+        let got = select_inferred_edges(&[(10, 20), (20, 10), (10, 30)], &asserted, 8, &|_| true);
+        assert_eq!(got, vec![(10, 30)]);
     }
 
     #[test]
@@ -431,12 +346,8 @@ mod tests {
         let current: Vec<Edge> = (0..7548u32)
             .map(|i| edge(i, i + 1, "hierarchical"))
             .collect();
-        let cfg = InferredMaterialisationConfig {
-            enabled: true,
-            max_parents_per_child: 8,
-        };
         let cands: Vec<(u32, u32)> = (0..7548u32).map(|i| (i, i + 1)).collect();
-        let out = materialise(&cands, &current, &cfg, &|_| true);
+        let out = select_inferred_edges(&cands, &asserted_pairs(&current), 8, &|_| true);
         assert!(
             out.is_empty(),
             "all candidates already asserted → no new edges"

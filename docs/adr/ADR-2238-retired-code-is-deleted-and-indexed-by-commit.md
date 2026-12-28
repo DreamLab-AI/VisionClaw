@@ -372,3 +372,11 @@ files. Every commit and path above was resolved with `git cat-file -e`.
 | Feature | Where | Now |
 |---|---|---|
 | `MISSING_LABEL`, "no label or title" | `crates/vault/src/validate.rs` | nothing: the label falls back to the title and the title to the file name, so it was never empty. A header without a `title` is `MISSING_REQUIRED_KEY` |
+
+### A second way to materialise inferred edges, 2026-12-28
+
+`git show 9a3be2e81:src/services/inferred_edge_materialiser.rs` has it.
+
+| Feature | Where | Now |
+|---|---|---|
+| `materialise` with its opt-in switch (`InferredMaterialisationConfig`, off by default), called by its own tests only | `src/services/inferred_edge_materialiser.rs` | the corpus sync selects the pairs with `select_inferred_edges` and builds the edges itself (`select_inferred_edges_for_sync`); no switch governs it |
