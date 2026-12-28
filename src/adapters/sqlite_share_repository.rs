@@ -438,4 +438,31 @@ mod tests {
         assert!(store.get(old.id).await.unwrap().is_none());
         assert!(store.get(live.id).await.unwrap().is_some());
     }
+
+    /// The sweep goes on while the server runs: a share that expires later loses its file too.
+    #[tokio::test]
+    async fn the_sweep_removes_the_file_of_a_share_that_expires_while_it_runs() {
+        use crate::services::share_contents::sweep_expired_shares_every;
+        let dir = tempfile::tempdir().unwrap();
+        let store = Arc::new(
+            SqliteShareRepository::open(&dir.path().join("s.sqlite3"))
+                .await
+                .unwrap(),
+        );
+        let sweep = sweep_expired_shares_every(store.clone(), std::time::Duration::from_millis(20));
+        let file = dir.path().join("old.json.gz");
+        std::fs::write(&file, b"x").unwrap();
+        let mut old = share(Some("a"), None);
+        old.file_path = file.to_string_lossy().into_owned();
+        old.expires_at = Some(Utc::now() + chrono::Duration::milliseconds(100));
+        store.insert(&old).await.unwrap();
+        assert!(file.exists());
+        let until = tokio::time::Instant::now() + std::time::Duration::from_secs(10);
+        while file.exists() && tokio::time::Instant::now() < until {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        sweep.abort();
+        assert!(!file.exists(), "the file outlived its share");
+        assert!(store.get(old.id).await.unwrap().is_none());
+    }
 }
