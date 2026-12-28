@@ -239,37 +239,41 @@ impl SqliteShareRepository {
         Ok((deleted > 0).then_some(share))
     }
 
-    /// Delete every share that expired before `now` and return their file paths,
-    /// so the caller can remove the files too.
-    pub async fn remove_expired(&self, now: DateTime<Utc>) -> Result<Vec<String>> {
+    /// The shares whose time has passed. The sweep removes each one's files and then its row
+    /// with [`Self::delete_expired`]. A row that cannot be read is left where it is.
+    pub async fn expired(&self, now: DateTime<Utc>) -> Result<Vec<SharedGraph>> {
         let cutoff = now.timestamp_millis();
         let records: Vec<String> = self
             .conn
             .call(move |c| -> rusqlite::Result<_> {
-                let tx = c.transaction()?;
-                let records = {
-                    let mut stmt = tx.prepare(
-                        "SELECT record FROM shared_graphs
-                         WHERE expires_at_ms IS NOT NULL AND expires_at_ms < ?1",
-                    )?;
-                    let rows = stmt.query_map(rusqlite::params![cutoff], |r| r.get(0))?;
-                    rows.collect::<rusqlite::Result<Vec<String>>>()?
-                };
-                tx.execute(
-                    "DELETE FROM shared_graphs
+                let mut stmt = c.prepare(
+                    "SELECT record FROM shared_graphs
                      WHERE expires_at_ms IS NOT NULL AND expires_at_ms < ?1",
-                    rusqlite::params![cutoff],
                 )?;
-                tx.commit()?;
-                Ok(records)
+                let rows = stmt.query_map(rusqlite::params![cutoff], |r| r.get(0))?;
+                rows.collect()
             })
             .await
             .map_err(map_db_err)?;
         Ok(records
             .iter()
             .filter_map(|r| serde_json::from_str::<SharedGraph>(r).ok())
-            .map(|s| s.file_path)
             .collect())
+    }
+
+    /// Delete the row of the share `id`, which has expired and whose files are gone.
+    pub async fn delete_expired(&self, id: Uuid) -> Result<()> {
+        let key = id.to_string();
+        self.conn
+            .call(move |c| -> rusqlite::Result<_> {
+                c.execute(
+                    "DELETE FROM shared_graphs WHERE id = ?1",
+                    rusqlite::params![key],
+                )?;
+                Ok(())
+            })
+            .await
+            .map_err(map_db_err)
     }
 }
 
@@ -423,7 +427,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn expired_shares_are_removed_with_their_paths() {
+    async fn expired_shares_are_listed_and_deleted_one_by_one() {
         let dir = tempfile::tempdir().unwrap();
         let store = SqliteShareRepository::open(&dir.path().join("s.sqlite3"))
             .await
@@ -433,9 +437,69 @@ mod tests {
         let live = share(Some("a"), None);
         store.insert(&old).await.unwrap();
         store.insert(&live).await.unwrap();
-        let paths = store.remove_expired(Utc::now()).await.unwrap();
-        assert_eq!(paths, vec![old.file_path.clone()]);
+        let expired = store.expired(Utc::now()).await.unwrap();
+        assert_eq!(expired.iter().map(|s| s.id).collect::<Vec<_>>(), [old.id]);
+        store.delete_expired(old.id).await.unwrap();
         assert!(store.get(old.id).await.unwrap().is_none());
         assert!(store.get(live.id).await.unwrap().is_some());
+    }
+
+    /// The sweep goes on while the server runs: a share that expires later loses its file too.
+    #[tokio::test]
+    async fn the_sweep_removes_the_file_of_a_share_that_expires_while_it_runs() {
+        use crate::services::share_contents::sweep_expired_shares_every;
+        let dir = tempfile::tempdir().unwrap();
+        let store = Arc::new(
+            SqliteShareRepository::open(&dir.path().join("s.sqlite3"))
+                .await
+                .unwrap(),
+        );
+        let sweep = sweep_expired_shares_every(store.clone(), std::time::Duration::from_millis(20));
+        let file = dir.path().join("old.json.gz");
+        std::fs::write(&file, b"x").unwrap();
+        let mut old = share(Some("a"), None);
+        old.file_path = file.to_string_lossy().into_owned();
+        old.expires_at = Some(Utc::now() + chrono::Duration::milliseconds(100));
+        store.insert(&old).await.unwrap();
+        assert!(file.exists());
+        let until = tokio::time::Instant::now() + std::time::Duration::from_secs(10);
+        while file.exists() && tokio::time::Instant::now() < until {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        sweep.abort();
+        assert!(!file.exists(), "the file outlived its share");
+        assert!(store.get(old.id).await.unwrap().is_none());
+    }
+
+    /// A file that cannot be removed keeps its row, so that a later sweep tries again.
+    #[tokio::test]
+    async fn a_share_whose_file_cannot_be_removed_is_kept_for_the_next_sweep() {
+        use crate::services::share_contents::sweep_expired_shares;
+        let dir = tempfile::tempdir().unwrap();
+        let store = SqliteShareRepository::open(&dir.path().join("s.sqlite3"))
+            .await
+            .unwrap();
+        // A folder that holds something cannot be unlinked as a file.
+        let stuck = dir.path().join("stuck.json");
+        std::fs::create_dir_all(stuck.join("inside")).unwrap();
+        let mut kept = share(Some("a"), None);
+        kept.file_path = stuck.to_string_lossy().into_owned();
+        kept.expires_at = Some(Utc::now() - chrono::Duration::hours(1));
+        let mut gone = share(Some("a"), None);
+        gone.file_path = dir.path().join("gone.json").to_string_lossy().into_owned();
+        gone.expires_at = kept.expires_at;
+        store.insert(&kept).await.unwrap();
+        store.insert(&gone).await.unwrap();
+
+        sweep_expired_shares(&store).await;
+        let row = store.get(kept.id).await.unwrap().expect("the row is kept");
+        assert!(row.is_expired(), "and is still not to be read");
+        assert!(store.get(gone.id).await.unwrap().is_none(), "gone already");
+
+        std::fs::remove_dir_all(&stuck).unwrap();
+        std::fs::write(&stuck, b"x").unwrap();
+        sweep_expired_shares(&store).await;
+        assert!(!stuck.exists());
+        assert!(store.get(kept.id).await.unwrap().is_none());
     }
 }

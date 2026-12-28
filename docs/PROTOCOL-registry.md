@@ -1,10 +1,11 @@
 ---
 title: Protocol Registry — Wire Frames, Endpoints & Version Policy
 doc_id: VC-PROTOCOL
-version: 0.1.49
+version: 0.1.50
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.50 (2026-12-28): `/ws/mcp-relay` and `/api/multi-mcp/ws` are withdrawn (ADR-2238); they answer 410 and upgrade nobody."
   - "0.1.49 (2026-12-28): `0x44` and `agent_presence_expired` are listed as superseded by ADR-2142: nothing sends `0x44` and the handler refuses it. No frame changes."
   - "0.1.48 (2026-12-28): `0x02` voice data on `/wss` is listed. The settings codec, which no socket used, is deleted with its tags (ADR-2238). No frame of a live socket changes."
   - "0.1.47 (2026-12-26): `tasks` in `utterance_status` is `false` on a socket signed in by the answer to a challenge, which may send no `task_*` (ADR-2262). No format changed."
@@ -375,7 +376,9 @@ Routes registered in `src/api_routes.rs:48-92` (`configure_root`):
 | `/wss` | WS upgrade | NIP-98 Bearer **or** `?token=` query (`http_handler.rs:139-150`) | graph position stream; Origin header required (`:130`) |
 | `/wss/agent-events` | WS | inherits `/wss` seam | agent-event hub (`api_routes.rs:67`) |
 | `/ws/presence` | WS | `NostrIdentityVerifier` proves the key by a NIP-98 event for this address, room and challenge (ADR-2264), then `RoomAdmission` admits a key with a role, or for a private room one on its list (close 4403), and the room's member cap applies (close 4409); a newer session of the same key closes the older (4410) (`api_routes.rs:84` route → handler `ws_presence`; state built at `main.rs:819-836`) | `0x43`/`0x44` traffic |
-| `/ws/speech`, `/ws/mcp-relay`, `/ws/client-messages` | WS | the shared check (`ws_upgrade::SOCKET_ROUTES`), `WriteGraph` | `api_routes::configure_root`; `/ws/mcp-relay` answers 503 unless `ORCHESTRATOR_WS_URL` is set |
+| `/ws/speech`, `/ws/client-messages` | WS | the shared check (`ws_upgrade::SOCKET_ROUTES`), `WriteGraph` | `api_routes::configure_root` |
+| `/ws/mcp-relay` | any | none | withdrawn (ADR-2238): answers 410 `feature_withdrawn` and upgrades nobody |
+| `/api/multi-mcp/ws` | any | signed in | withdrawn (ADR-2238): answers 410 `feature_withdrawn` to a signed-in caller and upgrades nobody |
 | `/healthz`, `/readyz` | GET | none (probes) | `api_routes.rs:54,58` |
 | `/api/client-logs` | POST | `RbacGate` (any signed-in user) | `api_routes::configure` |
 | `/api/memory-cloud` | GET | `PowerUser` in handler (`require_power_user`, `memory_cloud_handler.rs:65`), regardless of `RBAC_PUBLIC_READS`; `VISIONCLAW_DEV_MODE=1` admits every caller as a power user in debug and `dev-auth` builds only (a release build refuses to boot with it set) | live stratified snapshot JSON (ADR-2133); 503 without `RUVECTOR_PG_CONNINFO`; rows past `metadata.expires_at` are never counted, sampled or searched |

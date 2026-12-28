@@ -36,12 +36,7 @@ async fn a_roster_whose_source_has_gone_says_when_it_last_answered() {
     let data = tempfile::tempdir().unwrap();
     let vault = data.path().join("vault");
     std::fs::create_dir_all(vault.join("knowledge/pages")).unwrap();
-    for var in [
-        "ORCHESTRATOR_WS_URL",
-        "VAULT_BASE_PATHS",
-        "MCP_HOST",
-        "CLAUDE_FLOW_HOST",
-    ] {
+    for var in ["VAULT_BASE_PATHS", "MCP_HOST", "CLAUDE_FLOW_HOST"] {
         std::env::remove_var(var);
     }
     std::env::set_var("DATA_DIR", data.path());

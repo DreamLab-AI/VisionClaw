@@ -67,7 +67,6 @@ async fn whoever_is_overtaken_asks_again_over_http_and_over_the_socket() {
     for unset in [
         "VISIONCLAW_DEV_MODE",
         "PUBKEY_VISIBILITY_FILTER",
-        "ORCHESTRATOR_WS_URL",
         "PUBLIC_DEMO",
     ] {
         std::env::remove_var(unset);

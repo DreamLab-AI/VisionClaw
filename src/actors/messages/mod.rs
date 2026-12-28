@@ -18,12 +18,11 @@ pub mod settings_messages;
 
 // --- graph_messages ---
 pub use graph_messages::{
-    AddEdge, AddNode, AddNodesFromMetadata, AutoBalanceNotification, BuildGraphFromMetadata,
-    GetAutoBalanceNotifications, GetGraphData, GetGraphStateActor, GetNodeIdMapping, GetNodeMap,
-    GetNodePositions, GetNodeTypeArrays, InitializeActor, NodeIdMapping, NodeTypeArrays,
-    ReloadGraphFromDatabase, RemoveEdge, RemoveNode, RemoveNodeByMetadata, RequestGraphUpdate,
-    UpdateGraphData, UpdateNodeFromMetadata, UpdateNodePosition, UpdateNodePositions,
-    UpdateNodeTypeArrays,
+    AddEdge, AddNode, AddNodesFromMetadata, BuildGraphFromMetadata, GetGraphData,
+    GetGraphStateActor, GetNodeIdMapping, GetNodeMap, GetNodePositions, GetNodeTypeArrays,
+    InitializeActor, NodeIdMapping, NodeTypeArrays, ReloadGraphFromDatabase, RemoveEdge,
+    RemoveNode, RemoveNodeByMetadata, RequestGraphUpdate, UpdateGraphData, UpdateNodeFromMetadata,
+    UpdateNodePosition, UpdateNodePositions, UpdateNodeTypeArrays,
 };
 
 // --- physics_messages ---

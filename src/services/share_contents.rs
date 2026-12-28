@@ -19,6 +19,7 @@ use visionclaw_domain::utils::visibility_filter::{
 };
 use visionclaw_domain::utils::withheld_names::withheld_names_ever;
 
+use crate::adapters::SqliteShareRepository;
 use crate::services::graph_serialization::{dot_quoted, dot_unquoted};
 use crate::services::page_claims::FILE_TOKEN_KEY;
 
@@ -77,13 +78,53 @@ pub fn read_pages(file: &Path) -> Result<Option<Pages>> {
     }
 }
 
-/// Delete a stored file with its record.
+/// Delete a stored file with its record. One that is gone already counts as removed.
 pub fn remove_stored(file: &Path) -> std::io::Result<()> {
-    let record = match std::fs::remove_file(pages_path(file)) {
+    let remove = |path: &Path| match std::fs::remove_file(path) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
         _ => Ok(()),
     };
-    std::fs::remove_file(file).and(record)
+    let record = remove(&pages_path(file));
+    remove(file).and(record)
+}
+
+/// Remove the shares that have expired, with their stored files. The files go first: a share
+/// whose file cannot be removed keeps its row, and with it the file's name, for the next sweep.
+/// An expired share is refused whether or not its file is still there.
+pub async fn sweep_expired_shares(store: &SqliteShareRepository) {
+    let expired = match store.expired(chrono::Utc::now()).await {
+        Ok(expired) => expired,
+        Err(e) => return log::warn!("expired-share sweep failed: {e}"),
+    };
+    let mut removed = 0;
+    for share in expired {
+        // Neither the file nor the share is named: both lead to somebody's pages.
+        if let Err(e) = remove_stored(share.file_path.as_ref()) {
+            log::warn!("an expired share keeps its row, its file was not removed: {e}");
+        } else if let Err(e) = store.delete_expired(share.id).await {
+            log::warn!("an expired share lost its file but keeps its row: {e}");
+        } else {
+            removed += 1;
+        }
+    }
+    if removed > 0 {
+        log::info!("removed {removed} expired graph shares");
+    }
+}
+
+/// [`sweep_expired_shares`] once every `every`, for as long as the server runs.
+pub fn sweep_expired_shares_every(
+    store: Arc<SqliteShareRepository>,
+    every: std::time::Duration,
+) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        let mut ticks = tokio::time::interval_at(tokio::time::Instant::now() + every, every);
+        ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        loop {
+            ticks.tick().await;
+            sweep_expired_shares(&store).await;
+        }
+    })
 }
 
 /// The stored file `bytes` without the pages that `maker` could not see in `today`, the whole

@@ -215,7 +215,7 @@ Each profile is an **exact** flag set. Anything not listed takes its code defaul
 - **`demo-open`** — public read-only kiosk, held read-only by `PUBLIC_DEMO=read-only` (ADR-2245). Anonymous reads on, no owner required,
   visibility filter still on so only `public::true` nodes reach the wire. Every
   role is refused writes: under `/api`, moving and pinning over `/wss`, and the
-  sockets that write (`/wss/agent-events`, `/ws/mcp-relay`, `/ws/client-messages`). This is the closest profile to today's shipped
+  sockets that write (`/wss/agent-events`, `/ws/client-messages`). This is the closest profile to today's shipped
   compose posture.
 - **`single-tenant`** — one operator, private graph. Reads require auth; an Owner
   is bootstrapped; ownerless boot tolerated for the legacy `POWER_USER_PUBKEYS`
@@ -271,8 +271,7 @@ Each profile is an **exact** flag set. Anything not listed takes its code defaul
   opts out, and an unrecognised value fails closed to `viewer`.
 - **`?token=` on WebSocket upgrades: closed (2026-12-22).** No socket reads it, in
   any build (ADR-2058). `/wss/agent-events`, the last that did in a release build,
-  takes a signed event only, as do `/ws/mcp-relay`, the multi-MCP socket and
-  `/ws/client-messages`.
+  takes a signed event only, as does `/ws/client-messages`.
 - **`SETTINGS_AUTH_BYPASS=false` and `APP_ENV=development` sit in `.env`**
   (`.env:36,39`). Harmless in a dev build; in a release image the mere presence of
   `SETTINGS_AUTH_BYPASS` hard-fails boot — the `.env` must be scrubbed for release.
@@ -430,8 +429,8 @@ Opaque session issuance, lookup and refresh default to disabled. An operator can
 explicitly set `VISIONCLAW_LEGACY_SESSIONS=1` (or `true`) during migration; this
 only restores validation of issued, unexpired sessions. It does not enable
 `dev-session-token` or unsigned identities. No socket reads a token from the query
-string in any build, and the agent, relay, client-message and multi-MCP sockets
-take a signed event only.
+string in any build, and the agent and client-message sockets take a signed event
+only.
 The flag has the same strict parsing in debug and release and is captured when
 the service is constructed. Remove it after migrating remaining MCP/session clients.
 

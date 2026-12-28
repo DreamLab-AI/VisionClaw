@@ -890,26 +890,14 @@ async fn main() -> std::io::Result<()> {
     // tap spawned below, before `app_state_data` moves into the closure.
     let tap_kpi_repo = app_state_data.sqlite_kpi_repository.clone();
     // Graph shares: one handler for every worker, over the durable share store. Shares that
-    // expired while the server was down are removed with their files before the first request.
-    match app_state_data
-        .share_repository
-        .remove_expired(chrono::Utc::now())
-        .await
-    {
-        Ok(paths) => {
-            for path in &paths {
-                if let Err(e) =
-                    visionclaw_server::services::share_contents::remove_stored(path.as_ref())
-                {
-                    warn!("main: failed to remove expired share file {}: {}", path, e);
-                }
-            }
-            if !paths.is_empty() {
-                info!("main: removed {} expired graph shares", paths.len());
-            }
-        }
-        Err(e) => warn!("main: expired-share sweep failed: {}", e),
-    }
+    // expired while the server was down are removed with their files before the first request,
+    // and the rest within an hour of expiring.
+    let share_repository = app_state_data.share_repository.clone();
+    visionclaw_server::services::share_contents::sweep_expired_shares(&share_repository).await;
+    visionclaw_server::services::share_contents::sweep_expired_shares_every(
+        share_repository,
+        std::time::Duration::from_secs(3600),
+    );
     let graph_export_data = web::Data::new(graph_export_handler::GraphExportHandler::new(
         app_state_data.data_dir.clone(),
         app_state_data.share_repository.clone(),

@@ -13,7 +13,7 @@ pub mod user_context;
 pub mod vec3;
 pub mod visual_conversions;
 
-pub use actor_types::{AutoBalanceNotification, PhysicsState};
+pub use actor_types::PhysicsState;
 pub use layout::{ConstraintZone, LayoutMode, LayoutModeConfig, LayoutStatus};
 pub use physics_config::{
     AutoBalanceConfig, AutoPauseConfig, ClusteringConfiguration, ConstraintSystem,

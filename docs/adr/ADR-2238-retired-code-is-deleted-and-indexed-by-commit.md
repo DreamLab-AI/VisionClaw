@@ -397,3 +397,14 @@ files. Every commit and path above was resolved with `git cat-file -e`.
 |---|---|---|
 | Binary codec for settings updates, with path ids, delta encoding and compression (`BinarySettingsProtocol`, `BinaryMessage`, `BinaryValue`, `PathRegistry`) | `crates/visionclaw-protocol/src/protocols/binary_settings_protocol.rs` | nothing used it; settings travel as JSON over the REST routes |
 
+### Server, 2026-12-28 (all at `0c10266fd`)
+
+| What it was | Where | Now |
+|---|---|---|
+| The relay socket `/ws/mcp-relay`, which passed text to an orchestrator at `ORCHESTRATOR_WS_URL`; no client connected to it (withdrawn by the owner on 2026-12-28) | `src/handlers/mcp_relay_handler.rs`, its `ws_upgrade::SOCKET_ROUTES` entry and its `nginx` location | the address answers 410 `feature_withdrawn` and upgrades nobody (`retired_handler.rs`) |
+| `GET /api/graph/auto-balance-notifications`, which always answered an empty list | `handlers/api_handler/graph/mod.rs`, the query, handler and port method under it, `AutoBalanceNotification` | nothing: no notice is produced |
+| The GitHub pull request client of the sync module, with no caller | `services/github/pr.rs` and its request types | `services/github_pr_service.rs` |
+| The MCP client the agent monitor was handed and never used | `ClaudeFlowClient` and `ConnectorError` in `visionclaw-domain` `types/claude_flow.rs` | the monitor polls the Management API; the MCP roster is `services/bots_client.rs` |
+| The cloud route of typed decisions and its override (owner decision, 2026-12-28) | `TYPESAFE_API_KEY` step and `VISIONCLAW_JEV_ALLOW_CLOUD` in `crates/visionclaw-jev/src/config.rs` | a backend declared local, ADR-2148 |
+| The multi-MCP socket `/api/multi-mcp/ws`, its discovery loop and the network resilience library only it used; no client connected and it never fed the graph or `/api/bots/data` (withdrawn by the owner on 2026-12-28; present at `bd8cb14d5`) | `handlers/multi_mcp_websocket_handler.rs`, `services/multi_mcp_agent_discovery.rs`, `utils/network/`, the swarm status and server info queries of `utils/mcp_tcp_client.rs`, `RUV_SWARM_HOST`/`PORT`, `DAA_HOST`/`PORT` | the address answers 410 to a signed-in caller; `BotsClient` is the MCP roster |
+

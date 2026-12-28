@@ -128,15 +128,21 @@ triple store. Ingest reads the local vault by default
 | Variable | Type | Default | Description |
 |----------|------|---------|-------------|
 | `GITHUB_TOKEN` | string | *required for sync* | Personal access token used for the GitHub API. |
-| `GITHUB_OWNER` | string | *required* | Repository owner. `GITHUB_REPO_OWNER` is accepted as an alias. |
-| `GITHUB_REPO` | string | *required* | Repository name. `GITHUB_REPO_NAME` is accepted as an alias. |
-| `GITHUB_BRANCH` | string | `main` | Branch to sync. `GITHUB_BASE_BRANCH` is accepted as an alias. |
+| `GITHUB_OWNER` | string | *required* | Repository owner. |
+| `GITHUB_REPO` | string | *required* | Repository name. |
+| `GITHUB_BRANCH` | string | `main` | Branch to sync. |
 | `GITHUB_BASE_PATH` | string | *required* | Vault roots within the repo to ingest (e.g. `knowledge,working`; pages sit at each root, and `templates/`, `bases/`, `assets/`, `journals/` and dot-folders beneath are skipped). Page identity is the path relative to the matching root. Changing it clears stale data. |
 | `GITHUB_BASE_PATHS` | string (CSV) | `${GITHUB_BASE_PATH}` | Multiple ingest roots. |
 | `GITHUB_API_VERSION` | string | `v3` | GitHub REST API version header. |
 | `GITHUB_RATE_LIMIT` | boolean | `true` | Honour GitHub rate-limit headers and back off. |
 | `PRIVATE_REPO_GITHUB_PAT` | string | `""` | GitHub token for the private corpus repo (`DreamLab-AI/visionGraph`). Fine-grained: Contents read/write, Pull requests read/write, Metadata read. |
 | `FORCE_FULL_SYNC` | boolean | `false` | Bypass SHA1 incremental filtering and reprocess every file. Reset to `false` after a one-off full reload. |
+
+The sync reads only the names above. The service that opens elevation pull requests
+(`src/services/github_pr_service.rs`) reads `GITHUB_OWNER`, `GITHUB_REPO` and
+`GITHUB_BRANCH` too, and falls back to `GITHUB_REPO_OWNER`, `GITHUB_REPO_NAME` and
+`GITHUB_BASE_BRANCH` when the main name is unset. Set the main names: a setting that
+uses only an old name moves where pull requests go and not what the sync reads.
 
 ---
 
@@ -250,11 +256,8 @@ See [URN ↔ Solid mapping](urn-solid-mapping.md) and the
 | `MCP_RECONNECT_ATTEMPTS` | integer | `3` | MCP reconnect attempts. |
 | `MCP_RECONNECT_DELAY` | integer | `1000` | Reconnect delay (ms). |
 | `MCP_CONNECTION_TIMEOUT` | integer | `30000` | Connection timeout (ms). |
-| `ORCHESTRATOR_WS_URL` | string | *(none)* | Where `/ws/mcp-relay` connects, a `ws://` or `wss://` address. Without one the relay answers 503. |
 | `BOTS_ORCHESTRATOR_URL` | string | `ws://agentic-workstation:3002` | Agent/bots orchestrator URL. |
 | `CLAUDE_FLOW_HOST` | string | unset | Legacy name for `MCP_HOST`, still read; `MCP_HOST` wins when both are set. |
-| `RUV_SWARM_HOST` / `RUV_SWARM_PORT` | string / integer | `agentic-workstation` / — | Swarm coordination endpoint. |
-| `DAA_HOST` / `DAA_PORT` | string / integer | — | Decentralised autonomous agent endpoint. |
 
 **Correction (2026-09-05) — Perplexity is settings-sourced, not env-sourced.** This
 table previously listed `PERPLEXITY_API_KEY` as if it configured the Perplexity
@@ -421,23 +424,21 @@ The local route pins each enabled client to `laya-typed-decisions` on the intern
 provider network, disables cloud calls and clears the vendor key for this route.
 It leaves item switches and confidence thresholds in place.
 
+**No text goes to the cloud vendor** (owner ruling 2026-12-28, ADR-2148). No item's
+payload is known to be public, so every item runs only against a backend declared
+local, and the vendor's own host is refused whatever is declared. There is no
+override: VisionClaw ignores `VISIONCLAW_JEV_ALLOW_CLOUD`.
+
 With `STRATUM_DECISIONS=external` (the migration default), the shared Compose environment enables `VISIONCLAW_JEV=1` and merges the estate's
 common System One block (`x-system-one-environment`, the same settings every estate
 repo's dotenv carries): `AGENTBOX_SYSTEM_ONE_PROXY=1`, endpoint
 `http://agentbox:8094/v1/systemone` (the proxy of the retired Agentbox, so set your own endpoint; it was on `visionclaw_network`, never a
-published port), model `jev-latest`, `AGENTBOX_SYSTEM_ONE_BACKEND_LOCAL=0`. The proxy
-holds the vendor key and forwards to the backend it selects. Agentbox no longer runs, so
-point `AGENTBOX_SYSTEM_ONE_ENDPOINT` at a System One service that does. The four items that
-are local-only (memory rerank, patch rank, ingest suggest, proposal triage) take that
-route only when the backend is declared local. Compose sets `VISIONCLAW_JEV_ALLOW_CLOUD=0`
-(owner ruling 2026-11-16, ADR-2148 amendment; `docker-compose.unified.yml:21-25`), and with
-`AGENTBOX_SYSTEM_ONE_BACKEND_LOCAL=0` those four items take their non-judge fallback. To
-run them, declare the backend local with `AGENTBOX_SYSTEM_ONE_BACKEND_LOCAL=1` or
-`VISIONCLAW_JEV_LOCAL=1` (or name a LAN model in `VISIONCLAW_JEV_ENDPOINT`); setting
-`VISIONCLAW_JEV_ALLOW_CLOUD=1` instead accepts a cloud backend for them
-(`crates/visionclaw-jev/src/config.rs:314-318`). loom and codescape merge the same block
-and default the same way (`LOOM_JEV_ALLOW_CLOUD=0`, `CODESCAPE_JEV_ALLOW_CLOUD=0`,
-`docker-compose.unified.yml:418,528`).
+published port), model `jev-latest`, `AGENTBOX_SYSTEM_ONE_BACKEND_LOCAL=0`. With those
+defaults every VisionClaw item takes its non-judge fallback. To run them, set the
+endpoint of a backend on your own network and declare it local with
+`AGENTBOX_SYSTEM_ONE_BACKEND_LOCAL=1` or `VISIONCLAW_JEV_LOCAL=1`. Declare it only if
+what answers there keeps the text local: a proxy that forwards to a cloud backend is
+not local. loom and codescape merge the same block and have their own rules.
 Supervisord passes its inherited environment to the Rust backend. Recreate the
 application through `scripts/launch.sh` after this change; changing a shell does not
 change an existing container. Opt out with `VISIONCLAW_JEV=0`, or disable an individual
@@ -474,10 +475,9 @@ is independent of the review suggestion threshold.
 
 1. `VISIONCLAW_JEV_ENDPOINT` (base URL or full `/v1/systemone` URL), `VISIONCLAW_JEV_MODEL` (default `jev-latest`), and the key read from the environment variable *named* by `VISIONCLAW_JEV_KEY_ENV`. If that variable is named but unset, the endpoint is treated as unavailable (no unauthenticated request is sent). With no key variable named, none is sent;
 2. `AGENTBOX_SYSTEM_ONE_ENDPOINT` (or `AGENTBOX_SKILL_ROUTE_API`) + `AGENTBOX_SYSTEM_ONE_MODEL` (or `AGENTBOX_SKILL_ROUTE_MODEL`) when `AGENTBOX_SYSTEM_ONE_PROXY=1` (the agentbox loopback proxy holds the key; no `Authorization` header is sent);
-3. `https://api.typesafe.ai/v1/systemone`, model `jev-latest`, `Authorization: Bearer $TYPESAFE_API_KEY`, only if that key is set;
-4. otherwise Jev is unavailable and the path falls back.
+3. otherwise Jev is unavailable and the path falls back.
 
-Memory, proposal, ingest and patch content is private, so `MEMORY_RERANK`, `PROPOSAL_TRIAGE`, `INGEST_SUGGEST` and `PATCH_RANK` are **local-only**: they refuse steps 2 and 3 unless the endpoint is declared local with `AGENTBOX_SYSTEM_ONE_BACKEND_LOCAL=1` or `VISIONCLAW_JEV_LOCAL=1`, or the explicit override `VISIONCLAW_JEV_ALLOW_CLOUD=1`. An endpoint named explicitly in step 1 is the operator's own declaration and is accepted. The other eight items send short command text, one evidence sentence or sanitised results and may use any step; turn them on only if that text may reach the resolved destination.
+Every item needs its backend declared local: `VISIONCLAW_JEV_LOCAL=1` for step 1; that or `AGENTBOX_SYSTEM_ONE_BACKEND_LOCAL=1` for step 2. An endpoint on `typesafe.ai`, or one with no host, is refused.
 
 **Thresholds.**
 

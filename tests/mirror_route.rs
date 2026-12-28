@@ -62,7 +62,7 @@ async fn the_route_serves_a_page_only_while_the_graph_shows_it() {
     let data = tempfile::tempdir().unwrap();
     std::env::set_var("DATA_DIR", data.path());
     std::env::set_var("ELEVATION_ACTOR_ENABLED", "0");
-    for var in ["ORCHESTRATOR_WS_URL", "VAULT_BASE_PATHS"] {
+    for var in ["VAULT_BASE_PATHS"] {
         std::env::remove_var(var);
     }
     // The state starts a sync of its own, of this vault.

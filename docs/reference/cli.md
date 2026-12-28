@@ -73,10 +73,10 @@ back what the rule grants.
 everything that has no nearer one. This release writes none, and logs an error at each start while
 there is one that gives more than reading. The command prints what the rule gives and to whom
 (`remove: …`, or `left: …` if it only lets people read), then every other rule in the store that
-gives Control to somebody who is not the owner of the pod it is in (`check: …`). Decide about those
-by hand: a folder may be shared on purpose. **It does not list an outsider who has only Write or
-Append**; [search for those](#who-else-may-write). `--apply` removes the root rule only, whoever
-wrote it.
+lets somebody who is not the owner of the pod it is in do more than read: Write, Append or Control,
+whether it names a key, a class of people or a group (`check: …`). It also names a rule that holds
+nothing it can read. Decide about those by hand: a folder may be shared on purpose. `--apply`
+removes the root rule only, whoever wrote it.
 
 #### Running them on a deployment
 

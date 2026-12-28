@@ -3,7 +3,7 @@
 use visionclaw_jev::config::{self, Item};
 
 #[test]
-fn external_route_keeps_private_items_closed_by_default() {
+fn the_compose_defaults_send_nothing_until_a_backend_is_declared_local() {
     let compose = include_str!("../../../docker-compose.unified.yml");
     let mut defaults = std::collections::HashMap::new();
     for line in compose.lines() {
@@ -23,19 +23,22 @@ fn external_route_keeps_private_items_closed_by_default() {
         }
     }
     let lookup = |key: &str| defaults.get(key).cloned();
+    let declared = |key: &str| match key {
+        "AGENTBOX_SYSTEM_ONE_BACKEND_LOCAL" => Some("1".to_string()),
+        _ => lookup(key),
+    };
     for item in Item::ALL {
-        let resolved = config::resolve(item, &lookup);
-        if item.local_only() {
-            assert!(matches!(
-                resolved,
-                Err(visionclaw_jev::Fallback::NoEndpoint)
-            ));
-        } else {
-            let endpoint = resolved.unwrap_or_else(|e| panic!("{}: {e:?}", item.name()));
-            assert_eq!(endpoint.url, "http://agentbox:8094/v1/systemone");
-            assert_eq!(endpoint.model, "jev-latest");
-            assert!(endpoint.bearer.is_none());
-        }
+        assert_eq!(
+            config::resolve(item, &lookup),
+            Err(visionclaw_jev::Fallback::NoEndpoint),
+            "{}",
+            item.name()
+        );
+        let endpoint =
+            config::resolve(item, &declared).unwrap_or_else(|e| panic!("{}: {e:?}", item.name()));
+        assert_eq!(endpoint.url, "http://agentbox:8094/v1/systemone");
+        assert_eq!(endpoint.model, "jev-latest");
+        assert!(endpoint.bearer.is_none());
     }
     assert_eq!(config::auto_min_confidence(&lookup), None);
 }

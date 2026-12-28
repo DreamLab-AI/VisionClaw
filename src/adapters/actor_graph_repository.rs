@@ -8,7 +8,7 @@ use async_trait::async_trait;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use crate::actors::graph_actor::{AutoBalanceNotification, PhysicsState};
+use crate::actors::graph_actor::PhysicsState;
 use crate::actors::graph_state_actor::GraphStateActor;
 use crate::actors::messages as actor_msgs;
 use crate::ports::graph_repository::{GraphRepository, GraphRepositoryError, Result};
@@ -107,12 +107,5 @@ impl GraphRepository for ActorGraphRepository {
             .collect();
 
         Ok(positions)
-    }
-
-    async fn get_auto_balance_notifications(&self) -> Result<Vec<AutoBalanceNotification>> {
-        // GraphStateActor doesn't handle physics operations
-        // Return empty notification list
-        log::debug!("ActorGraphRepository: get_auto_balance_notifications called but GraphStateActor doesn't handle physics");
-        Ok(Vec::new())
     }
 }

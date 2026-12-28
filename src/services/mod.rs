@@ -22,7 +22,6 @@ pub mod inferred_edge_materialiser;
 pub mod integration_config;
 pub mod management_api_client;
 pub mod markdown_mirror;
-pub mod multi_mcp_agent_discovery;
 pub mod natural_language_query_service;
 pub mod node_analytics;
 pub mod node_sight;

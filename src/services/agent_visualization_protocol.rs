@@ -268,18 +268,6 @@ impl Default for PhysicsConfig {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct McpServerInfo {
-    pub server_id: String,
-    pub server_type: McpServerType,
-    pub host: String,
-    pub port: u16,
-    pub is_connected: bool,
-    pub last_heartbeat: i64,
-    pub supported_tools: Vec<String>,
-    pub agent_count: u32,
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "snake_case")]
 pub enum McpServerType {
@@ -362,50 +350,9 @@ pub struct NeuralAgentData {
     pub knowledge_domains: Vec<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct SwarmTopologyData {
-    pub topology_type: String,
-    pub total_agents: Option<u32>,
-    pub coordination_layers: Option<u32>,
-    pub efficiency_score: Option<f32>,
-    pub load_distribution: Vec<LayerLoad>,
-    pub critical_paths: Vec<CriticalPath>,
-    pub bottlenecks: Vec<Bottleneck>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct LayerLoad {
-    pub layer_id: u32,
-    pub agent_count: u32,
-    pub average_load: f32,
-    pub max_capacity: u32,
-    pub utilization: f32,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct CriticalPath {
-    pub path_id: String,
-    pub agent_sequence: Vec<String>,
-    pub total_latency_ms: f32,
-    pub bottleneck_agent: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Bottleneck {
-    pub agent_id: String,
-    pub bottleneck_type: String,
-    pub severity: f32,
-    pub impact_agents: Vec<String>,
-    pub suggested_action: String,
-}
-
 pub struct AgentVisualizationProtocol {
     _update_interval_ms: u64,
     position_buffer: Vec<PositionUpdate>,
-    mcp_servers: std::collections::HashMap<String, McpServerInfo>,
-    agent_cache: std::collections::HashMap<String, MultiMcpAgentStatus>,
-    last_discovery: Option<chrono::DateTime<chrono::Utc>>,
-
     session_uuid_map: std::collections::HashMap<String, String>,
     session_metadata: std::collections::HashMap<String, SessionMetadata>,
 }
@@ -425,9 +372,6 @@ impl AgentVisualizationProtocol {
         Self {
             _update_interval_ms: 16,
             position_buffer: Vec::new(),
-            mcp_servers: std::collections::HashMap::new(),
-            agent_cache: std::collections::HashMap::new(),
-            last_discovery: None,
             session_uuid_map: std::collections::HashMap::new(),
             session_metadata: std::collections::HashMap::new(),
         }
@@ -454,46 +398,6 @@ impl AgentVisualizationProtocol {
 
     pub fn get_session_metadata(&self, uuid: &str) -> Option<&SessionMetadata> {
         self.session_metadata.get(uuid)
-    }
-
-    pub fn register_mcp_server(&mut self, server_info: McpServerInfo) {
-        log::info!(
-            "Registering MCP server: {} ({}:{})",
-            server_info.server_id,
-            server_info.host,
-            server_info.port
-        );
-        self.mcp_servers
-            .insert(server_info.server_id.clone(), server_info);
-    }
-
-    pub fn update_agents_from_server(
-        &mut self,
-        server_type: McpServerType,
-        agents: Vec<MultiMcpAgentStatus>,
-    ) {
-        for agent in agents {
-            self.agent_cache.insert(agent.agent_id.clone(), agent);
-        }
-        log::debug!(
-            "Updated {} agents from {:?} server",
-            self.agent_cache.len(),
-            server_type
-        );
-    }
-
-    pub fn get_agent_count_by_server(&self, server_type: &McpServerType) -> u32 {
-        self.agent_cache
-            .values()
-            .filter(|agent| {
-                std::mem::discriminant(&agent.server_source) == std::mem::discriminant(server_type)
-            })
-            .count() as u32
-    }
-
-    pub fn needs_discovery(&self) -> bool {
-        self.last_discovery
-            .is_none_or(|last| time::now().signed_duration_since(last).num_seconds() > 30)
     }
 
     pub fn create_init_message(

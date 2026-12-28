@@ -1,10 +1,11 @@
 ---
 title: Identity & Authority Chain
 doc_id: VC-IDENTITY
-version: 0.1.14
+version: 0.1.15
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.15 (2026-12-28): the sockets `/ws/mcp-relay` and `/api/multi-mcp/ws` are withdrawn (ADR-2238)."
   - "0.1.14 (2026-12-28): the development token section says that the two sockets take the key the message names; only REST signs in as `dev-user`. No rule changed."
   - "0.1.13 (2026-12-25): PROPOSED sentence: the forum's record of a decision is the one that counts (ADR-2262, decision 13). Invariants untouched."
   - "0.1.12 (2026-12-26): the questions that wait for the owner are listed, with their register ids. No rule changed."
@@ -283,14 +284,15 @@ the socket is rejected in release; the insecure-allow branch is
   are frozen (2026-07-03). Pod signing can fall back unsigned (legacy agentbox
   ADR-026). Until this lands, no request can be attributed to a user *through*
   an agent.
-- **`?token=` on WebSocket upgrades.** `/wss`, `/ws/mcp-relay`, the multi-MCP
-  socket and `/ws/client-messages` read it only in debug or `dev-auth` builds
+- **`?token=` on WebSocket upgrades.** `/wss`
+  and `/ws/client-messages` read it only in debug or `dev-auth` builds
   (ADR-2058); a release build ignores it. **One path still reads it in a release
   build:** `/wss/agent-events`, for a legacy session token. Legacy sessions are off
   by default (`VISIONCLAW_LEGACY_SESSIONS=0`), so by default it refuses every token.
 - **WebSocket upgrades that accept any non-empty token: resolved** (ADR-2044).
-  `client_messages_handler`, `mcp_relay_handler` and `multi_mcp_websocket_handler`
-  resolve the bearer token to a live session. `speech_socket_handler` verifies
+  `client_messages_handler`
+  resolves the bearer token to a live session (the relay and multi-MCP sockets this once
+  named were withdrawn on 2026-12-28, ADR-2238). `speech_socket_handler` verifies
   NIP-98.
 - **Open-by-default posture** (RBAC_PUBLIC_READS and RBAC_ALLOW_OWNERLESS) is intentional but unnamed. Needs a ratified security profile
   distinguishing single-operator from multi-tenant.

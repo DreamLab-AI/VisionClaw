@@ -584,3 +584,19 @@ fn the_launcher_cannot_find_the_real_docker_even_without_its_stand_in() {
     }
     real.assert_none_called();
 }
+
+/// The relay socket is withdrawn (ADR-2238). The proxy says so itself: left to `location /`, a
+/// request for it would be answered by the web application.
+#[test]
+fn both_proxies_answer_410_for_the_withdrawn_relay_socket() {
+    for name in ["nginx.dev.conf", "nginx.production.conf"] {
+        let conf = std::fs::read_to_string(repo_root().join(name)).unwrap();
+        let block = conf
+            .split_once("location = /ws/mcp-relay {")
+            .unwrap_or_else(|| panic!("{name}: no exact location for the relay socket"))
+            .1;
+        let block = block.split_once('}').expect("the location is closed").0;
+        assert!(block.contains("return 410;"), "{name}: {block}");
+        assert!(!block.contains("proxy_pass"), "{name}: {block}");
+    }
+}

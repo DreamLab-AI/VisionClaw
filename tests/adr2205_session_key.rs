@@ -802,3 +802,106 @@ async fn many_fresh_principals_cannot_fill_the_table() {
     }
     assert_eq!(svc.session_key_count(), 0);
 }
+
+/// Payments act for the account's own signer: a bound session key is refused where the
+/// account's key is answered.
+#[cfg(feature = "solid-pod-embed")]
+#[actix_web::test]
+async fn payments_refuse_a_session_key() {
+    use std::sync::Arc;
+    use visionclaw_server::handlers::pay_handler::{
+        configure_pay_routes, FsPaymentStore, VcPayConfig,
+    };
+
+    let ledger = tempfile::tempdir().unwrap();
+    let config = VcPayConfig {
+        enabled: true,
+        ledger_dir: ledger.path().to_path_buf(),
+        ..Default::default()
+    };
+    let service = web::Data::new(NostrService::new());
+    let app = app!(service);
+    let pay = test::init_service(
+        App::new()
+            .app_data(web::Data::new(config))
+            .app_data(web::Data::new(Arc::new(
+                FsPaymentStore::new(ledger.path()).unwrap(),
+            )))
+            .configure(configure_pay_routes),
+    )
+    .await;
+    let p = admitted();
+    let s = Keys::generate();
+    assert_eq!(bind!(app, p, &s, 600).status(), StatusCode::OK);
+    let principal = p.public_key().to_hex();
+
+    let path = "/pay/.balance";
+    let auth = token(&s, "GET", path, None, Some(&principal));
+    let r = test::call_service(&pay, get_req!(path, auth)).await;
+    assert_eq!(r.status(), StatusCode::UNAUTHORIZED);
+    let auth = token(p, "GET", path, None, None);
+    let r = test::call_service(&pay, get_req!(path, auth)).await;
+    assert_eq!(r.status(), StatusCode::OK, "the account's own signer");
+}
+
+/// Pod management and the pods themselves act for the account's own signer too.
+#[cfg(feature = "solid-pod-embed")]
+#[actix_web::test]
+async fn pods_refuse_a_session_key() {
+    use std::sync::Arc;
+    use visionclaw_server::handlers::solid_proxy_handler::{configure_routes, SolidPodState};
+
+    let root = tempfile::tempdir().unwrap();
+    let storage =
+        visionclaw_server::services::ontology_generation::PublishedStorage::new(root.path())
+            .await
+            .unwrap();
+    let state = web::Data::new(SolidPodState {
+        storage: Arc::new(storage),
+        data_root: root.path().to_path_buf(),
+        server_keys: None,
+        allow_anonymous: false,
+    });
+    let _ = power_keys();
+    let service = web::Data::new(NostrService::new());
+    let app = app!(service);
+    let pods = test::init_service(
+        App::new().service(
+            web::scope("/api")
+                .wrap(RbacGate::from_env())
+                .app_data(service.clone())
+                .app_data(state.clone())
+                .configure(configure_routes),
+        ),
+    )
+    .await;
+    let p = admitted();
+    let s = Keys::generate();
+    assert_eq!(bind!(app, p, &s, 600).status(), StatusCode::OK);
+    let principal = p.public_key().to_hex();
+    let npub = p.public_key().to_bech32().unwrap();
+
+    let send = |method: actix_web::http::Method, path: &str, auth: String| {
+        test::TestRequest::default()
+            .method(method)
+            .uri(path)
+            .insert_header(("Host", "localhost:8080"))
+            .insert_header(("Authorization", auth))
+            .to_request()
+    };
+    use actix_web::http::Method;
+    let init = "/api/solid/pods/init-nip98";
+    let auth = token(&s, "POST", init, None, Some(&principal));
+    let r = test::call_service(&pods, send(Method::POST, init, auth)).await;
+    assert_eq!(r.status(), StatusCode::UNAUTHORIZED, "making a pod");
+    assert!(!root.path().join(&npub).exists(), "no pod was made");
+
+    let auth = token(p, "POST", init, None, None);
+    let r = test::call_service(&pods, send(Method::POST, init, auth)).await;
+    assert_eq!(r.status(), StatusCode::OK, "the account's own signer");
+
+    let doc = format!("/api/solid/{npub}/a.txt");
+    let auth = token(&s, "DELETE", &doc, None, Some(&principal));
+    let r = test::call_service(&pods, send(Method::DELETE, &doc, auth)).await;
+    assert_eq!(r.status(), StatusCode::UNAUTHORIZED, "writing in the pod");
+}
