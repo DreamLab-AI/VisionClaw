@@ -57,7 +57,7 @@ use crate::services::acsp::{
     build_action_request, build_case_status_update, build_panel_definition, build_panel_state,
     AcspClient, ActionPriority, ActionRequest, CaseCategory, CaseDecision, CaseSpec, SubjectKind,
 };
-use crate::services::github_pr_service::{GitHubPRService, PrOwner};
+use crate::services::github_pr_service::{GitHubPRService, PrError, PrOwner};
 use crate::services::kpi_compute::SYSTEM_WHELK_GATE;
 use crate::services::signed_decision::{draft_digest, DRAFT_DIGEST_FIELD};
 use crate::services::speech_service::SpeechService;
@@ -2064,11 +2064,18 @@ impl<F: ForumReader> Applying<'_, F> {
             proceed => proceed.note().map(str::to_string),
         };
         // The gate and the forum took their time.
-        match self.judge(&case).await {
-            Ok(Ok(())) => {}
-            Ok(Err(_)) => return self.refuse(case_id).await,
+        let sight = match self.look.look().await {
+            Ok(sight) => sight,
             Err(why) => return self.wait(case_id, &why).await,
+        };
+        if sight.judge_case(&case).is_err() {
+            return self.refuse(case_id).await;
         }
+        // The class may have been written since it was proposed, under any
+        // file name.
+        let written = sight
+            .has_class_page(&label, case.source_iri.as_deref())
+            .then_some("a page for this class has been written since it was proposed");
         let agent_ctx = AgentContext {
             agent_id: format!("elevation-{}", slugify(&label)),
             agent_type: "elevation".into(),
@@ -2093,6 +2100,7 @@ impl<F: ForumReader> Applying<'_, F> {
                     decision.event_id
                 ),
                 &agent_ctx,
+                written,
             )
             .await
         {
@@ -2113,7 +2121,16 @@ impl<F: ForumReader> Applying<'_, F> {
                 }
                 ApplyOutcome::Elevated(url)
             }
-            Err(e) => {
+            Err(PrError::BaseUnread(why)) => {
+                warn!("[Elevation] case {case_id} not applied yet: {why}");
+                case_application::wait(repo, case_id, case_application::BASE_UNREAD).await;
+                ApplyOutcome::Waits(case_id.to_string())
+            }
+            Err(PrError::PageExists(why)) => {
+                case_application::fail(repo, case_id, &why).await;
+                ApplyOutcome::Failed { gate: false }
+            }
+            Err(PrError::Failed(e)) => {
                 case_application::fail(
                     repo,
                     case_id,
@@ -2365,7 +2382,7 @@ mod tests {
         };
         use crate::services::acsp::forum_confirmation::test_forum::{serve_api, Forum};
         use crate::services::acsp::forum_confirmation::{ForumHealth, LiveForum};
-        use crate::services::github_pr_service::tests::fake;
+        use crate::services::github_pr_service::tests::{fake, fake_base};
         use crate::services::signed_decision::{AgentOnlyPolicy, ApproverRoster};
         use nostr_sdk::prelude::*;
         use std::sync::Mutex;
@@ -2910,6 +2927,53 @@ mod tests {
             }
         }
 
+        /// A case approved after someone wrote the page writes nothing over it:
+        /// the base branch holds it, or the graph has an authored class page of
+        /// that name in another file. An unreadable base branch keeps the
+        /// approval for a later try.
+        #[actix_rt::test]
+        async fn an_approval_of_a_class_written_meanwhile_opens_no_pull_request() {
+            let body_path = |case: &StoredProposal| recovered_case_body(case).unwrap().file_path;
+            let world = World::new().await;
+            let case = world.approved(false).await;
+            let path = body_path(&case);
+            let look = Views::of([view(&[])]);
+
+            let (pr, sent) = fake_base(&[], Some(503));
+            let (status, reason, _) = world.apply_to((pr, &sent), &case, &look).await;
+            assert_eq!(
+                (status.as_str(), reason.as_str()),
+                ("approved", case_application::BASE_UNREAD)
+            );
+            assert!(sent().is_empty());
+
+            let (pr, sent) = fake_base(&[&path], None);
+            let (status, reason, _) = world.apply_to((pr, &sent), &case, &look).await;
+            assert_eq!(status, "failed", "{reason}");
+            assert!(reason.contains("already at"), "{reason}");
+            assert!(sent().is_empty());
+
+            let world = World::new().await;
+            let case = world.approved(false).await;
+            let mut written = node(9, "Tide Table", "ontology_node", true, Some("ports"));
+            written
+                .metadata
+                .insert("source_file".into(), "Tides.md".into());
+            let mut quay = node(4, "Quay", "page", true, Some("ports"));
+            quay.metadata.insert("public".into(), "true".into());
+            let graph = seen(GraphData {
+                nodes: vec![written, quay],
+                ..Default::default()
+            });
+            let (pr, sent) = fake();
+            let (status, reason, _) = world
+                .apply_to((pr, &sent), &case, &Views::of([graph]))
+                .await;
+            assert_eq!(status, "failed", "{reason}");
+            assert!(reason.contains("has been written since"), "{reason}");
+            assert!(sent().is_empty());
+        }
+
         /// The pull request of an attempt that a restart cut short is on its
         /// branch, and the next attempt finds it.
         #[actix_rt::test]
@@ -2932,7 +2996,7 @@ mod tests {
                 };
                 let owner = PrOwner::Case(id.into());
                 let (path, draft) = (&body.file_path, &body.draft);
-                let first = pr.open_owned_pull_request(&owner, path, draft, "t", "b", &agent);
+                let first = pr.open_owned_pull_request(&owner, path, draft, "t", "b", &agent, None);
                 let first = first.await.unwrap();
                 let failed = case_application::fail_interrupted(&world.repo, CASE_PREFIX).await;
                 assert_eq!(failed, Ok(1));

@@ -234,6 +234,21 @@ impl Everybody {
         (counted <= seen).then_some(()).ok_or(Unseen::Count)
     }
 
+    /// Whether an authored class page already describes the subject called
+    /// `label` or identified by `iri`, under whatever file name.
+    pub(crate) fn has_class_page(&self, label: &str, iri: Option<&str>) -> bool {
+        let slug = slugify(label);
+        self.view.nodes.iter().any(|n| {
+            let kind = n.node_type.as_deref();
+            let class = n.owl_class_iri.is_some()
+                || matches!(kind, Some("owl_class") | Some("ontology_node"));
+            class
+                && n.metadata.contains_key("source_file")
+                && (slugify(&n.label) == slug
+                    || (iri.is_some() && n.owl_class_iri.as_deref() == iri))
+        })
+    }
+
     /// The class of a closed case as it is proposed anew: one that pages refer to with what
     /// everybody may see of them now, one that was only spoken of by its name. `None` if it is
     /// neither, or has a page meanwhile.

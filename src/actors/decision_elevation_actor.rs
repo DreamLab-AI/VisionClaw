@@ -58,7 +58,7 @@ use crate::services::acsp::{
 use crate::services::decision_elevation::{
     decision_slug, draft_decision_page, DecisionElevationSink, ElevatedDecision,
 };
-use crate::services::github_pr_service::{GitHubPRService, PrOwner};
+use crate::services::github_pr_service::{GitHubPRService, PrError, PrOwner};
 use crate::services::signed_decision::{draft_digest, DRAFT_DIGEST_FIELD};
 use crate::types::ontology_tools::AgentContext;
 
@@ -958,6 +958,7 @@ async fn apply_case(
             &title,
             &pr_body,
             &agent_ctx,
+            None,
         )
         .await
     {
@@ -978,7 +979,16 @@ async fn apply_case(
             }
             Ok(Some(url))
         }
-        Err(e) => {
+        Err(PrError::BaseUnread(why)) => {
+            warn!("[DecisionElevation] case {case_id} not applied yet: {why}");
+            case_application::wait(repo, case_id, case_application::BASE_UNREAD).await;
+            Ok(None)
+        }
+        Err(PrError::PageExists(why)) => {
+            case_application::fail(repo, case_id, &why).await;
+            Err(())
+        }
+        Err(PrError::Failed(e)) => {
             case_application::fail(
                 repo,
                 case_id,
