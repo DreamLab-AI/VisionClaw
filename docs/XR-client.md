@@ -1,10 +1,11 @@
 ---
 title: XR Client Architecture
 doc_id: VC-XR
-version: 0.1.71
+version: 0.1.72
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.72 (2026-12-28): the Godot 4.8 cutover paragraph no longer promises a return to 4.6.1 (ADR-2165). No invariant changed."
   - "0.1.71 (2026-12-28): the hierarchy-label row of the 2026-09-04 closeout says what the code has done since the ADR-2035 amendment. No rule changed."
   - "0.1.70 (2026-12-26): over a network without encryption no task for an agent is offered or asked for (ADR-2262, decision 11 as amended). The headset used to ask such a server about its last task, and the refusal turned Voice off. Rust and headless GUT evidence only."
   - "0.1.69 (2026-12-25): \"ask … to …\" proposes a task for an agent; it is sent only after Send or \"send it\", signed by the person's own signer. Agents' results in the forum are approved on the case card (ADR-2262, decisions 11 to 14, proposed). No invariant changed. Rust and headless GUT evidence only, no headset, no live forum, and no agent takes such tasks yet."
@@ -173,7 +174,8 @@ also samples the XR camera pose earlier in the frame and moves per-view
 projections out of the renderer into `camera_set_projections`, so it touches the
 Compatibility multiview path: **Invariant 1 re-opens for 4.8**. Its on-headset
 re-test is the gate below. By the operator's decision this is a hard cutover: the
-live headset client runs 4.8-beta2, and 4.6.1 is restored if the re-test fails.
+live headset client runs 4.8-beta2. 4.6.1-stable was first kept as a rollback; since
+2026-11-10 it is neither a rollback nor a comparison baseline (ADR-2165, decision 2).
 
 Desktop GL, XR off, same host (`tests/report/ab/`): `tests/spatial_visual_fixture.tscn`
 renders identically on both engines (about 3 of 1.08 M pixels differ, 0 at 3 % fuzz,

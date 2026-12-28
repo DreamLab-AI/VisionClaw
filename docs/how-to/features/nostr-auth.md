@@ -120,7 +120,7 @@ To test the implementation:
 2. Clear localStorage to reset auth state
 3. Reload the app
 4. Should see login screen
-5. Click "Login with Nostr"
+5. Click "Sign in with your signing extension"
 6. Approve signature in extension
 7. App should load normally
 8. Check Network tab - API requests carry `Authorization: Nostr …`

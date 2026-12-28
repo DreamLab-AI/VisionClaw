@@ -134,7 +134,7 @@ Reviewed the governed-path delta through `d1d3fa0d5a70ecf366ccbce6681944a4cce598
 
 **Differs**
 
-- No build step inspects the binary. The hosted check reads Dockerfiles and scripts only (ADR-2086); the tests of a release build are run by hand. (VC-CHECKS-PROMISED-NOT-RUN) **In part settled on 2026-12-28:** `scripts/gpu-physics-gate.sh` runs the start-up tests of a release build, and a test the hosted run already has reads the manifest for a default feature or release profile that would compile the shortcuts in. No build step inspects the image's binary. **In part settled on 2026-12-28:** `scripts/gpu-physics-gate.sh` runs the start-up tests of a release build, and a test the hosted run already has reads the manifest for a default feature or release profile that would compile the shortcuts in. No build step inspects the image's binary.
+- No build step inspects the binary. The hosted check reads Dockerfiles and scripts only (ADR-2086); the tests of a release build are run by hand. (VC-CHECKS-PROMISED-NOT-RUN) **In part settled on 2026-12-28:** `scripts/gpu-physics-gate.sh` runs the start-up tests of a release build, and a test the hosted run already has reads the manifest for a default feature or release profile that would compile the shortcuts in. No build step inspects the image's binary.
 - So a wrong binary could be built and published. It would refuse to serve (`security_profile.rs:627`, `:764`). (VC-CHECKS-PROMISED-NOT-RUN)
 
 The decision is not changed by this note. The ids are rows of the open-work register.

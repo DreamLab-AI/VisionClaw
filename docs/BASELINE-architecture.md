@@ -1,7 +1,7 @@
 ---
 title: VisionClaw Current Architecture Baseline
 doc_id: VC-BASELINE
-version: 0.4.14
+version: 0.4.15
 status: draft-for-ratification
 verified_commit: 
 date: 2026-08-31
@@ -279,7 +279,8 @@ stale 48-byte copy; its `src/lib.rs:11-24` doc-comment now only points to the
 webxr encoder as the single source of truth. An optional **V5 envelope**
 `[0x05][u64 broadcast_seq][V3 body]` is emitted/parsed alongside `0x03`
 (`src/utils/binary_protocol.rs` `encode_position_frame`, `decode_node_data`).
-Separate `0x23`/`0x43`/`0x44` frame types carry agent/other channels. Legacy
+Separate `0x23` and `0x43` frame types carry the agent and avatar channels. `0x44` is
+superseded by ADR-2142; nothing sends it, the handler refuses it. Legacy
 ADR-061 ("28B") and ADR-031 ("48B") are both stale; the V5 envelope has no
 owning ADR (the Protocol Registry becomes its owner).
 
