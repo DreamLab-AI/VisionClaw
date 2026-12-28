@@ -364,8 +364,8 @@ pub async fn unsigned_writes(query: web::Query<UnsignedWritesQuery>) -> HttpResp
 /// Mounted as a dedicated `web::scope("/broker")` so the privileged
 /// `RequireAuth::power_user()` middleware wraps exactly these read routes and
 /// nothing else — mirroring the isolated privileged scope at
-/// `ontology_handler.rs:913-918`. The agentbox bridge authenticates through the
-/// same middleware via its `X-Agent-Key` service credential.
+/// `ontology_handler.rs:913-918`. The `X-Agent-Key` service credential opens
+/// only the service decide route, not this scope.
 pub fn configure_routes(cfg: &mut web::ServiceConfig) {
     // Owner ruling 2026-12-20: headset decisions signed by the human's own
     // remote signer (NIP-46): pairing from the control centre, and the

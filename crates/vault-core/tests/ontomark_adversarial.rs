@@ -247,7 +247,6 @@ fn a_promotion_does_not_change_what_is_published() {
             vec![],
             "process:vault/1.0",
             "g@1",
-            "2027-01-04T00:00:00Z",
         )
         .with_base(page_digest(Some(&text)));
         let citation = Citation {

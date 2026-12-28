@@ -201,9 +201,9 @@ fn build_share_plan(
 /// the broker. It translates a raw `ShareIntent` into a `BrokerCase` with
 /// `category = ContributorMeshShare`.
 ///
-/// NOTE: the *execution* of the resulting `ShareTransitionPlan` lives in
-/// `ShareOrchestratorActor` (agent C4 — follow-up sprint). This adapter is
-/// only a scaffold exposing the public shape so BC18 can depend on it today.
+/// NOTE: nothing executes the resulting `ShareTransitionPlan`; an approval
+/// returns it in its reply and moves no artefact (register C4). This adapter
+/// only exposes the public shape for BC18.
 pub struct ShareIntentBrokerAdapter;
 
 impl ShareIntentBrokerAdapter {

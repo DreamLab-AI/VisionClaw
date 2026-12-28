@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 7e3f4b48eb2754f1f1d01fb30622f603f84175a9
+verified_commit: 19027a6b46019addf48fe914c0a6079ede7779b9
 verified_paths: [src/services/speech_recogniser.rs, src/services/speech_upload.rs, src/services/speech_service.rs, src/services/spoken_reply.rs, src/services/voice_task.rs, src/services/forum_task.rs, src/services/forum_result.rs, src/handlers/speech_socket_handler.rs, xr-client/rust/src/voice_command.rs, xr-client/rust/src/voice_link.rs, xr-client/scripts/voice_control.gd, xr-client/scripts/voice_mic.gd, xr-client/scripts/voice_reply.gd, xr-client/scripts/voice_tasks.gd, xr-client/scripts/hud_task.gd, xr-client/scripts/hud_results.gd]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first session on a headset; a spoken command that would write anything; a second recogniser protocol
@@ -140,6 +140,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 
 - **`d40acfde3`.** A spoken task is sent only after a confirmation signed by the person (`voice_task.rs`), and without encryption both ends refuse one (`WITHOUT_ENCRYPTION` in `voice_control.gd:57`, `BY_ANSWER` in `speech_socket_handler.rs:65`). Between the merge and `b3c7a4f9d` a server with a task board offered tasks on such a connection too, the headset asked about its last one, and the refusal turned Voice off; they are no longer offered or asked for there. Decision 11 now says so. That the server refuses every `task_*` frame there is tested at the socket. The clauses hold.
 - **`7e3f4b48e`, the development token's user and the key notice (read 2026-12-28).** `speech_socket_handler.rs`: a development-token sign-in now takes the same user as over REST, whatever key the frame names. `voice_control.gd` says what to do when the headset has no key of its own. The command list, the hold, the audio path, the task gate and the signatures are unchanged. The clauses hold.
+- **`19027a6b4`, voice needs the editing role; dead code gone (read on 2026-12-28).** A voice command needs the role that may edit the graph (`28679d38e`), and `speech_socket_handler.rs` takes the same constant, `WriteGraph` as before, so only Editors can speak, as this record says. `speech_service.rs` loses the conversation context and a command path that nothing called (ADR-2238). The role is still read at both steps of a task, and no command gains a write. The clauses hold.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

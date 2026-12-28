@@ -83,7 +83,24 @@ describe('toCaseView', () => {
       proposedBy: 'did:nostr:aaaa',
       // FR2.3: the whole payload rides along so the card can render it in full.
       proposal: { target_path: 'pages/foo.md', content: 'body', proposed_by: 'did:nostr:aaaa' },
+      scores: [],
     });
+  });
+
+  // The server's `CaseMetadata` always sends these keys, `null` when the
+  // proposal states none.
+  it('lists no score the server sends as null', () => {
+    const view = toCaseView({
+      id: 'case-8',
+      metadata: {
+        target_path: 'pages/foo.md',
+        risk_tier: null,
+        confidence: null,
+        provenance: { model: 'm', source_excerpt: null, confidence: null },
+      },
+    });
+    expect(view.scores).toEqual([]);
+    expect(view.proposal).toEqual({ target_path: 'pages/foo.md', provenance: { model: 'm', source_excerpt: null } });
   });
 
   it('falls back to the id as title and normalises unknown status to pending', () => {

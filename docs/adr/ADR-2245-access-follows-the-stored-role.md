@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 7e3f4b48eb2754f1f1d01fb30622f603f84175a9
+verified_commit: 19027a6b46019addf48fe914c0a6079ede7779b9
 verified_paths: [src/middleware/rbac_gate.rs, src/middleware/unsigned_write_switch.rs, src/settings/auth_extractor.rs, src/config/security_profile.rs, tests/unsigned_write_paths_auth.rs]
 relates: [ADR-2006, ADR-2010, ADR-2011, ADR-2027, ADR-2169, ADR-2236]
 owner: jjohare
@@ -79,6 +79,7 @@ refuses an Owner by default, and the reads, queries and reloads beside them do n
 **Read since, on 2026-12-28.** Only what had changed in the cited files was read, not every clause again. What a line says of a commit holds for that commit.
 
 - **`7e3f4b48e`, two more pins (read on 2026-12-28).** `security_profile.rs` adds checks of `APP_ENV` and the memory cloud's exclusion list to every declared profile. The roles each profile accepts and `demo-open`'s `PUBLIC_DEMO=read-only` are unchanged, so decision 5 holds, as do the others.
+- **`19027a6b4`, the retired proposal route (read on 2026-12-28).** `rbac_gate.rs` gains one exception: `POST /api/ontology-agent/propose`, that method and path alone, needs no sign-in, because it only answers 410 (`26f1ba536`). No role in the table gains a write by it. The clauses hold.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

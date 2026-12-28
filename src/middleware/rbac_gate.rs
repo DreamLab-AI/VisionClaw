@@ -169,6 +169,12 @@ pub(crate) fn required_level(
     {
         return None;
     }
+    // The retired proposal route changes nothing and reaches no service: it
+    // answers 410 to everyone, so that no caller is told to look for a fault
+    // in its credentials first (ADR-2116). This method and path only.
+    if *method == actix_web::http::Method::POST && segs == ["api", "ontology-agent", "propose"] {
+        return None;
+    }
     // `whoami` reports the caller's own role and power-user flag, so any
     // signed-in user may read it; the handler verifies the caller itself.
     // Without this the Admin rule below refused it to everyone but admins,

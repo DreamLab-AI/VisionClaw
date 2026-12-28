@@ -147,6 +147,13 @@ pub(crate) fn log_decision(actor: &str, v: &crate::services::signed_decision::Ve
     );
 }
 
+/// Why an application waits when the corpus repository could not be read or
+/// written for now ([`PrError::Unavailable`]).
+///
+/// [`PrError::Unavailable`]: crate::services::github_pr_service::PrError::Unavailable
+pub(crate) const CORPUS_UNAVAILABLE: &str =
+    "the corpus repository did not answer as needed, so no pull request is recorded yet";
+
 /// `applying → failed` with the reason, logged.
 pub(crate) async fn fail(repo: &SqliteEnrichmentRepository, case_id: &str, reason: &str) {
     warn!("[Application] case {case_id} FAILED: {reason}; retry (POST /api/broker/cases/{case_id}/retry) or re-propose");
@@ -390,8 +397,7 @@ pub(crate) async fn log_unbound(repo: &SqliteEnrichmentRepository, prefix: &str)
     if !ids.is_empty() {
         warn!(
             "[Application] {} pending case(s) under {prefix} record no request, so no signed \
-             decision can be bound to them; they expire with the TTL, and a deliberate \
-             re-proposal opens the next generation (GET /api/broker/cases/lifecycle): {}",
+             decision can be bound to them; they stay pending (GET /api/broker/cases/lifecycle): {}",
             ids.len(),
             ids.join(", ")
         );
@@ -563,43 +569,6 @@ where
         }
     }
     Ok(report)
-}
-
-/// When a case was opened, by the owning actor's reading of its row.
-pub(crate) type OpenedAt = fn(&EnrichmentProposal) -> i64;
-
-/// The expiry rule, shared by boot reconciliation and every cycle of the
-/// running process (before, a stale
-/// pending case expired only at boot): every `pending` case under `prefix`
-/// opened more than `ttl_s` before `now_s` (exclusive: one exactly at the
-/// TTL is still answerable) moves `pending → expired`, if still pending.
-/// Returns the ids that moved; the actor publishes their receipts.
-pub(crate) async fn expire_stale_pending(
-    repo: &SqliteEnrichmentRepository,
-    prefix: &str,
-    now_s: i64,
-    ttl_s: i64,
-    opened_at: OpenedAt,
-) -> Result<Vec<String>, String> {
-    let rows = repo
-        .cases_with_prefix(prefix)
-        .await
-        .map_err(|e| format!("cases of {prefix} unreadable: {e}"))?;
-    let mut expired = Vec::new();
-    for p in rows {
-        if p.status != CaseState::Pending.as_str() || now_s.saturating_sub(opened_at(&p)) <= ttl_s {
-            continue;
-        }
-        match repo.expire_if_pending(&p.case_id).await {
-            Ok(true) => expired.push(p.case_id),
-            Ok(false) => info!(
-                "[Application] case {} was decided before it could expire; left as it is",
-                p.case_id
-            ),
-            Err(e) => warn!("[Application] expiry of {} not recorded: {e}", p.case_id),
-        }
-    }
-    Ok(expired)
 }
 
 // ---------------------------------------------------------------------------

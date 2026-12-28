@@ -52,6 +52,8 @@ export interface CaseView {
   tier?: string;
   /** The agent's SELF-ASSESSED confidence. Present only when the agent produced one. */
   confidence?: number;
+  /** Every score the proposal states about itself, shown below the controls. */
+  scores: ProposalScore[];
   /** Generation provenance, when the proposal recorded any. */
   provenance?: CaseProvenance;
   /**
@@ -150,6 +152,45 @@ function toProvenance(v: unknown): CaseProvenance | undefined {
     : out;
 }
 
+/**
+ * The keys under which a proposal states how risky or how sure it is. They are
+ * the proposer's claims about itself, so the card shows them below the decision
+ * controls, never among the fields above them (ADR-2110).
+ */
+const SCORE_KEYS = ['risk_tier', 'tier', 'risk', 'risk_score', 'confidence'] as const;
+
+/** A score the proposal states about itself, under the key it used. */
+export interface ProposalScore {
+  key: string;
+  value: string;
+}
+
+/** The proposal without its own scores, and the scores, so that nothing is dropped. */
+function splitScores(meta: Record<string, unknown>): {
+  proposal: Record<string, unknown>;
+  scores: ProposalScore[];
+} {
+  const scores: ProposalScore[] = [];
+  const take = (bag: Record<string, unknown>, prefix: string) => {
+    const rest = { ...bag };
+    for (const k of SCORE_KEYS) {
+      if (!(k in rest)) continue;
+      const v = rest[k];
+      delete rest[k];
+      // The server sends each field whether or not the proposal states it.
+      if (v === null || v === undefined) continue;
+      scores.push({ key: prefix + k, value: typeof v === 'string' ? v : JSON.stringify(v) });
+    }
+    return rest;
+  };
+  const proposal = take(meta, '');
+  const provenance = proposal.provenance;
+  if (provenance && typeof provenance === 'object' && !Array.isArray(provenance)) {
+    proposal.provenance = take(provenance as Record<string, unknown>, 'provenance.');
+  }
+  return { proposal, scores };
+}
+
 /** Project an inbox case into the render shape. */
 export function toCaseView(c: InboxCase): CaseView {
   const meta = (c.metadata ?? {}) as Record<string, unknown>;
@@ -158,6 +199,7 @@ export function toCaseView(c: InboxCase): CaseView {
     return typeof v === 'string' && v.length > 0 ? v : undefined;
   };
   const targetPath = str('target_path');
+  const split = splitScores(meta);
   return {
     id: c.id,
     title: targetPath ?? c.id,
@@ -170,9 +212,10 @@ export function toCaseView(c: InboxCase): CaseView {
     proposalUrn: str('proposal_urn'),
     reasoningSummary: str('reasoning_summary'),
     reasoningHash: str('reasoning_hash'),
-    // The whole metadata bag IS the proposal payload the bridge serves; keep it
-    // intact so the card can render it in full rather than a curated subset.
-    proposal: c.metadata ?? undefined,
+    // The whole metadata bag IS the proposal payload the bridge serves; only the
+    // proposal's own scores are set aside, to be shown below the controls.
+    proposal: c.metadata ? split.proposal : undefined,
+    scores: split.scores,
     tier: str('risk_tier') ?? str('tier'),
     confidence: num(meta.confidence),
     provenance: toProvenance(meta.provenance),

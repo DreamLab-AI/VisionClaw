@@ -57,7 +57,7 @@ use crate::services::acsp::{
     build_action_request, build_case_status_update, build_panel_definition, build_panel_state,
     AcspClient, ActionPriority, ActionRequest, CaseCategory, CaseDecision, CaseSpec, SubjectKind,
 };
-use crate::services::github_pr_service::{GitHubPRService, PrOwner};
+use crate::services::github_pr_service::{GitHubPRService, PrError, PrOwner};
 use crate::services::kpi_compute::SYSTEM_WHELK_GATE;
 use crate::services::signed_decision::{draft_digest, DRAFT_DIGEST_FIELD};
 use crate::services::speech_service::SpeechService;
@@ -84,12 +84,9 @@ const PR_POLL: PullRequestPoll = PullRequestPoll {
     merged: "concept_elevated",
     abandoned: "elevation_abandoned",
 };
-/// FR4.5 (EXP-AC-004): how long an opened case may sit awaiting a human before
-/// boot reconciliation times it out with a receipt. 14 days, the same TTL
-/// `decision_elevation_actor.rs` uses — one panel should not age a case out on a
-/// different clock from its sibling.
-const OPEN_CASE_TTL: Duration = Duration::from_secs(14 * 24 * 60 * 60);
-/// Kind-31404 status published when reconciliation times a stale case out.
+/// Kind-31404 status published when a case is closed unanswered: its request
+/// was never confirmed by the relay, or it is to be proposed anew. No case is
+/// closed for its age (owner, 2026-12-28).
 const EXPIRED_STATUS: &str = "elevation_expired";
 
 #[derive(Message)]
@@ -178,6 +175,25 @@ fn proposed_bases(stored: &[StoredProposal]) -> HashSet<String> {
         .collect()
 }
 
+/// What the cycle must not propose: [`proposed_bases`], and the subject of
+/// every row whose body cannot be read. Such a row is left out of `stored`, yet
+/// its id is taken, so proposing its subject would only spend a place in the
+/// budget on a case the store refuses to open.
+async fn bases_to_skip(
+    repo: &SqliteEnrichmentRepository,
+    stored: &[StoredProposal],
+) -> HashSet<String> {
+    let mut skip = proposed_bases(stored);
+    match repo.unreadable_cases_with_prefix(CASE_PREFIX).await {
+        Ok(rows) => skip.extend(
+            rows.iter()
+                .map(|(case_id, _)| generation_of(case_id).0.to_string()),
+        ),
+        Err(e) => warn!("[Elevation] the unreadable cases could not be listed: {e}"),
+    }
+    skip
+}
+
 /// Whether a case ended unconfirmed while its request was not to be sent again.
 fn ended_unsent(p: &StoredProposal) -> bool {
     let last = &p.proposal_json[case_lifecycle::REQUEST_UNCONFIRMED]["reason"];
@@ -222,7 +238,7 @@ async fn close_older(
         if moved.map_err(|e| format!("{} not closed: {e}", case.case_id))? {
             closed += 1;
             let why = "a new case takes its place; a decision on this one is not carried out";
-            send_receipt(acsp, Some(look), case, why).await;
+            send_receipt(acsp, look, case, why).await;
         }
     }
     Ok(closed)
@@ -234,7 +250,6 @@ async fn reconcile_store(
     repo: &SqliteEnrichmentRepository,
     acsp: Option<&AcspClient>,
     look: &dyn Look,
-    now_s: i64,
 ) -> bool {
     let rows = match repo.cases_with_prefix(CASE_PREFIX).await {
         Ok(rows) => rows,
@@ -247,17 +262,6 @@ async fn reconcile_store(
         .iter()
         .filter(|p| p.status == CaseState::Pending.as_str())
         .count();
-    // The same expiry rule every cycle runs.
-    let expired = match acsp {
-        Some(acsp) => match maintain_pending(repo, acsp, now_s, None).await {
-            Ok((n, _)) => n,
-            Err(e) => {
-                warn!("[Elevation] boot expiry failed: {e}");
-                0
-            }
-        },
-        None => 0,
-    };
     let boot = match case_application::reconcile_at_boot(repo, CASE_PREFIX).await {
         Ok(b) => b,
         Err(e) => {
@@ -280,7 +284,7 @@ async fn reconcile_store(
     }
     acsp.prune_request_journal(repo).await;
     info!(
-        "[Elevation] boot reconciliation: {open} case(s) pending, {expired} timed out, \
+        "[Elevation] boot reconciliation: {open} case(s) pending, \
          {} legacy row(s) moved, {} interrupted application(s) failed, {} unbound",
         boot.legacy.len(),
         boot.interrupted,
@@ -303,53 +307,33 @@ fn answerable_open(stored: &[StoredProposal]) -> usize {
         .count()
 }
 
-/// When an elevation case was opened: its row's creation stamp.
-fn opened_at(p: &StoredProposal) -> i64 {
-    p.created_at
-}
-
-/// The cycle's upkeep of pending cases, also run at boot for expiry:
-/// expire the stale ones by the one rule
-/// ([`case_application::expire_stale_pending`]) and publish their receipts,
-/// then ask the relay again about every unconfirmed request
-/// ([`case_application::recheck_unconfirmed`]). `Err` when the store could
-/// not be read.
+/// The cycle's upkeep of pending cases: ask the relay again about every
+/// unconfirmed request ([`case_application::recheck_unconfirmed`]). `Err` when
+/// the store could not be read.
 ///
 /// Nothing is sent to the relay that it may not have yet and that not
 /// everybody may see, by a look directly before (`look`): the receipt is left
 /// out, and the request is only looked up. Where nothing can be judged the
-/// relay is not asked again, and without `look` never.
+/// relay is not asked again.
 async fn maintain_pending(
     repo: &SqliteEnrichmentRepository,
     acsp: &AcspClient,
-    now_s: i64,
-    look: Option<&dyn Look>,
-) -> Result<(usize, case_application::RecheckReport), String> {
+    look: &dyn Look,
+) -> Result<case_application::RecheckReport, String> {
     let rows = repo.cases_with_prefix(CASE_PREFIX).await;
     let rows = rows.map_err(|e| format!("cases of {CASE_PREFIX} unreadable: {e}"))?;
-    let ttl_s = OPEN_CASE_TTL.as_secs() as i64;
-    let expired =
-        case_application::expire_stale_pending(repo, CASE_PREFIX, now_s, ttl_s, opened_at).await?;
-    let unanswered = format!("unanswered for more than {} days", ttl_s / (24 * 60 * 60));
-    for case in rows.iter().filter(|p| expired.contains(&p.case_id)) {
-        send_receipt(acsp, look, case, &unanswered).await;
-    }
-    let Some(look) = look else {
-        return Ok((expired.len(), Default::default()));
-    };
     let unconfirmed: Vec<&StoredProposal> = rows
         .iter()
-        .filter(|p| !expired.contains(&p.case_id))
         .filter(|p| case_lifecycle::unconfirmed_marker_of(p).is_some())
         .collect();
     if unconfirmed.is_empty() {
-        return Ok((expired.len(), Default::default()));
+        return Ok(Default::default());
     }
     // Asking counts towards the bound that closes a case, and a request is
     // sent again only when it can be judged.
     if let Err(e) = look.look().await {
         warn!("[Elevation] unconfirmed requests not asked about: {e}");
-        return Ok((expired.len(), Default::default()));
+        return Ok(Default::default());
     }
     let unconfirmed = &unconfirmed;
     let report = case_application::recheck_unconfirmed(repo, CASE_PREFIX, |id| async move {
@@ -367,28 +351,22 @@ async fn maintain_pending(
     })
     .await?;
     // A case closed at the unconfirmed bound may be on the forum (the relay
-    // may hold the request): the same receipt an expired case gets, best
-    // effort. When the relay cannot be reached
+    // may hold the request): a receipt, best effort. When the relay cannot be
+    // reached
     // the forum shows the case open and VisionClaw refuses a decision on it.
     for case in rows.iter().filter(|p| report.at_bound.contains(&p.case_id)) {
         let why = "its request was never confirmed by the relay; VisionClaw closed the case and will not act on a decision";
-        send_receipt(acsp, Some(look), case, why).await;
+        send_receipt(acsp, look, case, why).await;
     }
-    Ok((expired.len(), report))
+    Ok(report)
 }
 
 /// Tell the forum that `case` is closed, if it has the case, or the case is for
 /// everybody.
-async fn send_receipt(
-    acsp: &AcspClient,
-    look: Option<&dyn Look>,
-    case: &StoredProposal,
-    why: &str,
-) {
+async fn send_receipt(acsp: &AcspClient, look: &dyn Look, case: &StoredProposal, why: &str) {
     let has_it = case_lifecycle::recorded_request_id(case).is_some()
         && case_lifecycle::unconfirmed_marker_of(case).is_none();
     if !has_it {
-        let Some(look) = look else { return };
         let (Ok(sight), Some(body)) = (look.look().await, recovered_case_body(case)) else {
             return;
         };
@@ -1329,9 +1307,8 @@ async fn run_consistency_gate(
 // Before this, a kind-31403 arriving after a restart hit the `self.pending
 // .remove(&d.case_id)` miss in the `Decision` handler and returned early — the
 // human's signed decision was silently dropped, and the case sat `pending` for
-// ever. Reconciliation rebuilds the map from the durable projection at boot, and
-// closes out anything past `OPEN_CASE_TTL` with a receipt rather than leaving it
-// to rot.
+// ever. Reconciliation rebuilds the map from the durable projection at boot. A
+// case stays pending until it is answered, however long that takes.
 
 /// Rehydrate an open elevation case from its durable row, or `None` when the row
 /// is not a recoverable case of THIS panel.
@@ -1627,21 +1604,15 @@ impl Handler<RunCycle> for ElevationActor {
 
         ctx.spawn(
             actix::fut::wrap_future::<_, Self>(async move {
-                // Upkeep first: stale pending
-                // cases expire in the running process by the boot rule, and
-                // unconfirmed requests are asked about again, so neither
-                // holds the budget below.
-                let now_s = std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap_or_default()
-                    .as_secs() as i64;
+                // Upkeep first: unconfirmed requests are asked about again,
+                // so none holds the budget below for good.
                 let look = StoredGraph(kg);
                 if let Err(e) = close_older(&repo, &acsp, &look).await {
                     warn!("[Elevation] older open cases: {e}");
                 }
-                match maintain_pending(&repo, &acsp, now_s, Some(&look)).await {
-                    Ok((expired, r)) if expired + r.confirmed.len() + r.closed.len() + r.unconfirmed.len() > 0 => info!(
-                        "[Elevation] cycle upkeep: {expired} expired; requests: {} confirmed, {} closed, {} still unconfirmed",
+                match maintain_pending(&repo, &acsp, &look).await {
+                    Ok(r) if r.confirmed.len() + r.closed.len() + r.unconfirmed.len() > 0 => info!(
+                        "[Elevation] cycle upkeep: requests: {} confirmed, {} closed, {} still unconfirmed",
                         r.confirmed.len(),
                         r.closed.len(),
                         r.unconfirmed.len()
@@ -1664,8 +1635,11 @@ impl Handler<RunCycle> for ElevationActor {
                 if budget == 0 {
                     return (Vec::new(), 0, Vec::new(), Some(open));
                 }
-                let skip: HashSet<String> =
-                    proposed_bases(&stored).into_iter().chain(in_flight).collect();
+                let skip: HashSet<String> = bases_to_skip(&repo, &stored)
+                    .await
+                    .into_iter()
+                    .chain(in_flight)
+                    .collect();
                 let Some(sight) = look_to_propose(&repo, &look).await else {
                     return (Vec::new(), 0, Vec::new(), Some(open));
                 };
@@ -1722,9 +1696,8 @@ impl Handler<RunCycle> for ElevationActor {
 impl Handler<Reconcile> for ElevationActor {
     type Result = ();
 
-    /// FR4.5 (EXP-AC-004) at boot, from the store only: time out pending
-    /// cases past [`OPEN_CASE_TTL`] with an `expired` receipt (only if still
-    /// pending), move legacy rows, fail applications a previous process left
+    /// FR4.5 (EXP-AC-004) at boot, from the store only: move legacy rows,
+    /// fail applications a previous process left
     /// `applying`, list pending cases that record no request, prune the
     /// request journal. When that succeeded the gate
     /// opens, the relay intake starts and the first drive and cycle run;
@@ -1748,7 +1721,7 @@ impl Handler<Reconcile> for ElevationActor {
 
         ctx.spawn(
             actix::fut::wrap_future::<_, Self>(async move {
-                reconcile_store(&repo, acsp.as_deref(), &StoredGraph(kg), now_s).await
+                reconcile_store(&repo, acsp.as_deref(), &StoredGraph(kg)).await
             })
             .map(move |ok, act, ctx| match act.gate.reconciled(ok) {
                 // Only now may a drive claim anything, and
@@ -1810,6 +1783,23 @@ enum ApplyOutcome {
     Failed { gate: bool },
 }
 
+/// Apply every `approved` case of this panel found in the store, one at a
+/// time, leaving those in `waiting` for a later drive. The store alone says
+/// what is applied: a case is taken whichever path recorded its approval, and
+/// one whose approval the store refused is not there to take.
+async fn apply_approved<F: ForumReader>(
+    applying: &Applying<'_, F>,
+    waiting: &HashSet<String>,
+) -> Vec<ApplyOutcome> {
+    let approved =
+        case_application::cases_in(applying.repo, CASE_PREFIX, CaseState::Approved).await;
+    let mut outcomes = Vec::new();
+    for case in approved.iter().filter(|c| !waiting.contains(&c.case_id)) {
+        outcomes.push(applying.apply(case).await);
+    }
+    outcomes
+}
+
 impl Handler<Drive> for ElevationActor {
     type Result = ();
 
@@ -1843,12 +1833,6 @@ impl Handler<Drive> for ElevationActor {
                 // is claimed.
                 let may_claim =
                     case_application::prepare_drive(&repo, CASE_PREFIX, &acsp.forum()).await;
-                let mut approved = if may_claim {
-                    case_application::cases_in(&repo, CASE_PREFIX, CaseState::Approved).await
-                } else {
-                    Vec::new()
-                };
-                approved.retain(|case| !waiting.contains(&case.case_id));
                 let applying = Applying {
                     repo: &repo,
                     acsp: &acsp,
@@ -1858,10 +1842,11 @@ impl Handler<Drive> for ElevationActor {
                     authority: &|| acsp.decision_authority(),
                     pr: GitHubPRService::has_github_token().then(GitHubPRService::new),
                 };
-                let mut outcomes = Vec::new();
-                for case in approved {
-                    outcomes.push(applying.apply(&case).await);
-                }
+                let outcomes = if may_claim {
+                    apply_approved(&applying, &waiting).await
+                } else {
+                    Vec::new()
+                };
                 let awaiting = case_application::cases_in(&repo, CASE_PREFIX, CaseState::Elevating)
                     .await
                     .len();
@@ -2030,11 +2015,18 @@ impl<F: ForumReader> Applying<'_, F> {
             proceed => proceed.note().map(str::to_string),
         };
         // The gate and the forum took their time.
-        match self.judge(&case).await {
-            Ok(Ok(())) => {}
-            Ok(Err(_)) => return self.refuse(case_id).await,
+        let sight = match self.look.look().await {
+            Ok(sight) => sight,
             Err(why) => return self.wait(case_id, &why).await,
+        };
+        if sight.judge_case(&case).is_err() {
+            return self.refuse(case_id).await;
         }
+        // The class may have been written since it was proposed, under any
+        // file name.
+        let written = sight
+            .has_class_page(&label, case.source_iri.as_deref())
+            .then_some("a page for this class has been written since it was proposed");
         let agent_ctx = AgentContext {
             agent_id: format!("elevation-{}", slugify(&label)),
             agent_type: "elevation".into(),
@@ -2059,6 +2051,7 @@ impl<F: ForumReader> Applying<'_, F> {
                     decision.event_id
                 ),
                 &agent_ctx,
+                written,
             )
             .await
         {
@@ -2079,7 +2072,16 @@ impl<F: ForumReader> Applying<'_, F> {
                 }
                 ApplyOutcome::Elevated(url)
             }
-            Err(e) => {
+            Err(PrError::Unavailable(why)) => {
+                warn!("[Elevation] case {case_id} not applied yet: {why}");
+                case_application::wait(repo, case_id, case_application::CORPUS_UNAVAILABLE).await;
+                ApplyOutcome::Waits(case_id.to_string())
+            }
+            Err(PrError::PageExists(why)) => {
+                case_application::fail(repo, case_id, &why).await;
+                ApplyOutcome::Failed { gate: false }
+            }
+            Err(PrError::Failed(e)) => {
                 case_application::fail(
                     repo,
                     case_id,
@@ -2331,7 +2333,7 @@ mod tests {
         };
         use crate::services::acsp::forum_confirmation::test_forum::{serve_api, Forum};
         use crate::services::acsp::forum_confirmation::{ForumHealth, LiveForum};
-        use crate::services::github_pr_service::tests::fake;
+        use crate::services::github_pr_service::tests::{fake, fake_base, fake_down};
         use crate::services::signed_decision::{AgentOnlyPolicy, ApproverRoster};
         use nostr_sdk::prelude::*;
         use std::sync::Mutex;
@@ -2528,10 +2530,30 @@ mod tests {
                     .await
             }
 
+            /// One drive of the actor over the store: the number of requests
+            /// the corpus repository was sent.
+            async fn drive(&self) -> usize {
+                let (pr, sent) = fake();
+                let look = Views::of([view(&[])]);
+                let base = Some(probe_base(false).await);
+                self.run((pr, &sent), None, &look, base).await;
+                sent().len()
+            }
+
             async fn apply_with_base(
                 &self,
-                (pr, sent): (GitHubPRService, &dyn Fn() -> Vec<serde_json::Value>),
+                target: (GitHubPRService, &dyn Fn() -> Vec<serde_json::Value>),
                 case: &StoredProposal,
+                look: &Views,
+                base: Option<Arc<dyn OntologyRepository>>,
+            ) -> (String, String, String) {
+                self.run(target, Some(case), look, base).await
+            }
+
+            async fn run(
+                &self,
+                (pr, sent): (GitHubPRService, &dyn Fn() -> Vec<serde_json::Value>),
+                case: Option<&StoredProposal>,
                 look: &Views,
                 base: Option<Arc<dyn OntologyRepository>>,
             ) -> (String, String, String) {
@@ -2560,7 +2582,15 @@ mod tests {
                     },
                     pr: Some(pr),
                 };
-                applying.apply(case).await;
+                match case {
+                    Some(case) => drop(applying.apply(case).await),
+                    // What the actor's drive does: take whatever is approved.
+                    None => drop(apply_approved(&applying, &HashSet::new()).await),
+                }
+                let Some(case) = case else {
+                    let sent = sent().iter().map(texts_of).collect::<Vec<_>>();
+                    return (String::new(), String::new(), sent.join("\n"));
+                };
                 let log = self.repo.transitions_for(&case.case_id).await.unwrap();
                 let reason = log.last().unwrap().reason.clone().unwrap_or_default();
                 let texts: Vec<String> = sent().iter().map(texts_of).collect();
@@ -2631,6 +2661,76 @@ mod tests {
             }
             let (status, reason, _) = world.apply(&case, &Views::of([view(&[])])).await;
             assert_eq!(status, "elevating", "{reason}");
+        }
+
+        /// An approval the store refuses, here because the case was closed
+        /// before it arrived, opens no pull request.
+        #[actix_rt::test]
+        async fn an_approval_the_store_refuses_opens_no_pull_request() {
+            let world = World::new().await;
+            let (pending, request) = world.open(false, tide_table()).await;
+            let id = pending.case_id;
+            let request_id = request.id.to_hex();
+            assert!(world.repo.stamp_request(&id, &request_id).await.unwrap());
+            assert!(world.repo.expire_if_pending(&id).await.unwrap());
+            assert!(!world.sign(&id, &request).await, "the approval was taken");
+            assert_eq!(world.drive().await, 0);
+            assert_eq!(world.case(&id).await.status, "expired");
+            assert!(world.repo.decisions_for(&id).await.unwrap().is_empty());
+        }
+
+        /// An approval recorded by the relay intake before the actor holds
+        /// anything about the case is applied: a drive takes it from the store.
+        #[actix_rt::test]
+        async fn a_drive_applies_an_approval_the_intake_recorded() {
+            let world = World::new().await;
+            let id = world.approved(false).await.case_id;
+            assert!(world.drive().await > 0);
+            assert_eq!(world.case(&id).await.status, "elevating");
+        }
+
+        /// The same for a signed approval sent to the decide routes, which the
+        /// relay intake then skips as already recorded.
+        #[actix_rt::test]
+        async fn a_drive_applies_an_approval_the_decide_route_recorded() {
+            use crate::handlers::enrichment_proposals_handler::{
+                admit_decision, decide_core, BrokerDecisionRequest,
+            };
+            let world = World::new().await;
+            let (pending, request) = world.open(false, tide_table()).await;
+            let id = pending.case_id;
+            let request_id = request.id.to_hex();
+            assert!(world.repo.stamp_request(&id, &request_id).await.unwrap());
+            let approval = json!({"action": "approve", "reasoning": "Checked against the source."});
+            let approval = EventBuilder::new(Kind::Custom(31403), approval.to_string())
+                .tags([Tag::identifier(&id), Tag::event(request.id)])
+                .custom_created_at(Timestamp::from(NOW - 50))
+                .sign_with_keys(&world.human)
+                .unwrap();
+            world.forum.lock().unwrap().project(&approval);
+            world.relay.lock().unwrap().store(approval.clone());
+            let body: BrokerDecisionRequest = serde_json::from_value(json!({
+                "signed_decision": approval,
+                "signed_request": request,
+            }))
+            .unwrap();
+            let stored = world.case(&id).await;
+            let admitted = admit_decision(&id, body, Some(&stored), |_| None, &world.roster())
+                .map_err(|r| r.status)
+                .unwrap();
+            let oxi = tempfile::tempdir().unwrap();
+            let ontology =
+                crate::adapters::oxigraph_ontology_repository::OxigraphOntologyRepository::open(
+                    &oxi.path().join("oxi"),
+                )
+                .await
+                .unwrap();
+            assert!(decide_core(&id, admitted, &world.repo, &ontology)
+                .await
+                .is_ok());
+            assert_eq!(world.case(&id).await.status, "approved");
+            assert!(world.drive().await > 0);
+            assert_eq!(world.case(&id).await.status, "elevating");
         }
 
         /// What is published is what was signed, byte for byte.
@@ -2765,7 +2865,7 @@ mod tests {
                 assert!(world.repo.stamp_request(id, &request_id).await.unwrap());
                 let look = Views::of([None::<Everybody>]);
                 let now_s = now_ms() / 1000;
-                assert!(reconcile_store(&world.repo, Some(&world.acsp), &look, now_s).await);
+                assert!(reconcile_store(&world.repo, Some(&world.acsp), &look).await);
                 let told = world.relay.lock().unwrap().events.len();
                 assert_eq!(told, usize::from(old));
                 assert_eq!(world.sign(id, &request).await, !old);
@@ -2776,6 +2876,79 @@ mod tests {
                 assert_eq!(proposed_bases(&stored).is_empty(), old);
                 assert_eq!(close_older(&world.repo, &world.acsp, &look).await, Ok(0));
             }
+        }
+
+        /// A case approved after someone wrote the page writes nothing over it:
+        /// the base branch holds it, or the graph has an authored class page of
+        /// that name in another file. An unreadable base branch keeps the
+        /// approval for a later try.
+        #[actix_rt::test]
+        async fn an_approval_of_a_class_written_meanwhile_opens_no_pull_request() {
+            let body_path = |case: &StoredProposal| recovered_case_body(case).unwrap().file_path;
+            let world = World::new().await;
+            let case = world.approved(false).await;
+            let path = body_path(&case);
+            let look = Views::of([view(&[])]);
+
+            let (pr, sent) = fake_base(&[], Some(503));
+            let (status, reason, _) = world.apply_to((pr, &sent), &case, &look).await;
+            assert_eq!(
+                (status.as_str(), reason.as_str()),
+                ("approved", case_application::CORPUS_UNAVAILABLE)
+            );
+            assert!(sent().is_empty());
+
+            let (pr, sent) = fake_base(&[&path], None);
+            let (status, reason, _) = world.apply_to((pr, &sent), &case, &look).await;
+            assert_eq!(status, "failed", "{reason}");
+            assert!(reason.contains("already at"), "{reason}");
+            assert!(sent().is_empty());
+
+            let world = World::new().await;
+            let case = world.approved(false).await;
+            let mut written = node(9, "Tide Table", "ontology_node", true, Some("ports"));
+            written
+                .metadata
+                .insert("source_file".into(), "Tides.md".into());
+            let mut quay = node(4, "Quay", "page", true, Some("ports"));
+            quay.metadata.insert("public".into(), "true".into());
+            let graph = seen(GraphData {
+                nodes: vec![written, quay],
+                ..Default::default()
+            });
+            let (pr, sent) = fake();
+            let (status, reason, _) = world
+                .apply_to((pr, &sent), &case, &Views::of([graph]))
+                .await;
+            assert_eq!(status, "failed", "{reason}");
+            assert!(reason.contains("has been written since"), "{reason}");
+            assert!(sent().is_empty());
+        }
+
+        /// A repository that refuses every call, fails or cannot be reached
+        /// keeps the approval.
+        async fn an_outage_keeps_the_approval(status: Option<u16>) {
+            let world = World::new().await;
+            let case = world.approved(false).await;
+            let (pr, sent) = fake_down(status);
+            let look = Views::of([view(&[])]);
+            let (after, reason, _) = world.apply_to((pr, &sent), &case, &look).await;
+            assert_eq!(after, "approved", "{reason}");
+        }
+
+        #[actix_rt::test]
+        async fn every_call_refused_403_keeps_the_approval() {
+            an_outage_keeps_the_approval(Some(403)).await;
+        }
+
+        #[actix_rt::test]
+        async fn every_call_failing_5xx_keeps_the_approval() {
+            an_outage_keeps_the_approval(Some(503)).await;
+        }
+
+        #[actix_rt::test]
+        async fn a_repository_out_of_reach_keeps_the_approval() {
+            an_outage_keeps_the_approval(None).await;
         }
 
         /// The pull request of an attempt that a restart cut short is on its
@@ -2800,7 +2973,7 @@ mod tests {
                 };
                 let owner = PrOwner::Case(id.into());
                 let (path, draft) = (&body.file_path, &body.draft);
-                let first = pr.open_owned_pull_request(&owner, path, draft, "t", "b", &agent);
+                let first = pr.open_owned_pull_request(&owner, path, draft, "t", "b", &agent, None);
                 let first = first.await.unwrap();
                 let failed = case_application::fail_interrupted(&world.repo, CASE_PREFIX).await;
                 assert_eq!(failed, Ok(1));
@@ -2897,8 +3070,8 @@ mod tests {
             }
             let look = Views::of([view(&[]), view(&[]), view(&["Harbour", "Quay"])]);
             let now_s = now_ms() / 1000;
-            let upkeep = maintain_pending(&world.repo, &world.acsp, now_s, Some(&look)).await;
-            let (_, report) = upkeep.unwrap();
+            let upkeep = maintain_pending(&world.repo, &world.acsp, &look).await;
+            let report = upkeep.unwrap();
             assert_eq!(world.relay.lock().unwrap().events.len(), 1, "{report:?}");
             assert_eq!((report.confirmed.len(), report.unconfirmed.len()), (1, 1));
         }
@@ -3054,11 +3227,11 @@ mod tests {
             let now_s = now_ms() / 1000;
             // Without a record nothing is asked, so nothing counts.
             let none = Views::of([None::<Everybody>]);
-            let (_, report) = maintain_pending(&world.repo, &world.acsp, now_s, Some(&none))
+            let report = maintain_pending(&world.repo, &world.acsp, &none)
                 .await
                 .unwrap();
             assert_eq!(report, Default::default());
-            let (_, report) = maintain_pending(&world.repo, &world.acsp, now_s, Some(&look))
+            let report = maintain_pending(&world.repo, &world.acsp, &look)
                 .await
                 .unwrap();
             assert_eq!(report.at_bound.len(), 2, "{report:?}");
@@ -3108,7 +3281,7 @@ mod tests {
             let look = Views::of([view(&[])]);
             for list in ["pending_unconfirmed", "publish_failed"] {
                 let now_s = now_ms() / 1000;
-                maintain_pending(&world.repo, &world.acsp, now_s, Some(&look))
+                maintain_pending(&world.repo, &world.acsp, &look)
                     .await
                     .unwrap();
                 let view = lifecycle_status_body(&world.repo).await.unwrap();
@@ -3247,7 +3420,7 @@ mod tests {
             world.approved(true).await;
             let look = Views::of([view(&[])]);
             let now_s = now_ms() / 1000;
-            maintain_pending(&world.repo, &world.acsp, now_s, Some(&look))
+            maintain_pending(&world.repo, &world.acsp, &look)
                 .await
                 .unwrap();
             assert_eq!(look.looks(), 0);
@@ -3321,46 +3494,30 @@ mod tests {
             })
         }
 
-        /// Two cases that not everybody may see run out unanswered. The relay
-        /// has the request of the second, so the forum is told; of the first it
-        /// may know nothing.
+        /// The owner dropped expiries (2026-12-28): a case that has waited
+        /// since the start of the clock is pending after boot and after every
+        /// cycle, and the forum is told nothing.
         #[actix_rt::test]
-        async fn a_receipt_tells_the_relay_of_no_case_it_may_not_have() {
+        async fn no_case_is_closed_for_its_age() {
             let dir = tempfile::tempdir().unwrap();
             let file = dir.path().join("e.sqlite3");
             let repo = SqliteEnrichmentRepository::open(&file).await.unwrap();
-            for (case_id, request) in [("vc-elev-unsure", "1"), ("vc-elev-held", "2")] {
-                let case = stored_pending(case_id, 0, "pending");
-                repo.create_or_update(&case).await.unwrap();
-                let request = request.repeat(64);
-                if case_id == "vc-elev-unsure" {
-                    let why = "no answer";
-                    repo.stamp_unconfirmed_request(case_id, &request, why).await
-                } else {
-                    repo.stamp_request(case_id, &request).await
-                }
-                .unwrap();
-            }
+            let case_id = "vc-elev-old";
+            let mut case = stored_pending(case_id, 0, "pending");
+            // Made by today's visibility rule, which closes older ones.
+            case.proposal_json[SEEN_BY] = json!(EVERYBODY);
+            repo.create_or_update(&case).await.unwrap();
+            repo.stamp_request(case_id, &"1".repeat(64)).await.unwrap();
+            repo.age_case(case_id).await.unwrap();
             let relay = Arc::new(std::sync::Mutex::new(ForumRelay::default()));
             let (url, _, _) = ws_relay_shared(relay.clone(), None).await;
             let acsp = client(&Keys::generate(), &url, dir.path()).await;
-            let hidden = WithheldPage {
-                path: "working/Finality Mechanism.md".into(),
-                ..Default::default()
-            };
-            let record = Arc::new(WithheldNames::complete([&hidden]));
-            let look = Views::of([Everybody::of(&Arc::default(), record)]);
-            let late = now_ms() / 1000 + 20 * DAY_S;
-            let (expired, _) = maintain_pending(&repo, &acsp, late, Some(&look))
-                .await
-                .unwrap();
-            assert_eq!(expired, 2);
-            let told: Vec<String> = {
-                let relay = relay.lock().unwrap();
-                relay.events.iter().map(|e| e.content.clone()).collect()
-            };
-            assert_eq!(told.len(), 1, "{told:?}");
-            assert!(told[0].contains("vc-elev-held"), "{told:?}");
+            let look = Views::of([frontier("golden")]);
+            let now_s = now_ms() / 1000;
+            assert!(reconcile_store(&repo, Some(&acsp), &look).await);
+            maintain_pending(&repo, &acsp, &look).await.unwrap();
+            assert_eq!(repo.get(case_id).await.unwrap().unwrap().status, "pending");
+            assert!(relay.lock().unwrap().events.is_empty());
         }
 
         /// The restart scenario of the independent review (2026-12-21,
@@ -3795,11 +3952,6 @@ mod tests {
     }
 
     #[test]
-    fn ttl_is_fourteen_days_matching_the_decision_elevation_actor() {
-        assert_eq!(OPEN_CASE_TTL.as_secs() as i64, 14 * DAY_S);
-    }
-
-    #[test]
     fn a_pending_row_rehydrates_into_the_working_set() {
         let recovered = recovered_case(&stored_pending(
             "vc-elev-finality-mechanism",
@@ -3829,54 +3981,21 @@ mod tests {
         );
     }
 
-    /// The expiry rule boot and every cycle share: a pending
-    /// case past the TTL expires, one exactly at it is still answerable, and
-    /// a decided case is never touched.
+    /// A row whose body cannot be read still holds its id: its subject is not
+    /// picked again, cycle after cycle.
     #[tokio::test]
-    async fn expiry_takes_a_pending_case_past_the_ttl_exclusive_and_nothing_else() {
+    async fn the_subject_of_an_unreadable_case_is_not_picked_again() {
         let dir = tempfile::tempdir().unwrap();
         let repo = SqliteEnrichmentRepository::open(&dir.path().join("e.sqlite3"))
             .await
             .unwrap();
-        for (id, status) in [
-            ("vc-elev-ttl-pending", "pending"),
-            ("vc-elev-ttl-done", "rejected"),
-        ] {
-            repo.create_or_update(&stored_pending(id, 0, status))
-                .await
-                .unwrap();
-        }
-        let at = repo
-            .get("vc-elev-ttl-pending")
+        repo.insert_raw_case("vc-elev-tide-table--2", "pending", "{not json")
             .await
-            .unwrap()
-            .unwrap()
-            .created_at;
-        let ttl = OPEN_CASE_TTL.as_secs() as i64;
-        let run = |now: i64| {
-            case_application::expire_stale_pending(&repo, CASE_PREFIX, now, ttl, opened_at)
-        };
-        assert!(
-            run(at + ttl).await.unwrap().is_empty(),
-            "a case exactly at the TTL is still answerable"
-        );
-        assert_eq!(
-            run(at + ttl + 1).await.unwrap(),
-            vec!["vc-elev-ttl-pending".to_string()]
-        );
-        assert_eq!(
-            repo.get("vc-elev-ttl-pending")
-                .await
-                .unwrap()
-                .unwrap()
-                .status,
-            "expired"
-        );
-        assert_eq!(
-            repo.get("vc-elev-ttl-done").await.unwrap().unwrap().status,
-            "rejected"
-        );
-        assert!(run(at + 30 * DAY_S).await.unwrap().is_empty());
+            .unwrap();
+        let stored = repo.cases_with_prefix(CASE_PREFIX).await.unwrap();
+        assert!(stored.is_empty());
+        let skip = bases_to_skip(&repo, &stored).await;
+        assert!(skip.contains(&base_case_id("Tide Table")), "{skip:?}");
     }
 
     #[test]

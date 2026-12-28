@@ -872,7 +872,6 @@ mod tests {
             vec![],
             "process:vault/1.0",
             "g",
-            "2027-01-01T00:00:00Z",
         )
         .with_base(page_digest(Some(BEFORE)));
         let citation = Citation {
@@ -1138,7 +1137,6 @@ mod tests {
                 vec![],
                 "process:vault/1.0",
                 "g",
-                "2027-01-01T00:00:00Z",
             )
             .with_base(page_digest(Some(from)));
             let citation = Citation {

@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 7e3f4b48eb2754f1f1d01fb30622f603f84175a9
+verified_commit: 19027a6b46019addf48fe914c0a6079ede7779b9
 verified_paths: [crates/vault-core/src/consistency.rs, crates/vault-core/src/lib.rs, crates/vault/src/model.rs, crates/vault/src/build/turtle.rs, crates/vault/src/whelk.rs, crates/vault/src/validate.rs, crates/vault/src/build/mod.rs, crates/vault/src/propose.rs, crates/vault/tests/probe_consistency.rs, src/actors/elevation_actor.rs]
 owner: jjohare
 review_trigger: the `disjoint-with` key entering ontology/vocabulary.yaml; any proposal to re-enable domain-root disjointness; a WHELK_INCONSISTENT blocker firing on a real proposal
@@ -104,6 +104,7 @@ Change of 2026-12-26 (`b4ebfd738`): the credential loop of `validate.rs` now ask
 - **`4add2aef4`, a decision in the log without its reasoning.** `elevation_actor.rs` changes the reason stored for a request that is not sent again, and no longer logs the reasoning of a decision. The consistency gate and its probes did not change. The gate's own warning gives the number of classes that were already unsatisfiable, not their names; what it refuses did not change.
 - **`6791e1e6e`, `mature` stays `mature` (read on 2026-12-27).** `turtle.rs` changed in the list of maturity levels and in a test. The lists of roots and categories, the disjointness axioms and the reasoner's gate did not change.
 - **`7e3f4b48e`, warnings and the inferred closure (2026-12-28).** `validate.rs` gains warnings on old format and required keys and `build/mod.rs` computes the structural closure after reasoning. `DISJOINT_NOT_SIBLINGS` and the build's refusal of an unsatisfiable class did not change. The clauses hold; the first point under **Differs** stands.
+- **`19027a6b4`, proposals carry no expiry (read on 2026-12-28).** `crates/vault/src/propose.rs` no longer stamps an expiry and `elevation_actor.rs` loses the age limit; in the consistency gate only a comment changed. The gate, its code `WHELK_INCONSISTENT` and what it blocks on are untouched. The clauses hold.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

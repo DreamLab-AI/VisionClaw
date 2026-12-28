@@ -1194,6 +1194,13 @@ fn store_err<E: std::fmt::Display>(e: E) -> String {
 }
 
 impl PairingStore {
+    /// Close the database and wait until it is closed, so a test that reads
+    /// the file does not race the close that a drop only starts.
+    #[cfg(test)]
+    pub(crate) async fn close(self) {
+        self.conn.close().await.expect("close the store");
+    }
+
     /// Open (or create) the store at `path` with owner-only permissions.
     pub async fn open(path: &Path) -> Result<Self, String> {
         use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
@@ -2024,7 +2031,7 @@ mod tests {
             .unwrap());
         assert!(store.for_device(&device).await.unwrap().is_none());
         // secure_delete: the client secret is not left in the file.
-        drop(store);
+        store.close().await;
         let bytes = std::fs::read(dir.path().join("hs.sqlite3")).unwrap();
         let secret = p.client_keys.secret_key().to_secret_hex();
         assert!(

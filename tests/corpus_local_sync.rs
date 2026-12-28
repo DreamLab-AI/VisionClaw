@@ -1499,7 +1499,6 @@ fn approved(id: &str, page: &str) -> String {
         vec![],
         "process:vault/1.0",
         "g",
-        "2027-01-01T00:00:00Z",
     )
     .with_base(page_digest(Some(page)));
     let citation = Citation {

@@ -1,6 +1,6 @@
 ---
 title: VAULT — authored corpus format (Obsidian vault)
-version: 5.0.0
+version: 5.1.0
 status: living
 verified_commit: 6cca64519e23585ebe2c99adb4080f5ce9f19a9b
 verification_scope: ADR-2168 shared filesystem checks in V1; V10 (vocabulary 3 readers, ADR-2221) is verified by the vault-core and visionclaw-domain tests named there; other sections retain their existing evidence
@@ -98,7 +98,7 @@ call it; nothing else parses the corpus.
 | `vault validate` | OKF conformance + `vocabulary.yaml` + `types.json` agreement + link integrity + public gate | C2 |
 | `ontomark find / retrieve / tree` | graph over frontmatter wikilinks, per-edge-type expansion depth, `max_documents` cap (ported from `vault`, ADR-OM-005) | C2 |
 | `ontomark edit --expect docs=N blocks=M` / `create` / `apply` | guarded mutation; refused without a declared blast radius (ported from `vault`, ADR-OM-005) | C2 |
-| `vault propose` | `PatchProposal` (C4) + Whelk and conflict blockers + the RDFS consequence delta (`consequences`, ADR-2147) + forum 31402 (single-page only: grouped proposals are assessed locally but event construction refuses them until the consumer applies a group atomically); `--certificate-dir` writes the base and proposed derivation certificates for `oo-cert` | C4, C5 |
+| `vault propose` | `PatchProposal` (C4) + Whelk and conflict blockers + the RDFS consequence delta (`consequences`, ADR-2147) + forum 31402 (single-page only: grouped proposals are assessed locally but event construction refuses them until the consumer applies a group atomically); a proposal carries no expiry (`stale_after` absent, owner decision 2026-12-28; `ontomark apply` needs 0.17.3 or later for it, ADR-2233); `--certificate-dir` writes the base and proposed derivation certificates for `oo-cert` | C4, C5 |
 | `vault certify` | the `oo-cert/1` derivation certificate of the published graph, with the Whelk-parity check (ADR-2147) | C3 |
 | `vault apply <case>` | writes a forum-decided page with a `verified` stamp citing the decision and the proposal; needs `--features apply`; ADR-2234, proposed, inactive | C2 |
 | `vault verify` | checks stamped pages; offline it can only say consistent or invalid, with forum or saved events it checks the cited decision | C2 |
@@ -574,6 +574,7 @@ decision (V7).
 
 | Version | Date | Change |
 |---|---|---|
+| 5.1.0 | 2026-12-28 | Owner decision "drop expiries for now": `PatchProposal.stale_after` is optional, left out of new proposals, and kept on those already signed with it. Page `stale_after` (OKF) is unchanged. |
 | 5.0.0 | 2026-12-28 | V4 rule 1 describes the graph-inclusion gate that runs today: published, or a valid `owl-class` marker. No code change. It replaces the statement that there is no `owl-class` bypass. Which gate is wanted is not decided: the ADR-2112 amendment is proposed, not accepted. |
 | 4.0.1 | 2026-12-24 | The corpus sync added to the readers of the decision stamp (ADR-2267, proposed). No format change. |
 | 4.0.0 | 2026-12-21 | ADR-2221 amendment: VisionClaw refuses a vocabulary older than version 3, and reads the `human:` stamp spelling as unreadable, now that the corpus holds neither. V10 describes one header form. V2 rule 2 also says, as ADR-2221 has since 2026-12-20, that a `visibility` other than `public` withholds a knowledge page. |

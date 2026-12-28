@@ -91,6 +91,18 @@ pub struct SqliteShareRepository {
 }
 
 impl SqliteShareRepository {
+    /// Close the database and wait until it is closed, so a test that opens
+    /// the file again does not race the close that a drop only starts.
+    #[cfg(test)]
+    pub(crate) async fn close(self) {
+        self.conn
+            .as_ref()
+            .clone()
+            .close()
+            .await
+            .expect("close the store");
+    }
+
     /// Open (creating when absent) the store at `db_path`.
     pub async fn open(db_path: &Path) -> Result<Self> {
         let conn = Connection::open(db_path).await.map_err(map_db_err)?;
@@ -360,6 +372,7 @@ mod tests {
         {
             let store = SqliteShareRepository::open(&path).await.unwrap();
             store.insert(&s).await.unwrap();
+            store.close().await;
         }
         let reopened = SqliteShareRepository::open(&path).await.unwrap();
         let got = reopened

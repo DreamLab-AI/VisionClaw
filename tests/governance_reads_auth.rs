@@ -51,6 +51,24 @@ fn signed(keys: &Keys, uri: &str) -> String {
     build_auth_header(&token)
 }
 
+/// A POST signed by `keys`.
+fn post(path: &str, keys: &Keys) -> test::TestRequest {
+    let uri = fresh(path);
+    let probe = test::TestRequest::post().uri(&uri).to_http_request();
+    let token = generate_nip98_token(
+        keys,
+        &Nip98Config {
+            url: nip98_request_url(&probe),
+            method: "POST".to_string(),
+            body: None,
+        },
+    )
+    .expect("sign NIP-98 token");
+    test::TestRequest::post()
+        .uri(&uri)
+        .insert_header(("Authorization", build_auth_header(&token)))
+}
+
 /// A signed GET as `keys`, or an anonymous one.
 fn get(path: &str, keys: Option<&Keys>) -> test::TestRequest {
     let uri = fresh(path);
@@ -129,6 +147,29 @@ async fn governance_history_needs_a_power_user_even_with_public_reads() {
             .await
             .status();
         assert!(status != 401 && status != 403, "{path} as Owner: {status}");
+    }
+
+    // Retrying a failed application is a power user's act, as deciding is. The
+    // service credential of the decide route is not a way in (VC-H-0361).
+    std::env::set_var("VISIONCLAW_AGENT_KEY", "agent-key-of-this-test");
+    let retry = "/api/broker/cases/case-1/retry";
+    let with_key = test::TestRequest::post()
+        .uri(&fresh(retry))
+        .insert_header(("x-agent-key", "agent-key-of-this-test"));
+    for (who, request, want) in [
+        (
+            "anonymous",
+            test::TestRequest::post().uri(&fresh(retry)),
+            401,
+        ),
+        ("the service credential", with_key, 401),
+        ("an Editor", post(retry, &editor), 403),
+    ] {
+        let status = match test::try_call_service(&app, request.to_request()).await {
+            Ok(reply) => reply.status(),
+            Err(e) => e.as_response_error().status_code(),
+        };
+        assert_eq!(status, want, "retry as {who}");
     }
 
     // The summary stays public, and a second read adds no second snapshot.

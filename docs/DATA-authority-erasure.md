@@ -100,8 +100,18 @@ SQLite databases (the five below, `shares.sqlite3` included since 2026-11-06) in
 
 ### Speech: what is kept, logged and sent out
 
-- **Kept.** VisionClaw writes no audio and no transcript to disk. Turns of a voice
-  session are held in memory until the session expires (`voice_context_manager.rs`).
+- **Kept.** VisionClaw writes no audio and no transcript to disk, and keeps no
+  turns of a voice session. The words of a spoken task are held in memory: while
+  it waits for its confirmation (confirmable for 60 s, `PROPOSAL_LIFE`), until it
+  is replaced or declined or the socket closes; once confirmed, as the asker's
+  last task (`ForumTasks`), with no time limit, until their next confirmed task
+  or a restart. A confirmed task that is then dropped or refused stays in that
+  memory too.
+- **A confirmed spoken task goes to the forum.** Its words are the title (cut
+  short) and description of a card on the board and the instructions of the
+  intent that asks the agent (`src/services/forum_task.rs`). The person signs
+  both and the forum's relay keeps them, so an erasure request has to be passed
+  on to the forum.
 - **Logged.** The kind of a spoken command and its length, never its words
   (`describe_intent`, `src/services/speech_service.rs`).
 - **Sent out.** Audio goes to the configured recogniser: the Whisper service by

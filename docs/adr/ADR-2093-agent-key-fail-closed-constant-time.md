@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 7e3f4b48eb2754f1f1d01fb30622f603f84175a9
+verified_commit: 19027a6b46019addf48fe914c0a6079ede7779b9
 verified_paths: [src/utils/agent_key.rs, src/handlers/image_gen_handler.rs, src/handlers/liveness_harness_handler.rs, src/handlers/enrichment_proposals_handler.rs]
 owner: jjohare
 review_trigger: any new route that authenticates with VISIONCLAW_AGENT_KEY, or a change to the dev-auth build profile
@@ -140,6 +140,7 @@ The decision (fail closed, constant-time) holds; only the implementation of the 
 - **`d40acfde3`.** `src/handlers/enrichment_proposals_handler.rs`: the lifecycle view and the case history say why a case waits, and give the exact reason only to a signed-in reader who may see what the text names. Both stay in the scope for power users. The decide route still calls `check_agent_key` in every build (line 231), and that function did not change. The clauses hold.
 - **`bfd5442ba`, a recorded decision prints without its reasoning.** `enrichment_proposals_handler.rs` changes how a recorded decision is printed, and a test. The key check of the decide route and its call are untouched.
 - **`7e3f4b48e`, one identifier built elsewhere (read 2026-12-28).** `enrichment_proposals_handler.rs` takes the IRI of a proposal from `uri::ngm` instead of formatting it in place. The decide route still calls `check_agent_key` in every build. The clauses hold.
+- **`19027a6b4`, expiry of older proposals (read on 2026-12-28).** `enrichment_proposals_handler.rs` refuses a late supersession by the expiry in the stored case, and gains tests, one of them that the service credential cannot retry an application. The decide route still calls `check_agent_key` in every build. The clauses hold.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

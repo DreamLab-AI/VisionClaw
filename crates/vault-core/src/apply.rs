@@ -31,7 +31,7 @@
 //!
 //! let proposal = PatchProposal::new(
 //!     Level::Content, "urn:ngm:class:x", "X", "why", "-a\n+b\n",
-//!     vec![], "process:vault/1.0", "g@1", "2026-12-01T00:00:00Z",
+//!     vec![], "process:vault/1.0", "g@1",
 //! );
 //! let case = case_id_for(&proposal);
 //! assert!(case.starts_with("vault-"));
@@ -1245,7 +1245,6 @@ mod tests {
             vec![],
             "process:vault/1.0",
             "visionGraph@abc1234",
-            "2026-12-30T00:00:00Z",
         )
     }
 
@@ -1768,7 +1767,6 @@ mod tests {
                 vec![],
                 "process:vault/1.0",
                 "g",
-                "2026-12-30T00:00:00Z",
             )
             .with_base(page_digest(Some(DRAFT)));
             let json = serde_json::to_string(&p).unwrap();
@@ -1795,7 +1793,6 @@ mod tests {
             vec![],
             "process:vault/1.0",
             "g",
-            "2026-12-30T00:00:00Z",
         )
         .with_base(page_digest(Some(DRAFT)));
         assert!(bind_request(&case_id_for(&p), &serde_json::to_string(&p).unwrap()).is_ok());
@@ -1809,7 +1806,6 @@ mod tests {
             vec![],
             "process:vault/1.0",
             "g",
-            "2026-12-30T00:00:00Z",
         )
         .with_kind(ProposalKind::Create)
         .with_base(PAGE_ABSENT);
