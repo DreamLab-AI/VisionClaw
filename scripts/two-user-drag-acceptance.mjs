@@ -4,7 +4,8 @@
 // Two connections to one backend, both of which drag. It checks that
 //   1. each drags a node of its own and both see both nodes where the hands are;
 //   2. a release by one leaves the other's hold alone;
-//   3. both take the same node: both see it in one place, and when one lets go it stays with the other;
+//   3. both take the same node: the first person keeps it and the second is told once; when the first
+//      lets go it is free, and the second has it only after taking it again (ADR-2169 item 15);
 //   4. a connection that drops leaves the other's hold alone;
 // and measures how much later the second person sees a movement than the first one does.
 //
@@ -100,15 +101,10 @@ class Hand {
   }
 }
 
-/**
- * After `event` the node is in `hand` and stays there while the hand says nothing. With `takesOver`
- * the hand first goes on for a moment: a server may give it the node only now.
- */
-async function outlives(name, people, hand, event, takesOver = false) {
-  if (!takesOver) hand.stop();
-  event();
-  if (takesOver) await sleep(300);
+/** After `event` the node is in `hand` and stays there while the hand says nothing. */
+async function outlives(name, people, hand, event) {
   hand.stop();
+  event();
   const seen = people.map((p) => p.log.length);
   await sleep(1000);
   const off = people.map((p, i) => {
@@ -168,19 +164,27 @@ try {
   // 2. One lets go.
   await outlives("the first hold outlives the second person's release", both, a, () => b.open());
 
-  // 3. The same node: the second person takes it too, a little beside the first.
+  // 3. The same node: the second person takes it too and goes elsewhere, while the first moves on.
+  const told = B.refusals.length;
+  const taken = A.log.length;
   b = new Hand(B, middle);
-  await b.move([0, reach / 2, 0], 500);
+  await Promise.all([a.move([reach / 2, 0, 0]), b.move([0, reach, 0])]);
   await sleep(500);
-  const settled = A.log.length;
-  await sleep(1500);
-  const apart = distance(A.pos.get(middle), B.pos.get(middle));
-  const hands = distance(a.at, b.at);
-  console.log(`INFO  two hands ${hands.toFixed(0)} apart on one node: the screens differ by ${apart.toFixed(2)}`);
-  const jumps = arrivals(A.log.slice(settled), middle).map((s) => distance(s.at, a.at) < distance(s.at, b.at));
-  const turns = jumps.filter((near, i) => i > 0 && near !== jumps[i - 1]).length;
-  check('a node with two hands stays with one of them', turns === 0, `${turns} changes of hand in ${jumps.length} positions`);
-  await outlives('when one lets go, it stays with the other', both, b, () => a.open(), true);
+  const refused = B.refusals.slice(told).filter((r) => r.nodeId === middle && r.requires === 'free_node');
+  check('the second person is told once that the node is taken', refused.length === 1, `told ${refused.length} times`);
+  together('a node with two hands stays with the first', both, a);
+  const steps = arrivals(A.log.slice(taken), middle);
+  const strayed = steps.filter((s) => distance(s.at, b.at) < distance(s.at, a.at)).length;
+  check('and never goes to the second on the way', steps.length > 0 && strayed === 0, `${strayed} of ${steps.length} positions`);
+  a.open();
+  await sleep(500);
+  const near = Math.min(...both.map((p) => distance(p.pos.get(middle), b.at)));
+  check('a refused hand does not get it by holding on', near > tolerance, `${near.toFixed(2)} away`);
+  b.open();
+  b = new Hand(B, middle);
+  await b.move([0, 0, reach / 2], 500);
+  await sleep(300);
+  together('when it is free the second person can take it', both, b);
 
   // 4. A connection drops.
   a = new Hand(A, far);

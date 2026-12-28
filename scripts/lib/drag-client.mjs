@@ -42,6 +42,7 @@ export class Client {
     this.frames = 0;
     this.authed = false;
     this.acks = [];
+    this.refusals = []; // the `data` of each layoutWriteRefused
     this.lastSequence = null;
   }
 
@@ -87,6 +88,7 @@ export class Client {
     }
     if (m.type === 'authenticate_success') this.authed = true;
     if (m.type === 'authenticate_error') console.error(`${this.name}: ${m.error}`);
+    if (m.type === 'layoutWriteRefused') this.refusals.push(m.data);
     if (typeof m.type === 'string' && m.type.startsWith('node')) this.acks.push({ t: now(), type: m.type });
   }
 
