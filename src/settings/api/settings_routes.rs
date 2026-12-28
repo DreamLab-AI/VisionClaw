@@ -9,7 +9,8 @@ use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
 use super::physics_commit::{
-    commit_gates, commit_physics, one_write_at_a_time, reset_physics, GateSinks, LivePhysics,
+    commit_gates, commit_physics, commit_rendering, one_write_at_a_time, reset_physics, GateSinks,
+    LivePhysics,
 };
 use crate::actors::messages::{
     BroadcastAudience, BroadcastMessage, ConfigureStream, ForceResumePhysics, GetSettings,
@@ -816,77 +817,17 @@ pub async fn update_rendering_settings(
         });
     }
 
-    match state.settings_addr.send(GetSettings).await {
-        Ok(Ok(mut full_settings)) => {
-            full_settings.visualisation.rendering = new_rendering.clone();
-            // Persist the document: `UpdateSettings` only replaces the actor's in-memory copy
-            // (AppFullSettings::save is a no-op since ADR-11), so without this row every
-            // lighting/background change was lost on the next restart.
-            let row = match serde_json::to_value(&new_rendering) {
-                Ok(json) => json,
-                Err(e) => {
-                    return HttpResponse::InternalServerError().json(ErrorResponse {
-                        error: format!("Failed to serialise rendering settings: {}", e),
-                    })
-                }
-            };
-            if let Err(e) = settings_repo
-                .set_setting(
-                    crate::adapters::sqlite_settings_repository::RENDERING_ROW,
-                    SettingValue::Json(row),
-                    Some("Rendering settings (lighting, background, AA, shadows)"),
-                )
-                .await
-            {
-                error!("Failed to persist rendering settings: {}", e);
-                return HttpResponse::InternalServerError().json(ErrorResponse {
-                    error: format!("Failed to persist rendering settings: {}", e),
-                });
-            }
-            match state
-                .settings_addr
-                .send(UpdateSettings {
-                    settings: full_settings,
-                })
-                .await
-            {
-                Ok(Ok(())) => {
-                    info!("Rendering settings updated successfully by {}", auth.pubkey);
-
-                    // ADR-2047: rendering settings (ambient light, shadows,
-                    // environment) are applied client-side, so other sessions
-                    // must be told. Now routed through the single emitter.
-                    broadcast_settings_change(&state, "rendering", &auth.pubkey);
-
-                    HttpResponse::Ok().json(&new_rendering)
-                }
-                Ok(Err(e)) => {
-                    error!("Failed to update rendering settings: {}", e);
-                    HttpResponse::InternalServerError().json(ErrorResponse {
-                        error: format!("Failed to update rendering settings: {}", e),
-                    })
-                }
-                Err(e) => {
-                    error!("Actor mailbox error: {}", e);
-                    HttpResponse::InternalServerError().json(ErrorResponse {
-                        error: format!("Actor communication error: {}", e),
-                    })
-                }
-            }
-        }
-        Ok(Err(e)) => {
-            error!("Failed to fetch current settings: {}", e);
-            HttpResponse::InternalServerError().json(ErrorResponse {
-                error: format!("Failed to fetch current settings: {}", e),
-            })
-        }
-        Err(e) => {
-            error!("Actor mailbox error: {}", e);
-            HttpResponse::InternalServerError().json(ErrorResponse {
-                error: format!("Actor communication error: {}", e),
-            })
-        }
+    if let Err(e) = commit_rendering(&settings_repo, &state.settings_addr, &new_rendering).await {
+        error!("Rendering settings not updated: {}", e);
+        return HttpResponse::InternalServerError().json(ErrorResponse { error: e });
     }
+    info!("Rendering settings updated successfully by {}", auth.pubkey);
+
+    // ADR-2047: rendering settings (ambient light, shadows, environment) are applied
+    // client-side, so other sessions must be told, through the single emitter.
+    broadcast_settings_change(&state, "rendering", &auth.pubkey);
+
+    HttpResponse::Ok().json(&new_rendering)
 }
 
 // ============================================================================
@@ -1095,6 +1036,9 @@ impl GateSinks for LiveGates<'_> {
 
     /// The stored physics, with what the gates overlay on it, to the force engine.
     async fn run(&self, gates: &QualityGateSettings) -> Result<(), String> {
+        // Until the engine has them: a physics write in between would be undone there. Not held
+        // around `commit_gates`, whose `set_layout` takes it too.
+        let _writing = one_write_at_a_time().await;
         let settings = self
             .state
             .settings_addr

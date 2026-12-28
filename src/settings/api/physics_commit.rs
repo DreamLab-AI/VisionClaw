@@ -10,12 +10,13 @@ use super::settings_routes::PhysicsPatchError;
 use crate::actors::messages::{GetSettings, UpdateSettings, UpdateSimulationParams};
 use crate::actors::OptimizedSettingsActor;
 use crate::adapters::SqliteSettingsRepository;
-use crate::config::PhysicsSettings;
+use crate::config::{PhysicsSettings, RenderingSettings};
 use crate::ports::settings_repository::{SettingValue, SettingsRepository};
 use visionclaw_domain::types::layout::LayoutMode;
 
 /// Held from reading the physics until they are written, or put back: of two writes at once, one
-/// would build on values that the other then takes back.
+/// would build on values that the other then takes back. Whoever puts the whole document back into
+/// the settings actor holds it too, since the physics are part of that document.
 pub(crate) async fn one_write_at_a_time() -> tokio::sync::MutexGuard<'static, ()> {
     static WRITING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     WRITING.lock().await
@@ -186,6 +187,36 @@ pub(crate) async fn hold_physics(
         .await
         .map_err(|e| e.to_string())?
         .map_err(|e| e.to_string())
+}
+
+/// Save the rendering settings and give them to the settings actor. The actor takes only whole
+/// documents and does not write them to the store, so the row is saved here.
+pub(crate) async fn commit_rendering(
+    repo: &SqliteSettingsRepository,
+    settings_addr: &Addr<OptimizedSettingsActor>,
+    rendering: &RenderingSettings,
+) -> Result<(), String> {
+    let row = serde_json::to_value(rendering)
+        .map_err(|e| format!("Failed to serialise rendering settings: {e}"))?;
+    let _writing = one_write_at_a_time().await;
+    let mut settings = settings_addr
+        .send(GetSettings)
+        .await
+        .map_err(|e| format!("Actor communication error: {e}"))?
+        .map_err(|e| format!("Failed to fetch current settings: {e}"))?;
+    settings.visualisation.rendering = rendering.clone();
+    repo.set_setting(
+        crate::adapters::sqlite_settings_repository::RENDERING_ROW,
+        SettingValue::Json(row),
+        Some("Rendering settings (lighting, background, AA, shadows)"),
+    )
+    .await
+    .map_err(|e| format!("Failed to persist rendering settings: {e}"))?;
+    settings_addr
+        .send(UpdateSettings { settings })
+        .await
+        .map_err(|e| format!("Actor communication error: {e}"))?
+        .map_err(|e| format!("Failed to update rendering settings: {e}"))
 }
 
 /// The running server's store, settings actor and force engine.
@@ -495,6 +526,50 @@ pub(crate) mod tests {
         assert!(!second.is_finished());
         drop(first);
         second.await.unwrap();
+    }
+
+    /// The rendering is saved as part of the whole document, physics included.
+    #[actix_web::test]
+    async fn a_rendering_save_keeps_the_physics_written_meanwhile() {
+        use actix::Actor;
+
+        let repo = std::sync::Arc::new(
+            SqliteSettingsRepository::open(std::path::Path::new(":memory:"))
+                .await
+                .expect("open in-memory repo"),
+        );
+        let settings = OptimizedSettingsActor::new(repo.clone())
+            .expect("settings actor")
+            .start();
+        let held = || async {
+            settings
+                .send(GetSettings)
+                .await
+                .unwrap()
+                .unwrap()
+                .visualisation
+        };
+        let mut rendering = held().await.rendering;
+        rendering.ambient_light_intensity += 0.25;
+
+        // A physics write is under way when the rendering save arrives.
+        let writing = one_write_at_a_time().await;
+        let save = actix_web::rt::spawn({
+            let (repo, settings, rendering) = (repo.clone(), settings.clone(), rendering.clone());
+            async move { commit_rendering(&repo, &settings, &rendering).await }
+        });
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        assert!(!save.is_finished(), "it did not wait for the physics write");
+        hold_physics(&settings, &physics(13.5)).await.unwrap();
+        drop(writing);
+        save.await.unwrap().unwrap();
+
+        let now = held().await;
+        assert_eq!(now.graphs.knowledge.physics.repel_k, 13.5);
+        assert_eq!(
+            now.rendering.ambient_light_intensity,
+            rendering.ambient_light_intensity
+        );
     }
 
     /// With the real store, settings actor and force actor, which refuses a negative repulsion.
