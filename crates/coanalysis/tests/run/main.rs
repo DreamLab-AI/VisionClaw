@@ -3,6 +3,7 @@
 
 mod git;
 mod rehearsal;
+mod trace;
 
 use std::path::Path;
 

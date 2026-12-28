@@ -546,6 +546,14 @@ fn shuffles(out: &mut String, s: &Shuffled) {
         ],
         rows,
     );
+    let _ = writeln!(
+        out,
+        "\nThe mark \"a trace of how the corpus was made\" is decided by {}: {}. Version *eligible \
+         links*: {}.",
+        s.trace_decided_by,
+        if s.trace { "marked" } else { "not marked" },
+        s.eligible_note
+    );
     let u = &s.unbalanced;
     let _ = writeln!(
         out,

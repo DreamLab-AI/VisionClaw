@@ -415,9 +415,21 @@ pub struct Shuffled {
     pub shuffles: Vec<ShuffleSummary>,
     /// Section 8.4.
     pub unbalanced: Unbalanced,
-    /// The mark *trace of how the corpus was made*.
+    /// The mark *trace of how the corpus was made*: SN vanishes under S3 in the
+    /// version [`TRACE_DECIDED_BY`].
     pub trace: bool,
+    /// [`TRACE_DECIDED_BY`].
+    pub trace_decided_by: &'static str,
+    /// [`ELIGIBLE_NOTE`].
+    pub eligible_note: &'static str,
 }
+
+/// The version that decides the mark *trace of how the corpus was made*
+/// (Deviation D2).
+pub const TRACE_DECIDED_BY: &str = "all links under S3";
+/// What the reports say of the version *eligible links* (Deviation D2).
+pub const ELIGIBLE_NOTE: &str = "not used for the mark: biased downwards by the derivability rule \
+                                 (see Deviation D2)";
 
 /// Chain traces and AUCs, for the private folder (section 15).
 #[derive(Debug, Clone, Serialize)]
@@ -637,11 +649,9 @@ pub fn shuffle_all(
         });
         traces.extend(chains);
     }
-    let vanishes = |a: &Against| a.sn.label == Some(AgainstShuffle::Vanishes);
     let trace = shuffles
         .iter()
-        .filter(|s| s.shuffle == "S3")
-        .any(|s| vanishes(&s.all) || vanishes(&s.eligible));
+        .any(|s| s.shuffle == "S3" && s.all.sn.label == Some(AgainstShuffle::Vanishes));
     let unbalanced = unbalanced(&procedure, &graph, &replaced.linked, seeds, effort)?;
     let shuffled = Shuffled {
         all: all.version,
@@ -651,6 +661,8 @@ pub fn shuffle_all(
         shuffles,
         unbalanced,
         trace,
+        trace_decided_by: TRACE_DECIDED_BY,
+        eligible_note: ELIGIBLE_NOTE,
     };
     Ok((shuffled, traces))
 }
