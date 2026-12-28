@@ -879,3 +879,45 @@ func test_a_staged_plan_gives_the_volume_its_stage() -> void:
 	assert_eq(SplatVolume.stage_from_plan({"staged": true, "metres_per_unit": 0.0, "focus": Vector3.ZERO}, content), {}, "no scale")
 	assert_eq(SplatVolume.stage_from_plan({"staged": true, "metres_per_unit": 1.0, "focus": Vector3(0.0, 99.0, 0.0)}, content), {}, "focus outside")
 
+
+
+func _drawn_at_tier_three() -> Dictionary:
+	var s := _scene(3)
+	var sv: Node3D = s["sv"]
+	_climb(sv, 3)
+	_load(sv)
+	_until(sv, func() -> bool: return sv.loaded_tier == 3 and sv.is_drawing() and not sv.is_fading(), "tier 3 drawn")
+	return s
+
+
+func test_a_grant_that_falls_during_a_load_dims_and_neither_vanishes_nor_flashes_back() -> void:
+	var s := _drawn_at_tier_three()
+	var sv: Node3D = s["sv"]
+	sv.phase = SplatVolume.Phase.DOWNLOADING # another load is on its way
+	s["pass"].caps = {"splat_tier": 1}
+	var last := 1.0
+	for i: int in ceili(SplatVolume.EASE_SEC / DT) + 2:
+		sv.update_splat(DT)
+		if i == 0:
+			assert_true(sv.is_drawing(), "it does not vanish")
+		assert_lte(sv.fade_alpha, last, "and it only gets darker")
+		last = sv.fade_alpha
+	assert_eq(sv.fade_alpha, 0.0)
+
+
+func test_a_grant_that_comes_back_mid_dim_brightens_from_where_it_was() -> void:
+	var s := _drawn_at_tier_three()
+	var sv: Node3D = s["sv"]
+	sv.phase = SplatVolume.Phase.DOWNLOADING
+	s["pass"].caps = {"splat_tier": 1}
+	sv.update_splat(DT)
+	sv.update_splat(DT)
+	var dimmed: float = sv.fade_alpha
+	assert_between(dimmed, 0.01, 0.99, "precondition: part way")
+	s["pass"].caps = {"splat_tier": 3}
+	sv.update_splat(DT)
+	assert_between(sv.fade_alpha, dimmed, 1.0)
+	assert_lt(sv.fade_alpha - dimmed, 0.5, "no jump")
+	for _i: int in ceili(SplatVolume.EASE_SEC / DT) + 2:
+		sv.update_splat(DT)
+	assert_eq(sv.fade_alpha, 1.0)

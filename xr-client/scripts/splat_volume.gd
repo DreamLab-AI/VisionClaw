@@ -525,15 +525,23 @@ func update_splat(delta: float) -> void:
 
 
 func _manage_tier() -> void:
-	if phase == Phase.READY and loaded_tier > _granted:
+	if loaded_tier > _granted:
 		# What is above the grant goes dark at once, through the dim of a tier change
-		# (decision 9). The smaller variant loads meanwhile (the cache usually has it).
+		# (decision 9), whatever a load is doing. The smaller variant loads meanwhile
+		# (the cache usually has it); one too large that is waiting to land is let go.
 		if _fade != Fade.DOWN:
 			_fade = Fade.DOWN
 			_fade_t = 0.0
-		if _loader != null and not _listing_json.is_empty():
+		if not _pending.is_empty() and _pending_tier > _granted:
+			_pending = {}
+		if phase == Phase.READY and _pending.is_empty() and _loader != null and not _listing_json.is_empty():
 			_start_load(_granted)
-	elif phase == Phase.READY and loaded_tier < _granted and _fade == Fade.NONE:
+		return
+	if _fade == Fade.DOWN and _pending.is_empty():
+		# The grant came back before anything smaller landed: up again from where the dim is.
+		_fade = Fade.IN
+		_fade_t = (0.5 - sin(asin(1.0 - 2.0 * fade_alpha) / 3.0)) * _fade_half()
+	if phase == Phase.READY and loaded_tier < _granted and _fade == Fade.NONE:
 		_start_load(_granted)
 
 
