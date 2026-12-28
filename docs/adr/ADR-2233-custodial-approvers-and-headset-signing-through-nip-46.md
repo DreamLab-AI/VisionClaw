@@ -631,3 +631,7 @@ The forum relay refuses a kind-31403 signed after its proposal's `stale_after` (
 ## Amendment, 2026-12-28: informational items of item 10.5, and the drive under test
 
 The subject of a row whose body cannot be read is no longer picked again each cycle. The test-only store methods are already compiled for tests only. What remains of that item is the admission divergence, which stays a residual to accept knowingly. The drive's application step is now a function of its own (`apply_approved`), so tests run what the actor runs: an approval recorded by the relay intake, one recorded by the decide route, and one the store refused (no pull request).
+
+## Amendment, 2026-12-28: the property test is extended
+
+The test now generates a supersession signed while the server is down, read back by the next boot's catch-up before the gate opens; a boot whose catch-up fails, leaving the gate shut; and a refused second successor kept by an earlier version without its case being moved. The sibling oracle is computed from the raw rows: every successor received of any node of the case's tree, approval-class by the model's own literal. For the legacy sibling the old status may remain (register VC-H-0782); the case still may not move towards application.

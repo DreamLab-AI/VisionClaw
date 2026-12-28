@@ -231,12 +231,22 @@ enum Ev {
     /// fails (a store error), so only the forum's verdict stands between the
     /// case and its pull request.
     OpenPrUnrecorded(usize),
+    /// A higher role supersedes the outcome in force on the forum while this
+    /// server is down (`true` = approve): the relay holds it, and the next
+    /// boot's catch-up reads it back before the gate opens.
+    SignedWhileDown(usize, bool),
+    /// A new process whose store reconciliation succeeds and whose relay
+    /// catch-up does not: the gate stays shut until a later boot or retry.
+    RestartRelayDown,
+    /// A second successor an earlier version refused and kept in the inbox
+    /// without moving its case (`true` = approve); a new process starts.
+    LegacyRefusedSibling(usize, bool),
 }
 
 fn random_event(rng: &mut StdRng) -> Ev {
     let s = rng.gen_range(0..BASES.len());
     let b = rng.gen_bool(0.5);
-    match rng.gen_range(0..48) {
+    match rng.gen_range(0..53) {
         0 | 1 => Ev::Open(s),
         2 | 3 => Ev::Approve(s),
         4 => Ev::Reject(s),
@@ -295,7 +305,10 @@ fn random_event(rng: &mut StdRng) -> Ev {
         41 | 42 => Ev::OpenPrUnrecorded(s),
         43 | 44 => Ev::Hold(s),
         45 | 46 => Ev::Anew(s),
-        _ => Ev::AutoRelease,
+        47 => Ev::AutoRelease,
+        48 | 49 => Ev::SignedWhileDown(s, b),
+        50 => Ev::RestartRelayDown,
+        _ => Ev::LegacyRefusedSibling(s, b),
     }
 }
 
@@ -349,6 +362,12 @@ struct Model {
     /// stored it: (event id, the link it supersedes or `None` for the
     /// first-order decision, action), in the order stored.
     forum: HashMap<String, Vec<(String, Option<String>, String)>>,
+    /// Supersessions signed while the server was down, not yet read back.
+    while_down: Vec<StoredSupersession>,
+    /// Cases given a legacy refused sibling: an earlier version left their
+    /// status as it was, which this code does not rewrite. They still may
+    /// not move towards application.
+    legacy_sibling: HashSet<String>,
 }
 
 impl Model {
@@ -558,6 +577,42 @@ async fn settle(repo: &SqliteEnrichmentRepository, m: &mut Model) {
         };
         deliver(repo, m, s, p.received_at_ms).await;
     }
+}
+
+/// The second half of a boot, after the store's own reconciliation: what was
+/// signed while the server was down is read back from the relay and run
+/// through the intake, in signed order, and only then does the gate open.
+/// Whatever names a decision this store holds must have been taken in,
+/// recorded or refused.
+async fn catch_up(repo: &SqliteEnrichmentRepository, m: &mut Model) -> Result<(), String> {
+    for s in std::mem::take(&mut m.while_down) {
+        let (case_id, id, target) = (
+            s.case_id.clone(),
+            s.superseding_event_id.clone(),
+            s.superseded_event_id.clone(),
+        );
+        record_delivered(repo, m, s).await;
+        let decisions = repo.decisions_for(&case_id).await.unwrap();
+        let recorded = repo.supersessions(Some(&case_id)).await.unwrap();
+        let known = decisions
+            .iter()
+            .any(|d| d.decision_event_id.as_deref() == Some(target.as_str()))
+            || recorded.iter().any(|r| r.superseding_event_id == target);
+        let taken = recorded.iter().any(|r| r.superseding_event_id == id)
+            || repo
+                .supersession_inbox(Some("refused"))
+                .await
+                .unwrap()
+                .iter()
+                .any(|r| r.superseding_event_id == id);
+        if known && !taken {
+            return Err(format!(
+                "boot: {id} on {case_id}, signed while down, was not taken in by the catch-up"
+            ));
+        }
+    }
+    m.gate_open = true;
+    Ok(())
 }
 
 /// The actor's sequence immediately before the pull request (the
@@ -1082,7 +1137,7 @@ async fn step(repo: &SqliteEnrichmentRepository, m: &mut Model, ev: Ev) -> Resul
                     .await
                     .map_err(|e| format!("boot failed: {e}"))?;
             }
-            m.gate_open = true;
+            catch_up(repo, m).await?;
             // F5: after boot no case is `applying` under another process's
             // claim, whatever this process's clock reads.
             for p in PREFIXES {
@@ -1133,7 +1188,7 @@ async fn step(repo: &SqliteEnrichmentRepository, m: &mut Model, ev: Ev) -> Resul
                         .await
                         .map_err(|e| format!("F6: the retried boot failed: {e}"))?;
                 }
-                m.gate_open = true;
+                catch_up(repo, m).await?;
                 // The retry did what the failed boot could not.
                 for p in PREFIXES {
                     for c in repo.cases_with_prefix(p).await.unwrap() {
@@ -1445,6 +1500,72 @@ async fn step(repo: &SqliteEnrichmentRepository, m: &mut Model, ev: Ev) -> Resul
                 m.gate_open = false;
             }
         }
+        Ev::SignedWhileDown(s, approve) => {
+            if let Some(c) = latest(repo, subject(s)).await {
+                if let Some((target, _, _)) = m.forum_chain(&c.case_id).last().cloned() {
+                    let id = m.next_id();
+                    let action = if approve { "approve" } else { "reject" };
+                    m.forum_take(&c.case_id, &id, Some(&target), action);
+                    let signed_at_s = now_s() + m.counter as i64;
+                    m.while_down.push(StoredSupersession {
+                        superseding_event_id: id,
+                        case_id: c.case_id.clone(),
+                        superseded_event_id: target,
+                        superseded_outcome: String::new(),
+                        superseded_signer: None,
+                        signer: m.higher.public_key().to_hex(),
+                        approver_label: Some("human".into()),
+                        action: action.into(),
+                        reasoning: Some("second review".into()),
+                        signed_at_s,
+                        recorded_at_ms: now_ms(),
+                        authority: "forum-higher-role".into(),
+                        effect: SupersessionEffect::Recorded,
+                        case_status: String::new(),
+                    });
+                }
+            }
+        }
+        Ev::RestartRelayDown => {
+            m.marker = ProcessMarker::fresh(now_ms() + 1);
+            m.gate_open = false;
+            for p in PREFIXES {
+                crate::actors::case_application::reconcile_at_boot_as(repo, p, &m.marker)
+                    .await
+                    .map_err(|e| format!("boot failed: {e}"))?;
+            }
+        }
+        Ev::LegacyRefusedSibling(s, approve) => {
+            if let Some(c) = latest(repo, subject(s)).await {
+                let recorded = repo.supersessions(Some(&c.case_id)).await.unwrap();
+                // A second successor needs a first one.
+                if let Some(first) = recorded.first() {
+                    let id = m.next_id();
+                    let action = if approve { "approve" } else { "reject" };
+                    rusqlite::Connection::open(&m.db)
+                        .unwrap()
+                        .execute(
+                            "INSERT INTO enrichment_supersession_inbox
+                                 (superseding_event_id, case_id, superseded_event_id,
+                                  event_json, signed_at_s, received_at_ms, state, reason)
+                             VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'refused', ?7)",
+                            rusqlite::params![
+                                id,
+                                c.case_id,
+                                first.superseded_event_id,
+                                event_json(&id, action),
+                                now_s(),
+                                now_ms(),
+                                "second_successor: kept by an earlier version"
+                            ],
+                        )
+                        .unwrap();
+                    m.legacy_sibling.insert(c.case_id.clone());
+                    m.marker = ProcessMarker::fresh(now_ms() + 1);
+                    m.gate_open = false;
+                }
+            }
+        }
         Ev::MalformedRow => {
             m.counter += 1;
             repo.insert_raw_case(
@@ -1504,65 +1625,77 @@ async fn step(repo: &SqliteEnrichmentRepository, m: &mut Model, ev: Ev) -> Resul
     invariants(repo, m).await
 }
 
-/// Whether the decision that decided `case_id` or any supersession on the
-/// walk from it is not approval-class, judged here from the raw rows and
-/// independently of [`super::lifecycle::OUTCOME_IN_FORCE_SQL`]: the root is
-/// the case's signed decision; each step follows the successor of the
-/// current link (there is one: see [`invariants`], F3); each action is
-/// classified whole, as signed. A link with a sibling refused
-/// as a second successor whose kept action is not approval-class counts as a
-/// refusal too (the forum may have kept that one). `None` when
-/// no signed decision is recorded.
+/// Which signed actions approve, in the model's own words: the two of the
+/// contract's vocabulary that do, matched whole, as signed.
+fn model_approves(action: &str) -> bool {
+    action == "approve" || action == "promote"
+}
+
+/// Whether anything in the case's tree is not an approval, computed from the
+/// raw rows alone, not from [`super::lifecycle::OUTCOME_IN_FORCE_SQL`] or the
+/// rule for which successor stands: the root is the case's signed decision,
+/// and every successor ever received of any node of the tree belongs to it,
+/// whether it was recorded or refused (the forum may have kept that one).
+/// Parked supersessions are not received by the case yet. `None` when no
+/// signed decision is recorded.
 async fn chain_has_refusal(repo: &SqliteEnrichmentRepository, case_id: &str) -> Option<bool> {
-    use super::status_for_outcome;
     let decisions = repo.decisions_for(case_id).await.unwrap();
     let root = decisions.iter().find(|d| d.decision_event_id.is_some())?;
-    let sups = repo.supersessions(Some(case_id)).await.unwrap();
-    let mut refused = status_for_outcome(&root.outcome) != "approved";
-    let mut current = root.decision_event_id.clone().unwrap();
-    let mut links = vec![current.clone()];
-    for _ in 0..=sups.len() {
-        let Some(next) = sups
-            .iter()
-            .filter(|s| s.superseded_event_id == current)
-            .min_by(|a, b| {
-                (a.recorded_at_ms, &a.superseding_event_id)
-                    .cmp(&(b.recorded_at_ms, &b.superseding_event_id))
+    // (superseded, superseding, action) of every successor received.
+    let mut received: Vec<(String, String, Option<String>)> = repo
+        .supersessions(Some(case_id))
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|s| {
+            (
+                s.superseded_event_id,
+                s.superseding_event_id,
+                Some(s.action),
+            )
+        })
+        .collect();
+    received.extend(
+        repo.supersession_inbox(Some("refused"))
+            .await
+            .unwrap()
+            .into_iter()
+            .filter(|r| r.case_id == case_id)
+            .filter(|r| {
+                r.reason
+                    .as_deref()
+                    .is_some_and(|why| why.starts_with("second_successor:"))
             })
-        else {
-            break;
-        };
-        refused |= status_for_outcome(&next.action) != "approved";
-        current = next.superseding_event_id.clone();
-        links.push(current.clone());
-    }
-    for r in repo.supersession_inbox(Some("refused")).await.unwrap() {
-        if r.case_id == case_id
-            && r.reason
-                .as_deref()
-                .is_some_and(|w| w.starts_with("second_successor:"))
-            && links.contains(&r.superseded_event_id)
-            && action_of(&r.event_json).map_or(true, |a| status_for_outcome(&a) != "approved")
-        {
-            refused = true;
+            .map(|r| {
+                let action = action_of(&r.event_json);
+                (r.superseded_event_id, r.superseding_event_id, action)
+            }),
+    );
+    let mut tree = vec![root.decision_event_id.clone().unwrap()];
+    let mut refused = !model_approves(&root.outcome);
+    let mut next = 0;
+    while next < tree.len() {
+        for (superseded, superseding, action) in &received {
+            if *superseded == tree[next] && !tree.contains(superseding) {
+                refused |= !action.as_deref().is_some_and(model_approves);
+                tree.push(superseding.clone());
+            }
         }
+        next += 1;
     }
     Some(refused)
 }
 
 /// Whether `case_id` may be applied, judged from the raw rows
 /// (replacing the store's own `permits_application` as the I1 oracle): its
-/// signed decision is an attributed approval, and nothing on its chain, nor
-/// a refused sibling of a link, is anything else.
+/// signed decision is attributed, and nothing in its tree is anything but an
+/// approval.
 async fn independent_permits(repo: &SqliteEnrichmentRepository, case_id: &str) -> bool {
-    use super::status_for_outcome;
     let decisions = repo.decisions_for(case_id).await.unwrap();
     let Some(root) = decisions.iter().find(|d| d.decision_event_id.is_some()) else {
         return false;
     };
-    root.attributed
-        && status_for_outcome(&root.outcome) == "approved"
-        && chain_has_refusal(repo, case_id).await == Some(false)
+    root.attributed && chain_has_refusal(repo, case_id).await == Some(false)
 }
 
 /// F2: once a case's chain has passed through a
@@ -1612,7 +1745,10 @@ async fn reinstatement_invariant(
             // tracks it (`elevating`); the gate is shut meanwhile.
             let awaiting_boot =
                 c.status == "approved" && m.legacy_pr.contains(&c.case_id) && !m.gate_open;
-            if matches!(c.status.as_str(), "approved" | "failed") && !awaiting_boot {
+            if matches!(c.status.as_str(), "approved" | "failed")
+                && !awaiting_boot
+                && !m.legacy_sibling.contains(&c.case_id)
+            {
                 return Err(format!(
                     "F2: {} is {} with a refusal on its chain",
                     c.case_id, c.status
@@ -1649,6 +1785,7 @@ async fn invariants(repo: &SqliteEnrichmentRepository, m: &Model) -> Result<(), 
             state == CaseState::Approved && m.legacy_pr.contains(&c.case_id) && !m.gate_open;
         if matches!(state, CaseState::Approved | CaseState::Failed)
             && !awaiting_boot
+            && !m.legacy_sibling.contains(&c.case_id)
             && !independent_permits(repo, &c.case_id).await
         {
             let f = repo.outcome_in_force(&c.case_id).await.unwrap();
@@ -1843,6 +1980,8 @@ async fn run(events: &[Ev]) -> Result<(), (usize, String)> {
         legacy_pr: HashSet::new(),
         legacy_elevating: HashSet::new(),
         forum: HashMap::new(),
+        while_down: Vec::new(),
+        legacy_sibling: HashSet::new(),
     };
     for (i, ev) in events.iter().enumerate() {
         m.step = i;
@@ -1873,6 +2012,30 @@ async fn shrink(mut events: Vec<Ev>) -> (Vec<Ev>, String) {
 /// The sequences the reviewer replayed, always run first.
 fn reviewer_sequences() -> Vec<Vec<Ev>> {
     vec![
+        // A rejection signed while down is read back before anything applies,
+        // with the relay first unreachable.
+        vec![
+            Ev::Open(0),
+            Ev::Approve(0),
+            Ev::SignedWhileDown(0, false),
+            Ev::RestartRelayDown,
+            Ev::Claim(0),
+            Ev::OpenPr(0),
+            Ev::ReconcileRetry,
+            Ev::Claim(0),
+            Ev::OpenPr(0),
+        ],
+        // A refused sibling an earlier version kept bars the application.
+        vec![
+            Ev::Open(1),
+            Ev::Approve(1),
+            Ev::SupersedeOriginal(1, true),
+            Ev::LegacyRefusedSibling(1, false),
+            Ev::Restart,
+            Ev::Claim(1),
+            Ev::OpenPr(1),
+            Ev::Retry(1),
+        ],
         // H1 path 1: approve, claim, fail, a higher role rejects, retry, claim, PR.
         vec![
             Ev::Open(0),
