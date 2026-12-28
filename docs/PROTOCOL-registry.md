@@ -1,10 +1,11 @@
 ---
 title: Protocol Registry — Wire Frames, Endpoints & Version Policy
 doc_id: VC-PROTOCOL
-version: 0.1.52
+version: 0.1.53
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.53 (2026-12-28): the routes of `/api/candidates` (ADR-2281, proposed), mounted only while `CO_ANALYSIS_EXPERIMENT` is on, and an invariant that nothing about candidates is announced. No frame changes."
   - "0.1.52 (2026-12-28): three routes that answer success and change nothing, and three layout writes that rely on the gate alone, are listed as open items; an unassigned signer is a Viewer, not an Editor (external review of 2026-12-28). No frame or endpoint changed."
   - "0.1.51 (2026-12-28): two connections that hold the same node: the first keeps it, no longer the last (ADR-2169 item 15). `layoutWriteRefused` gains `requires: free_node`, additive."
   - "0.1.50 (2026-12-28): `/ws/mcp-relay` and `/api/multi-mcp/ws` are withdrawn (ADR-2238); they answer 410 and upgrade nobody."
@@ -390,6 +391,13 @@ Routes registered in `src/api_routes.rs:48-92` (`configure_root`):
 | `/api/memory-flash`, `/api/memory-flash/batch` | POST | central `/api` policy | `{key, namespace?, action?, agentId?}` (batch: `{events: [...]}`) → `memory_flash` text frame `{type, data: {key, namespace, action, timestamp, agentId?}}` to the sessions that may read the memory cloud (power users; the frame carries the memory key, ADR-2136); `agentId` (an agent wire id, flag bits allowed) is relayed only when given and names the agent the clients drift towards the memory cloud (ADR-2135) |
 | `/api/analytics/cycles[?edgeType=<type>\|all]` | GET | public read inside the `/analytics` scope (`mutations_only`) | `{nodeCount, edgeCount, edgeFilter, cyclicNodeIds, components}`; default = edges asserting subClassOf (`Edge::asserts_subsumption`, the DAG ranker's predicate); `layout::scc` shared with the CPU layout engine (ADR-2138) |
 | `/api/analytics/communities/labels` | GET | public read inside the `/analytics` scope (`mutations_only`); `OptionalAuth`, computed over `caller_view` | `{generation, communities:[{communityId, stableId, size, coreSize, coreIds[], label, terms[], domainMix[{domain,share}], crossDomain, exemplars[{id,label}], hasHull}], lastRun?}`. Optional `lastRun` `{algorithm, resolution, modularity, accepted, communityCount, unassignedCount, computedAt, executionPath}` describes the detection run; it is absent from servers that do not record one, so a client must not require it. `communityId` is the wire `community_id` (offset 44) of the run the client holds; `generation` counts detection runs since start and `size` is the caller's own member count, so a client applies an entry only when `size` equals its local count for that id and ignores a response older than the one applied. `coreIds` are the members whose 15 nearest layout neighbours are >=50% the same community (topology fallback when positions are unusable); `hasHull` is `coreSize > 5`. Labels: c-TF-IDF over member label+definition (English plural stemming, uni+bigrams, top 3). 20 s per-(generation, caller) cache (ADR-2206) |
+| `/api/candidates[?after=<id>&limit=<n>]` | GET | signed by a person's own key, a session key bound to it or a headset paired with it; that person has a **stored** role of Editor or above (`candidate_caller.rs`), regardless of `RBAC_PUBLIC_READS` | ADR-2281, proposed. The questions, sorted by identifier; `limit` 20, at most 50; `more`, never a total. Without `CO_ANALYSIS_EXPERIMENT`, and always in production, no route of `/api/candidates` is mounted. Whoever may not use them gets the 404 of an unknown route |
+| `/api/candidates/{id}` | GET | as above | `CandidateReply`: `blind` until the caller has given a verdict, then `revealed`. Unknown, erased and hidden are the same 404 |
+| `/api/candidates/{id}/verdicts` | POST | as above, `payload` tag required (else 401); a private room only if on its list (else 403) | `{verdict, basis, revision?, room?}`; answers the revealed form. 409 for a second blind verdict, a revision without one, or a `basis` that a newer run has replaced, the last with the candidate as it is now |
+| `/api/candidates/{id}/proposal` | GET | as above, and the caller's latest verdict is `worth-pursuing` (else 409) | `ProposalDraft`, input for `vault propose`. The server posts nothing |
+| `/api/candidates/verdicts/mine` | DELETE | as above | erases the caller's verdicts; 204 |
+| `/api/candidates/verdicts/{pubkey}` | DELETE | as above, stored role Admin or above (else 403) | erases a person's verdicts; 204 |
+| `/api/candidates/runs` | POST | as above, stored role Admin or above, `payload` tag required | loads a bundle of a made-up corpus, all or nothing, at most 2 MiB; 204. A refused one is answered 422 with a fixed code and nothing of its text |
 
 **RBAC posture (open by *deployment*, fail-closed in code).** `RbacGate` middleware enforces
 Owner>Admin>Editor>Viewer on NIP-98 pubkeys. The enforcement code **fails closed**:
@@ -579,6 +587,8 @@ Current-state tables and Invariants are untouched.
   basis and scale as the snapshot it names (ADR-2136).
 - Namespaces in `MEMORY_CLOUD_EXCLUDE_NAMESPACES` (default `personal-context`) never appear in any
   memory-cloud response, and the private memory-cloud reads never drop below `PowerUser`.
+- Nothing about co-analysis candidates is sent on a socket or as a broker event (ADR-2280, ADR-2281). They are asked
+  for over HTTP, and each answer is checked against what is public at that moment.
 
 ## Change process
 

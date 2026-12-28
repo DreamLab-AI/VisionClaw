@@ -1,9 +1,10 @@
 ---
 title: Security Profiles & Flag Matrix
 doc_id: VC-SECURITY
-version: 0.1.21
+version: 0.1.22
 status: draft-for-ratification
 changelog:
+  - "0.1.22 (2026-12-28): `CO_ANALYSIS_EXPERIMENT` in the flag matrix (ADR-2279, proposed): off by default, and off in production whatever its value."
   - "0.1.21 (2026-12-28): the start checks the two pins it skipped: a declared profile needs `APP_ENV=production` and keeps `personal-context` out of the memory cloud. The profile is judged before any store is opened."
   - "0.1.20 (2026-12-25): a task spoken in a headset is proposed and confirmed at the server, and signed by the person (ADR-2262, proposed)."
   - "0.1.19 (2026-12-26): a decision must be signed unless the setting says no, and the proxy keeps the port on every route (ADR-2274); three questions are answered."
@@ -54,6 +55,7 @@ shipped posture — that gap is called out in Known divergences.
 | `RBAC_ALLOW_OWNERLESS` | Permit boot with no Owner assigned in the role store | **OFF** (fail-closed: refuses to start, exit on no Owner) | `src/main.rs:746-768`, `src/services/role_store.rs:33` |
 | `PUBKEY_VISIBILITY_FILTER` | ADR-060 drop-set: strip private nodes not owned by the session pubkey from the wire frame | **ON** (secure-by-default; only explicit `0`/`false`/`off`/`no` disables) | `crates/visionclaw-domain/src/utils/visibility_filter.rs:31-55` (env constant `:31`, `parse_visibility_flag` `:34`, memoised `filter_enabled` `:46`; moved out of `position_updates.rs` by the visibility-filter extraction) |
 | `PRESENCE_ADMIT_ANY_KEY` | ADR-2236: opens the presence rooms that are not private to any key, for a demonstration | **OFF** (fail-closed: only `1` or `true` opens; a room admits keys with a role) | `src/services/room_admission.rs` |
+| `CO_ANALYSIS_EXPERIMENT` | ADR-2279: co-analysis candidates, an experiment whose methods have not passed their test | **OFF** (only `1` or `true` opens; ignored, and logged once, wherever `production_determination()` says production) | `src/config/co_analysis.rs` |
 | `RBAC_GATE_MODE` | `report` downgrades `/api` denials to logs instead of 401/403 | **enforce** (`report` refuses to activate in release without dated `RBAC_REPORT_MODE_ACK`) | `src/middleware/rbac_gate.rs:83-125` |
 | `SETTINGS_AUTH_BYPASS` | Legacy dev auth bypass | Codepath `#[cfg]`-stripped in release; **presence hard-fails boot** (exit 2) | `src/main.rs:105-150` |
 | `VISIONCLAW_DEV_MODE` | **ADR-2039** LAN-local full auth bypass: in dev/`dev-auth` builds, `=1`/`true` grants dev-admin (`dev-mode-local-admin`) to **every** request — no NIP-98/token/peer check — across REST (`verify_access`), settings extractor, and WS handshake. Peer-agnostic by design (Docker SNAT hides origin). | **OFF by default** (`${VISIONCLAW_DEV_MODE:-0}` in the `dev` service only; opt in with `VISIONCLAW_DEV_MODE=1`, ADR-2039 as accepted on 2026-11-16); codepath `#[cfg]`-stripped in release and **presence hard-fails boot** (exit 2). Loud boot banner when armed. | `src/utils/auth.rs` (`dev_full_bypass_active`), `src/main.rs:105-150` |

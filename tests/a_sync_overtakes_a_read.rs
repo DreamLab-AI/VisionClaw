@@ -114,7 +114,7 @@ async fn whoever_is_overtaken_asks_again_over_http_and_over_the_socket() {
             .app_data(web::Data::new(NostrService::new()))
             .app_data(web::Data::new(state.graph_service_addr.clone()))
             .app_data(state.feature_access.clone())
-            .configure(|cfg| api_routes::mount(cfg, graph_export.clone(), limit.clone()))
+            .configure(|cfg| api_routes::mount(cfg, graph_export.clone(), limit.clone(), None))
     });
     let server = server.workers(1).bind(("127.0.0.1", 0)).unwrap();
     let at = format!("127.0.0.1:{}", server.addrs()[0].port());

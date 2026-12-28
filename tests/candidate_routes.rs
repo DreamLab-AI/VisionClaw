@@ -1,0 +1,1041 @@
+//! The candidate routes as the server mounts them (ADR-2281): who may use them, what they say
+//! before and after the caller's own verdict, and that whatever is left out leaves no sign.
+//!
+//! The corpus, the graph and the people are made up. A test has its own stores; the role store is
+//! one for the process, so every test makes new keys.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
+
+use actix::{Actor, ActorContext};
+use actix_web::http::{Method, StatusCode};
+use actix_web::{test, web, App};
+use nostr_sdk::prelude::Keys;
+use serde_json::{json, Value};
+use tokio::sync::OnceCell;
+
+use visionclaw_candidate::*;
+use visionclaw_domain::models::{graph::GraphData, node::Node};
+use visionclaw_server::actors::graph_service_supervisor::GraphServiceSupervisor;
+use visionclaw_server::actors::messages::ReloadGraphFromDatabase;
+use visionclaw_server::adapters::sqlite_candidate_repository::CANDIDATES_DB;
+use visionclaw_server::adapters::sqlite_settings_repository::SqliteSettingsRepository;
+use visionclaw_server::adapters::{
+    OxigraphGraphRepository, SqliteCandidateRepository, SqliteShareRepository,
+};
+use visionclaw_server::handlers::candidate_handler::{CoAnalysis, CoAnalysisParts};
+use visionclaw_server::handlers::graph_export_handler::GraphExportHandler;
+use visionclaw_server::middleware::SignedBody;
+use visionclaw_server::models::rbac::UserRole;
+use visionclaw_server::ports::knowledge_graph_repository::KnowledgeGraphRepository;
+use visionclaw_server::services::corpus_source::LocalDirectorySource;
+use visionclaw_server::services::headset_signer::HeadsetSigner;
+use visionclaw_server::services::nostr_service::NostrService;
+use visionclaw_server::services::role_store::{set_global_role_store, RoleStore};
+use visionclaw_server::services::room_admission::{ConfiguredRoomAdmission, PresenceRoomSettings};
+use visionclaw_server::utils::auth::nip98_request_url;
+use visionclaw_server::utils::nip98::{build_auth_header, generate_nip98_token, Nip98Config};
+use visionclaw_server::{api_routes, handlers};
+
+/// In every field of a finding that can hold a text, and nowhere else.
+const CANARY: &str = "planted-canary";
+/// The score, as it is written in JSON.
+const SCORE: f64 = 0.8125;
+const PRIVATE_ROOM: &str = "urn:visionclaw:room:sha256-12-0123456789ab";
+const OPEN_ROOM: &str = "urn:visionclaw:room:sha256-12-ba9876543210";
+
+static NONCE: AtomicUsize = AtomicUsize::new(0);
+static ROLES: OnceCell<Arc<RoleStore>> = OnceCell::const_new();
+
+async fn roles() -> Arc<RoleStore> {
+    let made = ROLES.get_or_init(|| async {
+        for unset in [
+            "RBAC_GATE_MODE",
+            "VISIONCLAW_DEV_MODE",
+            "POWER_USER_PUBKEYS",
+            "RBAC_DEFAULT_ROLE",
+            "PUBLIC_DEMO",
+        ] {
+            std::env::remove_var(unset);
+        }
+        // Unsigned reads get past the gate, so the routes' own check is what refuses them.
+        std::env::set_var("RBAC_PUBLIC_READS", "1");
+        let conn = tokio_rusqlite::Connection::open_in_memory().await.unwrap();
+        let store = Arc::new(RoleStore::new(Arc::new(conn)).await.unwrap());
+        assert!(set_global_role_store(store.clone()).is_ok());
+        store
+    });
+    made.await.clone()
+}
+
+async fn someone(role: UserRole) -> Keys {
+    let keys = Keys::generate();
+    let store = roles().await;
+    store.set(&hex(&keys), role, None).await.unwrap();
+    keys
+}
+
+fn hex(keys: &Keys) -> String {
+    keys.public_key().to_hex()
+}
+
+fn page(name: &str) -> PageName {
+    PageName::new(name).unwrap()
+}
+
+fn token(text: &str) -> Token {
+    Token::new(text).unwrap()
+}
+
+fn link(a: &str, b: &str) -> Question {
+    Question::missing_link(page(a), page(b), Relation::Unstated).unwrap()
+}
+
+fn id_of(question: &Question) -> String {
+    visionclaw_domain::uri::candidate(&question.canonical_bytes())
+}
+
+/// The file of a public page.
+fn public(name: &str, body: &str) -> String {
+    format!("---\npublic: true\ntitle: The {name}\n---\n{body}\n")
+}
+
+/// `words` in `file`, which is the page `name`.
+fn passage(name: &str, file: &str, words: &str) -> PassageRef {
+    let start = u32::try_from(file.find(words).unwrap()).unwrap();
+    let end = start + u32::try_from(words.len()).unwrap();
+    let place = ByteRange::new(start, end).unwrap();
+    PassageRef::Page {
+        page: page(name),
+        excerpt: Excerpt::of(file.as_bytes(), place).unwrap(),
+    }
+}
+
+/// A candidate with the canary in its finding.
+fn found(question: Question, evidence: Evidence) -> BundleCandidate {
+    let method = MethodRef {
+        name: token(CANARY),
+        version: token(CANARY),
+    };
+    BundleCandidate {
+        question,
+        evidence,
+        finding: Finding {
+            score: SCORE,
+            simplest: SimplestMethod::Found {
+                method: method.clone(),
+            },
+            comparison: Some(Comparison {
+                against: method,
+                reviewed: 90_917,
+                gain: 0.25,
+                low: 0.125,
+                high: 0.375,
+            }),
+            novelty: Some(Novelty::D4),
+        },
+    }
+}
+
+/// A hand-written bundle. Its method and its generation have the canary in their names.
+fn bundle(generation: &str, synthetic: bool, candidates: Vec<BundleCandidate>) -> Bundle {
+    let run = RunHeader {
+        generation: token(&format!("{CANARY}-{generation}")),
+        synthetic,
+        method: MethodRef {
+            name: token(CANARY),
+            version: token(CANARY),
+        },
+        seed: 1,
+        source_digest: Sha256Digest::of(b"code"),
+    };
+    let named = |c: &BundleCandidate| c.evidence.named_pages(&c.question);
+    let pages: BTreeSet<PageName> = candidates.iter().flat_map(named).collect();
+    let digests = pages.into_iter().map(|page| PageDigest {
+        digest: Sha256Digest::of(page.as_str().as_bytes()),
+        page,
+    });
+    let digests: BTreeMap<PageName, Sha256Digest> = digests.map(|d| (d.page, d.digest)).collect();
+    Bundle::new(run, candidates, &digests).unwrap()
+}
+
+struct Reply {
+    status: StatusCode,
+    headers: BTreeMap<String, String>,
+    text: String,
+}
+
+impl Reply {
+    fn json(&self) -> Value {
+        serde_json::from_str(&self.text).unwrap_or_else(|_| panic!("{}", self.text))
+    }
+
+    /// Status, body and headers, for comparing two replies. The rate limiter counts on.
+    fn face(&self) -> (StatusCode, &str, Vec<(&String, &String)>) {
+        let same = self.headers.iter();
+        let same = same.filter(|(name, _)| !name.starts_with("x-ratelimit"));
+        (self.status, &self.text, same.collect())
+    }
+
+    fn is(&self, status: u16, error: &str) {
+        assert_eq!(self.status, status, "{}", self.text);
+        assert_eq!(self.json(), json!({ "error": error }));
+    }
+}
+
+/// How a request is signed.
+#[derive(Clone, Copy)]
+enum Sign<'a> {
+    Nobody,
+    /// With the hash of the body, if there is one.
+    By(&'a Keys),
+    /// Without the hash.
+    WithoutBody(&'a Keys),
+}
+
+struct World {
+    dir: tempfile::TempDir,
+    graph: actix::Addr<GraphServiceSupervisor>,
+    pages: Arc<OxigraphGraphRepository>,
+    export: web::Data<GraphExportHandler>,
+    state: web::Data<CoAnalysis>,
+    nostr: web::Data<NostrService>,
+    server: Keys,
+    editor: Keys,
+    admin: Keys,
+}
+
+impl World {
+    /// These pages, all public, are in the corpus and in the graph.
+    async fn new(files: &[(&str, &str)]) -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        for (name, text) in files {
+            write(dir.path(), name, text);
+        }
+        let store = oxigraph::store::Store::new().unwrap();
+        let pages = Arc::new(OxigraphGraphRepository::from_store(Arc::new(store)));
+        let client = visionclaw_server::actors::ClientCoordinatorActor::new().start();
+        let graph = GraphServiceSupervisor::new(pages.clone(), client).start();
+        let shares = SqliteShareRepository::open(&dir.path().join("shares.sqlite3")).await;
+        let export = GraphExportHandler::new(dir.path().into(), Arc::new(shares.unwrap()));
+        let server = someone(UserRole::Editor).await;
+        let world = Self {
+            state: web::Data::new(state(dir.path(), graph.clone(), &server).await),
+            graph,
+            pages,
+            export: web::Data::new(export),
+            nostr: web::Data::new(NostrService::new()),
+            server,
+            editor: someone(UserRole::Editor).await,
+            admin: someone(UserRole::Admin).await,
+            dir,
+        };
+        let names: Vec<&str> = files.iter().map(|(name, _)| *name).collect();
+        world.show_in_graph(&names).await;
+        world
+    }
+
+    /// The graph holds these pages from now on, all public.
+    async fn show_in_graph(&self, names: &[&str]) {
+        let nodes = names.iter().zip(1..).map(|(name, id)| {
+            let mut node = Node::new_with_id(name.to_string(), Some(id));
+            let marks = [("public", "true"), ("file_token", "t")];
+            node.metadata = marks.map(|(k, v)| (k.to_string(), v.to_string())).into();
+            node
+        });
+        let graph = GraphData {
+            nodes: nodes.collect(),
+            ..Default::default()
+        };
+        self.pages.save_graph(&graph).await.unwrap();
+        let loaded = self.graph.send(ReloadGraphFromDatabase).await;
+        loaded.unwrap().unwrap();
+    }
+
+    fn write(&self, name: &str, text: &str) {
+        write(self.dir.path(), name, text);
+    }
+
+    fn sql(&self, file: &str, sql: &str) {
+        let db = rusqlite::Connection::open(self.dir.path().join(file)).unwrap();
+        db.execute_batch(sql).unwrap();
+    }
+
+    /// One request to a server that mounts everything, with the experiment on or off.
+    async fn ask(&self, on: bool, how: (&str, &str), sign: Sign<'_>, body: &str) -> Reply {
+        let (method, path) = how;
+        // A signature is single-use, and two for one address in one second are the same event.
+        let sep = if path.contains('?') { '&' } else { '?' };
+        let uri = format!("{path}{sep}n={}", NONCE.fetch_add(1, Ordering::SeqCst));
+        let method = Method::from_bytes(method.as_bytes()).unwrap();
+        let mut request = test::TestRequest::with_uri(&uri).method(method.clone());
+        let signed = match sign {
+            Sign::Nobody => None,
+            Sign::By(keys) => Some((keys, Some(body.to_string()).filter(|b| !b.is_empty()))),
+            Sign::WithoutBody(keys) => Some((keys, None)),
+        };
+        if let Some((keys, body)) = signed {
+            let probe = test::TestRequest::with_uri(&uri).to_http_request();
+            let config = Nip98Config {
+                url: nip98_request_url(&probe),
+                method: method.to_string(),
+                body,
+            };
+            let token = generate_nip98_token(keys, &config).unwrap();
+            request = request.insert_header(("Authorization", build_auth_header(&token)));
+        }
+        self.send(on, request.set_payload(body.to_string())).await
+    }
+
+    async fn send(&self, on: bool, request: test::TestRequest) -> Reply {
+        let limit = handlers::memory_cloud_query_rate_limit(60);
+        let state = on.then(|| self.state.clone());
+        let app = App::new()
+            .app_data(self.nostr.clone())
+            .wrap(SignedBody)
+            .configure(|cfg| api_routes::mount(cfg, self.export.clone(), limit, state));
+        let app = test::init_service(app).await;
+        match test::try_call_service(&app, request.to_request()).await {
+            Ok(reply) => {
+                let status = reply.status();
+                let headers = reply.headers().iter().map(|(name, value)| {
+                    (name.to_string(), value.to_str().unwrap_or("?").to_string())
+                });
+                let headers = headers.collect();
+                let text = test::read_body(reply).await;
+                Reply {
+                    status,
+                    headers,
+                    text: String::from_utf8(text.to_vec()).unwrap(),
+                }
+            }
+            Err(e) => {
+                let reply = e.error_response();
+                Reply {
+                    status: reply.status(),
+                    headers: BTreeMap::new(),
+                    text: String::new(),
+                }
+            }
+        }
+    }
+
+    async fn get(&self, path: &str, who: &Keys) -> Reply {
+        self.ask(true, ("GET", path), Sign::By(who), "").await
+    }
+
+    async fn load(&self, bundle: &Bundle) {
+        let text = bundle.to_json().unwrap();
+        let how = ("POST", "/api/candidates/runs");
+        let reply = self.ask(true, how, Sign::By(&self.admin), &text).await;
+        assert_eq!(reply.status, 204, "{}", reply.text);
+        assert!(reply.text.is_empty());
+    }
+
+    async fn judge(&self, id: &str, who: &Keys, body: Value) -> Reply {
+        let path = format!("/api/candidates/{id}/verdicts");
+        let how = ("POST", path.as_str());
+        self.ask(true, how, Sign::By(who), &body.to_string()).await
+    }
+
+    /// Read the candidate and give a verdict on what was read.
+    async fn read_and_judge(&self, id: &str, who: &Keys, verdict: &str, revision: bool) -> Reply {
+        let seen = self.get(&format!("/api/candidates/{id}"), who).await;
+        let basis = seen.json()["basis"].clone();
+        let body = json!({ "verdict": verdict, "basis": basis, "revision": revision });
+        self.judge(id, who, body).await
+    }
+
+    async fn ids(&self, query: &str, who: &Keys) -> (Vec<String>, bool) {
+        let reply = self.get(&format!("/api/candidates{query}"), who).await;
+        assert_eq!(reply.status, 200, "{}", reply.text);
+        let list: CandidateList = serde_json::from_str(&reply.text).unwrap();
+        let ids = list.items.iter().map(|item| item.id.to_string());
+        (ids.collect(), list.more)
+    }
+}
+
+/// The state of the routes over the files in `dir`.
+async fn state(
+    dir: &std::path::Path,
+    graph: actix::Addr<GraphServiceSupervisor>,
+    server: &Keys,
+) -> CoAnalysis {
+    let record = SqliteSettingsRepository::open(&dir.join("settings.sqlite3")).await;
+    let store = SqliteCandidateRepository::open(&dir.join(CANDIDATES_DB)).await;
+    let members = dir.join("members.json");
+    std::fs::write(&members, json!({ PRIVATE_ROOM: [] }).to_string()).unwrap();
+    let rooms = PresenceRoomSettings::from_values(None, Some(PRIVATE_ROOM), members.to_str());
+    let bases = vec!["knowledge".into(), "working".into()];
+    CoAnalysis::new(CoAnalysisParts {
+        store: Arc::new(store.unwrap()),
+        graph,
+        record: Arc::new(record.unwrap()),
+        corpus: Arc::new(LocalDirectorySource::new(dir, bases)),
+        roles: Some(roles().await),
+        headsets: Some(Arc::new(HeadsetSigner::open(dir).await.unwrap())),
+        rooms: ConfiguredRoomAdmission::new(rooms, Some(roles().await)),
+        server_key: Some(hex(server)),
+    })
+}
+
+fn write(root: &std::path::Path, name: &str, text: &str) {
+    let dir = root.join("knowledge");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join(format!("{name}.md")), text).unwrap();
+}
+
+/// Four public pages.
+async fn world() -> World {
+    let names = ["Kettle", "Teapot", "Tray", "Spoon"];
+    let files = names.map(|name| (name, public(name, &format!("{name} is old."))));
+    let files: Vec<(&str, &str)> = files.iter().map(|(n, t)| (*n, t.as_str())).collect();
+    World::new(&files).await
+}
+
+/// Kettle and Teapot, with a passage of the Kettle.
+fn kettle() -> (String, BundleCandidate) {
+    let question = link("Kettle", "Teapot");
+    let file = public("Kettle", "Kettle is old.");
+    let evidence = Evidence {
+        passages_for: vec![passage("Kettle", &file, "Kettle is old.")],
+        ..Default::default()
+    };
+    (id_of(&question), found(question, evidence))
+}
+
+/// Every route, with an identifier or a key that could be one.
+fn routes(id: &str, key: &str) -> Vec<(&'static str, String)> {
+    vec![
+        ("GET", "/api/candidates".into()),
+        ("GET", format!("/api/candidates/{id}")),
+        ("POST", format!("/api/candidates/{id}/verdicts")),
+        ("GET", format!("/api/candidates/{id}/proposal")),
+        ("DELETE", "/api/candidates/verdicts/mine".into()),
+        ("DELETE", format!("/api/candidates/verdicts/{key}")),
+        ("POST", "/api/candidates/runs".into()),
+    ]
+}
+
+const METHODS: [&str; 6] = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"];
+
+#[actix_web::test]
+async fn with_the_experiment_off_every_path_is_an_unknown_route() {
+    let w = world().await;
+    let (id, candidate) = kettle();
+    w.load(&bundle("g1", true, vec![candidate])).await;
+    let nobody = Keys::generate();
+    let viewer = someone(UserRole::Viewer).await;
+    let callers = [
+        Sign::Nobody,
+        Sign::By(&nobody),
+        Sign::By(&viewer),
+        Sign::By(&w.editor),
+        Sign::By(&w.admin),
+    ];
+    let paths: BTreeSet<String> = routes(&id, &hex(&w.editor))
+        .into_iter()
+        .map(|(_, path)| path)
+        .collect();
+    for path in &paths {
+        let other = path.replacen("candidates", "candidatez", 1);
+        for method in METHODS {
+            for (who, sign) in callers.into_iter().enumerate() {
+                let here = w.ask(false, (method, path), sign, "{}").await;
+                let there = w.ask(false, (method, &other), sign, "{}").await;
+                assert_eq!(here.face(), there.face(), "{method} {path} as caller {who}");
+                assert_ne!(here.status, 200);
+            }
+        }
+    }
+}
+
+#[actix_web::test]
+async fn with_it_on_another_method_or_path_is_still_an_unknown_route() {
+    let w = world().await;
+    let unknown = w.get("/api/no-such-route", &w.admin).await;
+    assert_eq!(unknown.status, 404);
+    assert!(unknown.text.is_empty());
+    let known = routes("x", "y");
+    let paths = known.iter().map(|(_, path)| path.as_str());
+    for path in paths.chain(["/api/candidates/x/y/z", "/api/candidates/runs/1"]) {
+        for method in METHODS {
+            let is_route = |(m, p): &(&str, String)| *m == method && p == path;
+            // `runs` and `verdicts` are also what an identifier could look like.
+            if known.iter().any(is_route) {
+                continue;
+            }
+            let reply = w.ask(true, (method, path), Sign::By(&w.admin), "{}").await;
+            assert_eq!(reply.face(), unknown.face(), "{method} {path}");
+        }
+    }
+}
+
+#[actix_web::test]
+async fn only_a_person_who_is_an_editor_gets_in() {
+    let w = world().await;
+    let (id, candidate) = kettle();
+    w.load(&bundle("g1", true, vec![candidate])).await;
+    let unknown = w.get("/api/no-such-route", &w.editor).await;
+
+    // Headsets: the person counts, whatever role the device's key has.
+    let viewer = someone(UserRole::Viewer).await;
+    let (of_editor, of_viewer) = (Keys::generate(), someone(UserRole::Editor).await);
+    let (of_nobody, unpaired) = (someone(UserRole::Editor).await, Keys::generate());
+    for (device, human) in [
+        (&of_editor, hex(&w.editor)),
+        (&of_viewer, hex(&viewer)),
+        (&of_nobody, hex(&Keys::generate())),
+    ] {
+        let row = format!(
+            "INSERT INTO headset_signer_pairings
+               (device_pubkey, human_pubkey, signer_pubkey, relays_json, client_secret_hex)
+             VALUES ('{}', '{human}', '{human}', '[]', '');",
+            hex(device)
+        );
+        w.sql("headset-signer.sqlite3", &row);
+    }
+    // Keys that the roster has as something else than a person, though they have the role.
+    let (agent, firm) = (
+        someone(UserRole::Admin).await,
+        someone(UserRole::Editor).await,
+    );
+    let roster = format!(
+        "principals:\n  - did: did:nostr:{}\n    label: firm\n    kind: organisation\n\
+         generators:\n  - did: did:nostr:{}\n    label: agent\n    kind: agent\n    principal: did:nostr:{}\n",
+        hex(&firm),
+        hex(&agent),
+        hex(&w.editor),
+    );
+    std::fs::create_dir_all(w.dir.path().join("ontology")).unwrap();
+    std::fs::write(w.dir.path().join("ontology/attribution.yaml"), roster).unwrap();
+
+    let nobody = Keys::generate();
+    let outside = [
+        ("nobody known", &nobody),
+        ("a viewer", &viewer),
+        ("a viewer's headset", &of_viewer),
+        ("a stranger's headset", &of_nobody),
+        ("a headset that is not paired", &unpaired),
+        ("an agent", &agent),
+        ("an organisation", &firm),
+        ("the server itself", &w.server),
+    ];
+    for (method, path) in routes(&id, &hex(&w.editor)) {
+        for (who, keys) in outside {
+            for sign in [Sign::By(keys), Sign::WithoutBody(keys)] {
+                let reply = w.ask(true, (method, &path), sign, "{}").await;
+                assert_eq!(reply.face(), unknown.face(), "{method} {path} as {who}");
+            }
+        }
+        if method == "GET" {
+            let reply = w.ask(true, (method, &path), Sign::Nobody, "").await;
+            assert_eq!(reply.face(), unknown.face(), "{path} unsigned");
+        } else {
+            // The gate refuses unsigned writes on every path, known or not.
+            let reply = w.ask(true, (method, &path), Sign::Nobody, "{}").await;
+            let other = w
+                .ask(true, (method, "/api/no-such"), Sign::Nobody, "{}")
+                .await;
+            assert_eq!(reply.face(), other.face(), "{method} {path} unsigned");
+            assert_eq!(reply.status, 401);
+        }
+    }
+    // What names somebody without a signature.
+    for (name, value) in [
+        ("Authorization", "Bearer dev-session-token".to_string()),
+        ("X-Nostr-Pubkey", hex(&w.editor)),
+        ("X-Agent-Key", "secret".to_string()),
+    ] {
+        let request = test::TestRequest::get().uri("/api/candidates");
+        let reply = w.send(true, request.insert_header((name, value))).await;
+        assert_eq!(reply.face(), unknown.face(), "{name}");
+    }
+
+    let owner = someone(UserRole::Owner).await;
+    for (who, keys) in [
+        ("an editor", &w.editor),
+        ("an editor's headset", &of_editor),
+        ("an administrator", &w.admin),
+        ("the owner", &owner),
+    ] {
+        assert_eq!(w.ids("", keys).await, (vec![id.clone()], false), "{who}");
+    }
+    // A verdict from the headset is the person's own.
+    let given = w.read_and_judge(&id, &of_editor, "wrong", false).await;
+    assert_eq!(given.json()["verdicts"][0]["author"], hex(&w.editor));
+    assert_eq!(given.json()["verdicts"][0]["own"], true);
+    let own = w.get(&format!("/api/candidates/{id}"), &w.editor).await;
+    assert_eq!(own.json()["view"], "revealed");
+}
+
+#[actix_web::test]
+async fn an_editor_does_not_load_runs_or_erase_others() {
+    let w = world().await;
+    let run = bundle("g1", true, vec![kettle().1]).to_json().unwrap();
+    let load = ("POST", "/api/candidates/runs");
+    let refused = w.ask(true, load, Sign::By(&w.editor), &run).await;
+    refused.is(403, "admin-only");
+    let path = format!("/api/candidates/verdicts/{}", hex(&w.admin));
+    let refused = w
+        .ask(true, ("DELETE", &path), Sign::By(&w.editor), "")
+        .await;
+    refused.is(403, "admin-only");
+    assert_eq!(w.ids("", &w.editor).await, (vec![], false));
+}
+
+#[actix_web::test]
+async fn a_blind_reply_has_nothing_of_findings_or_verdicts() {
+    let w = world().await;
+    let (id, candidate) = kettle();
+    w.load(&bundle("g1", true, vec![candidate])).await;
+    let path = format!("/api/candidates/{id}");
+    let (a, b) = (&w.editor, &someone(UserRole::Editor).await);
+
+    let before = w.get(&path, b).await;
+    let list_before = w.get("/api/candidates", b).await;
+    // A judges, revises and has a proposal drafted.
+    let given = w.read_and_judge(&id, a, "worth-pursuing", false).await;
+    assert_eq!(given.status, 200, "{}", given.text);
+    let revised = w.read_and_judge(&id, a, "worth-pursuing", true).await;
+    assert_eq!(revised.status, 200, "{}", revised.text);
+    let drafted = w.get(&format!("{path}/proposal"), a).await;
+    assert_eq!(drafted.status, 200, "{}", drafted.text);
+
+    let after = w.get(&path, b).await;
+    assert_eq!(after.face(), before.face(), "B cannot tell that A was here");
+    let list_after = w.get("/api/candidates", b).await;
+    assert_eq!(list_after.face(), list_before.face());
+    let no_verdict = w.get(&format!("{path}/proposal"), b).await;
+    no_verdict.is(409, "not-worth-pursuing");
+
+    for reply in [&after, &list_after, &no_verdict] {
+        assert_eq!(reply.headers["cache-control"], "no-store");
+        for hint in [CANARY, "0.8125", "0.375", ":90917", "\"D4\"", &hex(a)] {
+            assert!(!reply.text.contains(hint), "{hint} in {}", reply.text);
+        }
+    }
+    let blind = after.json();
+    assert_eq!(blind["view"], "blind");
+    let allowed: BTreeSet<String> = BLIND_REPLY_KEY_PATHS
+        .iter()
+        .map(|k| k.to_string())
+        .collect();
+    let sent = key_paths(&blind);
+    assert!(sent.is_subset(&allowed), "{:?}", sent.difference(&allowed));
+    let keys = |value: &Value| -> BTreeSet<String> {
+        value.as_object().unwrap().keys().cloned().collect()
+    };
+    let listed =
+        |keys: &[&str]| -> BTreeSet<String> { keys.iter().map(|k| k.to_string()).collect() };
+    assert_eq!(keys(&blind), listed(BLIND_REPLY_KEYS));
+    assert_eq!(keys(&list_after.json()), listed(LIST_REPLY_KEYS));
+    assert_eq!(keys(&list_after.json()["items"][0]), listed(LIST_ITEM_KEYS));
+    assert_eq!(blind["pages"][0]["title"], "The Kettle");
+    let shown = json!({ "status": "shown", "text": "Kettle is old." });
+    assert_eq!(blind["passagesFor"][0]["state"], shown);
+
+    // B's own verdict reveals it all.
+    let revealed = w.read_and_judge(&id, b, "wrong", false).await;
+    assert_eq!(revealed.status, 200, "{}", revealed.text);
+    assert_eq!(revealed.face(), w.get(&path, b).await.face());
+    for hint in [CANARY, "0.8125", "0.375", ":90917", "\"D4\"", &hex(a)] {
+        assert!(revealed.text.contains(hint), "{hint} is what to look for");
+    }
+    let revealed = revealed.json();
+    assert_eq!(revealed["view"], "revealed");
+    assert_eq!(revealed["findings"][0]["method"]["name"], CANARY);
+    assert_eq!(revealed["findings"][0]["finding"]["score"], SCORE);
+    let verdicts = revealed["verdicts"].as_array().unwrap();
+    assert_eq!(verdicts.len(), 3);
+    let own: Vec<_> = verdicts.iter().filter(|v| v["own"] == true).collect();
+    assert_eq!(own.len(), 1);
+    assert_eq!(own[0]["author"], hex(b));
+    // The list stays blind for everybody.
+    assert_eq!(w.get("/api/candidates", b).await.text, list_before.text);
+}
+
+#[actix_web::test]
+async fn a_blind_verdict_is_given_once_and_then_revised() {
+    let w = world().await;
+    let (id, candidate) = kettle();
+    w.load(&bundle("g1", true, vec![candidate])).await;
+    let who = &w.editor;
+    let early = w.read_and_judge(&id, who, "wrong", true).await;
+    early.is(409, "nothing-to-revise");
+    let first = w.read_and_judge(&id, who, "wrong", false).await;
+    assert_eq!(first.status, 200, "{}", first.text);
+    let second = w.read_and_judge(&id, who, "cannot-tell", false).await;
+    second.is(409, "already-given");
+    let revised = w.read_and_judge(&id, who, "worth-pursuing", true).await;
+    assert_eq!(revised.status, 200, "{}", revised.text);
+    let said: Vec<(Value, Value)> = revised.json()["verdicts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| (v["verdict"].clone(), v["revision"].clone()))
+        .collect();
+    let expected = [
+        (json!("wrong"), json!(false)),
+        (json!("worth-pursuing"), json!(true)),
+    ];
+    assert_eq!(said, expected);
+}
+
+/// A run is loaded between reading a question and judging it.
+#[actix_web::test]
+async fn a_verdict_on_evidence_that_was_replaced_is_refused_with_the_new_evidence() {
+    let w = world().await;
+    let (id, candidate) = kettle();
+    let question = candidate.question.clone();
+    w.load(&bundle("g1", true, vec![candidate])).await;
+    let path = format!("/api/candidates/{id}");
+    let old = w.get(&path, &w.editor).await.json()["basis"].clone();
+
+    let tray = public("Tray", "Tray is old.");
+    let evidence = Evidence {
+        passages_for: vec![passage("Tray", &tray, "Tray is old.")],
+        ..Default::default()
+    };
+    w.load(&bundle("g2", true, vec![found(question, evidence)]))
+        .await;
+    let body = json!({ "verdict": "wrong", "basis": old });
+    let refused = w.judge(&id, &w.editor, body.clone()).await;
+    assert_eq!(refused.status, 409);
+    let refused = refused.json();
+    assert_eq!(refused["error"], "basis-changed");
+    let now = w.get(&path, &w.editor).await.json();
+    assert_eq!(now["view"], "blind", "nothing was stored");
+    assert_ne!(now["basis"], old);
+    let mut expected = now.clone();
+    expected.as_object_mut().unwrap().remove("view");
+    assert_eq!(refused["candidate"], expected);
+    assert!(!refused.to_string().contains(CANARY));
+
+    let body = json!({ "verdict": "wrong", "basis": now["basis"] });
+    let given = w.judge(&id, &w.editor, body).await;
+    assert_eq!(given.json()["view"], "revealed", "{}", given.text);
+    // Also to one who has judged, a conflict shows the blind form.
+    let body = json!({ "verdict": "wrong", "basis": old, "revision": true });
+    let refused = w.judge(&id, &w.editor, body).await;
+    assert_eq!(refused.json()["error"], "basis-changed");
+    assert!(!refused.text.contains(CANARY));
+}
+
+#[actix_web::test]
+async fn the_body_must_be_signed_and_understood() {
+    let w = world().await;
+    let (id, candidate) = kettle();
+    w.load(&bundle("g1", true, vec![candidate])).await;
+    let path = format!("/api/candidates/{id}/verdicts");
+    let seen = w.get(&format!("/api/candidates/{id}"), &w.editor).await;
+    let basis = seen.json()["basis"].clone();
+    let good = json!({ "verdict": "wrong", "basis": basis });
+    let how = ("POST", path.as_str());
+    let sign = Sign::WithoutBody(&w.editor);
+    let refused = w.ask(true, how, sign, &good.to_string()).await;
+    refused.is(401, "body-not-signed");
+    let runs = ("POST", "/api/candidates/runs");
+    let refused = w.ask(true, runs, Sign::WithoutBody(&w.admin), "{}").await;
+    refused.is(401, "body-not-signed");
+
+    for bad in [
+        json!({ "verdict": "wrong" }),
+        json!({ "verdict": CANARY, "basis": basis }),
+        json!({ "verdict": "wrong", "basis": CANARY }),
+        json!({ "verdict": "wrong", "basis": basis, "room": CANARY }),
+        json!([]),
+    ] {
+        w.judge(&id, &w.editor, bad).await.is(422, "not-understood");
+    }
+    let long = json!({ "verdict": "wrong", "basis": basis, "x": "x".repeat(5000) });
+    w.judge(&id, &w.editor, long).await.is(413, "too-large");
+    // What is not there is not there, whatever the body.
+    let gone = id_of(&link("Tray", "Spoon"));
+    for other in [gone.as_str(), CANARY] {
+        let reply = w.judge(other, &w.editor, json!([])).await;
+        assert_eq!(
+            (reply.status, reply.text.as_str()),
+            (StatusCode::NOT_FOUND, "")
+        );
+    }
+
+    let mut in_room = good.clone();
+    in_room["room"] = json!(PRIVATE_ROOM);
+    let refused = w.judge(&id, &w.editor, in_room.clone()).await;
+    refused.is(403, "not-in-room");
+    in_room["room"] = json!(OPEN_ROOM);
+    let given = w.judge(&id, &w.editor, in_room).await;
+    assert_eq!(
+        given.json()["verdicts"][0]["inRoom"],
+        true,
+        "{}",
+        given.text
+    );
+    assert!(!given.text.contains(OPEN_ROOM));
+}
+
+#[actix_web::test]
+async fn a_refused_bundle_gets_a_code_and_none_of_its_text() {
+    let w = world().await;
+    let good = bundle("g1", true, vec![kettle().1]).to_json().unwrap();
+    let digested = |content: &str| {
+        let digest = Sha256Digest::of(content.as_bytes());
+        format!("{{\"digest\":\"{digest}\",\"content\":{content}}}")
+    };
+    let content = good.split_once("\"content\":").unwrap().1;
+    let content = &content[..content.len() - 1];
+    assert_eq!(digested(content), good, "the way a bundle is written");
+    let schema = format!("\"schema\":{BUNDLE_SCHEMA}");
+    let not_made_up = bundle("g1", false, vec![kettle().1]).to_json().unwrap();
+    for (text, code) in [
+        (CANARY.to_string(), "bundle-unreadable"),
+        (format!("{{\"{CANARY}\":1}}"), "bundle-unreadable"),
+        (
+            digested(&content.replacen("missing-link", CANARY, 1)),
+            "bundle-unreadable",
+        ),
+        (
+            digested(&content.replacen(&schema, "\"schema\":999", 1)),
+            "bundle-schema",
+        ),
+        (good.replacen("0.8125", "0.5", 1), "bundle-digest"),
+        (
+            digested(&content.replacen("\"low\":0.125", "\"low\":7.5", 1)),
+            "bundle-invalid",
+        ),
+        (not_made_up, "bundle-not-synthetic"),
+    ] {
+        assert_ne!(text, good, "{code}");
+        let how = ("POST", "/api/candidates/runs");
+        let refused = w.ask(true, how, Sign::By(&w.admin), &text).await;
+        refused.is(422, code);
+    }
+    assert_eq!(w.ids("", &w.editor).await, (vec![], false));
+}
+
+/// Between two syncs the graph still has the page as public.
+#[actix_web::test]
+async fn a_page_that_turned_private_or_changed_since() {
+    let w = world().await;
+    let (id, candidate) = kettle();
+    let other = found(link("Tray", "Spoon"), Evidence::default());
+    let other_id = id_of(&other.question);
+    w.load(&bundle("g1", true, vec![candidate, other])).await;
+    let path = format!("/api/candidates/{id}");
+    assert_eq!(w.ids("", &w.editor).await.0.len(), 2);
+    let basis = w.get(&path, &w.editor).await.json()["basis"].clone();
+
+    w.write("Kettle", &public("Kettle", "Something new."));
+    let changed = w.get(&path, &w.editor).await;
+    let state = &changed.json()["passagesFor"][0]["state"];
+    assert_eq!(*state, json!({ "status": "page-changed" }));
+    assert!(!changed.text.contains("Something new"));
+
+    let private = "---\npublic: false\n---\nKettle is old.\n";
+    w.write("Kettle", private);
+    let never = format!("/api/candidates/{}", id_of(&link("Tray", "Teapot")));
+    let never = w.get(&never, &w.editor).await;
+    assert_eq!(w.get(&path, &w.editor).await.face(), never.face());
+    assert_eq!(never.status, 404);
+    let draft = w.get(&format!("{path}/proposal"), &w.editor).await;
+    assert_eq!(draft.face(), never.face());
+    let body = json!({ "verdict": "wrong", "basis": basis });
+    let judged = w.judge(&id, &w.editor, body).await;
+    assert_eq!(judged.status, 404);
+    // Not in the list, and no sign of it: a page of one is the last page.
+    let left = (vec![other_id], false);
+    assert_eq!(w.ids("", &w.editor).await, left);
+    assert_eq!(w.ids("?limit=1", &w.editor).await, left);
+
+    // Public again, and withdrawn in the graph this time.
+    w.write("Kettle", &public("Kettle", "Kettle is old."));
+    assert_eq!(w.get(&path, &w.editor).await.status, 200);
+    w.show_in_graph(&["Teapot", "Tray", "Spoon"]).await;
+    assert_eq!(w.get(&path, &w.editor).await.face(), never.face());
+    assert_eq!(w.ids("", &w.editor).await, left);
+}
+
+#[actix_web::test]
+async fn the_list_goes_on_after_an_entry_whatever_is_loaded_meanwhile() {
+    let names: Vec<String> = (0..12).map(|i| format!("Cup {i}")).collect();
+    let files: Vec<(String, String)> = names
+        .iter()
+        .map(|name| (name.clone(), public(name, "A cup.")))
+        .collect();
+    let files: Vec<(&str, &str)> = files.iter().map(|(n, t)| (&**n, &**t)).collect();
+    let w = World::new(&files).await;
+    let cups = |range: std::ops::Range<usize>| -> Vec<BundleCandidate> {
+        let pair = |i: usize| link(&names[i], &names[i + 1]);
+        range.map(|i| found(pair(i), Evidence::default())).collect()
+    };
+    let mut expected: Vec<String> = cups(0..6).iter().map(|c| id_of(&c.question)).collect();
+    expected.sort();
+    w.load(&bundle("g1", true, cups(0..6))).await;
+    assert_eq!(w.ids("", &w.editor).await, (expected.clone(), false));
+
+    let (first, more) = w.ids("?limit=2", &w.editor).await;
+    assert_eq!((first.as_slice(), more), (&expected[..2], true));
+    // Judged ones stay where they are, and more are loaded.
+    w.read_and_judge(&expected[3], &w.editor, "wrong", false)
+        .await;
+    w.load(&bundle("g1", true, cups(0..11))).await;
+    let mut all: Vec<String> = cups(0..11).iter().map(|c| id_of(&c.question)).collect();
+    all.sort();
+    let mut walked = first.clone();
+    let mut more = true;
+    while more {
+        let query = format!("?limit=3&after={}", walked.last().unwrap());
+        let (next, goes_on) = w.ids(&query, &w.editor).await;
+        assert!(!next.is_empty());
+        walked.extend(next);
+        more = goes_on;
+    }
+    let after = |id: &&String| **id > first[1];
+    let rest: Vec<String> = all.iter().filter(after).cloned().collect();
+    assert_eq!(walked[..2], first);
+    assert_eq!(walked[2..], rest, "nothing twice and nothing left out");
+
+    for bad in ["?limit=0", "?limit=x", "?after=x", "?limit=-1"] {
+        let reply = w.get(&format!("/api/candidates{bad}"), &w.editor).await;
+        reply.is(422, "not-understood");
+    }
+    // More than the most is the most.
+    assert_eq!(w.ids("?limit=100000", &w.editor).await, (all, false));
+}
+
+/// No read says anything about the candidate `id`, or whether another one exists.
+async fn unavailable(w: &World, id: &str) {
+    let path = format!("/api/candidates/{id}");
+    for path in [
+        "/api/candidates",
+        &path,
+        &format!("{path}/proposal"),
+        "/api/candidates/urn:visionclaw:candidate:sha256-12-0123456789ab",
+    ] {
+        w.get(path, &w.editor).await.is(503, "unavailable");
+    }
+    let judged = w.judge(id, &w.editor, json!({})).await;
+    judged.is(503, "unavailable");
+}
+
+async fn cannot_load(w: &World) {
+    let run = bundle("g2", true, vec![kettle().1]).to_json().unwrap();
+    let how = ("POST", "/api/candidates/runs");
+    let reply = w.ask(true, how, Sign::By(&w.admin), &run).await;
+    reply.is(503, "unavailable");
+}
+
+#[actix_web::test]
+async fn while_the_server_cannot_tell_it_says_nothing() {
+    let mut w = world().await;
+    let (id, candidate) = kettle();
+    w.load(&bundle("g1", true, vec![candidate])).await;
+    let path = format!("/api/candidates/{id}");
+
+    // The graph has no pages.
+    w.show_in_graph(&[]).await;
+    unavailable(&w, &id).await;
+    cannot_load(&w).await;
+    w.show_in_graph(&["Kettle", "Teapot"]).await;
+    assert_eq!(w.get(&path, &w.editor).await.status, 200);
+
+    // The record of unpublished pages cannot be read.
+    let rename = |from: &str, to: &str| format!("ALTER TABLE {from} RENAME TO {to};");
+    w.sql("settings.sqlite3", &rename("withheld_pages", "put_away"));
+    unavailable(&w, &id).await;
+    cannot_load(&w).await;
+    w.sql("settings.sqlite3", &rename("put_away", "withheld_pages"));
+    assert_eq!(w.get(&path, &w.editor).await.status, 200);
+
+    // The roster cannot be read, so nobody can tell an agent from a person.
+    let roster = w.dir.path().join("ontology/attribution.yaml");
+    std::fs::create_dir_all(roster.parent().unwrap()).unwrap();
+    std::fs::write(&roster, "principals: [unclosed").unwrap();
+    unavailable(&w, &id).await;
+    std::fs::remove_file(&roster).unwrap();
+
+    // The corpus cannot be read.
+    let (there, away) = (w.dir.path().join("knowledge"), w.dir.path().join("away"));
+    std::fs::rename(&there, &away).unwrap();
+    w.get(&path, &w.editor).await.is(503, "unavailable");
+    std::fs::rename(&away, &there).unwrap();
+    assert_eq!(w.get(&path, &w.editor).await.status, 200);
+
+    // The graph does not answer.
+    let (pages, client) = (
+        w.pages.clone(),
+        visionclaw_server::actors::ClientCoordinatorActor::new(),
+    );
+    let stopped = GraphServiceSupervisor::create(|ctx| {
+        ctx.stop();
+        GraphServiceSupervisor::new(pages, client.start())
+    });
+    w.state = web::Data::new(state(w.dir.path(), stopped, &w.server).await);
+    unavailable(&w, &id).await;
+    cannot_load(&w).await;
+}
+
+#[actix_web::test]
+async fn whoever_erases_their_verdicts_is_blind_again() {
+    let w = world().await;
+    let (id, candidate) = kettle();
+    w.load(&bundle("g1", true, vec![candidate])).await;
+    let path = format!("/api/candidates/{id}");
+    let other = someone(UserRole::Editor).await;
+    for who in [&w.editor, &other] {
+        let given = w.read_and_judge(&id, who, "wrong", false).await;
+        assert_eq!(given.status, 200, "{}", given.text);
+    }
+    let mine = ("DELETE", "/api/candidates/verdicts/mine");
+    for _ in 0..2 {
+        let reply = w.ask(true, mine, Sign::By(&w.editor), "").await;
+        assert_eq!((reply.status.as_u16(), reply.text.as_str()), (204, ""));
+        assert_eq!(w.get(&path, &w.editor).await.json()["view"], "blind");
+    }
+    let seen = w.get(&path, &other).await;
+    assert_eq!(seen.json()["removedVerdicts"], 1);
+    assert!(!seen.text.contains(&hex(&w.editor)));
+
+    // An administrator, for one who cannot sign any more.
+    let bad = ("DELETE", "/api/candidates/verdicts/ada");
+    let reply = w.ask(true, bad, Sign::By(&w.admin), "").await;
+    reply.is(422, "not-understood");
+    let of_other = format!("/api/candidates/verdicts/{}", hex(&other));
+    let how = ("DELETE", of_other.as_str());
+    let reply = w.ask(true, how, Sign::By(&w.admin), "").await;
+    assert_eq!(reply.status, 204);
+    assert_eq!(w.get(&path, &other).await.json()["view"], "blind");
+}
+
+/// S5. What it gives is input for `vault propose` (`crates/vault/tests/candidate_draft.rs` feeds
+/// it to the real one), and nothing is proposed by asking.
+#[actix_web::test]
+async fn a_draft_needs_a_verdict_and_cites_only_a_reference() {
+    let w = world().await;
+    let (id, candidate) = kettle();
+    let question = candidate.question.clone();
+    w.load(&bundle("g1", true, vec![candidate])).await;
+    let path = format!("/api/candidates/{id}/proposal");
+    let who = &w.editor;
+    w.get(&path, who).await.is(409, "not-worth-pursuing");
+    w.read_and_judge(&id, who, "worth-pursuing", false).await;
+    let first = w.get(&path, who).await;
+    assert_eq!(first.status, 200, "{}", first.text);
+    let draft: ProposalDraft = serde_json::from_str(&first.text).unwrap();
+    assert_eq!(draft, ProposalDraft::new(&question, &draft.reference));
+    assert_eq!(draft.page.as_str(), "Kettle");
+    assert_eq!(draft.reference.len(), 32);
+    for hint in [&id, CANARY, "Teapot", "0.8125", &hex(who)] {
+        assert!(!first.text.contains(hint), "{hint}");
+    }
+    assert_eq!(w.get(&path, who).await.text, first.text, "the same again");
+    // The graph is what it was.
+    let graph = w.pages.load_graph().await.unwrap();
+    assert_eq!((graph.nodes.len(), graph.edges.len()), (4, 0));
+
+    // Whoever has changed their mind gets none.
+    w.read_and_judge(&id, who, "wrong", true).await;
+    w.get(&path, who).await.is(409, "not-worth-pursuing");
+}

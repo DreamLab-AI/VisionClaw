@@ -548,6 +548,8 @@ async fn main() -> std::io::Result<()> {
     let corpus_source = visionclaw_server::services::corpus_source::source_from_env_with_github(
         enhanced_content_api,
     );
+    // ADR-2281: the co-analysis routes read titles and passages from the same corpus.
+    let candidate_corpus = corpus_source.clone();
     let github_sync_service = GitHubSyncService::for_server(
         corpus_source,
         app_state.graph_adapter.clone()
@@ -814,6 +816,14 @@ async fn main() -> std::io::Result<()> {
         );
     let room_settings =
         visionclaw_server::services::room_admission::PresenceRoomSettings::from_env();
+    // ADR-2279: `None` unless the experiment is on, and then no candidate route is mounted.
+    let co_analysis = visionclaw_server::handlers::candidate_handler::CoAnalysis::if_on(
+        &app_state_data,
+        candidate_corpus,
+        visionclaw_server::services::role_store::global_role_store(),
+        room_settings.clone(),
+    )
+    .map(web::Data::new);
     let presence_handler_state = web::Data::new(PresenceHandlerState {
         registry: presence_registry,
         identity_verifier: presence_verifier,
@@ -1050,7 +1060,7 @@ async fn main() -> std::io::Result<()> {
             // Every route, with the gate in front of `/api`: `api_routes`, so that the
             // tests drive the very tree the server mounts.
             .configure(|cfg| {
-                api_routes::mount(cfg, graph_export_data.clone(), memory_cloud_query_limit.clone())
+                api_routes::mount(cfg, graph_export_data.clone(), memory_cloud_query_limit.clone(), co_analysis.clone())
             })
         })
         // Keep a dup of each connection's fd so a /wss client that never reads

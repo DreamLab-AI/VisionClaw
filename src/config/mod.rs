@@ -1,3 +1,4 @@
+pub mod co_analysis;
 pub mod dev_config;
 pub mod env_file;
 pub mod feature_access;

@@ -10,6 +10,7 @@ use actix_web::web;
 use utoipa::OpenApi;
 use utoipa_swagger_ui::SwaggerUi;
 
+use crate::handlers::candidate_handler::{self, CoAnalysis};
 use crate::handlers::{
     self, admin_rbac_handler, admin_sync_handler, api_handler, bots_visualization_handler,
     client_log_handler, consolidated_health_handler, graph_export_handler, metrics_handler,
@@ -23,19 +24,32 @@ use crate::middleware::{PublicDemoGuard, RateLimit, RbacGate};
 /// two guards of that scope. In front of all of them, an upgrade to a route that is not a listed
 /// socket is refused.
 ///
+/// `co_analysis` is there only while that experiment is on (ADR-2279). Without it no route of it
+/// is mounted, so its paths answer as any unknown path does.
+///
 /// This takes every path, so a route registered after it is never reached.
 pub fn mount(
     cfg: &mut web::ServiceConfig,
     graph_export: web::Data<graph_export_handler::GraphExportHandler>,
     memory_cloud_query_limit: RateLimit,
+    co_analysis: Option<web::Data<CoAnalysis>>,
 ) {
+    let gate = match co_analysis {
+        Some(_) => RbacGate::from_env().serving_candidates(),
+        None => RbacGate::from_env(),
+    };
     let api = web::scope("/api")
         // An ontology read during which a sync changed the classes answers 503.
         .wrap(from_fn(classes_of_one_moment))
         // With PUBLIC_DEMO=read-only every mutating method answers 403. Off by default.
         .wrap(PublicDemoGuard::from_env())
         // The central gate (ADR-142): who may call what, `rbac_gate::required_level`.
-        .wrap(RbacGate::from_env())
+        .wrap(gate)
+        .configure(|cfg| {
+            if let Some(co_analysis) = co_analysis {
+                candidate_handler::configure(cfg, co_analysis);
+            }
+        })
         .configure(|cfg| configure(cfg, graph_export, memory_cloud_query_limit));
     cfg.service(
         web::scope("")
@@ -359,7 +373,7 @@ mod tests {
             shares,
         ));
         let limit = handlers::memory_cloud_query_rate_limit(60);
-        move |cfg| mount(cfg, graph_export, limit)
+        move |cfg| mount(cfg, graph_export, limit, None)
     }
 
     /// `(path, methods)` for every route the server mounts. No methods means the route answers

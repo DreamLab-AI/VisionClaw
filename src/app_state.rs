@@ -306,6 +306,8 @@ pub struct AppState {
     pub sqlite_kpi_repository: Arc<SqliteKpiRepository>,
     /// Graph shares (`data/shares.sqlite3`), one store for every actix worker.
     pub share_repository: Arc<crate::adapters::SqliteShareRepository>,
+    /// Whether the co-analysis experiment is on (ADR-2279). Decided once, at the start.
+    pub co_analysis: crate::config::co_analysis::Switch,
     /// Co-analysis candidates (`data/candidates.sqlite3`, ADR-2280), if the file is there. A store
     /// at hand does **not** mean that the feature is on: a server with it off still erases from
     /// one that was left behind.
@@ -517,21 +519,20 @@ impl AppState {
             .await
             .map_err(|e| format!("Failed to open SQLite share store: {}", e))?,
         );
-        // ADR-2280: never made here, because the feature is off. One that is there is opened, so
-        // that every sync goes on erasing from it. It must not keep the server from starting:
+        // ADR-2280: made only while the experiment is on. One that is there is opened in any case,
+        // so that every sync goes on erasing from it. It must not keep the server from starting:
         // while it cannot be opened nothing of it is shown, and a later sync erases what is due.
-        let candidate_repository = match crate::adapters::SqliteCandidateRepository::open_existing(
-            &std::path::Path::new(&data_dir)
-                .join(crate::adapters::sqlite_candidate_repository::CANDIDATES_DB),
-        )
-        .await
-        {
-            Ok(store) => store.map(Arc::new),
-            Err(e) => {
-                error!("[AppState::new] co-analysis store not opened, no sync erases from it: {e}");
-                None
-            }
-        };
+        let co_analysis = crate::config::co_analysis::Switch::from_env();
+        let candidate_repository =
+            match candidate_store(co_analysis, std::path::Path::new(&data_dir)).await {
+                Ok(store) => store.map(Arc::new),
+                Err(e) => {
+                    error!(
+                        "[AppState::new] co-analysis store not opened, no sync erases from it: {e}"
+                    );
+                    None
+                }
+            };
         let kpi_compute_service = Arc::new(crate::services::kpi_compute::KpiComputeService::new(
             sqlite_kpi_repository.clone(),
             sqlite_enrichment_repository.clone(),
@@ -1175,6 +1176,7 @@ impl AppState {
             liveness_harness,
             sqlite_kpi_repository,
             share_repository,
+            co_analysis,
             candidate_repository,
             data_dir: std::path::PathBuf::from(&data_dir),
             kpi_compute_service,
@@ -1474,6 +1476,26 @@ impl AppState {
             .try_read()
             .ok()
             .and_then(|guard| guard.clone())
+    }
+}
+
+/// The co-analysis store in `data_dir`. With the experiment on it is made if it is not there; with
+/// it off a file left from before is opened, because it goes on being erased from, and none is made.
+///
+/// # Errors
+/// If a file is there, or should be, and cannot be opened.
+pub async fn candidate_store(
+    switch: crate::config::co_analysis::Switch,
+    data_dir: &std::path::Path,
+) -> Result<Option<crate::adapters::SqliteCandidateRepository>, crate::adapters::CandidateStoreError>
+{
+    use crate::adapters::sqlite_candidate_repository::CANDIDATES_DB;
+    let path = data_dir.join(CANDIDATES_DB);
+    if switch.is_on() {
+        let made = crate::adapters::SqliteCandidateRepository::open(&path).await;
+        made.map(Some)
+    } else {
+        crate::adapters::SqliteCandidateRepository::open_existing(&path).await
     }
 }
 

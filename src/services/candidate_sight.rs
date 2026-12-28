@@ -11,11 +11,12 @@
 //! not public.
 
 use std::collections::HashSet;
+use std::sync::Arc;
 
 use actix::Addr;
 use visionclaw_candidate::{Evidence, PageName, Question};
 use visionclaw_domain::models::graph::GraphData;
-use visionclaw_domain::utils::visibility_filter::NodeVisibility;
+use visionclaw_domain::utils::visibility_filter::{HiddenLinks, NodeVisibility};
 
 use crate::actors::graph_service_supervisor::GraphServiceSupervisor;
 use crate::actors::messages::GetGraphData;
@@ -39,6 +40,7 @@ pub enum SightError {
 
 /// The pages that are public to everybody at one moment. Take a new one for every request.
 pub struct CandidateSight {
+    graph: Arc<GraphData>,
     public: HashSet<String>,
 }
 
@@ -62,7 +64,7 @@ impl CandidateSight {
             .withheld_pages()
             .await
             .map_err(|_| SightError::NoRecord)?;
-        Self::of(&graph, &withheld)
+        Self::of_shared(graph, &withheld)
     }
 
     /// The same from a graph and a record at hand.
@@ -73,6 +75,10 @@ impl CandidateSight {
     /// # Errors
     /// [`SightError::NoPages`] if `graph` has no page.
     pub fn of(graph: &GraphData, withheld: &[Withheld]) -> Result<Self, SightError> {
+        Self::of_shared(Arc::new(graph.clone()), withheld)
+    }
+
+    fn of_shared(graph: Arc<GraphData>, withheld: &[Withheld]) -> Result<Self, SightError> {
         let pages = || {
             let nodes = graph.nodes.iter();
             nodes.filter(|node| node.metadata.contains_key(FILE_TOKEN_KEY))
@@ -98,7 +104,14 @@ impl CandidateSight {
             .filter(|name| !hidden.contains(name))
             .map(str::to_string)
             .collect();
-        Ok(Self { public })
+        Ok(Self { graph, public })
+    }
+
+    /// What takes the links to pages that are not public out of a passage, or `None` if no page
+    /// is hidden. Works through the whole graph, so ask once for an answer.
+    #[must_use]
+    pub fn hidden_links(&self) -> Option<HiddenLinks> {
+        HiddenLinks::for_caller(&self.graph, None, true)
     }
 
     /// Whether `page` is a page the server knows and everybody may see.

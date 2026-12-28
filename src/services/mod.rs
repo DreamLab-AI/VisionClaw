@@ -8,6 +8,7 @@ pub mod audio_router;
 pub mod bots_client;
 // ADR-2280: which co-analysis candidates may be shown, and what a sync erases of them.
 pub mod candidate_erasure;
+pub mod candidate_passages;
 pub mod candidate_sight;
 pub mod chain_payments;
 pub mod corpus_history;

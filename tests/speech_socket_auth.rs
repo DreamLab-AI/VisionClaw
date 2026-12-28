@@ -420,7 +420,7 @@ impl World {
                 .app_data(presence.clone())
                 .app_data(solid.clone())
                 .route("/routes", web::get().to(list_routes))
-                .configure(|cfg| api_routes::mount(cfg, graph_export.clone(), limit.clone()))
+                .configure(|cfg| api_routes::mount(cfg, graph_export.clone(), limit.clone(), None))
         })
         .workers(1)
         .on_connect(handlers::socket_flow_handler::transport::capture_transport)

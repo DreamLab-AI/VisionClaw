@@ -225,6 +225,7 @@ pub(crate) fn required_level(
 pub struct RbacGate {
     mode: GateMode,
     public_reads: bool,
+    serves_candidates: bool,
 }
 
 impl RbacGate {
@@ -244,7 +245,20 @@ impl RbacGate {
         } else {
             debug!("RbacGate: anonymous reads DISABLED (default) — every /api read requires auth");
         }
-        Self { mode, public_reads }
+        Self {
+            mode,
+            public_reads,
+            serves_candidates: false,
+        }
+    }
+
+    /// Let any signed caller through to `/api/candidates`, which is mounted (ADR-2281). Its own
+    /// check asks for a stored role of the *person*: this gate knows only the key that signed,
+    /// and a paired headset's own key has no role. Whom that check refuses is answered as on a
+    /// route that does not exist. Unsigned callers are treated as everywhere else.
+    pub fn serving_candidates(mut self) -> Self {
+        self.serves_candidates = true;
+        self
     }
 }
 
@@ -265,6 +279,7 @@ where
             service: Rc::new(service),
             mode: self.mode,
             public_reads: self.public_reads,
+            serves_candidates: self.serves_candidates,
         }))
     }
 }
@@ -273,6 +288,7 @@ pub struct RbacGateMiddleware<S> {
     service: Rc<S>,
     mode: GateMode,
     public_reads: bool,
+    serves_candidates: bool,
 }
 
 impl<S, B> Service<ServiceRequest> for RbacGateMiddleware<S>
@@ -291,7 +307,11 @@ where
         let svc = self.service.clone();
         let mode = self.mode;
 
-        let required = required_level(req.method(), routed_path(&req), self.public_reads);
+        let path = routed_path(&req);
+        let mut required = required_level(req.method(), path, self.public_reads);
+        if self.serves_candidates && has_segment_prefix(&segments(path), &["api", "candidates"]) {
+            required = required.map(|_| AccessLevel::ReadOnly);
+        }
 
         let Some(level) = required else {
             // Public route — pass straight through.
