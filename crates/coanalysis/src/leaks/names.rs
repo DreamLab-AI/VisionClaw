@@ -53,7 +53,7 @@ impl Form {
 pub enum Blind {
     /// The title with one letter changed.
     Misspelling,
-    /// One of [`PARAPHRASES`].
+    /// One of 20 fixed patterns that do not name the page.
     Paraphrase,
 }
 

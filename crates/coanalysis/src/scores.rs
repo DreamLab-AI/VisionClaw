@@ -15,7 +15,7 @@
 //!   domains.
 //! * Matches fewer than [`FEWEST_MATCHES`] give no figures.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use rayon::prelude::*;
 use serde::Serialize;
@@ -24,6 +24,7 @@ use crate::corpus::{Corpus, PageIx};
 use crate::gaps::kind_of;
 use crate::matching::Item;
 use crate::methods::{score_all, NAMES};
+use crate::run::Count;
 use crate::seeds::{Seeds, BOOTSTRAP};
 use crate::stats::{
     self, Bootstrap, Interval, Level as Confidence, Measure, Method, Plan, Recovery, Sample, Score,
@@ -205,8 +206,6 @@ pub struct Primary {
 /// Gains of the family on a subset, and each method's AUC, all at 95%.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Subset {
-    /// Matches in it.
-    pub matches: usize,
     /// `A_m` by method, NL included.
     pub auc: BTreeMap<&'static str, Estimate>,
     /// `g_m` by method.
@@ -231,9 +230,9 @@ pub struct Top {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct HeldOut {
     /// Pages that carry it.
-    pub pages: usize,
+    pub pages: Count,
     /// Matches none of whose four pages carry it.
-    pub matches: usize,
+    pub matches: Count,
     /// `g_m` on them, 95%; empty if there are too few.
     pub gain: BTreeMap<&'static str, Estimate>,
     /// Whether it counts for the mark.
@@ -251,14 +250,12 @@ pub struct Results {
     pub auc: BTreeMap<&'static str, Estimate>,
     /// Gains between SN, KW and TS, 95%.
     pub between: Vec<(&'static str, &'static str, Estimate)>,
-    /// The pairs that lost no text at either end.
-    pub no_text_lost: Option<Subset>,
-    /// Without pairs derivable under the wide rule.
-    pub not_flagged: Option<Subset>,
-    /// Same domain, then different domains.
-    pub by_domain: [Option<Subset>; 2],
-    /// By relation key.
-    pub by_relation: BTreeMap<String, Option<Subset>>,
+    /// Named subsets of the matches, their sizes and results: the pairs that lost
+    /// no text at either end; those without pairs derivable under the wide rule;
+    /// same and different domain; each relation. Published through
+    /// [`crate::run::Public`], which hides small counts.
+    #[serde(skip)]
+    pub subsets: Vec<(String, usize, Option<Subset>)>,
     /// AUC of all five methods at L0, L1 and L2, 95%.
     pub levels: Vec<BTreeMap<&'static str, Estimate>>,
     /// The top lists.
@@ -294,16 +291,17 @@ impl Input<'_> {
         }
     }
 
-    /// Resample the whole matches whose linked item passes, at one level.
-    /// `None` if they are too few.
+    /// Resample the whole matches that pass, at one level, and count them. No
+    /// sample if they are too few.
     fn card(
         &self,
         level: Level,
         measures: &[Measure],
         keep: impl Fn(&Item, &Item) -> bool,
-    ) -> Result<Option<(usize, Card)>, stats::Error> {
+    ) -> Result<(usize, Option<Card>), stats::Error> {
         let (mut items, mut scores) = (Vec::new(), Vec::new());
-        for (pair, found) in self.items.chunks(2).zip(self.scores.at(level).chunks(2)) {
+        let found = self.scores.at(level).chunks(2);
+        for (pair, found) in self.items.chunks(2).zip(found) {
             if keep(&pair[0], &pair[1]) {
                 items.extend(pair);
                 scores.extend_from_slice(found);
@@ -311,27 +309,32 @@ impl Input<'_> {
         }
         let matches = items.len() / 2;
         if matches < FEWEST_MATCHES {
-            return Ok(None);
+            return Ok((matches, None));
         }
         let count = self.corpus.pages.len();
         let plan = self.plan(measures);
         let card = Card::new(count, |p| p as u32, &items, &scores, self.seeds, &plan)?;
-        Ok(Some((matches, card)))
+        Ok((matches, Some(card)))
     }
 
-    fn subset(&self, keep: impl Fn(&Item, &Item) -> bool) -> Result<Option<Subset>, stats::Error> {
-        self.card(Level::L3, &[Measure::Auc], keep)?
-            .map(|(matches, card)| {
-                Ok(Subset {
-                    matches,
+    fn subset(
+        &self,
+        name: &str,
+        keep: impl Fn(&Item, &Item) -> bool,
+    ) -> Result<(String, usize, Option<Subset>), stats::Error> {
+        let (matches, card) = self.card(Level::L3, &[Measure::Auc], keep)?;
+        let subset = card
+            .map(|card| {
+                Ok::<_, stats::Error>(Subset {
                     auc: aucs(&card, &["NL", "SN", "KW", "TS"])?,
                     gain: gains(&card)?,
                 })
             })
-            .transpose()
+            .transpose()?;
+        Ok((name.to_owned(), matches, subset))
     }
 
-    fn relations_of(&self, item: &Item) -> impl Iterator<Item = &str> {
+    fn relations_of(&self, item: &Item) -> impl Iterator<Item = &str> + use<'_> {
         let pair = crate::eligible::page_pair(item.a, item.b);
         let pairs = &self.corpus.pairs;
         let at = pairs.binary_search_by_key(&pair, |p| (p.a, p.b));
@@ -381,8 +384,8 @@ impl Input<'_> {
             )?)?
         };
         Ok(HeldOut {
-            pages: count,
-            matches,
+            pages: Count::new(count),
+            matches: Count::new(matches),
             gain,
             counts: matches >= TOOL_MATCHES,
         })
@@ -436,14 +439,21 @@ impl Results {
             let [a, b] = item.pages().map(|p| &input.corpus.pages[p].domain);
             a == b
         };
-        let mut relations: BTreeMap<String, Option<Subset>> = BTreeMap::new();
-        for item in input.items.iter().filter(|item| item.linked) {
-            for key in input.relations_of(item) {
-                relations.entry(key.to_owned()).or_insert(None);
-            }
-        }
-        for (key, subset) in &mut relations {
-            *subset = input.subset(|linked, _| input.relations_of(linked).any(|k| k == key))?;
+        let mut subsets = vec![
+            input.subset("no text lost", |linked, _| linked.loses_no_text())?,
+            input.subset("not derivable by the wide rule", |linked, unlinked| {
+                !linked.wide && !unlinked.wide
+            })?,
+            input.subset("same domain", |linked, _| same_domain(linked))?,
+            input.subset("different domains", |linked, _| !same_domain(linked))?,
+        ];
+        let linked = input.items.iter().filter(|item| item.linked);
+        let relations: BTreeSet<&str> = linked.flat_map(|i| input.relations_of(i)).collect();
+        for key in relations {
+            let name = format!("relation {key}");
+            subsets.push(input.subset(&name, |linked, _| {
+                input.relations_of(linked).any(|k| k == key)
+            })?);
         }
         let held_out = large_tools(input.corpus)
             .iter()
@@ -462,7 +472,7 @@ impl Results {
             .into_iter()
             .map(|level| {
                 let card = input.card(level, &[Measure::Auc], |_, _| true)?;
-                aucs(&card.ok_or(NO_SAMPLE)?.1, &NAMES)
+                aucs(&card.1.ok_or(NO_SAMPLE)?, &NAMES)
             })
             .collect::<Result<_, _>>()?;
         let between = [("SN", "KW"), ("SN", "TS"), ("KW", "TS")]
@@ -476,13 +486,7 @@ impl Results {
             tool_dependent,
             auc: aucs(&main, &["NL", "SN", "KW", "TS"])?,
             between,
-            no_text_lost: input.subset(|linked, _| linked.loses_no_text())?,
-            not_flagged: input.subset(|linked, unlinked| !linked.wide && !unlinked.wide)?,
-            by_domain: [
-                input.subset(|linked, _| same_domain(linked))?,
-                input.subset(|linked, _| !same_domain(linked))?,
-            ],
-            by_relation: relations,
+            subsets,
             levels,
             top: top(&main, input.items.len())?,
             held_out,
@@ -518,10 +522,9 @@ pub fn primary(input: &Input<'_>) -> Result<(Vec<Primary>, Card), stats::Error> 
     } else {
         &[Measure::Auc]
     };
-    let (_, main) = input
-        .card(Level::L3, measures, |_, _| true)?
-        .ok_or(NO_SAMPLE)?;
-    let untouched = input.card(Level::L3, &[Measure::Auc], |linked, _| {
+    let (_, main) = input.card(Level::L3, measures, |_, _| true)?;
+    let main = main.ok_or(NO_SAMPLE)?;
+    let (_, untouched) = input.card(Level::L3, &[Measure::Auc], |linked, _| {
         linked.loses_no_text()
     })?;
     let primary = FAMILY
@@ -537,7 +540,7 @@ pub fn primary(input: &Input<'_>) -> Result<(Vec<Primary>, Card), stats::Error> 
             let label = Recovery::of(gain.interval, above_chance.interval, DELTA);
             let gain_no_text_lost = untouched
                 .as_ref()
-                .map(|(_, card)| card.gain(method, BASELINE, Measure::Auc, level))
+                .map(|card| card.gain(method, BASELINE, Measure::Auc, level))
                 .transpose()?;
             let holds = gain_no_text_lost.is_some_and(|gain| gain.interval.lower > 0.0);
             Ok(Primary {

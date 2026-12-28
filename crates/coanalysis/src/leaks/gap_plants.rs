@@ -7,6 +7,7 @@ use serde::Serialize;
 
 use super::{below, choose, Effort, SHARES};
 use crate::gapclf::{self, Example, Gap, UnitType, CONTEXT, LIMIT};
+use crate::run::hide_small;
 use crate::seeds::{plant_purpose, ChaCha20Rng, Seeds};
 use crate::stats::Kind;
 
@@ -82,6 +83,7 @@ pub struct GapRow {
     /// Items asked for.
     pub wanted: usize,
     /// Items planted: all that have a gap, if those are fewer.
+    #[serde(serialize_with = "hide_small")]
     pub planted: usize,
     /// The share really planted, in per cent of linked items.
     pub real_percent: f64,

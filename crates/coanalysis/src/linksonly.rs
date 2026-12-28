@@ -34,6 +34,7 @@ use serde::Serialize;
 use crate::eligible::{page_pair, Eligible, Ground, PagePair};
 use crate::leaks::{below, choose};
 use crate::matching::{Matching, MOST_DRAWS, SAMPLE_SIZE};
+use crate::run::Count;
 use crate::scores::Estimate;
 use crate::seeds::{graph_purpose, ChaCha20Rng, Seeds, BOOTSTRAP, GRAPH_ALL, GRAPH_ELIGIBLE, OPEN};
 use crate::shuffle::{
@@ -375,9 +376,9 @@ pub struct ShuffleSummary {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Version {
     /// Linked pairs scored, each with an unlinked one.
-    pub pairs: usize,
+    pub pairs: Count,
     /// Linked pairs left without an unlinked one.
-    pub unmatched: usize,
+    pub unmatched: Count,
     /// `A_SN`, 98.33%.
     pub sn: Estimate,
     /// `A_NL`, 98.33%.
@@ -388,9 +389,9 @@ pub struct Version {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Unbalanced {
     /// Linked pairs.
-    pub linked: usize,
+    pub linked: Count,
     /// Unlinked pairs.
-    pub unlinked: usize,
+    pub unlinked: Count,
     /// `A_SN`, 95%.
     pub sn: Estimate,
     /// `A_NL`, 95%.
@@ -405,9 +406,9 @@ pub struct Shuffled {
     /// `Γ`, all links.
     pub all: Version,
     /// Eligible edges drawn for it and replaced.
-    pub replaced: usize,
+    pub replaced: Count,
     /// Eligible edges dropped because this run's pairs had run out.
-    pub dropped: usize,
+    pub dropped: Count,
     /// `Γ`, eligible links.
     pub eligible: Version,
     /// S1 to S4.
@@ -506,8 +507,8 @@ fn real(drawn: &Drawn, pages: usize, seeds: &Seeds, count: usize) -> Result<Real
         values: [sn.0, nl.0],
         replicates: [sn.1, nl.1],
         version: Version {
-            pairs: drawn.items.len() / 2,
-            unmatched: drawn.unmatched,
+            pairs: Count::new(drawn.items.len() / 2),
+            unmatched: Count::new(drawn.unmatched),
             sn: sn.2,
             nl: nl.2,
         },
@@ -644,8 +645,8 @@ pub fn shuffle_all(
     let unbalanced = unbalanced(&procedure, &graph, &replaced.linked, seeds, effort)?;
     let shuffled = Shuffled {
         all: all.version,
-        replaced: replaced.eligible_drawn - replaced.dropped,
-        dropped: replaced.dropped,
+        replaced: Count::new(replaced.eligible_drawn - replaced.dropped),
+        dropped: Count::new(replaced.dropped),
         eligible: only_eligible.version,
         shuffles,
         unbalanced,
@@ -674,8 +675,8 @@ fn unbalanced(
     let (sn, nl) = (estimate("SN")?, estimate("NL")?);
     let gains = bootstrap.gains("SN", "NL", Measure::Auc)?;
     Ok(Unbalanced {
-        linked: linked.len(),
-        unlinked: drawn.items.len() - linked.len(),
+        linked: Count::new(linked.len()),
+        unlinked: Count::new(drawn.items.len() - linked.len()),
         sn,
         nl,
         difference: Estimate {
