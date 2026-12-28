@@ -1,5 +1,4 @@
 import { create } from 'zustand';
-import { persist, type PersistStorage } from 'zustand/middleware';
 import { produce } from 'immer';
 import { createLogger, createErrorMetadata } from '../../../utils/loggerConfig';
 import { debugState } from '../../../utils/clientDebugState';
@@ -27,67 +26,6 @@ export interface OntologyProperty {
   description?: string;
 }
 
-export interface OntologyAnnotation {
-  targetIri: string;
-  predicate: string;
-  value: string;
-  language?: string;
-}
-
-export type ProposalType = 'class' | 'property' | 'annotation';
-export type ProposalStatus = 'draft' | 'pending' | 'approved' | 'rejected' | 'withdrawn';
-
-export interface OntologyProposal {
-  id: string;
-  type: ProposalType;
-  status: ProposalStatus;
-  createdAt: number;
-  updatedAt: number;
-  submittedAt?: number;
-  data: OntologyClass | OntologyProperty | OntologyAnnotation;
-  diff?: {
-    added: string[];
-    removed: string[];
-    modified: string[];
-  };
-  reviewNotes?: string;
-  mergeCommit?: string;
-  /**
-   * Per-proposal governance gate status (W-E wire contract, camelCase). ORTHOGONAL
-   * to `status`: a pending proposal can be conflict=pass, whelk=pending. `conflict`
-   * is the four integrity detectors; `whelk` is classifier consistency of the
-   * asserted projection (never reachability); `acsp` is the governance/consistency
-   * gate. Undefined until the propose pipeline reports gates.
-   */
-  gates?: {
-    conflict: 'pass' | 'fail' | 'pending';
-    whelk: 'consistent' | 'incoherent' | 'pending';
-    acsp: 'pass' | 'fail' | 'pending';
-  };
-  /**
-   * What the change does to the corpus's consequences under the RDFS rule
-   * table (VisionClaw ADR-2147): the `consequences` block `vault propose`
-   * puts on the kind-31402 proposal. Informational — shown beside the gates,
-   * never a gate. Undefined for a proposal computed before certificates existed.
-   */
-  consequences?: ProposalConsequences;
-}
-
-/** The `consequences` block of a PatchProposal (vault-core `ConsequenceDelta`, snake_case on the wire). */
-export interface ProposalConsequences {
-  rule_table: string;
-  verdict: 'conservative_under_rule_table' | 'not_conservative_under_rule_table';
-  new_consequences: number;
-  lost_consequences: number;
-  new_by_predicate: Record<string, number>;
-  new_examples: string[];
-  lost_examples: string[];
-  not_compared_blank_node_bearing: number;
-  base_derivations: number;
-  proposal_derivations: number;
-  proposal_asserted_sha256: string;
-}
-
 export interface OntologyTreeNode {
   iri: string;
   label: string;
@@ -104,9 +42,6 @@ interface OntologyContributionState {
   classTree: OntologyTreeNode[];
   propertyTree: OntologyTreeNode[];
 
-  // User proposals
-  proposals: OntologyProposal[];
-
   // UI state
   loading: boolean;
   error: string | null;
@@ -119,12 +54,6 @@ interface OntologyContributionState {
 
   // Actions
   fetchOntology: () => Promise<void>;
-  createProposal: (type: ProposalType, data: OntologyClass | OntologyProperty | OntologyAnnotation) => Promise<OntologyProposal>;
-  updateProposal: (id: string, data: Partial<OntologyProposal>) => Promise<void>;
-  submitProposal: (id: string) => Promise<void>;
-  withdrawProposal: (id: string) => Promise<void>;
-  deleteProposal: (id: string) => Promise<void>;
-
   // Search and browse
   setSearchQuery: (query: string) => void;
   setSelectedNode: (iri: string | null) => void;
@@ -137,7 +66,6 @@ interface OntologyContributionState {
   // Utilities
   getClassByIri: (iri: string) => OntologyClass | undefined;
   getPropertyByIri: (iri: string) => OntologyProperty | undefined;
-  getProposalById: (id: string) => OntologyProposal | undefined;
   searchOntology: (query: string) => Array<{ type: 'class' | 'property'; item: OntologyClass | OntologyProperty }>;
 
   // Reset
@@ -254,39 +182,13 @@ function buildPropertyTree(properties: OntologyProperty[]): OntologyTreeNode[] {
   return roots.sort((a, b) => a.label.localeCompare(b.label));
 }
 
-// Generate unique proposal ID
-function generateProposalId(): string {
-  return `proposal-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
-}
-
-interface StoredDrafts { proposals: OntologyProposal[] }
-
-/** Whose drafts the store holds. While it is nobody, none are read or written. */
-let author: string | null = null;
-
-/** Drafts stay in this browser under the key of the person who wrote them. */
-const draftsOfAuthor: PersistStorage<StoredDrafts> = {
-  getItem: (name) => {
-    if (author === null) return null;
-    try { return JSON.parse(localStorage.getItem(`${name}:${author}`) ?? 'null'); } catch { return null; }
-  },
-  setItem: (name, value) => {
-    if (author === null) return;
-    if (value.state.proposals.length === 0) localStorage.removeItem(`${name}:${author}`);
-    else localStorage.setItem(`${name}:${author}`, JSON.stringify(value));
-  },
-  removeItem: (name) => { if (author !== null) localStorage.removeItem(`${name}:${author}`); },
-};
-
 export const useOntologyContributionStore = create<OntologyContributionState>()(
-  persist(
     (set, get) => ({
       // Initial state
       classes: [],
       properties: [],
       classTree: [],
       propertyTree: [],
-      proposals: [],
       loading: false,
       error: null,
       searchQuery: '',
@@ -331,158 +233,6 @@ export const useOntologyContributionStore = create<OntologyContributionState>()(
           if (epoch !== sessionEpoch()) return; // The next person did not ask.
           const message = error instanceof Error ? error.message : 'Unknown error';
           logger.error('Failed to fetch ontology:', createErrorMetadata(error));
-          set({ loading: false, error: message });
-          throw error;
-        }
-      },
-
-      createProposal: async (type, data) => {
-        set({ loading: true, error: null });
-
-        try {
-          const proposal: OntologyProposal = {
-            id: generateProposalId(),
-            type,
-            status: 'draft',
-            createdAt: Date.now(),
-            updatedAt: Date.now(),
-            data
-          };
-
-          // Save to user's pod
-          const response = await unifiedApiClient.post('/ontology/proposals', proposal);
-
-          const savedProposal = response.data;
-
-          set(state => produce(state, draft => {
-            draft.proposals.push(savedProposal);
-            draft.loading = false;
-          }));
-
-          if (debugState.isEnabled()) {
-            logger.info('Proposal created', { id: savedProposal.id, type });
-          }
-
-          return savedProposal;
-        } catch (error) {
-          const message = error instanceof Error ? error.message : 'Unknown error';
-          logger.error('Failed to create proposal:', createErrorMetadata(error));
-          set({ loading: false, error: message });
-          throw error;
-        }
-      },
-
-      updateProposal: async (id, updates) => {
-        set({ loading: true, error: null });
-
-        try {
-          const existingProposal = get().proposals.find(p => p.id === id);
-          if (!existingProposal) {
-            throw new Error('Proposal not found');
-          }
-
-          const updatedProposal: OntologyProposal = {
-            ...existingProposal,
-            ...updates,
-            updatedAt: Date.now()
-          };
-
-          await unifiedApiClient.put(`/ontology/proposals/${id}`, updatedProposal);
-
-          set(state => produce(state, draft => {
-            const index = draft.proposals.findIndex(p => p.id === id);
-            if (index !== -1) {
-              draft.proposals[index] = updatedProposal;
-            }
-            draft.loading = false;
-          }));
-
-          if (debugState.isEnabled()) {
-            logger.info('Proposal updated', { id });
-          }
-        } catch (error) {
-          const message = error instanceof Error ? error.message : 'Unknown error';
-          logger.error('Failed to update proposal:', createErrorMetadata(error));
-          set({ loading: false, error: message });
-          throw error;
-        }
-      },
-
-      submitProposal: async (id) => {
-        set({ loading: true, error: null });
-
-        try {
-          const response = await unifiedApiClient.post(`/ontology/proposals/${id}/submit`);
-
-          const result = response.data;
-
-          set(state => produce(state, draft => {
-            const index = draft.proposals.findIndex(p => p.id === id);
-            if (index !== -1) {
-              draft.proposals[index].status = 'pending';
-              draft.proposals[index].submittedAt = Date.now();
-              draft.proposals[index].updatedAt = Date.now();
-              if (result.diff) {
-                draft.proposals[index].diff = result.diff;
-              }
-            }
-            draft.loading = false;
-          }));
-
-          if (debugState.isEnabled()) {
-            logger.info('Proposal submitted', { id });
-          }
-        } catch (error) {
-          const message = error instanceof Error ? error.message : 'Unknown error';
-          logger.error('Failed to submit proposal:', createErrorMetadata(error));
-          set({ loading: false, error: message });
-          throw error;
-        }
-      },
-
-      withdrawProposal: async (id) => {
-        set({ loading: true, error: null });
-
-        try {
-          await unifiedApiClient.post(`/ontology/proposals/${id}/withdraw`);
-
-          set(state => produce(state, draft => {
-            const index = draft.proposals.findIndex(p => p.id === id);
-            if (index !== -1) {
-              draft.proposals[index].status = 'withdrawn';
-              draft.proposals[index].updatedAt = Date.now();
-            }
-            draft.loading = false;
-          }));
-
-          if (debugState.isEnabled()) {
-            logger.info('Proposal withdrawn', { id });
-          }
-        } catch (error) {
-          const message = error instanceof Error ? error.message : 'Unknown error';
-          logger.error('Failed to withdraw proposal:', createErrorMetadata(error));
-          set({ loading: false, error: message });
-          throw error;
-        }
-      },
-
-      deleteProposal: async (id) => {
-        set({ loading: true, error: null });
-
-        try {
-          await unifiedApiClient.delete(`/ontology/proposals/${id}`);
-
-          set(state => produce(state, draft => {
-            draft.proposals = draft.proposals.filter(p => p.id !== id);
-            draft.loading = false;
-          }));
-
-          if (debugState.isEnabled()) {
-            logger.info('Proposal deleted', { id });
-          }
-        } catch (error) {
-          const message = error instanceof Error ? error.message : 'Unknown error';
-          logger.error('Failed to delete proposal:', createErrorMetadata(error));
           set({ loading: false, error: message });
           throw error;
         }
@@ -574,28 +324,6 @@ export const useOntologyContributionStore = create<OntologyContributionState>()(
                 draft.lastUpdate = Date.now();
               });
 
-            case 'proposal_status_changed':
-              return produce(state, draft => {
-                const index = draft.proposals.findIndex(p => p.id === update.proposalId);
-                if (index !== -1) {
-                  draft.proposals[index].status = update.status;
-                  draft.proposals[index].updatedAt = Date.now();
-                  if (update.reviewNotes) {
-                    draft.proposals[index].reviewNotes = update.reviewNotes;
-                  }
-                  if (update.mergeCommit) {
-                    draft.proposals[index].mergeCommit = update.mergeCommit;
-                  }
-                  if (update.gates) {
-                    draft.proposals[index].gates = update.gates;
-                  }
-                  if (update.consequences) {
-                    draft.proposals[index].consequences = update.consequences;
-                  }
-                }
-                draft.lastUpdate = Date.now();
-              });
-
             case 'full_refresh':
               return produce(state, draft => {
                 draft.classes = update.classes || [];
@@ -617,10 +345,6 @@ export const useOntologyContributionStore = create<OntologyContributionState>()(
 
       getPropertyByIri: (iri) => {
         return get().properties.find(p => p.iri === iri);
-      },
-
-      getProposalById: (id) => {
-        return get().proposals.find(p => p.id === id);
       },
 
       searchOntology: (query) => {
@@ -660,7 +384,6 @@ export const useOntologyContributionStore = create<OntologyContributionState>()(
           properties: [],
           classTree: [],
           propertyTree: [],
-          proposals: [],
           loading: false,
           error: null,
           searchQuery: '',
@@ -669,35 +392,11 @@ export const useOntologyContributionStore = create<OntologyContributionState>()(
           lastUpdate: null
         });
       }
-    }),
-    {
-      name: 'ontology-contribution-store',
-      storage: draftsOfAuthor,
-      partialize: (state) => ({
-        proposals: state.proposals.filter(p => p.status === 'draft')
-      }),
-      onRehydrateStorage: () => (state) => {
-        if (state && debugState.isEnabled()) {
-          logger.info('Ontology contribution store rehydrated', {
-            draftProposals: state.proposals?.length || 0
-          });
-        }
-      }
-    }
-  )
+    })
 );
-
-/** Take the drafts on hand off the page, still stored for who wrote them, and bring back those of `person`. */
-export function showDraftsOf(person: string | null): void {
-  author = null; // first: emptying the page must not empty what is stored
-  useOntologyContributionStore.setState({ proposals: [], loading: false, error: null });
-  author = person;
-  if (person !== null) void useOntologyContributionStore.persist.rehydrate();
-}
 
 // Convenience hooks
 export const useOntologyClasses = () => useOntologyContributionStore(state => state.classes);
 export const useOntologyProperties = () => useOntologyContributionStore(state => state.properties);
-export const useOntologyProposals = () => useOntologyContributionStore(state => state.proposals);
 export const useOntologyLoading = () => useOntologyContributionStore(state => state.loading);
 export const useOntologyError = () => useOntologyContributionStore(state => state.error);

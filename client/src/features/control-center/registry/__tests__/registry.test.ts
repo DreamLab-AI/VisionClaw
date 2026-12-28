@@ -28,7 +28,7 @@ const EXPECTED_GROUP_COUNTS: Record<string, number> = {
   ai: 2,
   system: 17, // Auth Enabled / Auth Required removed (dead)
   agents: 21, // - four glow and breathing sliders (ADR-2273) and the base colour, which nothing read
-  provenance: 4,
+  provenance: 3,
   graphView: 23,
   headset: 1,
 };
@@ -40,7 +40,7 @@ const EXPECTED_SECTION_COUNTS: Record<string, number> = {
   encode: 18, // Label Draw Distance retired (ADR-2186); edge width, opacity and the three mode colours moved to Look › Edges
   layout: 84, // + the four repulsion factors by domain (ADR-2272); + Reasoner Constraints and their strength (ADR-2192)
   look: 46, // + Room Size of the headset (ADR-2271); - Pulse Strength (ADR-2273)
-  agents: 25,
+  agents: 24,
   system: 26, // - Label Layout Cadence; + the three Ontology Pipeline switches in Services (ADR-2192)
 };
 
@@ -229,7 +229,6 @@ const TOTAL_FIELDS =
  */
 const WG_GROUP_PATHS: string[] = [
   'provenance.showAttribution',
-  'provenance.showGateChips',
   'provenance.enableTimeline',
   'provenance.diffMode',
 ];

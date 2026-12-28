@@ -1813,13 +1813,6 @@
               "path": "provenance.showAttribution",
               "control": "toggle",
               "scope": "browser"
-            },
-            {
-              "key": "showGateChips",
-              "label": "Show Gate Chips",
-              "path": "provenance.showGateChips",
-              "control": "toggle",
-              "scope": "browser"
             }
           ],
           "panels": []

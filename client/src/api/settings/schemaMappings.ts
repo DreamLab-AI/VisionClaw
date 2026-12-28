@@ -153,6 +153,16 @@ const isDeviceLocalRenderingPath = (path: string): boolean =>
   path.startsWith('visualisation.rendering.')
   && DEVICE_LOCAL_RENDERING_KEYS.has(path.slice('visualisation.rendering.'.length).split('.')[0]);
 
+/**
+ * Maps of the visual document whose keys may be absent ("not set"). The server deletes one of
+ * their keys (`UNSETTABLE_VISUAL_MAPS` in settings_routes.rs) and, where it stores the map, the
+ * map as a whole is what the server says it is.
+ */
+export const UNSETTABLE_MAPS: readonly string[] = ['visualisation.rendering.agentColors'];
+
+export const isUnsettablePath = (path: string): boolean =>
+  UNSETTABLE_MAPS.some((map) => path.startsWith(`${map}.`) && !path.slice(map.length + 1).includes('.'));
+
 /** True for a `visualisation.rendering.<key>` path the server rendering document stores. */
 export function isServerRenderingPath(path: string): boolean {
   if (!path.startsWith('visualisation.rendering.')) return false;

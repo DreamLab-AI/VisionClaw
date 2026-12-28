@@ -60,6 +60,8 @@ interface WasmEnergyWisps {
 /** Raw WASM AtmosphereField handle. */
 interface WasmAtmosphereField {
   update(dt: number): void;
+  begin(dt: number): void;
+  paint_rows(rows: number): boolean;
   get_pixels_ptr(): number;
   get_pixels_len(): number;
   get_width(): number;
@@ -225,6 +227,18 @@ export class AtmosphereFieldBridge {
   update(dt: number): void {
     if (this._disposed) return;
     this.inner.update(dt);
+  }
+
+  /** Advance the atmosphere by `dt` seconds and start a painting; `paintRows` carries it out. */
+  begin(dt: number): void {
+    if (this._disposed) return;
+    this.inner.begin(dt);
+  }
+
+  /** Paint up to `rows` further rows; true once the pixels hold the whole painting. */
+  paintRows(rows: number): boolean {
+    if (this._disposed) return false;
+    return this.inner.paint_rows(rows);
   }
 
   private refreshViews(): void {

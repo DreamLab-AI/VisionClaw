@@ -12,6 +12,7 @@ import React, { useCallback, useRef, useState } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import { Users } from 'lucide-react';
 import { cn } from '../../../utils/classNameUtils';
+import type { DialTravel } from '../registry/types';
 import '../styles/control-center.css';
 
 export interface MacroDialProps {
@@ -25,6 +26,8 @@ export interface MacroDialProps {
   onCommit?: (t: number) => void;
   /** Takes the arrow keys' steps in place of onChange. */
   onStep?: (by: number) => void;
+  /** Where a drag starts and how far it may go, asked when it begins; else `value`, 0 to 1. */
+  travel?: () => DialTravel;
   step?: number;
   disabled?: boolean;
   size?: number;
@@ -37,6 +40,8 @@ export interface MacroDialProps {
   scope?: 'shared' | 'server' | 'browser';
   /** Plain text for a non-shared scope, appended to the accessible value. */
   scopeText?: string;
+  /** A further line of the tooltip and accessible value, such as the layout mode. */
+  context?: string;
 }
 
 /** Text appended to a shared dial's tooltip and accessible value (ADR-2189 §2). */
@@ -57,6 +62,7 @@ export const MacroDial: React.FC<MacroDialProps> = ({
   onChange,
   onCommit,
   onStep,
+  travel,
   step = 0.05,
   disabled = false,
   size = 48,
@@ -65,13 +71,15 @@ export const MacroDial: React.FC<MacroDialProps> = ({
   shared = false,
   scope,
   scopeText,
+  context,
 }) => {
   const pct = Math.round(CLAMP(value) * 100);
   const where = shared ? SHARED_DIAL_TEXT : scopeText;
-  const ariaValueText = `${pct}%${valueText ? ` — ${valueText}` : ''}${where ? `. ${where}` : ''}`;
-  const title = `${label}: ${valueText ?? `${pct}%`}${where ? `\n${where}` : ''}`;
+  const ariaValueText = `${pct}%${valueText ? ` — ${valueText}` : ''}${context ? `. ${context}` : ''}${where ? `. ${where}` : ''}`;
+  const title = [`${label}: ${valueText ?? `${pct}%`}`, context, where].filter(Boolean).join('\n');
   const [dragging, setDragging] = useState(false);
-  const dragStartRef = useRef<{ y: number; startValue: number; last?: number } | null>(null);
+  const dragStartRef = useRef<({ y: number; last?: number } & DialTravel) | null>(null);
+  const reach = useCallback((): DialTravel => travel?.() ?? { at: value, min: 0, max: 1 }, [travel, value]);
 
   const radius = size / 2 - 4;
   const circumference = (ARC_SWEEP_DEG / 360) * 2 * Math.PI * radius;
@@ -81,10 +89,10 @@ export const MacroDial: React.FC<MacroDialProps> = ({
     (e: React.PointerEvent<HTMLDivElement>) => {
       if (disabled) return;
       (e.target as Element).setPointerCapture?.(e.pointerId);
-      dragStartRef.current = { y: e.clientY, startValue: value };
+      dragStartRef.current = { y: e.clientY, ...reach() };
       setDragging(true);
     },
-    [disabled, value]
+    [disabled, reach]
   );
 
   const handlePointerMove = useCallback(
@@ -92,7 +100,8 @@ export const MacroDial: React.FC<MacroDialProps> = ({
       if (!dragging || !dragStartRef.current) return;
       const dy = dragStartRef.current.y - e.clientY;
       if (dy === 0 && dragStartRef.current.last === undefined) return; // touched, not moved
-      const next = CLAMP(dragStartRef.current.startValue + dy / DRAG_RANGE_PX);
+      const { at, min, max } = dragStartRef.current;
+      const next = Math.min(max, Math.max(min, at + dy / DRAG_RANGE_PX));
       dragStartRef.current.last = next;
       onChange(next);
     },
@@ -131,10 +140,10 @@ export const MacroDial: React.FC<MacroDialProps> = ({
           next = CLAMP(value - step);
           break;
         case 'Home':
-          next = 0;
+          next = reach().min;
           break;
         case 'End':
-          next = 1;
+          next = reach().max;
           break;
         default:
           return;
@@ -143,7 +152,7 @@ export const MacroDial: React.FC<MacroDialProps> = ({
       onChange(next);
       onCommit?.(next);
     },
-    [disabled, onChange, onCommit, onStep, step, value]
+    [disabled, onChange, onCommit, onStep, reach, step, value]
   );
 
   return (

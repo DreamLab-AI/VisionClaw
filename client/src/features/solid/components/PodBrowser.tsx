@@ -20,6 +20,7 @@ import { Separator } from '@/features/design-system/components/Separator';
 import { cn } from '@/utils/classNameUtils';
 import { useSolidPod } from '../hooks/useSolidPod';
 import { useSolidContainer, nameInAddress, ContainerItem } from '../hooks/useSolidContainer';
+import { resolvePath } from '../../../services/solidPod/ldpClient';
 
 interface TreeNodeProps {
   item: ContainerItem;
@@ -158,7 +159,7 @@ const ContainerTree: React.FC<ContainerTreeProps> = ({
     <div>
       {items.map((item) => {
         const isExpanded = expandedPaths.has(item.url);
-        const isSelected = selectedPath === item.url;
+        const isSelected = selectedPath !== null && resolvePath(selectedPath) === resolvePath(item.url);
 
         return (
           <div key={item.url}>
@@ -199,6 +200,7 @@ export const PodBrowser: React.FC<PodBrowserProps> = ({ onResourceSelect, classN
   const [selectedPath, setSelectedPath] = useState<string | null>(null);
   const [expandedPaths, setExpandedPaths] = useState<Set<string>>(new Set());
   const [currentPath, setCurrentPath] = useState<string[]>([]);
+  const [pickedFile, setPickedFile] = useState(false);
 
   const rootPath = podInfo?.podUrl || '';
 
@@ -217,14 +219,16 @@ export const PodBrowser: React.FC<PodBrowserProps> = ({ onResourceSelect, classN
   const handleSelect = useCallback(
     (path: string, type: 'container' | 'resource') => {
       setSelectedPath(path);
+      setPickedFile(type === 'resource');
 
       if (type === 'resource' && onResourceSelect) {
         onResourceSelect(path);
       }
 
-      // Update breadcrumb
+      // Update breadcrumb. A listing names its members without the proxy's prefix, which the pod's
+      // own address has: compare the two as the browser would ask for them.
       if (rootPath) {
-        const relativePath = path.replace(rootPath, '');
+        const relativePath = resolvePath(path).replace(resolvePath(rootPath), '');
         const parts = relativePath.split('/').filter(Boolean);
         setCurrentPath(parts);
       }
@@ -249,15 +253,18 @@ export const PodBrowser: React.FC<PodBrowserProps> = ({ onResourceSelect, classN
 
   const breadcrumbItems = useMemo(() => {
     const items = [{ name: 'Pod', path: rootPath }];
-    let accumulated = rootPath;
+    let accumulated = rootPath.replace(/\/?$/, '/');
 
-    for (const part of currentPath) {
-      accumulated = `${accumulated}/${part}`;
-      items.push({ name: nameInAddress(part), path: accumulated });
+    for (const [i, part] of currentPath.entries()) {
+      // Every step but the last is a folder; the last is one if it is not the file picked.
+      const folder = i < currentPath.length - 1 || !pickedFile;
+      accumulated += part;
+      items.push({ name: nameInAddress(part), path: folder ? `${accumulated}/` : accumulated });
+      accumulated += '/';
     }
 
     return items;
-  }, [rootPath, currentPath]);
+  }, [rootPath, currentPath, pickedFile]);
 
   if (podLoading) {
     return (
