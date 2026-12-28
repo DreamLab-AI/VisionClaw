@@ -711,14 +711,10 @@ export interface NodeFilterSettings {
 }
 
 // Provenance overlay settings (W-G phase-1, client-only, default-off). Gate the
-// node-panel attribution section and the proposal-list governance-gate chips.
-// The Whelk chip reads as asserted-projection classifier consistency, never
-// reachability. Client-only: no server bucket.
+// node-panel attribution section and the timeline. Client-only: no server bucket.
 export interface ProvenanceSettings {
   /** Show attribution (did:nostr, activity URN, generated-at, signature) on the node panel. */
   showAttribution: boolean;
-  /** Show per-proposal governance gate chips (conflict / Whelk consistency / ACSP). */
-  showGateChips: boolean;
   /** Mount the bottom-docked bi-temporal timeline scrubber (ADR-049 state-at overlay). */
   enableTimeline: boolean;
   /** Start the timeline scrubber in two-instant diff mode (added/retracted subjects). */

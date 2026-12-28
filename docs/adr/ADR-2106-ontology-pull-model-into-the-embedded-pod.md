@@ -8,7 +8,7 @@ activation_status: live
 supersedes: []
 superseded_by: []
 verified_commit: 24ceabf03ead60f0604126ee8cb71d79adf55895
-verified_paths: [src/services/ontology_generation.rs, .github/workflows/ontology-publish.yml, src/services/ontology_pull.rs, src/main.rs, scripts/ontology/pack-pod-resources.py, client/src/features/ontology/services/jss/contextLoader.ts, client/src/features/ontology/services/jss/schemaParser.ts, env.example, scripts/ontology/build-local-release.sh, docker-compose.unified.yml]
+verified_paths: [src/services/ontology_generation.rs, .github/workflows/ontology-publish.yml, src/services/ontology_pull.rs, src/main.rs, scripts/ontology/pack-pod-resources.py, env.example, scripts/ontology/build-local-release.sh, docker-compose.unified.yml]
 owner: jjohare
 review_trigger: A pod that becomes reachable from CI (self-hosted runner or public endpoint); a change to the /public/ontology/ resource set; the release channel moving off GitHub (e.g. to the Loom or narrativegoldmine.com).
 repo: visionclaw
@@ -70,6 +70,8 @@ time: `schemaParser.ts` fetches `/public/ontology/ontology.jsonld` and
 `/public/ontology/visionflow.ttl` (`getOntologyJsonLdUrl`,
 `getOntologyTurtleUrl`), because on the embedded pod a GET of the bare
 container path is a container listing, not the ontology.
+
+**Amended 2026-12-28.** That client reader (`client/src/features/ontology/services/jss/`) was used by nothing and is deleted (ADR-2238). The server's pull into the pod, this record's decision, is unchanged.
 
 Configuration: `ONTOLOGY_PULL_URL` (default the release download base),
 `ONTOLOGY_PULL_ENABLED`, `ONTOLOGY_PULL_TIMEOUT_SECS`,
