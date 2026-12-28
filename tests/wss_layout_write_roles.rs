@@ -19,7 +19,7 @@ use tokio_tungstenite::tungstenite::{client::IntoClientRequest, http::HeaderValu
 use visionclaw_server::actors::messages::GetGraphData;
 use visionclaw_server::app_state::AppState;
 use visionclaw_server::config::AppFullSettings;
-use visionclaw_server::handlers::mcp_relay_handler::mcp_relay_handler;
+use visionclaw_server::handlers::client_messages_handler::websocket_client_messages;
 use visionclaw_server::handlers::socket_flow_handler::socket_flow_handler;
 use visionclaw_server::models::rbac::UserRole;
 use visionclaw_server::services::github::{ContentAPI, GitHubClient, GitHubConfig};
@@ -299,7 +299,6 @@ async fn layout_writes_follow_the_callers_present_role() {
     let data = tempfile::tempdir().unwrap();
     std::env::set_var("DATA_DIR", data.path());
     std::env::set_var("ELEVATION_ACTOR_ENABLED", "0");
-    std::env::remove_var("ORCHESTRATOR_WS_URL");
     for var in ["VISIONCLAW_DEV_MODE", "ALLOW_INSECURE_DEFAULTS"] {
         std::env::remove_var(var);
     }
@@ -345,7 +344,10 @@ async fn layout_writes_follow_the_callers_present_role() {
         App::new()
             .app_data(state.clone())
             .route("/wss", web::get().to(socket_flow_handler))
-            .route("/ws/mcp-relay", web::get().to(mcp_relay_handler))
+            .route(
+                "/ws/client-messages",
+                web::get().to(websocket_client_messages),
+            )
     })
     .workers(1)
     .bind("127.0.0.1:0")
@@ -507,11 +509,10 @@ async fn layout_writes_follow_the_callers_present_role() {
         ),
         other => panic!("expected a refusal: {other:?}"),
     };
-    let (status, body) = refusal(try_dial(port, "/ws/mcp-relay", &editor).await);
+    let (status, body) = refusal(try_dial(port, "/ws/client-messages", &editor).await);
     assert_eq!(status, 403, "{body}");
     assert!(body.contains("read_only_demo"), "{body}");
     std::env::remove_var("PUBLIC_DEMO");
-    // Past the check, it is refused only for having no orchestrator.
-    let (status, body) = refusal(try_dial(port, "/ws/mcp-relay", &editor).await);
-    assert_eq!(status, 503, "{body}");
+    // Past the demo, an Editor opens it again.
+    assert!(try_dial(port, "/ws/client-messages", &editor).await.is_ok());
 }

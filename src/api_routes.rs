@@ -74,9 +74,10 @@ pub fn configure_root(cfg: &mut web::ServiceConfig) {
             "/ws/speech",
             web::get().to(handlers::speech_socket_handler::speech_socket_handler),
         )
+        // Withdrawn (ADR-2238): answers 410 and upgrades nobody.
         .route(
-            "/ws/mcp-relay",
-            web::get().to(handlers::mcp_relay_handler::mcp_relay_handler),
+            retired_handler::MCP_RELAY,
+            web::to(retired_handler::mcp_relay),
         )
         .route(
             "/ws/client-messages",
@@ -325,6 +326,11 @@ mod tests {
             "reads the degraded flag, for the container probe",
         ),
         ("GET", "/swagger-ui/{_:.*}", "static API documentation"),
+        (
+            "ANY",
+            "/ws/mcp-relay",
+            "withdrawn: always answers 410 and upgrades nobody",
+        ),
         ("GET", "/api-docs/openapi.json", "static API documentation"),
         #[cfg(feature = "solid-pod-embed")]
         (
@@ -529,6 +535,7 @@ mod tests {
         let strays: Vec<_> = mounted_gets
             .iter()
             .filter(|p| named_like_a_socket(p) && !table.contains(*p))
+            .filter(|p| !retired_handler::WITHDRAWN_SOCKETS.contains(&p.as_str()))
             .collect();
         assert!(strays.is_empty(), "mounted, not in the table: {strays:?}");
     }
@@ -642,5 +649,32 @@ mod tests {
             .filter(|p| p.starts_with("/api/health/mcp"))
             .collect();
         assert!(relay.is_empty(), "still mounted: {relay:?}");
+    }
+
+    /// `/ws/mcp-relay` was withdrawn: it says so, to an upgrade as to any other request, and
+    /// upgrades nobody.
+    #[actix_web::test]
+    async fn the_withdrawn_relay_socket_answers_410() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = test::init_service(App::new().configure(mount_all(dir.path()).await)).await;
+        for upgrade in [false, true] {
+            let mut req = test::TestRequest::get().uri("/ws/mcp-relay");
+            if upgrade {
+                req = req
+                    .insert_header(("Connection", "Upgrade"))
+                    .insert_header(("Upgrade", "websocket"));
+            }
+            let res = test::call_service(&app, req.to_request()).await;
+            assert_eq!(res.status(), 410, "upgrade: {upgrade}");
+            let body: serde_json::Value = test::read_body_json(res).await;
+            assert_eq!(body["code"], "feature_withdrawn");
+        }
+    }
+
+    /// The auto-balance notices had no producer: their route is gone.
+    #[actix_web::test]
+    async fn no_route_answers_auto_balance_notices() {
+        let paths = mounted_routes().await;
+        assert!(paths.iter().all(|r| !r.0.contains("auto-balance")));
     }
 }

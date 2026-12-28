@@ -28,7 +28,6 @@ production (frontend `:3001`, API `:4000`).
 | `/wss/agent-events` | `agent_events_ws` | inbound (server-to-server) | JSON only | `vc-agent-events.v1` |
 | `/ws/presence` | `ws_presence` | bidirectional | JSON handshake + binary pose | none |
 | `/ws/speech` | `speech_socket_handler` | bidirectional | JSON control + binary audio | none |
-| `/ws/mcp-relay` | `mcp_relay_handler` | bidirectional | JSON MCP relay | none |
 | `/ws/client-messages` | `client_messages_handler` | bidirectional | JSON client-to-client | none |
 
 This page details the three load-bearing surfaces: the **position stream**
@@ -426,7 +425,7 @@ Every socket signs its caller in with a Nostr identity. A token in the address
 | `/api/analytics/ws`, `/api/ontology/ws`, `/api/visualization/agents/ws` | required | signed upgrade, or a session | Viewer |
 | `/api/solid/.notifications` | ours, if sent | signed upgrade, or a session | Viewer |
 | `/api/multi-mcp/ws` | ours, if sent | signed upgrade | Viewer |
-| `/wss/agent-events`, `/ws/mcp-relay`, `/ws/client-messages` | ours, if sent | signed upgrade | Editor |
+| `/wss/agent-events`, `/ws/client-messages` | ours, if sent | signed upgrade | Editor |
 | `/ws/presence` | ours, if sent | a signed event that names server, room and challenge | any key |
 
 **Signed upgrade.** A single-use NIP-98 event (kind 27235, `method` `GET`, at most

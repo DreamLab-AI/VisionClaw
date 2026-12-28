@@ -1,4 +1,4 @@
-//! Addresses of features that have been withdrawn (ADR-2247).
+//! Addresses of features that have been withdrawn (ADR-2247; the relay socket, ADR-2238).
 //!
 //! Each answers `410 Gone` with a machine-readable code and a sentence saying
 //! what to use instead, so a caller learns the feature went away on purpose
@@ -19,6 +19,20 @@ const STRESS: &str =
 
 const SSSP_COMPUTE: &str = "This address computed shortest paths and answered none of them. \
      POST /api/analytics/pathfinding/sssp answers with the distances.";
+
+/// The relay socket that passed text to an orchestrator.
+pub const MCP_RELAY: &str = "/ws/mcp-relay";
+
+/// The withdrawn addresses that were sockets. A request to upgrade one still has to reach its
+/// answer (`middleware::listed_sockets`).
+pub const WITHDRAWN_SOCKETS: [&str; 1] = [MCP_RELAY];
+
+const RELAY: &str = "The relay socket to an orchestrator was withdrawn: nothing connected to it.";
+
+/// The answer of [`MCP_RELAY`], to an upgrade as to any other request.
+pub async fn mcp_relay(req: HttpRequest) -> HttpResponse {
+    gone(&req, RELAY)
+}
 
 /// The answer of `/api/analytics/sssp/compute`, which the analytics scope mounts.
 pub async fn sssp_compute(req: HttpRequest) -> HttpResponse {
@@ -46,7 +60,7 @@ pub fn config(cfg: &mut web::ServiceConfig) {
 
 /// The answer of a withdrawn address.
 fn gone(req: &HttpRequest, message: &str) -> HttpResponse {
-    log::info!("{} {} was withdrawn (ADR-2247)", req.method(), req.path());
+    log::info!("{} {} was withdrawn", req.method(), req.path());
     HttpResponse::Gone().json(serde_json::json!({
         "success": false,
         "code": "feature_withdrawn",

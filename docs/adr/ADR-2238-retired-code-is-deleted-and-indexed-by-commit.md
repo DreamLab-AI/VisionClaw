@@ -364,3 +364,14 @@ files. Every commit and path above was resolved with `git cat-file -e`.
 | Settings of a user in a YAML file each (`UserSettings`, `/app/user_settings`), which nothing read | `src/models/user_settings.rs`, last in `668755f40` | the caller's own layer of the settings store (`sqlite_settings_repository.rs`) |
 | Pins kept by the graph worker (`pinnedNodeIds`, `pinNode`, `unpinNode`), which nothing set | `client/src/features/graph/workers/`, last in `668755f40` | pins are the server's (`client/src/features/graph/pins/pinStore.ts`, ADR-2169) |
 | The actor for constraints as a set of the domain's own kinds (`ConstraintActor`: `ClearConstraints`, `GetConstraintStatistics`), and the sending of the constraint settings to it | `src/actors/gpu/constraint_actor.rs`, `src/actors/gpu/physics_supervisor.rs`, `src/settings/api/settings_routes.rs`, last in `7f1dc6b4a` | nothing else reached it, and it refused the settings, which are detail levels and hold no constraint. `ForceComputeActor` writes the constraints (ADR-2173). Detail levels for constraints were never built; `/api/settings/constraints` keeps the values |
+
+### Server, 2026-12-28 (all at `0c10266fd`)
+
+| What it was | Where | Now |
+|---|---|---|
+| The relay socket `/ws/mcp-relay`, which passed text to an orchestrator at `ORCHESTRATOR_WS_URL`; no client connected to it (withdrawn by the owner on 2026-12-28) | `src/handlers/mcp_relay_handler.rs`, its `ws_upgrade::SOCKET_ROUTES` entry and its `nginx` location | the address answers 410 `feature_withdrawn` and upgrades nobody (`retired_handler.rs`) |
+| `GET /api/graph/auto-balance-notifications`, which always answered an empty list | `handlers/api_handler/graph/mod.rs`, the query, handler and port method under it, `AutoBalanceNotification` | nothing: no notice is produced |
+| The GitHub pull request client of the sync module, with no caller | `services/github/pr.rs` and its request types | `services/github_pr_service.rs` |
+| The MCP client the agent monitor was handed and never used | `ClaudeFlowClient` and `ConnectorError` in `visionclaw-domain` `types/claude_flow.rs` | the monitor polls the Management API; the MCP roster is `services/bots_client.rs` |
+| The cloud route of typed decisions and its override (owner decision, 2026-12-28) | `TYPESAFE_API_KEY` step and `VISIONCLAW_JEV_ALLOW_CLOUD` in `crates/visionclaw-jev/src/config.rs` | a backend declared local, ADR-2148 |
+

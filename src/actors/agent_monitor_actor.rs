@@ -25,7 +25,7 @@ use crate::services::chain_payments::{self, ChainPaymentsResponse, ChainPayments
 use crate::services::management_api_client::{ManagementApiClient, TaskInfo, TaskState};
 use crate::utils::time;
 use visionclaw_domain::types::claude_flow::{
-    AgentProfile, AgentStatus, AgentType, ClaudeFlowClient, PerformanceMetrics, TokenUsage,
+    AgentProfile, AgentStatus, AgentType, PerformanceMetrics, TokenUsage,
 };
 
 /// The Management API tells what a task is and when it began, and measures nothing about it. (Its
@@ -217,7 +217,6 @@ pub(crate) fn decide_bots_graph_emit(
 }
 
 pub struct AgentMonitorActor {
-    _client: Option<ClaudeFlowClient>,
     graph_service_addr: Addr<crate::actors::GraphServiceSupervisor>,
     /// `None` when the Management API credential failed validation and a dev
     /// relaxation kept the process alive (ADR-2094). Under the fail-closed
@@ -294,10 +293,7 @@ fn decide_management_api_credential(
 }
 
 impl AgentMonitorActor {
-    pub fn new(
-        client: Option<ClaudeFlowClient>,
-        graph_service_addr: Addr<crate::actors::GraphServiceSupervisor>,
-    ) -> Self {
+    pub fn new(graph_service_addr: Addr<crate::actors::GraphServiceSupervisor>) -> Self {
         info!("[AgentMonitorActor] Initializing with Management API monitoring");
 
         // No default host: with MANAGEMENT_API_HOST unset the integration is
@@ -346,7 +342,6 @@ impl AgentMonitorActor {
         };
 
         Self {
-            _client: client,
             graph_service_addr,
             management_api_client,
             is_connected: false,
@@ -472,7 +467,7 @@ impl Actor for AgentMonitorActor {
     type Context = Context<Self>;
 
     fn started(&mut self, ctx: &mut Self::Context) {
-        info!("[AgentMonitorActor] Started - beginning MCP TCP polling");
+        info!("[AgentMonitorActor] Started - polling the Management API task list");
 
         self.is_connected = true;
 

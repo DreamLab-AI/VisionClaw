@@ -392,7 +392,7 @@ When caller requests graph but does not own node 545 (which is private to user X
 
 Node IDs are sequential u32 starting at 1. High bits encode type and visibility flags (see WebSocket binary protocol for flag definitions). Client must use `String()` coercion when comparing IDs.
 
-### GET /api/graph/data/paginated, GET /api/graph/positions, GET /api/graph/auto-balance-notifications
+### GET /api/graph/data/paginated, GET /api/graph/positions
 
 Additional read routes registered in the same live scope (`src/handlers/api_handler/graph/mod.rs:678-706`):
 
@@ -401,7 +401,6 @@ Additional read routes registered in the same live scope (`src/handlers/api_hand
 | GET | `/api/graph/data` | Optional | Full graph (see above) |
 | GET | `/api/graph/data/paginated` | Optional | Paginated graph data |
 | GET | `/api/graph/positions` | Optional | Current node positions only |
-| GET | `/api/graph/auto-balance-notifications` | Optional | Always an empty list: nothing produces these notices, and the web client no longer asks |
 | POST | `/api/graph/update` | `power_user` | Sync the corpus into the store and reload the graph, as `POST /api/admin/sync` does |
 | GET | `/api/graph/download/{id}` | `authenticated` | Fetch an export (see [Export and Sharing](#export-and-sharing)) |
 | POST | `/api/graph/refresh` | `authenticated` | Read-back of current graph state (no mutation) |
@@ -1826,7 +1825,6 @@ The primary real-time communication channel is not a REST endpoint but a WebSock
 |------|---------|----------|
 | `/wss` | `socket_flow_handler` | JSON control + Binary V2/V3 position streaming |
 | `/ws/speech` | `speech_socket_handler` | Binary audio (Opus 16kHz mono) |
-| `/ws/mcp-relay` | `mcp_relay_handler` | JSON (MCP protocol relay) |
 | `/ws/client-messages` | `client_messages_handler` | JSON (client-to-client messaging) |
 | `/solid/ws` | Solid notification handler | JSON (LDP resource notifications) |
 

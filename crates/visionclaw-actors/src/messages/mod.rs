@@ -17,11 +17,11 @@ pub mod ontology_messages;
 // ---------------------------------------------------------------------------
 
 pub use graph_messages::{
-    AddEdge, AddNode, AddNodesFromMetadata, AutoBalanceNotification, BuildGraphFromMetadata,
-    GetAutoBalanceNotifications, GetGraphData, GetNodeIdMapping, GetNodeMap, GetNodePositions,
-    GetNodeTypeArrays, InitializeActor, NodeIdMapping, NodeTypeArrays, ReloadGraphFromDatabase,
-    RemoveEdge, RemoveNode, RemoveNodeByMetadata, UpdateGraphData, UpdateNodeFromMetadata,
-    UpdateNodePosition, UpdateNodePositions, UpdateNodeTypeArrays,
+    AddEdge, AddNode, AddNodesFromMetadata, BuildGraphFromMetadata, GetGraphData, GetNodeIdMapping,
+    GetNodeMap, GetNodePositions, GetNodeTypeArrays, InitializeActor, NodeIdMapping,
+    NodeTypeArrays, ReloadGraphFromDatabase, RemoveEdge, RemoveNode, RemoveNodeByMetadata,
+    UpdateGraphData, UpdateNodeFromMetadata, UpdateNodePosition, UpdateNodePositions,
+    UpdateNodeTypeArrays,
 };
 
 // ---------------------------------------------------------------------------

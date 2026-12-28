@@ -88,11 +88,7 @@ async fn text_loses_the_links_to_a_private_note_where_no_page_is_hidden() {
     let data = tempfile::tempdir().unwrap();
     std::env::set_var("DATA_DIR", data.path());
     std::env::set_var("ELEVATION_ACTOR_ENABLED", "0");
-    for unset in [
-        "VISIONCLAW_DEV_MODE",
-        "PUBKEY_VISIBILITY_FILTER",
-        "ORCHESTRATOR_WS_URL",
-    ] {
+    for unset in ["VISIONCLAW_DEV_MODE", "PUBKEY_VISIBILITY_FILTER"] {
         std::env::remove_var(unset);
     }
     let settings = AppFullSettings::default();

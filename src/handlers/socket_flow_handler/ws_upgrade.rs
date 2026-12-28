@@ -126,8 +126,6 @@ pub const SOCKET_ROUTES: &[SocketRoute] = &[
             AccessLevel::WriteGraph,
         )
     },
-    // Passes text to the orchestrator, as submitting a task does.
-    signed_only("/ws/mcp-relay", OriginRule::IfSent, AccessLevel::WriteGraph),
     // Hands over messages agents wrote for the operator, whole.
     signed_only(
         "/ws/client-messages",
@@ -552,10 +550,7 @@ mod tests {
             .filter(|r| r.shut_in_a_demo())
             .map(|r| r.path)
             .collect();
-        assert_eq!(
-            shut,
-            ["/wss/agent-events", "/ws/mcp-relay", "/ws/client-messages"]
-        );
+        assert_eq!(shut, ["/wss/agent-events", "/ws/client-messages"]);
     }
 
     fn sources(dir: &Path, found: &mut Vec<PathBuf>) {
@@ -658,7 +653,6 @@ mod tests {
             signed,
             [
                 "/wss/agent-events",
-                "/ws/mcp-relay",
                 "/ws/client-messages",
                 "/api/multi-mcp/ws"
             ]

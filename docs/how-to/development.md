@@ -198,7 +198,6 @@ src/
 │   ├── ontology_handler.rs      # Ontology management
 │   ├── socket_flow_handler.rs   # Binary WebSocket stream
 │   ├── speech_socket_handler.rs # Voice/STT/TTS socket
-│   ├── mcp_relay_handler.rs     # MCP protocol relay
 │   └── consolidated_health_handler.rs
 │
 ├── services/                    # Domain/business logic

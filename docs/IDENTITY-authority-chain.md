@@ -277,7 +277,7 @@ the socket is rejected in release; the insecure-allow branch is
   are frozen (2026-07-03). Pod signing can fall back unsigned (legacy agentbox
   ADR-026). Until this lands, no request can be attributed to a user *through*
   an agent.
-- **`?token=` on WebSocket upgrades.** `/wss`, `/ws/mcp-relay`, the multi-MCP
+- **`?token=` on WebSocket upgrades.** `/wss`, the multi-MCP
   socket and `/ws/client-messages` read it only in debug or `dev-auth` builds
   (ADR-2058); a release build ignores it. **One path still reads it in a release
   build:** `/wss/agent-events`, for a legacy session token. Legacy sessions are off

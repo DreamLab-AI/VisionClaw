@@ -10,7 +10,6 @@ pub mod constraints_handler;
 pub mod graph_access;
 pub mod graph_export_handler;
 pub mod jev_handler;
-pub mod mcp_relay_handler;
 pub mod metrics_handler;
 pub mod multi_mcp_websocket_handler;
 pub mod natural_language_query_handler;

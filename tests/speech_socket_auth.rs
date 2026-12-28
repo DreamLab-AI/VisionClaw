@@ -44,6 +44,7 @@ use visionclaw_server::handlers;
 use visionclaw_server::handlers::presence_handler::{
     new_room_registry, new_seen_nonce_cache, PresenceHandlerState,
 };
+use visionclaw_server::handlers::retired_handler::WITHDRAWN_SOCKETS;
 use visionclaw_server::models::rbac::UserRole;
 use visionclaw_server::services::github::{ContentAPI, GitHubClient, GitHubConfig};
 use visionclaw_server::services::nostr_service::NostrService;
@@ -109,8 +110,6 @@ struct Seen {
     runs: Mutex<Vec<String>>,
     /// What the agent runtime says its one agent is called, if not agent-one.
     agent: Mutex<Option<String>>,
-    /// Text the MCP relay passed on.
-    relayed: Mutex<Vec<String>>,
 }
 
 impl Seen {
@@ -309,25 +308,6 @@ impl World {
             }
         });
 
-        // The orchestrator behind the MCP relay.
-        let orch = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let orch_port = orch.local_addr().unwrap().port();
-        let s = seen.clone();
-        tokio::spawn(async move {
-            while let Ok((sock, _)) = orch.accept().await {
-                let s = s.clone();
-                tokio::spawn(async move {
-                    if let Ok(mut w) = tokio_tungstenite::accept_async(sock).await {
-                        while let Some(Ok(m)) = w.next().await {
-                            if let M::Text(t) = m {
-                                s.relayed.lock().unwrap().push(t);
-                            }
-                        }
-                    }
-                });
-            }
-        });
-
         for (k, v) in [
             ("DATA_DIR", data.path().display().to_string()),
             ("RBAC_PUBLIC_READS", public_reads.into()),
@@ -349,10 +329,6 @@ impl World {
             ("MANAGEMENT_API_PORT", tasks_port.to_string()),
             ("MANAGEMENT_API_KEY", uuid::Uuid::new_v4().to_string()),
             ("ELEVATION_ACTOR_ENABLED", "0".into()),
-            (
-                "ORCHESTRATOR_WS_URL",
-                format!("ws://127.0.0.1:{orch_port}/ws"),
-            ),
             ("VISIONCLAW_LEGACY_SESSIONS", "1".into()),
             // An empty local corpus, so that nothing is fetched.
             ("CORPUS_SOURCE", "local".into()),
@@ -1207,14 +1183,13 @@ const fn signed_only(path: &'static str, role: UserRole) -> Route {
 }
 
 /// All of them. `ws_upgrade::tests` fails if the server has one more.
-const ROUTES: [Route; 11] = [
+const ROUTES: [Route; 10] = [
     route("/wss", true, UserRole::Viewer),
     Route {
         signs_in_later: true,
         ..route("/ws/speech", true, UserRole::Editor)
     },
     signed_only("/wss/agent-events", UserRole::Editor),
-    signed_only("/ws/mcp-relay", UserRole::Editor),
     signed_only("/ws/client-messages", UserRole::Editor),
     // Signs a challenge instead: see the presence test below.
     Route {
@@ -1266,8 +1241,9 @@ async fn every_socket_refuses_a_foreign_or_missing_origin() {
 
 /// Whatever a handler is called and however it opens its socket: every route
 /// the running server lists is asked for an upgrade. A socket of `ROUTES` opens,
-/// though not to a caller who proves nothing, and everything else gives the one
-/// refusal that is made before any handler runs.
+/// though not to a caller who proves nothing, a withdrawn socket says that it is
+/// gone, and everything else gives the one refusal that is made before any
+/// handler runs.
 #[actix_web::test]
 async fn no_other_route_opens_a_socket() {
     let _one = SERIAL.lock().await;
@@ -1311,7 +1287,13 @@ async fn no_other_route_opens_a_socket() {
             why.contains("not_a_socket_route")
         };
         let opens = |answer: &Option<(u16, String)>| matches!(answer, Some((101, _)));
+        let gone = |answer: &Option<(u16, String)>| matches!(answer, Some((410, why)) if why.contains("feature_withdrawn"));
         match known {
+            None if WITHDRAWN_SOCKETS.contains(&path) => {
+                if !gone(&unsigned) || !gone(&signed) {
+                    wrong.push(format!("{path} is not gone: {unsigned:?}, {signed:?}"));
+                }
+            }
             None if !refused(&unsigned) || !refused(&signed) => {
                 wrong.push(format!("{path} is not refused: {unsigned:?}, {signed:?}"))
             }
@@ -1330,20 +1312,6 @@ async fn no_other_route_opens_a_socket() {
         }
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
-}
-
-/// Without `ORCHESTRATOR_WS_URL` the relay connects nowhere and says so, after
-/// the sign-in, which still comes first.
-#[actix_web::test]
-async fn the_relay_without_a_target_answers_503() {
-    let _one = SERIAL.lock().await;
-    let w = World::start().await;
-    std::env::remove_var("ORCHESTRATOR_WS_URL");
-    let path = "/ws/mcp-relay";
-    let own = ("Origin", w.own_origin());
-    assert_eq!(w.status(path, &[own.clone()]).await, 401);
-    let signed = w.signed_protocol(&w.editor, path);
-    assert_eq!(w.status(path, &[own, signed]).await, 503);
 }
 
 #[actix_web::test]
@@ -2858,21 +2826,11 @@ async fn a_socket_closes_when_its_caller_loses_the_role_it_needs() {
     let w = World::start().await;
     let hex = w.editor.public_key().to_hex();
     let mut wrong = Vec::new();
-    for path in ["/ws/mcp-relay", "/wss/agent-events", "/ws/client-messages"] {
+    for path in ["/wss/agent-events", "/ws/client-messages"] {
         for speaks in [true, false] {
             w.roles.set(&hex, UserRole::Editor, None).await.unwrap();
             let signed = w.signed_protocol(&w.editor, path);
             let mut ws = w.open(path, signed).await.expect("an Editor may open it");
-            let relay = path == "/ws/mcp-relay";
-            if relay && speaks {
-                // Text sent before the orchestrator answers is not passed on.
-                let end = tokio::time::Instant::now() + PATIENT;
-                while w.seen.relayed.lock().unwrap().is_empty() {
-                    assert!(tokio::time::Instant::now() < end, "nothing is relayed");
-                    ws.send(M::Text("while an Editor".into())).await.unwrap();
-                    tokio::time::sleep(Duration::from_millis(200)).await;
-                }
-            }
             w.roles.set(&hex, UserRole::Viewer, None).await.unwrap();
             if speaks {
                 let _ = ws.send(M::Text("after the demotion".into())).await;
@@ -2881,10 +2839,6 @@ async fn a_socket_closes_when_its_caller_loses_the_role_it_needs() {
                 wrong.push(format!("{path} stays open, speaks: {speaks}"));
             }
         }
-    }
-    let relayed = w.seen.relayed.lock().unwrap().clone();
-    if relayed.iter().any(|t| t.contains("after the demotion")) {
-        wrong.push("text from a Viewer was relayed".into());
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
 }

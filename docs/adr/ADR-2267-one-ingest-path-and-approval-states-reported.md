@@ -102,7 +102,7 @@ were checked only by the `vault verify` command.
 
 **Differs**
 
-- `GET /api/graph/auto-balance-notifications` is still there and always answers an empty list. (VC-EMPTY-ANSWER-ROUTES)
+- `GET /api/graph/auto-balance-notifications` was deleted on 2026-12-28 (ADR-2238). (VC-EMPTY-ANSWER-ROUTES)
 
 The decision is not changed by this note. The ids are rows of the open-work register.
 
