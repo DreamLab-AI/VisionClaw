@@ -126,21 +126,28 @@ pub fn immediate_inferred_parents(
 
 /// Pure materialisation set-logic. From candidate inferred `(child, parent)`
 /// node-id pairs, keep those that are (a) not self-loops, (b) not already asserted
-/// in either direction, (c) unique, and (d) within the per-child cap. Output is
+/// in either direction, (c) unique, and (d) within the per-child cap, which pairs
+/// whose two ends `is_public` fill before any other. Output is
 /// deterministic (sorted by child then parent) so the same reasoner state always
 /// yields the same edge set.
 pub fn select_inferred_edges(
     candidates: &[(u32, u32)],
     asserted: &HashSet<(u32, u32)>,
     cap_per_child: usize,
+    is_public: &dyn Fn(u32) -> bool,
 ) -> Vec<(u32, u32)> {
     let mut sorted = candidates.to_vec();
     sorted.sort_unstable();
     sorted.dedup();
 
+    // Public parents take their places under the cap first: otherwise a hidden
+    // page could use one up and leave a public parent out for everybody.
+    let public_pair = |&(c, p): &(u32, u32)| is_public(c) && is_public(p);
+    let (first, rest): (Vec<_>, Vec<_>) = sorted.into_iter().partition(public_pair);
+
     let mut per_child: HashMap<u32, usize> = HashMap::new();
     let mut out: Vec<(u32, u32)> = Vec::new();
-    for (c, p) in sorted {
+    for (c, p) in first.into_iter().chain(rest) {
         if c == p {
             continue; // no self-loops
         }
@@ -154,6 +161,7 @@ pub fn select_inferred_edges(
         *n += 1;
         out.push((c, p));
     }
+    out.sort_unstable();
     out
 }
 
@@ -208,15 +216,21 @@ pub fn materialise(
     candidates: &[(u32, u32)],
     current_edges: &[Edge],
     config: &InferredMaterialisationConfig,
+    is_public: &dyn Fn(u32) -> bool,
 ) -> Vec<Edge> {
     if !config.enabled {
         return Vec::new();
     }
     let asserted = asserted_pairs(current_edges);
-    select_inferred_edges(candidates, &asserted, config.max_parents_per_child)
-        .into_iter()
-        .map(|(c, p)| build_inferred_edge(c, p))
-        .collect()
+    select_inferred_edges(
+        candidates,
+        &asserted,
+        config.max_parents_per_child,
+        is_public,
+    )
+    .into_iter()
+    .map(|(c, p)| build_inferred_edge(c, p))
+    .collect()
 }
 
 #[cfg(test)]
@@ -232,15 +246,38 @@ mod tests {
         let current = vec![edge(1, 2, "hierarchical"), edge(3, 4, "explicit_link")];
         let asserted = asserted_pairs(&current);
         // (1,2) asserted same dir; (4,3) asserted reverse dir; (5,6) genuinely new.
-        let got = select_inferred_edges(&[(1, 2), (4, 3), (5, 6)], &asserted, 8);
+        let got = select_inferred_edges(&[(1, 2), (4, 3), (5, 6)], &asserted, 8, &|_| true);
         assert_eq!(got, vec![(5, 6)], "only the non-asserted pair survives");
     }
 
     #[test]
     fn skips_self_loops_and_dedups() {
         let asserted = HashSet::new();
-        let got = select_inferred_edges(&[(7, 7), (5, 6), (5, 6)], &asserted, 8);
+        let got = select_inferred_edges(&[(7, 7), (5, 6), (5, 6)], &asserted, 8, &|_| true);
         assert_eq!(got, vec![(5, 6)], "self-loop dropped, duplicate collapsed");
+    }
+
+    /// A hidden page must not change what a reader of the public pages sees:
+    /// the public part of a selection is the selection of the public part, with
+    /// more candidate parents than the cap.
+    #[test]
+    fn hidden_pages_do_not_change_the_public_selection() {
+        use rand::{rngs::StdRng, Rng, SeedableRng};
+        for seed in 0..200u64 {
+            let mut rng = StdRng::seed_from_u64(seed);
+            let public: HashSet<u32> = (1..=30).filter(|_| rng.gen_bool(0.6)).collect();
+            let candidates: Vec<(u32, u32)> = (0..60)
+                .map(|_| (rng.gen_range(1..=3), rng.gen_range(4..=30)))
+                .collect();
+            let is_public = |id: u32| public.contains(&id);
+            let shown = |pair: &(u32, u32)| is_public(pair.0) && is_public(pair.1);
+
+            let mut of_all = select_inferred_edges(&candidates, &HashSet::new(), 8, &is_public);
+            of_all.retain(shown);
+            let public_only: Vec<(u32, u32)> = candidates.iter().copied().filter(shown).collect();
+            let of_public = select_inferred_edges(&public_only, &HashSet::new(), 8, &is_public);
+            assert_eq!(of_all, of_public, "seed {seed}");
+        }
     }
 
     #[test]
@@ -249,7 +286,7 @@ mod tests {
         // Child 1 has five candidate parents; cap 2 keeps the two smallest
         // (deterministic sorted order), other children unaffected.
         let cands = [(1, 5), (1, 4), (1, 3), (1, 2), (1, 6), (9, 8)];
-        let got = select_inferred_edges(&cands, &asserted, 2);
+        let got = select_inferred_edges(&cands, &asserted, 2, &|_| true);
         assert_eq!(
             got,
             vec![(1, 2), (1, 3), (9, 8)],
@@ -260,8 +297,8 @@ mod tests {
     #[test]
     fn deterministic_order_regardless_of_input_order() {
         let asserted = HashSet::new();
-        let a = select_inferred_edges(&[(3, 1), (1, 2), (2, 5)], &asserted, 8);
-        let b = select_inferred_edges(&[(2, 5), (3, 1), (1, 2)], &asserted, 8);
+        let a = select_inferred_edges(&[(3, 1), (1, 2), (2, 5)], &asserted, 8, &|_| true);
+        let b = select_inferred_edges(&[(2, 5), (3, 1), (1, 2)], &asserted, 8, &|_| true);
         assert_eq!(a, b, "output independent of candidate order");
         assert_eq!(a, vec![(1, 2), (2, 5), (3, 1)]);
     }
@@ -294,7 +331,7 @@ mod tests {
     fn materialise_is_gated_off_by_default() {
         let cfg = InferredMaterialisationConfig::default();
         assert!(!cfg.enabled);
-        let out = materialise(&[(5, 6)], &[], &cfg);
+        let out = materialise(&[(5, 6)], &[], &cfg, &|_| true);
         assert!(out.is_empty(), "disabled ⇒ no materialised edges");
     }
 
@@ -306,7 +343,7 @@ mod tests {
             max_parents_per_child: 8,
         };
         // (2,1) is asserted (reverse), (3,4) is new → one tagged edge.
-        let out = materialise(&[(2, 1), (3, 4)], &current, &cfg);
+        let out = materialise(&[(2, 1), (3, 4)], &current, &cfg, &|_| true);
         assert_eq!(out.len(), 1);
         assert_eq!((out[0].source, out[0].target), (3, 4));
         assert!(edge_is_inferred(&out[0]));
@@ -371,7 +408,12 @@ mod tests {
         };
         // Candidate (10,20) mirrors the asserted edge exactly; (20,10) is the
         // reverse; only (10,30) is genuinely new.
-        let out = materialise(&[(10, 20), (20, 10), (10, 30)], &asserted_graph, &cfg);
+        let out = materialise(
+            &[(10, 20), (20, 10), (10, 30)],
+            &asserted_graph,
+            &cfg,
+            &|_| true,
+        );
         let pairs: Vec<(u32, u32)> = out.iter().map(|e| (e.source, e.target)).collect();
         assert_eq!(
             pairs,
@@ -394,7 +436,7 @@ mod tests {
             max_parents_per_child: 8,
         };
         let cands: Vec<(u32, u32)> = (0..7548u32).map(|i| (i, i + 1)).collect();
-        let out = materialise(&cands, &current, &cfg);
+        let out = materialise(&cands, &current, &cfg, &|_| true);
         assert!(
             out.is_empty(),
             "all candidates already asserted → no new edges"

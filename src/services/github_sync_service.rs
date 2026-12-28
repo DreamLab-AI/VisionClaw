@@ -42,6 +42,7 @@ use visionclaw_domain::models::edge::{Edge, DOMAIN_MEMBER_EDGE_TYPE};
 use visionclaw_domain::ports::inference_engine::InferenceEngine;
 use visionclaw_domain::ports::ontology_repository::{AxiomType, OntologyRepository, OwlAxiom};
 use visionclaw_domain::relations::{PredicateClass, Producer, Quarantine, RelationSchema};
+use visionclaw_domain::utils::visibility_filter::node_is_visible;
 use visionclaw_domain::utils::withheld_names::WithheldPage;
 
 /// Outcome of ADR-2071 inferred-edge selection on the post-sync Whelk path.
@@ -1857,6 +1858,7 @@ impl GitHubSyncService {
         axioms: &[OwlAxiom],
         resolve: &dyn Fn(&str) -> Option<u32>,
         asserted: &std::collections::HashSet<(u32, u32)>,
+        is_public: &dyn Fn(u32) -> bool,
     ) -> InferredEdgeSelection {
         // Step A: keep the non-vacuous SubClassOf entailments.
         let mut considered_axioms = 0usize;
@@ -1905,6 +1907,7 @@ impl GitHubSyncService {
             &candidates,
             asserted,
             mat::DEFAULT_MAX_INFERRED_PARENTS_PER_CHILD,
+            is_public,
         );
         let edges = selected
             .into_iter()
@@ -2090,6 +2093,13 @@ impl GitHubSyncService {
             .as_ref()
             .map(|g| mat::asserted_pairs(&g.edges))
             .unwrap_or_default();
+        // Who is public is the server's one rule, asked for an anonymous reader.
+        let public: std::collections::HashSet<u32> = graph
+            .iter()
+            .flat_map(|g| &g.nodes)
+            .filter(|n| node_is_visible(n, None))
+            .map(|n| n.id)
+            .collect();
         let InferredEdgeSelection {
             edges: inferred_edges,
             considered_axioms,
@@ -2099,6 +2109,7 @@ impl GitHubSyncService {
             &results.inferred_axioms,
             &|iri| resolver.resolve(iri),
             &asserted,
+            &|id| public.contains(&id),
         );
 
         let mut inferred_edge_count = 0;
@@ -4585,6 +4596,7 @@ mod adr_2071_inferred_edge_tests {
             &chain_fixture(),
             &resolve,
             &HashSet::new(),
+            &|_| true,
         );
         assert_eq!(
             pairs_of(&sel.edges),
@@ -4609,6 +4621,7 @@ mod adr_2071_inferred_edge_tests {
             &chain_fixture(),
             &resolve,
             &HashSet::new(),
+            &|_| true,
         );
         assert_eq!(pairs_of(&legacy), vec![(1, 2), (1, 3), (2, 3)]);
         assert_eq!(pairs_of(&shared.edges), vec![(1, 2), (2, 3)]);
@@ -4642,6 +4655,7 @@ mod adr_2071_inferred_edge_tests {
             &chain_fixture(),
             &resolve,
             &asserted,
+            &|_| true,
         );
         assert_eq!(
             pairs_of(&shared.edges),
@@ -4670,8 +4684,12 @@ mod adr_2071_inferred_edge_tests {
         let legacy = legacy_select_inferred_edges(&axioms, &resolve);
         assert_eq!(legacy.len(), 10, "legacy path had no cap");
 
-        let shared =
-            GitHubSyncService::select_inferred_edges_for_sync(&axioms, &resolve, &HashSet::new());
+        let shared = GitHubSyncService::select_inferred_edges_for_sync(
+            &axioms,
+            &resolve,
+            &HashSet::new(),
+            &|_| true,
+        );
         assert_eq!(
             shared.edges.len(),
             crate::services::inferred_edge_materialiser::DEFAULT_MAX_INFERRED_PARENTS_PER_CHILD,
@@ -4696,6 +4714,7 @@ mod adr_2071_inferred_edge_tests {
             &chain_fixture(),
             &resolve,
             &HashSet::new(),
+            &|_| true,
         );
         assert!(
             shared.edges.iter().all(edge_is_inferred),
@@ -4722,8 +4741,12 @@ mod adr_2071_inferred_edge_tests {
             axiom("urn:c:A", "urn:c:missing"),                       // unresolvable parent
         ];
         let resolve = table_resolver(CHAIN_NODES);
-        let sel =
-            GitHubSyncService::select_inferred_edges_for_sync(&axioms, &resolve, &HashSet::new());
+        let sel = GitHubSyncService::select_inferred_edges_for_sync(
+            &axioms,
+            &resolve,
+            &HashSet::new(),
+            &|_| true,
+        );
         assert_eq!(
             sel.considered_axioms, 2,
             "three vacuous axioms filtered out"
@@ -4745,9 +4768,14 @@ mod adr_2071_inferred_edge_tests {
             &chain_fixture(),
             &resolve,
             &HashSet::new(),
+            &|_| true,
         );
-        let b =
-            GitHubSyncService::select_inferred_edges_for_sync(&reversed, &resolve, &HashSet::new());
+        let b = GitHubSyncService::select_inferred_edges_for_sync(
+            &reversed,
+            &resolve,
+            &HashSet::new(),
+            &|_| true,
+        );
         assert_eq!(pairs_of(&a.edges), pairs_of(&b.edges));
     }
 
@@ -4821,6 +4849,7 @@ mod adr_2071_inferred_edge_tests {
             &results.inferred_axioms,
             &resolve,
             &HashSet::new(),
+            &|_| true,
         );
 
         let legacy_pairs = pairs_of(&legacy);
