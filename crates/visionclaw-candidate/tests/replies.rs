@@ -110,7 +110,7 @@ fn revealed(candidate: CandidateBlind) -> CandidateRevealed {
             generation: Token::new("invented-1").unwrap(),
             given_at: 1_798_416_000,
         }],
-        removed_verdicts: 1,
+        verdict_removed: true,
     }
 }
 
@@ -318,4 +318,14 @@ fn a_conflict_says_why_and_shows_only_the_blind_form() {
     ] {
         assert_eq!(serde_json::to_string(&conflict).unwrap(), text);
     }
+}
+
+/// The file that `crates/vault/tests/candidate_draft.rs` gives to `vault propose` is such a draft.
+/// The `vault` crate may not link this one (ADR-2005).
+#[test]
+fn the_draft_that_vault_is_tested_with_is_one() {
+    let asked = Question::missing_link(page("Kettle"), page("Teapot"), Relation::Unstated).unwrap();
+    let draft = ProposalDraft::new(&asked, "0123456789abcdef0123456789abcdef");
+    let tested: Value = serde_json::from_str(include_str!("fixtures/proposal-draft.json")).unwrap();
+    assert_eq!(serde_json::to_value(draft).unwrap(), tested);
 }

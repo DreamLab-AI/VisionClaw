@@ -56,7 +56,7 @@ mod reply;
 
 pub use bundle::{
     Bundle, BundleCandidate, BundleError, Comparison, Finding, MethodRef, PageDigest, RunHeader,
-    SimplestMethod, BUNDLE_SCHEMA,
+    SimplestMethod, Unreadable, UnreadableClass, BUNDLE_SCHEMA,
 };
 pub use codes::{
     CounterCode, DisproofCode, Kind, MissingCode, Novelty, QuestionCode, RefusalCode, Verdict,
@@ -70,7 +70,7 @@ pub use names::{CandidateId, PageName, PublicKey, RelationName, Token, WebUrl};
 pub use question::{Claim, Question, Relation, Subject, CANONICAL_PREFIX};
 pub use reply::{
     key_paths, CandidateBlind, CandidateList, CandidateListItem, CandidateReply, CandidateRevealed,
-    FindingView, PageTitle, PassageState, PassageView, ProposalDraft, VerdictConflict,
+    FindingView, PageTitle, PassageState, PassageView, ProposalDraft, Refusal, VerdictConflict,
     VerdictRequest, VerdictView, BLIND_REPLY_KEYS, BLIND_REPLY_KEY_PATHS, LIST_ITEM_KEYS,
     LIST_REPLY_KEYS, REVEALED_ONLY_KEYS,
 };

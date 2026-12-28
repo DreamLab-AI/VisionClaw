@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use visionclaw_candidate::{
     Bundle, BundleCandidate, BundleError, ByteRange, CandidateError, Comparison, Evidence, Excerpt,
     Finding, MethodRef, Novelty, PageName, PassageRef, Question, Relation, RunHeader, Sha256Digest,
-    SimplestMethod, Token,
+    SimplestMethod, Token, UnreadableClass, BUNDLE_SCHEMA,
 };
 
 const FILE: &[u8] = b"Moon clay requires salt moss.";
@@ -128,7 +128,7 @@ fn any_changed_byte_of_the_content_is_noticed() {
 }
 
 #[test]
-fn a_bundle_that_does_not_fit_is_refused_in_words() {
+fn a_bundle_that_does_not_fit_is_refused() {
     let text = bundle(vec![candidate("Moon Clay", "Salt Moss")])
         .unwrap()
         .to_json()
@@ -138,18 +138,20 @@ fn a_bundle_that_does_not_fit_is_refused_in_words() {
     let error = refused(r#""schema":1"#, r#""schema":2,"later":true"#);
     assert!(matches!(error, BundleError::UnknownSchema(2)), "{error}");
 
-    let error = refused("missing-link", "same-shape").to_string();
-    assert!(
-        error.contains(r#"unknown kind of candidate "same-shape""#),
-        "{error}"
-    );
-
-    // A sentence where a code belongs.
-    let error = refused("shared-neighbours", "They look alike to me").to_string();
-    assert!(error.contains("not a valid token"), "{error}");
-
-    let error = refused(r#""name":"unstated""#, r#""name":"unstated so far""#).to_string();
-    assert!(error.contains("not a valid relation name"), "{error}");
+    // An unknown kind, a sentence where a code belongs, and one for a relation: told by their
+    // place, without repeating them.
+    for (from, to) in [
+        ("missing-link", "same-shape"),
+        ("shared-neighbours", "They look alike to me"),
+        (r#""name":"unstated""#, r#""name":"unstated so far""#),
+    ] {
+        let error = refused(from, to);
+        assert!(
+            matches!(&error, BundleError::Json(at) if at.class == UnreadableClass::Data),
+            "{error}"
+        );
+        assert!(!format!("{error} {error:?}").contains(to), "{error}");
+    }
 
     let error = refused(r#""low":0.01"#, r#""low":0.5"#);
     assert!(
@@ -203,4 +205,29 @@ fn a_run_that_cannot_be_written_is_refused() {
         Err(BundleError::Candidate { index: 0, .. })
     ));
     assert!(bundle(vec![]).is_ok());
+}
+
+/// `serde_json` repeats words of the file where a field has the wrong type or an unknown name.
+#[test]
+fn an_unreadable_file_is_told_by_its_place_alone() {
+    const SECRET: &str = "Hidden Cellar";
+    for content in [
+        format!(r#"{{"schema":"{SECRET}"}}"#),
+        format!(r#"{{"schema":{BUNDLE_SCHEMA},"run":"{SECRET}"}}"#),
+    ] {
+        let digest = Sha256Digest::of(content.as_bytes());
+        let file = format!(r#"{{"digest":"{digest}","content":{content}}}"#);
+        let refused = Bundle::from_json(&file).unwrap_err();
+        assert!(!format!("{refused} {refused:?}").contains(SECRET));
+        let BundleError::Json(at) = refused else {
+            panic!("{refused}");
+        };
+        assert_eq!((at.class, at.line), (UnreadableClass::Data, 1));
+        assert!(at.column > 1);
+    }
+    let cut = Bundle::from_json("{").unwrap_err();
+    assert_eq!(
+        cut.to_string(),
+        "the bundle cannot be read: end-of-file error at line 1, column 1"
+    );
 }

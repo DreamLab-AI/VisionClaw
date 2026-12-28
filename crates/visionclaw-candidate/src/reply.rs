@@ -8,7 +8,8 @@ use serde_json::Value;
 
 use crate::{
     CandidateId, CounterNote, DisproofNote, Evidence, Finding, MethodRef, MissingCode, PageName,
-    PassageRef, Path, PublicKey, Question, QuestionCode, Sha256Digest, Token, Verdict,
+    PassageRef, Path, PublicKey, Question, QuestionCode, RefusalCode, Sha256Digest, Token,
+    Unreadable, Verdict,
 };
 
 /// The keys at the top of a blind reply as it is sent: all of them, always.
@@ -90,7 +91,7 @@ pub const BLIND_REPLY_KEY_PATHS: &[&str] = &[
 ];
 
 /// The keys that a revealed reply has beside those of [`BLIND_REPLY_KEYS`].
-pub const REVEALED_ONLY_KEYS: &[&str] = &["findings", "verdicts", "removedVerdicts"];
+pub const REVEALED_ONLY_KEYS: &[&str] = &["findings", "verdicts", "verdictRemoved"];
 
 /// The keys of the list reply. There is no total.
 pub const LIST_REPLY_KEYS: &[&str] = &["items", "more"];
@@ -309,9 +310,9 @@ pub struct CandidateRevealed {
     pub findings: Vec<FindingView>,
     /// Everybody's verdicts, the caller's own included.
     pub verdicts: Vec<VerdictView>,
-    /// How many verdicts were removed at their author's request. Neither whose
-    /// nor when.
-    pub removed_verdicts: u32,
+    /// Whether a verdict was removed at its author's request. Neither whose, nor
+    /// when, nor how many: where few have judged, a number would tell who.
+    pub verdict_removed: bool,
 }
 
 /// The answer to a request for one candidate. `view` in the JSON is `blind` or
@@ -380,6 +381,17 @@ pub enum VerdictConflict {
     AlreadyGiven,
     /// A revision, but the caller has given no blind verdict.
     NothingToRevise,
+}
+
+/// The body of every refusal but a [`VerdictConflict`] and a 404, which has
+/// none.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Refusal {
+    /// Why.
+    pub error: RefusalCode,
+    /// Where, if it is [`RefusalCode::BundleUnreadable`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<Unreadable>,
 }
 
 /// The start of a proposal, for `vault propose` (ADR-2281, point 11).

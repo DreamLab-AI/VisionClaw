@@ -959,7 +959,7 @@ export interface CandidateVerdictView {
 export interface CandidateRevealed extends CandidateBlind {
   findings: CandidateFindingView[];
   verdicts: CandidateVerdictView[];
-  removedVerdicts: number;
+  verdictRemoved: boolean;
 }
 
 /** GET /api/candidates/{id}, and the answer to a verdict. */
@@ -995,9 +995,17 @@ export type CandidateVerdictConflict =
   | { error: "already-given" }
   | { error: "nothing-to-revise" };
 
+/** Where a bundle cannot be read. Lines count from the start of its `content` for a fault there. */
+export interface CandidateUnreadable {
+  class: "syntax" | "data" | "eof" | "io";
+  line: number;
+  column: number;
+}
+
 /** Every other refusal with a body. A 404 has none. */
 export interface CandidateRefusal {
   error: CandidateRefusalCode;
+  at?: CandidateUnreadable;
 }
 
 /** GET /api/candidates/{id}/proposal: input for `vault propose`. `change` is empty. */
@@ -1503,6 +1511,21 @@ export interface TestInterface {
                 room: Some(token("r")),
             })],
         );
+        let at = Unreadable {
+            class: UnreadableClass::Eof,
+            line: 1,
+            column: 2,
+        };
+        let refusal = Refusal {
+            error: RefusalCode::BundleUnreadable,
+            at: Some(at),
+        };
+        matches("CandidateUnreadable", &[json(&at)]);
+        matches("CandidateRefusal", &[json(&refusal)]);
+        for class in ["syntax", "data", "eof", "io"] {
+            let read = serde_json::from_value::<UnreadableClass>(class.into());
+            assert_eq!(json(&read.unwrap()), class);
+        }
         matches(
             "CandidateProposalDraft",
             &[json(&ProposalDraft::new(&link, "r"))],

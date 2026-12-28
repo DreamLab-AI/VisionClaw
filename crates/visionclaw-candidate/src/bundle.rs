@@ -121,6 +121,61 @@ pub struct PageDigest {
     pub digest: Sha256Digest,
 }
 
+/// Where a bundle cannot be read, and never what stands there: the messages of
+/// `serde_json` repeat words of the file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
+#[error("{class} error at line {line}, column {column}")]
+pub struct Unreadable {
+    /// Which kind of error.
+    pub class: UnreadableClass,
+    /// The line, from 1. The content is read by itself, so a fault in it is
+    /// counted from the start of the content and not of the file.
+    pub line: usize,
+    /// The column in that line, in bytes.
+    pub column: usize,
+}
+
+/// The kinds of errors in reading a bundle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum UnreadableClass {
+    /// Not JSON.
+    Syntax,
+    /// JSON, with something that a bundle cannot have there.
+    Data,
+    /// It ends too early.
+    Eof,
+    /// It could not be read or written at all.
+    Io,
+}
+
+impl std::fmt::Display for UnreadableClass {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Syntax => "syntax",
+            Self::Data => "data",
+            Self::Eof => "end-of-file",
+            Self::Io => "input/output",
+        })
+    }
+}
+
+impl From<serde_json::Error> for BundleError {
+    fn from(e: serde_json::Error) -> Self {
+        use serde_json::error::Category;
+        Self::Json(Unreadable {
+            class: match e.classify() {
+                Category::Syntax => UnreadableClass::Syntax,
+                Category::Data => UnreadableClass::Data,
+                Category::Eof => UnreadableClass::Eof,
+                Category::Io => UnreadableClass::Io,
+            },
+            line: e.line(),
+            column: e.column(),
+        })
+    }
+}
+
 /// Why a bundle is refused. A candidate is named by its place in the file, from
 /// 0, and a page not at all.
 #[derive(Debug, thiserror::Error)]
@@ -128,7 +183,7 @@ pub struct PageDigest {
 pub enum BundleError {
     /// Not JSON, or not a bundle; an unknown kind or code is reported here too.
     #[error("the bundle cannot be read: {0}")]
-    Json(#[from] serde_json::Error),
+    Json(Unreadable),
     /// Written for another version of the layout.
     #[error("unknown bundle schema {0}; this version reads schema {BUNDLE_SCHEMA}")]
     UnknownSchema(u32),

@@ -1,10 +1,11 @@
 ---
 title: Data Authority & Erasure
 doc_id: VC-DATA
-version: 0.3.0
+version: 0.3.1
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.3.1 (2026-12-28): co-analysis: which pages count as gone or held back for the erasure and which do not, nothing is shown before a sync has finished, and the backup of the other stores goes on without a damaged candidates file (review of ADR-2280's store). No invariant changed."
   - "0.3.0 (2026-12-28): co-analysis candidates and verdicts: their owner and store, their erasure at the end of a sync and at a person's request, and their optional backup (ADR-2280, proposed; off by default). Invariant 7 added."
   - "0.2.19 (2026-12-28): expired shares are removed at start and every hour, not only at the next start; a share restored without its file answers 500 (external review of 2026-12-28). No invariant changed."
   - "0.2.18 (2026-12-28): a restore compares the provenance graph with the dump, statement by statement (ADR-2103)."
@@ -167,9 +168,16 @@ Text or facts of the page can remain elsewhere, and no sync removes them:
 | Bundle files of offline co-analysis runs | page names, passage places and digests, no text; kept outside the server and the repository | whoever made the file deletes it |
 
 **Candidates (ADR-2280).** At the end of a sync every candidate that names a page that is private, withdrawn or gone is
-deleted with its verdicts, passages and proposal references, without a note, count or log line. "Gone" needs a complete
-listing. Until then the check on every read hides it. A person's verdicts are deleted on request; the note that a verdict
-was removed names nobody. Backups keep both until they are rotated out; after a restore, repeat the persons' erasures.
+deleted with its verdicts, passages and proposal references, without a note, count or log line. Until then the check on
+every read hides it. A page is taken for gone only after a complete listing in which every base path has a page, the rule
+by which the graph drops nodes: a vault without a page may just not be mounted. So if the last page of a vault is deleted,
+its candidates stay, and stay visible as the page itself does in the graph, until the vault has a page again. Two kinds of
+page are hidden and not erased: one with frontmatter that cannot be read, until somebody says it is private, and a public
+page while a private note has its name. The server shows nothing of the store before the first sync since its start has
+finished this erasure, because the file may be an old copy that was put back (`sqlite_candidate_repository.rs`,
+`is_checked`). A person's verdicts are deleted on request; the note that a verdict was removed says neither whose nor how
+many. Backups keep both until they are rotated out; after a restore, repeat the persons' erasures. No log or manifest of
+a backup has the size or the row counts of this file.
 
 ### Linearisation of dual-writes
 
@@ -202,7 +210,8 @@ distributed transaction and no compensating-action framework in code.
   member of `REQUIRED_DBS` (`settings`, `enrichment`, `kpi`, `shares`) aborts the run and
   publishes no manifest, while a missing `OPTIONAL_DBS` member (`liveness`; `candidates` is optional too, because
   a server with co-analysis off has none. Where it is on, name it in `REQUIRED_DBS`: verdicts
-  cannot be rebuilt) is logged and skipped. **Oxigraph (corrected 2026-11-23):** the `visionclaw-backup` tool
+  cannot be rebuilt) is logged and skipped. An optional member that is there and cannot be copied
+  is named as an error and in the manifest (`failed_optional`), and the others are backed up. **Oxigraph (corrected 2026-11-23):** the `visionclaw-backup` tool
   (`crates/visionclaw-backup`, workspace member at `Cargo.toml:21`, ADR-2103) is on `main`
   since merge `4f02b817c` (2026-11-16). `backup` dumps the whole store as N-Quads alongside
   SQLite snapshots under a SHA-256 manifest; `verify` and `restore` (into an empty

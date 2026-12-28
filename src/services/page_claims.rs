@@ -9,6 +9,8 @@
 
 use std::collections::{BTreeMap, HashMap};
 
+use visionclaw_domain::utils::withheld_names::WithheldPage;
+
 use crate::services::github_sync_service::is_knowledge_path;
 
 /// Node metadata: the token of the file the node was read from (`file_tokens` in the settings
@@ -25,6 +27,17 @@ pub enum Standing {
     Private,
     /// The file or its frontmatter cannot be read, so nobody knows what its author wants.
     Unreadable,
+}
+
+impl Standing {
+    /// `names`, what the record of unpublished pages gets, with a note if nobody knows.
+    #[must_use]
+    pub fn of_names(self, names: Option<WithheldPage>) -> Option<WithheldPage> {
+        names.map(|page| WithheldPage {
+            unclear: self == Self::Unreadable,
+            ..page
+        })
+    }
 }
 
 /// A file, as this module needs it.

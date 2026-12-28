@@ -19,48 +19,72 @@ use crate::adapters::sqlite_candidate_repository::{
 };
 use crate::services::withheld_pages::{Judged, Withheld};
 
-/// The names of the pages that are not public after a sync: those it judged so, and those on the
-/// record of unpublished pages from before.
+/// The names that no public page has after a sync, and a page that is held back has: one this sync
+/// judged so, or one on the record of unpublished pages from before.
 ///
 /// A row of the record does not count if this sync found its file public, if the file could never
 /// be read (nobody judged it), or if the file is gone (then the listing decides).
+///
+/// A name that a public page has too stays out, whatever private note shares it: the verdicts are
+/// about a name that everybody may see. [`CandidateSight`] hides the candidate while the note is
+/// there. `recorded` is the marker of each file from before this sync, empty for one that was not
+/// read. A file with a marker that is neither held back nor `vanished` was public when it was last
+/// read.
+///
+/// So does a page whose frontmatter cannot be read: a typing error hides it, and only somebody who
+/// says that it is private erases what was said about it.
+///
+/// [`CandidateSight`]: crate::services::candidate_sight::CandidateSight
 #[must_use]
-pub fn names_held_back(judged: &Judged, record: &[Withheld]) -> BTreeSet<String> {
-    let now = judged.values().flatten();
-    let before = record
-        .iter()
-        .filter(|row| !row.unread && !row.gone)
-        .filter(|row| !matches!(judged.get(&row.page.path), Some(None)))
-        .map(|row| &row.page);
-    now.chain(before)
-        .filter_map(|page| page.identity.clone())
-        .collect()
-}
-
-/// The names of the pages the corpus has, after a **complete** listing: every file `listed`, and
-/// the files an earlier sync `recorded` that are neither listed nor `vanished`. The latter lie
-/// under a base path that lists nothing, which is taken as not mounted and not as emptied.
-#[must_use]
-pub fn names_still_there<'a>(
-    listed: impl IntoIterator<Item = &'a str>,
-    recorded: &'a HashMap<String, String>,
+pub fn names_held_back(
+    judged: &Judged,
+    record: &[Withheld],
+    recorded: &HashMap<String, String>,
     vanished: &[String],
     base_paths: &[String],
 ) -> BTreeSet<String> {
-    let vanished: BTreeSet<&str> = vanished.iter().map(String::as_str).collect();
-    let not_mounted = recorded
-        .keys()
-        .map(String::as_str)
-        .filter(|path| !vanished.contains(path));
+    let on_record = || {
+        let rows = record.iter().filter(|row| !row.gone);
+        rows.filter(|row| !matches!(judged.get(&row.page.path), Some(None)))
+    };
+    let not_public: BTreeSet<&str> = on_record()
+        .map(|row| row.page.path.as_str())
+        .chain(vanished.iter().map(String::as_str))
+        .collect();
+    let public_now = judged.iter().filter(|(_, held)| held.is_none());
+    let public_before = recorded
+        .iter()
+        .filter(|(path, marker)| !marker.is_empty() && !judged.contains_key(*path))
+        .filter(|(path, _)| !not_public.contains(path.as_str()));
+    let public: BTreeSet<String> = public_now
+        .map(|(path, _)| path)
+        .chain(public_before.map(|(path, _)| path))
+        .filter_map(|path| page_name_from_repo_path(path, base_paths))
+        .collect();
+    let before = on_record().filter(|row| !row.unread).map(|row| &row.page);
+    let held_back = judged.values().flatten().chain(before);
+    held_back
+        .filter(|page| !page.unclear)
+        .filter_map(|page| page.identity.clone())
+        .filter(|name| !public.contains(name))
+        .collect()
+}
+
+/// The names of the pages the corpus has. `listed` is a **complete** listing in which every base
+/// path has a page: one without may just not be mounted, and nobody can say what it has.
+#[must_use]
+pub fn names_still_there<'a>(
+    listed: impl IntoIterator<Item = &'a str>,
+    base_paths: &[String],
+) -> BTreeSet<String> {
+    let listed = listed.into_iter();
     listed
-        .into_iter()
-        .chain(not_mounted)
         .filter_map(|path| page_name_from_repo_path(path, base_paths))
         .collect()
 }
 
 /// Delete every candidate that names a page in `held_back` or, if `still_there` is given, a page
-/// that is not in it. Pass `None` after an incomplete listing. Without a store there is nothing to
+/// that is not in it. Pass `None` unless [`names_still_there`] can tell. Without a store there is nothing to
 /// do, and none is made.
 ///
 /// # Errors
@@ -111,25 +135,44 @@ mod tests {
             row("knowledge/Gone.md", false, true),
             row("knowledge/templates/No page.md", false, false),
         ];
-        assert_eq!(names_held_back(&judged, &record), names(&["Before", "Now"]));
+        let held = names_held_back(&judged, &record, &HashMap::new(), &[], &bases());
+        assert_eq!(held, names(&["Before", "Now"]));
     }
 
     #[test]
-    fn a_base_path_that_is_not_mounted_keeps_its_pages() {
+    fn a_name_that_a_public_page_has_too_is_not_held_back() {
+        let twin = |path: &str| by_path(path, &bases());
+        let judged = Judged::from([
+            ("working/A.md".into(), Some(twin("working/A.md"))),
+            ("knowledge/B.md".into(), None),
+            ("working/C.md".into(), Some(twin("working/C.md"))),
+            ("working/D.md".into(), Some(twin("working/D.md"))),
+            ("working/E.md".into(), Some(twin("working/E.md"))),
+        ]);
+        let row = |path: &str| Withheld {
+            page: twin(path),
+            unread: false,
+            gone: false,
+        };
+        let record = [row("working/B.md"), row("knowledge/C.md")];
         let recorded: HashMap<String, String> = [
-            "knowledge/A___B.md",
-            "knowledge/Deleted.md",
-            "working/Away.md",
+            ("knowledge/A.md", "read"),
+            ("knowledge/C.md", "read"),
+            ("knowledge/D.md", ""),
+            ("knowledge/E.md", "read"),
         ]
-        .map(|p| (p.to_string(), "marker".to_string()))
+        .map(|(path, marker)| (path.to_string(), marker.to_string()))
         .into();
-        let there = names_still_there(
-            ["knowledge/A___B.md", "knowledge/New.md"],
-            &recorded,
-            &["knowledge/Deleted.md".to_string()],
-            &bases(),
-        );
-        assert_eq!(there, names(&["A/B", "Away", "New"]));
+        let vanished = ["knowledge/E.md".to_string()];
+        let held = names_held_back(&judged, &record, &recorded, &vanished, &bases());
+        // C is private twice, D was never read, and the public E is gone.
+        assert_eq!(held, names(&["C", "D", "E"]));
+    }
+
+    #[test]
+    fn what_is_still_there_goes_by_page_names() {
+        let listed = ["knowledge/A___B.md", "working/New.md", "elsewhere/C.md"];
+        assert_eq!(names_still_there(listed, &bases()), names(&["A/B", "New"]));
     }
 
     #[tokio::test]

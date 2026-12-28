@@ -23,6 +23,10 @@ pub struct WithheldPage {
     pub title: Option<String>,
     pub aliases: Vec<String>,
     pub iris: Vec<String>,
+    /// Its frontmatter cannot be read, so nobody has said that it is private. It is withheld all
+    /// the same.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub unclear: bool,
 }
 
 /// The names of all withheld pages.

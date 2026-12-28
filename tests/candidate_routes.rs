@@ -93,7 +93,7 @@ fn link(a: &str, b: &str) -> Question {
 }
 
 fn id_of(question: &Question) -> String {
-    visionclaw_domain::uri::candidate(&question.canonical_bytes())
+    visionclaw_domain::uri::candidate(question.canonical_bytes())
 }
 
 /// The file of a public page.
@@ -200,6 +200,8 @@ struct World {
     pages: Arc<OxigraphGraphRepository>,
     export: web::Data<GraphExportHandler>,
     state: web::Data<CoAnalysis>,
+    store: Arc<SqliteCandidateRepository>,
+    record: Arc<SqliteSettingsRepository>,
     nostr: web::Data<NostrService>,
     server: Keys,
     editor: Keys,
@@ -220,8 +222,13 @@ impl World {
         let shares = SqliteShareRepository::open(&dir.path().join("shares.sqlite3")).await;
         let export = GraphExportHandler::new(dir.path().into(), Arc::new(shares.unwrap()));
         let server = someone(UserRole::Editor).await;
+        let (state, store, record) = state(dir.path(), graph.clone(), &server).await;
+        // As after the first sync.
+        store.mark_checked();
         let world = Self {
-            state: web::Data::new(state(dir.path(), graph.clone(), &server).await),
+            state: web::Data::new(state),
+            store,
+            record,
             graph,
             pages,
             export: web::Data::new(export),
@@ -361,23 +368,29 @@ async fn state(
     dir: &std::path::Path,
     graph: actix::Addr<GraphServiceSupervisor>,
     server: &Keys,
-) -> CoAnalysis {
+) -> (
+    CoAnalysis,
+    Arc<SqliteCandidateRepository>,
+    Arc<SqliteSettingsRepository>,
+) {
     let record = SqliteSettingsRepository::open(&dir.join("settings.sqlite3")).await;
     let store = SqliteCandidateRepository::open(&dir.join(CANDIDATES_DB)).await;
     let members = dir.join("members.json");
     std::fs::write(&members, json!({ PRIVATE_ROOM: [] }).to_string()).unwrap();
     let rooms = PresenceRoomSettings::from_values(None, Some(PRIVATE_ROOM), members.to_str());
     let bases = vec!["knowledge".into(), "working".into()];
-    CoAnalysis::new(CoAnalysisParts {
-        store: Arc::new(store.unwrap()),
+    let (store, record) = (Arc::new(store.unwrap()), Arc::new(record.unwrap()));
+    let state = CoAnalysis::new(CoAnalysisParts {
+        store: store.clone(),
         graph,
-        record: Arc::new(record.unwrap()),
+        record: record.clone(),
         corpus: Arc::new(LocalDirectorySource::new(dir, bases)),
         roles: Some(roles().await),
         headsets: Some(Arc::new(HeadsetSigner::open(dir).await.unwrap())),
         rooms: ConfiguredRoomAdmission::new(rooms, Some(roles().await)),
         server_key: Some(hex(server)),
-    })
+    });
+    (state, store, record)
 }
 
 fn write(root: &std::path::Path, name: &str, text: &str) {
@@ -810,7 +823,14 @@ async fn a_refused_bundle_gets_a_code_and_none_of_its_text() {
         assert_ne!(text, good, "{code}");
         let how = ("POST", "/api/candidates/runs");
         let refused = w.ask(true, how, Sign::By(&w.admin), &text).await;
-        refused.is(422, code);
+        assert_eq!(refused.status, 422, "{code}");
+        let refused = refused.json();
+        assert_eq!(refused["error"], code);
+        // Where it cannot be read, as numbers and a word from a fixed list.
+        let at = refused.get("at");
+        assert_eq!(at.is_some(), code == "bundle-unreadable", "{code}");
+        assert!(at.is_none_or(|at| at["line"] == 1), "{at:?}");
+        assert!(!refused.to_string().contains(CANARY));
     }
     assert_eq!(w.ids("", &w.editor).await, (vec![], false));
 }
@@ -844,6 +864,16 @@ async fn a_page_that_turned_private_or_changed_since() {
     let body = json!({ "verdict": "wrong", "basis": basis });
     let judged = w.judge(&id, &w.editor, body).await;
     assert_eq!(judged.status, 404);
+    // Also for one who has judged it there is no 409 and no 200.
+    w.write("Kettle", &public("Kettle", "Kettle is old."));
+    w.read_and_judge(&id, &w.admin, "wrong", false).await;
+    w.write("Kettle", private);
+    for revision in [false, true] {
+        let body = json!({ "verdict": "wrong", "basis": basis, "revision": revision });
+        let judged = w.judge(&id, &w.admin, body).await;
+        assert_eq!(judged.status, 404, "{}", judged.text);
+        assert!(judged.text.is_empty());
+    }
     // Not in the list, and no sign of it: a page of one is the last page.
     let left = (vec![other_id], false);
     assert_eq!(w.ids("", &w.editor).await, left);
@@ -972,9 +1002,47 @@ async fn while_the_server_cannot_tell_it_says_nothing() {
         ctx.stop();
         GraphServiceSupervisor::new(pages, client.start())
     });
-    w.state = web::Data::new(state(w.dir.path(), stopped, &w.server).await);
+    let (state, store, _) = state(w.dir.path(), stopped, &w.server).await;
+    store.mark_checked();
+    w.state = web::Data::new(state);
     unavailable(&w, &id).await;
     cannot_load(&w).await;
+}
+
+/// Review of S2, M4: an old copy of the stores may have been put back, and only a sync finds out.
+#[actix_web::test]
+async fn before_the_first_sync_has_finished_every_route_says_it_cannot_tell() {
+    let mut w = world().await;
+    let (id, candidate) = kettle();
+    w.load(&bundle("g1", true, vec![candidate])).await;
+    let (state, store, _) = state(w.dir.path(), w.graph.clone(), &w.server).await;
+    w.state = web::Data::new(state);
+    let viewer = someone(UserRole::Viewer).await;
+    for (method, path) in routes(&id, &hex(&w.editor)) {
+        let how = (method, path.as_str());
+        let reply = w.ask(true, how, Sign::By(&w.admin), "").await;
+        reply.is(503, "unavailable");
+        let outside = w.ask(true, how, Sign::By(&viewer), "").await;
+        assert_eq!(outside.status, 404, "{method} {path}");
+    }
+    store.mark_checked();
+    assert_eq!(w.ids("", &w.editor).await, (vec![id], false));
+}
+
+/// Review of S2, minor 13: what a sync finds private meanwhile would still be written.
+#[actix_web::test]
+async fn nothing_is_loaded_while_a_sync_runs() {
+    let w = world().await;
+    let run = bundle("g1", true, vec![kettle().1]);
+    let how = ("POST", "/api/candidates/runs");
+    let turn = w.record.sync_turn.lock().await;
+    let text = run.to_json().unwrap();
+    let refused = w.ask(true, how, Sign::By(&w.admin), &text).await;
+    refused.is(503, "unavailable");
+    drop(turn);
+    w.load(&run).await;
+    assert!(w.store.is_checked());
+    assert_eq!(w.ids("", &w.editor).await.0.len(), 1);
 }
 
 #[actix_web::test]
@@ -995,7 +1063,7 @@ async fn whoever_erases_their_verdicts_is_blind_again() {
         assert_eq!(w.get(&path, &w.editor).await.json()["view"], "blind");
     }
     let seen = w.get(&path, &other).await;
-    assert_eq!(seen.json()["removedVerdicts"], 1);
+    assert_eq!(seen.json()["verdictRemoved"], true);
     assert!(!seen.text.contains(&hex(&w.editor)));
 
     // An administrator, for one who cannot sign any more.

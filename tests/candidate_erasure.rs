@@ -282,7 +282,7 @@ impl Harness {
             let given = self.store().give_verdict(&id, &me, verdict);
             let given = given.await.unwrap();
             assert_eq!(format!("{given:?}"), "Recorded", "all of them are public");
-            self.store().proposal_reference(&id).await.unwrap();
+            self.store().proposal_reference(&id, &me).await.unwrap();
         }
     }
 
@@ -464,6 +464,177 @@ async fn an_empty_corpus_or_vault_erases_nothing() {
     h.sync().await;
     assert!(!h.has("Kettle", "Saucer").await);
     assert!(h.has("Kettle", "Teapot").await);
+}
+
+/// Review of S2, B1. A vault is not mounted, and the settings store is a new one, so that nobody can
+/// tell which pages that vault had.
+#[actix_rt::test]
+async fn an_unmounted_vault_nobody_has_on_record_erases_nothing() {
+    let h = Harness::new(&["working/Saucer.md"], true).await;
+    let of = asked(between("Kettle", "Saucer"), Evidence::default());
+    h.load_judged(vec![of]).await;
+    let mut all = h.corpus.pages.lock().unwrap().clone();
+    let paths: Vec<String> = all.keys().cloned().collect();
+    h.settings.remove_file_sha1s(&paths).await.unwrap();
+    all.retain(|path, _| path.starts_with("knowledge/"));
+    *h.corpus.pages.lock().unwrap() = all;
+    h.service.sync_graphs().await.unwrap();
+    assert!(h.has("Kettle", "Saucer").await);
+}
+
+/// Review of S2, B1. The real source of a vault on disk, with a folder that for one sync gives its
+/// names and does not let anybody look at them.
+#[cfg(unix)]
+#[actix_rt::test]
+async fn files_that_cannot_be_looked_at_are_not_gone() {
+    use std::os::unix::fs::PermissionsExt;
+    use visionclaw_server::services::corpus_source::LocalDirectorySource;
+    let mut h = Harness::new(&["knowledge/Disk/Saucer.md"], true).await;
+    let of = asked(between("Kettle", "Disk/Saucer"), Evidence::default());
+    h.load_judged(vec![of]).await;
+    let vault = h.dir.path().join("vault");
+    for path in h.corpus.pages.lock().unwrap().keys() {
+        let path = vault.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, PUBLIC).unwrap();
+    }
+    let folder = vault.join("knowledge/Disk");
+    std::os::unix::fs::symlink("nowhere", vault.join("knowledge/Link.md")).unwrap();
+    std::os::unix::fs::symlink("Round.md", vault.join("knowledge/Round.md")).unwrap();
+    let source = Arc::new(LocalDirectorySource::new(
+        &vault,
+        vec!["knowledge".into(), "working".into()],
+    ));
+    h.service = GitHubSyncService::new(
+        source.clone(),
+        h.graph.clone() as Arc<dyn KnowledgeGraphRepository>,
+        h.onto.clone(),
+        h.settings.clone(),
+        Arc::new(tokio::sync::RwLock::new(WhelkInferenceEngine::new())),
+    )
+    .with_candidates(h.store.clone());
+    h.service.sync_graphs().await.unwrap();
+    assert!(h.has("Kettle", "Disk/Saucer").await);
+    assert_eq!(source.incomplete_listings(), 0, "links to nothing");
+
+    let allow = |mode| {
+        let mode = std::fs::Permissions::from_mode(mode);
+        std::fs::set_permissions(&folder, mode).unwrap();
+    };
+    // Names without a look at them, then not even the names.
+    for mode in [0o444, 0o000] {
+        allow(mode);
+        // The super-user sees everything, and then there is nothing to test.
+        let blind = std::fs::metadata(folder.join("Saucer.md")).is_err();
+        let before = source.incomplete_listings();
+        h.service.sync_graphs().await.unwrap();
+        allow(0o755);
+        assert_eq!(source.incomplete_listings() > before, blind, "{mode:o}");
+        assert!(h.has("Kettle", "Disk/Saucer").await, "{mode:o}");
+    }
+    std::fs::remove_file(folder.join("Saucer.md")).unwrap();
+    h.service.sync_graphs().await.unwrap();
+    assert!(!h.has("Kettle", "Disk/Saucer").await, "really gone");
+}
+
+/// Review of S2, M1. The name is a public page's, so the verdicts on it stay. They are hidden while
+/// the private note is there, and go once no public page has the name.
+#[actix_rt::test]
+async fn a_private_note_hides_the_public_page_of_its_name_and_erases_nothing() {
+    let h = Harness::new(&[], true).await;
+    let of = asked(between("Kettle", "Teapot"), Evidence::default());
+    h.load_judged(vec![of.clone()]).await;
+    let shown = || async {
+        let sight = h.sight().await.unwrap();
+        sight.may_show(&of.question, &of.evidence)
+    };
+    assert!(shown().await);
+    h.write("working/Kettle.md", PRIVATE);
+    // The first sync reads the note, the second only has it on record.
+    for _ in 0..2 {
+        h.sync().await;
+        assert!(h.has("Kettle", "Teapot").await && !shown().await);
+    }
+    h.delete("working/Kettle.md");
+    h.sync().await;
+    assert!(h.has("Kettle", "Teapot").await && shown().await);
+
+    h.write("working/Kettle.md", PRIVATE);
+    h.write("knowledge/Kettle.md", PRIVATE);
+    // So that the vault has another page.
+    h.write("knowledge/Tray.md", PUBLIC);
+    h.sync().await;
+    assert!(!h.has("Kettle", "Teapot").await);
+}
+
+/// Review of S2, minor 4. Somebody forgets to close the frontmatter, or mistypes it.
+#[actix_rt::test]
+async fn a_typing_error_hides_a_page_and_erases_nothing() {
+    for typo in [
+        "---\npublic: true\nText.\n",
+        "---\npublic: [true\n---\nText.\n",
+    ] {
+        let h = Harness::new(&["knowledge/Tray.md"], true).await;
+        let of = asked(between("Kettle", "Tray"), Evidence::default());
+        h.load_judged(vec![of.clone()]).await;
+        h.write("knowledge/Tray.md", typo);
+        // The first sync reads the page, the second only has it on record.
+        for _ in 0..2 {
+            h.sync().await;
+            let sight = h.sight().await.unwrap();
+            assert!(!sight.may_show(&of.question, &of.evidence), "{typo}");
+            assert!(h.has("Kettle", "Tray").await, "{typo}");
+        }
+        h.write("knowledge/Tray.md", PRIVATE);
+        h.sync().await;
+        assert!(!h.has("Kettle", "Tray").await, "{typo}");
+    }
+}
+
+/// Review of S2, M4. Every store is put back from the same old copy, so the graph and the record do
+/// not know either that the page has turned private. Nothing counts as checked before a sync has
+/// finished, and then the candidate is gone.
+#[actix_rt::test]
+async fn a_store_is_checked_by_the_first_sync_that_finishes() {
+    let h = Harness::new(&["knowledge/Restored Secret.md"], true).await;
+    let of = asked(between("Kettle", "Restored Secret"), Evidence::default());
+    h.load_judged(vec![of.clone()]).await;
+    assert!(h.store().is_checked(), "by the sync of the harness");
+
+    // A new process over the old files.
+    let mut h = h;
+    let path = h.dir.path().join("co").join(CANDIDATES_DB);
+    let store = SqliteCandidateRepository::open(&path).await.unwrap();
+    h.store = Some(Arc::new(store));
+    let service = GitHubSyncService::new(
+        h.corpus.clone(),
+        h.graph.clone() as Arc<dyn KnowledgeGraphRepository>,
+        h.onto.clone(),
+        h.settings.clone(),
+        Arc::new(tokio::sync::RwLock::new(WhelkInferenceEngine::new())),
+    );
+    h.service = service.with_candidates(h.store.clone());
+    h.write("knowledge/Restored Secret.md", PRIVATE);
+    let sight = h.sight().await.unwrap();
+    assert!(sight.may_show(&of.question, &of.evidence), "nobody knows");
+    assert!(!h.store().is_checked());
+
+    // A sync that fails, and one that could not erase, do not count.
+    let all = std::mem::take(&mut *h.corpus.pages.lock().unwrap());
+    let _ = h.service.sync_graphs().await;
+    assert!(!h.store().is_checked());
+    *h.corpus.pages.lock().unwrap() = all;
+    let reader = rusqlite::Connection::open(&path).unwrap();
+    reader
+        .execute_batch("BEGIN; SELECT * FROM candidates;")
+        .unwrap();
+    let stats = h.service.sync_graphs().await.unwrap();
+    assert!(!stats.errors.is_empty() && !h.store().is_checked());
+    drop(reader);
+
+    h.sync().await;
+    assert!(h.store().is_checked());
+    assert!(!h.on_disk("Restored Secret"));
 }
 
 /// A page nobody could read has not been judged, so people's verdicts stay.

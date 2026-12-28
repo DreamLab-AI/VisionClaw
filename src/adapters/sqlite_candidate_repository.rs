@@ -27,12 +27,13 @@
 //!
 //! All that hangs on a candidate goes with it (`ON DELETE CASCADE`). `secure_delete` overwrites
 //! what is deleted, but not the copies that SQLite leaves in the unused part of a page when it
-//! moves rows between pages: a test here found erased names there. So every erasure also rebuilds
-//! the file (`VACUUM`) and cuts the write-ahead log to nothing. Errors and log lines of this file
-//! never name a page, a candidate or a person.
+//! moves rows between pages: a test here found erased names there. So an erasure also rebuilds the
+//! file (`VACUUM`), if it or a load before it deleted something, and cuts the write-ahead log to
+//! nothing. Errors and log lines of this file never name a page, a candidate or a person.
 
 use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use rusqlite::{params, OptionalExtension, Row, Transaction, TransactionBehavior};
@@ -108,6 +109,7 @@ CREATE TABLE IF NOT EXISTS passages (
     PRIMARY KEY (candidate, against, position),
     CHECK ((page IS NULL) <> (url IS NULL))
 ) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS passages_url_idx ON passages(url) WHERE url IS NOT NULL;
 
 -- What a method said. Never read for a blind reply.
 CREATE TABLE IF NOT EXISTS findings (
@@ -125,16 +127,33 @@ CREATE TABLE IF NOT EXISTS verdicts (
     verdict    TEXT    NOT NULL,
     in_room    INTEGER NOT NULL,
     run        INTEGER NOT NULL REFERENCES runs(id),
-    basis      TEXT    NOT NULL,
     given_at   INTEGER NOT NULL DEFAULT (unixepoch()),
     PRIMARY KEY (candidate, person, position)
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS verdicts_person_idx ON verdicts(person);
 
--- How many people had their verdict removed. Neither who nor when.
+-- What a verdict was given on: each page with the digest of its file, and each copy of a web
+-- page with that of the passage. A page that is erased goes from here too.
+CREATE TABLE IF NOT EXISTS verdict_sources (
+    candidate    TEXT    NOT NULL,
+    person       TEXT    NOT NULL,
+    position     INTEGER NOT NULL,
+    source       INTEGER NOT NULL,
+    page         TEXT,
+    url          TEXT,
+    range_start  INTEGER,
+    range_end    INTEGER,
+    digest       TEXT    NOT NULL,
+    PRIMARY KEY (candidate, person, position, source),
+    FOREIGN KEY (candidate, person, position)
+        REFERENCES verdicts(candidate, person, position) ON DELETE CASCADE,
+    CHECK ((page IS NULL) <> (url IS NULL))
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS verdict_sources_page_idx ON verdict_sources(page);
+
+-- That a verdict was removed. Neither whose, nor when, nor how many.
 CREATE TABLE IF NOT EXISTS removed_verdicts (
-    candidate  TEXT    PRIMARY KEY REFERENCES candidates(id) ON DELETE CASCADE,
-    removed    INTEGER NOT NULL
+    candidate  TEXT PRIMARY KEY REFERENCES candidates(id) ON DELETE CASCADE
 ) WITHOUT ROWID;
 
 CREATE TABLE IF NOT EXISTS proposal_refs (
@@ -145,19 +164,39 @@ CREATE TABLE IF NOT EXISTS proposal_refs (
 INSERT OR IGNORE INTO schema_migrations (id) VALUES ('0001_candidates');
 "#;
 
-/// Whether the latest run of one of its methods found the candidate `c`.
+/// Whether the latest run of one of its methods found the candidate `c`. Runs on a made-up corpus
+/// and on a real one do not replace each other.
 const FOUND_NOW: &str = "EXISTS (
     SELECT 1 FROM findings f JOIN runs r ON r.id = f.run
     WHERE f.candidate = c.id
-      AND r.id = (SELECT MAX(later.id) FROM runs later WHERE later.method = r.method))";
+      AND r.id = (SELECT MAX(later.id) FROM runs later WHERE later.method = r.method AND later.synthetic = r.synthetic))";
 
 /// What a blind read selects of `candidates c` and its run `r`, and nothing of any other table.
 const BLIND_COLUMNS: &str =
     "c.id, r.synthetic, c.question, c.paths, c.counter, c.disproof, c.basis";
 
-/// What a verdict read selects of `verdicts v`, its candidate `c` and its run `r`.
-const VERDICT_COLUMNS: &str =
-    "v.person, v.verdict, v.position, v.in_room, v.basis <> c.basis, r.generation, v.given_at";
+/// What a verdict read selects of `verdicts v` and its run `r`.
+///
+/// The fifth is whether something the verdict was given on has changed: a page, or a passage in a
+/// copy of a web page, has another digest where it was loaded last, by whichever method. Evidence
+/// that another method chose does not make a verdict stale. What was not loaded again counts as
+/// unchanged.
+const VERDICT_COLUMNS: &str = "v.person, v.verdict, v.position, v.in_room,
+    EXISTS (
+        SELECT 1 FROM verdict_sources s
+        WHERE s.candidate = v.candidate AND s.person = v.person AND s.position = v.position
+          AND (s.digest <> (
+                  SELECT p.digest FROM candidate_pages p
+                  JOIN candidates o ON o.id = p.candidate JOIN runs l ON l.id = o.last_run
+                  WHERE p.page = s.page AND l.synthetic = r.synthetic
+                  ORDER BY l.id DESC LIMIT 1)
+               OR s.digest <> (
+                  SELECT p.digest FROM passages p
+                  JOIN candidates o ON o.id = p.candidate JOIN runs l ON l.id = o.last_run
+                  WHERE p.url = s.url AND l.synthetic = r.synthetic
+                    AND p.range_start = s.range_start AND p.range_end = s.range_end
+                  ORDER BY l.id DESC LIMIT 1))),
+    r.generation, v.given_at";
 
 /// A failure of the candidate store. No message names a page, a candidate or a person.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -228,10 +267,11 @@ pub struct RevealedRecord {
     pub blind: BlindRecord,
     /// What each run's method said, in the order the runs were loaded.
     pub findings: Vec<FindingView>,
-    /// Everybody's verdicts, the caller's own included, by time.
+    /// Everybody's verdicts, the caller's own included. A person's stand together in the order
+    /// they were given, and the people in the order of their first ones.
     pub verdicts: Vec<VerdictView>,
-    /// How many people had their verdict removed.
-    pub removed_verdicts: u32,
+    /// Whether a verdict was removed at its author's request.
+    pub verdict_removed: bool,
 }
 
 /// A verdict to be stored.
@@ -266,6 +306,8 @@ pub enum VerdictOutcome {
 #[derive(Clone)]
 pub struct SqliteCandidateRepository {
     conn: Arc<Connection>,
+    /// Whether a sync has finished its erasure since this store was opened.
+    checked: Arc<AtomicBool>,
 }
 
 impl SqliteCandidateRepository {
@@ -295,7 +337,22 @@ impl SqliteCandidateRepository {
         .await?;
         Ok(Self {
             conn: Arc::new(conn),
+            checked: Arc::default(),
         })
+    }
+
+    /// Whether a sync has erased what is due since the store was opened. Until then nothing of it
+    /// may be shown: the file may be an old copy that was put back, and so may be the graph and the
+    /// record that say what is public.
+    #[must_use]
+    pub fn is_checked(&self) -> bool {
+        self.checked.load(Ordering::SeqCst)
+    }
+
+    /// For whoever ends a sync that saw the whole corpus, once [`Self::erase_pages`] has done all
+    /// that this sync found.
+    pub fn mark_checked(&self) {
+        self.checked.store(true, Ordering::SeqCst);
     }
 
     /// Open the store if its file is there, and make nothing if it is not. A server with the
@@ -327,7 +384,9 @@ impl SqliteCandidateRepository {
     ///   left out, and nothing of it is written. Nobody is told: the answer is the same.
     /// - Loading the same bundle again changes nothing, unless a page has become public since.
     /// - The evidence of a candidate is replaced by that of a newer run. Verdicts stay. They read
-    ///   as stale while the digests of the evidence are not those they were given on.
+    ///   as stale once a page or passage they were given on has another digest.
+    /// - A made-up corpus and a real one do not mix. A candidate that the store has from the one is
+    ///   left as it is by a bundle of the other, which neither replaces nor deletes it.
     /// - A candidate that nobody has judged and that the latest run of none of its methods finds
     ///   is deleted. Runs of other methods do not count against it: a bundle is of one method.
     ///
@@ -366,13 +425,13 @@ impl SqliteCandidateRepository {
                         run.source_digest.to_string(),
                     ],
                 )?;
-                let run: i64 = tx.query_row(
+                let run_id: i64 = tx.query_row(
                     "SELECT id FROM runs WHERE digest = ?1",
                     [digest.to_string()],
                     |r| r.get(0),
                 )?;
                 for row in &rows {
-                    row.put(&tx, run)?;
+                    row.put(&tx, run_id, run.synthetic)?;
                 }
                 tx.execute(
                     &format!(
@@ -381,7 +440,8 @@ impl SqliteCandidateRepository {
                     ),
                     [],
                 )?;
-                tx.commit()?;
+                // Counted as a deletion: it replaces evidence, and copies of the old may be left.
+                commit_erasure(tx, 1)?;
                 // The bundle is loaded, whether or not the log could be emptied just now.
                 let _ = empty_the_log(c);
                 Ok(())
@@ -472,27 +532,31 @@ impl SqliteCandidateRepository {
                 .collect::<Result<_>>()?;
             let verdicts = c
                 .prepare_cached(&format!(
-                    "SELECT {VERDICT_COLUMNS} FROM verdicts v
-                     JOIN candidates c ON c.id = v.candidate JOIN runs r ON r.id = v.run
-                     WHERE v.candidate = ?1 ORDER BY v.given_at, v.person, v.position"
+                    "SELECT {VERDICT_COLUMNS} FROM verdicts v JOIN runs r ON r.id = v.run
+                     WHERE v.candidate = ?1
+                     ORDER BY (SELECT first.given_at FROM verdicts first
+                               WHERE first.candidate = v.candidate AND first.person = v.person
+                                 AND first.position = 0), v.person, v.position"
                 ))?
                 .query_and_then([id.as_str()], |r| verdict_view(r, &caller))?
                 .collect::<Result<_>>()?;
-            let removed: Option<u32> = c
-                .prepare_cached("SELECT removed FROM removed_verdicts WHERE candidate = ?1")?
-                .query_row([id.as_str()], |r| r.get(0))
-                .optional()?;
+            let verdict_removed = c
+                .prepare_cached("SELECT 1 FROM removed_verdicts WHERE candidate = ?1")?
+                .exists([id.as_str()])?;
             Ok(Some(RevealedRecord {
                 blind,
                 findings,
                 verdicts,
-                removed_verdicts: removed.unwrap_or(0),
+                verdict_removed,
             }))
         });
         Ok(read.await?)
     }
 
     /// Store a verdict: the blind one, or with [`NewVerdict::revision`] a later one beside it.
+    ///
+    /// The caller checks [`CandidateSight::may_show`] before calling this, and answers "not found"
+    /// if it says no: another outcome would tell that there is such a candidate.
     ///
     /// `person` is the human, not a device: a paired headset's key is resolved before this. Of
     /// two blind verdicts of one person, also at the same moment, one is stored.
@@ -535,8 +599,8 @@ impl SqliteCandidateRepository {
                 return Ok(VerdictOutcome::BasisChanged);
             }
             tx.execute(
-                "INSERT INTO verdicts (candidate, person, position, verdict, in_room, run, basis)
-                 SELECT id, ?2, ?3, ?4, ?5, last_run, basis FROM candidates WHERE id = ?1",
+                "INSERT INTO verdicts (candidate, person, position, verdict, in_room, run)
+                 SELECT id, ?2, ?3, ?4, ?5, last_run FROM candidates WHERE id = ?1",
                 params![
                     id.as_str(),
                     person.as_str(),
@@ -545,6 +609,16 @@ impl SqliteCandidateRepository {
                     given.in_room
                 ],
             )?;
+            tx.execute(
+                "INSERT INTO verdict_sources (candidate, person, position, source, page, url,
+                                              range_start, range_end, digest)
+                 SELECT ?1, ?2, ?3, row_number() OVER (), page, url, range_start, range_end, digest
+                 FROM (SELECT page, NULL AS url, NULL AS range_start, NULL AS range_end, digest
+                       FROM candidate_pages WHERE candidate = ?1
+                       UNION SELECT NULL, url, range_start, range_end, digest
+                       FROM passages WHERE candidate = ?1 AND url IS NOT NULL AND digest IS NOT NULL)",
+                params![id.as_str(), person.as_str(), position],
+            )?;
             tx.commit()?;
             Ok(VerdictOutcome::Recorded)
         });
@@ -552,8 +626,8 @@ impl SqliteCandidateRepository {
     }
 
     /// Delete every verdict of `person`, revisions too. On each candidate they had judged stays
-    /// that a verdict was removed, once, without whose or when. Nothing tells whether there was
-    /// any.
+    /// that a verdict was removed, without whose, when or how many. Nothing tells whether there
+    /// was any.
     ///
     /// # Errors
     /// If the store cannot be written, or [`CandidateStoreError::LogInUse`]; asking again
@@ -563,20 +637,21 @@ impl SqliteCandidateRepository {
         let erased = self.conn.call(move |c| {
             let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
             tx.execute(
-                "INSERT INTO removed_verdicts (candidate, removed)
-                 SELECT candidate, 1 FROM verdicts WHERE person = ?1 AND position = 0
-                 ON CONFLICT (candidate) DO UPDATE SET removed = removed + 1",
+                "INSERT INTO removed_verdicts (candidate)
+                 SELECT candidate FROM verdicts WHERE person = ?1 AND position = 0
+                 ON CONFLICT (candidate) DO NOTHING",
                 [person.as_str()],
             )?;
-            tx.execute("DELETE FROM verdicts WHERE person = ?1", [person.as_str()])?;
-            tx.commit()?;
+            let gone = tx.execute("DELETE FROM verdicts WHERE person = ?1", [person.as_str()])?;
+            commit_erasure(tx, gone)?;
             leave_no_copy(c)
         });
         Ok(erased.await?)
     }
 
     /// Delete every candidate that names a page in `held_back` or, if `still_there` is given, one
-    /// that is not in it, with all that hangs on it, in one transaction.
+    /// that is not in it, with all that hangs on it, in one transaction. A verdict on another
+    /// candidate that was given while such a page was in its evidence stays and forgets the page.
     ///
     /// `still_there` is everything a complete listing has. An empty one is no listing and erases
     /// nothing. Whoever ends a sync calls this through
@@ -594,40 +669,55 @@ impl SqliteCandidateRepository {
         let erased = self.conn.call(move |c| {
             let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
             let named: Vec<String> = tx
-                .prepare_cached("SELECT DISTINCT page FROM candidate_pages")?
+                .prepare_cached(
+                    "SELECT page FROM candidate_pages
+                     UNION SELECT page FROM verdict_sources WHERE page IS NOT NULL",
+                )?
                 .query_map([], |r| r.get(0))?
                 .collect::<rusqlite::Result<_>>()?;
             let is_gone = |page: &String| still_there.as_ref().is_some_and(|t| !t.contains(page));
+            let mut gone = 0;
             for page in named
                 .iter()
                 .filter(|page| held_back.contains(*page) || is_gone(page))
             {
-                tx.prepare_cached(
+                for erase in [
                     "DELETE FROM candidates
                      WHERE id IN (SELECT candidate FROM candidate_pages WHERE page = ?1)",
-                )?
-                .execute([page])?;
+                    "DELETE FROM verdict_sources WHERE page = ?1",
+                ] {
+                    gone += tx.prepare_cached(erase)?.execute([page])?;
+                }
             }
-            tx.commit()?;
-            // Always, not only after a deletion: it finishes what an earlier call could not, and
-            // neither its time nor an error of it tells anything.
+            commit_erasure(tx, gone)?;
             leave_no_copy(c)
         });
         Ok(erased.await?)
     }
 
     /// The random reference (32 hexadecimal digits) that a draft proposal cites for the
-    /// candidate, made when it is first asked for. `None` if there is no such candidate.
+    /// candidate, made when it is first asked for. `None` unless `caller` has judged it: to anybody
+    /// else an answer could tell that somebody has.
     ///
     /// # Errors
     /// If the store cannot be written.
-    pub async fn proposal_reference(&self, id: &CandidateId) -> Result<Option<String>> {
-        let id = id.clone();
+    pub async fn proposal_reference(
+        &self,
+        id: &CandidateId,
+        caller: &PublicKey,
+    ) -> Result<Option<String>> {
+        let (id, caller) = (id.clone(), caller.clone());
         let fresh = uuid::Uuid::new_v4().simple().to_string();
         let reference = self.conn.call(move |c| -> Result<_> {
+            let has_judged = c
+                .prepare_cached("SELECT 1 FROM verdicts WHERE candidate = ?1 AND person = ?2")?
+                .exists([id.as_str(), caller.as_str()])?;
+            if !has_judged {
+                return Ok(None);
+            }
             c.execute(
-                "INSERT INTO proposal_refs (reference, candidate)
-                 SELECT ?2, id FROM candidates WHERE id = ?1 ON CONFLICT (candidate) DO NOTHING",
+                "INSERT INTO proposal_refs (reference, candidate) VALUES (?2, ?1)
+                 ON CONFLICT (candidate) DO NOTHING",
                 [id.as_str(), &fresh],
             )?;
             let stored = c.query_row(
@@ -658,11 +748,44 @@ impl SqliteCandidateRepository {
     }
 }
 
+/// The file's `user_version` while deleted rows may still be in unused parts of it.
+const COPIES_LEFT: i64 = 1;
+
+/// How long an erasure waits for others who read the file. Everybody who asks the store waits with
+/// it, and the next sync finishes what is left, so not as long as a write.
+const ERASURE_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// Commit an erasure of `gone` rows. If there are any, the file says from the same moment on that
+/// copies may be left, so that a later call finishes the work after a crash or an error.
+fn commit_erasure(tx: Transaction<'_>, gone: usize) -> Result<()> {
+    if gone > 0 {
+        tx.pragma_update(None, "user_version", COPIES_LEFT)?;
+    }
+    Ok(tx.commit()?)
+}
+
 /// After an erasure: write the file anew from the rows that are left, then empty the log, which
-/// has the old pages.
+/// has the old pages. The file only if something was deleted since the last time, because it takes
+/// seconds in a large store; the log in any case.
 fn leave_no_copy(c: &rusqlite::Connection) -> Result<()> {
-    c.execute_batch("VACUUM")?;
-    empty_the_log(c)
+    c.busy_timeout(ERASURE_WAIT)?;
+    let done = rewrite(c);
+    c.busy_timeout(super::sqlite_wal::WAIT)?;
+    done
+}
+
+fn rewrite(c: &rusqlite::Connection) -> Result<()> {
+    let left: i64 = c.pragma_query_value(None, "user_version", |r| r.get(0))?;
+    if left == COPIES_LEFT {
+        c.execute_batch("VACUUM")?;
+    }
+    empty_the_log(c)?;
+    if left == COPIES_LEFT {
+        // Only now, so that a crash before this leaves the mark. Taking it off is a write too.
+        c.pragma_update(None, "user_version", 0)?;
+        empty_the_log(c)?;
+    }
+    Ok(())
 }
 
 /// Copy the write-ahead log into the database and cut its file to nothing.
@@ -732,18 +855,26 @@ impl NewCandidate {
         })
     }
 
-    fn put(&self, tx: &Transaction<'_>, run: i64) -> Result<()> {
+    fn put(&self, tx: &Transaction<'_>, run: i64, synthetic: bool) -> Result<()> {
         let id = self.id.as_str();
-        let stored: Option<(String, i64)> = tx
-            .prepare_cached("SELECT sha256, last_run FROM candidates WHERE id = ?1")?
-            .query_row([id], |r| Ok((r.get(0)?, r.get(1)?)))
+        let stored: Option<(String, i64, bool)> = tx
+            .prepare_cached(
+                "SELECT c.sha256, c.last_run, r.synthetic FROM candidates c
+                 JOIN runs r ON r.id = c.last_run WHERE c.id = ?1",
+            )?
+            .query_row([id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
             .optional()?;
-        if stored.as_ref().is_some_and(|(sha, _)| *sha != self.sha256) {
-            return Err(CandidateStoreError::SharedIdentifier);
+        if let Some((sha256, _, of_made_up)) = &stored {
+            if *sha256 != self.sha256 {
+                return Err(CandidateStoreError::SharedIdentifier);
+            }
+            if *of_made_up != synthetic {
+                return Ok(());
+            }
         }
         // The evidence of this run or of a newer one is there: an older bundle loaded again
         // must not bring its own back.
-        if stored.is_none_or(|(_, last_run)| last_run < run) {
+        if stored.is_none_or(|(_, last_run, _)| last_run < run) {
             // Not REPLACE: that would delete the row, and the verdicts with it.
             tx.prepare_cached(
                 "INSERT INTO candidates
@@ -817,8 +948,7 @@ fn read_blind(
 ) -> Result<Option<BlindRecord>> {
     let own: Vec<VerdictView> = c
         .prepare_cached(&format!(
-            "SELECT {VERDICT_COLUMNS} FROM verdicts v
-             JOIN candidates c ON c.id = v.candidate JOIN runs r ON r.id = v.run
+            "SELECT {VERDICT_COLUMNS} FROM verdicts v JOIN runs r ON r.id = v.run
              WHERE v.candidate = ?1 AND v.person = ?2 ORDER BY v.position"
         ))?
         .query_and_then([id.as_str(), caller.as_str()], |r| verdict_view(r, caller))?

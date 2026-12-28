@@ -521,7 +521,8 @@ impl AppState {
         );
         // ADR-2280: made only while the experiment is on. One that is there is opened in any case,
         // so that every sync goes on erasing from it. It must not keep the server from starting:
-        // while it cannot be opened nothing of it is shown, and a later sync erases what is due.
+        // while it cannot be opened nothing of it is shown and no sync erases from it. That lasts
+        // until a restart opens it; the first sync after that erases what is due.
         let co_analysis = crate::config::co_analysis::Switch::from_env();
         let candidate_repository =
             match candidate_store(co_analysis, std::path::Path::new(&data_dir)).await {

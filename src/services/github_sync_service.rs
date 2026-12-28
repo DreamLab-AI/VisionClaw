@@ -1369,11 +1369,24 @@ impl GitHubSyncService {
         }
 
         // Also after a failed withdrawal: a page judged private must not wait for the next sync.
-        let still_there = listing_complete.then(|| {
-            let listed = listed_pages.iter().map(|f| f.path.as_str());
-            candidate_erasure::names_still_there(listed, &recorded, &vanished, &base_paths)
-        });
-        self.erase_candidates(scope, still_there, &mut stats).await;
+        // The names are only collected if there is a store.
+        if let Some(store) = self.candidates.as_deref() {
+            // The same rule by which the graph drops nodes: a base path without a page may not be
+            // mounted. The nodes come back with it, the verdicts would not.
+            let tells = listing_complete && every_base_lists(&listed_pages, &base_paths);
+            let still_there = tells.then(|| {
+                let listed = listed_pages.iter().map(|f| f.path.as_str());
+                candidate_erasure::names_still_there(listed, &base_paths)
+            });
+            let before = (&recorded, vanished.as_slice());
+            let erased = self
+                .erase_candidates(store, scope, before, still_there, &mut stats)
+                .await;
+            // A sync that could not see the corpus has found nothing out.
+            if erased && listing_complete && !listed_pages.is_empty() {
+                store.mark_checked();
+            }
+        }
 
         // ADR-114 seed leg (deliverable 2 — the trigger). When the ontology
         // corpus changed this sync, (re-)condense per-class summaries into the
@@ -2547,7 +2560,8 @@ impl GitHubSyncService {
                 let rules = visionclaw_domain::vault::Rules::for_path(path, gate.vocabulary);
                 let admitted = gate.admits(&content, path);
                 let names = withheld_pages::judge(path, &content, rules, gate.base_paths, admitted);
-                (gate.standing(&content, path), Some(names))
+                let standing = gate.standing(&content, path);
+                (standing, Some(standing.of_names(names)))
             }
             Err(e) => {
                 warn!("A file that shares its node could not be fetched");
@@ -2712,6 +2726,7 @@ impl GitHubSyncService {
                                 scope.vault.base_paths(),
                                 admitted,
                             );
+                            let names = gate.standing(&content, &file.path).of_names(names);
                             let mut judged = scope.judged.lock().unwrap_or_else(|e| e.into_inner());
                             judged.insert(file.path.clone(), names);
                             drop(judged);
@@ -3503,22 +3518,28 @@ impl GitHubSyncService {
 
     /// Take the candidates that name a page which is not public or not there any more out of the
     /// co-analysis store (ADR-2280, point 9). Only a failure is reported, in words that do not
-    /// depend on what is in the store.
+    /// depend on what is in the store. `recorded` and `vanished` are as for
+    /// [`candidate_erasure::names_held_back`]. Returns whether all of it was done.
     async fn erase_candidates(
         &self,
+        store: &SqliteCandidateRepository,
         scope: SyncScope<'_>,
+        (recorded, vanished): (&std::collections::HashMap<String, String>, &[String]),
         still_there: Option<std::collections::BTreeSet<String>>,
         stats: &mut SyncStatistics,
-    ) {
-        let Some(store) = self.candidates.as_deref() else {
-            return;
-        };
+    ) -> bool {
         let record = self.sync_db.withheld_pages().await;
         let record_read = record.is_ok();
         let held_back = {
             let judged = scope.judged.lock().unwrap_or_else(|e| e.into_inner());
             // Without the record, what this sync judged itself still goes.
-            candidate_erasure::names_held_back(&judged, &record.unwrap_or_default())
+            candidate_erasure::names_held_back(
+                &judged,
+                &record.unwrap_or_default(),
+                recorded,
+                vanished,
+                scope.vault.base_paths(),
+            )
         };
         let erased = candidate_erasure::erase_after_sync(Some(store), held_back, still_there).await;
         if erased.is_err() || !record_read {
@@ -3526,7 +3547,9 @@ impl GitHubSyncService {
                                 next sync repeats it";
             warn!("Corpus sync: {NOTE}");
             stats.errors.push(NOTE.to_string());
+            return false;
         }
+        true
     }
 
     async fn get_existing_file_metadata(

@@ -107,6 +107,15 @@ fn passage(name: &str, text: &str) -> PassageRef {
     }
 }
 
+/// A passage of a web page that the run held a copy of.
+fn copy_of(url: &str, text: &str) -> PassageRef {
+    let end = u32::try_from(text.len()).unwrap();
+    PassageRef::Url {
+        url: WebUrl::new(url).unwrap(),
+        excerpt: Excerpt::of(text.as_bytes(), ByteRange::new(0, end).unwrap()),
+    }
+}
+
 fn link(a: &str, b: &str) -> Question {
     Question::missing_link(page(a), page(b), Relation::Unstated).unwrap()
 }
@@ -137,6 +146,16 @@ fn id_of(question: &Question) -> CandidateId {
 
 /// A bundle in which each page's digest is that of `version` of it.
 fn bundle(method: &str, generation: &str, version: &str, of: Vec<BundleCandidate>) -> Bundle {
+    bundle_of(true, method, generation, version, of)
+}
+
+fn bundle_of(
+    synthetic: bool,
+    method: &str,
+    generation: &str,
+    version: &str,
+    of: Vec<BundleCandidate>,
+) -> Bundle {
     let digests = of
         .iter()
         .flat_map(|c| c.evidence.named_pages(&c.question))
@@ -147,7 +166,7 @@ fn bundle(method: &str, generation: &str, version: &str, of: Vec<BundleCandidate
         .collect();
     let run = RunHeader {
         generation: Token::new(generation).unwrap(),
-        synthetic: true,
+        synthetic,
         method: MethodRef {
             name: Token::new(method).unwrap(),
             version: Token::new("1.0").unwrap(),
@@ -461,7 +480,11 @@ async fn an_erased_page_is_in_no_table_and_in_no_byte() {
         for name in [doomed(i), kept(i)] {
             let id = id_of(&link("Kettle", &name));
             assert_eq!(judge(&f.store, &id, 'a').await, VerdictOutcome::Recorded);
-            f.store.proposal_reference(&id).await.unwrap().unwrap();
+            f.store
+                .proposal_reference(&id, person('a'))
+                .await
+                .unwrap()
+                .unwrap();
         }
     }
     assert!(f.on_disk("Doomed0007"));
@@ -512,9 +535,19 @@ async fn a_page_named_only_in_a_note_takes_the_candidate_with_it() {
     let known = sight(&["Kettle", "Teapot", "Tray", "Hidden Cellar"]);
     f.store.load(&run, &known).await.unwrap();
     judge(&f.store, &id, 'a').await;
-    let reference = f.store.proposal_reference(&id).await.unwrap().unwrap();
+    let reference = f
+        .store
+        .proposal_reference(&id, person('a'))
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(reference.len(), 32);
-    let again = f.store.proposal_reference(&id).await.unwrap().unwrap();
+    let again = f
+        .store
+        .proposal_reference(&id, person('a'))
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(again, reference);
     let found = f.store.candidate_of_reference(&reference).await.unwrap();
     assert_eq!(found.as_ref(), Some(&id));
@@ -526,7 +559,10 @@ async fn a_page_named_only_in_a_note_takes_the_candidate_with_it() {
     assert_eq!(f.count("verdicts"), 0);
     assert!(f.store.blind(&id, person('a')).await.unwrap().is_none());
     assert!(f.store.revealed(&id, person('a')).await.unwrap().is_none());
-    assert_eq!(f.store.proposal_reference(&id).await.unwrap(), None);
+    assert_eq!(
+        f.store.proposal_reference(&id, person('a')).await.unwrap(),
+        None
+    );
     let found = f.store.candidate_of_reference(&reference).await.unwrap();
     assert_eq!(found, None);
     assert_eq!(judge(&f.store, &id, 'b').await, VerdictOutcome::NotFound);
@@ -554,11 +590,6 @@ async fn no_listing_or_an_empty_one_erases_nothing() {
 #[tokio::test]
 async fn an_erasure_that_cannot_empty_the_log_says_so_and_is_finished_later() {
     let f = Fixture::new().await;
-    f.store
-        .conn
-        .call(|c| c.busy_timeout(std::time::Duration::from_millis(50)))
-        .await
-        .unwrap();
     let run = bundle("m", "g1", "v1", vec![plain("Kettle", "Hidden Cellar")]);
     f.store
         .load(&run, &sight(&["Kettle", "Hidden Cellar"]))
@@ -569,8 +600,11 @@ async fn an_erasure_that_cannot_empty_the_log_says_so_and_is_finished_later() {
         .execute_batch("BEGIN; SELECT * FROM candidates;")
         .unwrap();
     let hidden = || names(&["Hidden Cellar"]);
+    let began = std::time::Instant::now();
     let refused = f.store.erase_pages(hidden(), None).await;
     assert_eq!(refused, Err(CandidateStoreError::LogInUse));
+    let whole = super::super::sqlite_wal::WAIT;
+    assert!(began.elapsed() < whole / 2, "everybody waits with it");
     reader.execute_batch("COMMIT;").unwrap();
     f.store.erase_pages(hidden(), None).await.unwrap();
     assert!(!f.on_disk("Hidden Cellar"));
@@ -584,7 +618,7 @@ async fn verdicts_carry_over_go_stale_and_unjudged_candidates_go() {
     let judged = link("Kettle", "Teapot");
     let id = id_of(&judged);
     let evidence = |text: &str| Evidence {
-        passages_for: vec![passage("Kettle", text)],
+        passages_for: vec![copy_of("https://example.org/a", text)],
         ..Default::default()
     };
     let run = |generation: &str, version: &str, text: &str| {
@@ -618,14 +652,23 @@ async fn verdicts_carry_over_go_stale_and_unjudged_candidates_go() {
     f.store.load(&run("g2", "v1", "old"), &sight).await.unwrap();
     assert!(!stale().await);
     assert_eq!(f.count("candidates"), 2);
-    // One page digest has changed, then one passage digest alone.
+    // One page digest has changed, then the copy of a web page alone, then nothing any more.
     f.store.load(&run("g3", "v2", "old"), &sight).await.unwrap();
     assert!(stale().await);
     f.store.load(&run("g4", "v1", "new"), &sight).await.unwrap();
     assert!(stale().await);
+    f.store
+        .load(&run("g4b", "v1", "old"), &sight)
+        .await
+        .unwrap();
+    assert!(!stale().await);
+    f.store
+        .load(&run("g4c", "v2", "old"), &sight)
+        .await
+        .unwrap();
 
     // Not found at all: it stays for the one who judged it.
-    let empty = bundle("m", "g5", "v1", vec![plain("Kettle", "Spoon")]);
+    let empty = bundle("m", "g5", "v2", vec![plain("Kettle", "Spoon")]);
     f.store.load(&empty, &sight).await.unwrap();
     assert!(stale().await);
 }
@@ -775,7 +818,7 @@ async fn others_verdicts_change_nothing_in_the_blind_read() {
         true,
     );
     revised.await.unwrap();
-    f.store.proposal_reference(&id).await.unwrap();
+    f.store.proposal_reference(&id, person('a')).await.unwrap();
     assert_eq!(seen().await, before);
     assert!(f.store.revealed(&id, b).await.unwrap().is_none());
 
@@ -821,7 +864,7 @@ async fn a_verdict_reveals_the_findings_and_the_others() {
         own,
         [(person('a').clone(), false), (person('b').clone(), true)]
     );
-    assert_eq!(seen.removed_verdicts, 0);
+    assert!(!seen.verdict_removed);
 }
 
 /// ADR-2280, point 10.
@@ -844,18 +887,179 @@ async fn an_erased_person_leaves_a_note_that_names_nobody() {
     assert!(!f.on_disk(a.as_str()));
     let seen = f.store.revealed(&id, person('b')).await.unwrap().unwrap();
     assert_eq!(seen.verdicts.len(), 1);
-    assert_eq!(
-        seen.removed_verdicts, 1,
-        "a verdict and its revision are one"
-    );
+    assert!(seen.verdict_removed);
     let note = &f.rows()["removed_verdicts"];
-    assert_eq!(*note, [format!("Text({:?})|Integer(1)", id.as_str())]);
+    assert_eq!(*note, [format!("Text({:?})", id.as_str())]);
 
     // Blind again, and may judge again.
     assert!(f.store.revealed(&id, a).await.unwrap().is_none());
     f.store.erase_person(a).await.unwrap();
     assert_eq!(f.rows()["removed_verdicts"].len(), 1, "nothing to remove");
     assert_eq!(judge(&f.store, &id, 'a').await, VerdictOutcome::Recorded);
+    // The same person again: nothing counts how often.
+    f.store.erase_person(a).await.unwrap();
+    let twice = f.store.revealed(&id, person('b')).await.unwrap().unwrap();
+    assert_eq!(twice, seen);
+}
+
+/// The reference is for the caller's own candidates. To anybody else it would tell of one that is
+/// only kept because somebody has judged it.
+#[tokio::test]
+async fn only_who_has_judged_gets_a_reference() {
+    let f = Fixture::new().await;
+    let known = sight(&["Kettle", "Teapot", "Tray"]);
+    let id = id_of(&link("Kettle", "Teapot"));
+    let first = bundle("m", "g1", "v1", vec![plain("Kettle", "Teapot")]);
+    f.store.load(&first, &known).await.unwrap();
+    judge(&f.store, &id, 'a').await;
+    let b = f.store.proposal_reference(&id, person('b')).await.unwrap();
+    assert_eq!(b, None, "found now, not judged");
+    let next = bundle("m", "g2", "v1", vec![plain("Kettle", "Tray")]);
+    f.store.load(&next, &known).await.unwrap();
+    let b = f.store.proposal_reference(&id, person('b')).await.unwrap();
+    assert_eq!((b, f.count("proposal_refs")), (None, 0));
+    let a = f.store.proposal_reference(&id, person('a')).await.unwrap();
+    assert!(a.is_some());
+}
+
+/// Review of S2, M2. Another method cites something else of pages that are the same.
+#[tokio::test]
+async fn another_methods_evidence_makes_no_verdict_stale() {
+    let f = Fixture::new().await;
+    let known = sight(&["Kettle", "Teapot", "Tray", "Spoon"]);
+    let question = link("Kettle", "Teapot");
+    let id = id_of(&question);
+    let cites = |text: &str, also: &str| Evidence {
+        passages_for: vec![passage("Kettle", text)],
+        counter: vec![CounterNote {
+            code: CounterCode::OneSource,
+            pages: vec![page(also)],
+        }],
+        ..Default::default()
+    };
+    let run = |method, version, text, also| {
+        let of = asked(question.clone(), cites(text, also), 0.5);
+        bundle(method, "g1", version, vec![of])
+    };
+    let stale = || async {
+        let own = f.store.blind(&id, person('a')).await.unwrap().unwrap().own;
+        own[0].stale
+    };
+    let first = run("m", "v1", "one", "Tray");
+    f.store.load(&first, &known).await.unwrap();
+    judge(&f.store, &id, 'a').await;
+    let other = run("n", "v1", "two", "Spoon");
+    f.store.load(&other, &known).await.unwrap();
+    assert!(!stale().await);
+
+    // The Tray, which only the evidence of the time named, changes in another candidate.
+    let elsewhere = bundle("k", "g2", "v2", vec![plain("Tray", "Spoon")]);
+    f.store.load(&elsewhere, &known).await.unwrap();
+    assert!(stale().await);
+    // The page goes. The verdict stays, and nothing of the page.
+    f.store.erase_pages(names(&["Tray"]), None).await.unwrap();
+    assert!(!stale().await && !f.on_disk("Tray"));
+}
+
+/// Review of S2, M3.
+#[tokio::test]
+async fn a_made_up_corpus_and_a_real_one_leave_each_other_alone() {
+    let f = Fixture::new().await;
+    let known = sight(&["Kettle", "Teapot", "Tray"]);
+    let (shared, own) = (link("Kettle", "Teapot"), link("Kettle", "Tray"));
+    let a = person('a');
+    let cites = |text: &str| Evidence {
+        passages_for: vec![passage("Kettle", text)],
+        ..Default::default()
+    };
+    for first in [true, false] {
+        let f = if first { &f } else { &Fixture::new().await };
+        let of = vec![
+            asked(shared.clone(), cites("one"), 0.1),
+            asked(own.clone(), cites("one"), 0.1),
+        ];
+        let run = bundle_of(first, "m", "g1", "v1", of);
+        f.store.load(&run, &known).await.unwrap();
+        let before = f.store.blind_after(None, 10, a).await.unwrap();
+        assert_eq!(before.len(), 2);
+        // The other corpus has one of the questions too, with other evidence, and not the other.
+        let of = vec![asked(shared.clone(), cites("two"), 0.9)];
+        let run = bundle_of(!first, "m", "g2", "v2", of);
+        f.store.load(&run, &known).await.unwrap();
+        assert_eq!(f.store.blind_after(None, 10, a).await.unwrap(), before);
+        judge(&f.store, &id_of(&shared), 'a').await;
+        let seen = f.store.revealed(&id_of(&shared), a).await.unwrap().unwrap();
+        assert_eq!(seen.findings.len(), 1, "nothing of the other corpus");
+        assert!(!seen.verdicts[0].stale);
+    }
+}
+
+/// Review of S2, minor 11: the clock of the server may be set back.
+#[tokio::test]
+async fn a_persons_verdicts_stand_in_the_order_they_were_given() {
+    let f = Fixture::new().await;
+    let id = id_of(&link("Kettle", "Teapot"));
+    let run = bundle("m", "g1", "v1", vec![plain("Kettle", "Teapot")]);
+    let known = sight(&["Kettle", "Teapot"]);
+    f.store.load(&run, &known).await.unwrap();
+    judge(&f.store, &id, 'a').await;
+    judge(&f.store, &id, 'b').await;
+    let revised = give(&f.store, &id, person('b'), Verdict::CannotTell, true, false);
+    revised.await.unwrap();
+    let clock = "UPDATE verdicts SET given_at = 100 WHERE person LIKE 'a%';
+                 UPDATE verdicts SET given_at = 50 - position WHERE person LIKE 'b%';";
+    let set = f.store.conn.call(|c| c.execute_batch(clock));
+    set.await.unwrap();
+    let seen = f.store.revealed(&id, person('a')).await.unwrap().unwrap();
+    let order: Vec<_> = seen
+        .verdicts
+        .iter()
+        .map(|v| (v.author.clone(), v.revision))
+        .collect();
+    let (a, b) = (person('a').clone(), person('b').clone());
+    assert_eq!(order, [(b.clone(), false), (b, true), (a, false)]);
+}
+
+/// Review of S2, minor 6: writing the file anew takes seconds in a large store.
+#[tokio::test]
+async fn the_file_is_written_anew_only_after_a_deletion() {
+    let f = Fixture::new().await;
+    let known = sight(&["Kettle", "Teapot", "Hidden Cellar"]);
+    let of = vec![plain("Kettle", "Teapot"), plain("Kettle", "Hidden Cellar")];
+    let run = bundle("m", "g1", "v1", of);
+    f.store.load(&run, &known).await.unwrap();
+    // SQLite raises the schema's version at every `VACUUM`.
+    let version = || async {
+        let read = |c: &mut rusqlite::Connection| {
+            c.pragma_query_value(None, "schema_version", |r| r.get::<_, i64>(0))
+        };
+        f.store.conn.call(read).await.unwrap()
+    };
+    // A load replaces evidence, so the first erasure after one has work.
+    let loaded = version().await;
+    f.store.erase_pages(BTreeSet::new(), None).await.unwrap();
+    let before = version().await;
+    assert_ne!(before, loaded);
+    f.store
+        .erase_pages(names(&["Unknown"]), None)
+        .await
+        .unwrap();
+    f.store.erase_person(person('a')).await.unwrap();
+    assert_eq!(version().await, before);
+    f.store
+        .erase_pages(names(&["Hidden Cellar"]), None)
+        .await
+        .unwrap();
+    let after = version().await;
+    assert_ne!(after, before);
+    f.store.erase_pages(BTreeSet::new(), None).await.unwrap();
+    assert_eq!(version().await, after, "done once");
+
+    // Stopped between the deletion and the rest: the next call has nothing to delete and finishes.
+    let stopped = |c: &mut rusqlite::Connection| commit_erasure(c.transaction()?, 1);
+    f.store.conn.call(stopped).await.unwrap();
+    f.store.erase_pages(BTreeSet::new(), None).await.unwrap();
+    assert_ne!(version().await, after);
 }
 
 /// T11: an old copy that is put back has the candidate again. It is not shown, and the next sync
@@ -879,7 +1083,11 @@ async fn a_restored_copy_shows_nothing_of_a_page_that_is_private_now() {
         unread: false,
         gone: false,
     };
-    let held_back = || names_held_back(&Judged::new(), std::slice::from_ref(&private));
+    let held_back = || {
+        let record = std::slice::from_ref(&private);
+        let bases = ["knowledge".to_string()];
+        names_held_back(&Judged::new(), record, &HashMap::new(), &[], &bases)
+    };
 
     let restored = SqliteCandidateRepository::open_existing(&copy)
         .await

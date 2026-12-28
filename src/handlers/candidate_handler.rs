@@ -19,6 +19,9 @@
 //! hidden, erased or was never there gives the same 404, and the list neither counts it nor leaves
 //! a gap.
 //!
+//! Until the first sync since the start has finished its erasure, every route answers 503: the store
+//! may be an old copy that was put back.
+//!
 //! **The list is sorted by identifier**, a digest of the question alone. Neither score, method,
 //! time of loading nor verdict goes into it, so the order tells nothing about them.
 //!
@@ -35,8 +38,8 @@ use futures::StreamExt;
 use serde::{Deserialize, Serialize};
 use visionclaw_candidate::{
     Bundle, BundleError, CandidateBlind, CandidateId, CandidateList, CandidateListItem,
-    CandidateReply, CandidateRevealed, PageName, PageTitle, ProposalDraft, PublicKey, RefusalCode,
-    Verdict, VerdictConflict, VerdictRequest,
+    CandidateReply, CandidateRevealed, PageName, PageTitle, ProposalDraft, PublicKey, Refusal,
+    RefusalCode, Unreadable, Verdict, VerdictConflict, VerdictRequest,
 };
 use visionclaw_domain::utils::visibility_filter::HiddenLinks;
 use visionclaw_xr_presence::ports::RoomAdmission;
@@ -141,7 +144,21 @@ impl CoAnalysis {
         }
     }
 
-    async fn sight(&self) -> Result<CandidateSight, Refusal> {
+    /// The person behind `req`, if this server can answer yet.
+    ///
+    /// Before the first sync since the start it cannot. The store may be an old copy that was put
+    /// back, and so may be the graph and the record of unpublished pages: only the sync finds out
+    /// which page has turned private since, and erases what is due (ADR-2280, points 9 and 11).
+    async fn admit(&self, req: &HttpRequest) -> Result<Caller, Refused> {
+        let caller = self.check.caller(req).await?;
+        if self.store.is_checked() {
+            Ok(caller)
+        } else {
+            Err(Refused::Because(RefusalCode::Unavailable))
+        }
+    }
+
+    async fn sight(&self) -> Result<CandidateSight, Refused> {
         Ok(CandidateSight::now(&self.graph, &self.record).await?)
     }
 
@@ -151,22 +168,22 @@ impl CoAnalysis {
         id: &CandidateId,
         person: &PublicKey,
         sight: &CandidateSight,
-    ) -> Result<Seen, Refusal> {
+    ) -> Result<Seen, Refused> {
         let record = match self.store.revealed(id, person).await? {
             Some(revealed) => Record::Revealed(revealed),
             None => {
                 let blind = self.store.blind(id, person).await?;
-                Record::Blind(blind.ok_or(Refusal::NotFound)?)
+                Record::Blind(blind.ok_or(Refused::NotFound)?)
             }
         };
         let blind = record.blind();
         if !sight.may_show(&blind.question, &blind.evidence) {
-            return Err(Refusal::NotFound);
+            return Err(Refused::NotFound);
         }
         let named = blind.evidence.named_pages(&blind.question);
         let pages = self.corpus.public_pages(&named).await?;
         if !named.iter().all(|page| pages.contains_key(page)) {
-            return Err(Refusal::NotFound);
+            return Err(Refused::NotFound);
         }
         let hidden = sight.hidden_links();
         Ok(Seen {
@@ -177,14 +194,14 @@ impl CoAnalysis {
     }
 
     /// Whether `person` may say that they are in the room `id`.
-    async fn check_room(&self, id: &str, person: &PublicKey) -> Result<(), Refusal> {
-        let not_understood = Refusal::Because(RefusalCode::NotUnderstood);
+    async fn check_room(&self, id: &str, person: &PublicKey) -> Result<(), Refused> {
+        let not_understood = Refused::Because(RefusalCode::NotUnderstood);
         let room = RoomId::parse(id).map_err(|_| not_understood)?;
         let did = Did::parse(format!("did:nostr:{person}"));
-        let did = did.map_err(|_| Refusal::Because(RefusalCode::NotUnderstood))?;
+        let did = did.map_err(|_| Refused::Because(RefusalCode::NotUnderstood))?;
         self.rooms.admit(&room, &did).await.map_err(|e| match e {
-            RoomError::NotAdmitted { .. } => Refusal::Because(RefusalCode::NotInRoom),
-            _ => Refusal::Because(RefusalCode::Unavailable),
+            RoomError::NotAdmitted { .. } => Refused::Because(RefusalCode::NotInRoom),
+            _ => Refused::Because(RefusalCode::Unavailable),
         })
     }
 }
@@ -221,7 +238,7 @@ impl Seen {
                 candidate: blind_reply(record.blind, &self.pages, self.hidden.as_ref()),
                 findings: record.findings,
                 verdicts: record.verdicts,
-                removed_verdicts: record.removed_verdicts,
+                verdict_removed: record.verdict_removed,
             }),
         }
     }
@@ -261,23 +278,22 @@ fn title(pages: &HashMap<PageName, PresentPage>, page: &PageName) -> String {
 
 /// Why a request is refused. None of them names a page or a candidate, or quotes the request.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-enum Refusal {
+enum Refused {
     /// The reply of a route that does not exist: no body.
     #[error("not found")]
     NotFound,
     #[error("refused: {0}")]
     Because(RefusalCode),
+    /// With the place of the fault, and nothing of what stands there.
+    #[error("refused: {0}")]
+    Unreadable(Unreadable),
 }
 
-#[derive(Serialize)]
-struct RefusalBody {
-    error: RefusalCode,
-}
-
-impl ResponseError for Refusal {
+impl ResponseError for Refused {
     fn status_code(&self) -> StatusCode {
         match self {
             Self::NotFound => StatusCode::NOT_FOUND,
+            Self::Unreadable(_) => StatusCode::UNPROCESSABLE_ENTITY,
             Self::Because(code) => match code {
                 RefusalCode::BodyNotSigned => StatusCode::UNAUTHORIZED,
                 RefusalCode::AdminOnly | RefusalCode::NotInRoom => StatusCode::FORBIDDEN,
@@ -297,14 +313,16 @@ impl ResponseError for Refusal {
 
     fn error_response(&self) -> HttpResponse {
         let status = self.status_code();
-        match self {
-            Self::NotFound => HttpResponse::build(status).finish(),
-            Self::Because(error) => sent(status, &RefusalBody { error: *error }),
-        }
+        let (error, at) = match *self {
+            Self::NotFound => return HttpResponse::build(status).finish(),
+            Self::Because(error) => (error, None),
+            Self::Unreadable(at) => (RefusalCode::BundleUnreadable, Some(at)),
+        };
+        sent(status, &Refusal { error, at })
     }
 }
 
-impl From<NoCaller> for Refusal {
+impl From<NoCaller> for Refused {
     fn from(why: NoCaller) -> Self {
         match why {
             NoCaller::NotFound => Self::NotFound,
@@ -313,19 +331,19 @@ impl From<NoCaller> for Refusal {
     }
 }
 
-impl From<SightError> for Refusal {
+impl From<SightError> for Refused {
     fn from(_: SightError) -> Self {
         Self::Because(RefusalCode::Unavailable)
     }
 }
 
-impl From<CorpusUnreadable> for Refusal {
+impl From<CorpusUnreadable> for Refused {
     fn from(_: CorpusUnreadable) -> Self {
         Self::Because(RefusalCode::Unavailable)
     }
 }
 
-impl From<CandidateStoreError> for Refusal {
+impl From<CandidateStoreError> for Refused {
     fn from(why: CandidateStoreError) -> Self {
         Self::Because(match why {
             CandidateStoreError::SharedIdentifier => RefusalCode::BundleSharedIdentifier,
@@ -334,11 +352,10 @@ impl From<CandidateStoreError> for Refusal {
     }
 }
 
-impl From<BundleError> for Refusal {
-    /// Keeps the kind of the error only: the text of [`BundleError::Json`] can quote the file.
+impl From<BundleError> for Refused {
     fn from(why: BundleError) -> Self {
         Self::Because(match why {
-            BundleError::Json(_) => RefusalCode::BundleUnreadable,
+            BundleError::Json(at) => return Self::Unreadable(at),
             BundleError::UnknownSchema(_) => RefusalCode::BundleSchema,
             BundleError::WrongDigest => RefusalCode::BundleDigest,
             BundleError::SharedIdentifier(_) => RefusalCode::BundleSharedIdentifier,
@@ -347,7 +364,7 @@ impl From<BundleError> for Refusal {
     }
 }
 
-type Answer = Result<HttpResponse, Refusal>;
+type Answer = Result<HttpResponse, Refused>;
 type State = web::Data<CoAnalysis>;
 
 /// Mount the routes on the `/api` scope.
@@ -383,11 +400,11 @@ fn from_path<T: std::str::FromStr>(req: &HttpRequest, name: &str) -> Option<T> {
     req.match_info().query(name).parse().ok()
 }
 
-fn needs_admin(caller: &Caller) -> Result<(), Refusal> {
+fn needs_admin(caller: &Caller) -> Result<(), Refused> {
     if caller.role.satisfies(UserRole::Admin) {
         Ok(())
     } else {
-        Err(Refusal::Because(RefusalCode::AdminOnly))
+        Err(Refused::Because(RefusalCode::AdminOnly))
     }
 }
 
@@ -397,22 +414,22 @@ async fn signed_body(
     req: &HttpRequest,
     mut payload: web::Payload,
     most: usize,
-) -> Result<String, Refusal> {
-    let not_signed = Refusal::Because(RefusalCode::BodyNotSigned);
+) -> Result<String, Refused> {
+    let not_signed = Refused::Because(RefusalCode::BodyNotSigned);
     let signature = nip98_header(req).filter(|header| claimed_payload_hash(header).is_some());
     let signature = signature.ok_or(not_signed.clone())?;
     let mut body = BytesMut::new();
     while let Some(chunk) = payload.next().await {
-        let chunk = chunk.map_err(|_| Refusal::Because(RefusalCode::NotUnderstood))?;
+        let chunk = chunk.map_err(|_| Refused::Because(RefusalCode::NotUnderstood))?;
         if body.len() + chunk.len() > most {
-            return Err(Refusal::Because(RefusalCode::TooLarge));
+            return Err(Refused::Because(RefusalCode::TooLarge));
         }
         body.extend_from_slice(&chunk);
     }
     if !body_matches(signature, &body) {
         return Err(not_signed);
     }
-    String::from_utf8(body.to_vec()).map_err(|_| Refusal::Because(RefusalCode::NotUnderstood))
+    String::from_utf8(body.to_vec()).map_err(|_| Refused::Because(RefusalCode::NotUnderstood))
 }
 
 #[derive(Deserialize)]
@@ -422,8 +439,8 @@ struct ListQuery {
 }
 
 async fn list(req: HttpRequest, state: State) -> Answer {
-    let Caller { person, .. } = state.check.caller(&req).await?;
-    let not_understood = Refusal::Because(RefusalCode::NotUnderstood);
+    let Caller { person, .. } = state.admit(&req).await?;
+    let not_understood = Refused::Because(RefusalCode::NotUnderstood);
     let query = web::Query::<ListQuery>::from_query(req.query_string());
     let ListQuery { mut after, limit } = query.map_err(|_| not_understood.clone())?.into_inner();
     let limit = match limit.unwrap_or(LIST_DEFAULT) {
@@ -482,22 +499,22 @@ fn list_item(record: BlindRecord, pages: &HashMap<PageName, PresentPage>) -> Can
 }
 
 async fn read(req: HttpRequest, state: State) -> Answer {
-    let Caller { person, .. } = state.check.caller(&req).await?;
+    let Caller { person, .. } = state.admit(&req).await?;
     let sight = state.sight().await?;
-    let id = from_path(&req, "id").ok_or(Refusal::NotFound)?;
+    let id = from_path(&req, "id").ok_or(Refused::NotFound)?;
     let seen = state.seen(&id, &person, &sight).await?;
     Ok(sent(StatusCode::OK, &seen.reply()))
 }
 
 async fn judge(req: HttpRequest, state: State, payload: web::Payload) -> Answer {
-    let Caller { person, .. } = state.check.caller(&req).await?;
+    let Caller { person, .. } = state.admit(&req).await?;
     let body = signed_body(&req, payload, VERDICT_BYTES).await?;
     let sight = state.sight().await?;
     // Before the body is looked at, so that an answer about it does not tell of a hidden one.
-    let id = from_path(&req, "id").ok_or(Refusal::NotFound)?;
+    let id = from_path(&req, "id").ok_or(Refused::NotFound)?;
     state.seen(&id, &person, &sight).await?;
     let request: VerdictRequest =
-        serde_json::from_str(&body).map_err(|_| Refusal::Because(RefusalCode::NotUnderstood))?;
+        serde_json::from_str(&body).map_err(|_| Refused::Because(RefusalCode::NotUnderstood))?;
     if let Some(room) = &request.room {
         state.check_room(room.as_str(), &person).await?;
     }
@@ -512,7 +529,7 @@ async fn judge(req: HttpRequest, state: State, payload: web::Payload) -> Answer 
             let seen = state.seen(&id, &person, &sight).await?;
             return Ok(sent(StatusCode::OK, &seen.reply()));
         }
-        VerdictOutcome::NotFound => return Err(Refusal::NotFound),
+        VerdictOutcome::NotFound => return Err(Refused::NotFound),
         VerdictOutcome::AlreadyGiven => VerdictConflict::AlreadyGiven,
         VerdictOutcome::NothingToRevise => VerdictConflict::NothingToRevise,
         VerdictOutcome::BasisChanged => VerdictConflict::BasisChanged {
@@ -525,32 +542,32 @@ async fn judge(req: HttpRequest, state: State, payload: web::Payload) -> Answer 
 /// A draft for `vault propose`. It posts nothing, opens nothing and writes one random reference to
 /// the candidate store; asking again gives the same one.
 async fn draft(req: HttpRequest, state: State) -> Answer {
-    let Caller { person, .. } = state.check.caller(&req).await?;
+    let Caller { person, .. } = state.admit(&req).await?;
     let sight = state.sight().await?;
-    let id = from_path(&req, "id").ok_or(Refusal::NotFound)?;
+    let id = from_path(&req, "id").ok_or(Refused::NotFound)?;
     let seen = state.seen(&id, &person, &sight).await?;
     let record = seen.record.blind();
     // The latest one: whoever has changed their mind has withdrawn the reason for a proposal.
     let latest = record.own.last().map(|own| own.verdict);
     if latest != Some(Verdict::WorthPursuing) {
-        return Err(Refusal::Because(RefusalCode::NotWorthPursuing));
+        return Err(Refused::Because(RefusalCode::NotWorthPursuing));
     }
-    let reference = state.store.proposal_reference(&id).await?;
-    let reference = reference.ok_or(Refusal::NotFound)?;
+    let reference = state.store.proposal_reference(&id, &person).await?;
+    let reference = reference.ok_or(Refused::NotFound)?;
     let draft = ProposalDraft::new(&record.question, &reference);
     Ok(sent(StatusCode::OK, &draft))
 }
 
 async fn erase_mine(req: HttpRequest, state: State) -> Answer {
-    let Caller { person, .. } = state.check.caller(&req).await?;
+    let Caller { person, .. } = state.admit(&req).await?;
     state.store.erase_person(&person).await?;
     Ok(HttpResponse::NoContent().finish())
 }
 
 async fn erase_person(req: HttpRequest, state: State) -> Answer {
-    needs_admin(&state.check.caller(&req).await?)?;
+    needs_admin(&state.admit(&req).await?)?;
     let person: Option<PublicKey> = from_path(&req, "pubkey");
-    let person = person.ok_or(Refusal::Because(RefusalCode::NotUnderstood))?;
+    let person = person.ok_or(Refused::Because(RefusalCode::NotUnderstood))?;
     state.store.erase_person(&person).await?;
     Ok(HttpResponse::NoContent().finish())
 }
@@ -558,13 +575,17 @@ async fn erase_person(req: HttpRequest, state: State) -> Answer {
 /// Load a bundle: all that may be loaded of it, or nothing. That some of it was left out is not
 /// said.
 async fn load(req: HttpRequest, state: State, payload: web::Payload) -> Answer {
-    needs_admin(&state.check.caller(&req).await?)?;
+    needs_admin(&state.admit(&req).await?)?;
     let body = signed_body(&req, payload, MAX_SIGNED_BODY).await?;
     let bundle = Bundle::from_json(&body)?;
     // WIRING-PLAN, question 3: until the owner says otherwise, nothing of the real corpus.
     if !bundle.run().synthetic {
-        return Err(Refusal::Because(RefusalCode::BundleNotSynthetic));
+        return Err(Refused::Because(RefusalCode::BundleNotSynthetic));
     }
+    // Not while a sync runs: what it finds private after the look would still be written. A sync
+    // takes minutes, so whoever loads is told to come back and does not wait.
+    let turn = state.record.sync_turn.try_lock();
+    let _turn = turn.map_err(|_| Refused::Because(RefusalCode::Unavailable))?;
     let sight = state.sight().await?;
     state.store.load(&bundle, &sight).await?;
     Ok(HttpResponse::NoContent().finish())
