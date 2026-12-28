@@ -214,7 +214,20 @@ func test_pack_uses_its_own_slot_and_fills_every_layer() -> void:
 	assert_true(_fake.dropped.has(know.slot), "unmount frees the pack slot")
 
 
-func test_pack_does_nothing_unmounted() -> void:
+# ADR-2107: low-cost visuals take the halos off what is drawn, which is each volume's own layer.
+func test_low_cost_takes_the_halos_off_the_drawn_volume() -> void:
+	const NodeLod := preload("res://scripts/node_lod.gd")
+	var parent := Node3D.new()
+	add_child_autofree(parent)
+	var halos := MultiMeshInstance3D.new()
+	add_child_autofree(halos)
 	var know := ConnectionVolumeSource.new(_conn, 0b0001)
-	know.pack(Vector3.ZERO, 0.06, 0.05, 40, 48, 1.0, 1.0)
-	assert_eq(_fake.builds.size(), 0)
+	know.set_templates({"halos": halos})
+	know.mount(parent)
+	for off: bool in [true, false]:
+		halos.set_meta(NodeLod.HALOS_OFF, off)
+		know.pack(Vector3(0, 0, 2), 0.06, 0.05, 40, 48, 1.0, 1.0)
+		assert_eq(know.instance("halos").visible, not off)
+		assert_eq(int(know.counts["halos"]), 0 if off else 3, "and none is counted as drawn")
+	know.unmount()
+

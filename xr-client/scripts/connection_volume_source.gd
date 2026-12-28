@@ -201,7 +201,10 @@ func pack(cam_world: Vector3, node_ratio: float, edge_ratio: float, gem_cap: int
 	counts["impostors"] = NodeLod.assign(instances["impostors"], client.impostor_node_buffer())
 	var fbuf: PackedFloat32Array = client.faded_node_buffer()
 	counts["faded"] = NodeLod.assign(instances["faded"], fbuf)
-	counts["halos"] = NodeLod.assign_halo(instances["halos"], nbuf, fbuf)
+	var tpl: Node = _templates.get("halos", null)
+	var halos_off: bool = tpl != null and bool(tpl.get_meta(NodeLod.HALOS_OFF, false))
+	(instances["halos"] as MultiMeshInstance3D).visible = not halos_off
+	counts["halos"] = 0 if halos_off else NodeLod.assign_halo(instances["halos"], nbuf, fbuf)
 	var ebuf: PackedFloat32Array = client.build_edge_buffer_lod(content_pairs(), edge_ratio / wpg, cam_g,
 		maxi(cyl_cap, 0), near_edge_m / wpg)
 	counts["edges"] = NodeLod.assign_stride(instances["edges"], ebuf, EDGE_STRIDE)

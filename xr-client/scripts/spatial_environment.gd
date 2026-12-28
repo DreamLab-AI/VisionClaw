@@ -3,6 +3,8 @@ const XrPrefs := preload("res://scripts/xr_prefs.gd")
 ## World-fixed spatial reference and a single pooled graph focus marker.
 ## Never reparents/moves the camera, never traverses the complete graph per frame.
 
+const NodeLod := preload("res://scripts/node_lod.gd")
+
 signal visual_comfort_changed(reduced_motion: bool, low_cost: bool)
 
 const FOCUS_TIMEOUT_MSEC: int = 350
@@ -159,6 +161,8 @@ func set_visual_comfort(reduced_motion: bool, low_cost: bool) -> void:
     # reduced motion stops the query-variable pulse.
     if _halo_mesh != null:
         _halo_mesh.visible = not low_cost
+        # The scene's volumes draw layers of their own, copied from this one: they read it here.
+        _halo_mesh.set_meta(NodeLod.HALOS_OFF, low_cost)
     if _halo_material != null:
         _halo_material.set_shader_parameter("query_pulse_depth", 0.0 if reduced_motion else 0.12)
     if _edge_material != null:
