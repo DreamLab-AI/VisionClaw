@@ -273,12 +273,18 @@ impl SemanticForcesEngine {
         let index_of = graph.nodes.iter().enumerate();
         let index_of = index_of.map(|(i, n)| (n.id, i)).collect();
         let (pairs, linked) = Self::hierarchy(graph, &index_of, graph.nodes.len());
-        let ids: Vec<u32> = graph.nodes.iter().map(|n| n.id).collect();
-        let mut levels = Self::longest_ways_down(&ids, &pairs);
+        let names: Vec<_> = graph.nodes.iter().map(Self::entry_order).collect();
+        let mut levels = Self::longest_ways_down(&names, &pairs);
         for (level, _) in levels.iter_mut().zip(linked).filter(|(_, linked)| !linked) {
             *level = -1;
         }
         levels
+    }
+
+    /// What decides where a cycle is entered: the name of the page. Its number will not do, since
+    /// numbers are handed out over all pages, and one that comes or goes can shift the others.
+    pub(crate) fn entry_order(node: &visionclaw_domain::models::node::Node) -> (&str, u32) {
+        (&node.metadata_id, node.id)
     }
 
     /// The links both layouts of the hierarchy go by, the heights and the radial shells: the
@@ -310,10 +316,10 @@ impl SemanticForcesEngine {
 
     /// [`Self::levels`] from `(parent, child)` pairs of node indices. A walk down from the roots,
     /// then from what only cycles lead to, opens each cycle at the link that closes it. Its order
-    /// is that of `ids`, not of the nodes in the graph, and no hidden node leads to a public one:
+    /// is that of `names`, not of the nodes in the graph, and no hidden node leads to a public one:
     /// so the public levels are the same whatever is hidden.
-    fn longest_ways_down(ids: &[u32], pairs: &[(usize, usize)]) -> Vec<i32> {
-        let nodes = ids.len();
+    fn longest_ways_down<T: Ord>(names: &[T], pairs: &[(usize, usize)]) -> Vec<i32> {
+        let nodes = names.len();
         let mut levels = vec![-1; nodes];
         let mut has_parent = vec![false; nodes];
         let mut children = vec![Vec::new(); nodes];
@@ -324,10 +330,10 @@ impl SemanticForcesEngine {
             levels[child] = 0;
         }
         for below in &mut children {
-            below.sort_by_key(|&child| ids[child]);
+            below.sort_by(|&a, &b| names[a].cmp(&names[b]));
         }
         let mut starts: Vec<usize> = (0..nodes).filter(|&i| levels[i] == 0).collect();
-        starts.sort_by_key(|&i| (has_parent[i], ids[i]));
+        starts.sort_by(|&a, &b| (has_parent[a], &names[a]).cmp(&(has_parent[b], &names[b])));
 
         let mut entered = vec![false; nodes];
         let mut left = Vec::new();
@@ -619,6 +625,13 @@ mod tests {
             public
                 .edges
                 .retain(|e| seen.contains(&e.source) && seen.contains(&e.target));
+            // Without the hidden pages the others can have other numbers, in another order.
+            let other = |id: u32| 100 - id;
+            public.nodes.iter_mut().for_each(|n| n.id = other(n.id));
+            for link in &mut public.edges {
+                (link.source, link.target) = (other(link.source), other(link.target));
+            }
+            let renumbered: Vec<u32> = public.nodes.iter().map(|n| n.id).collect();
 
             let (with, without) = (derived(&whole), derived(&public));
             let with_hidden = whole.nodes.iter().zip(with.hierarchy_levels());
@@ -631,7 +644,7 @@ mod tests {
             );
             assert_eq!(
                 shells(&whole, &seen),
-                shells(&public, &seen),
+                shells(&public, &renumbered),
                 "{round}: {whole:?}"
             );
             if with_hidden.iter().any(|level| *level >= 0) {

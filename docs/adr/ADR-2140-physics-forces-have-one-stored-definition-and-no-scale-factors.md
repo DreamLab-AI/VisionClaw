@@ -251,7 +251,7 @@ The repulsion charge by domain (1.2 / 0.6) and the kernel's factors for pairs of
   `position_constraint_attraction` (the unit of a position constraint's own weight), and `stability_threshold` and
   `min_velocity_threshold` (when the layout counts as at rest).
 - **Still outside the store:** strength, rest length, direction and kind of each relation type's force are constants in
-  `src/services/semantic_type_registry.rs`. A test ties the strengths to the weights of the relation schema (ADR-2204);
+  `src/services/semantic_type_registry.rs`. For relations with a predicate, a test ties the strengths to the weights of the relation schema (ADR-2204);
   the schema has no field for the other three. Moving them into the schema is open.
   `PUT` and `POST /api/semantic-forces/relationship-types` change the running copy until the server stops, for trying
   a value out. `PUT` now has the bounds `POST` had.
