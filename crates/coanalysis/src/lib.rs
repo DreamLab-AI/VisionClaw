@@ -32,6 +32,7 @@ pub mod report;
 pub mod seeds;
 pub mod shuffle;
 pub mod stats;
+pub mod synth;
 
 /// SHA-256 over this crate's sources and `vault-core`'s, taken at build time.
 pub const SOURCE_DIGEST: &str = env!("COANALYSIS_SOURCE_DIGEST");
