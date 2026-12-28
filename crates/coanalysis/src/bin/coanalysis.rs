@@ -5,8 +5,9 @@ use std::process::ExitCode;
 
 use coanalysis::run::synthetic::{self, Effort, Row};
 use coanalysis::run::{
-    crates_dir, execute, publish, Design, Ending, Folder, Freeze, Git, Ledger, Private, Subject,
-    PUBLIC_REMOTE, REGISTERED_SNAPSHOT, RESULTS_PATH,
+    check_synthetic_tests, crates_dir, execute, log_crash, publish, synthetic_tests_text, Design,
+    Ending, Folder, Freeze, Git, Ledger, Private, Subject, PUBLIC_BRANCH, PUBLIC_REMOTE,
+    REGISTERED_SNAPSHOT, RESULTS_PATH, SYNTHETIC_TESTS_PATH,
 };
 use coanalysis::synth::Size;
 
@@ -15,9 +16,10 @@ usage: coanalysis <command>
 
   freeze --snapshot <dir>
       Write results/coanalysis-1/FREEZE.json for this program and the registered
-      snapshot. Commit and push it, and what it covers, before the run.
+      snapshot. Commit and push it, and what it covers, before the run. Refused
+      unless results/coanalysis-1/synthetic-tests.md is of this very code.
   run --snapshot <dir> --private <dir> [--remote origin]
-      The registered run. It happens once.
+      The registered run. It happens once: see below.
   run --rehearsal <synthetic vault> --private <dir> [--design registered|small]
       The same stages on a synthetic vault, with a throwaway log and no git.
   crashed --private <dir> --status <exit status> [--remote origin]
@@ -28,6 +30,24 @@ usage: coanalysis <command>
       Write the full vault of a row of section 14, marked for a rehearsal.
   synthetic-tests [--rows <row>,<row>] [--vaults 20] [--size full|small] [--out <file>]
       The rows of section 14 that need whole vaults, as a Markdown table.
+
+The registered run, detached, from a clone that serves nothing else:
+
+  git clone --branch coanalysis/census-and-tests \\
+      https://github.com/DreamLab-AI/VisionClaw.git <clone>
+  cd <clone>/crates/coanalysis
+  CARGO_TARGET_DIR=<target> cargo build --release --locked
+  mkdir -p <private>
+  setsid nohup <target>/release/coanalysis run --snapshot <dir> --private <private> \\
+      > <private>/stages.log 2>&1 < /dev/null &
+
+  The clone must be on the branch above, where the run log is, and nobody may work
+  in it until the run has ended: the runner refuses to log if it finds a commit,
+  a staged file or a file among the results that is not its own. Build in the
+  clone, since the program checks the sources it was built from. git needs a name
+  and the right to push. <private> lies outside every git work tree.
+  stages.log gets the name of each stage as it begins, then how the run ended; no
+  score. If the process vanished, close it with `crashed` before a rerun.
 ";
 
 type Failure = Box<dyn std::error::Error>;
@@ -69,7 +89,7 @@ impl Options {
 
 fn git_ledger(options: &mut Options) -> Result<Ledger<Git>, Failure> {
     let remote = options.take("--remote").unwrap_or_else(|| "origin".into());
-    let git = Git::open(&crates_dir(), &remote, PUBLIC_REMOTE)?;
+    let git = Git::open(&crates_dir(), &remote, PUBLIC_REMOTE, PUBLIC_BRANCH)?;
     Ok(Ledger::new(git, Freeze::compute(REGISTERED_SNAPSHOT)?))
 }
 
@@ -137,11 +157,7 @@ fn synthetic_tests(mut options: Options) -> Result<ExitCode, Failure> {
         let passed = if outcome.passes { "passes" } else { "FAILS" };
         eprintln!("{} {passed} ({seconds:.0} s)", outcome.row.name());
     })?;
-    let table = format!(
-        "# Synthetic tests of `PROTOCOL.md` section 14 on whole vaults\n\nCode and protocol \
-         `{code}`, as in `FREEZE.json`. Nothing here comes from the corpus.\n\n{}",
-        synthetic::table(&outcomes)
-    );
+    let table = synthetic_tests_text(&code, &synthetic::table(&outcomes));
     match out {
         Some(path) => std::fs::write(path, &table)?,
         None => print!("{table}"),
@@ -162,6 +178,8 @@ fn command(name: &str, mut options: Options) -> Result<ExitCode, Failure> {
             let freeze = Freeze::compute(subject.digest())?;
             let crates = crates_dir();
             let root = crates.parent().ok_or("the crate has no repository")?;
+            let tests = std::fs::read_to_string(root.join(SYNTHETIC_TESTS_PATH));
+            check_synthetic_tests(&tests.unwrap_or_default(), &freeze.code)?;
             let folder = root.join(RESULTS_PATH);
             std::fs::create_dir_all(&folder)?;
             let path = folder.join("FREEZE.json");
@@ -174,9 +192,7 @@ fn command(name: &str, mut options: Options) -> Result<ExitCode, Failure> {
             let status = options.need("--status")?;
             let mut ledger = git_ledger(&mut options)?;
             options.end()?;
-            let stage = private.last_stage().ok_or("no unfinished run is there")?;
-            ledger.crashed(&status, &stage)?;
-            private.set_crashed_aside()?;
+            log_crash(&private, &mut ledger, &status)?;
         }
         "publish" => {
             let private = Private::open(Path::new(&options.need("--private")?), None)?;

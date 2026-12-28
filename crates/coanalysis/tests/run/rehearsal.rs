@@ -5,12 +5,15 @@ use std::fs;
 use std::path::Path;
 
 use coanalysis::corpus::Snapshot;
+use coanalysis::run::synthetic::{self, Row};
 use coanalysis::run::{
     execute, Design, Ending, Error, Folder, LogLine, Private, State, Subject, LOG_PATH,
     RESULTS_PATH,
 };
+use coanalysis::synth::Size;
 use serde_json::Value;
 
+use super::git::Repository;
 use super::{ledger, private, subject, vault};
 
 /// Every file below a folder, by path.
@@ -239,4 +242,46 @@ fn no_small_count_can_be_worked_out_from_a_public_report() {
     println!("{complete} complete, held back: {held:?}");
     // Each of the three was there to be found.
     assert_eq!(held.len(), 3, "{held:?}");
+}
+
+/// Section 14, "Determinism", at full size: the registered sizes, a full vault, and
+/// the real path of a line through git to a local remote.
+#[test]
+#[ignore = "takes about a quarter of an hour"]
+fn a_full_rehearsal_through_git_is_the_same_on_one_thread_and_forty() {
+    let dir = tempfile::tempdir().unwrap();
+    let vault_dir = dir.path().join("vault");
+    synthetic::write(&Row::WordingOnly.spec(Size::Full), &vault_dir).unwrap();
+    let subject = Subject::rehearsal(&vault_dir, Design::default()).unwrap();
+    let runs = [40, 1].map(|threads| {
+        let place = dir.path().join(format!("private-{threads}"));
+        let repository = Repository::new(subject.digest());
+        let started = std::time::Instant::now();
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(threads);
+        let ending = pool
+            .build()
+            .unwrap()
+            .install(|| execute(&subject, &private(&place), &mut repository.ledger()).unwrap());
+        let seconds = started.elapsed().as_secs();
+        println!("{threads} threads: {ending:?} in {seconds} s");
+        assert_eq!(ending, Ending::Complete);
+        assert_eq!(
+            repository.states(),
+            [State::Prepared, State::Scoring, State::Complete]
+        );
+        let written = files(&place);
+        for name in ["report.json", "report.md"] {
+            let pushed = repository.published_file(&format!("{RESULTS_PATH}/{name}"));
+            assert!(pushed.as_bytes() == written[&format!("coanalysis-1/public/{name}")]);
+        }
+        let report = &written["coanalysis-1/public/report.json"];
+        let (found, _) = recovered(&serde_json::from_slice(report).unwrap());
+        assert!(found.is_empty(), "{found:#?}");
+        written
+    });
+    assert!(runs[0].len() > 5);
+    assert!(
+        runs[0] == runs[1],
+        "output differs between 1 and 40 threads"
+    );
 }

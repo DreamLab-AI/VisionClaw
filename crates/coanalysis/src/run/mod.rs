@@ -13,7 +13,17 @@
 //! one file, `stage`, the name of the last stage begun. No score is written before
 //! the last one is computed. Then all output is written there and the directory is
 //! renamed once: to `coanalysis-1`, or to `coanalysis-1.checks-failed-<freeze>`.
-//! A crash after the `scoring` line leaves `coanalysis-1.crashed-<number>`.
+//! A crash after the `scoring` line leaves `coanalysis-1.crashed-<number>` with the
+//! file `stage` alone: since a rerun is allowed, output already written is deleted,
+//! and only then is the crash logged. A process that is killed cannot do that; then
+//! `coanalysis crashed` does ([`log_crash`]), without which there is no rerun.
+//!
+//! # Where to run it
+//!
+//! In a clone made for the run, which nobody else touches, detached from the shell:
+//! a hangup or a time limit after `scoring` would use the one rerun. `coanalysis`
+//! without arguments prints the commands. The runner refuses to write to the log if
+//! the clone is not as it left it (see [`Git`]).
 
 mod count;
 mod freeze;
@@ -43,9 +53,13 @@ use crate::view::Views;
 
 pub use count::Count;
 pub(crate) use count::{hide_small, is_small, that_add_up};
-pub use freeze::{crates_dir, Freeze, FreezeError, REGISTERED_SNAPSHOT, TOOLCHAIN};
+pub use freeze::{
+    check_synthetic_tests, crates_dir, synthetic_tests_text, Freeze, FreezeError,
+    REGISTERED_SNAPSHOT, TOOLCHAIN,
+};
 pub use ledger::{
-    Folder, Git, Ledger, LedgerError, LogLine, Remote, State, LOG_PATH, PUBLIC_REMOTE, RESULTS_PATH,
+    Folder, Git, Ledger, LedgerError, LogLine, Remote, State, LOG_PATH, PUBLIC_BRANCH,
+    PUBLIC_REMOTE, RESULTS_PATH, SYNTHETIC_TESTS_PATH,
 };
 pub use markdown::markdown;
 pub use public::{Outcome, Public};
@@ -205,6 +219,17 @@ pub enum Error {
         /// The cause.
         cause: Box<Error>,
     },
+    /// The same, but the crash is not in the log.
+    CrashNotLogged {
+        /// The last stage begun.
+        stage: &'static str,
+        /// The cause; `None` for a panic.
+        cause: Option<Box<Error>>,
+        /// Why it is not logged.
+        log: Box<Error>,
+    },
+    /// Nothing was scored, but the remote may hold the `scoring` line.
+    ScoringUnresolved(LedgerError),
 }
 
 impl fmt::Display for Error {
@@ -227,6 +252,22 @@ impl fmt::Display for Error {
             Self::Crashed { stage, cause } => {
                 write!(f, "crashed at stage {stage} after scoring began: {cause}")
             }
+            Self::CrashNotLogged { stage, cause, log } => {
+                write!(f, "crashed at stage {stage} after scoring began: ")?;
+                match cause {
+                    Some(cause) => cause.fmt(f)?,
+                    None => f.write_str("a panic")?,
+                }
+                write!(
+                    f,
+                    "\nThe crash is not in the log; add it with `coanalysis crashed`: {log}"
+                )
+            }
+            Self::ScoringUnresolved(e) => write!(
+                f,
+                "nothing was scored, but {e}\nIf the log there holds `scoring` for this run, end it \
+                 with `coanalysis crashed`; if not, remove the unfinished private folder"
+            ),
         }
     }
 }
@@ -339,11 +380,19 @@ impl Private {
         std::fs::rename(self.partial(), to).map_err(|e| Error::Io(to.to_path_buf(), e))
     }
 
+    /// Delete the output of an unfinished run. The file `stage` stays.
+    fn drop_output(&self) -> Result<(), Error> {
+        for name in ["public", "private"] {
+            let dir = self.partial().join(name);
+            if dir.exists() {
+                std::fs::remove_dir_all(&dir).map_err(|e| Error::Io(dir, e))?;
+            }
+        }
+        Ok(())
+    }
+
     /// Put away what a crashed run left, under the first free number.
-    ///
-    /// # Errors
-    /// [`Error::Io`].
-    pub fn set_crashed_aside(&self) -> Result<(), Error> {
+    fn set_crashed_aside(&self) -> Result<(), Error> {
         let free = (1..)
             .map(|n| self.folder.join(format!("{QUESTION}.crashed-{n}")))
             .find(|path| !path.exists());
@@ -447,14 +496,32 @@ pub fn execute<R: Remote>(
         return outcome.unwrap_or_else(|panic| resume_unwind(panic));
     }
     let stage = stages.last.get();
+    if let Ok(Err(Error::Ledger(LedgerError::Unresolved(why)))) = &outcome {
+        if !scoring.get() {
+            // The folder stays, so that `coanalysis crashed` can close the run.
+            let unresolved = LedgerError::Unresolved(why.clone());
+            return Err(Error::ScoringUnresolved(unresolved));
+        }
+    }
     let status = match &outcome {
         Ok(Ok(_)) => return Err(Error::PrivateFolder("the output was not renamed".into())),
         Ok(Err(_)) => "error (exit status 1)",
         Err(_) => "panic (exit status 101)",
     };
     if scoring.get() {
-        ledger.crashed(status, stage)?;
-        private.set_crashed_aside()?;
+        let logged = private
+            .drop_output()
+            .and_then(|()| Ok(ledger.crashed(status, stage)?));
+        if let Err(log) = logged {
+            return Err(Error::CrashNotLogged {
+                stage,
+                cause: outcome.ok().and_then(Result::err).map(Box::new),
+                log: Box::new(log),
+            });
+        }
+        if let Err(error) = private.set_crashed_aside() {
+            eprintln!("coanalysis: the crash is logged; rename its folder by hand: {error}");
+        }
     } else {
         let partial = private.partial();
         std::fs::remove_dir_all(&partial).map_err(|e| Error::Io(partial, e))?;
@@ -560,6 +627,24 @@ fn staged<R: Remote>(
     Ok(Ending::Complete)
 }
 
+/// Close a run that ended after `scoring` without logging its own crash: delete the
+/// output it may have left, log it as `crashed` and put its folder away.
+///
+/// # Errors
+/// If there is no unfinished run, or its `scoring` line is not the last of the log,
+/// or git fails.
+pub fn log_crash<R: Remote>(
+    private: &Private,
+    ledger: &mut Ledger<R>,
+    status: &str,
+) -> Result<(), Error> {
+    let stage = private.last_stage();
+    let stage = stage.ok_or_else(|| Error::PrivateFolder("it holds no unfinished run".into()))?;
+    private.drop_output()?;
+    ledger.crashed(status, &stage)?;
+    private.set_crashed_aside()
+}
+
 /// Copy the public part of a finished run to the repository and push `complete`.
 /// Also the way to finish if that failed the first time.
 ///
@@ -597,8 +682,8 @@ fn write_output(partial: &Path, files: &private::Files, report: &Public) -> Resu
     };
     let public = partial.join("public");
     let private = partial.join("private");
-    for dir in [&public, &private] {
-        std::fs::create_dir(dir).map_err(|e| Error::Io(dir.clone(), e))?;
+    for dir in [&private, &public] {
+        std::fs::create_dir_all(dir).map_err(|e| Error::Io(dir.clone(), e))?;
     }
     let mut report = report.clone();
     for (name, text) in files.iter() {
