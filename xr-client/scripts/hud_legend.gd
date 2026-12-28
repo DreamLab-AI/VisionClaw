@@ -8,6 +8,8 @@ const HINT_META: StringName = &"hint"
 const REGION_H: int = 524
 const XRTheme := preload("res://scripts/xr_theme.gd")
 
+const AgentRole := preload("res://scripts/agent_role.gd")
+
 # Agent status → roster dot colour (ADR-140, Pillar 3). Mirrors
 # render_store::agent_status_color: idle slate / working green / blocked amber-red /
 # done cyan-white. No word = a greyer slate.
@@ -25,9 +27,9 @@ const SWARM_STATUS_COLORS: Dictionary = {
 # in lockstep with its cited source; agent status rows reuse SWARM_STATUS_COLORS.
 const GOLDEN_RATIO_CONJ: float = 0.61803398875               # render_store::community_color / query_var_color hue walk
 const KEY_ANOMALY: Color = Color(1.0, 0.15, 0.1)             # render_store::community_color warn blend
-const KEY_EDGE_FLOW: Color = Color(1.0, 0.80, 0.36)          # materials/edge_flow.gdshader flow_color
-const KEY_EDGE_SUBCLASS: Color = Color(0.62, 0.50, 1.0)      # materials/edge_flow.gdshader subclass_color
-const KEY_EDGE_INFERRED: Color = Color(1.0, 0.66, 0.12)      # materials/edge_flow.gdshader inferred_color
+const KEY_EDGE_FLOW: Color = Color(1.0, 0.80, 0.36)          # materials/edge_flow_common.gdshaderinc flow_color
+const KEY_EDGE_SUBCLASS: Color = Color(0.62, 0.50, 1.0)      # materials/edge_flow_common.gdshaderinc subclass_color
+const KEY_EDGE_INFERRED: Color = Color(1.0, 0.66, 0.12)      # materials/edge_flow_common.gdshaderinc inferred_color
 const KEY_RAY_IDLE: Color = Color(0.35, 0.7, 1.0)            # graph_scene.gd RAY_IDLE_COLOR
 const KEY_RAY_ACTIVE: Color = Color(0.3, 1.0, 0.4)           # graph_scene.gd RAY_ACTIVE_COLOR
 const KEY_PANEL_HOVER: Color = Color(0.4, 0.9, 0.94)         # spatial_environment.gd HOVER_COLOR
@@ -36,9 +38,10 @@ const KEY_AVATAR_IDLE: Color = Color(0.42, 0.6, 0.9)         # agent_avatar.gd C
 const KEY_BADGE: Color = Color(0.9, 0.95, 1.0)              # agent_avatar.gd COLOR_WORK_BADGE
 const KEY_AVATAR_AWAITING: Color = Color(1.0, 0.62, 0.12)    # agent_avatar.gd COLOR_AWAITING
 const KEY_AVATAR_SPEAKING: Color = Color(0.7, 0.85, 1.0)     # agent_avatar.gd COLOR_SPEAKING
-# Role accents mirror agent_role.gd ROLES (silhouette + 2-letter badge also differ).
+# Role accents, from agent_role.gd itself (silhouette + 2-letter badge also differ).
 const KEY_ROLE_COLORS: Array[Color] = [
-	Color("#56CFE1"), Color("#F6BD60"), Color("#7B9EFF"), Color("#D98ACD"), Color("#8FD175"), Color("#F08A62"),
+	AgentRole.ROLES["architect"]["color"], AgentRole.ROLES["analyst"]["color"], AgentRole.ROLES["coder"]["color"],
+	AgentRole.ROLES["reviewer"]["color"], AgentRole.ROLES["tester"]["color"], AgentRole.ROLES["optimizer"]["color"],
 ]
 # WP1 domain swatches: a deliberate copy of render_store's palette
 # (xr-client/rust/src/domain_palette.rs ← client/.../domainColors.ts). The Rust
