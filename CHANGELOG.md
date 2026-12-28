@@ -39,6 +39,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - For now, new proposals carry no expiry and no approval case closes for its age. A proposal already sent with one keeps it.
 - An approved draft is not written over a page that is already on the base branch; the case ends with that reason.
+- An approval is kept and tried again when the corpus repository cannot be reached or refuses for a passing reason. It was marked
+  failed before.
 - Voice commands are only for people who may edit the graph.
 - The review card shows scores below the buttons, and none that the server did not give.
 - `POST` to the retired proposal route answers 410; use `vault propose`.
@@ -51,7 +53,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Pod writes answer 409 for a conflict, 400 for a bad name, 403 for a reserved one and 500 only for a fault of the store.
 - Saved API keys are checked for size and characters, and a refused request that holds a secret is not quoted.
 - Expired shares are removed every hour, and a deleted share stops being served at once.
-- Physics settings are written one at a time. A refused change is rolled back, and the answer says so if it could not be.
+- Physics settings are written one at a time, and saving the rendering settings no longer undoes a physics change made at the same moment. A refused change is rolled back, and the answer says so if it could not be.
 - `/api/constraints/apply` and `/remove` answer 410: they never changed anything.
 - DBSCAN refuses a neighbour list larger than its bound.
 
