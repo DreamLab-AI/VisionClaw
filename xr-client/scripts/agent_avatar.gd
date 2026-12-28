@@ -36,7 +36,7 @@ const COLOR_SPEAKING: Color = Color(0.7, 0.85, 1.0)
 # Done = cyan-white per the XR status palette (docs/explanation/xr-architecture.md
 # §7: idle slate / working green / blocked amber-red / done cyan-white); the
 # 0.3 alpha carries "finished", the tint keeps it in the palette.
-const COLOR_DONE: Color = Color(0.80, 0.95, 1.0)
+const COLOR_DONE: Color = Color(0.60, 0.85, 1.0)
 const COLOR_NO_WORD: Color = Color(0.62, 0.60, 0.72)
 const COLOR_WORK_BADGE: Color = Color(0.9, 0.95, 1.0)
 

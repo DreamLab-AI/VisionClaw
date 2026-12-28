@@ -372,11 +372,21 @@ fn colours_copied_in_gdscript_match_their_source() {
     assert_eq!(checked, 11, "every swatch that names its source");
 
     let avatar = read("scripts/agent_avatar.gd");
-    for (name, status) in [("COLOR_WORKING", 1), ("COLOR_NO_WORD", 4)] {
+    for (name, status) in [
+        ("COLOR_WORKING", 1),
+        ("COLOR_DONE", 3),
+        ("COLOR_NO_WORD", 4),
+    ] {
         assert_eq!(
             rgb_of(&avatar, name)[..],
             agent_status_color(status)[..3],
             "{name}"
         );
     }
+    let effects = read("scripts/agent_effects.gd");
+    assert_eq!(
+        rgb_of(&effects, "COLOR_DONE")[..],
+        agent_status_color(3)[..3],
+        "the burst for done is the done colour"
+    );
 }
