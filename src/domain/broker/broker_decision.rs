@@ -55,7 +55,7 @@ impl DecisionOutcome {
     }
 
     /// Map an ACSP / REST-fallback action verb to a canonical outcome so one
-    /// vocabulary flows from the wire (`ActionResponse.action`, the agentbox
+    /// vocabulary flows from the wire (`ActionResponse.action`, the
     /// broker-bridge `outcome` field) into the kernel. Payload-carrying
     /// variants (amend/delegate/promote/precedent) are reconstructed with the
     /// supplied `detail`; when `detail` is absent for a variant that needs it

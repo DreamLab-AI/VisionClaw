@@ -1,4 +1,4 @@
-//! Broker inbox read surface — serves the agentbox broker-bridge.
+//! Broker inbox read surface — serves the broker-bridge.
 //!
 //! `agentbox/management-api/routes/broker-bridge.js` (the S12 enrichment-review
 //! pane bridge) issues three read calls into the VisionClaw substrate that, on
@@ -26,7 +26,7 @@
 //!     broker_did, enrichment_type }. The bridge filters to
 //!     `category == "knowledge_enrichment"` and `status ∈ {pending,claimed,decided}`.
 //!
-//! Gating: the broker inbox is a privileged review surface. The agentbox bridge
+//! Gating: the broker inbox is a privileged review surface. The bridge
 //! is a service-to-service caller that already presents `X-Agent-Key`
 //! (broker-bridge.js:85, the same credential the WS-9 decide route requires via
 //! `require_agent_key`). We gate the scope at `RequireAuth::power_user()` to
@@ -177,7 +177,7 @@ impl BrokerCase {
     }
 }
 
-/// What is hidden from the reader of a case. Through the agentbox bridge that is the bridge's
+/// What is hidden from the reader of a case. Through the bridge that is the bridge's
 /// own identity, because the person behind it is not named.
 async fn hidden_from(state: &AppState, caller: &OptionalAuth) -> Option<HiddenClasses> {
     caller_hidden_classes(
@@ -385,7 +385,7 @@ pub fn configure_routes(cfg: &mut web::ServiceConfig) {
             .route("/cases/{id}", web::get().to(case_by_id))
             // REC-2 / D3 (PRD-023 WP-4): the control-centre operator decide
             // path. Power-user-gated by the surrounding scope; funnels through
-            // the same decision core as the agentbox `X-Agent-Key` route.
+            // the same decision core as the service `X-Agent-Key` route.
             .route(
                 "/cases/{id}/decide",
                 web::post().to(crate::handlers::enrichment_proposals_handler::decide_as_operator),

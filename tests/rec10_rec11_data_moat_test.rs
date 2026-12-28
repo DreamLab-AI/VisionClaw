@@ -133,7 +133,7 @@ async fn rec11_trace_joins_two_live_source_kinds_over_real_stores() {
     let kpi = Arc::new(kpi_repo().await);
     let did = "did:nostr:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 
-    // Live source A: an agent-event trajectory attributed to `did` (agentbox
+    // Live source A: an agent-event trajectory attributed to `did` (the agent runtime
     // emits the CTC handoff_id since P1).
     kpi.record_agent_trajectory(&NewAgentTrajectory {
         event_id: 9,

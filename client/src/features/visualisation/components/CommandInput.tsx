@@ -85,23 +85,23 @@ interface SettingsAction {
    *  (401) still gets every answer the client can compute from the graph it holds. */
   optional?: boolean;
   /** When set, processCommand routes the raw command to the settings-aware LLM
-   *  in agentbox instead of running a deterministic local action. */
+   *  in the agent runtime instead of running a deterministic local action. */
   isLlmFallback?: boolean;
 }
 
-// Flatten UNIFIED_SETTINGS_CONFIG into a compact metadata block the agentbox LLM
+// Flatten UNIFIED_SETTINGS_CONFIG into a compact metadata block the agent runtime's LLM
 // can reason over: path :: label (type) range :: current value :: description.
 // This is the single source of truth for settings descriptions, sent verbatim
 // so the agent can map natural language onto concrete settings paths + ranges.
 //
-// Fields are joined with " :: ", NOT " | ". agentbox's task sanitiser rejects
+// Fields are joined with " :: ", NOT " | ". The Management API's task sanitiser rejects
 // shell-pipe patterns: a "|" followed by a command-like word (e.g. "| Node",
 // which it reads as a pipe into the `node` interpreter) trips its injection
 // guard. Labels such as "Node Size"/"Node Color" sit right after a separator,
 // so a pipe delimiter would be rejected with HTTP 500 "suspicious shell
 // patterns". "::" has no shell meaning and clears the guard cleanly.
 //
-// agentbox /v1/tasks rejects task strings over 10000 chars. The server prompt
+// The Management API's /v1/tasks rejects task strings over 10000 chars. The server prompt
 // wraps this context in ~1KB of instructions, so we keep the context under a
 // budget: every path/label/range/current (the essential mapping data) is always
 // included; descriptions are appended only while the budget allows.
@@ -141,7 +141,7 @@ function buildSettingsContext(): string {
   return lines.join('\n');
 }
 
-// Dispatch a natural-language settings command to the agentbox LLM via the
+// Dispatch a natural-language settings command to the agent runtime's LLM via the
 // existing CreateTask transport (POST /api/bots/settings-command). The agent
 // receives the live settings + descriptions context and applies changes back
 // through the existing /api/settings/* REST API.
