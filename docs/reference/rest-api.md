@@ -1445,12 +1445,9 @@ Configured in `constraints_handler.rs`.
 
 | Method | Path | Auth | Description |
 |--------|------|------|-------------|
-| GET | `/api/constraints` | No | List all constraints |
-| GET | `/api/constraints/stats` | No | Constraint statistics |
-| POST | `/api/constraints` | Yes | Create constraint |
-| PUT | `/api/constraints/:id` | Yes | Update constraint |
-| DELETE | `/api/constraints/:id` | Yes | Delete constraint |
-| POST | `/api/constraints/validate` | Yes | Validate constraint set |
+| POST | `/api/constraints/validate` | Yes | Check one constraint definition |
+| POST | `/api/constraints/define` \| `/apply` \| `/remove` | Yes | Withdrawn: answer 410. Write the set with `POST /api/analytics/constraints` |
+| GET | `/api/constraints/list` | No | Withdrawn: answers 410 |
 | POST | `/api/constraints/generate` | No | Generate from ontology (see Ontology Physics section) |
 
 ### Workspace API — withdrawn

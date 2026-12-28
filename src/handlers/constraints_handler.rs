@@ -1,10 +1,10 @@
 use crate::app_state::AppState;
 use crate::config::LegacyConstraintData;
 use crate::handlers::settings_validation_fix::validate_constraint;
-use crate::{bad_request, error_json, ok_json, service_unavailable};
+use crate::ok_json;
 use actix_web::{web, HttpRequest, HttpResponse};
-use log::{debug, error, info, warn};
-use serde_json::{json, Value};
+use log::{debug, info};
+use serde_json::json;
 
 pub fn config(cfg: &mut web::ServiceConfig) {
     cfg.service(
@@ -13,114 +13,20 @@ pub fn config(cfg: &mut web::ServiceConfig) {
                 "/define",
                 web::post().to(crate::handlers::retired_handler::constraints_define),
             )
-            .route("/apply", web::post().to(apply_constraints))
-            .route("/remove", web::post().to(remove_constraints))
+            .route(
+                "/apply",
+                web::post().to(crate::handlers::retired_handler::constraints_apply_or_remove),
+            )
+            .route(
+                "/remove",
+                web::post().to(crate::handlers::retired_handler::constraints_apply_or_remove),
+            )
             .route(
                 "/list",
                 web::get().to(crate::handlers::retired_handler::constraints_read),
             )
             .route("/validate", web::post().to(validate_constraint_definition)),
     );
-}
-
-async fn apply_constraints(
-    _auth: crate::settings::auth_extractor::AuthenticatedUser,
-    _req: HttpRequest,
-    state: web::Data<AppState>,
-    payload: web::Json<Value>,
-) -> Result<HttpResponse, actix_web::Error> {
-    let apply_request = payload.into_inner();
-
-    info!("Constraint application request received");
-    debug!(
-        "Apply request: {}",
-        serde_json::to_string_pretty(&apply_request).unwrap_or_default()
-    );
-
-    let constraint_type = apply_request
-        .get("constraintType")
-        .and_then(|v| v.as_str())
-        .ok_or_else(|| actix_web::error::ErrorBadRequest("constraintType is required"))?;
-
-    let node_ids = apply_request
-        .get("nodeIds")
-        .and_then(|v| v.as_array())
-        .ok_or_else(|| actix_web::error::ErrorBadRequest("nodeIds array is required"))?;
-
-    if !["separation", "boundary", "alignment", "cluster"].contains(&constraint_type) {
-        return bad_request!("constraintType must be separation, boundary, alignment, or cluster");
-    }
-
-    let nodes: Result<Vec<u32>, _> = node_ids
-        .iter()
-        .map(|v| v.as_u64().map(|n| n as u32))
-        .collect::<Option<Vec<_>>>()
-        .ok_or("Invalid node IDs");
-
-    let nodes = match nodes {
-        Ok(n) => n,
-        Err(e) => {
-            return Ok(HttpResponse::BadRequest().json(json!({
-                "error": e
-            })));
-        }
-    };
-
-    let strength = apply_request
-        .get("strength")
-        .and_then(|v| v.as_f64())
-        .unwrap_or(1.0) as f32;
-
-    info!(
-        "Constraint application recorded: {} to {} nodes with strength {}",
-        constraint_type,
-        nodes.len(),
-        strength
-    );
-
-    ok_json!(json!({
-        "status": "Constraints recorded successfully",
-        "constraintType": constraint_type,
-        "nodeCount": nodes.len(),
-        "strength": strength,
-        "gpuAvailable": state.try_get_gpu_compute_addr().is_some(),
-        "note": "Ready for GPU constraint processing integration"
-    }))
-}
-
-async fn remove_constraints(
-    _auth: crate::settings::auth_extractor::AuthenticatedUser,
-    _req: HttpRequest,
-    state: web::Data<AppState>,
-    payload: web::Json<Value>,
-) -> Result<HttpResponse, actix_web::Error> {
-    let remove_request = payload.into_inner();
-
-    info!("Constraint removal request received");
-    debug!(
-        "Remove request: {}",
-        serde_json::to_string_pretty(&remove_request).unwrap_or_default()
-    );
-
-    let constraint_type = remove_request
-        .get("constraintType")
-        .and_then(|v| v.as_str());
-
-    let node_ids = remove_request.get("nodeIds").and_then(|v| v.as_array());
-
-    let removal_count = node_ids.map(|arr| arr.len()).unwrap_or(0);
-
-    info!(
-        "Constraint removal recorded: {:?} affecting {} nodes",
-        constraint_type, removal_count
-    );
-
-    ok_json!(json!({
-        "status": "Constraint removal recorded successfully",
-        "removedCount": removal_count,
-        "gpuAvailable": state.try_get_gpu_compute_addr().is_some(),
-        "note": "Ready for GPU constraint removal integration"
-    }))
 }
 
 async fn validate_constraint_definition(

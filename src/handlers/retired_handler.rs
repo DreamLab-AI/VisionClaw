@@ -41,6 +41,18 @@ pub async fn constraints_define(
     gone(&req, CONSTRAINTS_DEFINE)
 }
 
+const CONSTRAINTS_APPLY: &str = "These addresses changed no constraint, whatever they answered. \
+     POST /api/analytics/constraints writes the whole set.";
+
+/// The answer of `/api/constraints/apply` and `/remove`, which the constraints scope mounts. They
+/// were writes, so they still ask who is writing.
+pub async fn constraints_apply_or_remove(
+    _auth: crate::settings::auth_extractor::AuthenticatedUser,
+    req: HttpRequest,
+) -> HttpResponse {
+    gone(&req, CONSTRAINTS_APPLY)
+}
+
 /// The answer of `/api/analytics/sssp/compute`, which the analytics scope mounts.
 pub async fn sssp_compute(req: HttpRequest) -> HttpResponse {
     gone(&req, SSSP_COMPUTE)
@@ -79,6 +91,28 @@ fn gone(req: &HttpRequest, message: &str) -> HttpResponse {
 mod tests {
     use super::*;
     use actix_web::{http::Method, test, App};
+
+    /// The writes under `/api/constraints` that changed nothing, called as their signed-in caller.
+    #[actix_web::test]
+    async fn a_constraint_write_that_wrote_nothing_is_gone() {
+        for path in [
+            "/api/constraints/define",
+            "/api/constraints/apply",
+            "/api/constraints/remove",
+        ] {
+            let caller = crate::settings::auth_extractor::AuthenticatedUser {
+                pubkey: "caller".to_string(),
+                is_power_user: true,
+            };
+            let req = test::TestRequest::post().uri(path).to_http_request();
+            let res = if path.ends_with("define") {
+                constraints_define(caller, req).await
+            } else {
+                constraints_apply_or_remove(caller, req).await
+            };
+            assert_eq!(res.status(), 410, "{path}");
+        }
+    }
 
     #[actix_web::test]
     async fn every_withdrawn_address_says_it_is_gone() {
