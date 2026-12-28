@@ -230,7 +230,7 @@ pub fn community_color(community_id: u32, anomaly: f32) -> [f32; 4] {
 /// and the browser agree on every swatch. Activity heat (the record's anomaly
 /// field under ADR-2143) keeps the warm blend as its tell.
 pub fn codescape_community_color(community_id: u32, anomaly: f32) -> [f32; 4] {
-    let hue = ((community_id as u64 * 83) % 360) as f32;
+    let hue = crate::domain_palette::community_hue_degrees(community_id);
     let rgb = css_hsl_to_rgb(hue, 0.68, 0.56);
     anomaly_blend([rgb[0], rgb[1], rgb[2], 1.0], anomaly)
 }

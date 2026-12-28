@@ -33,6 +33,7 @@ var _current: String = ""
 var _connected: bool = false
 var _people: Array = []
 var _known: bool = false
+var _barred: String = ""  # why this headset cannot enter a room at all
 
 
 ## `join` takes the room's full id.
@@ -132,6 +133,13 @@ func _refresh() -> void:
 	_w.update_arrows.call_deferred()
 
 
+## Why the room cannot be entered from this headset, or "" when nothing bars it.
+func set_barred(why: String) -> void:
+	if why != _barred:
+		_barred = why
+		_refresh_people()
+
+
 ## `names` as "Ada, in a headset"; the wearer is not among them. Not `known`: the room has not said.
 func set_people(names: Array, known: bool = true) -> void:
 	_people = names
@@ -147,8 +155,10 @@ func _refresh_people() -> void:
 		text += " and %d more" % (_people.size() - MOST_NAMES)
 	if not _connected:
 		text = "Not connected, so nobody can be seen."
+	elif _barred != "" and _people.is_empty():
+		text = _barred
 	elif _people.is_empty():
-		text = "Nobody else is here." if _known else "The room does not answer, so others may be here unseen."
+		text = "Nobody else is here." if _known else "The room does not answer, so others may be here unseen. Reconnect under Settings › Server."
 	if people.text != text:
 		people.text = text
 

@@ -49,6 +49,8 @@ This amends ADR-2140 and extends its first decision to all settings.
    restart ended it, so the defaults are what the store can say. And the damping the orchestrator lends the
    layout while it settles was refused with the rest and is now taken: the way to rest differs, the
    settings do not.
+   The dock's two physics dials are in the table too (`SPREAD`, `MOTION`): what each moves, and by
+   what or between which numbers, for the desktop and the headset alike.
 3. **A log track places the thumb only.** The scaling ratio, whose useful values span four decades, is
    spread by ratio. The number shown is the number stored.
 4. **No scale between a stored value and what is drawn.** Where code multiplied or bent the number, the

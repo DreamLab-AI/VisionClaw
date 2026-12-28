@@ -259,3 +259,135 @@ fn hud_key_hull_swatches_match_the_cluster_palette() {
         assert!(g.eq_ignore_ascii_case(w), "{g} vs {w}");
     }
 }
+
+/// The headset keeps these tables in GDScript for its key; Rust paints with its own.
+#[test]
+fn hud_key_status_and_beam_colours_match_what_rust_paints() {
+    use visionclaw_xr_gdext::render_store::agent_status_color;
+    use visionclaw_xr_gdext::semantic::AGENT_ACTION_COLORS;
+
+    let src = hud_source();
+    let rows: Vec<(u8, [f32; 3])> = src
+        .split("const SWARM_STATUS_COLORS")
+        .nth(1)
+        .and_then(|body| body.split('}').next())
+        .expect("SWARM_STATUS_COLORS")
+        .lines()
+        .filter_map(|line| {
+            let (code, colour) = line.trim().split_once(": Color(")?;
+            let mut c = colour.split(')').next()?.split(',');
+            let mut next = || c.next()?.trim().parse::<f32>().ok();
+            Some((code.parse().ok()?, [next()?, next()?, next()?]))
+        })
+        .collect();
+    assert_eq!(rows.len(), 5, "one row for each status");
+    for (code, rgb) in rows {
+        assert_eq!(rgb[..], agent_status_color(code)[..3], "status {code}");
+    }
+
+    let beams = hud_const(&src, "KEY_BEAM_ACTIONS");
+    assert_eq!(beams.len(), AGENT_ACTION_COLORS.len());
+    for ((_, hex), want) in beams.iter().zip(AGENT_ACTION_COLORS) {
+        assert_eq!(u32::from_str_radix(&hex[1..], 16).unwrap(), want, "{hex}");
+    }
+}
+
+#[test]
+fn the_headset_asks_for_as_many_hits_as_the_headset_query_says() {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../scripts/memory_search.gd");
+    let src = std::fs::read_to_string(path).unwrap();
+    let k: u32 = src
+        .lines()
+        .find_map(|l| l.strip_prefix("const K := "))
+        .expect("memory_search.gd K")
+        .trim()
+        .parse()
+        .unwrap();
+    assert_eq!(k, visionclaw_xr_gdext::memory_query::HEADSET_K);
+}
+
+/// The first three numbers of the `Color(...)` or `vec3(...)` that `name` is given in `src`.
+fn rgb_of(src: &str, name: &str) -> Vec<f32> {
+    let line = src
+        .lines()
+        .find(|l| {
+            let l = l.trim_start();
+            ["const ", "uniform vec3 "].iter().any(|head| {
+                l.strip_prefix(head)
+                    .and_then(|rest| rest.strip_prefix(name))
+                    .is_some_and(|rest| rest.starts_with([':', ' ']))
+            })
+        })
+        .unwrap_or_else(|| panic!("{name} is not defined"));
+    let value = line.split_once('=').expect("a value").1;
+    value
+        .split_once('(')
+        .expect("a colour")
+        .1
+        .split([',', ')'])
+        .take(3)
+        .map(|n| n.trim().parse().expect("a number"))
+        .collect()
+}
+
+/// A colour of the key that names the script or shader it repeats is held to it, and the agents'
+/// bodies to the statuses Rust paints in the same colour.
+#[test]
+fn colours_copied_in_gdscript_match_their_source() {
+    use visionclaw_xr_gdext::render_store::agent_status_color;
+
+    let read = |rel: &str| {
+        let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join(rel);
+        std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {rel}: {e}"))
+    };
+    let mut checked = 0;
+    for line in hud_source().lines() {
+        let Some((key, note)) = line
+            .strip_prefix("const KEY_")
+            .and_then(|l| l.split_once('#'))
+        else {
+            continue;
+        };
+        let mut note = note.split_whitespace();
+        let (Some(file), Some(name)) = (note.next(), note.next()) else {
+            continue;
+        };
+        let path = if file.ends_with(".gd") {
+            format!("scripts/{file}")
+        } else if file.ends_with(".gdshaderinc") {
+            file.to_string()
+        } else {
+            continue;
+        };
+        let here = format!("KEY_{}", key.split(':').next().unwrap().trim());
+        assert_eq!(
+            rgb_of(&hud_source(), &here),
+            rgb_of(&read(&path), name),
+            "{here} vs {file} {name}"
+        );
+        checked += 1;
+    }
+    assert_eq!(checked, 11, "every swatch that names its source");
+
+    let avatar = read("scripts/agent_avatar.gd");
+    for (name, status) in [
+        ("COLOR_IDLE", 0),
+        ("COLOR_WORKING", 1),
+        ("COLOR_DONE", 3),
+        ("COLOR_NO_WORD", 4),
+    ] {
+        assert_eq!(
+            rgb_of(&avatar, name)[..],
+            agent_status_color(status)[..3],
+            "{name}"
+        );
+    }
+    let effects = read("scripts/agent_effects.gd");
+    assert_eq!(
+        rgb_of(&effects, "COLOR_DONE")[..],
+        agent_status_color(3)[..3],
+        "the burst for done is the done colour"
+    );
+}

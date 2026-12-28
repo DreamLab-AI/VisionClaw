@@ -10,6 +10,7 @@ import { Atom } from 'lucide-react';
 import { Sun, Wind, Tags, CloudFog } from 'lucide-react';
 import type { MacroDef } from './types';
 import { physicsField } from './physicsSettings';
+import { motionPosition, motionStep, motionTravel, motionWrites } from './motion';
 import { spreadPosition, spreadStep, spreadTravel, spreadWrites } from './spread';
 import { scopeFor, strongestScope } from './manifest';
 import { ADAPTIVE_SPEED_PATH, LIN_LOG_PATH, adaptiveSpeedOn, linLogOn, type SettingGetter } from './layoutModes';
@@ -78,16 +79,11 @@ const MACRO_DEFS: Array<Omit<MacroDef, 'scope'>> = [
     id: 'motion',
     label: 'Motion',
     icon: Wind,
-    apply: (t) => [
-      { path: `${P}globalSpeed`, value: 0.05 + t * 1.95 }, // 0.05 → 2.0
-      { path: `${P}damping`, value: 0.98 - t * 0.33 },     // 0.98 → 0.65 (inverse)
-      { path: `${P}temperature`, value: 0.6 * t },         // 0 → 0.6
-    ],
-    // Read back the value that acts: globalSpeed with adaptive speed on, damping without it.
-    derive: (get) =>
-      adaptiveSpeedOn(get)
-        ? clamp01((physics(get, 'globalSpeed') - 0.05) / 1.95)
-        : clamp01((0.98 - physics(get, 'damping')) / 0.33),
+    // Moves the stored numbers from where they are; registry/motion.ts has the rule.
+    apply: (t, get) => motionWrites(t - motionTravel(get).at, get, 'stop'),
+    step: motionStep,
+    travel: motionTravel,
+    derive: motionPosition,
     describe: (get) =>
       adaptiveSpeedOn(get)
         ? `speed ${physics(get, 'globalSpeed').toFixed(2)}`

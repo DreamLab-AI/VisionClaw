@@ -62,10 +62,8 @@ pub(crate) fn signed_upgrade_request(
     request
         .headers_mut()
         .insert("Origin", origin.parse().map_err(|_| "invalid Origin")?);
-    let protocols = if secret.trim().is_empty() {
-        "visionclaw".to_string()
-    } else {
-        let signer = build_signer(secret).map_err(|e| e.to_string())?;
+    // A key that cannot be read is no key: the upgrade goes unsigned.
+    let protocols = if let Ok(signer) = build_signer(secret) {
         let header = signer.nip98_http_authorization(&signed_url, "GET", "");
         let carrier = header
             .strip_prefix("Nostr ")
@@ -74,6 +72,8 @@ pub(crate) fn signed_upgrade_request(
             .replace('+', "-")
             .replace('/', "_");
         format!("visionclaw, nostr.{carrier}")
+    } else {
+        "visionclaw".to_string()
     };
     request.headers_mut().insert(
         "Sec-WebSocket-Protocol",
@@ -293,20 +293,15 @@ async fn graph_pump(
                 // Codescape's first-message auth predates signed subprotocols.
                 // A server selecting visionclaw has authenticated at upgrade;
                 // otherwise retain the signed first-message consumer contract.
-                if response.headers().get("Sec-WebSocket-Protocol").is_none()
-                    && !nostr_secret_hex.trim().is_empty()
-                {
-                    match build_signer(&nostr_secret_hex) {
-                        Ok(signer) => {
-                            if sink
-                                .send(Message::Text(signer.nip98_authenticate_json(&url, "GET")))
-                                .await
-                                .is_err()
-                            {
-                                warn!("graph stream: failed to send first-message authentication");
-                            }
+                if response.headers().get("Sec-WebSocket-Protocol").is_none() {
+                    if let Ok(signer) = build_signer(&nostr_secret_hex) {
+                        if sink
+                            .send(Message::Text(signer.nip98_authenticate_json(&url, "GET")))
+                            .await
+                            .is_err()
+                        {
+                            warn!("graph stream: failed to send first-message authentication");
                         }
-                        Err(error) => warn!(%error, "graph stream: signer unavailable"),
                     }
                 }
                 pump_graph_messages(
@@ -440,8 +435,9 @@ fn push_graph(inbox: &Arc<Mutex<VecDeque<GraphInbound>>>, ev: GraphInbound) {
 /// The close code of a server that does not accept a sign-in to a room.
 const SIGN_IN_REFUSED: u16 = 4401;
 
-/// Connect to `/ws/presence`, run the challenge/auth/joined handshake with a
-/// Nostr identity (`secret_hex` empty => ephemeral), then bridge inbound room
+/// Connect to `/ws/presence`, run the challenge/auth/joined handshake with the
+/// device's Nostr identity (without a readable `secret_hex` the session ends at once: nothing
+/// signs in its place), then bridge inbound room
 /// events / room pose frames into `inbox` and outbound local poses onto the
 /// returned channel.
 pub fn spawn_presence(
@@ -679,12 +675,10 @@ fn handle_room_event(text: &str, inbox: &Arc<Mutex<VecDeque<PresenceInbound>>>) 
     false
 }
 
+/// The device's own signer. Without a key that can be read there is none: no throwaway key
+/// ever signs in its place.
 fn build_signer(secret_hex: &str) -> Result<NostrSigner, String> {
-    if secret_hex.trim().is_empty() {
-        Ok(NostrSigner::generate())
-    } else {
-        NostrSigner::from_secret_hex(secret_hex).map_err(|e| e.to_string())
-    }
+    NostrSigner::from_secret_hex(secret_hex).map_err(|e| e.to_string())
 }
 
 fn push_presence(inbox: &Arc<Mutex<VecDeque<PresenceInbound>>>, ev: PresenceInbound) {
@@ -853,7 +847,16 @@ mod tests {
             .await
             .unwrap();
         server.await.unwrap();
-        assert!(signed_upgrade_request("ws://localhost/wss", "malformed").is_err());
+    }
+
+    #[test]
+    fn without_a_readable_key_nothing_is_signed() {
+        for secret in ["", "  ", "malformed"] {
+            let request = signed_upgrade_request("ws://localhost/wss", secret).unwrap();
+            assert_eq!(request.headers()["Sec-WebSocket-Protocol"], "visionclaw");
+            assert!(signed_answer("ws://localhost/ws/speech", secret, &[7; 32]).is_err());
+            assert!(build_signer(secret).is_err());
+        }
     }
 
     #[tokio::test]
@@ -884,16 +887,9 @@ mod tests {
     }
 
     #[test]
-    fn build_signer_empty_is_ephemeral() {
-        let a = build_signer("").unwrap();
-        let b = build_signer("").unwrap();
-        assert_ne!(a.pubkey_hex(), b.pubkey_hex());
-    }
-
-    #[test]
     fn build_signer_from_hex_is_stable() {
-        let s1 = build_signer("").unwrap();
-        let hex = s1.secret_hex();
+        let hex = "01".repeat(32);
+        let s1 = build_signer(&hex).unwrap();
         let s2 = build_signer(&hex).unwrap();
         assert_eq!(s1.pubkey_hex(), s2.pubkey_hex());
     }

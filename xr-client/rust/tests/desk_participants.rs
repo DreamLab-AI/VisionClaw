@@ -34,7 +34,7 @@ async fn joined(state: &watch::Sender<ParticipantState>) -> (Server, Inbox, Sess
         format!("ws://{}/ws/presence", listener.local_addr().unwrap()),
         ROOM.to_owned(),
         "tester".to_owned(),
-        String::new(),
+        "01".repeat(32),
         inbox.clone(),
         state.subscribe(),
     );

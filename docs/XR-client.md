@@ -433,18 +433,18 @@ are in `xr-client/README.md` ("Versioned export and deploy"). `scripts/xr-gate.s
 is the pre-merge check (GitHub Actions is off for this repository).
 
 ### Identity and signing (NIP-98)
-`NostrAuth.create(HeadsetConfig.nostr_secret())` always returns a signer: the
-`XR_NOSTR_SECRET` key, else on Android the key kept on the device, else an
-ephemeral one (`graph_scene.gd`, `headset_config.gd`). `XR_NOSTR_SECRET`
+`NostrAuth.create(HeadsetConfig.nostr_secret())` signs with the `XR_NOSTR_SECRET` key, else on
+Android with the key kept on the device. Without a key that can be read there is no signer: no
+throwaway key signs anything, the decision card sends nothing, the room is not entered, and the
+wearer is told what to do in fixed words that carry nothing of the key (`graph_scene.gd`,
+`headset_config.gd`, `refusal.gd`). `XR_NOSTR_SECRET`
 is a hex BIP-340 key and is **required** in practice: besides the presence
 challenge/response handshake it signs the NIP-98 `authenticate` on the graph
 socket (on the upgrade request where the server negotiates it, otherwise as the first message) that gates server-authoritative node drag/pin (README, `transport.rs`).
 Physics/layout HTTP writes attach a per-request NIP-98 `Authorization: Nostr
 <b64>` header minted for the exact URL+method (`_auth_headers`,
-`graph_scene.gd:1055-1073`); the HUD decide POST uses the same path
-(`hud.gd:1176-1188`). A legacy dev bearer is the fallback
-only when no real secret is present; `_nostr_secret_present` gates this and the
-dev bearer 401s in release builds (`graph_scene.gd:85-90`).
+`graph_scene.gd`); the HUD decide POST uses the same path
+(`hud_decisions.gd`). There is no development bearer (ADR-2242).
 
 ### People in the same room (ADR-2237)
 - **The room frame.** Metres, Godot axes (x right, y up, -z forward), floor at y = 0. It is the frame of
@@ -1311,18 +1311,12 @@ owner and GraphScene forwards it two hooks (`handle_control`, `route_text`).
   frame are the only graph-socket credential. The *server* still accepts the
   query form for other clients — that remains an open divergence owned by the
   wire/core domains (`docs/BASELINE-architecture.md:217`).
-- **Dev bearer fallback.** Still open as a code path. `_auth_headers`
-  (`graph_scene.gd`) falls back to `PHYSICS_BEARER` when no
-  real secret is present; the server refuses it for any non-loopback peer (the
-  HP is never loopback), so on the headset every server-routed HUD write
-  (View 3D/Flat, Spheres and their distance, Spread, Planes, Radial, Layout Mode, Reset)
-  401s unless the backend is armed with `VISIONCLAW_DEV_MODE=1`. That is off by
-  default in every profile (**ADR-2039**, owner ruling of 2026-11-16); the client
-  also flashes the rejection and its remedy in the HUD bottom strip
-  (`hud.flash_notice`, `graph_scene._describe_write_failure`), instead of a log-only `push_warning`.
-  `refusal.gd` words it for these writes and for memory search. A 401 is a missing key, clocks that differ, a
-  body changed on the way or a signature not accepted; a 403 is a role that is too low, and names the one it takes
-  (Editor for layout modes and shells, Admin or Owner for physics, Reset layout and memory).
+- **No development sign-in.** The headset signs with its own key (NIP-98) or sends no
+  `Authorization` (ADR-2242). Without a key every server-routed HUD write
+  (View 3D/Flat, Spheres and their distance, Spread, Motion, Planes, Radial, Layout Mode, Reset)
+  is refused unless a developer's backend runs with `VISIONCLAW_DEV_MODE=1` (**ADR-2039**, off by
+  default in every profile). The HUD says why and what to do; a standalone headset also says so
+  when it connects.
 - **Legend (2026-09-08).** A colour swatch key (`hud_legend.gd`)
   mirrors the live palette: community hue / anomaly / query marks
   (`render_store.rs`), agent status halo + Swarm dot (`SWARM_STATUS_COLORS`),
@@ -1367,7 +1361,7 @@ of its own (`PLACES`), each page of which names the sections its controls belong
   name and page too, and shows and uses it only while the present graph has that node under that number: Back's hint, the rows of Find, marks,
   pins, the open page, notices, the node menu. The search in Find is asked again of each new graph. Another server clears all of it, and the cases and
   memory answers too.
-- **For everyone.** Reset layout always takes two presses. Demonstration and Arrange round it take one only when the
+- **For everyone.** Reset layout always takes two presses. Agent demo and Arrange round it take one only when the
   room has said that nobody else is in it, else two: while it is not connected or has not answered, others may be there, and the button, the
   header and the Room place say so. Layout mode, rings and forces take one and say "for everyone".
 - **Fit view** undoes the two-hand turn and scale, which Reset layout leaves alone, and refits the box in focus. It does not touch
@@ -1418,9 +1412,14 @@ out here, not Meta's. No figure of Khronos for text or targets was found. Nobody
     `XrPrefs.path_override`, so one test's toggle cannot change the next scene's
     defaults.
 - **Not built, or decided otherwise.**
-  - **Dials.** XR has Spread and Labels at once. There is no Motion, Glow or
-    Atmosphere stepper. Glow has no XR target because bloom is off (Invariant 2),
-    and the other two were not mapped to an XR effect.
+  - **Dials.** XR has Spread, Motion and, for
+    Labels, "Overview labels". There is no Glow or Atmosphere stepper: the headset draws no
+    bloom (Invariant 2) and none of the scene effects, so either would change only what
+    others see. Whether to add them is open.
+    A press of Motion moves speed, damping and temperature by a tenth of each one's range on the
+    dial, and pressing back writes the numbers it started from (`physics_fields.gd`, ADR-2263).
+    The rule and the ranges are the shared table's (`physics_fields::MOTION`, ADR-2272), which the
+    desktop's dial reads too.
   - **Persistence.** The HUD position does not persist; there is no clean grab-release
     hook to save it from. Layout mode is deliberately not persisted: it POSTs
     `/api/layout/mode`, which is shared, so re-applying it on boot would change every
@@ -1817,7 +1816,7 @@ multiview; whether the GPU timer exists on the XR viewport. The numbers above ar
 
 Built, but off unless `XR_SPLATS=1` or the `xr.splat_scene` pref is set. Show › Boxes › **Scanned scene** switches it and stores the pref, so the headset can do it without an environment variable; the buttons beside it enter it, merge it with the ontology box and scale it, and the line says why while it is loading or has failed (ADR-2170 HUD amendment). The code lives in `splat_volume.gd`, `materials/splat.gdshader`, `rust/src/splat_{governor,sort,loader}.rs` and `frame_budget.rs` (`allocate_with_splats`). The evidence is headless and unit tests only; no frame has been rendered on the HP or the headset. The Current State and Invariants above are unchanged.
 
-- **Placement.** A splat scene is its own `splat` volume under the ADR-2158 contract and can be entered (ADR-2166), so that it becomes the environment while the graph volumes become portals. A node may link to a splat asset, but it never parents one: splat roots are never under `GraphRoot`. Transparent objects sort per object, not per fragment, so an un-entered splat volume's box never intersects a graph volume's box and shares the graph's transparent `render_priority`. An entered splat volume is a backdrop at a lower priority than every graph layer and portal, fitted to room scale (ADR-2166); splat content between the user and a portal is overdrawn by the portal (a named artefact). A 1:1 metric view needs its own amendment.
+- **Placement.** A splat scene is its own `splat` volume under the ADR-2158 contract and can be entered (ADR-2166), so that it becomes the environment while the graph volumes become portals. A node may link to a splat asset, but it never parents one: splat roots are never under `GraphRoot`. Transparent objects sort per object, not per fragment, so an un-entered splat volume's box never intersects a graph volume's box and shares the graph's transparent `render_priority`. An entered splat volume is a backdrop at a lower priority than every graph layer and portal, fitted to room scale (ADR-2166); splat content between the user and a portal is overdrawn by the portal (a named artefact). A 1:1 metric view needs its own amendment. Every layer of one graph shares one box, the graph's own (`connection_volume_source.gd`), so graphs and scanned scenes are ordered by their centres, and within a graph a sorting offset draws halos and work beams after the links (`GraphScene.tscn`).
 - **Renderer.** The splat layer is built to stay within Invariants 1 and 2:
   - **Geometry and blending:** one MultiMesh of camera-facing quads per splat volume, `blend_mix`, `depth_draw_never`, at the priority set by the placement rule.
   - **Data:** static splat data lives in a data texture. Each sort uploads only a sorted index texture (4 B a splat), read with `texelFetch` by `INSTANCE_ID`. That this works under Compatibility multiview is unverified.

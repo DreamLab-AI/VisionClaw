@@ -57,6 +57,12 @@ var grabbed_ids: PackedInt32Array = PackedInt32Array()
 ## Mounted container and its MultiMeshInstance3Ds by role; empty when unmounted.
 var root: Node3D = null
 var instances: Dictionary = {}
+## The one box every layer of this graph is sorted and culled by, in the content's own units:
+## the graph's, so that between graphs and beside a scanned scene the farther is drawn first
+## (ADR-2170 decision 2), and within it the sorting offsets alone order the layers.
+var sort_box: AABB = AABB()
+## World metres a layer may reach past the outermost node's centre (a halo, a work beam).
+const SORT_MARGIN_M := 0.5
 ## Render-store pack slot on the connection's client (unique per client).
 var slot: int = 0
 ## World radius (metres) of a node of drawn scale 1, before the HUD size factor. The
@@ -70,7 +76,7 @@ var counts: Dictionary = {}
 ## Edges with both ends in this volume's class mask, before any limit (read with
 ## the pair list). `edge_total - drawn_edges()` is what the HUD reports as dropped.
 var edge_total: int = 0
-## Share of the edges to ask for (Show › Labels & size, Edges drawn): 1 = all, up to the ceiling.
+## Share of the edges to ask for (Show › Labels & size, Edge budget): 1 = all, up to the ceiling.
 var edge_share: float = 1.0
 
 ## role → MultiMeshInstance3D whose mesh and material this source copies
@@ -201,7 +207,10 @@ func pack(cam_world: Vector3, node_ratio: float, edge_ratio: float, gem_cap: int
 	counts["impostors"] = NodeLod.assign(instances["impostors"], client.impostor_node_buffer())
 	var fbuf: PackedFloat32Array = client.faded_node_buffer()
 	counts["faded"] = NodeLod.assign(instances["faded"], fbuf)
-	counts["halos"] = NodeLod.assign_halo(instances["halos"], nbuf, fbuf)
+	var tpl: Node = _templates.get("halos", null)
+	var halos_off: bool = tpl != null and bool(tpl.get_meta(NodeLod.HALOS_OFF, false))
+	(instances["halos"] as MultiMeshInstance3D).visible = not halos_off
+	counts["halos"] = 0 if halos_off else NodeLod.assign_halo(instances["halos"], nbuf, fbuf)
 	var ebuf: PackedFloat32Array = client.build_edge_buffer_lod(content_pairs(), edge_ratio / wpg, cam_g,
 		maxi(cyl_cap, 0), near_edge_m / wpg)
 	counts["edges"] = NodeLod.assign_stride(instances["edges"], ebuf, EDGE_STRIDE)
@@ -209,6 +218,16 @@ func pack(cam_world: Vector3, node_ratio: float, edge_ratio: float, gem_cap: int
 	var e_mmi: MultiMeshInstance3D = instances["edges"]
 	var r_mmi: MultiMeshInstance3D = instances["ribbons"]
 	NodeLod.sync_edge_params(e_mmi.material_override, r_mmi.material_override)
+	_share_sort_box(wpg)
+
+
+func _share_sort_box(wpg: float) -> void:
+	var box: AABB = content_aabb()
+	for id: int in grabbed_ids:
+		box = box.expand(position_of(id))  # a dragged node is not culled with the layer
+	sort_box = box.grow(SORT_MARGIN_M / wpg)
+	for role: String in instances:
+		(instances[role] as MultiMeshInstance3D).custom_aabb = sort_box
 
 
 ## Edges this volume drew in the last pack (near cylinders + far ribbons).
@@ -302,6 +321,7 @@ func _make_instance(role: String) -> MultiMeshInstance3D:
 			mm.use_custom_data = tpl.multimesh.use_custom_data
 		mmi.material_override = tpl.material_override
 		mmi.cast_shadow = tpl.cast_shadow
+		mmi.sorting_offset = tpl.sorting_offset
 		mmi.layers = tpl.layers
 	mm.instance_count = 0
 	mmi.multimesh = mm

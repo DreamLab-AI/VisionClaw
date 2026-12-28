@@ -47,3 +47,9 @@ func test_every_gated_action_names_a_known_capability() -> void:
 		assert_true(BackendCaps.ALL_KEYS.has(BackendCaps.ACTION_CAPS[action]), "%s maps to a listed key" % action)
 	for prefix: String in BackendCaps.ACTION_PREFIX_CAPS:
 		assert_true(BackendCaps.ALL_KEYS.has(BackendCaps.ACTION_PREFIX_CAPS[prefix]), "%s maps to a listed key" % prefix)
+
+
+func test_codescape_greys_motion_as_it_does_spread() -> void:
+	var greyed: Array[String] = BackendCaps.disabled_actions(BackendCaps.for_mode("codescape"))
+	for action: String in ["spread_plus", "motion_plus", "motion_minus"]:
+		assert_has(greyed, action)

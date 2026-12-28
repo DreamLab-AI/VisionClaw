@@ -662,6 +662,28 @@
     "temporal",
     "clustered"
   ],
+  "motion": {
+    "parts": [
+      {
+        "adaptive": true,
+        "from": 0.05,
+        "path": "globalSpeed",
+        "to": 2.0
+      },
+      {
+        "adaptive": false,
+        "from": 0.98,
+        "path": "damping",
+        "to": 0.65
+      },
+      {
+        "from": 0.0,
+        "path": "temperature",
+        "to": 0.6
+      }
+    ],
+    "presses": 10
+  },
   "spread": {
     "parts": [
       {
