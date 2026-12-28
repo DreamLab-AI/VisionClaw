@@ -2899,7 +2899,6 @@ impl Handler<ComputeForces> for ForceComputeActor {
                                     // Trip the circuit breaker on sustained divergence.
                                     if actor.consecutive_bad_frames >= MAX_CONSECUTIVE_BAD_FRAMES {
                                         actor.simulation_halted = true;
-                                        actor.recovery_due = true;
                                         error!(
                                             "[ForceComputeActor] CIRCUIT BREAKER TRIPPED at iter {} — \
                                              {} consecutive divergent frames. HALTING simulation. \
@@ -6906,7 +6905,8 @@ mod freeze_tests {
     }
 
     /// The breaker itself: five frames that are not finite stop the layout, and its last good
-    /// positions are on the card again, at once or, if that was busy, before the next step.
+    /// positions are on the card again. A card that is busy just then gets them when the layout
+    /// is re-armed (`rearm`).
     #[actix::test]
     #[ignore = "needs a CUDA device: run with --ignored on a GPU"]
     async fn the_breaker_stops_a_layout_and_brings_the_last_good_positions_back() {
