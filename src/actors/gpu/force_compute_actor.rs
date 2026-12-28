@@ -935,10 +935,10 @@ impl ForceComputeActor {
     /// child = subclass = edge.source). Roots (rank 0) are hierarchy nodes that
     /// are never a child; BFS assigns rank = depth from the nearest root. Back- and
     /// cross-edges are ignored via the visited set (cycle-safe). Nodes not in any
-    /// hierarchy edge, or unreachable, get rank `-1.0` (no radial bias applied).
+    /// hierarchy edge get rank `-1.0` (no radial bias applied).
     ///
-    /// A cycle no root leads to is entered at its first node in the order of `names` (one per
-    /// node), so its ranks are deterministic rather than empty. Pure/actor-free for unit testing.
+    /// A cycle that nothing outside it leads to counts as a root at its first node in the order of
+    /// `names` (one per node), so its ranks are deterministic rather than empty. Pure/actor-free for unit testing.
     fn compute_dag_ranks<T: Ord>(names: &[T], hierarchy_edges: &[(usize, usize)]) -> Vec<f32> {
         let num_nodes = names.len();
         let mut ranks = vec![-1.0f32; num_nodes];
@@ -946,52 +946,28 @@ impl ForceComputeActor {
             return ranks;
         }
 
+        // Defensive: ignore out-of-range indices.
+        let mut pairs = hierarchy_edges.to_vec();
+        pairs.retain(|&(parent, child)| parent < num_nodes && child < num_nodes);
         let mut children: Vec<Vec<usize>> = vec![Vec::new(); num_nodes];
-        let mut is_child = vec![false; num_nodes];
-        let mut in_hierarchy = vec![false; num_nodes];
-        for &(parent, child) in hierarchy_edges {
-            if parent >= num_nodes || child >= num_nodes {
-                continue; // Defensive: ignore out-of-range indices.
-            }
+        for &(parent, child) in &pairs {
             children[parent].push(child);
-            is_child[child] = true;
-            in_hierarchy[parent] = true;
-            in_hierarchy[child] = true;
-        }
-
-        // Roots = hierarchy participants that are never a child.
-        let mut queue: std::collections::VecDeque<usize> = std::collections::VecDeque::new();
-        for i in 0..num_nodes {
-            if in_hierarchy[i] && !is_child[i] {
-                ranks[i] = 0.0;
-                queue.push_back(i);
-            }
         }
 
         // Multi-source BFS: first visit fixes the (shortest-depth) rank; the
         // visited guard (rank already set) skips back-/cross-edges → cycle-safe.
-        // What only a cycle leads to has no root: its first node by name becomes one, whatever other
-        // roots the graph has, so that one part of the graph never decides about another.
-        let mut seeds: Vec<usize> = (0..num_nodes)
-            .filter(|&i| in_hierarchy[i] && is_child[i])
-            .collect();
-        seeds.sort_by(|&a, &b| names[a].cmp(&names[b]));
-        let mut seeds = seeds.into_iter();
-        loop {
-            while let Some(node) = queue.pop_front() {
-                let next_rank = ranks[node] + 1.0;
-                for &child in &children[node] {
-                    if ranks[child] < 0.0 {
-                        ranks[child] = next_rank;
-                        queue.push_back(child);
-                    }
+        let tops = crate::gpu::semantic_forces::SemanticForcesEngine::tops(names, &pairs);
+        let mut queue = std::collections::VecDeque::from(tops);
+        for &top in &queue {
+            ranks[top] = 0.0;
+        }
+        while let Some(node) = queue.pop_front() {
+            for &child in &children[node] {
+                if ranks[child] < 0.0 {
+                    ranks[child] = ranks[node] + 1.0;
+                    queue.push_back(child);
                 }
             }
-            let Some(seed) = seeds.find(|&i| ranks[i] < 0.0) else {
-                break;
-            };
-            ranks[seed] = 0.0;
-            queue.push_back(seed);
         }
 
         ranks
@@ -5833,6 +5809,9 @@ mod dag_rank_tests {
         // Another part of the graph, with a root of its own, changes nothing about it.
         let ranks = ranks_of(5, &[(0, 1), (1, 2), (2, 0), (3, 4)]);
         assert_eq!(ranks, vec![0.0, 1.0, 2.0, 0.0, 1.0]);
+
+        // 0 hangs below the cycle of 1 and 2: the lowest index of all, and yet no root.
+        assert_eq!(ranks_of(3, &[(1, 2), (2, 1), (1, 0)]), vec![1.0, 0.0, 1.0]);
     }
 }
 

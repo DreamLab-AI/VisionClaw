@@ -314,8 +314,62 @@ impl SemanticForcesEngine {
         (pairs, linked)
     }
 
-    /// [`Self::levels`] from `(parent, child)` pairs of node indices. A walk down from the roots,
-    /// then from what only cycles lead to, opens each cycle at the link that closes it. Its order
+    /// Where a walk down the `(parent, child)` pairs has to begin to come to every node of them,
+    /// in the order of `names`: at each root, and in each cycle that nothing outside it leads to
+    /// at its first node by name. What only hangs below a cycle is no top.
+    pub(crate) fn tops<T: Ord>(names: &[T], pairs: &[(usize, usize)]) -> Vec<usize> {
+        let mut children = vec![Vec::new(); names.len()];
+        let mut parents = children.clone();
+        for &(parent, child) in pairs {
+            children[parent].push(child);
+            parents[child].push(parent);
+        }
+        let mut reached = vec![false; names.len()];
+        let ends = pairs.iter().flat_map(|&(parent, child)| [parent, child]);
+        let left: Vec<usize> = ends
+            .flat_map(|node| Self::walk(node, &children, &mut reached))
+            .collect();
+
+        // Of two nodes of which only one leads to the other, that one's cycle is left last. So,
+        // from the last one back, a node nothing has come to yet lies in a cycle at the top, or is
+        // a root. All that leads to it is in the same cycle.
+        reached.fill(false);
+        let mut in_cycle = vec![false; names.len()];
+        let mut tops = Vec::new();
+        for &node in left.iter().rev() {
+            if !Self::walk(node, &children, &mut reached).is_empty() {
+                let cycle = Self::walk(node, &parents, &mut in_cycle).into_iter();
+                tops.extend(cycle.min_by_key(|&node| &names[node]));
+            }
+        }
+        tops.sort_by_key(|&node| &names[node]);
+        tops
+    }
+
+    /// Go from `start` along `next` to every node not `reached` before, depth first. Returns them
+    /// in the order they are left: a node after all that was first reached from it.
+    fn walk(start: usize, next: &[Vec<usize>], reached: &mut [bool]) -> Vec<usize> {
+        let mut left = Vec::new();
+        if std::mem::replace(&mut reached[start], true) {
+            return left;
+        }
+        let mut way = vec![(start, 0)];
+        while let Some((at, tried)) = way.last_mut() {
+            if let Some(&node) = next[*at].get(*tried) {
+                *tried += 1;
+                if !std::mem::replace(&mut reached[node], true) {
+                    way.push((node, 0));
+                }
+            } else {
+                left.push(*at);
+                way.pop();
+            }
+        }
+        left
+    }
+
+    /// [`Self::levels`] from `(parent, child)` pairs of node indices. A walk down from the
+    /// [`Self::tops`] opens each cycle at the link that closes it. Its order
     /// is that of `names`, not of the nodes in the graph, and no hidden node leads to a public one:
     /// so the public levels are the same whatever is hidden.
     fn longest_ways_down<T: Ord>(names: &[T], pairs: &[(usize, usize)]) -> Vec<i32> {
@@ -332,28 +386,14 @@ impl SemanticForcesEngine {
         for below in &mut children {
             below.sort_by(|&a, &b| names[a].cmp(&names[b]));
         }
-        let mut starts: Vec<usize> = (0..nodes).filter(|&i| levels[i] == 0).collect();
-        starts.sort_by(|&a, &b| (has_parent[a], &names[a]).cmp(&(has_parent[b], &names[b])));
+        let mut starts = Self::tops(names, pairs);
+        starts.sort_by_key(|&top| has_parent[top]);
 
-        let mut entered = vec![false; nodes];
-        let mut left = Vec::new();
-        for start in starts {
-            if std::mem::replace(&mut entered[start], true) {
-                continue;
-            }
-            let mut way = vec![(start, 0)];
-            while let Some((at, next)) = way.last_mut() {
-                if let Some(&child) = children[*at].get(*next) {
-                    *next += 1;
-                    if !std::mem::replace(&mut entered[child], true) {
-                        way.push((child, 0));
-                    }
-                } else {
-                    left.push(*at);
-                    way.pop();
-                }
-            }
-        }
+        let mut reached = vec![false; nodes];
+        let left: Vec<usize> = starts
+            .into_iter()
+            .flat_map(|top| Self::walk(top, &children, &mut reached))
+            .collect();
         // A child is left before its parent, except where the link closes a cycle.
         let mut turn = vec![0; nodes];
         for (i, &node) in left.iter().enumerate() {
@@ -492,6 +532,52 @@ mod tests {
         assert_eq!(&levels[..2], &[0, 1]);
         assert!(levels[2..].iter().all(|l| *l >= 0), "{levels:?}");
         assert!(levels[4] > levels[3], "{levels:?}");
+    }
+
+    /// Neither what hangs below a cycle nor a cycle below another is a top, whatever its name.
+    #[test]
+    fn only_a_cycle_that_nothing_leads_to_has_a_top() {
+        let tops = |names: &[&str], pairs: &[_]| SemanticForcesEngine::tops(names, pairs);
+        let below = [(1, 2), (2, 1), (1, 0)];
+        assert_eq!(tops(&["a", "b", "c"], &below), [1]);
+        assert_eq!(tops(&["z", "c", "b"], &below), [2]);
+        // The cycle of 0 and 1 hangs below that of 2 and 3; 4 is a root, and 5 has no link.
+        let two = [(0, 1), (1, 0), (2, 3), (3, 2), (3, 0), (4, 1)];
+        assert_eq!(tops(&["a", "b", "c", "d", "e", "f"], &two), [2, 4]);
+        assert_eq!(tops(&["f", "e", "d", "c", "b", "a"], &two), [4, 3]);
+        assert_eq!(tops(&["a"], &[]), [0; 0]);
+
+        // Every walk from the tops comes to everything, and no top is below another.
+        let mut seed = 7u32;
+        let mut under = |n: u32| {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            ((seed >> 16) % n) as usize
+        };
+        for _ in 0..5_000 {
+            let nodes = 2 + under(7) as u32;
+            let links = 1 + under(2 * nodes);
+            let pairs: Vec<_> = (0..links).map(|_| (under(nodes), under(nodes))).collect();
+            let names: Vec<usize> = (0..nodes as usize).collect();
+            let mut leads = vec![vec![false; names.len()]; names.len()];
+            pairs.iter().for_each(|&(p, c)| leads[p][c] = true);
+            for via in 0..names.len() {
+                for from in 0..names.len() {
+                    for to in 0..names.len() {
+                        leads[from][to] |= leads[from][via] && leads[via][to];
+                    }
+                }
+            }
+            let linked = |n: usize| pairs.iter().any(|&(p, c)| p == n || c == n);
+            let want: Vec<usize> = (0..names.len())
+                .filter(|&n| linked(n))
+                .filter(|&n| (0..names.len()).all(|m| !leads[m][n] || (leads[n][m] && n <= m)))
+                .collect();
+            assert_eq!(
+                SemanticForcesEngine::tops(&names, &pairs),
+                want,
+                "{pairs:?}"
+            );
+        }
     }
 
     fn subclass(from: u32, to: u32) -> Edge {

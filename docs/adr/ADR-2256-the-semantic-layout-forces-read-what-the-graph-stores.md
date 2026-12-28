@@ -112,8 +112,9 @@ maturity the force did not know (4,304 `established`, 2,108 `draft`).
   distance of 100 the link pulls with 1.26 instead of 3.10. Class trees come to rest wider.
 - The heights and the radial shells of the class hierarchy go by the same links (`SemanticForcesEngine::hierarchy`). They still count
   differently on purpose: a height is the longest way down, a shell the shortest. A public class counts public parents
-  only, for its shell too, and for everybody, the owner included. One whose only subclasses are not public has no shell. A cycle that no root leads to is entered at
-  its first page by name in both, no longer by number, so numbering the pages anew moves nothing.
+  only, for its shell too, and for everybody, the owner included. One whose only subclasses are not public has no shell. A cycle that
+  nothing outside it leads to counts as a root in both, at its first page by name. It used to be the lowest number, which
+  could change when the graph was loaded again, and could be a page that only hangs below the cycle.
 
 ## Verification
 Without a card: `levels_come_from_the_subclass_links_a_sync_writes`,
