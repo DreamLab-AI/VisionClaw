@@ -49,9 +49,10 @@ It may be true and unrecorded, false, unknown, recorded elsewhere, too weak to s
    it, evidence against it, the simplest method that also finds it, the comparison of ADR-2276, what would
    disprove it, novelty level, and each verdict with its author, date and generation. A part that is missing is
    shown as missing. Records store page ids, passage locations and digests, not text. A correction is a new entry.
-   - **Id:** `urn:visionclaw:candidate:<sha256-12>`, over the kind, the pages and the relation asked about, never
-     the generation or the method, so the same question keeps its id. This is a new kind of identifier: it enters
-     `IDENTIFIER-taxonomy.md` and `src/uri/mod.rs` first (ADR-2021).
+   - **Id:** `urn:visionclaw:candidate:<sha256-12>`, over the kind, the pages in a fixed order, and the relation
+     or, for a conflict, the claim in dispute. It never covers the generation or the method, so the same
+     question keeps its id. This is a new kind of identifier: it enters `IDENTIFIER-taxonomy.md` and
+     `src/uri/mod.rs` first (ADR-2021).
    - **Later generations:** verdicts carry over while every cited page and passage digest is unchanged, and are
      marked `stale` once one changes.
    - **Erasure:** a person's verdicts are erased on request, and a note says that a verdict was removed. When a
@@ -62,12 +63,13 @@ It may be true and unrecorded, false, unknown, recorded elsewhere, too weak to s
 5. **Investigating together.** A candidate opens in the shared room (ADR-2260), at a desk or in a headset, drawn
    so that it cannot be taken for a recorded link. An agent may gather passages for and against, each backed by
    a verifiable `(page_id or URL, location, content_digest)` reference rather than an ungrounded summary. Only a
-   signed-in person whom an administrator has given a role of `Editor` or above, or who is a listed member of a
-   private room, gives a verdict. The default role does not count, as every new key has it (ADR-2010, ADR-2236).
-   The verdicts are: worth pursuing, already known, wrong, or cannot tell. Until someone has given theirs, they
-   do not see the method, scores, agents' opinions or other people's verdicts. Conflicting verdicts in a room
-   stay recorded individually; a person may add a post-discussion revision while keeping their original blind
-   verdict intact for metrics. Verdicts used for ADR-2276 are given alone, on a plain sheet, not in a room.
+   signed-in person whom an administrator has given a role of `Editor` or above gives a verdict; in a private
+   room they must also be on its list. The default role, `PRESENCE_ADMIT_ANY_KEY` and a place on a list do not
+   count by themselves (ADR-2010, ADR-2236). The verdicts are: worth pursuing, already known, wrong, or cannot
+   tell. Until someone has given theirs, they do not see the method, scores, agents' opinions or other people's
+   verdicts. Conflicting verdicts in a room stay recorded individually; a person may add a post-discussion
+   revision while keeping their original blind verdict intact for metrics. Verdicts used for ADR-2276 are given
+   alone, on a plain sheet, not in a room.
 6. **Who sees it.** The server sends a candidate only to those who may see every page, path and passage in it,
    including pages made private since the run. Otherwise it is left out, with no count and no placeholder.
 7. **There is still one way into the graph**: a `vault propose` bundle and a signed decision (ADR-2116; the
@@ -82,7 +84,8 @@ It may be true and unrecorded, false, unknown, recorded elsewhere, too weak to s
   one panel. The routes enter `PROTOCOL-registry.md` when they are built. Existing GPU results are reused where a
   CPU reference confirms them; Python is allowed for one-off analysis, not in the product.
 - Only 2,783 of 9,900 public pages list a source. Most candidates will need reading outside the corpus.
-- No product interface is built before a method passes ADR-2276. If none does, this record is rejected.
+- No product interface is built before a method passes ADR-2276; a provisional pass is not enough. If none does,
+  this record is rejected.
 - If a method passes ADR-2276, follow-on ADRs (not drafted before that gate) settle: (i) the candidate store,
   URN grammar, erasure path and mounted proposal-handoff UI; (ii) per-node ownership, session scoping and
   delegated agent identity for private/team co-analysis; and (iii) federation key custody if cross-node

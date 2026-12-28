@@ -44,7 +44,8 @@ against 3% for similar unlinked pairs. "Finding" such a link again may only repe
    useful gain. Intervals use a paired page-cluster bootstrap (resampling pages, not pairs, with induced-pair
    weights defined without self-pairs), widened by Bonferroni's correction for the methods registered within the
    kind. That interval decides. One corrected for all kinds together is reported beside it, and a method that
-   passes only the first is called provisional. If the simple method does as well, it is used.
+   passes only the first is provisional: it may be run again on a new snapshot, but opens no way to an
+   interface. If the simple method does as well, it is used.
 4. **Chance is measured** where links are the evidence. Inverse and repeated links are merged into one record per
    pair, and pairs are shuffled with their relations, keeping each page's number of neighbours. Further shuffles
    keep the pair of domains, or of stamped tools. The report shows what each shuffle kept. An effect that vanishes
@@ -52,13 +53,16 @@ against 3% for similar unlinked pairs. "Finding" such a link again may only repe
 5. **No claim of significance for a single pair.** There are 49 million. The share of false finds in a list comes
    from blind review of a random sample of it, with its interval, never from the shuffles.
 6. **Hidden links do not leak.** A pair is hidden whole, with its inverses and equivalents, and its link and
-   wording leave both page bodies. The same is done for every pair scored, linked or not, so the method of one
-   page naming the other is judged in the blind review, not here. To check the removal itself, the same removal
-   is made at random places in other pages, and a simple classifier must not tell, from the text around the
-   gaps, which were real. Linked pages may still be told apart by their subject, which is no leak. A pair still
-   derivable from what remains is left out. Results are also given with whole stamped tools held out. This tests
-   recovery, not discovery: whether failing internal recovery stops a method before blind review (or only flags
-   closed-corpus behaviour for cross-domain kinds such as (e)) is committed before the run.
+   wording leave both page bodies. Every pair scored, linked or not, has the same number and kind of removals:
+   where a page names the other too seldom, mentions of unrelated pages go instead. The method of one page
+   naming the other is therefore judged in the blind review, not here. As a check, a simple classifier sees only
+   the gaps (number, place and nearby words, page names masked) and must not separate linked from unlinked
+   pairs: the upper end of the 95% interval of its AUC stays below a limit set beforehand. It must also catch
+   leaks planted on purpose, such as an alias left in the text. Linked pages may still be told apart by their
+   subject, which is no leak. A pair still derivable from what remains is left out. Results are also given with
+   whole stamped tools held out. This tests recovery, not discovery: whether failing internal recovery stops a
+   method before blind review (or only flags closed-corpus behaviour for cross-domain kinds such as (e)) is
+   committed before the run.
 7. **Similarity is compared part by part**: ancestors, typed neighbours, sources, domains, text, position in the
    graph. A combined score must beat the best single part.
 8. **Novelty is a level, not a score**: D0 stated in the material; D1 reworded; D2 follows by logic; D3
@@ -67,14 +71,14 @@ against 3% for similar unlinked pairs. "Finding" such a link again may only repe
    counts: known elsewhere, missing here. D2 and D4 are reported apart. Conflicting evidence is valid if blind
    reviewers agree that the passages really conflict; an unexpected link, if they agree that it is both correct
    and unexpected. These two are reported as findings about the corpus, not as discoveries. Blind review uses at
-   least two independent reviewers per sampled item, with an agreement threshold committed beforehand and a
-   tie-break rule (third blind reviewer or conservative invalid scoring); no method passes if agreement falls
-   below the threshold. If few candidates are valid, kappa can be low though reviewers agree, so the measure is
-   one that allows for this (such as Gwet's AC1), with raw agreement beside it. A language model may search for
-   earlier work using one standardised retrieval packet regardless of generating method, but does not set the
-   level; corpus snapshot date and external search date are recorded with every D3 judgement.
-9. **Rules before results.** Question, measure, smallest useful gain, sample, agreement threshold and stopping
-   rule are committed before scoring. Each question has one scored run per snapshot. Failures are published in
+   least two independent reviewers per sampled item, with a tie-break rule (third blind reviewer or conservative
+   invalid scoring); Agreement is given as Gwet's AC1, as raw agreement, and as agreement on the candidates that
+   either reviewer called valid; kappa can be low when few are valid, and AC1 high when reviewers never agree on
+   a valid one. AC1 and the last have thresholds set beforehand, and no method passes below them. With too few
+   such candidates the result is undecided. A language model may search for earlier work using one standardised
+   retrieval packet regardless of generating method, but does not set the level; corpus snapshot date and
+   external search date are recorded with every D3 judgement.
+9. **Rules before results.** Question, measure, smallest useful gain, sample, agreement thresholds and stopping rule are committed before scoring. Each question has one scored run per snapshot. Failures are published in
    the same place.
 
 ## Consequences
@@ -92,5 +96,4 @@ some link names unresolved; the census replaces them. An independent review repr
 predict links ([Zietz et al. 2024](https://pmc.ncbi.nlm.nih.gov/articles/PMC10848215/)); the choice of shuffle
 matters ([Fosdick et al.](https://arxiv.org/abs/1608.00607)); inverse links inflate tests
 ([Akrami et al. 2020](https://doi.org/10.1145/3318464.3380599)); tests against literature after a cut-off date
-([Yetisgen-Yildiz and Pratt 2009](https://doi.org/10.1016/j.jbi.2008.12.001)); language models are unstable
-judges of novelty ([2026 preprint](https://arxiv.org/abs/2610.02022)).
+([Yetisgen-Yildiz and Pratt 2009](https://doi.org/10.1016/j.jbi.2008.12.001)); agreement when few items are valid ([Gwet 2008](https://doi.org/10.1348/000711006X126600)); language models are unstable judges of novelty ([2026 preprint](https://arxiv.org/abs/2610.02022)).
