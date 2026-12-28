@@ -1186,6 +1186,10 @@ var _scaling_ratio: float = PhysicsFields.default_of("scalingRatio")
 # Not known until the server has said it: Spread moves it from the stored number.
 var _center_gravity_k: float = NAN
 var _spread_trail: Array = []
+# The Motion dial's numbers, not known until the server has said them.
+var _global_speed: float = NAN
+var _damping: float = NAN
+var _adaptive_speed: bool = PhysicsFields.ships_on("adaptiveSpeed")
 var _physics_http: HTTPRequest = null
 # One physics write in flight at a time: _physics_http is single-request, so gate
 # presses until request_completed and only commit local repelK/restLength on a
@@ -1377,7 +1381,7 @@ var _dwell_ms: int = 600
 var _haptics_on: bool = true
 # The arrangement's transform before any two-hand turn or scale (Fit restores it).
 var _arrangement_home: Transform3D = Transform3D.IDENTITY
-# Show › Labels & size, Edges drawn: the share of each volume's edges to draw (Edges ±), applied to the
+# Show › Labels & size, Edge budget: the share of each volume's edges to draw (Edges ±), applied to the
 # volumes' data-sized edge limit (ADR-2188 D2), so the readout counts what it hides.
 var _edge_share: float = 1.0
 const EDGE_SHARE_MIN: float = 0.05
@@ -2561,7 +2565,7 @@ func _stored_label_budget() -> int:
 	return clampi(int(XrPrefs.get_number(XrPrefs.KEY_LABEL_BUDGET, LabelBudget.DEFAULT_BUDGET)), 0, LabelBudget.DEFAULT_BUDGET)
 
 
-## Show › Labels & size, Edges drawn: the share of each volume's edges asked for. Each source
+## Show › Labels & size, Edge budget: the share of each volume's edges asked for. Each source
 ## re-reads its pair list at once; the "Edges N of M drawn" readout includes what
 ## the share leaves out.
 func _set_edge_share(share: float) -> void:
@@ -3088,6 +3092,10 @@ func _on_hud_control(action: String) -> void:
 			_request_spread(1)
 		"spread_minus":
 			_request_spread(-1)
+		"motion_plus":
+			_request_motion(1)
+		"motion_minus":
+			_request_motion(-1)
 		"edges_plus", "edges_minus":
 			_set_edge_share(_edge_share * (1.4 if action == "edges_plus" else 0.7))
 		"node_size_plus":
@@ -3195,7 +3203,7 @@ func _refresh_controls_status() -> void:
 		# Drawn against every node the server sent, so that a graph shown in part is never
 		# mistaken for the whole.
 		hud.set_control_values({
-			"spread": _scaling_ratio if _lin_log else _repel_k, "shells": _spheres_apart(), "gap": _plane_spacing, "shells_act": _spheres_act(),
+			"spread": _scaling_ratio if _lin_log else _repel_k, "motion": _motion_at(), "shells": _spheres_apart(), "gap": _plane_spacing, "shells_act": _spheres_act(),
 			"physics": doing + (", a change is on its way" if _physics_pending or _fold_pending else ""),
 			"node_size": _node_size_factor, "edge_share": _edge_share,
 			"details": "Nodes: %d known, at most %d drawn\nPhysics: %s, %s, depth %.2f%s" % [
@@ -3510,7 +3518,7 @@ func _request_spread(direction: int) -> void:
 		push_warning("GraphScene: physics change already in flight; ignoring")
 		return
 	if is_nan(_center_gravity_k):
-		_say("Spread: the server's numbers are not read yet")
+		_say("Spread: the server's numbers are not read yet. Try again in a moment")
 		return
 	var step: Dictionary = PhysicsFields.spread_press({"scalingRatio": _scaling_ratio, "repelK": _repel_k,
 		"restLength": _rest_length, "centerGravityK": _center_gravity_k}, _lin_log, direction, _spread_trail)
@@ -3521,6 +3529,31 @@ func _request_spread(direction: int) -> void:
 		_physics_staged = {}
 		for path: String in step:
 			_physics_staged[SPREAD_VARS[path]] = step[path]
+
+
+# Motion ±: the desktop dial's numbers (motion_dial.rs), committed on the server's ack as Spread's are.
+func _request_motion(direction: int) -> void:
+	if _physics_pending:
+		push_warning("GraphScene: physics change already in flight; ignoring")
+		return
+	var at := _motion_at()
+	if at < 0.0:
+		_say("Motion: the server's numbers are not read yet. Try again in a moment")
+		return
+	var step: Dictionary = _binary_client.motion_press(at, direction)
+	if step.is_empty():
+		_say("Motion is at its end; nothing was changed")
+		return
+	if _put_physics_body(step):
+		_physics_staged = {"_global_speed": step["globalSpeed"], "_damping": step["damping"]}
+
+
+## Where the Motion dial stands, 0 to 1; -1 until the server has said its numbers.
+func _motion_at() -> float:
+	if is_nan(_global_speed) or is_nan(_damping) or _binary_client == null \
+			or not _binary_client.has_method("motion_position"):
+		return -1.0
+	return _binary_client.motion_position(_adaptive_speed, _global_speed, _damping)
 
 
 func _say(text: String) -> void:
@@ -3592,12 +3625,12 @@ func _post_physics_reset() -> bool:
 # profile that client hardware runs refuses it (owner decision 2026-10-02, Q1 and Q3).
 func _describe_write_failure(result: int, response_code: int, body := PackedByteArray()) -> String:
 	if result != HTTPRequest.RESULT_SUCCESS:
-		return "Backend unreachable (result %d) — layout write dropped" % result
+		return "Nothing changed: the server could not be reached (result %d). Check the connection, then press again." % result
 	match response_code:
 		401, 403:
 			return "Nothing changed. " + Refusal.why(response_code, body, _nostr_secret_present, _write_takes)
 		_:
-			return "Layout write failed (HTTP %d) — change discarded" % response_code
+			return "Nothing changed: the server answered HTTP %d. Try again in a moment." % response_code
 
 
 # PUT {base}/api/settings/physics?graph=knowledge with an arbitrary physics body.
@@ -6459,7 +6492,7 @@ func _on_node_grabbed(node_id: int, position: Vector3) -> void:
 func _say_when_no_communities() -> void:
 	if hud != null and hud.has_method("flash_notice") and _binary_client != null and _binary_client.has_method("has_communities") \
 			and int(_binary_client.get_color_mode()) == 1 and not _binary_client.has_communities():
-		hud.flash_notice("No communities to colour: none has been found, so every node is grey")
+		hud.flash_notice("No communities to colour: none has been found, so every node is grey. Choose Domain under Colours")
 
 
 # Resolve a node to its narrativegoldmine slug and hand it to the HUD document
@@ -6693,7 +6726,7 @@ func _on_find(action: String) -> void:
 	if action.begins_with("find_go:"):
 		var ref: Dictionary = _found.get(int(action.substr(8)), {})
 		if not same_node(ref) or not _binary_client.can_find(ref["id"], _voice.searched_classes()):
-			hud.flash_notice("That node is no longer there.", 4.0)
+			hud.flash_notice("That node is no longer there. Pick another.", 4.0)
 			_find_again()
 			return
 		_say_of_node(_voice.go(ref["id"])[0])
@@ -7296,10 +7329,10 @@ func _on_demo_completed(result: int, response_code: int, _headers: PackedStringA
 			_parity.apply_demo_body(body.get_string_from_utf8())
 	else:
 		# The server refused (for example an empty graph) or was unreachable: say so.
-		var why: String = "Demo failed (HTTP %d)" % response_code
+		var why: String = "Agent demo not changed: the server answered HTTP %d. Try again in a moment." % response_code
 		var parsed: Variant = JSON.parse_string(body.get_string_from_utf8())
 		if typeof(parsed) == TYPE_DICTIONARY and (parsed as Dictionary).has("error"):
-			why = "Demo: %s" % String((parsed as Dictionary)["error"])
+			why = "Agent demo not changed: %s. Try again once that is put right." % String((parsed as Dictionary)["error"]).trim_suffix(".")
 		if hud != null and hud.has_method("flash_notice"):
 			hud.flash_notice(why, 4.0)
 	_reconcile_embodiment()

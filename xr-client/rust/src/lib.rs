@@ -52,6 +52,7 @@ pub mod lod;
 pub mod memory_cloud;
 pub mod memory_query;
 pub mod memory_route;
+pub mod motion_dial;
 pub mod perf_fixture;
 pub mod ports;
 pub mod pose_pacer;

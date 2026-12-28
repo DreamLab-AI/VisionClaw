@@ -834,6 +834,7 @@ func set_control_states(hierarchy_on: bool, is_flat: bool, planes_on: bool, by_m
 ## The values behind the steppers, after each press.
 func set_control_values(v: Dictionary) -> void:
 	layout_pages.set_values(v["spread"], v["shells"], v["gap"], v["physics"], v.get("shells_act", true))
+	layout_pages.set_motion(v.get("motion", -1.0))
 	show_pages.set_sizes(v["node_size"], v["edge_share"])
 	settings_pages.details.text = v["details"]
 

@@ -250,7 +250,7 @@ static func words(problem: Dictionary) -> PackedStringArray:
 		"unknown_issuer":
 			return ["Wrong certificate", "The certificate of %s was issued by somebody this headset does not know. Use a certificate from a public authority, or one that the server signs itself." % at]
 		"bad_certificate", "tls_failed":
-			return ["No safe connection", "%s and this headset could not agree on encryption: %s" % [at, problem.get("detail", "")]]
+			return ["No safe connection", "%s and this headset could not agree on encryption: %s. The server's owner must look at its certificate and encryption settings." % [at, problem.get("detail", "")]]
 		"http":
 			match int(problem.get("status", 0)):
 				401:
@@ -258,17 +258,17 @@ static func words(problem: Dictionary) -> PackedStringArray:
 				403:
 					if str(problem.get("detail", "")).contains("Origin"):
 						return ["Refused", "%s does not accept visitors under this address. Its owner must add the address to the allowed origins." % at]
-					return ["Refused", "%s refused this headset: %s" % [at, problem.get("detail", "")]]
+					return ["Refused", "%s refused this headset: %s. Ask the server's owner to let it in." % [at, problem.get("detail", "")]]
 				404, 502, 503, 504:
 					return ["VisionClaw is not there", "%s answers, but VisionClaw does not (HTTP %d). It may still be starting, or the address may need a path." % [at, int(problem["status"])]]
 				429:
 					return ["Too many tries", "%s asks to wait. The headset will try again by itself." % at]
-			return ["Refused", "%s answered with HTTP %d." % [at, int(problem.get("status", 0))]]
+			return ["Refused", "%s answered with HTTP %d. Check the address, or try again later." % [at, int(problem.get("status", 0))]]
 		"old_server":
 			return ["Server too old", "The server at %s must be updated: it asks for a signature that would also open rooms on other servers." % at]
 		"sign_in_refused":
-			return ["Sign-in to the room refused", "%s did not take this headset's signature: %s." % [at, problem.get("detail", "")]]
-	return ["Not connected", "%s does not answer as VisionClaw does: %s" % [at, problem.get("detail", "")]]
+			return ["Sign-in to the room refused", "%s did not take this headset's signature: %s. Check this headset's date and time, then reconnect." % [at, problem.get("detail", "")]]
+	return ["Not connected", "%s does not answer as VisionClaw does: %s. Check the address." % [at, problem.get("detail", "")]]
 
 
 # --- what the wearer decides --------------------------------------------------------------
@@ -323,7 +323,7 @@ func _same_server() -> void:
 
 func _on_trusted(problem: Dictionary) -> void:
 	if not NetTrust.pin(str(problem["authority"]), problem.get("certificate", {})):
-		panel.show_problem("Wrong certificate", "The certificate could not be stored, so it is not trusted.")
+		panel.show_problem("Wrong certificate", "The certificate could not be stored, so it is not trusted. Free some space on the headset, then try again.")
 		return
 	trust_requests()
 	retry()

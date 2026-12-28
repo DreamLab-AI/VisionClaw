@@ -176,3 +176,25 @@ func test_a_stored_zero_shows_what_acts_in_the_mode() -> void:
 	assert_almost_eq(PhysicsFields.acting("dagLevelDistance", 0.0, "radial"), 60.0, 0.001)
 	assert_almost_eq(PhysicsFields.acting("dagLevelDistance", 0.0, "forceDirected"), 0.0, 0.001)
 	assert_almost_eq(PhysicsFields.acting("dagLevelDistance", 35.0, "radial"), 35.0, 0.001)
+
+
+# ADR-2189: the Motion dial in the headset, with the desktop's numbers (motion_dial.rs).
+func test_the_motion_buttons_write_the_dial_from_the_stored_numbers() -> void:
+	var scene: SpreadScene = SpreadScene.new()
+	scene._binary_client = BinaryProtocolClient.create()
+	scene._request_motion(1)
+	assert_eq(scene.sent, {}, "nothing read from the server yet")
+	scene._adaptive_speed = true
+	scene._global_speed = 1.025
+	scene._damping = 0.9
+	scene._request_motion(1)
+	assert_almost_eq(float(scene.sent["globalSpeed"]), 1.22, 1e-6)
+	assert_almost_eq(float(scene.sent["damping"]), 0.782, 1e-6)
+	assert_almost_eq(float(scene.sent["temperature"]), 0.36, 1e-6)
+	scene._on_physics_completed(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), PackedByteArray())
+	assert_almost_eq(scene._motion_at(), 0.6, 1e-5)
+	scene.sent = {}
+	scene._global_speed = 2.0
+	scene._request_motion(1)
+	assert_eq(scene.sent, {}, "at its end")
+	scene.free()

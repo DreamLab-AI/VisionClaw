@@ -1810,6 +1810,25 @@ impl BinaryProtocolClient {
         self.store.local_quality_filter().is_some()
     }
 
+    /// The Motion dial's place, 0 to 1 (`motion_dial.rs`).
+    #[func]
+    fn motion_position(&self, adaptive_speed: bool, global_speed: f64, damping: f64) -> f64 {
+        crate::motion_dial::position(adaptive_speed, global_speed, damping)
+    }
+
+    /// The physics body one press of the Motion dial writes; empty when it is at that end.
+    #[func]
+    fn motion_press(&self, at: f64, direction: i64) -> Dictionary {
+        let mut d = Dictionary::new();
+        for (name, value) in crate::motion_dial::press(at, direction)
+            .into_iter()
+            .flatten()
+        {
+            d.set(name, value);
+        }
+        d
+    }
+
     /// Parse a `GET /api/settings/physics` body into the fields XR tracks
     /// (`repel_k`, `rest_length`, `dag_bias_k`, `dag_level_distance`,
     /// `plane_bias_k`, `plane_spacing`, `axis_compression_z`); absent ones are

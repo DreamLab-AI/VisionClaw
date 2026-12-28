@@ -372,7 +372,7 @@ func pairing_code_notice(response_code: int, body_text: String) -> String:
 	var body: Dictionary = parsed if parsed is Dictionary else {}
 	var code := str(body.get("device_code", ""))
 	if response_code < 200 or response_code >= 300 or code.is_empty():
-		return "Could not get a pairing code (HTTP %d)." % response_code
+		return "Could not get a pairing code (HTTP %d). Try again in a moment." % response_code
 	return "Pair this headset in the web control centre: device key %s, code %s-%s (valid %d minutes)." % [
 		_device_key(), code.substr(0, 4), code.substr(4), int(float(body.get("expires_in_secs", 300)) / 60.0)]
 
@@ -384,7 +384,7 @@ func _on_pairing_code_completed(
 	body: PackedByteArray
 ) -> void:
 	if result != HTTPRequest.RESULT_SUCCESS:
-		_hud.flash_notice("The server could not be reached for a pairing code.", 6.0)
+		_hud.flash_notice("The server could not be reached for a pairing code. Check the connection, then try again.", 6.0)
 		return
 	_hud.flash_notice(pairing_code_notice(response_code, body.get_string_from_utf8()), 30.0)
 
@@ -415,13 +415,13 @@ func signer_state_notice(response_code: int, body_text: String) -> String:
 			return "This headset is not paired with your signer. Pair it from the web control centre with device key %s." % _device_key()
 		if code == "rationale_required":
 			return "This case needs your own written rationale before your signer is asked."
-		return "Decision refused by the server (HTTP %d)." % response_code
+		return "Decision refused by the server (HTTP %d). Decide in the forum instead." % response_code
 	match str(body.get("state", "")):
 		"awaiting_signer":
 			return "Awaiting your signer: approve the decision there."
 		"applied":
 			if not bool(body.get("attributed", false)):
-				return "Signed, but recorded unattributed: not applied."
+				return "Signed, but recorded unattributed: not applied. Decide it in the forum."
 			if str(body.get("approver_label", "")) == "custodial":
 				return "Signed with a custodial (agent-held) key and applied."
 			return "Signed by you and applied."
@@ -434,8 +434,8 @@ func signer_state_notice(response_code: int, body_text: String) -> String:
 		"decided_in_forum":
 			return "Somebody has already %s this in the forum. That stands." % str(body.get("outcome", "decided"))
 		"timed_out":
-			return "Your signer did not answer in time. The case stays open."
-	return "Unexpected answer from the server (HTTP %d)." % response_code
+			return "Your signer did not answer in time. The case stays open: open your signer, then decide again."
+	return "Unexpected answer from the server (HTTP %d). Look in the forum before you decide again." % response_code
 
 
 ## Where a decision goes, and what it says: [url, body].
@@ -515,7 +515,7 @@ func _on_decide_completed(
 ) -> void:
 	if result != HTTPRequest.RESULT_SUCCESS:
 		push_warning("HUD: decide failed for %s (result=%d)" % [_pending_case_id, result])
-		_hud.flash_notice("The server could not be reached. The case stays open.", 6.0)
+		_hud.flash_notice("The server could not be reached. The case stays open: check the connection, then decide again.", 6.0)
 		_finish_signer_decision(false)
 		return
 	var text := body.get_string_from_utf8()

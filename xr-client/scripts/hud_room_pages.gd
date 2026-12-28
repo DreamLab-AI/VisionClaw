@@ -148,7 +148,7 @@ func _refresh_people() -> void:
 	if not _connected:
 		text = "Not connected, so nobody can be seen."
 	elif _people.is_empty():
-		text = "Nobody else is here." if _known else "The room does not answer, so others may be here unseen."
+		text = "Nobody else is here." if _known else "The room does not answer, so others may be here unseen. Reconnect under Settings › Server."
 	if people.text != text:
 		people.text = text
 

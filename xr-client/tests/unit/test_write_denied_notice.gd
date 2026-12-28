@@ -40,7 +40,10 @@ func test_forbidden_and_transport_failures_are_described() -> void:
 	var gs: Node3D = _scene()
 	gs._nostr_secret_present = true
 	assert_string_contains(gs._describe_write_failure(HTTPRequest.RESULT_SUCCESS, 403), "role is too low (HTTP 403)")
-	assert_true(gs._describe_write_failure(HTTPRequest.RESULT_CANT_CONNECT, 0).contains("unreachable"), "transport failure reads as unreachable")
+	var lost: String = gs._describe_write_failure(HTTPRequest.RESULT_CANT_CONNECT, 0)
+	assert_string_contains(lost, "could not be reached")
+	assert_string_contains(lost, "Check the connection")
+	assert_string_contains(gs._describe_write_failure(HTTPRequest.RESULT_SUCCESS, 500), "Try again")
 	assert_true(gs._describe_write_failure(HTTPRequest.RESULT_SUCCESS, 500).contains("HTTP 500"), "other codes surface the status")
 	gs.free()
 

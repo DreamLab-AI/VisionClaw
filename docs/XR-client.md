@@ -1409,9 +1409,10 @@ out here, not Meta's. No figure of Khronos for text or targets was found. Nobody
     `XrPrefs.path_override`, so one test's toggle cannot change the next scene's
     defaults.
 - **Not built, or decided otherwise.**
-  - **Dials.** XR has Spread and Labels at once. There is no Motion, Glow or
-    Atmosphere stepper. Glow has no XR target because bloom is off (Invariant 2),
-    and the other two were not mapped to an XR effect.
+  - **Dials.** XR has Spread, Motion (the desktop's numbers, `motion_dial.rs`) and, for
+    Labels, "Overview labels". There is no Glow or Atmosphere stepper: the headset draws no
+    bloom (Invariant 2) and none of the scene effects, so either would change only what
+    others see. Whether to add them is open.
   - **Persistence.** The HUD position does not persist; there is no clean grab-release
     hook to save it from. Layout mode is deliberately not persisted: it POSTs
     `/api/layout/mode`, which is shared, so re-applying it on boot would change every

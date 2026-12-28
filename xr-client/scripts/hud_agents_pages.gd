@@ -53,11 +53,11 @@ func _now() -> Control:
 
 func _options() -> Control:
 	var p := _w.page()
-	glide = _w.state("Agents move to their work", "agent_offsets_toggle",
+	glide = _w.state("Agent offset animation", "agent_offsets_toggle",
 			"On, an agent glides to the node it works on. Off, it stays where the server puts it")
 	glide.show_on(true)
 	p.add_child(glide)
-	demo = _w.state("Demonstration", _press_demo, "Six pretend agents work through the graph, for everyone connected")
+	demo = _w.state("Agent demo", _press_demo, "Six pretend agents work through the graph, for everyone connected")
 	_w.gate(demo, BackendCaps.DEMO)
 	demo.show_on(false)
 	p.add_child(demo)

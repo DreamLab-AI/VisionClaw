@@ -11,6 +11,7 @@ const FORCE_ROWS := 4
 
 var mode: StateButton = null
 var spread_value: Label = null
+var motion_value: Label = null
 var fold_value: Label = null
 var fold_plus: Button = null
 var fold_minus: Button = null
@@ -51,6 +52,9 @@ func _arrange() -> Control:
 	var spread := _w.stepper("SpreadRow", "spread", "Spread", "How far apart the nodes stand")
 	spread_value = spread.get_node("Value")
 	p.add_child(spread)
+	var motion := _w.stepper("MotionRow", "motion", "Motion", "How lively the layout is: more moves faster and settles later")
+	motion_value = motion.get_node("Value")
+	p.add_child(motion)
 	var fold := _w.stepper("FoldRow", "fold", "Fold", "Gathers small groups into one node each: 0 shows all, 3 the least")
 	fold_minus = fold.get_child(1)
 	fold_value = fold.get_node("Value")
@@ -74,7 +78,7 @@ func _shape() -> Control:
 	p.add_child(shells)
 	planes = _w.state("Planes", "planes_toggle", "Sets each kind of node on a plane of its own")
 	p.add_child(planes)
-	var gap := _w.stepper("PlaneGapRow", "plane_gap", "Space between planes", "How far apart the planes are")
+	var gap := _w.stepper("PlaneGapRow", "plane_gap", "Plane spacing", "How far apart the planes are")
 	gap_value = gap.get_node("Value")
 	p.add_child(gap)
 	flat = _w.state("View", "flat_toggle", "The whole depth, or pressed flat")
@@ -128,6 +132,11 @@ func _forces() -> Control:
 
 func set_mode(text: String) -> void:
 	mode.show_value(text)
+
+
+## The dial's place, 0 to 1; negative until the server has said its numbers.
+func set_motion(at: float) -> void:
+	motion_value.text = "…" if at < 0.0 else "%d%%" % roundi(at * 100.0)
 
 
 ## `by_mode`: the layout mode itself asks for the spheres, so the switch cannot take them away.
