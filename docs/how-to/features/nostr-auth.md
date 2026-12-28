@@ -41,32 +41,11 @@ login token to store: the server checks the signature on the request itself.
 
 ## Integration Points
 
-### 4. **App.tsx Updates**
-```typescript
-// Check auth state first
-const { authenticated, isLoading, user } = useNostrAuth();
-
-// Show loading while checking auth
-if (isLoading) {
-  return <LoadingScreen message="Checking your sign-in" />;
-}
-
-// Force login if not authenticated
-if (!authenticated) {
-  return <SignInCard />;
-}
-
-// Sync auth state with settings store
-useEffect(() => {
-  if (authenticated && user) {
-    settingsStore.setAuthenticated(true);
-    settingsStore.setUser({
-      isPowerUser: user.isPowerUser,
-      pubkey: user.pubkey
-    });
-  }
-}, [authenticated, user]);
-```
+### 4. **The gate in `client/src/app/App.tsx`**
+While `useNostrAuth` is loading, the app shows `LoadingScreen`. Then, unless somebody is
+`authenticated`, it shows `SignInCard`, with a notice where a sign-in has just ended. Two cases
+skip the card (`skipAuth`): a public demo, and a development build asked to skip it. After a
+sign-in the public key and whether it is a power user are copied into the settings store.
 
 ### 5. **Request signing** (`/client/src/services/api/authInterceptor.ts`)
 `computeAuthHeaders(url, method, body)` gives a signed request
