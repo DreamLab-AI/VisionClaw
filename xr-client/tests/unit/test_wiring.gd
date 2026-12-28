@@ -151,3 +151,16 @@ func test_the_work_beams_are_sorted_with_the_graph_they_stand_in() -> void:
 	_scene._pack_volumes()
 	assert_true(_scene.agent_multi.sorting_use_aabb_center)
 	assert_eq(_scene.agent_multi.custom_aabb, graph.sort_box)
+
+
+func test_a_developer_without_a_key_is_told_so_where_the_people_would_be() -> void:
+	Refusal.standalone = false
+	var scene: Node3D = await _make_scene()
+	var pages: RefCounted = scene.hud.room_pages
+	scene._nostr_secret_hex = ""
+	scene._connect_presence()
+	scene.hud._on_connection_status(true)
+	assert_string_contains(pages.people.text, "no key of its own")
+	assert_string_contains(pages.people.text, "XR_NOSTR_SECRET")
+	scene.hud.set_room_barred("")
+	assert_string_contains(pages.people.text, "The room does not answer", "with a key, the room is the matter")

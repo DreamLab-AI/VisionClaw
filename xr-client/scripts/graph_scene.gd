@@ -3675,8 +3675,8 @@ func _say_if_keyless() -> void:
 
 # Resolve graph/presence endpoints and credentials (HeadsetConfig: the environment, else the
 # headset's own settings) and open both sockets. `XR_BACKEND_WS` is the base (scheme+host+port); the two well-known
-# paths are appended. Empty secret => anonymous graph stream / ephemeral Nostr
-# identity.
+# paths are appended. Without a key the graph stream is read unsigned and the room is not
+# entered: nothing is signed with a made-up identity.
 func _connect_from_env() -> void:
 	var base: String = _vc_base()
 	connect_to_server(
@@ -3793,7 +3793,10 @@ func _connect_presence() -> void:
 	if _presence_client.has_method("close"):
 		_presence_client.close()
 	# The room is entered with a signature, so without a key it is not knocked at.
-	if _nostr_secret_hex.strip_edges().is_empty():
+	var keyless: bool = _nostr_secret_hex.strip_edges().is_empty()
+	if hud != null and hud.has_method("set_room_barred"):
+		hud.set_room_barred(Refusal.key_notice() if keyless else "")
+	if keyless:
 		if Refusal.wearer_must_hear() and hud != null and hud.has_method("flash_notice"):
 			hud.flash_notice("You cannot see others here. " + Refusal.key_notice(), PRESENCE_NOTICE_SEC)
 		return

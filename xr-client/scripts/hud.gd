@@ -584,6 +584,11 @@ func set_room(urn: String) -> void:
 	_refresh_room_line()
 
 
+## Why this headset cannot enter a room, shown where the people would be; "" when nothing bars it.
+func set_room_barred(why: String) -> void:
+	room_pages.set_barred(why)
+
+
 ## Everybody else in the room, as "Ada, at a desk"; not `known` while the room has not said.
 func set_people(names: Array, known: bool = true) -> void:
 	_people = names

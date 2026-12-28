@@ -435,8 +435,9 @@ fn push_graph(inbox: &Arc<Mutex<VecDeque<GraphInbound>>>, ev: GraphInbound) {
 /// The close code of a server that does not accept a sign-in to a room.
 const SIGN_IN_REFUSED: u16 = 4401;
 
-/// Connect to `/ws/presence`, run the challenge/auth/joined handshake with a
-/// Nostr identity (`secret_hex` empty => ephemeral), then bridge inbound room
+/// Connect to `/ws/presence`, run the challenge/auth/joined handshake with the
+/// device's Nostr identity (without a readable `secret_hex` the session ends at once: nothing
+/// signs in its place), then bridge inbound room
 /// events / room pose frames into `inbox` and outbound local poses onto the
 /// returned channel.
 pub fn spawn_presence(
