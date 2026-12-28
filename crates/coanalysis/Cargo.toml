@@ -11,6 +11,8 @@ publish = false
 [workspace]
 
 [dependencies]
+# Search for remaining names (PROTOCOL.md section 7.3).
+aho-corasick = "1"
 # The one corpus parser (ADR-2113). By path only, with no version requirement.
 vault-core = { path = "../vault-core" }
 # Used by `src/inferred.rs` alone, for the structural subclass closure.
@@ -25,6 +27,8 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 serde_yaml = "0.9"
 sha2 = "0.10"
+# Folded tokens (PROTOCOL.md section 3).
+unicode-normalization = "0.1"
 
 [build-dependencies]
 sha2 = "0.10"

@@ -11,6 +11,8 @@ use std::sync::OnceLock;
 
 use regex::Regex;
 use serde::Deserialize;
+use unicode_normalization::char::is_combining_mark;
+use unicode_normalization::UnicodeNormalization;
 
 /// Spelling folds, applied in this order.
 const UK_US: &[(&str, &str)] = &[
@@ -93,6 +95,40 @@ pub fn norm(name: &str) -> String {
         *last = singular(last);
     }
     words.concat()
+}
+
+/// The spelling and plural folds on one lower-case `[a-z0-9]+` run.
+fn fold_token(token: &str) -> String {
+    let mut folded = token.to_owned();
+    for (pattern, replacement) in &rules().spelling {
+        if let std::borrow::Cow::Owned(changed) = pattern.replace_all(&folded, *replacement) {
+            folded = changed;
+        }
+    }
+    singular(&folded)
+}
+
+/// The folded tokens of a text (`PROTOCOL.md` section 3): NFKD, combining marks
+/// dropped, lower case, `[a-z0-9]+` runs, then the spelling and plural folds on
+/// **every** token. [`norm`] folds only the last word's plural and does not
+/// decompose characters.
+///
+/// ```
+/// use coanalysis::names::fold_tokens;
+/// assert_eq!(fold_tokens("Café Colours & Widgets"), ["cafe", "color", "widget"]);
+/// ```
+#[must_use]
+pub fn fold_tokens(text: &str) -> Vec<String> {
+    let plain: String = text
+        .nfkd()
+        .filter(|c| !is_combining_mark(*c))
+        .flat_map(char::to_lowercase)
+        .collect();
+    rules()
+        .word
+        .find_iter(&plain)
+        .map(|m| fold_token(m.as_str()))
+        .collect()
 }
 
 /// An unordered pair of titles, smaller first.
@@ -228,6 +264,32 @@ mod tests {
         assert_eq!(norm("wisent"), "wisent");
         // Only the last word is made singular.
         assert_eq!(norm("Frogs Ponds"), "frogspond");
+    }
+
+    #[test]
+    fn fold_tokens_folds_every_token_and_decomposes() {
+        // `norm` keeps the first plural and drops the accented letter.
+        assert_eq!(norm("Frogs Ponds"), "frogspond");
+        assert_eq!(fold_tokens("Frogs Ponds"), ["frog", "pond"]);
+        assert_eq!(norm("Zörb"), "zrb");
+        assert_eq!(fold_tokens("Zörb"), ["zorb"]);
+        assert_eq!(
+            fold_tokens("Zo\u{308}rb \u{fb01}ns x²"),
+            ["zorb", "fin", "x2"]
+        );
+        assert_eq!(
+            fold_tokens("organised analysed behaviours, Policies' glass: a B"),
+            [
+                "organized",
+                "analyzed",
+                "behavior",
+                "policy",
+                "glass",
+                "a",
+                "b"
+            ]
+        );
+        assert!(fold_tokens("— …").is_empty());
     }
 
     #[test]
