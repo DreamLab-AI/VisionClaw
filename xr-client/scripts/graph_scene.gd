@@ -2185,6 +2185,9 @@ func _tick_volumes(delta: float) -> void:
 	if ov != null and graph_root != null and ov.content != null and ov.content.is_inside_tree():
 		graph_root.global_transform = ov.content.global_transform
 		_graph_scale = maxf(_uniform_scale(graph_root.global_transform), 1.0e-6)
+		if agent_multi != null:
+			# The margin is in graph units and widens the cull box evenly, so the sort centre stays.
+			agent_multi.extra_cull_margin = BEAM_CULL_M / _graph_scale
 	_place_cloud_root()
 
 
@@ -4567,6 +4570,8 @@ func _update_lod() -> void:
 # World metres per graph unit in GraphRoot (the overlay volume's Content scale);
 # label reach, beam radius and query planes compensate for it.
 var _graph_scale: float = 1.0
+## World metres a travelling agent may stand outside its graph's box with its beam still drawn.
+const BEAM_CULL_M := 3.0
 
 
 # Linear-interpolated percentile (q in [0,1]) of an unsorted float array. Used to

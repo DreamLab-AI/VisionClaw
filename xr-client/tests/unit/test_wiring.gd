@@ -164,3 +164,19 @@ func test_a_developer_without_a_key_is_told_so_where_the_people_would_be() -> vo
 	assert_string_contains(pages.people.text, "XR_NOSTR_SECRET")
 	scene.hud.set_room_barred("")
 	assert_string_contains(pages.people.text, "The room does not answer", "with a key, the room is the matter")
+
+
+# An agent setting off can stand metres outside a small graph's box.
+func test_a_beam_is_not_culled_metres_outside_its_graph() -> void:
+	var scene: Node3D = await _make_scene()
+	scene.set_physics_process(false)
+	var sorted_by := AABB(Vector3(1, 2, 3), Vector3(4, 5, 6))
+	scene.agent_multi.custom_aabb = sorted_by
+	var seen: Array[float] = []
+	for size: float in [1.0, 0.25]:
+		scene._arrangement.scale = Vector3.ONE * size
+		scene._tick_volumes(0.0)
+		assert_almost_eq(scene.agent_multi.extra_cull_margin * scene._graph_scale, 3.0, 1e-4, "3 m at any scale")
+		seen.append(scene.agent_multi.extra_cull_margin)
+	assert_gt(seen[1], seen[0] * 3.0, "and it follows the scale")
+	assert_eq(scene.agent_multi.custom_aabb, sorted_by, "the box it is sorted by is left alone")
