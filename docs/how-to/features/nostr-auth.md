@@ -1,13 +1,13 @@
 ---
 title: Nostr Authentication Implementation
-description: VisionClaw client now enforces Nostr authentication before allowing access to the application. All API requests and WebSocket connections include the user's authentication token and pubkey.
+description: VisionClaw client now enforces Nostr authentication before allowing access to the application. Each API request and WebSocket connection is signed with the person's Nostr key.
 category: how-to
 tags:
   - tutorial
   - api
   - api
   - frontend
-updated-date: 2025-12-18
+updated-date: 2026-12-28
 difficulty-level: intermediate
 ---
 
@@ -15,7 +15,8 @@ difficulty-level: intermediate
 # Nostr Authentication Implementation
 
 ## Overview
-VisionClaw client now enforces Nostr authentication before allowing access to the application. All API requests and WebSocket connections include the user's authentication token and pubkey.
+VisionClaw client now enforces Nostr authentication before allowing access to the application. Each API request and WebSocket connection is signed with the person's Nostr key (NIP-98). There is no
+login token to store: the server checks the signature on the request itself.
 
 ## Components Implemented
 
@@ -67,19 +68,14 @@ useEffect(() => {
 }, [authenticated, user]);
 ```
 
-### 5. **Settings API Updates** (`/client/src/api/settingsApi.ts`)
-All API endpoints now include Authorization header:
-```typescript
-const getAuthHeaders = () => {
-  const token = nostrAuth.getSessionToken();
-  return token ? { Authorization: `Bearer ${token}` } : {};
-};
-
-// Applied to all endpoints:
-axios.get('/api/settings/all', { headers: getAuthHeaders() })
-axios.put('/api/settings/physics', data, { headers: getAuthHeaders() })
-// ... and all other endpoints
-```
+### 5. **Request signing** (`/client/src/services/api/authInterceptor.ts`)
+`computeAuthHeaders(url, method, body)` gives a signed request
+`Authorization: Nostr <signed event>`, made for that address, method and body by
+`nostrAuthService.signRequest`: with the entered key, or with a session key bound to the
+extension's key (ADR-2205), or by the extension itself for the requests that need the real
+signer. A development build sends `Authorization: Bearer dev-session-token` instead, which a
+server accepts only under the conditions in
+[Identity and authority](../../IDENTITY-authority-chain.md#dev-auth-triple-gate).
 
 ### 6. **WebSocket Service Updates** (`/client/src/services/WebSocketService.ts`)
 The client signs the upgrade itself (NIP-98, in a `nostr.<base64url>`
@@ -97,32 +93,31 @@ subprotocol); no token goes into the address. See the
 2. **No auth found** → Shows the sign-in card
 3. **User clicks "Sign in with your signing extension"** → Extension prompts; or enters a key
 4. **Auth successful** → User info synced, app initializes normally
-5. **All API calls** → Include `Authorization: Bearer {token}` header
+5. **All API calls** → Signed, one signature for each request
 6. **WebSocket connects** → Signs its upgrade
 
 ## Error Handling
 
 - **No NIP-07 Extension**: The card says so; install one and reload, or use a key
 - **Login Rejected**: Shows error message, allows retry
-- **Session Expired**: Auth service detects and shows login screen
-- **API 401 Errors**: Will trigger logout and return to login screen
+- **Extension switched to another account**: The sign-in ends and the card says why
+- **Session key expired** (401 `session_key_expired`): The client binds a new one and sends the request again
 
 ## Security Features
 
-- Token stored in localStorage (nostr_session_token)
-- Token included in all API requests via Authorization header
+- No login token is stored. `nostr_user` in localStorage notes who signed in, so that a reload can ask them to sign again
+- An entered key stays in the memory of the tab
+- Each signature names the address and method, and the server accepts it once (ADR-2002)
 - WebSocket authenticated by a signed upgrade
-- Pubkey included with all authenticated requests
-- Session verification on app startup
 
-## Backend Integration
+## What the server does
 
-The backend must:
-1. Accept `Authorization: Bearer {token}` headers on all endpoints
-2. Verify token validity and extract pubkey
-3. Accept WebSocket upgrades signed for one of its own addresses
-4. Handle `authenticate` WebSocket message with `{token, pubkey}`
-5. Associate all requests/connections with the authenticated pubkey
+1. Verifies `Authorization: Nostr <signed event>` on each request and takes the public key from it
+2. Accepts WebSocket upgrades signed for one of its own addresses
+3. Accepts an `authenticate` message carrying a signed event (`{type, event}`)
+
+Bearer session tokens from the former login route are off unless the operator sets
+`VISIONCLAW_LEGACY_SESSIONS`.
 
 ## File Paths
 
@@ -135,7 +130,7 @@ The backend must:
 
 ### Modified Files
 - `/client/src/app/App.tsx` - Added auth gate
-- `/client/src/api/settingsApi.ts` - Added auth headers
+- `/client/src/services/api/authInterceptor.ts` - Signs each request
 - `/client/src/services/WebSocketService.ts` - Added auth to WS
 - `/client/src/store/settingsStore.ts` - Already had auth state (no changes needed)
 
@@ -149,17 +144,8 @@ To test the implementation:
 5. Click "Login with Nostr"
 6. Approve signature in extension
 7. App should load normally
-8. Check Network tab - all API requests have Authorization header
-9. Check WebSocket connection - includes token parameter
-
-## Next Steps for Backend
-
-The backend needs to implement:
-1. Token verification middleware for REST endpoints
-2. WebSocket authentication handler
-3. User-specific settings storage (keyed by pubkey)
-4. Per-user filter preferences
-5. Session management and token expiration
+8. Check Network tab - API requests carry `Authorization: Nostr …`
+9. Check the WebSocket upgrade - a `nostr.…` subprotocol, and no token in the address
 
 ---
 
