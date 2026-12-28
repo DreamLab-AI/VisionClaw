@@ -8,15 +8,18 @@
 //   4. a connection that drops leaves the other's hold alone;
 // and measures how much later the second person sees a movement than the first one does.
 //
-// It MOVES NODES on the server it is pointed at. Use a server with test data.
+// It MOVES NODES on the server it is pointed at and does not put them back. Use a server with test
+// data. To see whether a hold is still there, the hand that has it says nothing for a second: a
+// message would take the node again, and a hold ends by itself only after two seconds.
 //
 //   node scripts/two-user-drag-acceptance.mjs --url ws://HOST:PORT/wss [options]
 //
 //   --token T --pubkey P       the first person's session (default: dev-mode authenticate)
-//   --token-b T --pubkey-b P   the second person's (default: the same as the first)
+//   --token-b T --pubkey-b P   the second person's (default: one person with two connections)
 //   --distance U               how far each node is dragged (default 100)
 //   --tolerance U              how far from the hand a held node may be seen (default 1)
 //   --max-delay-ms MS          budget for the second person's delay, median (default 250)
+//   --max-gap-ms MS            longest time without a new position while a hand moves (default 500)
 //   --ws-module PATH           path to the `ws` package (default: client/node_modules/ws)
 //
 // Exit code 0 = every check passed, 1 = a check failed, 2 = could not run.
@@ -26,7 +29,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { Client, firstLoad, now, sleep } from './lib/drag-client.mjs';
-import { arrivals, delays, distance, median } from './lib/shared-motion.mjs';
+import { arrivals, delays, distance, longestGap, median } from './lib/shared-motion.mjs';
 
 const text = { type: 'string' };
 const { values: args } = parseArgs({
@@ -35,6 +38,7 @@ const { values: args } = parseArgs({
     distance: { ...text, default: '100' },
     tolerance: { ...text, default: '1' },
     'max-delay-ms': { ...text, default: '250' },
+    'max-gap-ms': { ...text, default: '500' },
   },
 });
 if (!args.url) {
@@ -44,6 +48,7 @@ if (!args.url) {
 const reach = Number(args.distance);
 const tolerance = Number(args.tolerance);
 const maxDelay = Number(args['max-delay-ms']);
+const maxGap = Number(args['max-gap-ms']);
 const PERIOD_MS = 1000 / 60;
 
 let failed = false;
@@ -61,6 +66,10 @@ class Hand {
     this.at = this.from;
     this.sent = []; // {t, at}
     this.tell('nodeDragStart');
+    this.goOn();
+  }
+
+  goOn() {
     this.timer = setInterval(() => this.tell('nodeDragUpdate'), PERIOD_MS);
   }
 
@@ -89,6 +98,25 @@ class Hand {
     this.stop();
     this.client.send({ type: 'nodeDragEnd', data: { nodeId: this.node } });
   }
+}
+
+/**
+ * After `event` the node is in `hand` and stays there while the hand says nothing. With `takesOver`
+ * the hand first goes on for a moment: a server may give it the node only now.
+ */
+async function outlives(name, people, hand, event, takesOver = false) {
+  if (!takesOver) hand.stop();
+  event();
+  if (takesOver) await sleep(300);
+  hand.stop();
+  const seen = people.map((p) => p.log.length);
+  await sleep(1000);
+  const off = people.map((p, i) => {
+    const later = arrivals(p.log.slice(seen[i]), hand.node).map((s) => distance(s.at, hand.at));
+    return Math.max(distance(p.pos.get(hand.node), hand.at), ...later);
+  });
+  hand.goOn();
+  check(name, off.every((d) => d <= tolerance), people.map((p, i) => `${p.name} up to ${off[i].toFixed(2)} off`).join(', '));
 }
 
 /** Both people see `hand`'s node where the hand is. */
@@ -121,7 +149,9 @@ try {
   // 1. A node each.
   let a = new Hand(A, middle);
   let b = new Hand(B, far);
+  const begun = now();
   await Promise.all([a.move([reach, 0, 0]), b.move([0, reach, 0])]);
+  const arrived = now();
   await sleep(1000);
   together("the first person's node is where their hand is, for both", both, a);
   together("the second person's node is where their hand is, for both", both, b);
@@ -131,32 +161,34 @@ try {
   check('the other person sees a movement in time', other.length > 0 && median(other) <= maxDelay,
     `median from hand to own screen ${shown(own)}, to the other's ${shown(other)}, ${other.length} positions`);
 
+  const gaps = both.map((p) => Math.max(...[middle, far].map((n) => longestGap(arrivals(p.log, n), begun, arrived))));
+  check('both see the nodes move all the way', gaps.every((gap) => gap <= maxGap),
+    both.map((p, i) => `${p.name} at most ${gaps[i].toFixed(0)} ms without a new position`).join(', '));
+
   // 2. One lets go.
-  b.open();
-  await sleep(1000);
-  together("the first hold outlives the second person's release", both, a);
+  await outlives("the first hold outlives the second person's release", both, a, () => b.open());
 
   // 3. The same node: the second person takes it too, a little beside the first.
   b = new Hand(B, middle);
   await b.move([0, reach / 2, 0], 500);
-  await sleep(1000);
+  await sleep(500);
+  const settled = A.log.length;
+  await sleep(1500);
   const apart = distance(A.pos.get(middle), B.pos.get(middle));
   const hands = distance(a.at, b.at);
   console.log(`INFO  two hands ${hands.toFixed(0)} apart on one node: the screens differ by ${apart.toFixed(2)}`);
-  const jumps = arrivals(A.log, middle).slice(-60).map((s) => distance(s.at, a.at) < distance(s.at, b.at));
+  const jumps = arrivals(A.log.slice(settled), middle).map((s) => distance(s.at, a.at) < distance(s.at, b.at));
   const turns = jumps.filter((near, i) => i > 0 && near !== jumps[i - 1]).length;
   check('a node with two hands stays with one of them', turns === 0, `${turns} changes of hand in ${jumps.length} positions`);
-  a.open();
-  await sleep(1000);
-  together('when one lets go, it stays with the other', both, b);
+  await outlives('when one lets go, it stays with the other', both, b, () => a.open(), true);
 
   // 4. A connection drops.
   a = new Hand(A, far);
   await a.move([0, 0, reach], 500);
-  b.stop();
-  B.ws.terminate();
-  await sleep(1500);
-  together('a dropped connection leaves the other hold alone', [A], a);
+  await outlives('a dropped connection leaves the other hold alone', [A], a, () => {
+    b.stop();
+    B.ws.terminate();
+  });
   a.open();
   await sleep(200);
 } catch (error) {

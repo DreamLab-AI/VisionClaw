@@ -32,3 +32,9 @@ export function delays(sent, seen, eps = 0.01) {
   }
   return out;
 }
+
+/** The longest time without a new position between `from` and `to`, their ends included. */
+export function longestGap(seen, from, to) {
+  const times = [from, ...seen.map((s) => s.t).filter((t) => t > from && t < to), to];
+  return Math.max(...times.slice(1).map((t, i) => t - times[i]));
+}
