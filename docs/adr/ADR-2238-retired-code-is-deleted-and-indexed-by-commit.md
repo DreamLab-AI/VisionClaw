@@ -364,3 +364,9 @@ files. Every commit and path above was resolved with `git cat-file -e`.
 | Settings of a user in a YAML file each (`UserSettings`, `/app/user_settings`), which nothing read | `src/models/user_settings.rs`, last in `668755f40` | the caller's own layer of the settings store (`sqlite_settings_repository.rs`) |
 | Pins kept by the graph worker (`pinnedNodeIds`, `pinNode`, `unpinNode`), which nothing set | `client/src/features/graph/workers/`, last in `668755f40` | pins are the server's (`client/src/features/graph/pins/pinStore.ts`, ADR-2169) |
 | The actor for constraints as a set of the domain's own kinds (`ConstraintActor`: `ClearConstraints`, `GetConstraintStatistics`), and the sending of the constraint settings to it | `src/actors/gpu/constraint_actor.rs`, `src/actors/gpu/physics_supervisor.rs`, `src/settings/api/settings_routes.rs`, last in `7f1dc6b4a` | nothing else reached it, and it refused the settings, which are detail levels and hold no constraint. `ForceComputeActor` writes the constraints (ADR-2173). Detail levels for constraints were never built; `/api/settings/constraints` keeps the values |
+
+### Voice conversation context, 2026-12-28 (at `32eec5b97`)
+
+| What it was | Where | Now |
+|---|---|---|
+| A second entry for a typed or spoken command that kept the conversation (`process_voice_command`), the readers of what it kept (`get_conversation_context`, `session_needs_follow_up`), and the per-session context behind them: turns, pending operations and follow-ups (`VoiceContextManager`) | `src/services/speech_service.rs`, `src/services/voice_context_manager.rs` | nothing called them, so nothing was ever kept. Spoken commands are read where the recogniser's text arrives (`SpeechService`, `is_voice_command` then `execute_voice_command`). A conversation that spans turns starts again from that place, with the speaker's identity on every turn |

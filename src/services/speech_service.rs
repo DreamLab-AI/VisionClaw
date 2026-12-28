@@ -19,7 +19,6 @@ use crate::services::speech_recogniser::{Patience, Recogniser};
 use crate::services::speech_upload;
 use crate::services::spoken_reply::{self, Silent, MAX_REPLY_TIME};
 use crate::services::voice_authority::{authorise, VoiceAction};
-use crate::services::voice_context_manager::VoiceContextManager;
 use crate::types::speech::{
     STTProvider, SpeechAudio, SpeechCaller, SpeechCommand, SpeechOptions, TTSProvider, Transcript,
     TranscriptionOptions,
@@ -96,8 +95,6 @@ pub struct SpeechService {
 
     http_client: Arc<Client>,
 
-    context_manager: Arc<VoiceContextManager>,
-
     recogniser: Recogniser,
 }
 
@@ -135,7 +132,6 @@ impl SpeechService {
             audio_tx,
             transcription_tx,
             http_client,
-            context_manager: Arc::new(VoiceContextManager::new()),
             recogniser: Recogniser::new(speech_recogniser_url(process_env), Patience::default()),
         };
 
@@ -790,52 +786,6 @@ impl SpeechService {
             text: text.to_string(),
             spoken: false,
         }
-    }
-
-    pub async fn process_voice_command(
-        &self,
-        text: String,
-        caller: &SpeechCaller,
-    ) -> VisionClawResult<String> {
-        let session_id = Uuid::new_v4().to_string();
-
-        if Self::is_voice_command(&text) {
-            if let Ok(voice_cmd) = VoiceCommand::parse(&text, session_id) {
-                let response = Self::execute_voice_command(voice_cmd.clone(), caller).await;
-
-                let _ = self
-                    .context_manager
-                    .add_conversation_turn(
-                        &voice_cmd.session_id,
-                        text,
-                        response.clone(),
-                        Some(voice_cmd.parsed_intent),
-                    )
-                    .await;
-
-                let contextual_response = self
-                    .context_manager
-                    .generate_contextual_response(&voice_cmd.session_id, &response)
-                    .await;
-
-                Ok(contextual_response)
-            } else {
-                Ok("Sorry, I couldn't understand that command.".to_string())
-            }
-        } else {
-            Ok("That doesn't appear to be a voice command.".to_string())
-        }
-    }
-
-    pub async fn get_conversation_context(
-        &self,
-        session_id: &str,
-    ) -> Option<crate::actors::voice_commands::ConversationContext> {
-        self.context_manager.get_context(session_id).await
-    }
-
-    pub async fn session_needs_follow_up(&self, session_id: &str) -> bool {
-        self.context_manager.needs_follow_up(session_id).await
     }
 
     fn is_voice_command(text: &str) -> bool {

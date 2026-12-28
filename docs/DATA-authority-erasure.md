@@ -99,8 +99,8 @@ SQLite databases (the five below, `shares.sqlite3` included since 2026-11-06) in
 
 ### Speech: what is kept, logged and sent out
 
-- **Kept.** VisionClaw writes no audio and no transcript to disk. Turns of a voice
-  session are held in memory until the session expires (`voice_context_manager.rs`).
+- **Kept.** VisionClaw writes no audio and no transcript to disk, and keeps no
+  turns of a voice session.
 - **Logged.** The kind of a spoken command and its length, never its words
   (`describe_intent`, `src/services/speech_service.rs`).
 - **Sent out.** Audio goes to the configured recogniser: the Whisper service by
