@@ -38,6 +38,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 **Proposals and approvals**
 
 - For now, new proposals carry no expiry and no approval case closes for its age. A proposal already sent with one keeps it.
+  Unanswered cases keep their place, so a full queue proposes nothing new.
 - An approved draft is not written over a page that is already on the base branch; the case ends with that reason.
 - An approval is kept and tried again when the corpus repository cannot be reached or refuses for a passing reason. It was marked
   failed before.
