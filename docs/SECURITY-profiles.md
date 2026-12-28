@@ -1,9 +1,10 @@
 ---
 title: Security Profiles & Flag Matrix
 doc_id: VC-SECURITY
-version: 0.1.20
+version: 0.1.21
 status: draft-for-ratification
 changelog:
+  - "0.1.21 (2026-12-28): the start checks the two pins it skipped: a declared profile needs `APP_ENV=production` and keeps `personal-context` out of the memory cloud. The profile is judged before any store is opened."
   - "0.1.20 (2026-12-25): a task spoken in a headset is proposed and confirmed at the server, and signed by the person (ADR-2262, proposed)."
   - "0.1.19 (2026-12-26): a decision must be signed unless the setting says no, and the proxy keeps the port on every route (ADR-2274); three questions are answered."
   - "0.1.18 (2026-12-26): the questions that wait for the owner are listed, with their register ids. No rule changed."
@@ -236,7 +237,7 @@ Each profile is an **exact** flag set. Anything not listed takes its code defaul
 | `RBAC_GATE_MODE=report` in release without `RBAC_REPORT_MODE_ACK=<today UTC>` | Would silently disable `/api` auth | Refuses to activate, falls back to enforce, `rbac_gate.rs:96-111` |
 | `RBAC_ALLOW_OWNERLESS=0` with no `RBAC_OWNER_PUBKEY` and no prior Owner | Permanent lockout / unmanageable RBAC | Refuses to start (`PermissionDenied`), `src/main.rs:746-768` |
 | `RBAC_PUBLIC_READS=1` with `PUBKEY_VISIBILITY_FILTER=0` | Anonymous reads *and* private nodes on the wire = full data disclosure | **Machine-enforced — ADR-2043** (2026-09-05): an unconditional rule in `evaluate_effective_profile` (`src/config/security_profile.rs:422`) keyed on the pair itself, so it fires whether or not a profile is declared. Before ADR-2043 this pair was caught only *indirectly* — it matches no named profile, so it raised `ProfileDrift` when a profile was declared but merely classified as `Unnamed` when none was, and `Unnamed` is not itself fatal |
-| `APP_ENV` unset in a public deployment | Skips strict env validation and CORS lockdown (`main.rs:72-90,957`) | Not enforced; profiles pin `APP_ENV=production` |
+| `APP_ENV` unset in a public deployment | Skips strict env validation and CORS lockdown (`main.rs:72-90,957`) | Under a declared profile a release build refuses to start unless `APP_ENV` is exactly `production` (ADR-2038). A release build with no profile declared is refused anyway |
 
 ## Known divergences & open items
 
@@ -332,11 +333,10 @@ Nothing below has been changed on an assumption; an answer names the record that
 5. `RBAC_PUBLIC_READS=1` and `PUBKEY_VISIBILITY_FILTER=0` must never coexist in a
    deployed profile (full-disclosure combination). Enforced at boot by ADR-2043
    as an unconditional rule, independent of whether a profile is declared.
-6. The security profile is asserted **before the listener binds**
-   (`assert_effective_profile_or_exit`, `src/main.rs:905`, called from the block
-   at `:900-910`, ahead of `HttpServer::new` at `:948` and `.bind()` at `:1103`).
-   A production artefact with any finding exits 2 rather than serving a request
-   (ADR-2038).
+6. The security profile is asserted **before any store is opened or the listener binds**
+   (`assert_effective_profile_or_exit`, called from `main` once the data directory is claimed).
+   A production artefact with any finding exits 2 (ADR-2038). Every row of the profile table
+   is checked, `APP_ENV` and `MEMORY_CLOUD_EXCLUDE_NAMESPACES` included.
 7. Every `/api/memory-cloud*` endpoint, health included, requires a
    **NIP-98-signed power user** (Admin role or a `POWER_USER_PUBKEYS` key)
    regardless of `RBAC_PUBLIC_READS` and `DEV_AUTH_LOOPBACK` (a header-chosen

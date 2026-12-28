@@ -1,10 +1,11 @@
 ---
 title: Data Authority & Erasure
 doc_id: VC-DATA
-version: 0.2.17
+version: 0.2.18
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.2.18 (2026-12-28): a restore compares the provenance graph with the dump, statement by statement (ADR-2103)."
   - "0.2.17 (2026-12-25): the words of a recording reach no agent, voice loop or Jev (ADR-2262, decision 15, proposed). No invariant changed."
   - "0.2.16 (2026-12-26): the controls to delete a pod or a file in it are gone, and saved views stay where they are (ADR-2274)."
   - "0.2.15 (2026-12-26): the questions that wait for the owner are listed, with their register ids. No rule changed."
@@ -444,4 +445,5 @@ usable run exists, or when a run is older than the corpus:
 After a restore, the provenance graph is still append-only: `provenance_stays_append_only_after_a_restore`
 (`crates/visionclaw-backup/tests/restore_roundtrip.rs`) restores a store that holds the server writer's records,
 checks the graph is identical, replays an old record without effect, and appends a new one. That is a test
-on a small synthetic store, not a check the tool makes on the live one; the tool compares the total quad count.
+on a small synthetic store. Every restore also compares the whole provenance graph with the dump, statement by
+statement, and the total quad count with the manifest (`crates/visionclaw-backup/src/oxigraph_dump.rs`).

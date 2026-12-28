@@ -464,8 +464,9 @@ failures retried under exponential backoff) is described in the provenance and b
 ## 9. Solid pod overlay
 
 Solid pods are a **personal overlay**, not a replacement for the triple store. They serialise
-graph fragments using the same `vf:` vocabulary in Turtle, so approved ontology contributions
-sync back into `vfg:ontology` as `owl:Class` resources. WebID profiles and
+graph fragments using the same `vf:` vocabulary in Turtle. Nothing reads a contribution in a pod
+back into the graph or the corpus: a change to the corpus goes through `vault propose`, a signed
+decision and `vault apply` (ADR-2116, ADR-2234). WebID profiles and
 draft contributions remain pod-local; agents' memory is in RuVector, not in a pod. See
 [Solid sidecar architecture](../explanation/solid-sidecar-architecture.md) and
 [URN ↔ Solid mapping](urn-solid-mapping.md).
@@ -475,7 +476,6 @@ draft contributions remain pod-local; agents' memory is in RuVector, not in a po
 | WebID / profile, inbox | Yes | No |
 | Preferences | No: SQLite, by public key | No |
 | Ontology contributions (draft) | Yes | No |
-| Ontology contributions (approved) | Archived | Yes — `owl:Class` |
 | Graph node RDF | Overlay | Canonical |
 
 ---

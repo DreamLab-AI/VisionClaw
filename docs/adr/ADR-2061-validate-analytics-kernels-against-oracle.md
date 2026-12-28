@@ -436,7 +436,7 @@ nothing on the real graph takes 89 ms instead of 61 (Leiden, best of five on a b
 
 **Differs**
 
-- No test asserts the bar for LOF, the exact set above the 95th percentile. The remaining test looks at the first place only. (VC-CHECKS-PROMISED-NOT-RUN)
+- No test asserts the bar for LOF, the exact set above the 95th percentile. The remaining test looks at the first place only. (VC-CHECKS-PROMISED-NOT-RUN) **Settled on 2026-12-28:** the staged test compares the whole set, and `scripts/gpu-physics-gate.sh` runs these tests. The comparison was not run on a GPU that day.
 
 The decision is not changed by this note. The ids are rows of the open-work register.
 

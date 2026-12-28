@@ -42,12 +42,14 @@ Introduce `VISIONCLAW_DEV_MODE` — a **peer-agnostic** full bypass. When active
 `verify_access` returns an authenticated dev-admin principal
 (`DEV_MODE_PUBKEY = "dev-mode-local-admin"`) for **every** request with no NIP-98
 signature, dev-token header, or peer-origin check, granting any required
-`AccessLevel` (incl. WriteGraph/Admin). The same grant is mirrored at the two
+`AccessLevel` (incl. WriteGraph/Admin). The same grant is mirrored at the
 auth decision points that do not route through `verify_access`: the settings
-`FromRequest` extractor (`try_dev_bypass`) and the WebSocket `authenticate`
+`FromRequest` extractor (`try_dev_bypass`), the graph WebSocket `authenticate`
 handler (which grants `is_power_user` when the client sends its `authenticate`
-frame — the Godot client always does — so the owner's private nodes render and
-WS-side writes are ungated). The REST 403-ing HUD buttons (layout-DAG, 3D-view,
+frame — the Godot client always does — so WS-side writes are ungated), the speech
+socket's `authenticate` and the memory cloud's `require_power_user`. The owner's
+private nodes do **not** render under the bypass: the visibility filter keeps a
+private node only for the key that owns it, and the bypass principal is not that key. The REST 403-ing HUD buttons (layout-DAG, 3D-view,
 node drag) are covered by the `verify_access` return *unconditionally*; the WS
 grant is not on the critical path for them.
 
@@ -154,8 +156,8 @@ compile-gate, the release boot-refusal, the dev-service-only scoping and the
 
 **Differs**
 
-- Under the bypass the owner's private nodes do not render: the visibility filter goes by the owner's key alone (`visibility_filter.rs:131`) and the bypass has a key of its own. (VC-RECORDS-WORDING)
-- There are more than two places that grant the bypass by themselves; the speech socket and the memory cloud do too. (VC-RECORDS-WORDING)
+- Under the bypass the owner's private nodes do not render: the visibility filter goes by the owner's key alone (`visibility_filter.rs:131`) and the bypass has a key of its own. (VC-RECORDS-WORDING) **Wording corrected on 2026-12-28.**
+- There are more than two places that grant the bypass by themselves; the speech socket and the memory cloud do too. (VC-RECORDS-WORDING) **Wording corrected on 2026-12-28.**
 
 The decision is not changed by this note. The ids are rows of the open-work register.
 

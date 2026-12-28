@@ -25,9 +25,9 @@ Under public reads a signed-out visitor may read the graph, but `/wss` refuses t
 On a page without shared memory (not cross-origin isolated) even that answer was not drawn, because the renderer waited for a stream frame.
 
 ## Decision
-- While the stream is down, the desktop client asks `GET /api/graph/data?positions_only=true` after a load, 5, 15, 40 and 100 seconds after the answer before. It never asks more than four times for one load.
+- While the stream is down, the desktop client asks `GET /api/graph/data?positions_only=true` after a load, 5, 15, 40 and 100 seconds after the answer before. There are four such steps for one load; a request that failed while the browser was offline, or that was interrupted, is repeated within its step.
 - `positions_only=true` answers the caller's nodes without edges or metadata, behind the same visibility gate and in the same shape. The repeat sends no population or node filter, so that no held node is left behind. It is not retried at once when it fails.
-- It stops early when the server reports a measured settled layout, when nodes moved on average no more than 2% of their mean distance from the centre between two answers, when the stream is up, or when the read is refused (401, 403). "Settled" with zero counters is not a measurement: the server may say so when it has no physics telemetry.
+- It stops early when the server reports a measured settled layout, when a measured answer shows that nodes moved, on average by no more than 2% of their mean distance from the centre, since the one before (no movement at all, or an unmeasured answer, does not stop it), when the stream is up, or when the read is refused (401, 403). "Settled" with zero counters is not a measurement: the server may say so when it has no physics telemetry.
 - It waits while the tab is hidden, and after a failure without an HTTP answer while the browser is offline. `navigator.onLine` alone is not trusted. It does not ask when asking would open the signer's prompt.
 - A repeated answer only moves nodes the client already holds, matched by id and label. It adds, removes and filters nothing. A later full load moves held nodes the same way. A camera the user has not touched since its last fit follows.
 - When the stream is up it owns positions; a late REST answer is dropped. Once a look has found the stream up, a later drop does not start the follow again: the visitor holds positions from the stream, the socket reconnects by itself, and every client asking at once when a server drops them all would add load at the worst moment. The next graph load starts a new follow if the stream is still down.
@@ -51,8 +51,8 @@ On a page without shared memory (not cross-origin isolated) even that answer was
 
 **Differs**
 
-- Four is the number of steps, not of requests: one that failed offline or was interrupted is repeated. (VC-RECORDS-WORDING)
-- It does not stop early when nothing moved at all or movement is not measured. Tests pin that on purpose. (VC-RECORDS-WORDING)
+- Four is the number of steps, not of requests: one that failed offline or was interrupted is repeated. (VC-RECORDS-WORDING) **Wording corrected on 2026-12-28.**
+- It does not stop early when nothing moved at all or movement is not measured. Tests pin that on purpose. (VC-RECORDS-WORDING) **Wording corrected on 2026-12-28.**
 
 The decision is not changed by this note. The ids are rows of the open-work register.
 

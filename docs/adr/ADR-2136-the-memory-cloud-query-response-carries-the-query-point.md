@@ -32,8 +32,9 @@ building the snapshot.
   order, so a sampled row's vector maps onto that row's position bit for bit.
 - **The wire gains one optional field.** `POST /api/memory-cloud/query` responds with
   `query.position: [x, y, z] | null` in the snapshot's cloud coordinates: the embedded query
-  projected with that snapshot's basis and scale. It is `null` for an empty snapshot or a
-  dimension mismatch, and never an error. Requests are unchanged. The field is additive: older
+  projected with that snapshot's basis and scale. It is `null` for an empty snapshot. An
+  embedder whose dimension differs from the sidecar's fails the whole query with an embedder
+  error, before any position is sought. Requests are unchanged. The field is additive: older
   clients ignore it, and the headset reads its absence as "no point".
 - **The headset route starts at the point.** With a position, `memory_query::sidecar_route`
   builds query point → sampled hits in rank order (`RouteFrame::origin`). One sampled hit is
@@ -134,7 +135,7 @@ uses `☐`. The HP benchmark query route, with half its 49 hits as ghosts, holds
 
 **Differs**
 
-- An embedder of another dimension fails the whole query, instead of leaving the position empty (`memory_cloud_service.rs:633`). (VC-RECORDS-WORDING)
+- An embedder of another dimension fails the whole query, instead of leaving the position empty (`memory_cloud_service.rs:633`). (VC-RECORDS-WORDING) **Wording corrected on 2026-12-28.**
 
 The decision is not changed by this note. The ids are rows of the open-work register.
 

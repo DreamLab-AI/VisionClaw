@@ -27,10 +27,10 @@ acceptance_boundary: committed H1 result and machine-readable gate summary revie
 - The owner is preparing an Innovate UK application (Efficient, Structured and Controllable AI Systems, theme 4: geometric, equivariant and physics-structured learning, entering at TRL 1 to 3). That competition rejects work without a named baseline, numeric targets and a falsifiable hypothesis, and it excludes "routine GNN application".
 
 ## Decision
-- **The learned force law.** Each relation type `r` gets its own learned stiffness `κ_r ≥ 0`, rest length `L_r`, axial offset `h_r` with weight `μ_r ≥ 0` (for directed relations such as `is-a`), and bias `b_r`. Positions and these parameters are trained jointly by maximising the logistic likelihood of the recorded triples against negatively sampled corruptions. The negative gradient of each edge term is a spring force toward `L_r` plus an axial force toward `h_r`, so the trained model is itself a typed spring network.
+- **The learned force law.** Each relation type `r` gets its own learned stiffness `κ_r ≥ 0`, rest length `L_r`, axial offset `h_r` with weight `μ_r ≥ 0` (applied to every relation; it is meant for directed ones such as `is-a`), and bias `b_r`. Positions and these parameters are trained jointly by maximising the logistic likelihood of the recorded triples against negatively sampled corruptions. The negative gradient of each edge term is a spring force toward `L_r` plus an axial force toward `h_r`, so the trained model is itself a typed spring network.
 - **Proof comes first, offline, under a preregistration.** The work lives in the standalone crate `crates/relational-field`, which has its own `[workspace]` table and never touches the main lockfile. Its hypothesis, arms, pair-level splits, metrics and pass/fail thresholds are fixed in `crates/relational-field/PREREGISTRATION.md`, committed (`422f78b80`, 18:05:42Z; deviation D1 in `f3e040b10`) before any experiment code or result existed. A threshold changes only through a dated deviation entry that keeps the original.
 - **Arms.** The learned field (RF) is scored against:
-  - B0, a CPU replica of the live uniform force form;
+  - B0, a CPU replica of the older uniform spring form (not the live default, LinLog);
   - B1, a LINE-style untyped distance embedding;
   - B2, TransE in three dimensions.
   It is also scored as RF-sim: the learned parameters only, loaded into the B0 simulator from a fresh random start. RF-sim is the decisive arm, because it tests whether the gain lives in the parameters, and so can run on the GPU, rather than in memorised positions.
@@ -73,8 +73,8 @@ Amendment 2026-11-20, re-verified at b188b0397 (`git diff a6d05ed1a..b188b0397 -
 
 **Differs**
 
-- The axial term applies to every relation, not to directed ones only; the text can be read either way. (VC-RECORDS-WORDING)
-- Arm B0 replicates the older spring form, not the live default (linLog). (VC-RECORDS-WORDING)
+- The axial term applies to every relation, not to directed ones only; the text can be read either way. (VC-RECORDS-WORDING) **Wording corrected on 2026-12-28.**
+- Arm B0 replicates the older spring form, not the live default (linLog). (VC-RECORDS-WORDING) **Wording corrected on 2026-12-28.**
 
 The decision is not changed by this note. The ids are rows of the open-work register.
 

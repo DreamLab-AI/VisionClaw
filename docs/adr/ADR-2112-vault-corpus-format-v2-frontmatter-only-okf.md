@@ -105,9 +105,10 @@ is what 6,697 classes actually carry (`did:nostr:ontology-mesh` 3,819,
 `did:nostr:jjohare` 1,077, …). A DID is a stronger actor identifier than
 `agent:<producer>/<version>` and is the identity the forum signing loop matches.
 
-**11. `knowledge/assets` stays a symlink** into `working/assets`. An elevated page
-keeps working asset links without a copy; the per-vault-copy alternative produced
-two divergent multi-hundred-megabyte trees.
+**11. Assets are not copied per vault.** In the corpus the shared tree is the top-level
+`assets/`, `working/assets` is a symlink to it, and `knowledge/assets` is a directory of
+its own (corpus `2ca362545`). The per-vault-copy alternative produced two divergent
+multi-hundred-megabyte trees.
 
 **12. `inverse:` is a build hint, not an axiom.** Inverse object properties are
 outside OWL 2 EL, so `vault build` materialises the reverse edge in the graph,
@@ -135,7 +136,8 @@ a predicate is a tier-High signed decision. Editing a page by hand means editing
 YAML, not a fence.
 
 **Becomes forbidden.** A second corpus parser. Storing derived data (inferred
-closure, backlinks, outbound wikilinks, link resolutions) in a page. Recomputing
+closure, backlinks, link resolutions) in a page. The curated outbound set, `links`, is
+authored data that pages do carry and the build prefers over a body scan (ADR-2113). Recomputing
 `resource`. Emitting a `key::` line. Approving past a blocker.
 
 **Costs and follow-on work.** The 8,454-page rewrite is one irreversible commit
@@ -267,8 +269,8 @@ At `2eceab354` `PageMeta::is_kg_included()` (`crates/visionclaw-domain/src/vault
 - A missing `public`, `title` or `resource` is not refused, and a missing `generated` is a warning. (VC-VAULT-RULES-NOT-ENFORCED)
 - The build does not write the reverse links of `inverse:`. (VC-VAULT-RULES-NOT-ENFORCED)
 - A second reader of page headers exists, in `visionclaw-domain`. (VC-VAULT-RULES-NOT-ENFORCED)
-- Pages do store their outgoing links, in `links`, and the build prefers them. (VC-RECORDS-WORDING)
-- In the corpus the place of the assets differs from what is written here. (VC-RECORDS-WORDING)
+- Pages do store their outgoing links, in `links`, and the build prefers them. (VC-RECORDS-WORDING) **Wording corrected on 2026-12-28.**
+- In the corpus the place of the assets differs from what is written here. (VC-RECORDS-WORDING) **Wording corrected on 2026-12-28.**
 
 The decision is not changed by this note. The ids are rows of the open-work register.
 

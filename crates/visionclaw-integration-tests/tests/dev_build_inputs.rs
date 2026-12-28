@@ -487,3 +487,118 @@ fn wrapper_sources_the_shared_inventory() {
         "the old inline heuristic must be gone"
     );
 }
+
+// ADR-2037: the sign-in shortcuts of development are compiled in by
+// `cfg(any(debug_assertions, feature = "dev-auth"))`. The hosted gate reads the build lines of
+// the Dockerfiles for `dev-auth`; a release build also gets them from the manifest, through a
+// default feature or a release profile with debug assertions. It is read here, in a target the
+// hosted run already has.
+
+/// The lines of one `[table]` of the root manifest, without comments.
+fn manifest_table(manifest: &str, table: &str) -> Vec<String> {
+    let header = format!("[{table}]");
+    manifest
+        .lines()
+        .map(|line| line.split('#').next().unwrap_or_default().trim())
+        .skip_while(|line| *line != header)
+        .skip(1)
+        .take_while(|line| !line.starts_with('['))
+        .filter(|line| !line.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
+/// Every feature the default set turns on, through the features it names.
+fn default_features(manifest: &str) -> Vec<String> {
+    let table = manifest_table(manifest, "features").join(" ");
+    let members = |name: &str| -> Vec<String> {
+        let spaced = format!(" {table}");
+        let Some((_, after)) = spaced.split_once(&format!(" {name} = [")) else {
+            return Vec::new();
+        };
+        after
+            .split(']')
+            .next()
+            .unwrap_or_default()
+            .split(',')
+            .map(|member| member.trim().trim_matches('"').to_owned())
+            .filter(|member| !member.is_empty())
+            .collect()
+    };
+    let mut on = members("default");
+    let mut next = 0;
+    while next < on.len() {
+        for member in members(&on[next]) {
+            if !on.contains(&member) {
+                on.push(member);
+            }
+        }
+        next += 1;
+    }
+    on
+}
+
+#[test]
+fn the_manifest_gives_a_release_build_no_development_sign_in() {
+    let manifest = std::fs::read_to_string(repo_root().join("Cargo.toml")).expect("root manifest");
+    let on = default_features(&manifest);
+    assert!(
+        on.iter().any(|f| f == "gpu"),
+        "the default set was not read: {on:?}"
+    );
+    assert!(
+        !on.iter().any(|f| f.ends_with("dev-auth")),
+        "a default feature compiles the development sign-in into every release build: {on:?}"
+    );
+    let release = manifest_table(&manifest, "profile.release");
+    assert!(!release.is_empty(), "the release profile was not read");
+    assert!(
+        !release
+            .iter()
+            .any(|line| line.replace(' ', "") == "debug-assertions=true"),
+        "debug assertions compile the development sign-in into a release build"
+    );
+}
+
+#[test]
+fn a_default_feature_is_followed_to_what_it_turns_on() {
+    let manifest =
+        "[features]\ndefault = [\"gpu\", \"local\"] # note\nlocal = [\n  \"dev-auth\",\n]\n\
+dev-auth = []\n[profile.release]\nlto = true\n";
+    assert_eq!(default_features(manifest), ["gpu", "local", "dev-auth"]);
+}
+
+/// The words that follow each `-p` or `--test` in `text`.
+fn named_after(text: &str, flag: &str) -> std::collections::BTreeSet<String> {
+    let mut words = text.split_whitespace();
+    let mut named = std::collections::BTreeSet::new();
+    while let Some(word) = words.next() {
+        if word.trim_start_matches('(') == flag {
+            named.extend(words.next().map(|w| w.trim_end_matches(')').to_owned()));
+        }
+    }
+    named
+}
+
+/// `scripts/gpu-physics-gate.sh` says it runs the CPU crates exactly as the hosted run does.
+#[test]
+fn the_gpu_gate_runs_the_crates_and_targets_of_the_hosted_run() {
+    let read = |path: &str| std::fs::read_to_string(repo_root().join(path)).expect("read");
+    let (ci, gate) = (
+        read(".github/workflows/ci.yml"),
+        read("scripts/gpu-physics-gate.sh"),
+    );
+    let between = |text: &str, from: &str, to: &str| -> String {
+        let after = text.split_once(from).expect(from).1;
+        after.split_once(to).expect(to).0.to_owned()
+    };
+    assert_eq!(
+        named_after(&between(&gate, "CPU_CRATES=(", "\n)"), "-p"),
+        named_after(&between(&ci, "CPU_CRATES: >-", "steps:"), "-p"),
+    );
+    let hermetic = "cargo test -p visionclaw-integration-tests";
+    assert_eq!(
+        named_after(&between(&gate, hermetic, "\nstep "), "--test"),
+        named_after(&between(&ci, hermetic, "\n"), "--test"),
+    );
+}

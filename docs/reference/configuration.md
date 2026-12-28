@@ -426,8 +426,8 @@ common System One block (`x-system-one-environment`, the same settings every est
 repo's dotenv carries): `AGENTBOX_SYSTEM_ONE_PROXY=1`, endpoint
 `http://agentbox:8094/v1/systemone` (the proxy of the retired Agentbox, so set your own endpoint; it was on `visionclaw_network`, never a
 published port), model `jev-latest`, `AGENTBOX_SYSTEM_ONE_BACKEND_LOCAL=0`. The proxy
-holds the vendor key and forwards to the backend agentbox selects, so
-`./agentbox.sh systemone backend <name>` moves every item at once. The four items that
+holds the vendor key and forwards to the backend it selects. Agentbox no longer runs, so
+point `AGENTBOX_SYSTEM_ONE_ENDPOINT` at a System One service that does. The four items that
 are local-only (memory rerank, patch rank, ingest suggest, proposal triage) take that
 route only when the backend is declared local. Compose sets `VISIONCLAW_JEV_ALLOW_CLOUD=0`
 (owner ruling 2026-11-16, ADR-2148 amendment; `docker-compose.unified.yml:21-25`), and with

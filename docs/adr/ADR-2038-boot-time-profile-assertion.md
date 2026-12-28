@@ -268,9 +268,9 @@ Host runtime acceptance remains pending the operator's rebuild/restart.
 
 - An undeclared profile is refused, not turned into multi-user-locked. That is stricter than decided and still waits for the owner's ratification. (VC-RECORDS-PROPOSED-BUT-BUILT)
 - The shipped compose file leaves the profile empty. (VC-PROFILE-PINS-UNCHECKED)
-- The boot receipt carries no image digest, source revision or feature list, and no test runs the program to that point. (VC-CHECKS-PROMISED-NOT-RUN)
-- A release build whose `APP_ENV` is not set starts under a declared profile, although the profile's table asks for `production`. (VC-PROFILE-PINS-UNCHECKED)
-- The checks are not in step with SECURITY-profiles: its table also pins `APP_ENV` and `MEMORY_CLOUD_EXCLUDE_NAMESPACES`, and neither is checked at the start. (VC-PROFILE-PINS-UNCHECKED)
+- The boot receipt carries no image digest, source revision or feature list, and no test runs the program to that point. (VC-CHECKS-PROMISED-NOT-RUN) **In part settled on 2026-12-28:** `tests/startup_refusals.rs` runs the program to the check; the receipt is unchanged.
+- A release build whose `APP_ENV` is not set starts under a declared profile, although the profile's table asks for `production`. (VC-PROFILE-PINS-UNCHECKED) **Settled on 2026-12-28:** it is refused.
+- The checks are not in step with SECURITY-profiles: its table also pins `APP_ENV` and `MEMORY_CLOUD_EXCLUDE_NAMESPACES`, and neither is checked at the start. (VC-PROFILE-PINS-UNCHECKED) **Settled on 2026-12-28:** both are checked.
 
 The decision is not changed by this note. The ids are rows of the open-work register.
 
@@ -294,3 +294,18 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - **2026-12-23, `753963027`.** The assertion now reads seven flags, and one may accept several values (ADR-2245). An unset or unlisted value is still refused; two new tests cover it.
 
 **Earlier wording.** This entry replaced 53 sections on 2026-12-26; 28 of them said that they were not checked clause by clause or against the decision. Their full text, with test counts and moved line numbers, is in `git show 82fceb5d2:docs/adr/ADR-2038-boot-time-profile-assertion.md`; a pointer elsewhere in this record to a re-verification means that text.
+
+## Amendment — 2026-12-28: every pin of the profile table is checked, before anything is opened
+
+A declared profile now needs `APP_ENV` to be exactly `production`, the value `main` reads, and an
+exclusion list for the memory cloud that leaves out `personal-context` (a blank value keeps the
+default, which does). Neither plays a part in classification, since every profile pins both alike.
+The assertion moved from after the actors to just after the data directory is claimed, so a refused
+start opens no store. Its input is the environment alone, so what it refuses is what it refused before,
+with those two pins added.
+
+The shipped compose file and `env.production.template` set neither a profile nor `APP_ENV`, so a
+production start from them is refused, as it already was for the missing profile. A deployment that
+declares a profile has to set `APP_ENV=production` as well. That also turns on the CORS lockdown of
+`main.rs`. Compose and the templates are the owner's to change.
+
