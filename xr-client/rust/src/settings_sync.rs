@@ -146,6 +146,7 @@ pub struct PhysicsView {
     pub lin_log_mode: Option<bool>,
     pub global_speed: Option<f32>,
     pub damping: Option<f32>,
+    pub temperature: Option<f32>,
     /// Whether `global_speed` is the number that sets the pace (`adaptiveSpeed`).
     pub adaptive_speed: Option<bool>,
     pub dag_bias_k: Option<f32>,
@@ -170,6 +171,7 @@ impl PhysicsView {
             lin_log_mode: v.get("linLogMode").and_then(Value::as_bool),
             global_speed: num(v.get("globalSpeed")),
             damping: num(v.get("damping")),
+            temperature: num(v.get("temperature")),
             adaptive_speed: v.get("adaptiveSpeed").and_then(Value::as_bool),
             dag_bias_k: num(v.get("dagBiasK")),
             dag_level_distance: num(v.get("dagLevelDistance")),
@@ -188,6 +190,7 @@ impl PhysicsView {
             ("lin_log_mode", self.lin_log_mode.map(|on| on as u8 as f32)),
             ("global_speed", self.global_speed),
             ("damping", self.damping),
+            ("temperature", self.temperature),
             (
                 "adaptive_speed",
                 self.adaptive_speed.map(|on| on as u8 as f32),

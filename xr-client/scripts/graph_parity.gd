@@ -44,6 +44,7 @@ const PHYSICS_FIELDS: Dictionary = {
 	"scaling_ratio": "_scaling_ratio",
 	"global_speed": "_global_speed",
 	"damping": "_damping",
+	"temperature": "_temperature",
 	"dag_level_distance": "_dag_level_distance",
 	"plane_bias_k": "_plane_bias_k",
 	"plane_spacing": "_plane_spacing",

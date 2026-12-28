@@ -178,23 +178,69 @@ func test_a_stored_zero_shows_what_acts_in_the_mode() -> void:
 	assert_almost_eq(PhysicsFields.acting("dagLevelDistance", 35.0, "radial"), 35.0, 0.001)
 
 
-# ADR-2189: the Motion dial in the headset, with the desktop's numbers (motion_dial.rs).
-func test_the_motion_buttons_write_the_dial_from_the_stored_numbers() -> void:
+# ADR-2263: Motion takes one press because pressing back puts exactly what was there.
+func _motion_scene(adaptive: bool) -> SpreadScene:
 	var scene: SpreadScene = SpreadScene.new()
-	scene._binary_client = BinaryProtocolClient.create()
-	scene._request_motion(1)
-	assert_eq(scene.sent, {}, "nothing read from the server yet")
-	scene._adaptive_speed = true
-	scene._global_speed = 1.025
+	scene._adaptive_speed = adaptive
+	scene._global_speed = 1.0
 	scene._damping = 0.9
-	scene._request_motion(1)
-	assert_almost_eq(float(scene.sent["globalSpeed"]), 1.22, 1e-6)
-	assert_almost_eq(float(scene.sent["damping"]), 0.782, 1e-6)
-	assert_almost_eq(float(scene.sent["temperature"]), 0.36, 1e-6)
-	scene._on_physics_completed(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), PackedByteArray())
-	assert_almost_eq(scene._motion_at(), 0.6, 1e-5)
+	scene._temperature = 0.0
+	return scene
+
+
+func _press_motion(scene: SpreadScene, direction: int) -> Dictionary:
 	scene.sent = {}
-	scene._global_speed = 2.0
-	scene._request_motion(1)
-	assert_eq(scene.sent, {}, "at its end")
+	scene._request_motion(direction)
+	var sent: Dictionary = scene.sent
+	scene._on_physics_completed(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), PackedByteArray())
+	return sent
+
+
+func test_motion_pressed_and_pressed_back_puts_the_very_numbers_back() -> void:
+	for adaptive: bool in [true, false]:
+		for first: int in [1, -1]:
+			var scene := _motion_scene(adaptive)
+			var sent := _press_motion(scene, first)
+			assert_false(sent.is_empty())
+			_press_motion(scene, -first)
+			assert_eq([scene._global_speed, scene._damping, scene._temperature], [1.0, 0.9, 0.0],
+				"adaptive %s, %+d and back" % [adaptive, first])
+			scene.free()
+
+
+func test_motion_moves_by_the_stored_ranges_and_reads_back() -> void:
+	var scene := _motion_scene(true)
+	assert_almost_eq(scene._motion_at(), 0.2, 1e-9, "speed 1 of 0 to 5")
+	var sent := _press_motion(scene, 1)
+	assert_almost_eq(float(sent["globalSpeed"]), 1.5, 1e-9)
+	assert_almost_eq(float(sent["damping"]), 0.801, 1e-9)
+	assert_almost_eq(float(sent["temperature"]), 0.1, 1e-9)
+	assert_almost_eq(scene._motion_at(), 0.3, 1e-9)
 	scene.free()
+
+
+func test_motion_after_somebody_elses_change_starts_from_their_numbers() -> void:
+	var scene := _motion_scene(true)
+	_press_motion(scene, 1)
+	scene._global_speed = 3.0
+	var sent := _press_motion(scene, -1)
+	assert_almost_eq(float(sent["globalSpeed"]), 2.5, 1e-9)
+	scene.free()
+
+
+func test_motion_at_the_end_of_its_pace_changes_nothing() -> void:
+	var scene := _motion_scene(true)
+	scene._global_speed = 4.8
+	assert_eq(_press_motion(scene, 1), {})
+	scene._global_speed = 8.0
+	assert_eq(_press_motion(scene, 1), {}, "beyond the end, only back")
+	assert_almost_eq(float(_press_motion(scene, -1)["globalSpeed"]), 7.5, 1e-9)
+	scene.free()
+
+
+func test_the_motion_buttons_on_the_panel_move_it_each_way() -> void:
+	for pair: Array in [["motion_plus", 1.5], ["motion_minus", 0.5]]:
+		var scene := _motion_scene(true)
+		scene._on_hud_control(pair[0])
+		assert_almost_eq(float(scene.sent.get("globalSpeed", NAN)), float(pair[1]), 1e-9, pair[0])
+		scene.free()

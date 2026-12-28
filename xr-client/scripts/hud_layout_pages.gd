@@ -136,7 +136,7 @@ func set_mode(text: String) -> void:
 
 ## The dial's place, 0 to 1; negative until the server has said its numbers.
 func set_motion(at: float) -> void:
-	motion_value.text = "…" if at < 0.0 else "%d%%" % roundi(at * 100.0)
+	motion_value.text = "…" if is_nan(at) else "%d%%" % roundi(at * 100.0)
 
 
 ## `by_mode`: the layout mode itself asks for the spheres, so the switch cannot take them away.

@@ -1189,6 +1189,9 @@ var _spread_trail: Array = []
 # The Motion dial's numbers, not known until the server has said them.
 var _global_speed: float = NAN
 var _damping: float = NAN
+var _temperature: float = NAN
+var _motion_trail: Array = []
+const MOTION_VARS: Dictionary = {"globalSpeed": "_global_speed", "damping": "_damping", "temperature": "_temperature"}
 var _adaptive_speed: bool = PhysicsFields.ships_on("adaptiveSpeed")
 var _physics_http: HTTPRequest = null
 # One physics write in flight at a time: _physics_http is single-request, so gate
@@ -3529,29 +3532,31 @@ func _request_spread(direction: int) -> void:
 			_physics_staged[SPREAD_VARS[path]] = step[path]
 
 
-# Motion ±: the desktop dial's numbers (motion_dial.rs), committed on the server's ack as Spread's are.
+# Motion ±: speed, damping and temperature by a tenth of their stored ranges
+# (PhysicsFields.motion_press), committed on the server's ack as Spread's are.
 func _request_motion(direction: int) -> void:
 	if _physics_pending:
 		push_warning("GraphScene: physics change already in flight; ignoring")
 		return
-	var at := _motion_at()
-	if at < 0.0:
+	if is_nan(_motion_at()) or is_nan(_temperature):
 		_say("Motion: the server's numbers are not read yet. Try again in a moment")
 		return
-	var step: Dictionary = _binary_client.motion_press(at, direction)
+	var step: Dictionary = PhysicsFields.motion_press({"globalSpeed": _global_speed,
+		"damping": _damping, "temperature": _temperature}, _adaptive_speed, direction, _motion_trail)
 	if step.is_empty():
 		_say("Motion is at its end; nothing was changed")
 		return
 	if _put_physics_body(step):
-		_physics_staged = {"_global_speed": step["globalSpeed"], "_damping": step["damping"]}
+		_physics_staged = {}
+		for path: String in step:
+			_physics_staged[MOTION_VARS[path]] = step[path]
 
 
-## Where the Motion dial stands, 0 to 1; -1 until the server has said its numbers.
+## Where the Motion dial stands (PhysicsFields.motion_at); NAN until the server has said.
 func _motion_at() -> float:
-	if is_nan(_global_speed) or is_nan(_damping) or _binary_client == null \
-			or not _binary_client.has_method("motion_position"):
-		return -1.0
-	return _binary_client.motion_position(_adaptive_speed, _global_speed, _damping)
+	if is_nan(_global_speed) or is_nan(_damping):
+		return NAN
+	return PhysicsFields.motion_at(_adaptive_speed, _global_speed, _damping)
 
 
 func _say(text: String) -> void:
