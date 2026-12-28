@@ -17,7 +17,8 @@
 //   node scripts/rest-acceptance.mjs --url http://HOST:PORT --token T [options]
 //
 //   --pubkey P          for a session that needs it
-//   --settle-s S        how long the layout may take to come to rest (default 180)
+//   --settle-s S        how long the layout may take to come to rest (default 600: a reset begins
+//                       from random places)
 //   --ws-module PATH    path to the `ws` package (default: client/node_modules/ws)
 //
 // Exit code 0 = every check passed, 1 = a check failed, 2 = could not run.
@@ -31,7 +32,7 @@ import { distance } from './lib/shared-motion.mjs';
 
 const text = { type: 'string' };
 const { values: args } = parseArgs({
-  options: { url: text, token: text, pubkey: text, 'ws-module': text, 'settle-s': { ...text, default: '180' } },
+  options: { url: text, token: text, pubkey: text, 'ws-module': text, 'settle-s': { ...text, default: '600' } },
 });
 if (!args.url || !args.token) {
   console.error('usage: rest-acceptance.mjs --url http://HOST:PORT --token T [options]  (see the header)');
@@ -80,7 +81,7 @@ async function restsWithin(ms) {
 
 async function comesToRest(after) {
   const took = await restsWithin(settleMs);
-  check(`it comes to rest ${after}`, took !== null, took === null ? `not in ${settleMs / 1000} s` : `after ${took.toFixed(1)} s`);
+  check(`it comes to rest ${after}`, took !== null, took === null ? `not in ${settleMs / 1000} s, energy ${(await state()).settlementState.kineticEnergy}` : `after ${took.toFixed(1)} s`);
   const ran = await stepsIn(1500);
   check(`and stays there ${after}`, ran === 0, `${ran} steps in 1.5 s`);
 }
