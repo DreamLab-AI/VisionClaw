@@ -2352,16 +2352,6 @@ mod tests {
         }
     }
 
-    /// A `stale_after` the clock has not reached, the same on every call (a
-    /// request's content holds it).
-    fn in_a_week() -> String {
-        static AT: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
-            (chrono::Utc::now() + chrono::Duration::days(7))
-                .to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
-        });
-        AT.clone()
-    }
-
     fn proposal() -> PatchProposal {
         PatchProposal::new(
             Level::Content,
@@ -2372,7 +2362,6 @@ mod tests {
             vec![],
             "process:vault/1.0",
             "visionGraph@abc1234",
-            in_a_week(),
         )
         .with_base(page_digest(Some(BEFORE)))
     }
@@ -2598,7 +2587,6 @@ mod tests {
             vec![],
             other.proposer,
             other.generation,
-            other.stale_after,
         );
         let (_, foreign) = w.propose_as(
             &stranger,
@@ -2617,7 +2605,6 @@ mod tests {
             vec![],
             p.proposer.clone(),
             p.generation.clone(),
-            p.stale_after.clone(),
         );
         let altered_case = vault_core::apply::case_id_for(&altered);
         altered.diff = altered.diff.replace("0.55", "0.99");
@@ -3050,7 +3037,7 @@ mod tests {
         let mut p = proposal();
         // The decision (dated 50 s ago) is in time; the second approval, 40 s
         // ago, is not.
-        p.stale_after = rfc3339(now() - 45);
+        p.stale_after = Some(rfc3339(now() - 45));
         let (request, case_id) = w.propose(&p);
         let approval = w.decide(&human(), &request, "approve");
         assert!(!code(&w.apply(&case_id).await).starts_with("held"));
@@ -3075,7 +3062,6 @@ mod tests {
             vec![],
             "process:vault/1.0",
             "visionGraph@abc1234",
-            in_a_week(),
         )
         .with_base(page_digest(Some(BEFORE)));
         let (request, fresh) = w.propose(&again);

@@ -546,7 +546,7 @@ mod tests {
         let proposer = Keys::generate();
         let diff = "--- a/Golden\n+++ b/Golden\n@@ -1,5 +1,5 @@\n ---\n type: Class\n-quality: 0.35\n+quality: 0.55\n ---\n body\n";
         let now = Timestamp::now().as_u64();
-        let p = PatchProposal::new(
+        let mut p = PatchProposal::new(
             Level::Content,
             "urn:x:golden",
             "Golden",
@@ -555,10 +555,10 @@ mod tests {
             vec![],
             "process:vault/1.0",
             "g",
-            // In time for the decision 50 s ago, past for anything later.
-            rfc3339(now - 45),
         )
         .with_base(page_digest(Some(BEFORE)));
+        // In time for the decision 50 s ago, past for anything later.
+        p.stale_after = Some(rfc3339(now - 45));
         let case_id = case_id_for(&p);
         let request = EventBuilder::new(Kind::Custom(31402), serde_json::to_string(&p).unwrap())
             .tags([

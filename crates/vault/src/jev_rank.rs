@@ -125,7 +125,7 @@ mod tests {
             preexisting: vec![],
             proposer: "process:vault/1.0".into(),
             generation: "g".into(),
-            stale_after: "2099-01-01T00:00:00Z".into(),
+            stale_after: None,
             pages: vec![hyp.into()],
             consequences: None,
         }

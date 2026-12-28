@@ -24,7 +24,7 @@ use vault_core::header_edit::{check_editable, set_status};
 use vault_core::okf::Status;
 use vault_core::page::{Page, Vault};
 use vault_core::promotion::Blocker;
-use vault_core::proposal::{Level, PatchProposal, ProposalKind, STALE_AFTER_DAYS};
+use vault_core::proposal::{Level, PatchProposal, ProposalKind};
 use vault_core::vocabulary::Vocabulary;
 
 use crate::conflicts;
@@ -699,9 +699,6 @@ pub fn build_with_certificates(
         ProposalKind::Amend
     };
 
-    let stale_after = (options.now + time::Duration::days(STALE_AFTER_DAYS))
-        .format(&time::format_description::well_known::Rfc3339)?;
-
     let proposal = assemble(
         &pages,
         kind,
@@ -711,7 +708,6 @@ pub fn build_with_certificates(
         corpus,
         &patched_corpus,
         generation,
-        &stale_after,
         options,
     )?;
     let consequences =
@@ -751,7 +747,6 @@ fn assemble(
     corpus: &Corpus,
     patched_corpus: &Corpus,
     generation: &str,
-    stale_after: &str,
     options: &Options,
 ) -> anyhow::Result<PatchProposal> {
     let proposal = if pages.len() > 1 {
@@ -768,7 +763,6 @@ fn assemble(
             blockers,
             options.proposer.clone(),
             generation,
-            stale_after,
             pages.iter().cloned(),
         )
     } else {
@@ -800,7 +794,6 @@ fn assemble(
             blockers,
             options.proposer.clone(),
             generation,
-            stale_after,
         )
     };
     Ok(proposal)
@@ -1140,7 +1133,7 @@ scalars:
     }
 
     #[test]
-    fn the_expiry_is_fourteen_days_out() {
+    fn a_new_proposal_carries_no_expiry() {
         let vault = vault_of(vec![("A", GOOD)]);
         let corpus = Corpus::build(&vault, &vocab());
         let (_dir, path) = proposed_file(&GOOD.replace("0.35", "0.55"));
@@ -1152,12 +1145,9 @@ scalars:
             &options(Level::Content, Some(path)),
         )
         .unwrap();
-        let expiry = time::OffsetDateTime::parse(
-            &p.stale_after,
-            &time::format_description::well_known::Rfc3339,
-        )
-        .unwrap();
-        assert_eq!(expiry.unix_timestamp(), 1_790_000_000 + 14 * 86_400);
+        let json = serde_json::to_value(&p).unwrap();
+        // Left out, never null: the forum refuses a null it cannot read.
+        assert_eq!(json.get("stale_after"), None, "{json}");
     }
 
     #[test]
