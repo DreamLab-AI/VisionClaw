@@ -2415,7 +2415,7 @@ dependencies = [
 
 [[package]]
 name = "vault-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "hex",
  "indexmap 2.10.0",
