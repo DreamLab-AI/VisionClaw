@@ -3913,6 +3913,7 @@ mod tests {
                 .retry_application("vc-elev-g", "operator")
                 .await
                 .unwrap());
+            repo.close().await;
         }
         let repo = repo_at(dir.path()).await;
         assert_eq!(

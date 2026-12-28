@@ -178,6 +178,16 @@ pub struct DecisionElevationStore {
 }
 
 impl DecisionElevationStore {
+    /// [`SqliteEnrichmentRepository::close`], for the store this one wraps.
+    /// The test must hold no other handle to it.
+    #[cfg(test)]
+    pub(crate) async fn close(self) {
+        std::sync::Arc::into_inner(self.repo)
+            .expect("the only handle to the store")
+            .close()
+            .await;
+    }
+
     /// Wrap an already-open enrichment repository (the wiring `AppState` would
     /// use, and what the tests use).
     pub fn new(repo: Arc<SqliteEnrichmentRepository>) -> Self {
@@ -335,7 +345,7 @@ mod tests {
             .unwrap();
         assert!(repo.claim_application("vc-decelev-claim").await.unwrap());
         assert!(!repo.claim_application("vc-decelev-claim").await.unwrap());
-        drop(store);
+        store.close().await;
         let reopened = DecisionElevationStore::open(&path).await.unwrap();
         assert!(!reopened
             .repository()
@@ -450,6 +460,7 @@ mod tests {
                 .mark_elevating("vc-decelev-beta", "https://github.com/o/r/pull/7")
                 .await
                 .unwrap());
+            store.close().await;
         }
         let store = DecisionElevationStore::open(&path).await.unwrap();
         let got = store.get("vc-decelev-beta").await.unwrap().unwrap();
