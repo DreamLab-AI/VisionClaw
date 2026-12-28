@@ -211,3 +211,13 @@ func test_an_item_for_everyone_waits_for_a_second_press() -> void:
 	menu.open([{"slot": "right", "label": "Arrange", "action": "a", "again": func() -> String: return ""}], Vector3.ZERO, "Violet Gate")
 	menu._on_button_pressed(0)
 	assert_eq(_fired, ["a", "a"] as Array[String], "alone, one press is enough")
+
+
+func test_a_press_too_soon_still_says_it_is_for_everyone() -> void:
+	var menu: Node3D = (load("res://scenes/RadialMenu.tscn") as PackedScene).instantiate()
+	add_child_autofree(menu)
+	menu.open([{"slot": "right", "label": "Arrange", "action": "a",
+		"again": func() -> String: return "Press again:\nfor everyone"}], Vector3.ZERO, "Violet Gate")
+	menu._on_button_pressed(0)
+	menu._on_button_pressed(0)
+	assert_eq(menu._buttons[0].text, "for everyone\n" + SecondPress.TOO_SOON_SHORT)

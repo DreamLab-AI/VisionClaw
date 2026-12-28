@@ -1358,7 +1358,7 @@ of its own (`PLACES`), each page of which names the sections its controls belong
   name and page too, and shows and uses it only while the present graph has that node under that number: Back's hint, the rows of Find, marks,
   pins, the open page, notices, the node menu. The search in Find is asked again of each new graph. Another server clears all of it, and the cases and
   memory answers too.
-- **For everyone.** Reset layout always takes two presses. Demonstration and Arrange round it take one only when the
+- **For everyone.** Reset layout always takes two presses. Agent demo and Arrange round it take one only when the
   room has said that nobody else is in it, else two: while it is not connected or has not answered, others may be there, and the button, the
   header and the Room place say so. Layout mode, rings and forces take one and say "for everyone".
 - **Fit view** undoes the two-hand turn and scale, which Reset layout leaves alone, and refits the box in focus. It does not touch

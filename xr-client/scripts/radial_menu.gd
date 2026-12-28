@@ -266,7 +266,9 @@ func _dress(b: Button, item: Dictionary) -> void:
 	if _again_press.what == str(item["action"]) and _again(item) != "":
 		label = _again(item)
 		if _too_soon:  # the menu has no line of its own to say it on
-			label = "%s\n%s" % [label.get_slice("\n", 0), SecondPress.TOO_SOON_SHORT]
+			# Who it is for stays on the button; only the asking line gives way.
+			var kept: String = "for everyone" if label.ends_with("\nfor everyone") else label.get_slice("\n", 0)
+			label = "%s\n%s" % [kept, SecondPress.TOO_SOON_SHORT]
 	b.text = label if why == "" else "%s\n— %s" % [label.get_slice("\n", 0), why]
 	b.disabled = why != ""
 
