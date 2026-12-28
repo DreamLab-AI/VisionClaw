@@ -110,16 +110,19 @@ pub async fn report(storage: &PublishedStorage) {
     }
 }
 
-/// What a person should look at in the rest of the store: whoever has Control
-/// of something without being the owner of the pod it is in.
-fn other_controllers(root: &Path, log: &mut Vec<String>) -> Result<()> {
-    for path in rule_files(root, "")? {
+/// What a person should look at in the rest of the store: whoever may do more
+/// than read something without being the owner of the pod it is in.
+fn others_beyond_reading(root: &Path, log: &mut Vec<String>) -> Result<()> {
+    let found = rule_files(root, "")
+        .with_context(|| format!("list the access rules in {}", root.display()))?;
+    for path in found {
         if path == ROOT_RULE {
             continue;
         }
         let owner = path[1..].split('/').next().and_then(pod_owner);
         let owner = owner.map(|key| format!("{DID}{key}"));
-        let body = std::fs::read(root.join(&path[1..]))?;
+        let body = std::fs::read(root.join(&path[1..]))
+            .with_context(|| format!("read the access rule {path}"))?;
         let Some(rules) = rules_in(&body) else {
             log.push(format!(
                 "check: {path} holds no rule that can be read, so it lets nobody in"
@@ -127,7 +130,7 @@ fn other_controllers(root: &Path, log: &mut Vec<String>) -> Result<()> {
             continue;
         };
         for (who, modes) in grants(&rules) {
-            if modes.contains(&"Control") && owner.as_deref() != Some(who) {
+            if modes.iter().any(|m| *m != "Read") && owner.as_deref() != Some(who) {
                 log.push(format!("check: {path} gives {who} {}", modes.join(", ")));
             }
         }
@@ -169,12 +172,16 @@ pub async fn run(data: &Path, solid: &Path, apply: bool, log: &mut Vec<String>) 
             "{}.acl",
             chrono::Utc::now().format("%Y%m%dT%H%M%S%.6fZ")
         ));
-        let body = std::fs::read(solid.join(&ROOT_RULE[1..])).context("read the root rule")?;
-        keep(&kept, &body)?;
-        storage.delete(ROOT_RULE).await?;
+        let body = std::fs::read(solid.join(&ROOT_RULE[1..]))
+            .with_context(|| format!("read {ROOT_RULE}"))?;
+        keep(&kept, &body).with_context(|| format!("keep a copy at {}", kept.display()))?;
+        storage
+            .delete(ROOT_RULE)
+            .await
+            .with_context(|| format!("delete {ROOT_RULE}"))?;
         log.push(format!("kept: {}", kept.display()));
     }
-    other_controllers(solid, log)
+    others_beyond_reading(solid, log)
 }
 
 #[cfg(test)]
@@ -275,5 +282,49 @@ mod tests {
         let _server = crate::utils::sole_process::claim(&data).unwrap();
         assert!(run(&data, &solid, true, &mut Vec::new()).await.is_err());
         assert_eq!(std::fs::read_to_string(solid.join(".acl")).unwrap(), body);
+    }
+
+    /// Whoever can change something in a pod that is not theirs is named, not only whoever
+    /// controls it; reading is not listed.
+    #[tokio::test]
+    async fn it_names_whoever_can_change_what_is_not_theirs() {
+        let (_dir, data, solid) = stores().await;
+        std::fs::create_dir_all(solid.join("shared")).unwrap();
+        for (file, modes) in [
+            ("shared/w.acl", &["acl:Read", "acl:Write"][..]),
+            ("shared/a.acl", &["acl:Append"][..]),
+            ("shared/r.acl", &["acl:Read"][..]),
+        ] {
+            let doc = json!({"@graph": [rule(A, modes)]});
+            std::fs::write(solid.join(file), doc.to_string()).unwrap();
+        }
+        let mut log = Vec::new();
+        run(&data, &solid, false, &mut log).await.unwrap();
+        log.sort();
+        assert_eq!(
+            log,
+            [
+                format!("check: /shared/a.acl gives {A} Append"),
+                format!("check: /shared/w.acl gives {A} Read, Write"),
+                "fine: /.acl is not there".to_string(),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn an_error_names_the_file_it_is_about() {
+        use std::os::unix::fs::PermissionsExt;
+        let (_dir, data, solid) = stores().await;
+        std::fs::create_dir_all(solid.join("shared")).unwrap();
+        let at = solid.join("shared/x.acl");
+        std::fs::write(&at, "{}").unwrap();
+        std::fs::set_permissions(&at, std::fs::Permissions::from_mode(0o000)).unwrap();
+        if std::fs::read(&at).is_ok() {
+            return; // run by a user whom no permission stops
+        }
+        let why = run(&data, &solid, false, &mut Vec::new())
+            .await
+            .unwrap_err();
+        assert!(format!("{why:#}").contains("/shared/x.acl"), "{why:#}");
     }
 }
