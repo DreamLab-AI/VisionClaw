@@ -782,4 +782,30 @@ mod tests {
         assert!(g.note(Some(6), 20));
         assert!(g.poll(20), "fresh connection, fresh cooldown");
     }
+
+    /// The fixture the desktop (`settingsAdmission.parity.test.ts`) loads too.
+    #[test]
+    fn settings_admission_matches_the_shared_parity_fixture() {
+        let v: Value = serde_json::from_str(include_str!(
+            "../../../tests/settings-admission-parity.json"
+        ))
+        .unwrap();
+        for case in v["cases"].as_array().unwrap() {
+            let mut sync = SettingsSync::new();
+            sync.set_own_pubkey(v["me"].as_str().unwrap());
+            for (i, row) in case["frames"].as_array().unwrap().iter().enumerate() {
+                let mut frame = row.clone();
+                let frame = frame.as_object_mut().unwrap();
+                let apply = frame.remove("apply").unwrap();
+                let apply = apply.as_bool().or_else(|| apply["headset"].as_bool());
+                if let Some(who) = row.get("updatedBy").and_then(Value::as_str) {
+                    frame.insert("updatedBy".into(), v[who].clone());
+                }
+                frame.insert("type".into(), "settingsUpdated".into());
+                let text = Value::Object(frame.clone()).to_string();
+                let applied = !matches!(sync.handle(&text, 1_000_000), TextEvent::Ignored(_));
+                assert_eq!(Some(applied), apply, "{}: frame {i}", case["name"]);
+            }
+        }
+    }
 }
