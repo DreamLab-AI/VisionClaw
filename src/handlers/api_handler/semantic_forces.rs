@@ -165,7 +165,7 @@ fn check_force(strength: Option<f32>, rest_length: Option<f32>) -> Result<(), &'
 }
 
 /// Register a new relationship type (hot-reload without CUDA recompilation). It lasts until the
-/// server stops: the lasting table is the relation schema (ADR-2204).
+/// server stops: the lasting values are the registry's own (ADR-2140).
 /// POST /api/semantic-forces/relationship-types
 pub async fn register_relationship_type(
     _auth: crate::settings::auth_extractor::AuthenticatedUser,

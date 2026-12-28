@@ -245,11 +245,14 @@ The repulsion charge by domain (1.2 / 0.6) and the kernel's factors for pairs of
 ## Amendment (2026-12-28): what stays outside the store
 
 - The four domain weights of the repulsion are stored settings since ADR-2272.
-- Three values of the development file `data/dev_config.toml` are read by kernels and stay there. They are limits of the
+- Five values of the development file `data/dev_config.toml` reach kernels and stay there. They are limits of the
   engine, not dials of the layout: `norm_delta_cap` (how far a distance in links may stretch a spring, only with
-  `ssspEnabled`), `weight_precision_multiplier` (fixed-point precision when communities are counted) and
-  `position_constraint_attraction` (the unit of a position constraint's own weight).
-- The force of each relation type belongs to the relation schema (ADR-2204), which is its store.
+  `ssspEnabled` and without LinLog), `weight_precision_multiplier` (fixed-point precision when communities are counted),
+  `position_constraint_attraction` (the unit of a position constraint's own weight), and `stability_threshold` and
+  `min_velocity_threshold` (when the layout counts as at rest).
+- **Still outside the store:** strength, rest length, direction and kind of each relation type's force are constants in
+  `src/services/semantic_type_registry.rs`. A test ties the strengths to the weights of the relation schema (ADR-2204);
+  the schema has no field for the other three. Moving them into the schema is open.
   `PUT` and `POST /api/semantic-forces/relationship-types` change the running copy until the server stops, for trying
   a value out. `PUT` now has the bounds `POST` had.
 
