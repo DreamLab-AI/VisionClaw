@@ -311,6 +311,11 @@ The corpus sync, the page parser and the file mirror now name a page or a path o
 
 The warnings for an ambiguous wikilink, a quarantined relation, a file outside the base paths and a mirrored page that cannot be removed name the page at debug level only.
 
+
+## Note — 2026-12-28: the bare scheme and the publication rule
+
+`owl-class: https://` no longer admits a page. `PUBLICATION_RULE` is not renamed, because a new name makes the next ordinary sync read every page again (`read_every_page`), and no full sync is run without the owner's word. So an unchanged page with that marker keeps its old node until it is edited or a full sync runs.
+
 ## Last check
 
 **Checked clause by clause on 2026-12-26 at `2092e3cfe`.** **The code differs from this record in the points below.** 14 clauses hold, 2 differ, 0 cannot be shown from the source, 5 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.

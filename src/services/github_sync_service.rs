@@ -5229,9 +5229,15 @@ mod sovereign_corpus_scope_tests {
             "../../crates/vault-core/tests/fixtures/ontomark-visibility/generated.json"
         ))
         .unwrap();
+        // A bare scheme is no class marker (2026-12-28). The name stays: a new
+        // one reads every page again, which is the owner's to order.
+        let bare_scheme = serde_json::json!({
+            "path": "knowledge/Bare.md",
+            "text": "---\nowl-class: \"https://\"\n---\n",
+        });
         let vocabulary = Vocabulary::from_yaml_str("version: 3\n").unwrap();
         let mut answers = Sha256::new();
-        for row in &rows {
+        for row in rows.iter().chain([&bare_scheme]) {
             let (path, text) = (row["path"].as_str().unwrap(), row["text"].as_str().unwrap());
             for vocabulary in [Some(&vocabulary), None] {
                 let rules = visionclaw_domain::vault::Rules::for_path(path, vocabulary);
@@ -5242,7 +5248,7 @@ mod sovereign_corpus_scope_tests {
         let answers = format!("{:x}", answers.finalize());
         assert_eq!(
             (PUBLICATION_RULE, &answers[..16]),
-            ("2026-12-24.2", "65369c7a2e760489")
+            ("2026-12-24.2", "c69b5ea943904706")
         );
     }
 
