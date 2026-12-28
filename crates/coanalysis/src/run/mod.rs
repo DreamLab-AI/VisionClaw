@@ -41,8 +41,8 @@ use crate::stats::{self, REPLICATES};
 use crate::text::Texts;
 use crate::view::Views;
 
-pub(crate) use count::hide_small;
 pub use count::Count;
+pub(crate) use count::{hide_small, is_small, that_add_up};
 pub use freeze::{crates_dir, Freeze, FreezeError, REGISTERED_SNAPSHOT, TOOLCHAIN};
 pub use ledger::{
     Folder, Git, Ledger, LedgerError, LogLine, Remote, State, LOG_PATH, PUBLIC_REMOTE, RESULTS_PATH,
@@ -574,6 +574,22 @@ pub fn publish<R: Remote>(private: &Private, ledger: &mut Ledger<R>) -> Result<(
     Ok(())
 }
 
+/// Round every figure to six decimals. An AUC in full is a fraction from which the
+/// number of pairs behind it can be worked out, also where that is held back.
+fn round_figures(value: &mut serde_json::Value) {
+    use serde_json::Value;
+    match value {
+        Value::Number(n) if n.is_f64() => {
+            let x = n.as_f64().unwrap_or_default();
+            // Adding 0 takes the sign from a zero.
+            *value = ((x * 1e6).round() / 1e6 + 0.0).into();
+        }
+        Value::Array(values) => values.iter_mut().for_each(round_figures),
+        Value::Object(values) => values.values_mut().for_each(round_figures),
+        _ => {}
+    }
+}
+
 /// Write the private files, then the public report with their digests.
 fn write_output(partial: &Path, files: &private::Files, report: &Public) -> Result<(), Error> {
     let write = |path: PathBuf, text: &str| {
@@ -589,7 +605,9 @@ fn write_output(partial: &Path, files: &private::Files, report: &Public) -> Resu
         write(private.join(name), text)?;
         report.add_private_file(name, text);
     }
-    let json = serde_json::to_string_pretty(&report).expect("a report is plain data") + "\n";
+    let mut json = serde_json::to_value(&report).expect("a report is plain data");
+    round_figures(&mut json);
+    let json = serde_json::to_string_pretty(&json).expect("plain data") + "\n";
     write(public.join("report.json"), &json)?;
     write(public.join("report.md"), &markdown(&report))
 }

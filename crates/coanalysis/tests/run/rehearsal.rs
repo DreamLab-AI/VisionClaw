@@ -1,13 +1,15 @@
 //! Rehearsals.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
 
 use coanalysis::corpus::Snapshot;
 use coanalysis::run::{
-    execute, Ending, Error, Folder, LogLine, Private, State, Subject, LOG_PATH, RESULTS_PATH,
+    execute, Design, Ending, Error, Folder, LogLine, Private, State, Subject, LOG_PATH,
+    RESULTS_PATH,
 };
+use serde_json::Value;
 
 use super::{ledger, private, subject, vault};
 
@@ -104,7 +106,7 @@ fn a_rehearsal_needs_a_marked_vault_and_the_registered_run_its_snapshot() {
         Err(Error::NotRegistered)
     ));
     fs::remove_file(dir.path().join("SYNTHETIC")).unwrap();
-    let design = coanalysis::run::Design::small();
+    let design = Design::small();
     assert!(matches!(
         Subject::rehearsal(dir.path(), design),
         Err(Error::NotSynthetic)
@@ -124,4 +126,117 @@ fn private_output_stays_out_of_git_and_of_the_snapshot() {
         let opened = Private::open(&folder, snapshot.as_deref());
         assert!(matches!(opened, Err(Error::PrivateFolder(_))));
     }
+}
+
+/// The three ways in which the pre-freeze review recovered a count printed as
+/// `<5`, tried on public reports alone. Returns the counts of 1 to 4 found out,
+/// and which kinds of figure were held back.
+fn recovered(report: &Value) -> (Vec<String>, BTreeSet<&'static str>) {
+    let mut found = Vec::new();
+    let mut held = BTreeSet::new();
+    let sample = &report["sample"];
+    let exact = |count: &Value| count.as_u64().map(|n| n as f64);
+    let matched = exact(&sample["matched"]).unwrap();
+    let mut small = |what: String, count: f64| {
+        if (count - count.round()).abs() < 1e-2 && (1.0..5.0).contains(&count.round()) {
+            found.push(format!("{what}: {count}"));
+        }
+    };
+
+    // Means and shares times the number of pairs.
+    for row in report["balance"].as_array().unwrap() {
+        let what = row["what"].as_str().unwrap();
+        for mean in row["means"].as_array().unwrap() {
+            match mean.as_f64() {
+                None => drop(held.insert("mean")),
+                Some(share) if what.starts_with("share") => {
+                    small(what.into(), share * matched);
+                    small(format!("{what}, the rest"), (1.0 - share) * matched);
+                }
+                Some(_) if what.starts_with("log") => {}
+                Some(mean) => small(what.into(), 2.0 * mean * matched),
+            }
+        }
+    }
+
+    // The planted share times the number of linked items.
+    for row in report["leaks"]["plants_in_gaps"].as_array().unwrap() {
+        match row["real_percent"].as_f64() {
+            None => drop(held.insert("planted share")),
+            Some(percent) => small("planted".into(), percent * matched / 100.0),
+        }
+    }
+
+    // What is missing from a sum with one gap.
+    let values = |name: &str| -> Vec<Value> {
+        let counts = sample[name].as_object().unwrap();
+        counts.values().cloned().collect()
+    };
+    let twice = exact(&sample["unmatched"]).map(|n| Value::from(2.0 * n));
+    let twice = twice.unwrap_or(Value::Null);
+    let excluded = [values("excluded"), vec![sample["eligible"].clone()]].concat();
+    let parts = ["matched", "unmatched", "reserved"].map(|name| sample[name].clone());
+    let two = |whole: &Value, part: &Value| (whole.clone(), vec![part.clone(), Value::Null]);
+    let mut sums = vec![
+        (sample["linked_pairs"].clone(), excluded),
+        (sample["eligible"].clone(), parts.to_vec()),
+        (twice.clone(), values("unmatched_by_domain")),
+        (twice.clone(), values("unmatched_by_blocks")),
+        (twice, values("unmatched_by_degree_band")),
+    ];
+    for flagged in sample["flagged"].as_array().unwrap() {
+        sums.push(two(&sample["matched"], flagged));
+    }
+    for chain in values("relations") {
+        sums.push(two(&chain[0], &chain[1]));
+        sums.push(two(&chain[1], &chain[2]));
+        sums.push(two(&chain[0], &chain[2]));
+    }
+    for subset in report["subsets"].as_array().into_iter().flatten() {
+        sums.push(two(&sample["matched"], &subset["matches"]));
+    }
+    for (whole, parts) in sums {
+        let gaps = parts.iter().filter(|part| exact(part).is_none()).count();
+        if parts.iter().any(|part| part == "held back") {
+            held.insert("sum");
+        }
+        if let (Some(whole), 1) = (exact(&whole), gaps) {
+            let rest: f64 = parts.iter().filter_map(exact).sum();
+            small(format!("missing from {parts:?}"), whole - rest);
+        }
+    }
+    (found, held)
+}
+
+#[test]
+fn no_small_count_can_be_worked_out_from_a_public_report() {
+    let dir = tempfile::tempdir().unwrap();
+    let vault_dir = dir.path().join("vault");
+    vault(&vault_dir);
+    let mut held = BTreeSet::new();
+    let mut complete = 0;
+    for sample_size in [10, 14, 20, 30, 45, 60, 80, 120] {
+        let design = Design {
+            sample_size,
+            smallest_sample: 5,
+            ..Design::small()
+        };
+        let subject = Subject::rehearsal(&vault_dir, design).unwrap();
+        let place = private(&dir.path().join(format!("private-{sample_size}")));
+        let repository = dir.path().join(format!("repository-{sample_size}"));
+        let mut ledger = ledger(Folder::new(&repository), &subject);
+        let ending = execute(&subject, &place, &mut ledger).unwrap();
+        complete += usize::from(ending == Ending::Complete);
+        let public = files(&repository.join(RESULTS_PATH));
+        let report = public
+            .iter()
+            .find(|(name, _)| name.ends_with("report.json"));
+        let report: Value = serde_json::from_slice(report.unwrap().1).unwrap();
+        let (found, kinds) = recovered(&report);
+        assert!(found.is_empty(), "{sample_size} pairs: {found:#?}");
+        held.extend(kinds);
+    }
+    println!("{complete} complete, held back: {held:?}");
+    // Each of the three was there to be found.
+    assert_eq!(held.len(), 3, "{held:?}");
 }

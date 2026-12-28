@@ -61,6 +61,15 @@ impl Row {
         Self::ToolTraceText,
     ];
 
+    /// Whether it is judged on many vaults.
+    #[must_use]
+    pub fn repeats(self) -> bool {
+        matches!(
+            self,
+            Self::NoSignal | Self::PlantedSignal | Self::BelowDelta | Self::WordingOnly
+        )
+    }
+
     /// Its name on the command line.
     #[must_use]
     pub fn name(self) -> &'static str {
@@ -295,10 +304,9 @@ pub fn run(row: Row, effort: &Effort) -> Result<Outcome, Error> {
     let size = effort.size;
     let design = &effort.design;
     let mut figures = Figures::default();
-    let mut vaults = 1;
+    let vaults = if row.repeats() { effort.vaults } else { 1 };
     let fewest_pairs = match row {
         Row::NoSignal | Row::PlantedSignal | Row::BelowDelta | Row::WordingOnly => {
-            vaults = effort.vaults;
             let scored = Repeated::new(&row.spec(size), effort)?;
             repeated(row, &scored, vaults as usize, &mut figures);
             scored.fewest_pairs()
@@ -461,10 +469,11 @@ fn leak_plants(drawn: &Drawn<'_>, seeds: &Seeds, design: &Design, figures: &mut 
             format!(", upper end {low:.3} to {high:.3}")
         });
         figures.note(format!(
-            "{} at {}% (really {:.1}%): caught in {} of {} seeds{upper}",
+            "{} at {}%{}: caught in {} of {} seeds{upper}",
             row.plant.name(),
             row.percent,
-            row.real_percent,
+            row.real_percent
+                .map_or_else(String::new, |real| format!(" (really {real:.1}%)")),
             row.caught,
             row.seeds
         ));

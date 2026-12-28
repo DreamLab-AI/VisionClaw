@@ -217,12 +217,12 @@ pub struct Subset {
 pub struct Top {
     /// The method.
     pub method: &'static str,
-    /// `P_m(100)`, 95%.
-    pub share: Estimate,
-    /// `P_m − P_NL`, 95%; `None` for NL itself.
+    /// `P_m(100)`, 95%. `None` in a report if it stands for 1 to 4 pairs.
+    pub share: Option<Estimate>,
+    /// `P_m − P_NL`, 95%; `None` for NL itself, and with a share that is not shown.
     pub gain: Option<Estimate>,
-    /// `P_m(K)` at the other lengths that the sample allows.
-    pub others: BTreeMap<usize, f64>,
+    /// `P_m(K)` at the other lengths that the sample allows, `None` as above.
+    pub others: BTreeMap<usize, Option<f64>>,
 }
 
 /// One tool held out (section 11). Tools are numbered from 1 by falling number
@@ -568,14 +568,14 @@ fn top(main: &Card, items: usize) -> Result<Vec<Top>, stats::Error> {
         .map(|method| {
             Ok(Top {
                 method,
-                share: main.measure(method, measure, Confidence::SECONDARY)?,
+                share: Some(main.measure(method, measure, Confidence::SECONDARY)?),
                 gain: (method != BASELINE)
                     .then(|| main.gain(method, BASELINE, measure, Confidence::SECONDARY))
                     .transpose()?,
                 others: TOP_OTHERS
                     .into_iter()
                     .filter(|&k| k <= items)
-                    .map(|k| Ok((k, main.sample.estimate(method, Measure::TopShare(k))?)))
+                    .map(|k| Ok((k, Some(main.sample.estimate(method, Measure::TopShare(k))?))))
                     .collect::<Result<_, stats::Error>>()?,
             })
         })
