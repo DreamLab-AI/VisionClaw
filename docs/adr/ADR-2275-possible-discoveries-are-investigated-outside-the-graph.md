@@ -9,7 +9,7 @@ supersedes: []
 superseded_by: []
 verified_commit:
 verified_paths: []
-relates: [ADR-2110, ADR-2113, ADR-2116, ADR-2127, ADR-2147, ADR-2204, ADR-2206, ADR-2234, ADR-2260, ADR-2262, ADR-2276, ADR-2277]
+relates: [ADR-2010, ADR-2021, ADR-2110, ADR-2113, ADR-2116, ADR-2127, ADR-2147, ADR-2204, ADR-2206, ADR-2234, ADR-2236, ADR-2260, ADR-2262, ADR-2276, ADR-2277, ADR-2278]
 owner: jjohare
 review_trigger: "The first discovery method passes the tests of ADR-2276, or none does and work stops."
 repo: visionclaw
@@ -34,27 +34,49 @@ It may be true and unrecorded, false, unknown, recorded elsewhere, too weak to s
    reasoner, search index or agent answer reads it as one. An absent link is reported as "not recorded"
    (ADR-2127), never as false.
 2. **Candidates come from offline runs over one identified corpus generation**, public pages only. The run uses
-   the one corpus parser (ADR-2113) and one relation schema (ADR-2204, proposed). The same inputs, code and seed
-   give the same output. The live server computes none.
+   the one corpus parser (ADR-2113), the declarative relation schema of ADR-2204 (slices S1–S2 only; GPU physics
+   weighting is not a prerequisite) and, if the census shows a need for it, the lexical table of ADR-2278. The
+   same inputs, code and seed give the same output. The live server computes none. Running discovery over
+   private or team pages is out of scope for v1 and requires a separate ADR once per-node ownership and session
+   scoping exist.
 3. **Kinds, in build order:** (a) conflicting evidence; (b) a missing step between two linked concepts; (c) a
    missing link; (d) an unexpected link that is recorded; (e) a chain A–B–C across two domains whose ends are
-   not linked. Similarity of structure waits until (a) to (e) have been tested.
+   not linked. Similarity of structure waits until (a) to (e) have been tested. Because most public pages carry
+   no external source yet, (a) compares corpus passages against each other, and against cited external sources
+   where present, from a copy kept with the run. Likely duplicate names and homonyms are listed for clean-up
+   (ADR-2278), not presented as missing links or conflicts.
 4. **Each candidate has a record**: id, generation, method and version, question, pages, paths and passages for
    it, evidence against it, the simplest method that also finds it, the comparison of ADR-2276, what would
-   disprove it, novelty level, and each verdict with its author and date. A part that is missing is
+   disprove it, novelty level, and each verdict with its author, date and generation. A part that is missing is
    shown as missing. Records store page ids, passage locations and digests, not text. A correction is a new entry.
-   When a page is withdrawn, or a person asks for their verdicts to go, those entries are erased, with any
-   question that names the page, and a note says that something was removed. The store and its owner enter `DATA-authority-erasure.md` before the first run.
+   - **Id:** `urn:visionclaw:candidate:<sha256-12>`, over the kind, the pages in a fixed order, and the relation
+     or, for a conflict, the claim in dispute. It never covers the generation or the method, so the same
+     question keeps its id. This is a new kind of identifier: it enters `IDENTIFIER-taxonomy.md` and
+     `src/uri/mod.rs` first (ADR-2021).
+   - **Later generations:** verdicts carry over while every cited page and passage digest is unchanged, and are
+     marked `stale` once one changes.
+   - **Erasure:** a person's verdicts are erased on request, and a note says that a verdict was removed. When a
+     page is withdrawn or made private, every candidate naming it is erased with no trace, so that its absence
+     says nothing. The id could be matched to a page by guessing, so it stays in the store and its replies to
+     those who may see the candidate.
+   - The store, its owner, retention and backups enter `DATA-authority-erasure.md` before the first run.
 5. **Investigating together.** A candidate opens in the shared room (ADR-2260), at a desk or in a headset, drawn
-   so that it cannot be taken for a recorded link. An agent may gather passages for and against. Only a signed-in
-   person gives a verdict: worth pursuing, already known, wrong, or cannot tell. Until they have, they do not see
-   the method, scores, agents' opinions or other people's verdicts. Verdicts used for ADR-2276 are given alone, on
-   a plain sheet, not in a room.
+   so that it cannot be taken for a recorded link. An agent may gather passages for and against, each backed by
+   a verifiable `(page_id or URL, location, content_digest)` reference rather than an ungrounded summary. Only a
+   signed-in person whom an administrator has given a role of `Editor` or above gives a verdict; in a private
+   room they must also be on its list. The default role, `PRESENCE_ADMIT_ANY_KEY` and a place on a list do not
+   count by themselves (ADR-2010, ADR-2236). The verdicts are: worth pursuing, already known, wrong, or cannot
+   tell. Until someone has given theirs, they do not see the method, scores, agents' opinions or other people's
+   verdicts. Conflicting verdicts in a room stay recorded individually; a person may add a post-discussion
+   revision while keeping their original blind verdict intact for metrics. Verdicts used for ADR-2276 are given
+   alone, on a plain sheet, not in a room.
 6. **Who sees it.** The server sends a candidate only to those who may see every page, path and passage in it,
-   including pages made private since the run. Otherwise it is left out, with no count.
+   including pages made private since the run. Otherwise it is left out, with no count and no placeholder.
 7. **There is still one way into the graph**: a `vault propose` bundle and a signed decision (ADR-2116; the
-   writing step is ADR-2234, proposed). "Worth pursuing" approves nothing. The consequences of a proposal
-   (ADR-2147) are shown, and do not rank candidates: one general statement had 206,476 of them.
+   writing step is ADR-2234, proposed). "Worth pursuing" approves nothing, though it may export an unapplied,
+   pre-filled `PatchProposal` that cites a random reference kept in the candidate's record. The path stays
+   traceable, and after an erasure the reference in a signed proposal points to nothing. The consequences of a
+   proposal (ADR-2147) are shown, and do not rank candidates: one general statement had 206,476 of them.
 
 ## Consequences
 - The authoritative graph and its certificates cannot be changed by an analysis, good or bad.
@@ -62,7 +84,12 @@ It may be true and unrecorded, false, unknown, recorded elsewhere, too weak to s
   one panel. The routes enter `PROTOCOL-registry.md` when they are built. Existing GPU results are reused where a
   CPU reference confirms them; Python is allowed for one-off analysis, not in the product.
 - Only 2,783 of 9,900 public pages list a source. Most candidates will need reading outside the corpus.
-- No product interface is built before a method passes ADR-2276. If none does, this record is rejected.
+- No product interface is built before a method passes ADR-2276; a provisional pass is not enough. If none does,
+  this record is rejected.
+- If a method passes ADR-2276, follow-on ADRs (not drafted before that gate) settle: (i) the candidate store,
+  URN grammar, erasure path and mounted proposal-handoff UI; (ii) per-node ownership, session scoping and
+  delegated agent identity for private/team co-analysis; and (iii) federation key custody if cross-node
+  co-analysis is adopted.
 
 ## Verification
 Nothing is built. Counts are from the public pages of visionGraph `2ca362545`, taken on 28 December 2026 with a
