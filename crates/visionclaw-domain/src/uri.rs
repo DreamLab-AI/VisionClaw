@@ -49,6 +49,21 @@ pub fn execution(content: impl AsRef<[u8]>) -> String {
     format!("{NS}:execution:{}", content_address(content))
 }
 
+/// The agent identifier the Whelk reasoner records its activities under. A
+/// recorded exception to the grammar `parse` reads (it has no agent kind); the
+/// bytes are stored in provenance, so they do not change.
+pub const WHELK_REASONER_AGENT: &str = "urn:visionclaw:agent:whelk-reasoner";
+
+/// The prefix of a store-content generation id (ADR-2128). Deliberately not the
+/// `owl:versionIRI` namespace.
+pub const STORE_GENERATION_PREFIX: &str = "urn:visionclaw:generation:store:";
+
+/// `urn:visionclaw:linked:<slug>`: the node of a wikilink target that the
+/// JSON-LD ingest has not seen a page for (ADR-100 D2).
+pub fn linked_page(slug: &str) -> String {
+    format!("urn:visionclaw:linked:{slug}")
+}
+
 /// Legacy `urn:ngm:*` identifier constructors and parsers.
 pub mod ngm {
     /// `urn:ngm:class:<slug>` — the canonical legacy OWL class IRI prefix.
@@ -56,7 +71,7 @@ pub mod ngm {
     /// The `<slug>` component is the lowercase, dash-separated local name
     /// produced by the callers' slugifiers (`slug()` in the Oxigraph ontology
     /// repository, `slugify()` in the elevation actor).
-    pub const CLASS_PREFIX: &str = "urn:ngm:class:";
+    pub const CLASS_PREFIX: &str = vault_core::vocabulary::DEFAULT_CLASS_NAMESPACE;
 
     /// Mint the canonical legacy class IRI from an already-slugified local
     /// name.
@@ -108,6 +123,31 @@ pub mod ngm {
             Some(slug) if !slug.is_empty() => Some(slug),
             _ => None,
         }
+    }
+
+    /// The IRI of a property that declares none, from its slugified label.
+    pub fn property_iri(slug: &str) -> String {
+        format!("urn:ngm:property:{slug}")
+    }
+
+    /// The IRI an axiom record is stored under, from its content hash.
+    pub fn axiom_iri(hash_hex: &str) -> String {
+        format!("urn:ngm:axiom:{hash_hex}")
+    }
+
+    /// The IRI of an inference run in the store.
+    pub fn inference_run_iri(run_id: impl std::fmt::Display) -> String {
+        format!("urn:ngm:inference:run:{run_id}")
+    }
+
+    /// The IRI a cached single-source shortest-path result is stored under.
+    pub fn sssp_cache_iri(source_node_id: u32) -> String {
+        format!("urn:ngm:pathcache:sssp:{source_node_id}")
+    }
+
+    /// The subject of an enrichment decision whose proposal carries no URN.
+    pub fn enrichment_proposal_iri(case_id: &str) -> String {
+        format!("urn:ngm:enrichment-proposal:{case_id}")
     }
 
     /// Is `s` a legacy domain IRI?
@@ -203,6 +243,21 @@ mod tests {
             assert_eq!(ngm::parse_class_iri(&iri), Some(slug));
             assert!(ngm::is_class_iri(&iri));
         }
+    }
+
+    /// These bytes are stored; a constructor that changes them orphans data.
+    #[test]
+    fn stored_identifiers_keep_their_bytes() {
+        assert_eq!(ngm::property_iri("has-part"), "urn:ngm:property:has-part");
+        assert_eq!(ngm::axiom_iri("0123456789ab"), "urn:ngm:axiom:0123456789ab");
+        assert_eq!(ngm::inference_run_iri("r1"), "urn:ngm:inference:run:r1");
+        assert_eq!(ngm::sssp_cache_iri(7), "urn:ngm:pathcache:sssp:7");
+        assert_eq!(
+            ngm::enrichment_proposal_iri("c1"),
+            "urn:ngm:enrichment-proposal:c1"
+        );
+        assert_eq!(super::linked_page("a-b"), "urn:visionclaw:linked:a-b");
+        assert_eq!(ngm::CLASS_PREFIX, "urn:ngm:class:");
     }
 
     #[test]

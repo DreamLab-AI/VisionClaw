@@ -87,7 +87,8 @@ pub(crate) fn handle_request_initial_data(
 // A drag is a HOLD, not a pin. The connection takes hold of a node (`HoldNodes`), the GPU keeps
 // it at the hand and the rest of the graph springs around it, and when the hand lets go
 // (`nodeDragEnd`, a timeout or a disconnect) the node REJOINS the simulation. A lasting anchor is
-// a separate, explicit act: `nodePin` / `nodeUnpin`. Two clients, or two hands, may hold at once.
+// a separate, explicit act: `nodePin` / `nodeUnpin`. Two clients, or two hands, may hold at once,
+// but not the same node: the first to hold it keeps it, and the other is told (`hold_for`).
 
 /// True when this connection may start holding `node`: it already holds it, or has a free hand.
 pub(crate) fn may_hold(dragged: &HashMap<u32, Dragged>, node: u32) -> bool {
@@ -106,15 +107,19 @@ pub(crate) struct Dragged {
     page: String,
     /// The number the client uses for it.
     asked: u32,
+    /// Which grab this is: the same node can be let go and taken again before an answer comes.
+    grab: u64,
     /// When the client was last known to see the page.
     checked: Instant,
 }
 
 impl Dragged {
     fn new(page: String, asked: u32) -> Self {
+        static GRABS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         Self {
             page,
             asked,
+            grab: GRABS.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             checked: Instant::now(),
         }
     }
@@ -214,75 +219,85 @@ fn parse_position(data: &serde_json::Value, what: &str) -> Option<[f32; 3]> {
     }
 }
 
-/// Tell the physics actor this connection holds `holds`, and wake the orchestrator for the nodes
-/// that are newly held (`wake`).
-fn send_holds(
-    app_state: &std::sync::Arc<crate::app_state::AppState>,
-    holder: u64,
-    holds: Vec<(u32, [f32; 3])>,
+/// Hold `node` at `pos` for this connection, and wake the orchestrator if it is newly held
+/// (`wake`). If somebody else has it in hand, this grab ends here and the client is told, once.
+fn hold_for(
+    act: &mut SocketFlowServer,
+    write: LayoutWrite,
+    node: u32,
+    pos: [f32; 3],
     wake: bool,
-) -> impl std::future::Future<Output = ()> {
-    let app_state = app_state.clone();
-    async move {
-        use crate::actors::messages::{HoldNodes, NodeInteractionMessage, NodeInteractionType};
-        if wake {
-            for (node_id, pos) in &holds {
-                app_state
-                    .graph_service_addr
-                    .do_send(NodeInteractionMessage {
-                        node_id: *node_id,
-                        holder,
-                        interaction_type: NodeInteractionType::Dragged,
-                        position: Some(*pos),
-                    });
-            }
-        }
-        if let Some(gpu_addr) = app_state.get_gpu_compute_addr().await {
-            gpu_addr.do_send(HoldNodes { holder, holds });
-        }
+    ctx: &mut <SocketFlowServer as Actor>::Context,
+) {
+    use crate::actors::messages::{
+        AskHoldNodes, HoldNodes, NodeInteractionMessage, NodeInteractionType,
+    };
+    let Some(grab) = act.dragged_nodes.get(&node).map(|held| held.grab) else {
+        return;
+    };
+    let holder = act.hold_id;
+    if wake {
+        act.app_state
+            .graph_service_addr
+            .do_send(NodeInteractionMessage {
+                node_id: node,
+                holder,
+                interaction_type: NodeInteractionType::Dragged,
+                position: Some(pos),
+            });
     }
+    let (answer, answered) = tokio::sync::oneshot::channel();
+    let hold = HoldNodes {
+        holder,
+        holds: vec![(node, pos)],
+    };
+    act.engine
+        .tell(&act.app_state, AskHoldNodes { hold, answer });
+    ctx.spawn(
+        actix::fut::wrap_future::<_, SocketFlowServer>(answered).map(move |refused, act, ctx| {
+            // No answer means no engine, which holds nothing and so refuses nothing.
+            if !refused.is_ok_and(|refused| refused.contains(&node)) {
+                return;
+            }
+            // The node may have been let go and taken again since, and that grab has its own answer.
+            let held = act.dragged_nodes.get(&node);
+            let Some(asked) = held.filter(|held| held.grab == grab).map(|held| held.asked) else {
+                return;
+            };
+            let_go(act, node, true);
+            let refusal = super::ws_auth::node_in_a_hand(&act.access);
+            tell_refused(act, write, Some(asked), refusal, ctx);
+        }),
+    );
 }
 
-/// Release `nodes` held by `holder`: the physics actor frees the ones this holder still owns and
-/// opens the settle window, and the orchestrator is told so it stops treating the graph as held.
-/// `disconnected` releases everything the holder owns, including nodes missing from `nodes`.
-pub(crate) fn release_holds(
-    app_state: &std::sync::Arc<crate::app_state::AppState>,
-    holder: u64,
-    nodes: Vec<u32>,
-    disconnected: bool,
-) {
-    let app_state = app_state.clone();
-    actix::spawn(async move {
-        use crate::actors::messages::{
-            NodeInteractionMessage, NodeInteractionType, ReleaseHolder, ReleaseNodes,
-        };
-        if disconnected {
-            // Not by the list: a drag that ended just before the socket closed is already off it,
-            // and its own release may never have been sent.
-            app_state
-                .graph_service_addr
-                .do_send(ReleaseHolder { holder });
-        } else {
-            for node_id in &nodes {
-                app_state
-                    .graph_service_addr
-                    .do_send(NodeInteractionMessage {
-                        node_id: *node_id,
-                        holder,
-                        interaction_type: NodeInteractionType::Released,
-                        position: None,
-                    });
-            }
-        }
-        if let Some(gpu_addr) = app_state.get_gpu_compute_addr().await {
-            if disconnected {
-                gpu_addr.do_send(ReleaseHolder { holder });
-            } else {
-                gpu_addr.do_send(ReleaseNodes { holder, nodes });
-            }
-        }
-    });
+/// Release `nodes`: the physics actor frees the ones this connection still owns and opens the
+/// settle window, and the orchestrator is told so it stops treating the graph as held.
+fn release_holds(act: &mut SocketFlowServer, nodes: Vec<u32>) {
+    use crate::actors::messages::{NodeInteractionMessage, NodeInteractionType, ReleaseNodes};
+    let holder = act.hold_id;
+    for node_id in &nodes {
+        act.app_state
+            .graph_service_addr
+            .do_send(NodeInteractionMessage {
+                node_id: *node_id,
+                holder,
+                interaction_type: NodeInteractionType::Released,
+                position: None,
+            });
+    }
+    act.engine
+        .tell(&act.app_state, ReleaseNodes { holder, nodes });
+}
+
+/// The connection is gone: release everything it holds, by holder and not by a list.
+pub(crate) fn release_holder(act: &mut SocketFlowServer) {
+    use crate::actors::messages::ReleaseHolder;
+    let holder = act.hold_id;
+    act.app_state
+        .graph_service_addr
+        .do_send(ReleaseHolder { holder });
+    act.engine.tell(&act.app_state, ReleaseHolder { holder });
 }
 
 /// A message that changes the shared layout.
@@ -478,7 +493,7 @@ fn let_go(act: &mut SocketFlowServer, node: u32, refused: bool) {
     }
     act.drag_last_update.remove(&node);
     act.drag_pending.remove(&node);
-    release_holds(&act.app_state, act.hold_id, vec![node], false);
+    release_holds(act, vec![node]);
 }
 
 /// Do what an allowed message asks.
@@ -525,6 +540,17 @@ fn refuse_layout_write(
     if write.continues_a_drag() && known == Some(Remains::Refused) {
         return;
     }
+    tell_refused(act, write, asked, refusal, ctx);
+}
+
+/// Tell the client that `write` was refused, and why.
+fn tell_refused(
+    act: &SocketFlowServer,
+    write: LayoutWrite,
+    asked: Option<u32>,
+    refusal: super::ws_auth::LayoutRefusal,
+    ctx: &mut <SocketFlowServer as Actor>::Context,
+) {
     warn!(
         "[Layout] {} refused for {}: role {}, needs {}",
         write.name(),
@@ -594,8 +620,7 @@ fn handle_node_drag_start(
     act.drag_last_update.insert(node_id, Instant::now());
     act.drag_pending.remove(&node_id);
 
-    let fut = send_holds(&act.app_state, act.hold_id, vec![(node_id, pos)], true);
-    ctx.spawn(actix::fut::wrap_future::<_, SocketFlowServer>(fut).map(|_, _, _| ()));
+    hold_for(act, LayoutWrite::DragStart, node_id, pos, true, ctx);
 
     let ack = serde_json::json!({
         "type": "nodeDragStartAck",
@@ -690,13 +715,8 @@ fn handle_node_drag_update(
     // client sees is the GPU's own entitled snapshot stream. This handler used to ALSO run CPU
     // `SimulationStep`s and broadcast the whole graph as bare V3 to every session: a second,
     // un-entitled physics fighting the real one.
-    let fut = send_holds(
-        &act.app_state,
-        act.hold_id,
-        vec![(node_id, pos)],
-        implicit_start,
-    );
-    ctx.spawn(actix::fut::wrap_future::<_, SocketFlowServer>(fut).map(|_, _act, _ctx| {}));
+    let write = LayoutWrite::DragUpdate;
+    hold_for(act, write, node_id, pos, implicit_start, ctx);
 }
 
 /// Apply the newest rate-limited position for `node_id`, if one is still waiting.
@@ -711,8 +731,7 @@ fn flush_pending_drag(
     }
     if let Some(pos) = act.drag_pending.remove(&node_id) {
         act.drag_last_update.insert(node_id, Instant::now());
-        let fut = send_holds(&act.app_state, act.hold_id, vec![(node_id, pos)], false);
-        ctx.spawn(actix::fut::wrap_future::<_, SocketFlowServer>(fut).map(|_, _act, _ctx| {}));
+        hold_for(act, LayoutWrite::DragUpdate, node_id, pos, false, ctx);
     }
 }
 
@@ -747,16 +766,16 @@ fn handle_node_drag_end(
     act.drag_last_update.remove(&node_id);
     act.ended_grabs.forget(asked, Some(&page));
 
-    // Land the hand's last position, then release. Both go to the same actor in order.
-    let holder = act.hold_id;
-    let app_state = act.app_state.clone();
-    let fut = async move {
-        if let Some(pos) = last {
-            send_holds(&app_state, holder, vec![(node_id, pos)], false).await;
-        }
-        release_holds(&app_state, holder, vec![node_id], false);
-    };
-    ctx.spawn(actix::fut::wrap_future::<_, SocketFlowServer>(fut).map(|_, _act, _ctx| {}));
+    // Land the hand's last position, then release. Nothing waits for the engine here: the hand may
+    // have the node again before it answers.
+    if let Some(pos) = last {
+        let hold = crate::actors::messages::HoldNodes {
+            holder: act.hold_id,
+            holds: vec![(node_id, pos)],
+        };
+        act.engine.tell(&act.app_state, hold);
+    }
+    release_holds(act, vec![node_id]);
 
     let ack = serde_json::json!({
         "type": "nodeDragEndAck",
@@ -797,18 +816,12 @@ fn handle_node_pin(
     info!("[Pin] nodePin: node_id={}", node_id);
     act.app_state.own_pins.pinned(&person(act), &page, asked);
 
-    let app_state = act.app_state.clone();
-    let fut = async move {
-        use crate::actors::messages::PinNodePositions;
-        if let Some(gpu_addr) = app_state.get_gpu_compute_addr().await {
-            gpu_addr.do_send(PinNodePositions {
-                pins: vec![(node_id, pos)],
-                unpin: Vec::new(),
-                reheat: false,
-            });
-        }
+    let pin = crate::actors::messages::PinNodePositions {
+        pins: vec![(node_id, pos)],
+        unpin: Vec::new(),
+        reheat: false,
     };
-    ctx.spawn(actix::fut::wrap_future::<_, SocketFlowServer>(fut).map(|_, _act, _ctx| {}));
+    act.engine.tell(&act.app_state, pin);
 
     let ack = serde_json::json!({
         "type": "nodePinAck",
@@ -842,21 +855,14 @@ fn handle_node_unpin(
     let own_pins = &act.app_state.own_pins;
     let free = own_pins.unpinned(&person(act), &page, hidden);
 
-    let app_state = act.app_state.clone();
-    let fut = async move {
-        if !free {
-            return;
-        }
-        use crate::actors::messages::PinNodePositions;
-        if let Some(gpu_addr) = app_state.get_gpu_compute_addr().await {
-            gpu_addr.do_send(PinNodePositions {
-                pins: Vec::new(),
-                unpin: vec![node_id],
-                reheat: true,
-            });
-        }
-    };
-    ctx.spawn(actix::fut::wrap_future::<_, SocketFlowServer>(fut).map(|_, _act, _ctx| {}));
+    if free {
+        let unpin = crate::actors::messages::PinNodePositions {
+            pins: Vec::new(),
+            unpin: vec![node_id],
+            reheat: true,
+        };
+        act.engine.tell(&act.app_state, unpin);
+    }
 
     let ack = serde_json::json!({
         "type": "nodeUnpinAck",

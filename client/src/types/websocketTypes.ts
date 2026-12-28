@@ -431,14 +431,14 @@ export interface NodeDragEndAckMessage extends BaseWebSocketMessage {
   };
 }
 
-/** The server refused to move or pin a node: the caller's role is too low (ADR-2010). */
+/** The server refused to move or pin a node: the role is too low (ADR-2010), the page is not there, or somebody else holds the node (`free_node`, ADR-2169). */
 export interface LayoutWriteRefusedMessage extends BaseWebSocketMessage {
   type: 'layoutWriteRefused';
   data: {
     action: 'nodeDragStart' | 'nodeDragUpdate' | 'nodeDragEnd' | 'nodePin' | 'nodeUnpin';
     nodeId: number | null;
     role: 'none' | 'viewer' | 'editor' | 'admin';
-    requires: 'editor' | 'writable_server' | 'page_in_graph';
+    requires: 'editor' | 'writable_server' | 'page_in_graph' | 'free_node';
     /** The reason, written for the user. */
     message: string;
   };

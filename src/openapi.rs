@@ -52,7 +52,6 @@ All JSON responses use the `StandardResponse<T>` envelope:
 ## WebSocket Endpoints
 - `/wss` - Main graph sync (binary protocol)
 - `/ws/speech` - Speech-to-text streaming
-- `/ws/mcp-relay` - MCP protocol relay
 
 ## Rate Limits
 - Export endpoints: 10 requests per minute per IP

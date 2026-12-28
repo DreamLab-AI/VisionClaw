@@ -41,7 +41,7 @@ use glam::Vec3;
 use oxigraph::sparql::QueryResults;
 use oxigraph::store::{StorageError, Store};
 
-use crate::actors::graph_actor::{AutoBalanceNotification, PhysicsState};
+use crate::actors::graph_actor::PhysicsState;
 use crate::ports::graph_repository::{
     BinaryNodeData, GraphRepository, GraphRepositoryError, Result as RepoResult,
 };
@@ -797,13 +797,6 @@ impl GraphRepository for OxigraphGraphRepository {
         })
         .await
         .map_err(|e| GraphRepositoryError::AccessError(format!("join error: {e}")))?
-    }
-
-    async fn get_auto_balance_notifications(&self) -> RepoResult<Vec<AutoBalanceNotification>> {
-        // Notifications are volatile (in-memory ring buffer). The adapter
-        // returns empty here; the actor layer surfaces live notifications
-        // through a different channel.
-        Ok(Vec::new())
     }
 }
 

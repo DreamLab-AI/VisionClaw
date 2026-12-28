@@ -36,7 +36,7 @@ import { forgetPins } from '../features/graph/pins/pinStore';
 import { highlightMask } from '../features/graph/state/highlightMask';
 import { releaseView, trackSelection } from '../features/graph/state/heldView';
 import { forgetJoin } from '../features/room-presence/rememberedJoin';
-import { showDraftsOf, useOntologyContributionStore } from '../features/ontology/hooks/useOntologyStore';
+import { useOntologyContributionStore } from '../features/ontology/hooks/useOntologyStore';
 import { EMPTY_REASONING_REPORT } from '../features/ontology/services/inferredAxiomsService';
 import { useInferredEdgesStore } from '../features/ontology/store/useInferredEdgesStore';
 import { useOntologyStore } from '../features/ontology/store/useOntologyStore';
@@ -78,7 +78,6 @@ function forgetAll(): void {
   useTransientBeamStore.getState().clear();
   useSelectedAgent.setState({}, true);
 
-  // Drafts of proposals go and come with their author: showDraftsOf().
   useOntologyContributionStore.setState({ classes: [], properties: [], classTree: [], propertyTree: [], searchQuery: '', selectedNode: null, lastUpdate: null, error: null, loading: false });
   useOntologyStore.setState(useOntologyStore.getInitialState());
   useGroupingRun.setState(useGroupingRun.getInitialState());
@@ -110,7 +109,6 @@ const personNow = () => (nostrAuth.isAuthenticated() ? nostrAuth.getCurrentUser(
 /** End the stay whenever the person signed in is another than before. Returns the way to stop watching. */
 export function watchPerson(): () => void {
   let person = personNow();
-  showDraftsOf(person);
   const offEnd = onSessionEnd(forgetAll);
   const offAuth = nostrAuth.onAuthStateChanged((state) => {
     const now = personNow();
@@ -122,7 +120,6 @@ export function watchPerson(): () => void {
     // Not on arrival: at every start of the page the person comes after nobody, with changes still unsaved.
     if (person !== null) forgetPerson();
     person = now;
-    showDraftsOf(now);
     endSession();
   });
   return () => { offEnd(); offAuth(); };

@@ -25,6 +25,14 @@ fn component_count(raw: i32) -> Result<i32> {
     }
 }
 
+/// The sweeps label propagation took. Labels that were still changing at the limit are not
+/// components, so that is an error.
+fn sweeps_taken(raw: i32, limit: i32) -> Result<u32> {
+    u32::try_from(raw).map_err(|_| {
+        anyhow!("connected components did not settle within {limit} sweeps: raise maxIterations")
+    })
+}
+
 /// The change of one iteration, or the CUDA error that `pagerank_check_convergence` gives as a
 /// negative one, for itself and for every call before it.
 fn pagerank_delta(raw: f32) -> Result<f32> {
@@ -243,14 +251,26 @@ impl UnifiedGPUCompute {
     /// implements parallel label propagation to find connected components.
     ///
     /// # Parameters
-    /// - `max_iterations`: Maximum iterations for label propagation convergence
+    /// - `max_iterations`: the most sweeps to take; `None` for as many as this graph can need
+    ///
     /// # Returns
-    /// Tuple of (labels per node, number of components)
-    pub fn run_connected_components_gpu(&mut self, max_iterations: i32) -> Result<(Vec<i32>, i32)> {
+    /// Tuple of (labels per node, number of components, sweeps taken)
+    ///
+    /// # Errors
+    /// Also if the labels are still changing after `max_iterations` sweeps.
+    pub fn run_connected_components_gpu(
+        &mut self,
+        max_iterations: Option<u32>,
+    ) -> Result<(Vec<i32>, i32, u32)> {
         let num_nodes = self.get_num_nodes();
         if num_nodes == 0 {
-            return Ok((vec![], 0));
+            return Ok((vec![], 0, 0));
         }
+        // A sweep carries the lowest label at least one link further, so the longest path, at
+        // most `num_nodes - 1` links, and one sweep to see that nothing changes, always do.
+        let limit = max_iterations.map_or_else(|| num_nodes, |limit| limit as usize);
+        let max_iterations = i32::try_from(limit).unwrap_or(i32::MAX);
+        let mut sweeps = -1;
 
         let _ctx = Context::new(self.device)
             .map_err(|e| anyhow!("Failed to set CUDA context for connected components: {}", e))?;
@@ -282,11 +302,13 @@ impl UnifiedGPUCompute {
                 &mut num_components,
                 num_nodes as ::std::os::raw::c_int,
                 max_iterations as ::std::os::raw::c_int,
+                &mut sweeps,
                 stream_ptr,
             );
         }
 
         let num_components = component_count(num_components)?;
+        let sweeps = sweeps_taken(sweeps, max_iterations)?;
         self.stream.synchronize()?;
 
         // Download results
@@ -298,13 +320,20 @@ impl UnifiedGPUCompute {
             num_components
         );
 
-        Ok((labels, num_components))
+        Ok((labels, num_components, sweeps))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn labels_still_changing_at_the_limit_are_not_components() {
+        assert_eq!(sweeps_taken(7, 100).unwrap(), 7);
+        let why = sweeps_taken(-1, 100).unwrap_err().to_string();
+        assert!(why.contains("within 100 sweeps"), "{why}");
+    }
 
     #[test]
     fn a_cuda_error_is_told_from_a_figure() {
@@ -367,7 +396,7 @@ mod gpu_tests {
             (
                 "connected components",
                 |gpu| {
-                    let labels = gpu.run_connected_components_gpu(100)?.0;
+                    let labels = gpu.run_connected_components_gpu(None)?.0;
                     Ok(labels.into_iter().map(|l| l as f32).collect())
                 },
                 [0.0, 0.0, 0.0, 3.0, 3.0],
@@ -424,9 +453,69 @@ mod gpu_tests {
         let Some(mut gpu) = engine("the_component_count_reaches_the_caller") else {
             return;
         };
-        let (labels, count) = gpu.run_connected_components_gpu(100).expect("components");
+        let (labels, count, _) = gpu.run_connected_components_gpu(None).expect("components");
         assert_eq!(labels, [0, 0, 0, 3, 3]);
         assert_eq!(count, 2);
+    }
+
+    /// The graph is two chains, so one sweep cannot settle it and see that it did.
+    #[test]
+    #[ignore = "needs GPU: real CUDA device + compiled PTX (run with --ignored)"]
+    fn components_that_did_not_settle_are_an_error() {
+        let Some(mut gpu) = engine("components_that_did_not_settle_are_an_error") else {
+            return;
+        };
+        let why = gpu.run_connected_components_gpu(Some(1)).unwrap_err();
+        assert!(why.to_string().contains("did not settle"), "{why}");
+        let (_, count, sweeps) = gpu.run_connected_components_gpu(None).expect("components");
+        assert!(count >= 1 && sweeps >= 1);
+    }
+
+    /// A path through 10,000 nodes numbered at random: far more sweeps than the 100 that used to
+    /// be the limit.
+    #[test]
+    #[ignore = "needs GPU: real CUDA device + compiled PTX (run with --ignored)"]
+    fn a_shuffled_path_of_ten_thousand_nodes_is_one_component() {
+        const N: usize = 10_000;
+        let Some(cuda) = visionclaw_gpu::test_device::context(
+            "a_shuffled_path_of_ten_thousand_nodes_is_one_component",
+        ) else {
+            return;
+        };
+        std::mem::forget(cuda);
+        let mut path: Vec<i32> = (0..N as i32).collect();
+        let mut seed = 29u64;
+        for i in (1..N).rev() {
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+            path.swap(i, (seed >> 33) as usize % (i + 1));
+        }
+        let mut links = vec![Vec::new(); N];
+        for pair in path.windows(2) {
+            links[pair[0] as usize].push(pair[1]);
+            links[pair[1] as usize].push(pair[0]);
+        }
+        let mut offsets = vec![0i32];
+        for of in &links {
+            offsets.push(offsets[offsets.len() - 1] + of.len() as i32);
+        }
+        let columns: Vec<i32> = links.concat();
+        let ptx = load_ptx_module_sync(PTXModule::VisionflowUnified).expect("unified PTX");
+        let mut gpu = UnifiedGPUCompute::new(N, columns.len(), &ptx).expect("engine");
+        let x: Vec<f32> = (0..N).map(|i| i as f32).collect();
+        gpu.upload_positions(&x, &x, &x).expect("positions");
+        gpu.upload_edges_csr(&offsets, &columns, &vec![1.0; columns.len()])
+            .expect("links");
+
+        let started = std::time::Instant::now();
+        let (labels, count, sweeps) = gpu.run_connected_components_gpu(None).expect("components");
+        println!(
+            "shuffled path of {N} nodes: {sweeps} sweeps, {:?}",
+            started.elapsed()
+        );
+
+        assert_eq!(count, 1);
+        assert!(labels.iter().all(|&label| label == labels[0]));
+        assert!(sweeps > 100, "{sweeps} sweeps");
     }
 
     /// CUDA refuses to launch a kernel over nothing. That harms nothing on the card, so it stands
@@ -442,6 +531,7 @@ mod gpu_tests {
         let offsets = gpu.edge_row_offsets.as_device_ptr().as_raw() as *const i32;
         let links = gpu.edge_col_indices.as_device_ptr().as_raw() as *const i32;
         let mut count = 0;
+        let mut sweeps = 0;
         let ranks = [0; 2].map(|_| DeviceBuffer::<f32>::zeroed(NODES).unwrap());
         let [old, new] = [&ranks[0], &ranks[1]].map(|b| b.as_device_ptr().as_raw() as *mut f32);
         let diff = DeviceBuffer::<f32>::zeroed(1).unwrap();
@@ -453,7 +543,16 @@ mod gpu_tests {
         // calls, which synchronise the stream; with no nodes nothing is read or written.
         let delta = unsafe {
             let labels = labels.as_device_ptr().as_raw() as *mut i32;
-            compute_connected_components_gpu(offsets, links, labels, &mut count, 0, 100, stream);
+            compute_connected_components_gpu(
+                offsets,
+                links,
+                labels,
+                &mut count,
+                0,
+                100,
+                &mut sweeps,
+                stream,
+            );
             pagerank_init(old, 0, stream);
             pagerank_iterate(old, new, offsets, links, degrees, n, 0.85, stream);
             pagerank_check_convergence(old, new, diff, n, stream)

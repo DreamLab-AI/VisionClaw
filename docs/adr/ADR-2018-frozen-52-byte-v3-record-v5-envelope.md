@@ -41,9 +41,14 @@ resized, reordered, or repurposed. New analytics extend the registry only via a
 **new tag with a new documented length**, never by mutating the 52-byte record.
 This forecloses silent layout drift and the two-channel analytics split.
 
+The slot names are this server's graph. Codescape writes its own values into the same
+record, among them hops and parent from a focus in the two path slots and activity heat in
+the anomaly slot (ADR-2143, decision 6); widths and offsets are the same. This server's live
+stream leaves the two path slots empty (infinity and -1), and a path comes from its own route.
+
 ## Consequences
 
-- One wire truth: analytics and positions arrive in the same record, so they
+- One wire truth: the analytics carried in the record arrive with the positions, so they
   cannot desynchronise, and the size assertion fails the build loudly if anyone
   edits the struct without updating the invariant.
 - The 52-byte record is a fixed budget: a tenth analytic that will not fit an
@@ -151,8 +156,8 @@ Re-verified 2026-11-01 at `232130a64` (xr/grab-client, ADR-2172 review fixes). T
 
 **Differs**
 
-- Codescape uses two of the slots for other values, as ADR-2143 decided; this record was not amended. (VC-RECORDS-WORDING)
-- The live stream leaves the two path slots empty; a path comes from its own route. (VC-RECORDS-WORDING)
+- Codescape uses two of the slots for other values, as ADR-2143 decided; this record was not amended. (VC-RECORDS-WORDING) **Wording corrected on 2026-12-28.**
+- The live stream leaves the two path slots empty; a path comes from its own route. (VC-RECORDS-WORDING) **Wording corrected on 2026-12-28.**
 
 The decision is not changed by this note. The ids are rows of the open-work register.
 

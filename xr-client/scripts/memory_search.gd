@@ -195,7 +195,7 @@ func _run(p: Dictionary) -> bool:
 	if _auth.is_valid():
 		headers = _auth.call(url, "POST", body)
 	if not _post(url, headers, body):
-		_status("Query not sent: the request could not start")
+		_status("Query not sent: the request could not start. Try again")
 		return false
 	_signed = "\n".join(headers).contains("Authorization: Nostr ")
 	_pending = true
@@ -230,7 +230,7 @@ func on_query_completed(result: int, code: int, _headers: PackedStringArray, bod
 	var text := body.get_string_from_utf8()
 	var d: Dictionary = _query.ingest_response(text)
 	if not bool(d.get("ok", false)):
-		_fail("Memory search answer could not be read: %s" % str(d.get("error", "")))
+		_fail("Memory search answer could not be read: %s. Search again; if it repeats, the server needs updating" % str(d.get("error", "")))
 		return
 	_hits = d.get("hits", [])
 	_hits_for = _snapshot_id()
@@ -275,7 +275,7 @@ func focus_hit(i: int) -> bool:
 		if _layer.focus_point(h.get("position", Vector3.ZERO)):
 			return true
 	else:
-		_notice("The server could not place that hit in the cloud")
+		_notice("The server could not place that hit in the cloud. Pick another hit")
 		return false
 	_notice("No route drawn: turn the memory cloud on and run the query again")
 	return false
@@ -292,8 +292,8 @@ func _describe_failure(code: int, body: PackedByteArray) -> String:
 		400:
 			var err: Variant = JSON.parse_string(body.get_string_from_utf8())
 			var why: String = str(err.get("error", "")) if typeof(err) == TYPE_DICTIONARY else ""
-			return "Memory search rejected (HTTP 400): %s" % why
-	return "Memory search failed (HTTP %d)" % code
+			return "Memory search rejected (HTTP 400): %s. Change the question and try again" % why
+	return "Memory search failed (HTTP %d). Try again in a moment" % code
 
 
 func _fail(text: String) -> void:

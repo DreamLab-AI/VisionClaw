@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 69b3c73b471d37fc97a2db14a1dc114a74eb3879
+verified_commit: 7e3f4b48eb2754f1f1d01fb30622f603f84175a9
 verified_paths: [src/models/force_channels.rs, src/utils/unified_gpu_compute/execution.rs, src/models/simulation_params.rs]
 owner: jjohare
 review_trigger: array-backed force-term refactor (deferred step 2), or any new host→GPU conversion path
@@ -218,6 +218,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 
 - **`d40acfde3`.** `execution.rs` takes the four new factors from the settings of the step and writes them to the card before the forces run; `simulation_params.rs` only carries them. The feature flags are built as before, none of the new numbers sets one, and `force_channels.rs` did not change. The clauses hold; the point under **Differs** stands. On an RTX 6000 Ada at `b3c7a4f9d` the 45 tests of the force kernels and the server's 40 card tests of this module passed, after three references of the classic repulsion were recorded anew.
 - **`69b3c73b4`, GPU errors, contexts and reductions.** `execution.rs` reads one more flag: the degree-weighted correction of the pull to the centre runs only while `ENABLE_CENTERING` is set, as the pull itself does. The flag is still set from the stored strength alone (`src/models/simulation_params.rs:797`), so a stored layout does not change. No flag is added or set elsewhere. The clauses hold; the point under **Differs** stands.
+- **`7e3f4b48e`, the unused compute mask and card tests without a card (2026-12-28).** `execution.rs` passes the force kernels a null mask and one grid size, since nothing set a mask (ADR-2238), and the card tests take their context through a helper that skips without a card. The feature word is built and written over as before, and `force_channels.rs` and `simulation_params.rs` did not change. The clauses hold; the point under **Differs** stands.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

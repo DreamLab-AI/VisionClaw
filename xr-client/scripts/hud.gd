@@ -142,6 +142,7 @@ func _ready() -> void:
 	add_child(_shared_press)
 	widgets.emit = func(action: String) -> void: control_pressed.emit(action)
 	widgets.second_press = _shared_press.press_button
+	_shared_press.too_soon.connect(flash_notice.bind(SecondPress.TOO_SOON, 4.0))
 	_build()
 	add_child(decisions)
 	decisions.setup(self, intervention_panel, $DecideHttp)
@@ -583,6 +584,11 @@ func set_room(urn: String) -> void:
 	_refresh_room_line()
 
 
+## Why this headset cannot enter a room, shown where the people would be; "" when nothing bars it.
+func set_room_barred(why: String) -> void:
+	room_pages.set_barred(why)
+
+
 ## Everybody else in the room, as "Ada, at a desk"; not `known` while the room has not said.
 func set_people(names: Array, known: bool = true) -> void:
 	_people = names
@@ -833,6 +839,7 @@ func set_control_states(hierarchy_on: bool, is_flat: bool, planes_on: bool, by_m
 ## The values behind the steppers, after each press.
 func set_control_values(v: Dictionary) -> void:
 	layout_pages.set_values(v["spread"], v["shells"], v["gap"], v["physics"], v.get("shells_act", true))
+	layout_pages.set_motion(v.get("motion", -1.0))
 	show_pages.set_sizes(v["node_size"], v["edge_share"])
 	settings_pages.details.text = v["details"]
 

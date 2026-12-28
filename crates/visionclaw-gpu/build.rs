@@ -10,6 +10,9 @@ use std::env;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+// The toolkit's `nvcc` is needed for the `gpu` feature. A module that it cannot compile, or an
+// `nvcc` that is not there, stops the build: nothing stands in for the kernels.
+
 // ADR-2030: the PTX acceptance policy is compiled from ONE source of truth,
 // shared with the library so its behaviour is unit-tested. A build script cannot
 // depend on the crate it builds, so the module is included by path; it is
@@ -119,11 +122,10 @@ fn main() {
         cuda_files.len()
     );
 
-    // ADR-2030 build manifest: one line per module recording where its PTX came
-    // from, its declared ISA and its content tags before/after the rewrite.
-    // Written to OUT_DIR and exported so a release can answer "which module is
-    // actually loaded, and was it compiled or a fallback?" without guessing from
-    // file modification times.
+    // ADR-2030 build manifest: one line per module recording its source, its declared
+    // ISA and its content tags before and after the rewrite. Written to OUT_DIR and
+    // exported so a release can answer "which module is actually loaded?" without
+    // guessing from file modification times.
     let mut artefacts: Vec<PtxArtefact> = Vec::new();
 
     for cuda_file in &cuda_files {
@@ -150,63 +152,10 @@ fn main() {
             cuda_include.as_deref(),
         ));
 
-        // ADR-2030: classify launch failure separately from compiler failure.
-        // Previously `.expect(...)` panicked when nvcc was ABSENT — before the
-        // fallback was ever consulted — which is precisely the case the bundled
-        // pre-compiled PTX exists to cover.
-        let spawned = Command::new("nvcc").args(&nvcc_args).output();
-        let outcome = match &spawned {
-            Ok(out) => NvccOutcome::classify(None, out.status.success(), out.status.code()),
-            Err(e) => NvccOutcome::classify(Some(e.to_string()), false, None),
-        };
-        if let Ok(out) = &spawned {
-            if !out.status.success() {
-                eprintln!("NVCC STDERR: {}", String::from_utf8_lossy(&out.stderr));
-            }
-        }
-
-        let mut provenance = PtxProvenance::Compiled;
-        let mut source_path = cuda_src.display().to_string();
-
-        if outcome.needs_fallback() {
-            println!(
-                "cargo:warning=visionclaw-gpu: {} — {}",
-                file_name,
-                outcome.diagnosis()
-            );
-
-            // Fallback: pre-compiled PTX bundled with the crate or from /app image
-            let fallback_paths = [
-                format!("src/ptx/{}.ptx", file_name),
-                format!("/app/src/utils/ptx/{}.ptx", file_name),
-                // Legacy path — Docker image may still have them here
-                format!("/app/crates/visionclaw-gpu/src/ptx/{}.ptx", file_name),
-            ];
-            let fallback = fallback_paths.iter().find(|p| Path::new(p).exists());
-
-            if let Some(fb) = fallback {
-                println!(
-                    "cargo:warning=visionclaw-gpu: {} — using pre-compiled PTX from {}",
-                    file_name, fb
-                );
-                std::fs::copy(fb, &ptx_output).expect("Failed to copy fallback PTX");
-                provenance = PtxProvenance::for_fallback(&outcome).expect("failing outcome");
-                source_path = fb.clone();
-            } else {
-                panic!(
-                    "PTX unavailable for {}: {}. No fallback PTX found at any of {:?}.\n\
-                     Install gcc-13 or gcc-14 (pacman -S gcc13), or ship a pre-compiled \
-                     module at src/ptx/{}.ptx",
-                    file_name,
-                    outcome.diagnosis(),
-                    fallback_paths,
-                    file_name
-                );
-            }
-        }
+        nvcc(cuda_file, &nvcc_args);
 
         // Read once, then apply the ISA policy and the validation gate to the
-        // bytes we actually have — whether compiled or fallen back to.
+        // bytes nvcc wrote.
         let original = std::fs::read_to_string(&ptx_output)
             .unwrap_or_else(|e| panic!("PTX file {} not readable: {}", file_name, e));
         let original_tag = content_tag(original.as_bytes());
@@ -230,35 +179,26 @@ fn main() {
                 );
                 (text, to)
             }
-            VersionRewrite::Defective(defect) => panic!(
-                "PTX for {} is unusable after the {} phase: {}",
-                file_name,
-                provenance.as_str(),
-                defect
-            ),
+            VersionRewrite::Defective(defect) => {
+                panic!("PTX for {} is unusable: {}", file_name, defect)
+            }
         };
 
         // Validate structure and required symbols. A non-empty file is NOT a
         // valid one: a successful compiler writing arbitrary text used to pass
-        // the length-only gate.
+        // a length-only gate.
         let required: &[&str] = if file_name == "visionclaw_unified" {
             &REQUIRED_UNIFIED_SYMBOLS
         } else {
             &[]
         };
         if let Err(defect) = validate_ptx(&final_text, required) {
-            panic!(
-                "PTX validation failed for {} (provenance {}): {}",
-                file_name,
-                provenance.as_str(),
-                defect
-            );
+            panic!("PTX validation failed for {}: {}", file_name, defect);
         }
 
         artefacts.push(PtxArtefact {
             module: file_name.to_string(),
-            source: source_path,
-            provenance,
+            source: cuda_src.display().to_string(),
             isa,
             original_tag,
             rewritten_tag: content_tag(final_text.as_bytes()),
@@ -339,29 +279,7 @@ fn main() {
             cuda_include.as_deref(),
         ));
 
-        // The server calls the functions in these files directly, so there is nothing to run
-        // instead of them: a file that does not compile stops the build.
-        let spawned = Command::new("nvcc").args(&obj_args).output();
-        let (outcome, said) = match &spawned {
-            Ok(out) => (
-                NvccOutcome::classify(None, out.status.success(), out.status.code()),
-                [&out.stdout[..], &out.stderr[..]].concat(),
-            ),
-            Err(e) => (
-                NvccOutcome::classify(Some(e.to_string()), false, None),
-                Vec::new(),
-            ),
-        };
-        if outcome != NvccOutcome::Succeeded {
-            panic!(
-                "cannot build the GPU code in {src_path}: {}\n{}\n\
-                 The server cannot run without this file, so the build stops here. If nvcc rejects \
-                 the C++ compiler, set NVCC_CCBIN to one this CUDA release supports; if it cannot \
-                 find a header, set CUDA_PATH to the toolkit.",
-                outcome.diagnosis(),
-                String::from_utf8_lossy(&said).trim_end(),
-            );
-        }
+        nvcc(src_path, &obj_args);
         obj_files.push(obj_output);
     }
 
@@ -413,4 +331,29 @@ fn main() {
     println!("cargo:rustc-link-lib=stdc++");
 
     println!("cargo:warning=visionclaw-gpu: Native CUDA linking complete");
+}
+
+/// Run `nvcc` for `source`, or stop the build and say why.
+fn nvcc(source: &str, args: &[String]) {
+    let (outcome, said) = match Command::new("nvcc").args(args).output() {
+        Ok(out) => (
+            NvccOutcome::classify(None, out.status.success(), out.status.code()),
+            [&out.stdout[..], &out.stderr[..]].concat(),
+        ),
+        Err(e) => (
+            NvccOutcome::classify(Some(e.to_string()), false, None),
+            Vec::new(),
+        ),
+    };
+    if outcome != NvccOutcome::Succeeded {
+        panic!(
+            "cannot build the GPU code in {source}: {}\n{}\n\
+             The server cannot run without this file, so the build stops here. Building it needs \
+             the CUDA toolkit with `nvcc` on PATH. If nvcc rejects the C++ compiler, set NVCC_CCBIN \
+             to one this CUDA release supports; if it cannot find a header, set CUDA_PATH to the \
+             toolkit.",
+            outcome.diagnosis(),
+            String::from_utf8_lossy(&said).trim_end(),
+        );
+    }
 }

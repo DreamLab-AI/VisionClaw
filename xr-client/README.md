@@ -293,8 +293,8 @@ NVIDIA 580 open + native X11 + SteamVR** on HP-Desktop, VIVE Pro.
 - **`PinNodePositions` GPU injection** on grab — a dragged node perturbs its
   neighbours' springs; grab re-arm on release.
 - `wire.rs` decode-panic guard on truncated frames.
-- Physics is live-tunable via dev-auth `PUT /api/settings/physics`
-  (`Authorization: Bearer dev-session-token`).
+- Physics is live-tunable via `PUT /api/settings/physics`, signed with the
+  headset's own key (NIP-98).
 
 **Still pending / WIP (honest):**
 - **Canary fires NOT done** — `CANARY-VC-M1-HUD`, `CANARY-VC-M4-RAY`,

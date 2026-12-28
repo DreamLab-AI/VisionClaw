@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: d40acfde3d141ee112a87db48bd6075e6cb61342
+verified_commit: 7e3f4b48eb2754f1f1d01fb30622f603f84175a9
 verified_paths: [src/services/share_contents.rs, src/handlers/graph_export_handler.rs, src/services/graph_serialization.rs, crates/visionclaw-domain/src/utils/visibility_filter.rs]
 owner: jjohare
 review_trigger: the owner wants shares frozen again; a new export format; a change to what identifies a page in the graph; a change to who may see a node
@@ -58,7 +58,8 @@ Unit tests in `src/services/share_contents.rs` (each format, with and without a 
 
 **Differs**
 
-- The file of an expired share stays until the next start of the server, not until it expires. Opening it is refused at once. (VC-SHARE-EXPIRY-SWEEP)
+- The file of an expired share is removed within an hour of expiring, or at the next start of the server if that comes first (changed 2026-12-28). Opening it is refused at once. (VC-SHARE-EXPIRY-SWEEP) **Settled at `5bd148098`:** it no longer stays until the next start.
+- Deleting a share expires it first, then removes its file, then its record. A file that cannot be removed keeps the record for the hourly sweep, and the caller is told the share was not deleted (changed 2026-12-28).
 
 The decision is not changed by this note. The ids are rows of the open-work register.
 
@@ -78,6 +79,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 **Read since, on 2026-12-26 unless a line says otherwise.** Only what had changed in the cited files was read, not every clause again. What a line says of a commit holds for that commit.
 
 - **`d40acfde3`.** `crates/visionclaw-domain/src/utils/visibility_filter.rs`: the rule for the slug of a class (`hides_slug`) changed, and a list of hidden names was added. The first is asked only by the ontology reads (`src/services/ontology_visibility.rs:541`) and the second only by the elevation actor. The code that cuts links and names out of a share did not change. The difference on the files of expired shares, recorded on 2026-12-26, stands. The other clauses hold.
+- **`7e3f4b48e`, expiry sweep, delete order and the share request (read 2026-12-28).** `share_contents.rs` removes a share's files before its record and sweeps expired shares hourly; `graph_export_handler.rs` withdraws a share before removing it and does not quote a refused share request. The judging of a share when it is opened, and the 24-hour exports, are unchanged. The clauses hold.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

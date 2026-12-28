@@ -99,6 +99,23 @@ maturity the force did not know (4,304 `established`, 2,108 `draft`).
 - "Physicality Clustering" and "Role Clustering" still have nothing to work on: no page property in the
   vocabulary gives either. Their settings stay as they are.
 
+## Amendment (2026-12-28): the laws of the links, and one set of links for both layouts
+
+- A typed link pulls with `strength · (1 − rest / distance)`: nothing at its rest length, a push below it, and beyond it
+  a pull that levels off at the stored strength (for a cross-domain link, at that strength times its boost). The code called this Hooke's law, which it never was. The levelling-off
+  is kept as the law: the stored strengths, and every layout made with them, rest on it, and one long link cannot
+  drag a page across the graph.
+- A repelling link (kind 3) pushes apart inside its rest length. It used to pull together. No stored link has this
+  kind today, because disjointness is an axiom and not a link of the graph, so this changes no layout yet.
+- The rest length of a weighted link stays between its stored minimum and maximum. **This changes today's layouts:**
+  a subclass link weighs 1.6, which took its rest length to -72 with the default settings. It is 30 now, and at a
+  distance of 100 the link pulls with 1.26 instead of 3.10. Class trees come to rest wider.
+- The heights and the radial shells of the class hierarchy go by the same links (`SemanticForcesEngine::hierarchy`). They still count
+  differently on purpose: a height is the longest way down, a shell the shortest. A public class counts public parents
+  only, for its shell too, and for everybody, the owner included. One whose only subclasses are not public has no shell. A cycle that
+  nothing outside it leads to counts as a root in both, at its first page by name. It used to be the lowest number, which
+  could change when the graph was loaded again, and could be a page that only hangs below the cycle.
+
 ## Verification
 Without a card: `levels_come_from_the_subclass_links_a_sync_writes`,
 `a_class_lies_below_all_its_parents`, `a_public_class_does_not_count_a_hidden_parent`,

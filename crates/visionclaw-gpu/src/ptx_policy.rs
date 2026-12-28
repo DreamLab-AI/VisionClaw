@@ -18,7 +18,7 @@
 //
 // | Finding | Policy here |
 // |---|---|
-// | `nvcc` absent panicked *before* the fallback was consulted | [`NvccOutcome::LaunchFailed`] is distinct from [`NvccOutcome::CompilerFailed`], and both reach the fallback |
+// | A missing `nvcc` and a failing one read the same | [`NvccOutcome::LaunchFailed`] is distinct from [`NvccOutcome::CompilerFailed`]; both stop the build |
 // | A successful compiler writing `NOT PTX` passed the non-empty gate | [`validate_ptx`] checks directives and required symbols, not just length |
 // | The `.version` rewrite spliced a fixed 12-byte window, so `9.10` became `9.00` | [`rewrite_ptx_version`] parses the version token and rewrites by span |
 // | A downgrade warning was emitted even when nothing changed | [`VersionRewrite`] reports `Unchanged` distinctly from `Rewritten` |
@@ -50,19 +50,14 @@ impl fmt::Display for PtxVersion {
 
 /// How the compiler invocation ended (ADR-2030).
 ///
-/// The closeout's first finding is the distinction this enum exists to make: a
-/// **missing executable** and a **compiler that ran and rejected the source** are
-/// different failures, and the old code panicked on the former before it ever
-/// looked for a fallback. A missing toolchain is exactly the case the fallback
-/// PTX was shipped for, so panicking there defeated its whole purpose.
+/// A **missing executable** and a **compiler that ran and rejected the source** need different
+/// remedies, so the build reports them apart. Neither is survivable.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NvccOutcome {
     /// The process could not be started at all — nvcc not installed, not on
-    /// `PATH`, or not executable. The fallback must be consulted.
+    /// `PATH`, or not executable.
     LaunchFailed { reason: String },
-    /// nvcc ran and exited non-zero: the source or the host compiler is at
-    /// fault. The fallback must also be consulted, but this is a *different*
-    /// diagnosis and must be reported as such.
+    /// nvcc ran and exited non-zero: the source or the host compiler is at fault.
     CompilerFailed { code: Option<i32> },
     /// nvcc exited zero. Output still has to be validated — a zero exit is not
     /// evidence that the file contains usable PTX.
@@ -80,12 +75,6 @@ impl NvccOutcome {
         }
     }
 
-    /// Whether this outcome means the pre-compiled fallback should be used.
-    /// Both failure modes fall back; only the *reporting* differs.
-    pub fn needs_fallback(&self) -> bool {
-        !matches!(self, NvccOutcome::Succeeded)
-    }
-
     /// A short diagnosis for the build log, naming which failure occurred.
     pub fn diagnosis(&self) -> String {
         match self {
@@ -100,36 +89,6 @@ impl NvccOutcome {
                     .unwrap_or_else(|| "signal".into())
             ),
             NvccOutcome::Succeeded => "nvcc succeeded".to_string(),
-        }
-    }
-}
-
-/// Where a module's PTX ultimately came from, recorded per build (ADR-2030).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PtxProvenance {
-    /// Freshly compiled by nvcc in this build.
-    Compiled,
-    /// Copied from a pre-compiled file because nvcc could not be launched.
-    FallbackAfterLaunchFailure,
-    /// Copied from a pre-compiled file because nvcc ran and failed.
-    FallbackAfterCompilerFailure,
-}
-
-impl PtxProvenance {
-    /// The provenance implied by a failing outcome.
-    pub fn for_fallback(outcome: &NvccOutcome) -> Option<Self> {
-        match outcome {
-            NvccOutcome::LaunchFailed { .. } => Some(PtxProvenance::FallbackAfterLaunchFailure),
-            NvccOutcome::CompilerFailed { .. } => Some(PtxProvenance::FallbackAfterCompilerFailure),
-            NvccOutcome::Succeeded => None,
-        }
-    }
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            PtxProvenance::Compiled => "compiled",
-            PtxProvenance::FallbackAfterLaunchFailure => "fallback-launch-failure",
-            PtxProvenance::FallbackAfterCompilerFailure => "fallback-compiler-failure",
         }
     }
 }
@@ -305,20 +264,18 @@ pub fn content_tag(bytes: &[u8]) -> u64 {
 
 /// The record a build emits for one PTX module (ADR-2030).
 ///
-/// Recording provenance and both content tags is what makes "which module is
-/// actually loaded?" answerable after the fact. File recency — the runtime
-/// loader's current tie-breaker — proves nothing about source revision or ABI.
+/// Recording the source and both content tags is what makes "which module is
+/// actually loaded?" answerable after the fact. File recency proves nothing about
+/// source revision or ABI.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PtxArtefact {
     /// Module name, e.g. `visionclaw_unified`.
     pub module: String,
-    /// Source path compiled, or the fallback path copied.
+    /// Source path compiled.
     pub source: String,
-    /// How this artefact was obtained.
-    pub provenance: PtxProvenance,
     /// Declared ISA after any rewrite.
     pub isa: PtxVersion,
-    /// Content tag of the bytes as produced/copied, before any rewrite.
+    /// Content tag of the bytes as compiled, before any rewrite.
     pub original_tag: u64,
     /// Content tag after the ISA rewrite. Equal to `original_tag` when unchanged.
     pub rewritten_tag: u64,
@@ -330,16 +287,13 @@ impl PtxArtefact {
         self.original_tag != self.rewritten_tag
     }
 
-    /// One manifest line, stable enough to diff between builds.
+    /// One manifest line, stable enough to diff between builds. Codescape reads it and skips a
+    /// line without `provenance`, which it requires to be `compiled` (ADR-2143 I7); a build
+    /// writes a line only for PTX it compiled.
     pub fn manifest_line(&self) -> String {
         format!(
-            "{} source={} provenance={} isa={} original={:016x} rewritten={:016x}",
-            self.module,
-            self.source,
-            self.provenance.as_str(),
-            self.isa,
-            self.original_tag,
-            self.rewritten_tag
+            "{} source={} provenance=compiled isa={} original={:016x} rewritten={:016x}",
+            self.module, self.source, self.isa, self.original_tag, self.rewritten_tag
         )
     }
 }
@@ -351,6 +305,23 @@ pub const REQUIRED_UNIFIED_SYMBOLS: [&str; 2] = ["force_pass_kernel", "integrate
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The whole line: other programs parse it.
+    #[test]
+    fn a_manifest_line_is_exactly_what_its_readers_parse() {
+        let artefact = PtxArtefact {
+            module: "visionclaw_unified".to_string(),
+            source: "src/cuda_sources/visionclaw_unified.cu".to_string(),
+            isa: PtxVersion { major: 9, minor: 0 },
+            original_tag: 0xab,
+            rewritten_tag: 0xcd,
+        };
+        assert_eq!(
+            artefact.manifest_line(),
+            "visionclaw_unified source=src/cuda_sources/visionclaw_unified.cu \
+             provenance=compiled isa=9.0 original=00000000000000ab rewritten=00000000000000cd"
+        );
+    }
 
     fn minimal_ptx(version: &str) -> String {
         format!(
@@ -371,36 +342,16 @@ mod tests {
             failed,
             NvccOutcome::CompilerFailed { code: Some(1) }
         ));
-        assert_ne!(missing, failed);
-
-        // The closeout's first finding: a missing executable used to panic before
-        // the fallback was consulted, defeating the fallback's entire purpose.
-        assert!(missing.needs_fallback(), "a missing toolkit must fall back");
-        assert!(failed.needs_fallback(), "a failing compiler must fall back");
         assert!(missing.diagnosis().contains("PATH"));
         assert!(failed.diagnosis().contains("exit 1"));
     }
 
     #[test]
-    fn success_neither_falls_back_nor_implies_valid_output() {
+    fn success_does_not_imply_valid_output() {
         let ok = NvccOutcome::classify(None, true, Some(0));
         assert_eq!(ok, NvccOutcome::Succeeded);
-        assert!(!ok.needs_fallback());
-        assert_eq!(PtxProvenance::for_fallback(&ok), None);
         // A zero exit says nothing about the file; validation is separate.
         assert_eq!(validate_ptx("NOT PTX", &[]), Err(PtxDefect::MissingVersion));
-    }
-
-    #[test]
-    fn fallback_provenance_records_which_failure_caused_it() {
-        assert_eq!(
-            PtxProvenance::for_fallback(&NvccOutcome::LaunchFailed { reason: "x".into() }),
-            Some(PtxProvenance::FallbackAfterLaunchFailure)
-        );
-        assert_eq!(
-            PtxProvenance::for_fallback(&NvccOutcome::CompilerFailed { code: Some(2) }),
-            Some(PtxProvenance::FallbackAfterCompilerFailure)
-        );
     }
 
     // ── Version token parsing and the fixed-width splice bug ───────────────
@@ -568,7 +519,6 @@ mod tests {
         let artefact = PtxArtefact {
             module: "visionclaw_unified".into(),
             source: "src/cuda_sources/visionclaw_unified.cu".into(),
-            provenance: PtxProvenance::Compiled,
             isa: TARGET_PTX_ISA,
             original_tag: content_tag(original.as_bytes()),
             rewritten_tag: content_tag(text.as_bytes()),
@@ -578,7 +528,6 @@ mod tests {
 
         let line = artefact.manifest_line();
         assert!(line.contains("visionclaw_unified"));
-        assert!(line.contains("provenance=compiled"));
         assert!(line.contains("isa=9.0"));
     }
 
@@ -588,16 +537,12 @@ mod tests {
         let tag = content_tag(ptx.as_bytes());
         let artefact = PtxArtefact {
             module: "pagerank".into(),
-            source: "src/ptx/pagerank.ptx".into(),
-            provenance: PtxProvenance::FallbackAfterLaunchFailure,
+            source: "src/cuda_sources/pagerank.cu".into(),
             isa: TARGET_PTX_ISA,
             original_tag: tag,
             rewritten_tag: tag,
         };
         assert!(!artefact.was_rewritten());
-        assert!(artefact
-            .manifest_line()
-            .contains("provenance=fallback-launch-failure"));
     }
 
     #[test]

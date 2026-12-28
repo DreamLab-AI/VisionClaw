@@ -37,10 +37,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use nostr_bbs_core::event::{verify_event_strict, NostrEvent};
+use nostr_bbs_core::governance::expired_proposal_refusal;
 use nostr_bbs_core::governance::{
     check_rationale, effective_tier, extract_d_tag, extract_tag, validate_governance_event,
     RiskTier, TaskProperties, KIND_ACTION_REQUEST, KIND_ACTION_RESPONSE,
 };
+use nostr_bbs_core::ontology_governance::{stale_after_from_content, ProposalLevel};
 use serde::Deserialize;
 
 /// Environment variable naming the keys whose signed kind-31403 decisions
@@ -530,6 +532,9 @@ pub enum DecisionRefusal {
     FutureDated(String),
     /// A superseding decision whose authority cannot be established here.
     SupersessionUnauthorised(String),
+    /// The decision was signed after the proposal it answers had expired
+    /// (the forum's rule, ADR-2013).
+    Expired(String),
 }
 
 /// How far ahead of this server's clock a signed decision may be dated, in
@@ -543,6 +548,73 @@ pub enum DecisionRefusal {
 /// and, after a restart or a lag, every real decision signed before that date
 /// would be skipped.
 pub const FUTURE_SKEW_SECS: u64 = nostr_bbs_core::FUTURE_SKEW_SECS;
+
+/// The code of a refusal for [`DecisionRefusal::Expired`].
+pub const EXPIRED_CODE: &str = "decision_proposal_expired";
+
+/// What a written page's check says of a decision refused for that: not a
+/// forged one, and not one withdrawn.
+pub const DECIDED_AFTER_EXPIRY: &str = "decided after the proposal expired";
+
+/// The expiry the proposal under a case declared, as the case's stored row
+/// gives it (a supersession is admitted without the request). This check, and
+/// [`check_proposal_expiry`], are only for proposals already sent with a
+/// `stale_after`: since the owner dropped expiries (2026-12-28) no new one
+/// carries it, and a request without it never expires. The date is inside a
+/// signed request and the forum judges by it, so VisionClaw goes on giving the
+/// forum's answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProposalExpiry {
+    /// The proposal declares none.
+    Never,
+    /// Its `stale_after`, in unix seconds.
+    At(i64),
+    /// It should declare one and it cannot be read: only a rejection is taken.
+    Unreadable,
+}
+
+/// Refuse a superseding decision signed after its proposal expired, by the
+/// forum contract's rule ([`expired_proposal_refusal`]): taking a decision
+/// back stays possible, adopting, amending or delegating an expired proposal
+/// does not.
+fn check_supersession_expiry(
+    event: &NostrEvent,
+    expiry: ProposalExpiry,
+) -> Result<(), DecisionRefusal> {
+    let (stale_after, what) = match expiry {
+        ProposalExpiry::Never => return Ok(()),
+        ProposalExpiry::At(at) => (at, "after the proposal expired"),
+        ProposalExpiry::Unreadable => (i64::MIN, "and the stored proposal's expiry cannot be read"),
+    };
+    match expired_proposal_refusal(event, Some(stale_after)) {
+        None => Ok(()),
+        Some(why) => Err(DecisionRefusal::Expired(format!(
+            "{why}: the supersession is dated {}, {what}",
+            event.created_at
+        ))),
+    }
+}
+
+/// Refuse a decision signed after the proposal it answers had expired. The
+/// forum relay refuses such a decision (ADR-2013) but keeps the ones it took
+/// before it had the rule, so whoever applies decisions makes the same
+/// comparison, with the same function: the `stale_after` of a request that
+/// carries a `level` tag against the decision's own signed `created_at`. A
+/// request with no `level` tag or no `stale_after` never expires.
+fn check_proposal_expiry(
+    decision: &NostrEvent,
+    request: &NostrEvent,
+) -> Result<(), DecisionRefusal> {
+    let stale_after = ProposalLevel::from_tags(&request.tags)
+        .and_then(|_| stale_after_from_content(&request.content));
+    match expired_proposal_refusal(decision, stale_after) {
+        None => Ok(()),
+        Some(why) => Err(DecisionRefusal::Expired(format!(
+            "{why}: the decision is dated {}, after the proposal expired",
+            decision.created_at
+        ))),
+    }
+}
 
 /// Refuse a signed event dated more than [`FUTURE_SKEW_SECS`] after `now_s`.
 pub fn check_not_future_dated(created_at: u64, now_s: u64) -> Result<(), DecisionRefusal> {
@@ -570,6 +642,7 @@ impl DecisionRefusal {
             Self::Stale(_) => "decision_stale",
             Self::FutureDated(_) => "decision_future_dated",
             Self::SupersessionUnauthorised(_) => "decision_supersession_unauthorised",
+            Self::Expired(_) => EXPIRED_CODE,
         }
     }
 
@@ -582,7 +655,8 @@ impl DecisionRefusal {
             | Self::RationaleRequired(m)
             | Self::Stale(m)
             | Self::FutureDated(m)
-            | Self::SupersessionUnauthorised(m) => m.clone(),
+            | Self::SupersessionUnauthorised(m)
+            | Self::Expired(m) => m.clone(),
             Self::SelfApproval => {
                 "the decision is signed by the key that signed the proposal it answers".into()
             }
@@ -732,6 +806,7 @@ pub fn verify_signed_decision(
         ));
     }
     check_contract_action(&action)?;
+    check_proposal_expiry(decision, request)?;
 
     // The forum's own rationale rule at the request's effective tier: the
     // relay refuses such a decision, so it must not be applied here either.
@@ -900,6 +975,7 @@ pub fn verify_signed_supersession(
     policy: &AgentOnlyPolicy,
     channel: DecisionChannel,
     tier: Option<&str>,
+    expiry: ProposalExpiry,
     now_s: u64,
 ) -> Result<VerifiedSupersession, DecisionRefusal> {
     if event.kind != KIND_ACTION_RESPONSE {
@@ -980,6 +1056,7 @@ pub fn verify_signed_supersession(
         ));
     }
     check_contract_action(&action)?;
+    check_supersession_expiry(event, expiry)?;
     let tier = tier
         .map(|t| RiskTier::parse(&t.trim().to_ascii_lowercase()))
         .unwrap_or_default();
@@ -1594,6 +1671,111 @@ mod tests {
         assert!(decision_template(" ", &"a".repeat(64), "approve", "", None).is_err());
     }
 
+    /// The forum's two supersession vectors: after expiry a superseding
+    /// decision is taken only if it rejects. An expiry that cannot be read is
+    /// treated as passed.
+    #[test]
+    fn a_supersession_signed_after_the_proposal_expired_may_only_reject() {
+        let file: serde_json::Value = serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/governance-contract-v1/expired-proposal-vectors.json"
+        )))
+        .unwrap();
+        let event =
+            |v: &serde_json::Value| -> NostrEvent { serde_json::from_value(v.clone()).unwrap() };
+        let request = event(&file["request"]);
+        let case_id = extract_d_tag(&request.tags).unwrap();
+        let mut seen = 0;
+        for vector in file["vectors"].as_array().unwrap() {
+            let sup = event(&vector["event"]);
+            let Some(target) = supersedes_target(&sup.tags) else {
+                continue;
+            };
+            if sup.kind != KIND_ACTION_RESPONSE {
+                continue;
+            }
+            seen += 1;
+            let roster = ApproverRoster::parse(&sup.pubkey).unwrap();
+            let superseded = SupersededDecision {
+                case_id: case_id.to_string(),
+                event_id: target.to_string(),
+                signer: Some(sup.pubkey.clone()),
+                created_at: Some(request.created_at),
+                request_signer: Some(request.pubkey.clone()),
+            };
+            let check = |expiry| {
+                verify_signed_supersession(
+                    case_id,
+                    &sup,
+                    &superseded,
+                    &roster,
+                    &BTreeSet::new(),
+                    &AgentOnlyPolicy::refused(),
+                    DecisionChannel::ForumRelay,
+                    None,
+                    expiry,
+                    sup.created_at,
+                )
+                .map(|_| ())
+                .map_err(|refusal| refusal.code())
+            };
+            let want = if vector["admitted"].as_bool().unwrap() {
+                Ok(())
+            } else {
+                Err("decision_proposal_expired")
+            };
+            let at = vector["stale_after"].as_i64().unwrap();
+            assert_eq!(check(ProposalExpiry::At(at)), want, "{}", vector["name"]);
+            assert_eq!(
+                check(ProposalExpiry::Unreadable),
+                want,
+                "{}",
+                vector["name"]
+            );
+            assert_eq!(check(ProposalExpiry::Never), Ok(()), "{}", vector["name"]);
+        }
+        assert_eq!(seen, 2);
+    }
+
+    /// The forum's own vectors for a proposal's expiry: every first-order
+    /// decision it refuses as late is refused here, and every one it takes is
+    /// verified.
+    #[test]
+    fn a_decision_signed_after_the_proposal_expired_is_refused_as_the_forum_refuses_it() {
+        let file: serde_json::Value = serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/governance-contract-v1/expired-proposal-vectors.json"
+        )))
+        .unwrap();
+        let event =
+            |v: &serde_json::Value| -> NostrEvent { serde_json::from_value(v.clone()).unwrap() };
+        let request = event(&file["request"]);
+        let case_id = extract_d_tag(&request.tags).unwrap();
+        let mut seen = (0, 0);
+        for vector in file["vectors"].as_array().unwrap() {
+            let decision = event(&vector["event"]);
+            // Appeals are not VisionClaw's to admit, supersessions have their
+            // own admission, and a case with no expiry has another request.
+            if decision.kind != KIND_ACTION_RESPONSE
+                || supersedes_target(&decision.tags).is_some()
+                || vector["stale_after"].is_null()
+            {
+                continue;
+            }
+            let roster = ApproverRoster::parse(&decision.pubkey).unwrap();
+            let got = verify_signed_decision(case_id, &decision, &request, &roster);
+            if vector["admitted"].as_bool().unwrap() {
+                got.unwrap_or_else(|e| panic!("{}: {}", vector["name"], e.message()));
+                seen.0 += 1;
+            } else {
+                let refused = got.expect_err("a late decision was admitted");
+                assert_eq!(refused.code(), "decision_proposal_expired");
+                seen.1 += 1;
+            }
+        }
+        assert_eq!(seen, (2, 2), "the vectors this reads have changed");
+    }
+
     /// An action outside the contract's vocabulary
     /// ([`DECISION_ACTIONS`], the forum's `DecisionOutcome::action_str`) is
     /// refused at decision intake and at supersession intake, as malformed,
@@ -1639,6 +1821,7 @@ mod tests {
                 &AgentOnlyPolicy::refused(),
                 DecisionChannel::ForumRelay,
                 None,
+                ProposalExpiry::Never,
                 now,
             )
         };
@@ -1710,7 +1893,16 @@ mod tests {
         let now = sup(&original, &target.event_id).created_at;
         let check = |ev: &NostrEvent, channel| {
             verify_signed_supersession(
-                CASE, ev, &target, &roster, &agents, &refused, channel, None, now,
+                CASE,
+                ev,
+                &target,
+                &roster,
+                &agents,
+                &refused,
+                channel,
+                None,
+                ProposalExpiry::Never,
+                now,
             )
         };
         // The original signer, on any channel.
@@ -1762,6 +1954,7 @@ mod tests {
             &refused,
             DecisionChannel::ForumRelay,
             None,
+            ProposalExpiry::Never,
             now - FUTURE_SKEW_SECS - 1,
         );
         assert_eq!(late.unwrap_err().code(), "decision_future_dated");

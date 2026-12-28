@@ -392,7 +392,7 @@ When caller requests graph but does not own node 545 (which is private to user X
 
 Node IDs are sequential u32 starting at 1. High bits encode type and visibility flags (see WebSocket binary protocol for flag definitions). Client must use `String()` coercion when comparing IDs.
 
-### GET /api/graph/data/paginated, GET /api/graph/positions, GET /api/graph/auto-balance-notifications
+### GET /api/graph/data/paginated, GET /api/graph/positions
 
 Additional read routes registered in the same live scope (`src/handlers/api_handler/graph/mod.rs:678-706`):
 
@@ -401,7 +401,6 @@ Additional read routes registered in the same live scope (`src/handlers/api_hand
 | GET | `/api/graph/data` | Optional | Full graph (see above) |
 | GET | `/api/graph/data/paginated` | Optional | Paginated graph data |
 | GET | `/api/graph/positions` | Optional | Current node positions only |
-| GET | `/api/graph/auto-balance-notifications` | Optional | Always an empty list: nothing produces these notices, and the web client no longer asks |
 | POST | `/api/graph/update` | `power_user` | Sync the corpus into the store and reload the graph, as `POST /api/admin/sync` does |
 | GET | `/api/graph/download/{id}` | `authenticated` | Fetch an export (see [Export and Sharing](#export-and-sharing)) |
 | POST | `/api/graph/refresh` | `authenticated` | Read-back of current graph state (no mutation) |
@@ -717,6 +716,7 @@ Full list registered by `settings_routes.rs:1404-1430` (`configure_routes`). GET
 | GET / PUT | `/api/settings/node-filter` | Global node filter |
 | GET / PUT | `/api/settings/quality-gates` | Quality gate thresholds |
 | GET / PUT | `/api/settings/visual` | Visual settings |
+| DELETE | `/api/settings/visual/{key}` | Put one agent colour back to "not set" (`rendering.agentColors.<kind>`); signed in, as for the write |
 | GET | `/api/settings/all` | Full settings object |
 | POST | `/api/settings/profiles` | Save a named settings profile |
 | GET | `/api/settings/profiles` | List saved profiles |
@@ -931,7 +931,9 @@ The endpoints below are the full, grep-verified `/api/analytics/*` surface. Seve
 | Method | Path | Auth | Description |
 |--------|------|------|-------------|
 | POST | `/api/analytics/params` | Yes | Update analytics parameters |
-| POST | `/api/analytics/constraints` | Yes | Update physics constraints |
+| POST | `/api/analytics/constraints` | Yes | Replace the user's physics constraints (`constraint_data`, a list). `success` only when the engine took them |
+| GET | `/api/analytics/constraints` \| `/api/constraints/list` | No | Withdrawn: answer 410 |
+| POST | `/api/constraints/define` | Yes | Withdrawn: answers 410 |
 | POST | `/api/analytics/focus` | Yes | Set graph focus |
 | POST | `/api/analytics/kernel-mode` | Yes | Set GPU kernel mode |
 | POST | `/api/analytics/clustering/run` | Yes | Run clustering |
@@ -948,7 +950,7 @@ The endpoints below are the full, grep-verified `/api/analytics/*` surface. Seve
 | POST | `/api/analytics/pagerank/clear` | Yes | Clear PageRank cache |
 | POST | `/api/analytics/pathfinding/sssp` \| `/apsp` \| `/path` \| `/connected-components` | Yes | Pathfinding computations (see below) |
 | GET | `/api/analytics/pathfinding/stats/sssp` \| `/stats/components` | No | Pathfinding stats |
-| GET | `/api/analytics/params` \| `/constraints` \| `/stats` | No | Read back current params/constraints/performance stats |
+| GET | `/api/analytics/params` \| `/stats` | No | Read back current params and performance stats |
 | GET | `/api/analytics/gpu-metrics` \| `/gpu-status` \| `/gpu-features` | No | Engine state, which algorithms ran on the GPU or the CPU, features |
 | GET | `/api/analytics/clustering/status` | No | Clustering status |
 | GET | `/api/analytics/community/statistics` | No | Community detection statistics |
@@ -1137,9 +1139,9 @@ Configured in `api_handler/semantic_forces.rs:649-663` (`config`). **None return
 | GET | `/api/semantic-forces/config` | No | Get current semantic forces config (GPU actor: `GetSemanticConfig`) |
 | POST | `/api/semantic-forces/hierarchy/recalculate` | Yes | Recalculate hierarchy levels (GPU actor: `RecalculateHierarchy`) |
 | GET | `/api/semantic-forces/relationship-types` | No | List relationship types |
-| POST | `/api/semantic-forces/relationship-types` | Yes | Register a new relationship type |
+| POST | `/api/semantic-forces/relationship-types` | Yes | Register a new relationship type, until the server stops |
 | POST | `/api/semantic-forces/relationship-types/reload` | Yes | Sync relationship-type registry to GPU |
-| GET / PUT | `/api/semantic-forces/relationship-types/{uri}` | No / Yes | Get / update a relationship type's force parameters |
+| GET / PUT | `/api/semantic-forces/relationship-types/{uri}` | No / Yes | Get / update a relationship type's force parameters (strength 0 to 10, rest length 0 to 1000), until the server stops |
 
 There is no `/api/semantic-forces/compute`, `/weights`, or `/reset` — those are not registered.
 
@@ -1443,13 +1445,16 @@ Configured in `constraints_handler.rs`.
 
 | Method | Path | Auth | Description |
 |--------|------|------|-------------|
-| GET | `/api/constraints` | No | List all constraints |
-| GET | `/api/constraints/stats` | No | Constraint statistics |
-| POST | `/api/constraints` | Yes | Create constraint |
-| PUT | `/api/constraints/:id` | Yes | Update constraint |
-| DELETE | `/api/constraints/:id` | Yes | Delete constraint |
-| POST | `/api/constraints/validate` | Yes | Validate constraint set |
+| POST | `/api/constraints/validate` | Yes | Check one constraint definition |
+| POST | `/api/constraints/define` \| `/apply` \| `/remove` | Yes | Withdrawn: answer 410. Write the set with `POST /api/analytics/constraints` |
+| GET | `/api/constraints/list` | No | Withdrawn: answers 410 |
 | POST | `/api/constraints/generate` | No | Generate from ontology (see Ontology Physics section) |
+
+### Multi-MCP discovery — withdrawn
+
+`/api/multi-mcp/ws` answers `410 Gone` with the code `feature_withdrawn` (ADR-2238)
+to a signed-in caller, and 401 to anybody else. The agents of the graph are at
+`/api/bots/data`.
 
 ### Workspace API — withdrawn
 
@@ -1652,7 +1657,7 @@ Configured in `api_handler/quest3/mod.rs`.
 | GET | `/api/graph/download/{id}` | The caller who made the export | The file, for 24 hours. Unknown, expired and other callers' exports all answer 404, as does every link from before a restart |
 | POST | `/api/graph-export/share` | Editor or above | Create a share link |
 | GET | `/api/graph-export/shared/{id}` | Any signed-in user with the link | The shared file, gzip-compressed. `?password=` if the share has one; 410 when it has expired, 403 when its accesses are used up |
-| DELETE | `/api/graph-export/shared/{id}` | Its maker | Delete the share and its file |
+| DELETE | `/api/graph-export/shared/{id}` | Its maker | Delete the share and its file. The share stops being served at once; 500 if the file could not be removed, and the request can be repeated |
 | `*` | `/api/bots-viz/*` | No | Bot visualization data |
 
 A share or export is opened without the pages that are gone, or that its maker no longer sees, and without their links (ADR-2269). Its maker finds the number of nodes left out in the header `X-Nodes-Left-Out`. While the graph cannot be read the answer is 503, and no access is counted. Gaps in the node numbers can show others that nodes are missing. GEXF and DOT files made before the server recorded their pages are judged by node title, and keep only links that are still there between nodes of these titles; GraphML and CSV files hold only node numbers and are given as stored.
@@ -1826,7 +1831,6 @@ The primary real-time communication channel is not a REST endpoint but a WebSock
 |------|---------|----------|
 | `/wss` | `socket_flow_handler` | JSON control + Binary V2/V3 position streaming |
 | `/ws/speech` | `speech_socket_handler` | Binary audio (Opus 16kHz mono) |
-| `/ws/mcp-relay` | `mcp_relay_handler` | JSON (MCP protocol relay) |
 | `/ws/client-messages` | `client_messages_handler` | JSON (client-to-client messaging) |
 | `/solid/ws` | Solid notification handler | JSON (LDP resource notifications) |
 

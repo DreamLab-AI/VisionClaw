@@ -609,8 +609,8 @@ impl PhysicsOrchestratorActor {
 
         // Send ComputeForces to ForceComputeActor to trigger GPU computation.
         // GPU-computed positions flow back via:
-        //   ForceComputeActor -> UpdateNodePositions -> GraphServiceSupervisor -> client coordinator
-        //   -> BroadcastPositions -> ClientCoordinatorActor -> WebSocket clients
+        //   ForceComputeActor -> UpdateNodePositions -> GraphServiceSupervisor
+        //   -> PublishPositions -> ClientCoordinatorActor -> WebSocket clients
         //
         // We do NOT broadcast from graph_data_ref here because it holds the
         // immutable initial graph data (never updated with GPU positions).

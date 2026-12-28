@@ -12,14 +12,6 @@ pub struct PhysicsState {
     pub params: crate::models::simulation_params::SimulationParams,
 }
 
-/// Auto-balance notification — domain representation.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct AutoBalanceNotification {
-    pub message: String,
-    pub timestamp: i64,
-    pub severity: String,
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -39,19 +31,5 @@ mod tests {
         let back: PhysicsState = serde_json::from_str(&json).unwrap();
         assert_eq!(back.is_running, ps.is_running);
         assert_eq!(back.params.dt, ps.params.dt);
-    }
-
-    #[test]
-    fn auto_balance_notification_fields() {
-        let n = AutoBalanceNotification {
-            message: "rebalanced".to_string(),
-            timestamp: 1_700_000_000,
-            severity: "info".to_string(),
-        };
-        let json = serde_json::to_string(&n).unwrap();
-        let back: AutoBalanceNotification = serde_json::from_str(&json).unwrap();
-        assert_eq!(back.message, "rebalanced");
-        assert_eq!(back.timestamp, 1_700_000_000);
-        assert_eq!(back.severity, "info");
     }
 }

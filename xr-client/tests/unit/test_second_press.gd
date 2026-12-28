@@ -9,15 +9,19 @@ const SecondPress := preload("res://scripts/second_press.gd")
 const RadialMenu := preload("res://scenes/RadialMenu.tscn")
 
 
-# `press` presses; `count` says how often it has been acted on; `words` what the button says.
-func _it_counts_from_what_was_seen(what: Timer, press: Callable, count: Callable, words: Callable) -> void:
+# `press` presses; `count` says how often it has been acted on; `words` what the button says;
+# `told` what the wearer can read.
+func _it_counts_from_what_was_seen(what: Timer, press: Callable, count: Callable, words: Callable,
+		told: Callable) -> void:
 	var held: RefCounted = HeldPress.of(what)
 	var plain: String = words.call()
 	press.call()
 	assert_ne(words.call(), plain, "it asks")
+	assert_false(str(told.call()).contains(SecondPress.TOO_SOON), "a first press is not early")
 	held.ms += 3 * SecondPress.MIN_GAP_MS
 	press.call()
 	assert_eq(count.call(), 0, "the picture stood still: nobody has read it")
+	assert_string_contains(str(told.call()), SecondPress.TOO_SOON, "and it says so")
 	held.draw(SecondPress.SEEN_FRAMES - 1)
 	held.ms += SecondPress.MIN_GAP_MS
 	press.call()
@@ -54,7 +58,8 @@ func test_on_a_decision() -> void:
 	scene.hud.decisions._card_shown_ms -= scene.hud.decisions.CARD_SETTLE_MS
 	var decided := []
 	scene.hud.decision_submitted.connect(func(_id: String, what: String) -> void: decided.append(what))
-	_it_counts_from_what_was_seen(scene.hud.decisions._confirm, c[0].pressed.emit, decided.size, func() -> String: return c[0].text)
+	_it_counts_from_what_was_seen(scene.hud.decisions._confirm, c[0].pressed.emit, decided.size, func() -> String: return c[0].text,
+			func() -> String: return scene.hud._notice_text)
 	await _free(scene)
 
 
@@ -63,7 +68,8 @@ func test_on_a_button_that_acts_for_everyone() -> void:
 	var said := []
 	scene.hud.control_pressed.connect(func(a: String) -> void: said.append(a))
 	var b := _shared_button(scene)
-	_it_counts_from_what_was_seen(scene.hud._shared_press, b.pressed.emit, said.size, func() -> String: return b.text)
+	_it_counts_from_what_was_seen(scene.hud._shared_press, b.pressed.emit, said.size, func() -> String: return b.text,
+			func() -> String: return scene.hud._notice_text)
 	await _free(scene)
 
 
@@ -77,7 +83,8 @@ func test_on_the_connection_panel() -> void:
 	panel.show_first_use({"kind": "first_use", "authority": "h:1", "certificate": {"fingerprint": "AB:".repeat(31) + "CD"}})
 	held.ms += panel.SETTLE_MS
 	var b: Button = panel._buttons.get_children().filter(func(n: Button) -> bool: return n.text == "Trust this server")[0]
-	_it_counts_from_what_was_seen(panel._twice, b.pressed.emit, trusted.size, func() -> String: return b.text)
+	_it_counts_from_what_was_seen(panel._twice, b.pressed.emit, trusted.size, func() -> String: return b.text,
+			func() -> String: return panel._body.text)
 	await _free(scene)
 
 
@@ -88,7 +95,8 @@ func test_on_the_node_menu() -> void:
 	var fired := []
 	menu.item_selected.connect(func(a: String) -> void: fired.append(a))
 	menu.open([{"slot": "right", "label": "Arrange", "action": "a", "again": func() -> String: return "Press again"}], Vector3.ZERO, "Violet Gate")
-	_it_counts_from_what_was_seen(menu._again_press, menu._on_button_pressed.bind(0), fired.size, func() -> String: return menu._buttons[0].text)
+	_it_counts_from_what_was_seen(menu._again_press, menu._on_button_pressed.bind(0), fired.size, func() -> String: return menu._buttons[0].text,
+			func() -> String: return SecondPress.TOO_SOON if menu._buttons[0].text.ends_with(SecondPress.TOO_SOON_SHORT) else "")
 	menu.queue_free()
 	await get_tree().process_frame
 
@@ -125,3 +133,20 @@ func test_nothing_waits_twice() -> void:
 	assert_null(p.what, "a button that has gone is no matter")
 	a.free()
 	p.queue_free()
+
+
+# ADR-2263 decision 7: a press that does not count says why, not only a second one.
+func test_a_press_on_a_card_or_a_screen_just_opened_says_why_it_did_not_count() -> void:
+	var scene: Node3D = await _make_scene()
+	(scene.get_node("XROrigin3D/XRCamera3D") as XRCamera3D).current = true
+	scene.summon_hud()
+	var c: Array = await _open_case(scene)
+	c[0].pressed.emit()
+	assert_string_contains(scene.hud._notice_text, SecondPress.TOO_SOON, "the card")
+	var panel: PanelContainer = scene._guide.panel
+	panel.show_first_use({"kind": "first_use", "authority": "h:1", "certificate": {"fingerprint": "AB:".repeat(31) + "CD"}})
+	var b: Button = panel._buttons.get_children().filter(func(n: Button) -> bool: return n.text == "Trust this server")[0]
+	b.pressed.emit()
+	b.pressed.emit()
+	assert_eq(panel._body.text.count(SecondPress.TOO_SOON), 1, "the screen, and once")
+	await _free(scene)

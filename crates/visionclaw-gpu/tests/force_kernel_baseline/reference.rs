@@ -542,9 +542,11 @@ pub fn semantic(
                 }
                 let w = e.weight as f64;
                 let k = bk * (1.0 + w * wm);
-                let rest = rmax - w * (rmax - rmin);
+                let closeness = w.clamp(0.0, 1.0);
+                let rest = rmax - closeness * (rmax - rmin);
                 let fm = k * (d - rest);
-                let operands = k.abs() * (d + rest.abs() + rmax.abs() + (w * (rmax - rmin)).abs());
+                let operands =
+                    k.abs() * (d + rest.abs() + rmax.abs() + (closeness * (rmax - rmin)).abs());
                 let u = unit(delta);
                 out[s].add_scaled(u, fm, operands);
                 out[t].add_scaled(u, -fm, operands);
@@ -578,10 +580,11 @@ pub fn semantic(
                         if d >= rest {
                             continue;
                         }
+                        strength = strength.abs();
                     }
                     _ => {}
                 }
-                // Lines 561-563 as written: divided by distance, then normalised.
+                // A pull that levels off at the strength.
                 let fm = strength * (d - rest) / d;
                 let operands = strength.abs() * (d + rest) / d;
                 let u = unit(delta);

@@ -10,6 +10,12 @@ const Refusal := preload("res://scripts/refusal.gd")
 # tracked state is exercised here; the HUD strip itself is covered in
 # test_hud_tabs.gd::test_flash_notice_overrides_hint_then_expires.
 
+class Told extends Node3D:
+	var said: Array[String] = []
+	func flash_notice(text: String, _sec: float = 0.0) -> void:
+		said.append(text)
+
+
 func _scene() -> Node3D:
 	return (load("res://scenes/GraphScene.tscn") as PackedScene).instantiate()
 
@@ -34,7 +40,10 @@ func test_forbidden_and_transport_failures_are_described() -> void:
 	var gs: Node3D = _scene()
 	gs._nostr_secret_present = true
 	assert_string_contains(gs._describe_write_failure(HTTPRequest.RESULT_SUCCESS, 403), "role is too low (HTTP 403)")
-	assert_true(gs._describe_write_failure(HTTPRequest.RESULT_CANT_CONNECT, 0).contains("unreachable"), "transport failure reads as unreachable")
+	var lost: String = gs._describe_write_failure(HTTPRequest.RESULT_CANT_CONNECT, 0)
+	assert_string_contains(lost, "could not be reached")
+	assert_string_contains(lost, "Check the connection")
+	assert_string_contains(gs._describe_write_failure(HTTPRequest.RESULT_SUCCESS, 500), "Try again")
 	assert_true(gs._describe_write_failure(HTTPRequest.RESULT_SUCCESS, 500).contains("HTTP 500"), "other codes surface the status")
 	gs.free()
 
@@ -85,3 +94,43 @@ func test_each_write_names_the_role_it_takes() -> void:
 		assert_string_contains(gs._last_write_error, "This takes %s," % spec[1])
 	gs.queue_free()
 	await get_tree().process_frame
+
+
+# ADR-2242: the headset client has one sign-in, its own key. It carries no development token.
+func test_without_a_key_no_sign_in_is_made_up() -> void:
+	var gs: Node3D = _scene()
+	gs._nostr_secret_present = false
+	for h: String in gs._auth_headers("https://h/api/x", "GET", ""):
+		assert_false(h.begins_with("Authorization"), h)
+	gs.free()
+
+
+func test_a_standalone_headset_without_a_key_says_what_to_do() -> void:
+	const Refusal := preload("res://scripts/refusal.gd")
+	var was: bool = Refusal.standalone
+	Refusal.standalone = true
+	var gs: Node3D = _scene()
+	gs._nostr_secret_present = false
+	var said: String = gs._describe_write_failure(HTTPRequest.RESULT_SUCCESS, 401)
+	assert_string_contains(said, "could not read or make its own key")
+	assert_string_contains(said, "restart the app")
+	assert_false(said.contains("VISIONCLAW_DEV_MODE"), "no wearer can set that")
+	Refusal.standalone = was
+	gs.free()
+
+
+# A wearer of a standalone headset can set no environment variable.
+func test_a_standalone_headset_the_room_refuses_without_a_key_is_told_what_to_do() -> void:
+	const Refusal := preload("res://scripts/refusal.gd")
+	var was: bool = Refusal.standalone
+	Refusal.standalone = true
+	var gs: Node3D = _scene()
+	var hud := Told.new()
+	gs.hud = hud
+	gs._on_presence_kicked(4403, "")
+	assert_eq(hud.said.size(), 1)
+	assert_string_contains(hud.said[0], "restart the app")
+	assert_false(hud.said[0].contains("XR_NOSTR_SECRET"), hud.said[0])
+	Refusal.standalone = was
+	hud.free()
+	gs.free()

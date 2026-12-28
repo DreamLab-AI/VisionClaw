@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 69b3c73b471d37fc97a2db14a1dc114a74eb3879
+verified_commit: 7e3f4b48eb2754f1f1d01fb30622f603f84175a9
 relates: [ADR-2028, ADR-2029, ADR-2035, ADR-2143]
 verified_paths: [crates/relational-field/PREREGISTRATION.md, crates/relational-field/results/h1/summary.json, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu, crates/visionclaw-gpu/src/cuda_sources/semantic_forces.cu, crates/visionclaw-domain/src/types/physics_config.rs, src/utils/unified_gpu_compute/execution.rs]
 owner: jjohare
@@ -27,10 +27,10 @@ acceptance_boundary: committed H1 result and machine-readable gate summary revie
 - The owner is preparing an Innovate UK application (Efficient, Structured and Controllable AI Systems, theme 4: geometric, equivariant and physics-structured learning, entering at TRL 1 to 3). That competition rejects work without a named baseline, numeric targets and a falsifiable hypothesis, and it excludes "routine GNN application".
 
 ## Decision
-- **The learned force law.** Each relation type `r` gets its own learned stiffness `κ_r ≥ 0`, rest length `L_r`, axial offset `h_r` with weight `μ_r ≥ 0` (for directed relations such as `is-a`), and bias `b_r`. Positions and these parameters are trained jointly by maximising the logistic likelihood of the recorded triples against negatively sampled corruptions. The negative gradient of each edge term is a spring force toward `L_r` plus an axial force toward `h_r`, so the trained model is itself a typed spring network.
+- **The learned force law.** Each relation type `r` gets its own learned stiffness `κ_r ≥ 0`, rest length `L_r`, axial offset `h_r` with weight `μ_r ≥ 0` (applied to every relation; it is meant for directed ones such as `is-a`), and bias `b_r`. Positions and these parameters are trained jointly by maximising the logistic likelihood of the recorded triples against negatively sampled corruptions. The negative gradient of each edge term is a spring force toward `L_r` plus an axial force toward `h_r`, so the trained model is itself a typed spring network.
 - **Proof comes first, offline, under a preregistration.** The work lives in the standalone crate `crates/relational-field`, which has its own `[workspace]` table and never touches the main lockfile. Its hypothesis, arms, pair-level splits, metrics and pass/fail thresholds are fixed in `crates/relational-field/PREREGISTRATION.md`, committed (`422f78b80`, 18:05:42Z; deviation D1 in `f3e040b10`) before any experiment code or result existed. A threshold changes only through a dated deviation entry that keeps the original.
 - **Arms.** The learned field (RF) is scored against:
-  - B0, a CPU replica of the live uniform force form;
+  - B0, a CPU replica of the older uniform spring form (not the live default, LinLog);
   - B1, a LINE-style untyped distance embedding;
   - B2, TransE in three dimensions.
   It is also scored as RF-sim: the learned parameters only, loaded into the B0 simulator from a fresh random start. RF-sim is the decisive arm, because it tests whether the gain lives in the parameters, and so can run on the GPU, rather than in memorised positions.
@@ -73,8 +73,8 @@ Amendment 2026-11-20, re-verified at b188b0397 (`git diff a6d05ed1a..b188b0397 -
 
 **Differs**
 
-- The axial term applies to every relation, not to directed ones only; the text can be read either way. (VC-RECORDS-WORDING)
-- Arm B0 replicates the older spring form, not the live default (linLog). (VC-RECORDS-WORDING)
+- The axial term applies to every relation, not to directed ones only; the text can be read either way. (VC-RECORDS-WORDING) **Wording corrected on 2026-12-28.**
+- Arm B0 replicates the older spring form, not the live default (linLog). (VC-RECORDS-WORDING) **Wording corrected on 2026-12-28.**
 
 The decision is not changed by this note. The ids are rows of the open-work register.
 
@@ -99,6 +99,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 
 - **`d40acfde3`.** The kernel source and `physics_config.rs` did change, for four stored factors of the repulsion by domain (ADR-2272). No learned stiffness, rest length or offset came with them, `SimParams` keeps its 212 bytes, and `crates/relational-field` did not change, so the clause that this decision leaves kernel, settings and wire alone still holds. The other clauses hold; the points under **Differs** stand.
 - **`69b3c73b4`, GPU errors, contexts and reductions.** `visionclaw_unified.cu` and `execution.rs` change reductions, the wait for a step and the condition of the centring correction. No learned stiffness, rest length or offset came with them. The clauses hold; the points under **Differs** stand.
+- **`7e3f4b48e`, two semantic kernels and unused code (`d65045a6e`; 2026-12-28).** `semantic_forces.cu` holds the weight of an attribute spring between 0 and 1 and makes a repelling link push whatever the sign of its stored strength; `execution.rs` passes a null compute mask and `physics_config.rs` lost an unused type. These are changes to existing hand-set forces, not an integration of learned ones: no learned stiffness, rest length, offset, `SimParams` field or wire frame came with them. The clauses hold; the line numbers cited under Context have moved a little.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

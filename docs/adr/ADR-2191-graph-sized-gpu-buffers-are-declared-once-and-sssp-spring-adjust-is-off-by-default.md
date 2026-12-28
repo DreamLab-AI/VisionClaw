@@ -9,7 +9,7 @@ supersedes: []
 superseded_by: []
 amends: [ADR-2140]
 relates: [ADR-2028, ADR-2029, ADR-2143, ADR-2169, ADR-2173]
-verified_commit: 69b3c73b471d37fc97a2db14a1dc114a74eb3879
+verified_commit: 7e3f4b48eb2754f1f1d01fb30622f603f84175a9
 verified_paths: [src/adapters/sqlite_settings_repository.rs, src/handlers/api_handler/analytics/pathfinding.rs, scripts/gpu-physics-gate.sh, crates/visionclaw-gpu/tests/force_kernel_baseline/harness.rs, src/utils/unified_gpu_compute/buffers.rs, src/utils/unified_gpu_compute/construction.rs, src/utils/unified_gpu_compute/memory.rs, src/utils/unified_gpu_compute/sssp.rs, src/utils/unified_gpu_compute/community.rs, src/utils/unified_gpu_compute/execution.rs, src/utils/unified_gpu_compute/lifecycle_gpu_tests.rs, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu, crates/visionclaw-domain/src/types/physics_config.rs, src/handlers/api_handler/analytics/sssp_handlers.rs]
 owner: jjohare
 review_trigger: a new device buffer on UnifiedGPUCompute; stage S3 of the physics rework (separate path-length and stiffness buffers), which decides whether SSSP spring adjustment comes back on; any change to relaxation_step_kernel or the SSSP host loop
@@ -61,7 +61,7 @@ An independent review of the first implementation found one regression and five 
    - Engine: `delta` must be finite, positive and at least `SSSP_MIN_DELTA_FRACTION` (1/4096) of the largest edge weight, recorded at CSR upload; negative weights are refused before launching. Refusals keep the distances from the last good run.
    - Loop: every bucketed pass strictly raises the bound or the run falls back to the plain relaxation, seeded with every tentatively labelled unsettled node, so distances are unchanged. At most `SSSP_MAX_DELTA_BUCKETS` (64) buckets run, each costing one n-float device-to-host copy and host scan (at most 2.5 MB at 10,000 nodes). A pass cap and a per-drain round cap (n + 1) turn any violation into an error, never a spin.
 8. **A failed growth leaves the engine intact.** Positions and velocities are carried into the fresh buffer set before it is installed.
-9. **Graph change clears all node-indexed state, not only SSSP.** Every `resize_buffers` call, and every `initialize_graph` whose counts or CSR topology fingerprint changed, clears the compute mask, community labels and count, degree weights, the hold overlay's rest lengths, SSSP results and `SemanticGpu`. The actor re-uploads each of these after `initialize_graph`. An identical re-upload keeps them, because GraphResourceActor and ForceComputeActor share the engine and both upload each graph.
+9. **Graph change clears all node-indexed state, not only SSSP.** Every `resize_buffers` call, and every `initialize_graph` whose counts or CSR topology fingerprint changed, clears the compute mask, community labels and count, degree weights, the hold overlay's rest lengths, SSSP results and `SemanticGpu`. The actor re-uploads each of these after `initialize_graph`. An identical re-upload keeps the mask, the community labels, the degree weights and `SemanticGpu`, because GraphResourceActor and ForceComputeActor share the engine and both upload each graph. It still discards the SSSP results (decision 3) and the hold overlay's rest lengths, as every CSR upload does.
 10. **Stored `ssspEnabled: true` is migrated once** (operator decision, 10 November 2026). `SqliteSettingsRepository::open` runs migration `0003_sssp_spring_adjust_off` in one transaction before any reader. It copies each stored `physics` row (every owner layer) that has `ssspEnabled` (or `sssp_enabled`) true verbatim into `settings_archive`, sets that key alone to false, and logs a warning. The `schema_migrations` marker makes it run once, so turning the setting back on afterwards sticks. No other key, row or table is touched; `physics_profiles` are not migrated. This supersedes decision 6's "a stored `true` is honoured" for rows stored before the migration ran.
 11. **The registry test parses structs.** It strips comments, splits fields at top-level commas, resolves crate-wide aliases of device memory, and finds nested holders by fixpoint. Engine fields holding device memory through another type must be listed in `NESTED_DEVICE_STATE`.
 12. **The gate cannot pass without the GPU.** With `VISIONCLAW_EXPECT_PCI_BUS` set, a missing driver or device fails the harness and lifecycle tests instead of skipping. The gate fails on any `SKIP` line, on fewer than 12 lifecycle or 40 harness tests passed, or on fewer device lines on the expected bus than that.
@@ -100,15 +100,23 @@ SSSP, its validation and its default are unchanged.
 
 **Not checked clause by clause** (corrected 2026-12-26). Checked by reading the diff; no test was run for this stamp.
 
+## Amendment — 2026-12-28 (DBSCAN's neighbour list is bounded by the card)
+
+The neighbour list is not sized by the graph: it holds every pair of points within `eps`, up to n(n-1) entries. It
+is allocated on the card for one run, after a pass that counts the pairs, with no copy of it on the host. A list
+that would take more than half of the card memory free at that moment (`NEIGHBOR_LIST_SHARE`) is refused before it
+is allocated, with an error that says to use a smaller `eps`. Counting again in the second pass instead of storing
+the pairs would need new kernel parameters and was not done.
+
 ## Last check
 
 **Checked clause by clause on 2026-12-26 at `2092e3cfe`.** **The code differs from this record in the points below.** 12 clauses hold, 3 differ, 0 cannot be shown from the source, 1 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
 **Differs**
 
-- About twenty GPU tests open the card themselves and so do not check that it is the right one. (VC-GPU-TEST-DEVICE)
-- Two tests start a server without hiding the card. (VC-GPU-TEST-DEVICE)
-- Loading an identical graph does discard shortest paths and the rest lengths of a hold (`memory.rs:256`, `:332`). (VC-RECORDS-WORDING)
+- About twenty GPU tests open the card themselves and so do not check that it is the right one. (VC-GPU-TEST-DEVICE) **Settled at `7f4c6155f`.**
+- Two tests start a server without hiding the card. (VC-GPU-TEST-DEVICE) **Settled at `7f4c6155f`.**
+- Loading an identical graph does discard shortest paths and the rest lengths of a hold (`memory.rs:256`, `:332`). (VC-RECORDS-WORDING) **Wording corrected on 2026-12-28.**
 
 The decision is not changed by this note. The ids are rows of the open-work register.
 
@@ -132,6 +140,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - **`977f325bd`, one route for shortest paths.** `src/handlers/api_handler/analytics/sssp_handlers.rs` lost `compute_sssp`, which ran on the CPU and touched no device buffer. The fallback of `/sssp/status` (decision 6) is unchanged. The clauses hold.
 - **`d40acfde3`.** `class_charge` left the one table in `buffers.rs`, and `class_id` now starts at -1, which means that no domain was uploaded and no factor applies; `construction.rs` and `memory.rs` follow, also when a buffer is larger than the graph. Resizing, the bounds checks, the shortest-path code and its default did not change. The clauses hold; the points under **Differs** stand. On an RTX 6000 Ada at `b3c7a4f9d` the 45 tests of the force kernels and the server's 40 card tests of this module passed, after three references of the classic repulsion were recorded anew.
 - **`69b3c73b4`, GPU errors, contexts and reductions.** Two of the open points above are settled. `run_sssp` makes the card's context current, so it runs on a fresh thread (L16); so do PageRank, connected components and the reads of positions and velocities. The kinetic energy kernel and the community centres always use blocks of 256, so a lower `VISIONCLAW_BLOCK_SIZE` no longer writes past the end of the block sums. L13 stands. No buffer is added or resized, and the distances and the default of the spring adjustment did not change. The clauses hold; the points under **Differs** stand.
+- **`7e3f4b48e`, the compute mask deleted, one place for the test card, DBSCAN's list (2026-12-28).** `compute_mask` left the one table in `buffers.rs` with its setters (ADR-2238), so where decision 9 and the review round name the mask there is nothing to clear, and the `set_compute_mask` point under "Still open" is gone with it. Both engine streams are now made as blocking ones, which is what `cust` 0.3 made them already, by the note in `construction.rs`. `community.rs` sizes DBSCAN's list as the amendment of 2026-12-28 says. `scripts/gpu-physics-gate.sh` gains the oracle and release start-up steps and keeps its refusal of a skip. Tests take the card from `test_device`, and the two that started a server hide it: the first two points under **Differs** are settled. The clauses hold; no card test was run for this reading.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

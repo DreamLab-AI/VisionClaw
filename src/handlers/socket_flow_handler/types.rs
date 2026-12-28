@@ -93,6 +93,8 @@ pub struct SocketFlowServer {
     /// Identity this connection holds nodes under. The physics actor frees a node only for the
     /// holder that owns it, so one client letting go cannot free another client's grab.
     pub(crate) hold_id: u64,
+    /// Its way to the physics engine, in order.
+    pub(crate) engine: super::engine_queue::EngineQueue,
     /// Maximum time (ms) with no position update before the hold is released. A held-still
     /// hand keeps sending, so this only fires for a client that vanished without a `nodeDragEnd`.
     pub(crate) drag_timeout_ms: u64,
@@ -157,6 +159,7 @@ impl SocketFlowServer {
             drag_last_update: HashMap::new(),
             drag_pending: HashMap::new(),
             hold_id: next_hold_id(),
+            engine: Default::default(),
             drag_timeout_ms: DEFAULT_DRAG_TIMEOUT_MS,
             last_initial_data_request: None,
             sync_generation: Arc::new(std::sync::atomic::AtomicU64::new(0)),
@@ -502,17 +505,13 @@ impl Actor for SocketFlowServer {
         self.desk.vacate("left");
         // Clean up orphaned drags: unpin any nodes this client was still dragging
         // when the WebSocket connection dropped (missed dragEnd messages).
-        // Always release by holder, not by the list this connection believes it still holds: a
-        // hold update can reach the physics actor after the release that was meant to end it, and
-        // `dragged_nodes` is already empty by then.
-        let node_ids: Vec<u32> = self.dragged_nodes.drain().map(|(node, _)| node).collect();
-        if !node_ids.is_empty() {
-            warn!(
-                "[Drag] Client disconnected with {} nodes still dragged, sending release",
-                node_ids.len()
-            );
+        // By holder, not by the list of what this connection believes it still holds.
+        let held = self.dragged_nodes.len();
+        if held > 0 {
+            warn!("[Drag] Client disconnected with {held} nodes still dragged, sending release");
         }
-        super::position_updates::release_holds(&self.app_state, self.hold_id, node_ids, true);
+        self.dragged_nodes.clear();
+        super::position_updates::release_holder(self);
         self.drag_pending.clear();
         self.drag_last_update.clear();
 

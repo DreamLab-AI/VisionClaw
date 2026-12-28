@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: [ADR-2108]
 superseded_by: []
-verified_commit: 24ceabf03ead60f0604126ee8cb71d79adf55895
+verified_commit: 7e3f4b48eb2754f1f1d01fb30622f603f84175a9
 verified_paths: [src/utils/auth.rs, src/settings/auth_extractor.rs, src/handlers/socket_flow_handler/filter_auth.rs, src/main.rs, docker-compose.unified.yml, env.example, env.development.template]
 owner: jjohare
 review_trigger: any change to verify_access, the dev-auth feature gates, enforce_release_env_hygiene, the WS authenticate handler, or the dev compose environment block
@@ -42,12 +42,14 @@ Introduce `VISIONCLAW_DEV_MODE` — a **peer-agnostic** full bypass. When active
 `verify_access` returns an authenticated dev-admin principal
 (`DEV_MODE_PUBKEY = "dev-mode-local-admin"`) for **every** request with no NIP-98
 signature, dev-token header, or peer-origin check, granting any required
-`AccessLevel` (incl. WriteGraph/Admin). The same grant is mirrored at the two
+`AccessLevel` (incl. WriteGraph/Admin). The same grant is mirrored at the
 auth decision points that do not route through `verify_access`: the settings
-`FromRequest` extractor (`try_dev_bypass`) and the WebSocket `authenticate`
+`FromRequest` extractor (`try_dev_bypass`), the graph WebSocket `authenticate`
 handler (which grants `is_power_user` when the client sends its `authenticate`
-frame — the Godot client always does — so the owner's private nodes render and
-WS-side writes are ungated). The REST 403-ing HUD buttons (layout-DAG, 3D-view,
+frame — the Godot client always does — so WS-side writes are ungated), the speech
+socket's `authenticate` and the memory cloud's `require_power_user`. The owner's
+private nodes do **not** render under the bypass: the visibility filter keeps a
+private node only for the key that owns it, and the bypass principal is not that key. The REST 403-ing HUD buttons (layout-DAG, 3D-view,
 node drag) are covered by the `verify_access` return *unconditionally*; the WS
 grant is not on the critical path for them.
 
@@ -154,8 +156,8 @@ compile-gate, the release boot-refusal, the dev-service-only scoping and the
 
 **Differs**
 
-- Under the bypass the owner's private nodes do not render: the visibility filter goes by the owner's key alone (`visibility_filter.rs:131`) and the bypass has a key of its own. (VC-RECORDS-WORDING)
-- There are more than two places that grant the bypass by themselves; the speech socket and the memory cloud do too. (VC-RECORDS-WORDING)
+- Under the bypass the owner's private nodes do not render: the visibility filter goes by the owner's key alone (`visibility_filter.rs:131`) and the bypass has a key of its own. (VC-RECORDS-WORDING) **Wording corrected on 2026-12-28.**
+- There are more than two places that grant the bypass by themselves; the speech socket and the memory cloud do too. (VC-RECORDS-WORDING) **Wording corrected on 2026-12-28.**
 
 The decision is not changed by this note. The ids are rows of the open-work register.
 
@@ -178,6 +180,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - **`d40acfde3`.** `src/main.rs` adds one filter to the log, and `env.example` drops the voice item from comments on Jev. The bypass, its compile-time gate and the refusal at the start did not change; the speech socket keeps its own grant behind the same gate. The two differences recorded on 2026-12-26 stand. The other clauses hold.
 - **`530709ae7`, the class of a case leaves the log.** `main.rs` gives the log's writer one more step (`log_filter::without_case_names`), which replaces the class in the id of an elevation case. The bypass and its banner did not change.
 - **`24ceabf03`, the vault's owner in the example (read on 2026-12-27).** `env.example` gives `DreamLab-AI` as `GITHUB_OWNER` and names the new address in the comment on the token. Nothing on `VISIONCLAW_DEV_MODE` changed, there or in the other governed files.
+- **`7e3f4b48e`, one name for the development token (read on 2026-12-28).** `filter_auth.rs` now signs the development token in as `dev-user`; the full bypass's own branches did not change. Compose still defaults `VISIONCLAW_DEV_MODE` to 0 and binds the development ports to loopback, the two env files keep the two opt-in lines, and the boot banner and both release refusals are unchanged. `auth.rs` changes one string in a test. The clauses hold.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

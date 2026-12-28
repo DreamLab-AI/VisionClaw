@@ -8,7 +8,7 @@ use async_trait::async_trait;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use crate::actors::graph_actor::{AutoBalanceNotification, PhysicsState};
+use crate::actors::graph_actor::PhysicsState;
 use glam::Vec3;
 use visionclaw_domain::models::edge::Edge;
 use visionclaw_domain::models::graph::GraphData;
@@ -57,6 +57,4 @@ pub trait GraphRepository: Send + Sync {
     async fn get_physics_state(&self) -> Result<PhysicsState>;
 
     async fn get_node_positions(&self) -> Result<Vec<(u32, Vec3)>>;
-
-    async fn get_auto_balance_notifications(&self) -> Result<Vec<AutoBalanceNotification>>;
 }

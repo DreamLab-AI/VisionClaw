@@ -299,14 +299,6 @@ pub struct UnifiedGPUCompute {
     pub(crate) repulsion_out_y: DeviceBuffer<f32>,
     pub(crate) repulsion_out_z: DeviceBuffer<f32>,
 
-    /// ADR-070 D3.1 (P2): sparse compute mask. When `compute_mask_len > 0` the
-    /// masked force pass evaluates only these node indices (built host-side by
-    /// `visionclaw_gpu::hardening::build_compute_mask_with_neighbors`: visible
-    /// persona nodes + their 1-hop neighbours). Capacity is `allocated_nodes`.
-    pub(crate) compute_mask: DeviceBuffer<i32>,
-    /// Number of valid entries in `compute_mask`; 0 = mask inactive (evaluate all).
-    pub(crate) compute_mask_len: usize,
-
     /// This engine's reference to the device's primary context. **Keep it the last field**: fields
     /// drop in declaration order, and when this is the last reference its release destroys the
     /// context, after which freeing a module or a stream of the engine faults.
@@ -377,7 +369,10 @@ impl UnifiedGPUCompute {
             None
         };
 
-        let stream = Stream::new(StreamFlags::NON_BLOCKING, None)?;
+        // A blocking stream, on purpose: the work of this engine that goes on the NULL stream
+        // (cudarc's default stream) is ordered with it by that. `cust` 0.3 drops `NON_BLOCKING`
+        // from every stream it makes, so nothing else could be had by asking.
+        let stream = Stream::new(StreamFlags::DEFAULT, None)?;
 
         // Every graph-sized buffer comes from the one registered allocator (buffers.rs), the
         // same one `resize_buffers` uses. The destructuring names every field, so a buffer
@@ -415,7 +410,6 @@ impl UnifiedGPUCompute {
             repulsion_out_x,
             repulsion_out_y,
             repulsion_out_z,
-            compute_mask,
             edge_row_offsets,
             edge_col_indices,
             edge_weights,
@@ -456,7 +450,7 @@ impl UnifiedGPUCompute {
         let cell_start = DeviceBuffer::zeroed(max_grid_cells)?;
         let cell_end = DeviceBuffer::zeroed(max_grid_cells)?;
 
-        let sssp_stream = Some(Stream::new(StreamFlags::NON_BLOCKING, None)?);
+        let sssp_stream = Some(Stream::new(StreamFlags::DEFAULT, None)?);
 
         let max_clusters = 50;
         let centroids_x = DeviceBuffer::zeroed(max_clusters)?;
@@ -629,8 +623,6 @@ impl UnifiedGPUCompute {
             repulsion_out_x,
             repulsion_out_y,
             repulsion_out_z,
-            compute_mask,
-            compute_mask_len: 0,
         };
 
         Ok(gpu_compute)

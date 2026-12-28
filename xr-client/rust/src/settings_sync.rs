@@ -144,6 +144,11 @@ pub struct PhysicsView {
     pub scaling_ratio: Option<f32>,
     /// Whether the scaling ratio is the repulsion that acts (`linLogMode`).
     pub lin_log_mode: Option<bool>,
+    pub global_speed: Option<f32>,
+    pub damping: Option<f32>,
+    pub temperature: Option<f32>,
+    /// Whether `global_speed` is the number that sets the pace (`adaptiveSpeed`).
+    pub adaptive_speed: Option<bool>,
     pub dag_bias_k: Option<f32>,
     pub dag_level_distance: Option<f32>,
     pub plane_bias_k: Option<f32>,
@@ -164,6 +169,10 @@ impl PhysicsView {
             rest_length: num(v.get("restLength")),
             scaling_ratio: num(v.get("scalingRatio")),
             lin_log_mode: v.get("linLogMode").and_then(Value::as_bool),
+            global_speed: num(v.get("globalSpeed")),
+            damping: num(v.get("damping")),
+            temperature: num(v.get("temperature")),
+            adaptive_speed: v.get("adaptiveSpeed").and_then(Value::as_bool),
             dag_bias_k: num(v.get("dagBiasK")),
             dag_level_distance: num(v.get("dagLevelDistance")),
             plane_bias_k: num(v.get("planeBiasK")),
@@ -179,6 +188,13 @@ impl PhysicsView {
             ("rest_length", self.rest_length),
             ("scaling_ratio", self.scaling_ratio),
             ("lin_log_mode", self.lin_log_mode.map(|on| on as u8 as f32)),
+            ("global_speed", self.global_speed),
+            ("damping", self.damping),
+            ("temperature", self.temperature),
+            (
+                "adaptive_speed",
+                self.adaptive_speed.map(|on| on as u8 as f32),
+            ),
             ("dag_bias_k", self.dag_bias_k),
             ("dag_level_distance", self.dag_level_distance),
             ("plane_bias_k", self.plane_bias_k),
@@ -744,7 +760,8 @@ mod tests {
         assert_eq!(v.plane_spacing, None);
         assert_eq!(v.plane_bias_k, None);
         assert_eq!(v.axis_compression_z, Some(0.3));
-        assert_eq!(v.fields().len(), 6, "a retired graphSeparationX is ignored");
+        assert_eq!((v.damping, v.global_speed), (Some(0.9), None));
+        assert_eq!(v.fields().len(), 7, "a retired graphSeparationX is ignored");
         assert!(v.fields().iter().all(|(k, _)| !k.contains("separation")));
         assert!(PhysicsView::parse("[1]").is_none());
         assert!(PhysicsView::parse("<html>").is_none());
@@ -781,5 +798,31 @@ mod tests {
         assert!(!g.is_pending());
         assert!(g.note(Some(6), 20));
         assert!(g.poll(20), "fresh connection, fresh cooldown");
+    }
+
+    /// The fixture the desktop (`settingsAdmission.parity.test.ts`) loads too.
+    #[test]
+    fn settings_admission_matches_the_shared_parity_fixture() {
+        let v: Value = serde_json::from_str(include_str!(
+            "../../../tests/settings-admission-parity.json"
+        ))
+        .unwrap();
+        for case in v["cases"].as_array().unwrap() {
+            let mut sync = SettingsSync::new();
+            sync.set_own_pubkey(v["me"].as_str().unwrap());
+            for (i, row) in case["frames"].as_array().unwrap().iter().enumerate() {
+                let mut frame = row.clone();
+                let frame = frame.as_object_mut().unwrap();
+                let apply = frame.remove("apply").unwrap();
+                let apply = apply.as_bool().or_else(|| apply["headset"].as_bool());
+                if let Some(who) = row.get("updatedBy").and_then(Value::as_str) {
+                    frame.insert("updatedBy".into(), v[who].clone());
+                }
+                frame.insert("type".into(), "settingsUpdated".into());
+                let text = Value::Object(frame.clone()).to_string();
+                let applied = !matches!(sync.handle(&text, 1_000_000), TextEvent::Ignored(_));
+                assert_eq!(Some(applied), apply, "{}: frame {i}", case["name"]);
+            }
+        }
     }
 }

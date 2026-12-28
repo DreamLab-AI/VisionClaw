@@ -5,6 +5,7 @@ extends Node
 ## remote signer (NIP-46, paired from the web control centre) to sign the kind-31403, the human
 ## approves it there, and only that signed event is attributed and applied.
 
+const Refusal := preload("res://scripts/refusal.gd")
 const SecondPress := preload("res://scripts/second_press.gd")
 const XRTheme := preload("res://scripts/xr_theme.gd")
 const BackendCaps := preload("res://scripts/backend_caps.gd")
@@ -92,6 +93,7 @@ func setup(hud: Node, panel: PanelContainer, http: HTTPRequest) -> void:
 	_later = _button("LaterButton", "Later", "Close the card and decide nothing. The case waits under Agents", put_off)
 	_approve.get_parent().add_child(_later)
 	_confirm.forgotten.connect(_refresh_decision_buttons)
+	_confirm.too_soon.connect(_say_too_soon)
 	add_child(_confirm)
 	_decide_http.request_completed.connect(_on_decide_completed)
 	_decide_http.timeout = DECIDE_TIMEOUT_SEC
@@ -202,6 +204,7 @@ func show_notice(text: String) -> void:
 # and for the same case, submits.
 func _press_decision(outcome: String) -> void:
 	if Time.get_ticks_msec() - _card_shown_ms < CARD_SETTLE_MS:
+		_say_too_soon()
 		return
 	var why: String = str(blocked.call()) if blocked.is_valid() else ""
 	if why != "":
@@ -221,6 +224,14 @@ func _press_decision(outcome: String) -> void:
 		_submit_decision(outcome)
 	else:
 		_refresh_decision_buttons()
+
+
+func _say_no_key() -> void:
+	_hud.flash_notice("Nothing was sent. " + Refusal.key_notice(), 12.0)
+
+
+func _say_too_soon() -> void:
+	_hud.flash_notice(SecondPress.TOO_SOON, 4.0)
 
 
 func _refresh_decision_buttons() -> void:
@@ -347,7 +358,10 @@ func signer_decision_body(action: String, reasoning: String) -> Dictionary:
 ## the human types the code into the control centre's pairing form.
 ## Ask the server for a pairing code with a request signed by the device key.
 func request_pairing_code() -> void:
-	if _nostr_auth == null or _http_base.is_empty() or _pair_code_http == null:
+	if _nostr_auth == null:
+		_say_no_key()
+		return
+	if _http_base.is_empty() or _pair_code_http == null:
 		return
 	var url := "%s/api/broker/headset-signer/device-codes" % _http_base
 	var body := "{}"
@@ -366,7 +380,7 @@ func pairing_code_notice(response_code: int, body_text: String) -> String:
 	var body: Dictionary = parsed if parsed is Dictionary else {}
 	var code := str(body.get("device_code", ""))
 	if response_code < 200 or response_code >= 300 or code.is_empty():
-		return "Could not get a pairing code (HTTP %d)." % response_code
+		return "Could not get a pairing code (HTTP %d). Try again in a moment." % response_code
 	return "Pair this headset in the web control centre: device key %s, code %s-%s (valid %d minutes)." % [
 		_device_key(), code.substr(0, 4), code.substr(4), int(float(body.get("expires_in_secs", 300)) / 60.0)]
 
@@ -378,7 +392,7 @@ func _on_pairing_code_completed(
 	body: PackedByteArray
 ) -> void:
 	if result != HTTPRequest.RESULT_SUCCESS:
-		_hud.flash_notice("The server could not be reached for a pairing code.", 6.0)
+		_hud.flash_notice("The server could not be reached for a pairing code. Check the connection, then try again.", 6.0)
 		return
 	_hud.flash_notice(pairing_code_notice(response_code, body.get_string_from_utf8()), 30.0)
 
@@ -409,13 +423,13 @@ func signer_state_notice(response_code: int, body_text: String) -> String:
 			return "This headset is not paired with your signer. Pair it from the web control centre with device key %s." % _device_key()
 		if code == "rationale_required":
 			return "This case needs your own written rationale before your signer is asked."
-		return "Decision refused by the server (HTTP %d)." % response_code
+		return "Decision refused by the server (HTTP %d). Decide in the forum instead." % response_code
 	match str(body.get("state", "")):
 		"awaiting_signer":
 			return "Awaiting your signer: approve the decision there."
 		"applied":
 			if not bool(body.get("attributed", false)):
-				return "Signed, but recorded unattributed: not applied."
+				return "Signed, but recorded unattributed: not applied. Decide it in the forum."
 			if str(body.get("approver_label", "")) == "custodial":
 				return "Signed with a custodial (agent-held) key and applied."
 			return "Signed by you and applied."
@@ -428,8 +442,8 @@ func signer_state_notice(response_code: int, body_text: String) -> String:
 		"decided_in_forum":
 			return "Somebody has already %s this in the forum. That stands." % str(body.get("outcome", "decided"))
 		"timed_out":
-			return "Your signer did not answer in time. The case stays open."
-	return "Unexpected answer from the server (HTTP %d)." % response_code
+			return "Your signer did not answer in time. The case stays open: open your signer, then decide again."
+	return "Unexpected answer from the server (HTTP %d). Look in the forum before you decide again." % response_code
 
 
 ## Where a decision goes, and what it says: [url, body].
@@ -457,7 +471,10 @@ func _submit_decision(outcome: String) -> void:
 		_hud.flash_notice(BackendCaps.UNSUPPORTED_HINT, 4.0)
 		return
 	_hud.decision_submitted.emit(case_id, outcome)
-	if _nostr_auth == null or _http_base.is_empty() or _decide_http == null:
+	if _nostr_auth == null:
+		_say_no_key()
+		return
+	if _http_base.is_empty() or _decide_http == null:
 		push_warning("HUD: intervention not configured; decision not dispatched")
 		return
 	var asked: Array = decision_request(case_id, outcome)
@@ -509,7 +526,7 @@ func _on_decide_completed(
 ) -> void:
 	if result != HTTPRequest.RESULT_SUCCESS:
 		push_warning("HUD: decide failed for %s (result=%d)" % [_pending_case_id, result])
-		_hud.flash_notice("The server could not be reached. The case stays open.", 6.0)
+		_hud.flash_notice("The server could not be reached. The case stays open: check the connection, then decide again.", 6.0)
 		_finish_signer_decision(false)
 		return
 	var text := body.get_string_from_utf8()

@@ -28,7 +28,8 @@ use std::collections::HashMap;
 
 use crate::gaze::GazeRay;
 use crate::interaction::{
-    find_target_with, is_grab_active, HandRay, TargetCandidate, RELEASE_THRESHOLD, TARGET_RADIUS_M,
+    find_target_with, is_grab_active, HandRay, TargetCandidate, MAX_RAY_DISTANCE_M,
+    RELEASE_THRESHOLD, TARGET_RADIUS_M,
 };
 
 #[cfg(not(test))]
@@ -110,7 +111,7 @@ impl Default for SelectionConfig {
             target_radius_floor_m: 0.35,
             hysteresis_factor: 1.6,
             saccade_cancel_rad_s: 4.0,
-            max_distance_m: 30.0,
+            max_distance_m: MAX_RAY_DISTANCE_M,
         }
     }
 }
@@ -283,6 +284,14 @@ impl SelectionArbiter {
         (self.cfg.dwell_us / 1000) as u32
     }
 
+    /// How far (metres) a click or a stare reaches from now on: the scene says so as the
+    /// room's corner moves (`room_size.gd` `ray_reach`). A value that is no distance is kept out.
+    pub fn set_max_distance(&mut self, metres: f32) {
+        if metres.is_finite() && metres > 0.0 {
+            self.cfg.max_distance_m = metres;
+        }
+    }
+
     /// The gaze-dwell time in force, in milliseconds.
     pub fn dwell_ms(&self) -> u32 {
         (self.cfg.dwell_clamped_us() / 1000) as u32
@@ -345,7 +354,7 @@ impl SelectionArbiter {
 
             if explicit.is_none() && !self.consumed[h] && (trigger_edge || pinch_edge) {
                 let radius = |i: usize| candidates[i].radius.max(TARGET_RADIUS_M);
-                if let Some(hit) = find_target_with(&p.ray, &ic, radius) {
+                if let Some(hit) = find_target_with(&p.ray, self.cfg.max_distance_m, &ic, radius) {
                     let resolver = if trigger_edge {
                         Resolver::ControllerRay
                     } else {
@@ -594,6 +603,12 @@ impl SelectionArbiterNode {
     fn set_dwell_ms(&mut self, ms: i64) -> i64 {
         self.arbiter
             .set_dwell_ms(ms.clamp(0, u32::MAX as i64) as u32) as i64
+    }
+
+    /// How far (metres) a click or a stare reaches from now on.
+    #[func]
+    fn set_max_distance(&mut self, metres: f32) {
+        self.arbiter.set_max_distance(metres);
     }
 
     /// The gaze-dwell time in force, in ms.
@@ -953,5 +968,25 @@ mod tests {
             0.0,
             "dwell must reset after explicit pick"
         );
+    }
+
+    #[test]
+    fn a_larger_room_lets_a_click_and_a_stare_choose_further_off() {
+        let far = [candidate(7, [0.0, 0.0, -45.0])];
+        let gaze = gaze_forward();
+        let mut arb = SelectionArbiter::new();
+        let click = [tracked_ray(true, 0.0)];
+        assert!(arb.tick(&click, &gaze, &far, false, 0, 16_000).is_none());
+        assert!(arb.tick(&[], &gaze, &far, true, 0, 16_000).is_none());
+        assert!(arb.tick(&[], &gaze, &far, true, 0, 900_000).is_none());
+
+        arb.set_max_distance(60.0);
+        arb.set_max_distance(f32::NAN);
+        arb.tick(&[tracked_ray(false, 0.0)], &gaze, &far, false, 0, 16_000);
+        let ev = arb.tick(&click, &gaze, &far, false, 0, 16_000);
+        assert_eq!(ev.map(|e| e.target_entity), Some(7), "a click");
+        assert!(arb.tick(&[], &gaze, &far, true, 0, 16_000).is_none());
+        let ev = arb.tick(&[], &gaze, &far, true, 0, 900_000);
+        assert_eq!(ev.map(|e| e.resolver), Some(Resolver::GazeDwell), "a stare");
     }
 }

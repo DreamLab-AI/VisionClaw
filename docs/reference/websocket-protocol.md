@@ -28,7 +28,6 @@ production (frontend `:3001`, API `:4000`).
 | `/wss/agent-events` | `agent_events_ws` | inbound (server-to-server) | JSON only | `vc-agent-events.v1` |
 | `/ws/presence` | `ws_presence` | bidirectional | JSON handshake + binary pose | none |
 | `/ws/speech` | `speech_socket_handler` | bidirectional | JSON control + binary audio | none |
-| `/ws/mcp-relay` | `mcp_relay_handler` | bidirectional | JSON MCP relay | none |
 | `/ws/client-messages` | `client_messages_handler` | bidirectional | JSON client-to-client | none |
 
 This page details the three load-bearing surfaces: the **position stream**
@@ -143,7 +142,8 @@ longer drag. A refused message is answered with:
 `role` is `none` (not signed in), `viewer`, `editor` or `admin`; `requires` is
 `editor`, or `writable_server` on a read-only public demo (`PUBLIC_DEMO`), where no
 role is enough, or `page_in_graph` when the page or number is not in the
-graph or not visible to the caller, which are not told apart, or cannot be looked up just now. Every refused
+graph or not visible to the caller, which are not told apart, or cannot be looked up just now, or
+`free_node` when somebody else already holds the node (ADR-2169 item 15). Every refused
 `nodeDragStart`, `nodePin` and `nodeUnpin` is answered; the updates and the end of
 a drag already refused are not, for each hand by itself. Clients show `message`.
 
@@ -425,8 +425,7 @@ Every socket signs its caller in with a Nostr identity. A token in the address
 | `/ws/speech` | required | the same, or an `authenticate` frame within 10 s | Editor |
 | `/api/analytics/ws`, `/api/ontology/ws`, `/api/visualization/agents/ws` | required | signed upgrade, or a session | Viewer |
 | `/api/solid/.notifications` | ours, if sent | signed upgrade, or a session | Viewer |
-| `/api/multi-mcp/ws` | ours, if sent | signed upgrade | Viewer |
-| `/wss/agent-events`, `/ws/mcp-relay`, `/ws/client-messages` | ours, if sent | signed upgrade | Editor |
+| `/wss/agent-events`, `/ws/client-messages` | ours, if sent | signed upgrade | Editor |
 | `/ws/presence` | ours, if sent | a signed event that names server, room and challenge | any key |
 
 **Signed upgrade.** A single-use NIP-98 event (kind 27235, `method` `GET`, at most

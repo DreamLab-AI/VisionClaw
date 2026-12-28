@@ -360,9 +360,11 @@ __global__ void apply_attribute_spring_force(
     float spring_k = c_semantic_config.attribute_spring.base_spring_k *
                     (1.0f + weight * c_semantic_config.attribute_spring.weight_multiplier);
 
-    // Rest length inversely proportional to weight (stronger edges = shorter rest length)
+    // A stronger edge has a shorter rest length, from the stored maximum at weight 0 down to the
+    // stored minimum at weight 1 and above.
+    float closeness = fminf(fmaxf(weight, 0.0f), 1.0f);
     float rest_length = c_semantic_config.attribute_spring.rest_length_max -
-                       (weight * (c_semantic_config.attribute_spring.rest_length_max -
+                       (closeness * (c_semantic_config.attribute_spring.rest_length_max -
                                 c_semantic_config.attribute_spring.rest_length_min));
 
     // Hooke's law: F = -k * (x - x0)
@@ -493,9 +495,10 @@ __global__ void apply_dynamic_relationship_force(
             break;
 
         case 3: // Repulsion force
-            // Negative strength creates repulsion
-            // Only apply when distance is less than rest_length
+            // Pushes apart inside the rest length and does nothing beyond it. The type says that
+            // it repels, so the sign of the stored strength does not matter.
             if (dist >= rest_length) return;
+            strength = fabsf(strength);
             break;
 
         default:
@@ -503,7 +506,9 @@ __global__ void apply_dynamic_relationship_force(
             break;
     }
 
-    // Hooke's law: F = -k * (x - x0)
+    // F = strength * (1 - rest / dist): nothing at the rest length, a push below it, and beyond it
+    // a pull that levels off at `strength`. A long link therefore never pulls harder than its
+    // stored strength, however far apart its ends are (ADR-2256).
     float displacement = dist - rest_length;
     float force_mag = strength * displacement / dist;
     float3 spring_force = normalize(delta) * force_mag;

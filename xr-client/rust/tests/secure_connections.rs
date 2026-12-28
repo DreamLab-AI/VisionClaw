@@ -579,7 +579,7 @@ fn presence_is_held_to_the_same_rule() {
         format!("wss://localhost:{}/ws/presence", server.at.port()),
         ROOM.to_owned(),
         "tester".to_owned(),
-        String::new(),
+        "01".repeat(32),
         inbox.clone(),
         tokio::sync::watch::channel(Default::default()).1,
     );

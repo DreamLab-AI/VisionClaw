@@ -114,6 +114,13 @@ export interface RegistryGroup {
  */
 export type GroupData = Omit<RegistryGroup, 'icon'>;
 
+/** A drag's start and limits, in dial positions; `at`, `min` and `max` may lie outside 0..1. */
+export interface DialTravel {
+  at: number;
+  min: number;
+  max: number;
+}
+
 export interface MacroDef {
   id: string;
   label: string;
@@ -123,6 +130,8 @@ export interface MacroDef {
   apply: (t: number, get: (path: string) => unknown) => Array<{ path: string; value: number | boolean }>;
   /** one key press, by a share of the turn; nothing when it cannot be taken back. Without it a press is `apply`. */
   step?: (by: number, get: (path: string) => unknown) => Array<{ path: string; value: number | boolean }>;
+  /** where a drag starts and how far it may go, when a stored value can stand beyond the dial; else 0..1 from `derive` */
+  travel?: (get: (path: string) => unknown) => DialTravel;
   /** read-back: derive dial position [0..1] from current settings */
   derive: (get: (path: string) => unknown) => number;
   /** strongest scope over the paths `apply` writes (derived in macros.ts, never hand-set) */

@@ -5,8 +5,8 @@
 //! - `OntologyRepository`, `owl_types` — Phase 2
 //!
 //! Ports that remain in `src/ports/` of the webxr crate:
-//! - `GraphRepository` — signature depends on `PhysicsState` and
-//!   `AutoBalanceNotification`, which are webxr-internal types not yet promoted.
+//! - `GraphRepository` — signature depends on `PhysicsState`, a webxr-internal
+//!   type not yet promoted.
 //! - `SettingsRepository` — signature depends on `AppFullSettings`, which
 //!   lives in `webxr/src/config/` and has not yet been promoted to domain.
 //!

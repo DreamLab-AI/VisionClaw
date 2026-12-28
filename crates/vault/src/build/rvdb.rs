@@ -157,7 +157,7 @@ pub fn concept_records(scaffold: &Value, prose: &Value, generation: &str) -> Vec
     classes
         .iter()
         .map(|(slug, entry)| {
-            let key = format!("urn:ngm:class:{slug}");
+            let key = format!("{}{slug}", vault_core::vocabulary::DEFAULT_CLASS_NAMESPACE);
             let title = entry["t"].as_str().unwrap_or(slug);
             let prose_entry = prose_pages.and_then(|p| p.get(slug));
             let dfull = prose_entry.and_then(|p| p["dfull"].as_str());

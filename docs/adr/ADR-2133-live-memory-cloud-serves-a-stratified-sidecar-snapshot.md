@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: 7e3f4b48eb2754f1f1d01fb30622f603f84175a9
 verified_paths: [crates/visionclaw-memory-cloud/src, src/services/memory_cloud_service.rs, src/handlers/memory_cloud_handler.rs, src/utils/auth.rs, tests/memory_cloud_live_test.rs, docker-compose.unified.yml, src/middleware/rate_limit.rs, tests/memory_cloud_auth_test.rs, client/src/features/visualisation/memoryCloud/api.ts, client/src/features/visualisation/memoryCloud/MemoryExplorerPanel.tsx, client/src/features/graph/components/GraphCanvas.tsx]
 owner: jjohare
 review_trigger: "a change of embedding model or dimension; an HNSW rebuild of idx_memory_embedding_hnsw; any request to expose personal-context; the System One rerank egress (ADR-2148) being widened"
@@ -246,6 +246,10 @@ Amendment 2026-11-20, re-verified at b188b0397 (`git diff c143ef890..b188b0397 -
 - 5d. Fixed messages to clients; health error is one of not_configured, building, unreachable; embedder URL not on the wire; vectors no-store. (`wire.rs`)
 - 6. The contract is hand-written in types.ts and mirrored by visionclaw_memory_cloud::wire with a field-name test. (`client/src/features/visualisation/memoryCloud/types.ts`, `wire.rs:332`)
 - Amendment 2026-11-07: the explorer is mounted in the right-hand drawer; the canvas mounts only the cloud. (`client/src/features/control-center/drawer/RightDrawer.tsx:34`, `GraphCanvas.tsx:383`)
+
+**Read since, on 2026-12-28.** Only what had changed in the cited files was read, not every clause again. What a line says of a commit holds for that commit.
+
+- **`7e3f4b48e`, no default agent host; the exclusion pin (read on 2026-12-28).** Compose's changes are to agent hosts, System One, `APP_ENV` and unused variables; the memory cloud's variables are unchanged. `src/utils/auth.rs` changes one string in a proxy test. A release build under a declared profile now also refuses to start if the exclusion list omits `personal-context` (ADR-2038), which adds to decision 4. The clauses hold; the reader role still cannot be shown from the source.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

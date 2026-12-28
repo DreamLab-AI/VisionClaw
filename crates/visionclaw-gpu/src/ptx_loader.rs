@@ -1,7 +1,7 @@
 // Finds the PTX of each CUDA kernel module and checks it before it is loaded.
 //
-// The build compiles the kernels (`build.rs`). This module reads what the build left, or a copy
-// shipped in the image, and refuses a file that does not fit this server. It never compiles: the
+// The build compiles the kernels (`build.rs`). This module reads what the build left, or the copy
+// of it that the production image ships in `IMAGE_PTX_DIR`, and refuses a file that does not fit this server. It never compiles: the
 // production images carry no CUDA sources, and where the sources are present (the development
 // container, a checkout) the build has already compiled them and checked the result. If no usable
 // file is found, the error says where it looked.
@@ -12,7 +12,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::OnceLock;
 
-pub const DOCKER_ENV_VAR: &str = "DOCKER_ENV";
+/// Where `Dockerfile.production` puts the PTX that its build compiled: the runtime image has no
+/// build tree.
+pub const IMAGE_PTX_DIR: &str = "/app/src/utils/ptx";
 
 /// Cached max PTX ISA version the installed driver supports.
 static RUNTIME_MAX_PTX_ISA: OnceLock<(u32, u32)> = OnceLock::new();
@@ -214,15 +216,6 @@ impl PTXModule {
     }
 }
 
-pub fn get_compiled_ptx_path(module: PTXModule) -> Option<PathBuf> {
-    // Prefer the compile-time baked path (always points at this binary's OUT_DIR
-    // PTX); fall back to a runtime override env var if an operator set one.
-    module
-        .compiled_ptx_path()
-        .map(PathBuf::from)
-        .or_else(|| std::env::var(module.env_var()).ok().map(PathBuf::from))
-}
-
 /// Downgrades the PTX ISA version header when it exceeds what the installed driver
 /// can handle.  This avoids `CUDA_ERROR_INVALID_PTX` (222) on systems where the
 /// toolkit is newer than the driver.
@@ -242,10 +235,7 @@ pub fn get_compiled_ptx_path(module: PTXModule) -> Option<PathBuf> {
 /// build-time constant and cannot know the driver actually installed on this
 /// machine.
 ///
-/// This is also the ONLY reachable rewrite for PTX that never passed through
-/// `ptx_policy` at build time: pre-shipped `.ptx` files checked into
-/// `crates/visionclaw-gpu/src/ptx/` and the copies an image ships in `src/utils/ptx/` (see
-/// `load_precompiled_ptx`).
+/// The build rewrites to its own fixed target; this one is for a driver older than that.
 pub fn downgrade_ptx_isa_if_needed(ptx: String) -> String {
     let (max_major, max_minor) = detect_max_ptx_isa();
     let target = crate::ptx_policy::PtxVersion {
@@ -397,78 +387,23 @@ pub fn load_ptx_module_sync(module: PTXModule) -> Result<String, String> {
 
 fn load_ptx_module_sync_raw(module: PTXModule) -> Result<String, String> {
     check_baked_artefact(module)?;
-
-    if std::env::var(DOCKER_ENV_VAR).is_ok() {
-        info!("Docker environment detected, checking for pre-compiled PTX first");
-
-        return load_precompiled_ptx(module);
-    }
-
-    if let Some(path) = get_compiled_ptx_path(module) {
-        match fs::read_to_string(&path) {
-            Ok(content) => {
-                if let Err(e) = validate_module_ptx(module, &content) {
-                    warn!(
-                        "Build-time PTX at {} failed validation: {}. Trying alternatives.",
-                        path.display(),
-                        e
-                    );
-                } else {
-                    info!("Loaded build-time PTX from {}", path.display());
-                    return Ok(content);
-                }
-            }
-            Err(read_err) => {
-                warn!(
-                    "Failed to read build-time PTX at {}: {}. Trying alternatives.",
-                    path.display(),
-                    read_err
-                );
-            }
-        }
-    }
-
-    load_precompiled_ptx(module)
+    first_usable_ptx(module, &ptx_candidates(module))
 }
 
-fn load_precompiled_ptx(module: PTXModule) -> Result<String, String> {
-    let manifest_dir = env!("CARGO_MANIFEST_DIR");
-    let ptx_file = module.source_file().replace(".cu", ".ptx");
-
-    // Check the build-time baked path first (always fresh), then a runtime env
-    // override, then pre-compiled source tree copies (which may be stale in
-    // Docker image layers).
-    let mut ptx_paths = Vec::new();
-
-    // 1. Build-time baked path from build.rs (`option_env!`, resolved at COMPILE
-    //    time). This is the exact OUT_DIR PTX compiled with THIS binary — always
-    //    fresh and build-hash-correct, so it cannot be shadowed by a stale
-    //    source-tree copy. Reading the runtime `std::env::var(module.env_var())`
-    //    instead (it is unset in the deployed binary) was the original defect.
-    if let Some(baked) = module.compiled_ptx_path() {
-        ptx_paths.push(PathBuf::from(baked));
+/// Where a module's PTX can be, best first: the file this binary's build wrote (its path is fixed
+/// when compiling, so it cannot be a stale copy), a file the operator names in the module's
+/// variable, and the copy the production image ships.
+fn ptx_candidates(module: PTXModule) -> Vec<PathBuf> {
+    let mut paths: Vec<PathBuf> = module
+        .compiled_ptx_path()
+        .into_iter()
+        .map(PathBuf::from)
+        .collect();
+    if let Ok(named) = std::env::var(module.env_var()) {
+        paths.push(PathBuf::from(named));
     }
-
-    // 1b. Runtime environment variable override (operator escape hatch).
-    if let Ok(env_path) = std::env::var(module.env_var()) {
-        ptx_paths.push(PathBuf::from(env_path));
-    }
-
-    // 2. Pre-compiled source tree copies (may be stale in Docker overlay).
-    // ADR-090 Phase 3: PTX files now live in crates/visionclaw-gpu/src/ptx/.
-    // Legacy paths kept as fallback for Docker images that haven't rebuilt yet.
-    ptx_paths.extend([
-        PathBuf::from(manifest_dir).join("src/ptx").join(&ptx_file),
-        PathBuf::from(manifest_dir)
-            .join("../visionclaw-gpu/src/ptx")
-            .join(&ptx_file),
-        PathBuf::from("/app/crates/visionclaw-gpu/src/ptx").join(&ptx_file),
-        // Legacy paths — keep until Docker images are fully rebuilt
-        PathBuf::from("/app/src/utils/ptx").join(&ptx_file),
-        PathBuf::from("./src/utils/ptx").join(&ptx_file),
-    ]);
-
-    first_usable_ptx(module, &ptx_paths)
+    paths.push(PathBuf::from(IMAGE_PTX_DIR).join(module.source_file().replace(".cu", ".ptx")));
+    paths
 }
 
 /// The first candidate this server can run. A file that exists but cannot be used is named in the
@@ -481,7 +416,7 @@ fn first_usable_ptx(module: PTXModule, candidates: &[PathBuf]) -> Result<String,
         };
         match validate_module_ptx(module, &content) {
             Ok(()) => {
-                info!("Loaded pre-compiled PTX from {}", path.display());
+                info!("Loaded PTX from {}", path.display());
                 return Ok(content);
             }
             Err(why) => {
@@ -695,38 +630,6 @@ mod tests {
         // not corrupted when .version is absent.
         let result = downgrade_ptx_isa_if_needed(ptx.clone());
         assert!(!result.contains(".version"));
-    }
-
-    // ── get_compiled_ptx_path (env-var lookup, no FS access) ──────────────
-
-    #[test]
-    fn get_compiled_ptx_path_none_when_no_baked_and_env_unset() {
-        // Contract: prefer the compile-time baked path; otherwise fall back to
-        // the runtime env override. With the env unset, the result equals the
-        // baked path (when this build baked one) or None (when it did not).
-        let m = PTXModule::SemanticForces;
-        std::env::remove_var(m.env_var());
-        match m.compiled_ptx_path() {
-            Some(baked) => {
-                assert_eq!(get_compiled_ptx_path(m).unwrap().to_str().unwrap(), baked)
-            }
-            None => assert!(get_compiled_ptx_path(m).is_none()),
-        }
-    }
-
-    #[test]
-    fn get_compiled_ptx_path_prefers_baked_then_env_fallback() {
-        // Baked path wins when present; the runtime env var is only consulted
-        // when no path was baked at compile time.
-        let m = PTXModule::Pagerank;
-        let var = m.env_var();
-        std::env::set_var(var, "/tmp/pagerank.ptx");
-        let path = get_compiled_ptx_path(m);
-        std::env::remove_var(var);
-        match m.compiled_ptx_path() {
-            Some(baked) => assert_eq!(path.unwrap().to_str().unwrap(), baked),
-            None => assert_eq!(path.unwrap().to_str().unwrap(), "/tmp/pagerank.ptx"),
-        }
     }
 
     // ── ADR-2030 runtime PTX identity ───────────────────────────────────────

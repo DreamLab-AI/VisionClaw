@@ -14,7 +14,7 @@
 #
 # It also ignored the non-file build inputs entirely. `build.rs` and
 # `crates/visionclaw-gpu/build.rs` both declare `rerun-if-env-changed` for
-# CUDA_ARCH, DOCKER_ENV and CARGO_FEATURE_GPU — and the wrapper *itself*
+# CUDA_ARCH, CUDA_PATH, NVCC_CCBIN, CUDAHOSTCXX and DOCKER_ENV — and the wrapper *itself*
 # recomputes CUDA_ARCH from `nvidia-smi` on every start. Moving the image to a
 # different GPU therefore changes a real build input without touching a single
 # file, which no timestamp comparison can ever see.
@@ -38,15 +38,16 @@ BUILD_INPUT_PRUNE_DIRS="${BUILD_INPUT_PRUNE_DIRS:-target node_modules .git .venv
 #   *.rs            — Rust sources, including every crate's build.rs
 #   *.cu *.cuh      — CUDA kernels and their headers (compiled by build.rs)
 #   *.ptx           — pre-compiled PTX shipped alongside the kernels
-#   federation-kinds.json — embedded by the URI translator
+#   federation-kinds.json, relations.yaml, *.shacl.ttl, *.rups, context-v1.jsonld
+#                   — data files compiled in with include_str!
 #   Cargo.toml      — root AND crate manifests: features, deps, members
 #   Cargo.lock      — the resolved dependency graph
 #   rust-toolchain*  and .cargo/config.toml — toolchain and target selection
-BUILD_INPUT_NAME_GLOBS="${BUILD_INPUT_NAME_GLOBS:-*.rs *.cu *.cuh *.ptx federation-kinds.json Cargo.toml Cargo.lock rust-toolchain rust-toolchain.toml config.toml}"
+BUILD_INPUT_NAME_GLOBS="${BUILD_INPUT_NAME_GLOBS:-*.rs *.cu *.cuh *.ptx federation-kinds.json relations.yaml *.shacl.ttl *.rups context-v1.jsonld Cargo.toml Cargo.lock rust-toolchain rust-toolchain.toml config.toml}"
 
 # Environment variables the build scripts declare as `rerun-if-env-changed`.
 # A change to any of these invalidates the binary without touching a file.
-BUILD_INPUT_ENV_VARS="${BUILD_INPUT_ENV_VARS:-CUDA_ARCH CUDA_PATH DOCKER_ENV CARGO_BUILD_FEATURES CARGO_PROFILE_DEV_RUNTIME_DEBUG_ASSERTIONS}"
+BUILD_INPUT_ENV_VARS="${BUILD_INPUT_ENV_VARS:-CUDA_ARCH CUDA_PATH NVCC_CCBIN CUDAHOSTCXX DOCKER_ENV CARGO_BUILD_FEATURES CARGO_PROFILE_DEV_RUNTIME_DEBUG_ASSERTIONS}"
 
 # Emit every build-input path under $1 (default: the current directory).
 # Used directly by the fixture tests to assert coverage.

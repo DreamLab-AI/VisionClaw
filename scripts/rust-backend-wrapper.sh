@@ -132,8 +132,7 @@ if [ "${SKIP_RUST_REBUILD:-false}" != "true" ]; then
         fi
     fi
 else
-    log "Skipping Rust rebuild (SKIP_RUST_REBUILD=true)"
-    RUST_BINARY="$APP_ROOT/visionclaw-server"
+    log "Skipping Rust rebuild (SKIP_RUST_REBUILD=true): running what the last build made"
 fi
 
 if [ ! -f "${RUST_BINARY}" ]; then

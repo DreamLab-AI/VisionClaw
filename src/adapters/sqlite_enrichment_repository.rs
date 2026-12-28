@@ -673,6 +673,18 @@ pub struct SqliteEnrichmentRepository {
 }
 
 impl SqliteEnrichmentRepository {
+    /// Close the database and wait until it is closed, so a test that opens
+    /// the file again does not race the close that a drop only starts.
+    #[cfg(test)]
+    pub(crate) async fn close(self) {
+        self.conn
+            .as_ref()
+            .clone()
+            .close()
+            .await
+            .expect("close the store");
+    }
+
     pub fn set_proposes_nothing(&self, nothing: bool) {
         self.proposes_nothing
             .store(nothing, std::sync::atomic::Ordering::Relaxed);
@@ -1806,7 +1818,7 @@ mod tests {
         repo.advance_decision_cursor("vc-dec-", 5, "ee")
             .await
             .unwrap();
-        drop(repo);
+        repo.close().await;
 
         let reopened = SqliteEnrichmentRepository::open(&path).await.unwrap();
         assert_eq!(
@@ -2340,7 +2352,9 @@ mod tests {
             repo.create_or_update(&proposal("case-restart"))
                 .await
                 .unwrap();
-            repo.record_decision(&d).await.unwrap()
+            let id = repo.record_decision(&d).await.unwrap();
+            repo.close().await;
+            id
         };
 
         // Reopen — a fresh process seeing the same replayed event.
@@ -2382,6 +2396,7 @@ mod tests {
                 })
                 .await
                 .unwrap();
+            repo.close().await;
         }
 
         // Reopening applies the additive migration.
@@ -2419,6 +2434,7 @@ mod tests {
                 })
                 .await
                 .unwrap();
+            repo.close().await;
         }
         let repo = SqliteEnrichmentRepository::open(&path).await.unwrap();
         // The old row reads back unlabelled, not as a human's.

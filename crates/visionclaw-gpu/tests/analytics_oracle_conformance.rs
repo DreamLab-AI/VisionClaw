@@ -568,6 +568,30 @@ fn lof_fixture() -> (Vec<oracle::Pt>, usize) {
     )
 }
 
+/// The points above the 95th percentile of `scores`, which ADR-2061 wants matched exactly. The
+/// percentile is interpolated between the two scores it falls between.
+fn above_95th_percentile(scores: &[f64]) -> Vec<usize> {
+    let mut sorted = scores.to_vec();
+    sorted.sort_by(f64::total_cmp);
+    let rank = 0.95 * (sorted.len() - 1) as f64;
+    let (below, above) = (sorted[rank.floor() as usize], sorted[rank.ceil() as usize]);
+    let percentile = below + (above - below) * rank.fract();
+    (0..scores.len())
+        .filter(|&i| scores[i] > percentile)
+        .collect()
+}
+
+#[test]
+fn the_outlier_set_is_what_lies_above_the_95th_percentile() {
+    // 0..=40: the percentile is 38, so two points lie above it.
+    let scores: Vec<f64> = (0..=40).rev().map(f64::from).collect();
+    assert_eq!(above_95th_percentile(&scores), [0, 1]);
+    // Eight points: only the outlier.
+    let mut few = vec![1.0; 7];
+    few.push(7.0);
+    assert_eq!(above_95th_percentile(&few), [7]);
+}
+
 /// The staged LOF kernels (`lof_knn`, `lof_density`, `lof_score`), which the server runs, on the
 /// fixture above and on a planted outlier among 300 points at the default k of 20.
 #[test]
@@ -659,5 +683,10 @@ fn adr_2061_staged_lof_matches_oracle() {
             "{name}: LOF max|Δ|={worst:.6e} exceeds the ADR-2061 bar"
         );
         assert_eq!(ranking(&got)[0], n - 1, "{name}: the outlier ranks first");
+        assert_eq!(
+            above_95th_percentile(&got),
+            above_95th_percentile(&cpu),
+            "{name}: the set above the 95th percentile"
+        );
     }
 }

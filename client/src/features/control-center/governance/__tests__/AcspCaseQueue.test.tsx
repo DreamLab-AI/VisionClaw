@@ -217,6 +217,33 @@ describe('AcspCaseQueue — non-vacuous decision surface (EXP-AC-002)', () => {
     expect(screen.getByTestId('acsp-case-confidence')).toHaveTextContent('0.82');
   });
 
+  it('shows no risk or confidence of the proposal above the decision controls', async () => {
+    const scored = {
+      ...CRITICAL_CASE,
+      metadata: {
+        ...CRITICAL_CASE.metadata,
+        tier: 'high',
+        risk_score: 0.11,
+        provenance: { ...CRITICAL_CASE.metadata.provenance, confidence: 0.93 },
+      },
+    };
+    getDataSpy.mockResolvedValue({ cases: [scored], total: 1 });
+    await expand();
+
+    const card = await screen.findByTestId('acsp-case');
+    const controls = screen.getByTestId('acsp-case-controls');
+    const above = card.textContent!.slice(0, card.textContent!.indexOf(controls.textContent!));
+    expect(above).toContain('"content": "the proposed body"');
+    for (const score of ['risk_tier', '"tier"', 'confidence', 'risk_score', '0.82', '0.93', '0.11']) {
+      expect(above).not.toContain(score);
+    }
+    // Nothing is dropped: each is shown below.
+    const below = screen.getByTestId('acsp-case-self-assessment');
+    for (const score of ['critical', '0.82', '0.93', '0.11']) {
+      expect(below).toHaveTextContent(score);
+    }
+  });
+
   it('keeps each reason with its own case: refused it stays, accepted it goes, the other is untouched', async () => {
     const other = { ...CRITICAL_CASE, id: 'case-other', created_at_ms: 2_000 };
     getDataSpy.mockResolvedValue({ cases: [CRITICAL_CASE, other], total: 2 });

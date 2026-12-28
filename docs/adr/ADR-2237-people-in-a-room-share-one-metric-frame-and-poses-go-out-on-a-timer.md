@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: 7e3f4b48eb2754f1f1d01fb30622f603f84175a9
 verified_paths: [src/actors/presence_actor.rs, src/handlers/presence_handler.rs, xr-client/rust/src/pose_pacer.rs, xr-client/rust/src/presence.rs, xr-client/scripts/avatar.gd, xr-client/scenes/Avatar.tscn, tests/xr_room_admission.rs]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first session with two headsets; shared volume arrangements or colocation; a change to Codescape's pose cap or to the validators' limits
@@ -73,6 +73,10 @@ Server: `presence_actor` tests, and in `tests/xr_room_admission.rs` `two_members
 - What a replaced headset session still sends is ignored (`presence_actor.rs`)
 - A headset closed with 4410 does not rejoin until its user asks (`xr-client/scripts/graph_scene.gd:6469-6472`)
 - The 0x43 byte layouts are unchanged by this decision (`crates/visionclaw-xr-presence/src/wire.rs:24-62`, `room_frame.rs:52-73`)
+
+**Read since, on 2026-12-28.** Only what had changed in the cited files was read, not every clause again. What a line says of a commit holds for that commit.
+
+- **`7e3f4b48e`, a comment on joining (read 2026-12-28).** `presence.rs` now says that a headset without a readable key has no room session; the change in the file is that comment. Pacing, what is sent and the handling of a 4410 close are unchanged. The clauses hold.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

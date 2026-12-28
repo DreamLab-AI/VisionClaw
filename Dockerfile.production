@@ -1,7 +1,7 @@
 # =============================================================================
 # Production Dockerfile - Multi-stage build (CachyOS)
-# Optimized layer ordering: toolchain → deps → CUDA PTX → source
-# Code-only changes skip dependency download and PTX compilation entirely.
+# Optimized layer ordering: toolchain → deps → source
+# Code-only changes skip dependency download and compilation.
 # =============================================================================
 
 # ---------------------------------------------------------------------------
@@ -76,53 +76,17 @@ RUN mkdir -p src/bin && \
     echo 'fn main() {}' > src/bin/generate_types.rs && \
     echo 'fn main() {}' > src/bin/sync_corpus.rs && \
     echo 'fn main() {}' > src/bin/load_ontology.rs && \
-    echo 'fn main() {}' > src/bin/test_tcp_connection_fixed.rs && \
-    mkdir -p examples && \
-    echo 'fn main() {}' > examples/constraint_integration_debug.rs && \
-    echo 'fn main() {}' > examples/metadata_debug.rs && \
-    echo 'fn main() {}' > examples/ontology_constraints_example.rs && \
-    echo 'fn main() {}' > examples/ontology_validation_example.rs
+    echo 'fn main() {}' > src/bin/validate_md.rs
 
-# Pre-build all 200+ dependencies in release mode (cached until Cargo.toml changes)
-# Using a stub build.rs that skips CUDA to avoid needing .cu files at this stage
-RUN echo 'fn main() { println!("cargo:warning=Stub build - deps only"); }' > build.rs
-# ADR-2049: this stage warms the dependency cache with a stub build.rs, so the
-# CRATE build here is expected to fail (the real .cu files and build.rs are not
-# present yet) while the DEPENDENCY build must succeed — a failure there means a
-# dependency does not compile, and swallowing it only defers the same failure to
-# the real build at a point where the cache is already poisoned.
-#
-# Previously both commands ended in `|| true`, so this whole layer could not fail
-# for any reason: a broken lockfile, an unresolvable registry, or a dependency
-# that no longer builds all produced a green layer. `--dry-run` is not available
-# for builds, so the dependency graph is fetched explicitly (which MUST succeed)
-# and only the crate compile is allowed to fail.
-RUN cargo fetch --locked
-RUN cargo build --release 2>&1 | tail -40 || \
-    echo "stub-stage crate build failed as expected (real build.rs and .cu files arrive in a later stage)"
+# Pre-build all dependencies in release mode (cached until Cargo.toml changes), with a root
+# build.rs that does nothing. The GPU crate's own build.rs runs here and compiles the kernels.
+# ADR-2049: the stubs stand for every target of the root package, so this build succeeds, and
+# a dependency that does not compile fails the stage.
+RUN echo 'fn main() {}' > build.rs
+RUN cargo build --release --locked
 
 # ---------------------------------------------------------------------------
-# Stage 3: CUDA PTX compilation — cached until .cu files change
-# ---------------------------------------------------------------------------
-FROM toolchain AS cuda-ptx
-
-ARG CUDA_ARCH=86
-
-WORKDIR /app
-
-# Copy ONLY CUDA source files — PTX layer rebuilds only when .cu files change
-COPY crates/visionclaw-gpu/src/cuda_sources/*.cu cuda_sources/
-
-RUN mkdir -p /app/ptx && \
-    for cu_file in cuda_sources/*.cu; do \
-        name=$(basename "$cu_file" .cu); \
-        echo "Compiling $name.ptx..."; \
-        nvcc -ptx -arch sm_${CUDA_ARCH} -o /app/ptx/${name}.ptx "$cu_file" --use_fast_math -O3; \
-    done && \
-    echo "All PTX compilation complete"
-
-# ---------------------------------------------------------------------------
-# Stage 4: Frontend build — cached until client/ files change
+# Stage 3: Frontend build — cached until client/ files change
 # ---------------------------------------------------------------------------
 FROM toolchain AS frontend
 
@@ -143,26 +107,26 @@ COPY client/ ./
 RUN npx vite build
 
 # ---------------------------------------------------------------------------
-# Stage 5: Backend build — only Rust source changes trigger recompilation
+# Stage 4: Backend build — only Rust source changes trigger recompilation
 # ---------------------------------------------------------------------------
 FROM deps AS builder
 
 ARG CUDA_ARCH=86
-ARG REBUILD_PTX=false
-
-# Copy pre-compiled PTX from the cuda-ptx stage
-COPY --from=cuda-ptx /app/ptx/ /app/src/utils/ptx/
 
 # Now copy the REAL source code (overwrites the stubs from deps stage)
 COPY build.rs ./
 COPY src ./src
-COPY schema ./schema
 
-# Force rebuild of webxr crate to run real build.rs (not cached stub)
-# Clean only the webxr build artifacts, keeping deps cached
-RUN rm -rf /app/target/release/build/visionclaw-server-* /app/target/release/deps/visionclaw_server* /app/target/release/deps/libvisionclaw_server* && \
+# Clean the root package so that the stubs of the deps stage cannot stand for it: COPY keeps the
+# host's file times, which may be older than what that stage built. The kernels are those that
+# crates/visionclaw-gpu/build.rs compiled and checked for this build (ADR-2030); its manifest
+# names the directory that holds them.
+RUN cargo clean --release -p visionclaw-server && \
     cargo build --release && \
-    cp target/release/visionclaw-server /app/visionclaw-server
+    cp target/release/visionclaw-server /app/visionclaw-server && \
+    manifest="$(ls -t target/release/build/visionclaw-gpu-*/out/ptx-build-manifest.txt | head -n 1)" && \
+    mkdir -p /app/ptx && \
+    cp "$(dirname "$manifest")"/*.ptx /app/ptx/
 
 # Runtime stage - same CachyOS base, only runtime packages
 # SECURITY (D2): base image pinned to immutable multi-arch index digest.
@@ -229,7 +193,7 @@ ARG CACHE_BUST=0
 # Copy built artifacts from parallel build stages (owned by the non-root user)
 COPY --from=builder --chown=appuser:appuser /app/visionclaw-server /app/visionclaw-server
 COPY --from=frontend --chown=appuser:appuser /app/client/dist /app/client/dist
-COPY --from=cuda-ptx --chown=appuser:appuser /app/ptx /app/src/utils/ptx
+COPY --from=builder --chown=appuser:appuser /app/ptx /app/src/utils/ptx
 
 # Copy configuration files
 COPY --chown=appuser:appuser data/settings.yaml /app/settings.yaml

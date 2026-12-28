@@ -26,6 +26,8 @@ pub struct AtmosphereField {
     frequency: f32,
     /// Animation speed multiplier
     speed: f32,
+    /// The first row the current painting has not reached
+    next_row: usize,
 }
 
 /// Color palette anchors for the nebula gradient.
@@ -80,6 +82,7 @@ impl AtmosphereField {
             time: 0.0,
             frequency: 1.5,
             speed: 0.08,
+            next_row: h,
         }
     }
 
@@ -93,19 +96,37 @@ impl AtmosphereField {
         self.speed = speed.max(0.0);
     }
 
-    /// Advance the atmosphere by `dt` seconds and regenerate the texture.
+    /// Advance the atmosphere by `dt` seconds and regenerate the whole texture.
     ///
-    /// This is the main per-frame call. It writes RGBA data into the
-    /// internal pixel buffer which can then be read via `get_pixels_ptr`.
+    /// It writes RGBA data into the internal pixel buffer which can then be
+    /// read via `get_pixels_ptr`. It costs milliseconds: a caller that draws
+    /// frames uses [`begin`](Self::begin) and [`paint_rows`](Self::paint_rows).
     pub fn update(&mut self, dt: f32) {
+        self.begin(dt);
+        self.paint_rows(self.height);
+    }
+
+    /// Advance the atmosphere by `dt` seconds and start a new painting of that
+    /// moment. The pixel buffer changes only as [`paint_rows`](Self::paint_rows)
+    /// is called.
+    pub fn begin(&mut self, dt: f32) {
         self.time += dt * self.speed;
+        self.next_row = 0;
+    }
+
+    /// Paint up to `rows` further rows of the current painting. True once the
+    /// painting is whole, and the buffer is then what one `update` would give.
+    pub fn paint_rows(&mut self, rows: usize) -> bool {
+        let from = self.next_row;
+        let to = from.saturating_add(rows).min(self.height);
+        self.next_row = to;
         let t = self.time;
         let freq = self.frequency;
 
         let inv_w = 1.0 / self.width as f32;
         let inv_h = 1.0 / self.height as f32;
 
-        for y in 0..self.height {
+        for y in from..to {
             let ny = y as f32 * inv_h;
             for x in 0..self.width {
                 let nx = x as f32 * inv_w;
@@ -153,6 +174,7 @@ impl AtmosphereField {
                 self.pixels[idx + 3] = alpha as u8;
             }
         }
+        to == self.height
     }
 
     /// Raw pointer to the RGBA pixel buffer for zero-copy access.
@@ -174,5 +196,40 @@ impl AtmosphereField {
     /// Texture height.
     pub fn get_height(&self) -> usize {
         self.height
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The fog is painted a few rows a frame and must look as if painted at once.
+    #[test]
+    fn a_painting_in_bands_is_the_painting_at_once() {
+        for band in [1, 7, 26, 64] {
+            let mut whole = AtmosphereField::new(32, 40);
+            let mut banded = AtmosphereField::new(32, 40);
+            for dt in [0.02, 0.1, 3.0] {
+                whole.update(dt);
+                banded.begin(dt);
+                let mut calls = 1;
+                while !banded.paint_rows(band) {
+                    calls += 1;
+                }
+                assert_eq!(calls, 40usize.div_ceil(band));
+                assert_eq!(banded.pixels, whole.pixels, "bands of {band} at {dt}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_band_leaves_the_rows_below_it_as_they_were() {
+        let mut field = AtmosphereField::new(8, 8);
+        field.update(0.1);
+        let before = field.pixels.clone();
+        field.begin(50.0);
+        assert!(!field.paint_rows(3));
+        assert_ne!(field.pixels[..3 * 8 * 4], before[..3 * 8 * 4]);
+        assert_eq!(field.pixels[3 * 8 * 4..], before[3 * 8 * 4..]);
     }
 }

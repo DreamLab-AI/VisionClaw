@@ -22,7 +22,7 @@
 //! |---|---|---|---|
 //! | (none) | `pending` | opened | [`SqliteEnrichmentRepository::open_case`] |
 //! | `pending` | `approved`, `rejected`, `reviewed` | decision | [`SqliteEnrichmentRepository::record_signed_decision`]; an unsigned administrative write only for a case that is not an elevation case |
-//! | `pending` | `expired` | expiry | [`SqliteEnrichmentRepository::expire_if_pending`], [`SqliteEnrichmentRepository::close_to_propose_anew`] |
+//! | `pending` | `expired` | expiry | [`SqliteEnrichmentRepository::close_to_propose_anew`] (the visibility rule); never age |
 //! | `pending` | `publish_failed` | publish refused | [`SqliteEnrichmentRepository::mark_publish_failed`] |
 //! | `approved` | `superseded` | supersession | [`SqliteEnrichmentRepository::record_supersession`] |
 //! | `approved` | `applying` | claim | [`SqliteEnrichmentRepository::claim_application`] |
@@ -175,7 +175,8 @@ pub enum CaseState {
     /// A decision answered it with neither approval nor refusal (amend,
     /// delegate, …).
     Reviewed,
-    /// Unanswered past the open-case TTL.
+    /// Closed unanswered, to be proposed anew; also rows the removed age
+    /// limit closed.
     Expired,
     /// The signed request could not be published, or the forum did not take
     /// the case: nobody can answer it.
@@ -300,7 +301,7 @@ impl std::fmt::Display for CaseState {
 pub enum Cause {
     /// A recorded decision.
     Decision,
-    /// The open-case TTL ran out.
+    /// Closed unanswered (formerly also for its age).
     Expiry,
     /// The request was not published or the forum did not take the case.
     PublishRefused,
@@ -1760,8 +1761,11 @@ impl SqliteEnrichmentRepository {
         Ok(moved)
     }
 
-    /// `pending → expired`, and nothing else. False when the case had moved.
-    pub async fn expire_if_pending(&self, case_id: &str) -> Result<bool> {
+    /// Tests only: put a pending case in the state the removed age limit left
+    /// rows in (owner, 2026-12-28). Such rows are still read, keep their status
+    /// and can be proposed again.
+    #[cfg(test)]
+    pub(crate) async fn expire_if_pending(&self, case_id: &str) -> Result<bool> {
         self.transition(case_id, CaseState::Pending, CaseState::Expired, None, None)
             .await
     }
@@ -1871,12 +1875,15 @@ impl SqliteEnrichmentRepository {
     /// the same case (the same change: its content hashes to the case id)
     /// that the forum's decision cites, re-posted while the case was
     /// undecided (`vault apply`, ADR-2234). The
-    /// request it replaces is kept in the body (`rebound_from_requests`).
+    /// request it replaces is kept in the body (`rebound_from_requests`), and
+    /// the stored `proposal` becomes the one the case is now bound to, so
+    /// nothing is judged by the older request (its `stale_after`, or none).
     /// True when rebound; false when the case is not `pending`.
     pub async fn rebind_pending_request(
         &self,
         case_id: &str,
         request_event_id: &str,
+        proposal: serde_json::Value,
     ) -> Result<bool> {
         let case_id = case_id.to_string();
         let request_event_id = request_event_id.to_ascii_lowercase();
@@ -1899,6 +1906,7 @@ impl SqliteEnrichmentRepository {
             }
             body["rebound_from_requests"] = serde_json::Value::Array(from);
             body["request_event_id"] = serde_json::json!(request_event_id);
+            body["proposal"] = proposal.clone();
             tx.execute(
                 "UPDATE enrichment_proposals SET proposal_json = ?2, updated_at = unixepoch()
                  WHERE case_id = ?1 AND status = 'pending'",
@@ -3168,6 +3176,44 @@ impl SqliteEnrichmentRepository {
         .await
     }
 
+    /// Tests only: make `case_id` a case opened at the start of the clock.
+    pub async fn age_case(&self, case_id: &str) -> Result<()> {
+        let case_id = case_id.to_string();
+        self.immediate(move |tx| {
+            tx.execute(
+                "UPDATE enrichment_proposals SET created_at = 1 WHERE case_id = ?1",
+                [&case_id],
+            )?;
+            Ok(Ok(()))
+        })
+        .await
+    }
+
+    /// Tests only: keep `p` in the inbox as refused for `reason` and leave
+    /// its case as it is, as an earlier version did.
+    pub async fn insert_raw_refusal(&self, p: &ParkedSupersession, reason: &str) -> Result<()> {
+        let (p, reason) = (p.clone(), reason.to_string());
+        self.immediate(move |tx| {
+            tx.execute(
+                "INSERT INTO enrichment_supersession_inbox
+                     (superseding_event_id, case_id, superseded_event_id, event_json,
+                      signed_at_s, received_at_ms, state, reason)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'refused', ?7)",
+                rusqlite::params![
+                    &p.superseding_event_id,
+                    &p.case_id,
+                    &p.superseded_event_id,
+                    &p.event_json,
+                    p.signed_at_s,
+                    p.received_at_ms,
+                    &reason
+                ],
+            )?;
+            Ok(Ok(()))
+        })
+        .await
+    }
+
     /// Tests only: insert a decision row as given (attributed or not, any
     /// event id) and move a pending case to its outcome. Production records
     /// decisions with [`Self::record_signed_decision`] and
@@ -3913,6 +3959,7 @@ mod tests {
                 .retry_application("vc-elev-g", "operator")
                 .await
                 .unwrap());
+            repo.close().await;
         }
         let repo = repo_at(dir.path()).await;
         assert_eq!(

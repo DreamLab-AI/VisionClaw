@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: 7e3f4b48eb2754f1f1d01fb30622f603f84175a9
 verified_paths: [crates/visionclaw-xr-presence/src/participants.rs, src/actors/presence_actor.rs, src/actors/room_roster.rs, src/handlers/presence_handler.rs, src/handlers/socket_flow_handler/desk_seat.rs, src/services/node_sight.rs, client/src/features/room-presence, xr-client/scripts/room_marks.gd]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the presence sign-in changes; the first session with a real headset and a desk
@@ -37,7 +37,7 @@ relates: [ADR-2157, ADR-2169, ADR-2236, ADR-2237, ADR-2239, ADR-2246]
 - An older headset works as before, but its user is not told about people at desks, and desks see that person without a selection or a head.
 - A selection arrives within about a quarter of a second. A desk's state is passed to the room at most ten times a second, the newest winning. A node made private stays named for up to about three seconds.
 - A name is the person's own choice, so the end of the key is always shown with it at the desk.
-- The sign-in of `/ws/presence` can still be relayed (ADR-2246). *Closed by ADR-2264 (proposed), 2026-12-24.* A desk does not use it. Two people holding one node is still last-write-wins (ADR-2169), and `0x44` is still staged.
+- The sign-in of `/ws/presence` can still be relayed (ADR-2246). *Closed by ADR-2264 (proposed), 2026-12-24.* A desk does not use it. Two people holding one node was last-write-wins; since 2026-12-28 the first keeps it (ADR-2169 item 15). `0x44` is still staged.
 
 ## Verification
 Run on 2026-12-24 at the `verified_commit`, after a review of the branch.
@@ -65,6 +65,10 @@ Run on 2026-12-24 at the `verified_commit`, after a review of the branch.
 - 6. Eight colours shared by both clients; same names get the end of the key; chip shows initials and a count; blank names and reordering or hidden characters removed **But:** the end of the key is always shown in the panel only. (`personLook.ts`, `person_look.gd:13-16`)
 - 7. A head's place is sent in graph coordinates; metric poses are not sent to desks (`xr-client/scripts/graph_scene.gd`, `presence_actor.rs`)
 - Later note (d7320614c): the headset panel names everybody in the room and says when that is not known; the menu's node has a ring only its wearer sees (`xr-client/scripts/room_marks.gd`, `graph_scene.gd`)
+
+**Read since, on 2026-12-28.** Only what had changed in the cited files was read, not every clause again. What a line says of a commit holds for that commit.
+
+- **`7e3f4b48e`, one of the eight colours (read 2026-12-28).** `personLook.ts` moves the fifth colour to `#b4759c`, the same as the headset's `person_look.gd`, so both clients still share the eight. The clauses hold.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

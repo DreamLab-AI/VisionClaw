@@ -19,7 +19,6 @@ interface ImportMetaEnv {
   readonly VITE_INSTANCED_RENDERING?: string;
   readonly VITE_SOLID_POD_URL?: string;
   readonly VITE_JSS_WS_URL?: string;
-  readonly VITE_JSS_ONTOLOGY_PATH?: string;
   readonly VITE_DEBUG_REPLACE_CONSOLE?: string;
   readonly VITE_DEBUG_PRESET?: string;
   readonly VITE_DEBUG_CATEGORIES?: string;

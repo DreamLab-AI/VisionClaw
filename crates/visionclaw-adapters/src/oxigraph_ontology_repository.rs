@@ -188,7 +188,7 @@ fn property_iri(p: &OwlProperty) -> String {
         p.iri.clone()
     } else {
         let basis = p.label.as_deref().unwrap_or("unnamed");
-        format!("urn:ngm:property:{}", slug(basis))
+        visionclaw_domain::uri::ngm::property_iri(&slug(basis))
     }
 }
 
@@ -205,7 +205,7 @@ pub fn axiom_iri(a: &OwlAxiom) -> String {
         .take(6)
         .map(|b| format!("{:02x}", b))
         .collect();
-    format!("urn:ngm:axiom:{}", hex)
+    visionclaw_domain::uri::ngm::axiom_iri(&hex)
 }
 
 /// Derive a stable `u64` id for an axiom from its content hash. Used as
@@ -470,7 +470,7 @@ pub fn load_shacl_shapes(store: &Store) -> RepoResult<usize> {
 
 /// System agent DID attributed to machine-run Whelk EL++ inference activities
 /// in the PROV-O provenance ledger (PRD-022 WS-2).
-const REASONER_AGENT_DID: &str = "urn:visionclaw:agent:whelk-reasoner";
+const REASONER_AGENT_DID: &str = visionclaw_domain::uri::WHELK_REASONER_AGENT;
 
 /// Encode a `Term` as a SPARQL 1.1 Query Results JSON binding object
 /// (`{ "type": "uri"|"literal"|"bnode", "value": ..., "datatype"?, "xml:lang"? }`).
@@ -3022,7 +3022,7 @@ impl OntologyRepository for OxigraphOntologyRepository {
             return Ok(());
         }
         let run_id = Self::inference_run_id(results);
-        let run_iri = format!("urn:ngm:inference:run:{run_id}");
+        let run_iri = visionclaw_domain::uri::ngm::inference_run_iri(&run_id);
 
         let mut body = String::with_capacity(2048);
 
@@ -3125,7 +3125,7 @@ impl OntologyRepository for OxigraphOntologyRepository {
         // materialisation — a provenance failure is logged, never propagated
         // back to the caller. Routed through the single `emit_provenance` seam.
         let record = crate::provenance_emitter::ActivityRecord {
-            activity_urn: format!("urn:visionclaw:execution:inference-{run_id}"),
+            activity_urn: visionclaw_domain::uri::execution(format!("inference:{run_id}")),
             agent_did: REASONER_AGENT_DID.to_string(),
             timestamp: results.timestamp.to_rfc3339(),
             action: "infer".to_string(),
@@ -3285,7 +3285,7 @@ impl OntologyRepository for OxigraphOntologyRepository {
     // ------------------------------------------------------------------
 
     async fn cache_sssp_result(&self, entry: &PathfindingCacheEntry) -> RepoResult<()> {
-        let iri = format!("urn:ngm:pathcache:sssp:{}", entry.source_node_id);
+        let iri = visionclaw_domain::uri::ngm::sssp_cache_iri(entry.source_node_id);
         let distances = serde_json::to_string(&entry.distances)
             .map_err(|e| OntologyRepositoryError::SerializationError(e.to_string()))?;
         let paths = serde_json::to_string(&entry.paths)
@@ -3327,7 +3327,7 @@ impl OntologyRepository for OxigraphOntologyRepository {
         &self,
         source_node_id: u32,
     ) -> RepoResult<Option<PathfindingCacheEntry>> {
-        let iri = format!("urn:ngm:pathcache:sssp:{}", source_node_id);
+        let iri = visionclaw_domain::uri::ngm::sssp_cache_iri(source_node_id);
         let q = format!(
             "{PROLOGUE}\
              SELECT ?p ?o\n\
@@ -4199,9 +4199,15 @@ mod tests {
         assert_eq!(acts[0].action, "infer");
         assert_eq!(acts[0].derivation, "inferred");
         assert_eq!(acts[0].generated.as_deref(), Some(GRAPH_ONTOLOGY_INFERRED));
-        assert!(acts[0]
-            .activity_urn
-            .starts_with("urn:visionclaw:execution:inference-"));
+        // The form `uri::parse` accepts: an execution id is a content address.
+        assert!(
+            acts[0]
+                .activity_urn
+                .strip_prefix("urn:visionclaw:execution:")
+                .is_some_and(visionclaw_domain::uri::is_content_address),
+            "{}",
+            acts[0].activity_urn
+        );
         assert!(
             crate::provenance_emitter::count_provenance_triples(repo.store()).unwrap() >= 5,
             "reified activity writes 5+ provenance triples"

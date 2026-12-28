@@ -208,6 +208,29 @@ func test_the_tag_of_a_marked_node_goes_with_the_connection() -> void:
 	_scene._vc_conn._connected = true
 	_scene._find_xr_camera().look_at(_scene._content_xf(&"knowledge") * real.node_position(7))
 	_scene._mark_query_var(7)
+	_scene._badges_placed = false
+	_scene._do_a_chore(0.011)
 	assert_true(_tags().any(func(t: String) -> bool: return "?v1" in t), "precondition: %s" % [_tags()])
 	_scene._forget_node_names()
 	assert_false(_tags().any(func(t: String) -> bool: return "?v1" in t), str(_tags()))
+
+
+# ADR-2268 decision 9: titles are never chosen in the step that places the badges, also when a
+# node is marked in the menu.
+func test_marking_a_node_leaves_the_titles_to_a_step_without_badges() -> void:
+	var scene: Node3D = load("res://scenes/GraphScene.tscn").instantiate()
+	add_child(scene)
+	await get_tree().process_frame
+	scene.set_physics_process(false)
+	scene._chores.clear()
+	scene._label_accum = 0.0
+	for act: Callable in [scene._mark_query_var.bind(7), scene._unmark_query_var.bind(7), scene._clear_query]:
+		act.call()
+		assert_eq(scene._chores.count(scene._update_proximity_labels), 1, "queued, once")
+	scene._badges_placed = true
+	scene._do_a_chore(0.011)
+	assert_eq(scene._chores.count(scene._update_proximity_labels), 1, "badges were placed in this step")
+	scene._do_a_chore(0.011)
+	assert_eq(scene._chores.count(scene._update_proximity_labels), 0, "done in the next")
+	scene.queue_free()
+	await get_tree().process_frame

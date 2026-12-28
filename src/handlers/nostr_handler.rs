@@ -34,6 +34,29 @@ pub struct VerifyResponse {
     pub features: Vec<String>,
 }
 
+/// The longest provider key that is stored.
+const MAX_API_KEY_BYTES: usize = 1024;
+
+/// The largest body of a request that saves provider keys.
+const MAX_API_KEYS_BODY: usize = 8 * 1024;
+
+/// JSON extraction for a body that holds a key, a token or a password. A refusal for the body's
+/// shape says nothing of what was in it: the parser's own message quotes the value it met.
+pub(crate) fn secret_json() -> web::JsonConfig {
+    web::JsonConfig::default().error_handler(|refused, _| {
+        let status = actix_web::ResponseError::status_code(&refused);
+        let answer =
+            HttpResponse::build(status).json(json!({ "error": "The body is not a valid request" }));
+        actix_web::error::InternalError::from_response("invalid request body", answer).into()
+    })
+}
+
+/// Whether `value` can be a provider key: printable ASCII without spaces, which is what can
+/// travel in an HTTP header. An empty value clears the stored key.
+fn may_be_a_key(value: &str) -> bool {
+    value.len() <= MAX_API_KEY_BYTES && value.bytes().all(|b| b.is_ascii_graphic())
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ApiKeysRequest {
@@ -52,12 +75,14 @@ pub struct ValidateRequest {
 pub fn config(cfg: &mut web::ServiceConfig) {
     cfg.service(
         web::scope("/auth/nostr")
+            .app_data(secret_json())
             .route("", web::post().to(login))
             .route("", web::delete().to(logout))
             .route("/verify", web::post().to(verify))
             .route("/refresh", web::post().to(refresh))
             .service(
                 web::resource("/api-keys")
+                    .app_data(secret_json().limit(MAX_API_KEYS_BODY))
                     .wrap(RequireAuth::authenticated())
                     .route(web::post().to(update_api_keys))
                     .route(web::get().to(get_api_keys)),
@@ -387,6 +412,16 @@ async fn update_api_keys(
         ragflow: req.ragflow.clone(),
     };
 
+    let given = [&api_keys.perplexity, &api_keys.openai, &api_keys.ragflow];
+    if !given.into_iter().flatten().all(|key| may_be_a_key(key)) {
+        return Ok(HttpResponse::BadRequest().json(json!({
+            "error": format!(
+                "An API key is at most {MAX_API_KEY_BYTES} printable ASCII characters, \
+                 without spaces"
+            )
+        })));
+    }
+
     match nostr_service.update_user_api_keys(&caller, api_keys).await {
         Ok(user) => {
             let user_dto = UserResponseDTO {
@@ -686,5 +721,78 @@ mod api_keys_route_tests {
         }
         let owner = service.get_user(PUBKEY).await.expect("user");
         assert_eq!(owner.api_keys.openai.as_deref(), Some("sk-own"));
+    }
+
+    /// A provider key is printable ASCII without spaces, of bounded length. A request that
+    /// holds another stores none of its keys.
+    #[actix_web::test]
+    async fn a_value_that_cannot_be_a_key_is_refused_and_nothing_is_stored() {
+        let (service, token) = service_with_session().await;
+        let app = test::init_service(
+            App::new()
+                .app_data(web::Data::new(service.clone()))
+                .configure(config),
+        )
+        .await;
+        let long = "k".repeat(MAX_API_KEY_BYTES + 1);
+        let longest = "k".repeat(MAX_API_KEY_BYTES);
+        let huge = "k".repeat(64 * 1024);
+        for (value, status) in [
+            (long.as_str(), StatusCode::BAD_REQUEST),
+            ("two words", StatusCode::BAD_REQUEST),
+            ("line\r\nbreak", StatusCode::BAD_REQUEST),
+            ("nul\0", StatusCode::BAD_REQUEST),
+            ("caf\u{e9}", StatusCode::BAD_REQUEST),
+            (huge.as_str(), StatusCode::PAYLOAD_TOO_LARGE),
+            (longest.as_str(), StatusCode::OK),
+        ] {
+            let r = test::TestRequest::post()
+                .uri("/auth/nostr/api-keys")
+                .insert_header(("X-Nostr-Token", token.clone()))
+                .set_json(json!({"openai": "sk-first", "ragflow": value}));
+            if status != StatusCode::OK {
+                let r = test::call_service(&app, r.to_request()).await;
+                assert_eq!(r.status(), status, "{} bytes", value.len());
+                let keys = service.get_user(PUBKEY).await.expect("user").api_keys;
+                assert!(keys.openai.is_none() && keys.ragflow.is_none());
+            } else {
+                let r = test::call_service(&app, r.to_request()).await;
+                assert_eq!(r.status(), status);
+            }
+        }
+    }
+
+    /// A request that is refused for its shape is refused without quoting it: what is in it is
+    /// a key or a token.
+    #[actix_web::test]
+    async fn a_malformed_request_that_holds_a_secret_is_not_echoed() {
+        let (service, token) = service_with_session().await;
+        let app = test::init_service(
+            App::new()
+                .app_data(web::Data::new(service.clone()))
+                .configure(config),
+        )
+        .await;
+        for (path, body) in [
+            ("/auth/nostr/api-keys", r#""sk-secret-7781""#),
+            ("/auth/nostr/api-keys", r#"{"openai": 77815599}"#),
+            ("/auth/nostr/verify", r#""sk-secret-7781""#),
+            (
+                "/auth/nostr/verify",
+                r#"{"pubkey": "a", "token": 77815599}"#,
+            ),
+            ("/auth/nostr/refresh", r#""sk-secret-7781""#),
+        ] {
+            let r = test::TestRequest::post()
+                .uri(path)
+                .insert_header(("X-Nostr-Token", token.clone()))
+                .insert_header(("content-type", "application/json"))
+                .set_payload(body);
+            let r = test::call_service(&app, r.to_request()).await;
+            assert_eq!(r.status(), StatusCode::BAD_REQUEST, "{path} {body}");
+            let said = String::from_utf8(test::read_body(r).await.to_vec()).unwrap();
+            assert!(!said.contains("7781"), "{path}: {said}");
+            assert!(said.contains("not a valid request"), "{path}: {said}");
+        }
     }
 }

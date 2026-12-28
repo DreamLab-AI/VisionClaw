@@ -1,5 +1,8 @@
 //! What a spoken command may do.
 //!
+//! A voice command needs the role that may edit the graph ([`VOICE_LEVEL`],
+//! ADR-2075). Beyond that:
+//!
 //! Speech is one more way of asking for an action the HTTP API already offers,
 //! so it is allowed exactly when the speaker could make the equivalent request:
 //! the level comes from the central gate's own policy
@@ -17,6 +20,10 @@ use actix_web::http::Method;
 use crate::actors::voice_commands::SwarmIntent;
 use crate::middleware::{public_demo::public_demo_read_only, rbac_gate::required_level};
 use crate::types::speech::SpeechCaller;
+use crate::utils::auth::AccessLevel;
+
+/// What any voice command needs: the role that may edit the graph.
+pub const VOICE_LEVEL: AccessLevel = AccessLevel::WriteGraph;
 
 /// An action speech can ask for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -138,6 +145,9 @@ fn decide(
     action: VoiceAction,
     read_only_demo: bool,
 ) -> Result<(), VoiceRefusal> {
+    if !caller.access.has_permission(&VOICE_LEVEL) {
+        return Err(VoiceRefusal::Role);
+    }
     let requests = action.equivalent_requests();
     if requests.is_empty() {
         return Err(VoiceRefusal::NotOffered);
@@ -192,9 +202,22 @@ mod tests {
 
     #[test]
     fn speech_alone_reads_and_proposes_and_gives_no_agent_work() {
-        assert_eq!(allowed(UserRole::Viewer, false), [ListAgents]);
+        assert_eq!(allowed(UserRole::Viewer, false), []);
         for role in [UserRole::Editor, UserRole::Admin, UserRole::Owner] {
             assert_eq!(allowed(role, false), [ListAgents, ProposeTask], "{role:?}");
+        }
+    }
+
+    /// A voice command needs the role that may edit the graph, whatever its
+    /// HTTP route would ask (ADR-2075, owner's ruling of 2026-12-28).
+    #[test]
+    fn no_voice_command_is_taken_from_a_role_that_may_not_edit_the_graph() {
+        for action in ALL {
+            assert_eq!(
+                decide(&caller(UserRole::Viewer), action, false),
+                Err(VoiceRefusal::Role),
+                "{action:?}"
+            );
         }
     }
 

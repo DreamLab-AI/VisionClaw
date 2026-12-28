@@ -7,7 +7,7 @@ use hexser::{HexResult, Hexserror, QueryHandler};
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use crate::actors::graph_actor::{AutoBalanceNotification, PhysicsState};
+use crate::actors::graph_actor::PhysicsState;
 use crate::ports::graph_repository::GraphRepository;
 use visionclaw_domain::models::graph::GraphData;
 use visionclaw_domain::models::node::Node;
@@ -108,53 +108,6 @@ impl QueryHandler<GetPhysicsState, PhysicsState> for GetPhysicsStateHandler {
     }
 }
 
-// ============================================================================
-// GET AUTO-BALANCE NOTIFICATIONS
-// ============================================================================
-
-#[derive(Debug, Clone)]
-pub struct GetAutoBalanceNotifications {
-    pub since_timestamp: Option<i64>,
-}
-
-pub struct GetAutoBalanceNotificationsHandler {
-    repository: Arc<dyn GraphRepository>,
-}
-
-impl GetAutoBalanceNotificationsHandler {
-    pub fn new(repository: Arc<dyn GraphRepository>) -> Self {
-        Self { repository }
-    }
-}
-
-impl QueryHandler<GetAutoBalanceNotifications, Vec<AutoBalanceNotification>>
-    for GetAutoBalanceNotificationsHandler
-{
-    fn handle(
-        &self,
-        query: GetAutoBalanceNotifications,
-    ) -> HexResult<Vec<AutoBalanceNotification>> {
-        log::debug!(
-            "Executing GetAutoBalanceNotifications query (since_timestamp: {:?})",
-            query.since_timestamp
-        );
-
-        let repository = self.repository.clone();
-
-        tokio::runtime::Handle::current().block_on(async move {
-            repository
-                .get_auto_balance_notifications()
-                .await
-                .map_err(|e| {
-                    Hexserror::adapter(
-                        "E_GRAPH_004",
-                        &format!("Failed to get auto-balance notifications: {}", e),
-                    )
-                })
-        })
-    }
-}
-
 #[cfg(test)]
 mod runtime_tests {
     //! X-2: the sync query handlers are dispatched through `execute_in_thread`
@@ -209,9 +162,6 @@ mod runtime_tests {
             self.note()
         }
         async fn get_node_positions(&self) -> RepoResult<Vec<(u32, Vec3)>> {
-            self.note()
-        }
-        async fn get_auto_balance_notifications(&self) -> RepoResult<Vec<AutoBalanceNotification>> {
             self.note()
         }
     }

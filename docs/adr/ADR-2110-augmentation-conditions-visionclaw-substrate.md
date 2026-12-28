@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 2c6b1d7b47780ce97ebd6ad17940726825f6d3ec
+verified_commit: 19027a6b46019addf48fe914c0a6079ede7779b9
 verified_paths: [src/services/intent_match.rs, src/services/kpi_compute.rs, src/actors/elevation_actor.rs, src/adapters/sqlite_kpi_repository.rs, src/adapters/sqlite_enrichment_repository.rs, src/handlers/broker_inbox_handler.rs, client/src/features/control-center/governance/brokerCaseQueue.ts, client/src/features/control-center/governance/AcspCaseQueue.tsx]
 owner: jjohare
 review_trigger: The forum half of EXP-AC-002/004/006 landing, or the first live case queue with real decided cases
@@ -63,14 +63,13 @@ the Trust Variance human-outcome series **and from both terms** of HITL
 Precision, so a window of gate rejections reports no value rather than a
 precision no human earned.
 
-**Case recovery (FR4.5).** `OPEN_CASE_TTL` is 14 days, matching
-`decision_elevation_actor`. Boot reconciliation runs before the first cycle:
-durable `pending` rows rehydrate into the working set, and anything past the TTL
-is closed with a kind-31404 `elevation_expired` receipt plus a terminal durable
-status that is not conditional on the receipt publishing. A row with no draft is
+**Case recovery (FR4.5).** Boot reconciliation runs before the first cycle:
+durable `pending` rows rehydrate into the working set. No case is closed for its
+age (*amended 2026-12-28*, owner: "drop expiries for now"; the 14-day limit and
+its sweep are gone, see ADR-2101). A row with no draft is
 never rehydrated — fabricating one would commit text no agent authored.
 *Amended 2026-12-26:* cases carry only what everybody may see. An open case from before
-that rule is closed at boot and its concept is proposed anew. A case past the TTL that the
+that rule is closed at boot and its concept is proposed anew. A closed case that the
 forum may not have gets no receipt unless its text can be shown to be for everybody.
 
 **The rationale gate runs on the server (FR2.2).** A client-side gate is a
@@ -332,7 +331,7 @@ The FR2.2 gate now also runs on the forum's own terms. A signed kind-31403 is re
 
 **Differs**
 
-- Risk and confidence also stand above the controls, in the list of the proposal's fields (`AcspCaseQueue.tsx:691`, `:716`). (VC-REVIEW-CARD-SCORES)
+- Risk and confidence also stand above the controls, in the list of the proposal's fields (`AcspCaseQueue.tsx:691`, `:716`). (VC-REVIEW-CARD-SCORES) *(Settled on 2026-12-28: the card sets the proposal's own scores aside from the fields and shows them below the controls; see `brokerCaseQueue.ts`.)*
 - HITL Precision reads each case's newest decision row, not its closing one, so a later recommendation can take its place. (VC-HITL-PRECISION-ROWS) *(Settled at `3adb41e66`; see "Read since".)*
 
 The decision is not changed by this note. The ids are rows of the open-work register.
@@ -360,6 +359,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - **`3014b05ef`, one poll, and two points of the vault review.** The poll for merged and closed pull requests moved from `elevation_actor.rs` to `pull_request_poll.rs`, shared with the decision elevations. The words of the receipts, the statuses in the store and the skipping of an overlapping run are the same. The clauses hold.
 - **`d40acfde3`.** `src/actors/elevation_actor.rs` proposes only what everybody may see, and `src/adapters/sqlite_enrichment_repository.rs` remembers whether anything can be proposed. Case recovery (FR4.5) is amended to say what the code does: an open case from before this rule is closed at the start and its concept proposed anew (`close_older`), and a case past its time gets no receipt where the forum may not have it and it cannot be shown to be for everybody (`send_receipt`). The end of an approved case is logged without its id, which is made of the name of its class. The limit of 14 days, the order at the start and the rule that a case without a draft is not taken up hold. The other clauses hold, apart from the point on the review card recorded on 2026-12-26.
 - **`4add2aef4`, a decision in the log without its reasoning.** `elevation_actor.rs` changes the reason stored for a request that is not sent again, and no longer logs the reasoning of a decision. `decision_elevation_actor.rs` no longer logs it either. The reasoning is still stored and shown with the case, and the rule on its length (FR2.2) did not change. Neither did FR4.5 and FR5.4.
+- **`19027a6b4`, no age limit; the review card (read on 2026-12-28).** The elevation actor closes no case for its age, as the amendment to case recovery (FR4.5) says, so the 14-day limit named under **Holds** is gone; reconciliation still comes before any cycle and a row with no draft is still not rehydrated. The first point under **Differs** is settled: the card sets the proposal's own scores aside from its fields and shows them below the controls (`brokerCaseQueue.ts`, `AcspCaseQueue.tsx`). An approval opens a pull request only where no page would be written over, and waits while the corpus repository does not answer. In `broker_inbox_handler.rs` only a comment changed, and in the repository only test helpers and tests. The rationale rule is unchanged. The clauses hold.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

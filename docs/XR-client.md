@@ -1,10 +1,12 @@
 ---
 title: XR Client Architecture
 doc_id: VC-XR
-version: 0.1.70
+version: 0.1.72
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.72 (2026-12-28): the Godot 4.8 cutover paragraph no longer promises a return to 4.6.1 (ADR-2165). No invariant changed."
+  - "0.1.71 (2026-12-28): the hierarchy-label row of the 2026-09-04 closeout says what the code has done since the ADR-2035 amendment. No rule changed."
   - "0.1.70 (2026-12-26): over a network without encryption no task for an agent is offered or asked for (ADR-2262, decision 11 as amended). The headset used to ask such a server about its last task, and the refusal turned Voice off. Rust and headless GUT evidence only."
   - "0.1.69 (2026-12-25): \"ask … to …\" proposes a task for an agent; it is sent only after Send or \"send it\", signed by the person's own signer. Agents' results in the forum are approved on the case card (ADR-2262, decisions 11 to 14, proposed). No invariant changed. Rust and headless GUT evidence only, no headset, no live forum, and no agent takes such tasks yet."
   - "0.1.68 (2026-12-25): the second of two presses counts from when the words that ask for it have been drawn (`second_press.gd`, one script for all four places), a teleport reaches as far as the room and never through its walls (ADR-2271), another server whose settings cannot be read gives the default room size, and a refused write says whether a key, a valid signature or a role is missing. No invariant changed. Rust and headless GUT evidence only, no headset."
@@ -172,7 +174,8 @@ also samples the XR camera pose earlier in the frame and moves per-view
 projections out of the renderer into `camera_set_projections`, so it touches the
 Compatibility multiview path: **Invariant 1 re-opens for 4.8**. Its on-headset
 re-test is the gate below. By the operator's decision this is a hard cutover: the
-live headset client runs 4.8-beta2, and 4.6.1 is restored if the re-test fails.
+live headset client runs 4.8-beta2. 4.6.1-stable was first kept as a rollback; since
+2026-11-10 it is neither a rollback nor a comparison baseline (ADR-2165, decision 2).
 
 Desktop GL, XR off, same host (`tests/report/ab/`): `tests/spatial_visual_fixture.tscn`
 renders identically on both engines (about 3 of 1.08 M pixels differ, 0 at 3 % fuzz,
@@ -347,7 +350,7 @@ keyboard in `hud_keyboard.gd`. `hud_widgets.gd` makes the controls and knows whi
 - **Guards (ADR-2263, `tests/unit/test_hand_safety.gd`; no headset run).**
   - *Tracking.* `get_is_active` stays true for a controller whose pose is invalid, so every reader asks `_hand_tracked`, which also needs `get_has_tracking_data`. Without it there is no ray, press, grip, hold, two-hand gesture or node menu, and others are not sent the hand. Sticks still fly.
   - *A click is not a move.* A press on a node selects it. `nodeDragStart` goes only once the trigger has been in for 0.3 s or the hand has carried the node 5 cm (2 degrees beyond about 1.4 m). Every start is followed by exactly one `nodeDragEnd`.
-  - *Another's hold.* A node the room says somebody else holds (ADR-2260) can be selected, not carried; a line in view names them. The room is told four or five times a second, so two near-simultaneous grabs still end as last write wins (ADR-2169). The wearer's own desk session does not count as somebody else, and a mark goes when its holder leaves or the room is lost.
+  - *Another's hold.* A node the room says somebody else holds (ADR-2260) can be selected, not carried; a line in view names them. The room is told four or five times a second, so two near-simultaneous grabs both reach the server, which leaves the node with the first; the other hand lets go and the wearer reads why (ADR-2169 item 15). The wearer's own desk session does not count as somebody else, and a mark goes when its holder leaves or the room is lost.
   - *The graph under the hand.* A hold ends before Fit, Reset Layout, a merged-space scale step, a box ease or room transition, and when its node's type is switched off or the node is folded away. It ends, and the room is told, when the headset is taken off or the app pauses; and when tracking is lost for more than 0.15 s. Node travel is refused while holding. A node in a box being moved or resized is not taken up.
   - *The panel is in front.* Menu, or a grip on a box, pointed at the panel does nothing to what is behind it (held Menu still summons). From behind, where it is not drawn, a panel or menu takes no ray. The node menu closes on a new topology.
   - *Nothing covers a panel.* The panel, the node menu and the hand hint skip the depth test and draw at render priority 20 or above, so a nearer node does not cover them and a node halo behind them does not show through. They stamp their own depth (`XRTheme.lay_over`), and the wearer's hands and aim rays (`HAND_PRIORITY` 25) draw after them with the depth test on, so a hand in front of a panel is seen there and one behind it is not. The node menu draws over the panel. Another person's avatar is painted over. Anything added for the wearer to read at arm's length needs the same. The Compatibility renderer is the only one the project uses; checked in software GL, not in stereo.
@@ -430,18 +433,18 @@ are in `xr-client/README.md` ("Versioned export and deploy"). `scripts/xr-gate.s
 is the pre-merge check (GitHub Actions is off for this repository).
 
 ### Identity and signing (NIP-98)
-`NostrAuth.create(HeadsetConfig.nostr_secret())` always returns a signer: the
-`XR_NOSTR_SECRET` key, else on Android the key kept on the device, else an
-ephemeral one (`graph_scene.gd`, `headset_config.gd`). `XR_NOSTR_SECRET`
+`NostrAuth.create(HeadsetConfig.nostr_secret())` signs with the `XR_NOSTR_SECRET` key, else on
+Android with the key kept on the device. Without a key that can be read there is no signer: no
+throwaway key signs anything, the decision card sends nothing, the room is not entered, and the
+wearer is told what to do in fixed words that carry nothing of the key (`graph_scene.gd`,
+`headset_config.gd`, `refusal.gd`). `XR_NOSTR_SECRET`
 is a hex BIP-340 key and is **required** in practice: besides the presence
 challenge/response handshake it signs the NIP-98 `authenticate` on the graph
 socket (on the upgrade request where the server negotiates it, otherwise as the first message) that gates server-authoritative node drag/pin (README, `transport.rs`).
 Physics/layout HTTP writes attach a per-request NIP-98 `Authorization: Nostr
 <b64>` header minted for the exact URL+method (`_auth_headers`,
-`graph_scene.gd:1055-1073`); the HUD decide POST uses the same path
-(`hud.gd:1176-1188`). A legacy dev bearer is the fallback
-only when no real secret is present; `_nostr_secret_present` gates this and the
-dev bearer 401s in release builds (`graph_scene.gd:85-90`).
+`graph_scene.gd`); the HUD decide POST uses the same path
+(`hud_decisions.gd`). There is no development bearer (ADR-2242).
 
 ### People in the same room (ADR-2237)
 - **The room frame.** Metres, Godot axes (x right, y up, -z forward), floor at y = 0. It is the frame of
@@ -1308,18 +1311,12 @@ owner and GraphScene forwards it two hooks (`handle_control`, `route_text`).
   frame are the only graph-socket credential. The *server* still accepts the
   query form for other clients — that remains an open divergence owned by the
   wire/core domains (`docs/BASELINE-architecture.md:217`).
-- **Dev bearer fallback.** Still open as a code path. `_auth_headers`
-  (`graph_scene.gd`) falls back to `PHYSICS_BEARER` when no
-  real secret is present; the server refuses it for any non-loopback peer (the
-  HP is never loopback), so on the headset every server-routed HUD write
-  (View 3D/Flat, Spheres and their distance, Spread, Planes, Radial, Layout Mode, Reset)
-  401s unless the backend is armed with `VISIONCLAW_DEV_MODE=1`. That is off by
-  default in every profile (**ADR-2039**, owner ruling of 2026-11-16); the client
-  also flashes the rejection and its remedy in the HUD bottom strip
-  (`hud.flash_notice`, `graph_scene._describe_write_failure`), instead of a log-only `push_warning`.
-  `refusal.gd` words it for these writes and for memory search. A 401 is a missing key, clocks that differ, a
-  body changed on the way or a signature not accepted; a 403 is a role that is too low, and names the one it takes
-  (Editor for layout modes and shells, Admin or Owner for physics, Reset layout and memory).
+- **No development sign-in.** The headset signs with its own key (NIP-98) or sends no
+  `Authorization` (ADR-2242). Without a key every server-routed HUD write
+  (View 3D/Flat, Spheres and their distance, Spread, Motion, Planes, Radial, Layout Mode, Reset)
+  is refused unless a developer's backend runs with `VISIONCLAW_DEV_MODE=1` (**ADR-2039**, off by
+  default in every profile). The HUD says why and what to do; a standalone headset also says so
+  when it connects.
 - **Legend (2026-09-08).** A colour swatch key (`hud_legend.gd`)
   mirrors the live palette: community hue / anomaly / query marks
   (`render_store.rs`), agent status halo + Swarm dot (`SWARM_STATUS_COLORS`),
@@ -1364,7 +1361,7 @@ of its own (`PLACES`), each page of which names the sections its controls belong
   name and page too, and shows and uses it only while the present graph has that node under that number: Back's hint, the rows of Find, marks,
   pins, the open page, notices, the node menu. The search in Find is asked again of each new graph. Another server clears all of it, and the cases and
   memory answers too.
-- **For everyone.** Reset layout always takes two presses. Demonstration and Arrange round it take one only when the
+- **For everyone.** Reset layout always takes two presses. Agent demo and Arrange round it take one only when the
   room has said that nobody else is in it, else two: while it is not connected or has not answered, others may be there, and the button, the
   header and the Room place say so. Layout mode, rings and forces take one and say "for everyone".
 - **Fit view** undoes the two-hand turn and scale, which Reset layout leaves alone, and refits the box in focus. It does not touch
@@ -1415,9 +1412,14 @@ out here, not Meta's. No figure of Khronos for text or targets was found. Nobody
     `XrPrefs.path_override`, so one test's toggle cannot change the next scene's
     defaults.
 - **Not built, or decided otherwise.**
-  - **Dials.** XR has Spread and Labels at once. There is no Motion, Glow or
-    Atmosphere stepper. Glow has no XR target because bloom is off (Invariant 2),
-    and the other two were not mapped to an XR effect.
+  - **Dials.** XR has Spread, Motion and, for
+    Labels, "Overview labels". There is no Glow or Atmosphere stepper: the headset draws no
+    bloom (Invariant 2) and none of the scene effects, so either would change only what
+    others see. Whether to add them is open.
+    A press of Motion moves speed, damping and temperature by a tenth of each one's range on the
+    dial, and pressing back writes the numbers it started from (`physics_fields.gd`, ADR-2263).
+    The rule and the ranges are the shared table's (`physics_fields::MOTION`, ADR-2272), which the
+    desktop's dial reads too.
   - **Persistence.** The HUD position does not persist; there is no clean grab-release
     hook to save it from. Layout mode is deliberately not persisted: it POSTs
     `/api/layout/mode`, which is shared, so re-applying it on boot would change every
@@ -1589,7 +1591,7 @@ The [rendered-state review](https://github.com/DreamLab-AI/VisionFlow/blob/main/
 
 ADR-2032 retains its scoped desktop configuration; current headset/export/mobile acceptance needs separate receipts — that item stands. The other two are closed:
 ADR-2033 stays **partial**, but for a different reason than the closeout gave — Corrected — ADR-2079 (2026-09-05). The source-inventory half now holds: `hud.gd` routes every ray-driven control through the single `_press_fire` helper (`hud.gd:262-264`), all eleven `Button`/`CheckButton` sites call it and no raw constructor remains, so the defect to grep for is a `Button.new()` not wrapped in `_press_fire`. What is still open is the **behavioural** half — press-to-dispatch, disabled controls, drag-off, controller jitter and duplicate actions have never been exercised on the target runtime (Godot is not installed in this environment). The receipt to fill is `docs/estate-closeout/2026-09-05/xr-export-runtime-revision-matrix.md` Column C.
-ADR-2035 retains label acceptance and its predicate test agrees — Resolved — ADR-2079 (2026-09-05). `directed_hierarchy_accepts_subsumption_and_the_collapsed_label` (`force_compute_actor.rs:4562`) asserts the accept for `is_subclass_of | subclass_of | SUBCLASS_OF | hierarchical | HIERARCHICAL`; the earlier test contradicted both the implementation and the ratified decision. The residual cost stands and is ADR-2035's `review_trigger`: the collapsed label is lossy, so a producer reusing it for domain membership contributes edges ranked as subsumption.
+The `hierarchical` label alone no longer ranks a node in the DAG — superseded by the ADR-2035 amendment of 2026-10-02. `Edge::asserts_subsumption` accepts an explicit `subclass_of`-family label, or `hierarchical` whose `owl_property_iri` is `rdfs:subClassOf`, and `ForceComputeActor::hierarchy_pairs` layers only those (tests `only_subsumption_provenance_ranks` and `folded_non_subsumption_predicates_do_not_rank`, `force_compute_actor.rs`). The ADR-2079 closeout of 2026-09-05 recorded the earlier behaviour, which accepted the bare label.
 Still required for the ADR-2032 and ADR-2033 items: actual scene/headset evidence. See [estate XR review](https://github.com/DreamLab-AI/VisionFlow/blob/main/docs/estate-review/rendered-state.md#xr-control-coverage-and-hierarchy-semantics); source and helper results do not certify Godot execution.
 
 ## Remediation — 2026-09-05
@@ -1814,7 +1816,7 @@ multiview; whether the GPU timer exists on the XR viewport. The numbers above ar
 
 Built, but off unless `XR_SPLATS=1` or the `xr.splat_scene` pref is set. Show › Boxes › **Scanned scene** switches it and stores the pref, so the headset can do it without an environment variable; the buttons beside it enter it, merge it with the ontology box and scale it, and the line says why while it is loading or has failed (ADR-2170 HUD amendment). The code lives in `splat_volume.gd`, `materials/splat.gdshader`, `rust/src/splat_{governor,sort,loader}.rs` and `frame_budget.rs` (`allocate_with_splats`). The evidence is headless and unit tests only; no frame has been rendered on the HP or the headset. The Current State and Invariants above are unchanged.
 
-- **Placement.** A splat scene is its own `splat` volume under the ADR-2158 contract and can be entered (ADR-2166), so that it becomes the environment while the graph volumes become portals. A node may link to a splat asset, but it never parents one: splat roots are never under `GraphRoot`. Transparent objects sort per object, not per fragment, so an un-entered splat volume's box never intersects a graph volume's box and shares the graph's transparent `render_priority`. An entered splat volume is a backdrop at a lower priority than every graph layer and portal, fitted to room scale (ADR-2166); splat content between the user and a portal is overdrawn by the portal (a named artefact). A 1:1 metric view needs its own amendment.
+- **Placement.** A splat scene is its own `splat` volume under the ADR-2158 contract and can be entered (ADR-2166), so that it becomes the environment while the graph volumes become portals. A node may link to a splat asset, but it never parents one: splat roots are never under `GraphRoot`. Transparent objects sort per object, not per fragment, so an un-entered splat volume's box never intersects a graph volume's box and shares the graph's transparent `render_priority`. An entered splat volume is a backdrop at a lower priority than every graph layer and portal, fitted to room scale (ADR-2166); splat content between the user and a portal is overdrawn by the portal (a named artefact). A 1:1 metric view needs its own amendment. Every layer of one graph shares one box, the graph's own (`connection_volume_source.gd`), so graphs and scanned scenes are ordered by their centres, and within a graph a sorting offset draws halos and work beams after the links (`GraphScene.tscn`).
 - **Renderer.** The splat layer is built to stay within Invariants 1 and 2:
   - **Geometry and blending:** one MultiMesh of camera-facing quads per splat volume, `blend_mix`, `depth_draw_never`, at the priority set by the placement rule.
   - **Data:** static splat data lives in a data texture. Each sort uploads only a sorted index texture (4 B a splat), read with `texelFetch` by `INSTANCE_ID`. That this works under Compatibility multiview is unverified.

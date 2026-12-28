@@ -24,7 +24,7 @@ pub use vault_core::page::Page;
 /// The class namespace resources are minted in (vocabulary.yaml `namespace`).
 /// A migrated page always declares its `resource`; this is only the fallback
 /// `namespace + slug` for a page that does not.
-pub const CLASS_NAMESPACE: &str = "urn:ngm:class:";
+pub const CLASS_NAMESPACE: &str = crate::uri::ngm::CLASS_PREFIX;
 
 /// The individual namespace (vocabulary.yaml `individual_namespace`), the
 /// fallback for an `Individual` page with no declared `resource`.

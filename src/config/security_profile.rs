@@ -45,6 +45,7 @@
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::fmt;
+use visionclaw_memory_cloud::config::{NamespacePatterns, DEFAULT_EXCLUDED};
 
 /// Environment variable naming the deployment profile the operator intends.
 ///
@@ -692,6 +693,7 @@ pub fn evaluate_effective_profile(
                 });
             }
         }
+        findings.extend(pinned_outside_the_flags(env, profile));
     }
 
     // 7. Classification: which ratified profile do the observed flags match?
@@ -721,6 +723,37 @@ pub fn evaluate_effective_profile(
         observed_flags,
         findings,
     }
+}
+
+/// The two rows of the SECURITY-profiles table that are not among [`PROFILE_FLAGS`]: every
+/// profile pins them alike, so they play no part in classification.
+fn pinned_outside_the_flags(env: &EnvSnapshot, profile: DeploymentProfile) -> Vec<ProfileFinding> {
+    let drift = |flag: &str, expected: &str, observed: Option<&str>| ProfileFinding::ProfileDrift {
+        profile,
+        flag: flag.to_string(),
+        expected: expected.to_string(),
+        observed: observed.map(str::to_string),
+    };
+    let mut findings = Vec::new();
+
+    // Exactly as `main` reads it: any other value leaves the production CORS rules off.
+    let app_env = env.get("APP_ENV");
+    if app_env != Some("production") {
+        findings.push(drift("APP_ENV", "production", app_env));
+    }
+
+    // Read as the memory cloud reads it: a blank value keeps the default, which leaves the
+    // namespace out.
+    let excluded = env.effective("MEMORY_CLOUD_EXCLUDE_NAMESPACES");
+    if excluded.is_some_and(|list| !NamespacePatterns::parse_list(list).matches(DEFAULT_EXCLUDED)) {
+        findings.push(drift(
+            "MEMORY_CLOUD_EXCLUDE_NAMESPACES",
+            "a list that leaves out personal-context",
+            excluded,
+        ));
+    }
+
+    findings
 }
 
 /// Assert the effective profile before the listener binds.
@@ -803,6 +836,7 @@ mod tests {
             ("RBAC_DEFAULT_ROLE", "editor"),
             ("PUBKEY_VISIBILITY_FILTER", "1"),
             ("RBAC_GATE_MODE", "enforce"),
+            ("APP_ENV", "production"),
         ])
     }
 
@@ -858,10 +892,13 @@ mod tests {
     #[test]
     fn every_ratified_profile_classifies_itself() {
         for profile in DeploymentProfile::ALL {
-            let mut pairs: Vec<(String, String)> = vec![(
-                SECURITY_PROFILE_ENV.to_string(),
-                profile.as_str().to_string(),
-            )];
+            let mut pairs: Vec<(String, String)> = vec![
+                (
+                    SECURITY_PROFILE_ENV.to_string(),
+                    profile.as_str().to_string(),
+                ),
+                ("APP_ENV".to_string(), "production".to_string()),
+            ];
             for (flag, expectation) in profile.expected_flags() {
                 match expectation {
                     FlagExpectation::Unset => {}
@@ -909,6 +946,7 @@ mod tests {
                 ("RBAC_ALLOW_OWNERLESS", "1"),
                 ("RBAC_DEFAULT_ROLE", "viewer"),
                 ("PUBKEY_VISIBILITY_FILTER", "1"),
+                ("APP_ENV", "production"),
             ];
             pairs.extend(guard.map(|g| ("PUBLIC_DEMO", g)));
             findings(&EnvSnapshot::from_pairs(pairs), PRODUCTION)
@@ -924,6 +962,61 @@ mod tests {
                 "{off:?}"
             );
         }
+    }
+
+    // ---- pins outside the composable flags ------------------------------------
+
+    fn drifts_on(env: &EnvSnapshot, name: &str) -> bool {
+        findings(env, PRODUCTION)
+            .iter()
+            .any(|f| matches!(f, ProfileFinding::ProfileDrift { flag, .. } if flag == name))
+    }
+
+    #[test]
+    fn a_declared_profile_pins_app_env_as_the_server_reads_it() {
+        assert!(drifts_on(&without(&clean_env(), "APP_ENV"), "APP_ENV"));
+        // `main` compares APP_ENV exactly, so another spelling locks nothing down.
+        for other in ["", "development", "Production", " production"] {
+            assert!(
+                drifts_on(&with(&clean_env(), "APP_ENV", other), "APP_ENV"),
+                "{other:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_declared_profile_keeps_personal_context_out_of_the_memory_cloud() {
+        const NAME: &str = "MEMORY_CLOUD_EXCLUDE_NAMESPACES";
+        // Unset and empty both leave the default, which is `personal-context`.
+        assert!(!drifts_on(&clean_env(), NAME));
+        for kept in [
+            "",
+            "  ",
+            "personal-context",
+            "hooks, personal-context",
+            "personal-*",
+        ] {
+            assert!(
+                !drifts_on(&with(&clean_env(), NAME, kept), NAME),
+                "{kept:?}"
+            );
+        }
+        for lost in ["hooks", "personal", ",", "personal-context-archive"] {
+            assert!(drifts_on(&with(&clean_env(), NAME, lost), NAME), "{lost:?}");
+        }
+    }
+
+    #[test]
+    fn without_a_declared_profile_the_pins_add_nothing() {
+        let env = with(
+            &without(&without(&clean_env(), SECURITY_PROFILE_ENV), "APP_ENV"),
+            "MEMORY_CLOUD_EXCLUDE_NAMESPACES",
+            "hooks",
+        );
+        assert_eq!(
+            findings(&env, PRODUCTION),
+            [ProfileFinding::MissingDeclaredProfile]
+        );
     }
 
     // ---- missing versus zero-valued variables -------------------------------
@@ -1197,6 +1290,7 @@ mod tests {
     #[test]
     fn every_drifted_flag_is_reported_not_just_the_first() {
         let env = EnvSnapshot::from_pairs([
+            ("APP_ENV", "production"),
             (SECURITY_PROFILE_ENV, "multi-user-locked"),
             ("RBAC_PUBLIC_READS", "1"),
             ("RBAC_ALLOW_OWNERLESS", "1"),

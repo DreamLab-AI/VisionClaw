@@ -12,13 +12,14 @@ use std::sync::Arc;
 use anyhow::{anyhow, bail, Context, Result};
 use visionclaw_domain::models::edge::Edge;
 use visionclaw_domain::models::graph::GraphData;
-use visionclaw_domain::models::graph_export::ExportFormat;
+use visionclaw_domain::models::graph_export::{ExportFormat, SharedGraph};
 use visionclaw_domain::models::node::Node;
 use visionclaw_domain::utils::visibility_filter::{
     node_is_visible, subgraph_without, HiddenLinks, SLUG_KEY,
 };
 use visionclaw_domain::utils::withheld_names::withheld_names_ever;
 
+use crate::adapters::SqliteShareRepository;
 use crate::services::graph_serialization::{dot_quoted, dot_unquoted};
 use crate::services::page_claims::FILE_TOKEN_KEY;
 
@@ -77,13 +78,70 @@ pub fn read_pages(file: &Path) -> Result<Option<Pages>> {
     }
 }
 
-/// Delete a stored file with its record.
+/// Delete a stored file with its record. One that is gone already counts as removed.
 pub fn remove_stored(file: &Path) -> std::io::Result<()> {
-    let record = match std::fs::remove_file(pages_path(file)) {
+    let remove = |path: &Path| match std::fs::remove_file(path) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
         _ => Ok(()),
     };
-    std::fs::remove_file(file).and(record)
+    let record = remove(&pages_path(file));
+    remove(file).and(record)
+}
+
+/// Why a share's record was kept.
+#[derive(Debug, thiserror::Error)]
+pub enum ShareRemovalError {
+    #[error("its file was not removed: {0}")]
+    File(#[from] std::io::Error),
+    #[error("its file is gone but its record was not: {0}")]
+    Record(#[from] crate::adapters::sqlite_share_repository::ShareStoreError),
+}
+
+/// Remove a share that is served to nobody any more: its files, then its row. The files go
+/// first: a share whose file cannot be removed keeps its row, and with it the file's name, to be
+/// tried again. A file that is already gone counts as removed.
+pub async fn remove_share(
+    store: &SqliteShareRepository,
+    share: &SharedGraph,
+) -> std::result::Result<(), ShareRemovalError> {
+    remove_stored(share.file_path.as_ref())?;
+    Ok(store.delete_row(share.id).await?)
+}
+
+/// Remove the shares that have expired ([`remove_share`]). An expired share is refused whether
+/// or not its file is still there.
+pub async fn sweep_expired_shares(store: &SqliteShareRepository) {
+    let expired = match store.expired(chrono::Utc::now()).await {
+        Ok(expired) => expired,
+        Err(e) => return log::warn!("expired-share sweep failed: {e}"),
+    };
+    let mut removed = 0;
+    for share in expired {
+        // Neither the file nor the share is named: both lead to somebody's pages.
+        if let Err(e) = remove_share(store, &share).await {
+            log::warn!("an expired share keeps its record, {e}");
+        } else {
+            removed += 1;
+        }
+    }
+    if removed > 0 {
+        log::info!("removed {removed} expired graph shares");
+    }
+}
+
+/// [`sweep_expired_shares`] once every `every`, for as long as the server runs.
+pub fn sweep_expired_shares_every(
+    store: Arc<SqliteShareRepository>,
+    every: std::time::Duration,
+) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        let mut ticks = tokio::time::interval_at(tokio::time::Instant::now() + every, every);
+        ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        loop {
+            ticks.tick().await;
+            sweep_expired_shares(&store).await;
+        }
+    })
 }
 
 /// The stored file `bytes` without the pages that `maker` could not see in `today`, the whole

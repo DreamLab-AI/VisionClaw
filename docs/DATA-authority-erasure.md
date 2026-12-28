@@ -1,10 +1,11 @@
 ---
 title: Data Authority & Erasure
 doc_id: VC-DATA
-version: 0.2.17
+version: 0.2.18
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.2.18 (2026-12-28): a restore compares the provenance graph with the dump, statement by statement (ADR-2103)."
   - "0.2.17 (2026-12-25): the words of a recording reach no agent, voice loop or Jev (ADR-2262, decision 15, proposed). No invariant changed."
   - "0.2.16 (2026-12-26): the controls to delete a pod or a file in it are gone, and saved views stay where they are (ADR-2274)."
   - "0.2.15 (2026-12-26): the questions that wait for the owner are listed, with their register ids. No rule changed."
@@ -99,8 +100,18 @@ SQLite databases (the five below, `shares.sqlite3` included since 2026-11-06) in
 
 ### Speech: what is kept, logged and sent out
 
-- **Kept.** VisionClaw writes no audio and no transcript to disk. Turns of a voice
-  session are held in memory until the session expires (`voice_context_manager.rs`).
+- **Kept.** VisionClaw writes no audio and no transcript to disk, and keeps no
+  turns of a voice session. The words of a spoken task are held in memory: while
+  it waits for its confirmation (confirmable for 60 s, `PROPOSAL_LIFE`), until it
+  is replaced or declined or the socket closes; once confirmed, as the asker's
+  last task (`ForumTasks`), with no time limit, until their next confirmed task
+  or a restart. A confirmed task that is then dropped or refused stays in that
+  memory too.
+- **A confirmed spoken task goes to the forum.** Its words are the title (cut
+  short) and description of a card on the board and the instructions of the
+  intent that asks the agent (`src/services/forum_task.rs`). The person signs
+  both and the forum's relay keeps them, so an erasure request has to be passed
+  on to the forum.
 - **Logged.** The kind of a spoken command and its length, never its words
   (`describe_intent`, `src/services/speech_service.rs`).
 - **Sent out.** Audio goes to the configured recogniser: the Whisper service by
@@ -212,7 +223,7 @@ distributed transaction and no compensating-action framework in code.
   with `expires_in_hours` is answered 410 after expiry and its row and file are removed
   at the next start-up (`remove_expired`); `ShareRequest::default` sets 7 days, but a
   request may omit the expiry, and such a share is kept until its creator deletes it.
-  Only the recorded creator may delete (`delete_owned`). **Accepted (2026-11-06):** a
+  Only the recorded creator may delete (`withdraw_owned`). **Accepted (2026-11-06):** a
   share is the creator's own view (`caller_view` in `get_current_graph`),
   so it carries every node the creator could see, private ones included, and any
   authenticated holder of the link reads them (`get_shared_graph`). The view was also
@@ -444,4 +455,5 @@ usable run exists, or when a run is older than the corpus:
 After a restore, the provenance graph is still append-only: `provenance_stays_append_only_after_a_restore`
 (`crates/visionclaw-backup/tests/restore_roundtrip.rs`) restores a store that holds the server writer's records,
 checks the graph is identical, replays an old record without effect, and appends a new one. That is a test
-on a small synthetic store, not a check the tool makes on the live one; the tool compares the total quad count.
+on a small synthetic store. Every restore also compares the whole provenance graph with the dump, statement by
+statement, and the total quad count with the manifest (`crates/visionclaw-backup/src/oxigraph_dump.rs`).

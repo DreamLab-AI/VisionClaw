@@ -14,7 +14,6 @@ import { look } from './groups/look';
 import { labels } from './groups/labels';
 import { quality } from './groups/quality';
 import { atmosphere } from './groups/atmosphere';
-import { intelligence } from './groups/intelligence';
 import { system } from './groups/system';
 import { agents } from './groups/agents';
 import { provenance } from './groups/provenance';
@@ -31,7 +30,6 @@ export const GROUP_DATA: GroupData[] = [
   labels,
   quality,
   atmosphere,
-  intelligence,
   system,
   agents,
   provenance,

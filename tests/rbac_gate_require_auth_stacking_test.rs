@@ -64,7 +64,6 @@ async fn gate_and_require_auth_verify_a_nip98_token_once() {
     let data = tempfile::tempdir().unwrap();
     std::env::set_var("DATA_DIR", data.path());
     std::env::set_var("ELEVATION_ACTOR_ENABLED", "0");
-    std::env::remove_var("ORCHESTRATOR_WS_URL");
     let settings = AppFullSettings::default();
     let shared = Arc::new(tokio::sync::RwLock::new(settings.clone()));
     let github = GitHubClient::new(GitHubConfig::disabled(), shared).await;

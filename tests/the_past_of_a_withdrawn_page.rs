@@ -32,7 +32,6 @@ async fn it_is_not_in_state_at_and_has_no_provenance() {
     let data = tempfile::tempdir().unwrap();
     std::env::set_var("DATA_DIR", data.path());
     std::env::set_var("ELEVATION_ACTOR_ENABLED", "0");
-    std::env::remove_var("ORCHESTRATOR_WS_URL");
     let settings = AppFullSettings::default();
     let shared = Arc::new(tokio::sync::RwLock::new(settings.clone()));
     let github = GitHubClient::new(GitHubConfig::disabled(), shared).await;

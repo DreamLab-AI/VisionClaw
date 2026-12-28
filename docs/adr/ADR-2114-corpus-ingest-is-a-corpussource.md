@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: [ADR-2096]
 superseded_by: []
-verified_commit: f14d41e594419578feb7563ecc32cf228dac3e1b
+verified_commit: 7e3f4b48eb2754f1f1d01fb30622f603f84175a9
 verified_paths: [src/services/page_parser.rs, src/services/corpus_source/mod.rs, src/services/corpus_source/local.rs, crates/visionclaw-domain/src/vault/mod.rs]
 owner: jjohare
 review_trigger: "a second CorpusSource becoming the default; any change to services::page_parser::parse_page delegating to vault_core::page::parse_page; a request to read `key:: value` metadata again"
@@ -166,6 +166,7 @@ Row-by-row table: `crates/visionclaw-domain/src/vault/mod.rs`
 **Read since, on 2026-12-26 unless a line says otherwise.** Only what had changed in the cited files was read, not every clause again. What a line says of a commit holds for that commit.
 
 - **`f14d41e59`, who is answerable for a draft.** `crates/visionclaw-domain/src/vault/mod.rs`: the stamp of a page gains the optional key `via`. The port, both sources, their selection and the change markers do not touch it. The clauses hold.
+- **`7e3f4b48e`, the bare scheme and one constant (2026-12-28).** `vault/mod.rs` changed `is_class_marker` only (a scheme with nothing after it is no marker) and `page_parser.rs` takes the class namespace from `uri::ngm`, the same text. The port, both sources, the parse seam and the change markers did not change. The clauses hold.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

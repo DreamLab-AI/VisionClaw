@@ -22,7 +22,6 @@ pub mod inferred_edge_materialiser;
 pub mod integration_config;
 pub mod management_api_client;
 pub mod markdown_mirror;
-pub mod multi_mcp_agent_discovery;
 pub mod natural_language_query_service;
 pub mod node_analytics;
 pub mod node_sight;
@@ -68,7 +67,6 @@ mod speech_upload;
 pub mod spoken_reply;
 pub mod standing;
 pub mod voice_authority;
-pub mod voice_context_manager;
 pub mod voice_task;
 // W-E transaction spine (ADR-049 / DDD-020): idempotency store, write-ahead
 // intent log, deterministic receipt builder. Pure/in-memory, store-agnostic.

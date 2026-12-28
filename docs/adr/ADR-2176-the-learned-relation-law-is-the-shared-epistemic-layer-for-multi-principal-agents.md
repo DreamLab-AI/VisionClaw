@@ -7,7 +7,7 @@ implementation_status: none
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: d40acfde3d141ee112a87db48bd6075e6cb61342
+verified_commit: 19027a6b46019addf48fe914c0a6079ede7779b9
 relates: [ADR-2174, ADR-2139, ADR-2157, ADR-2160, ADR-2170, ADR-2022, ADR-2115]
 verified_paths: [crates/relational-field/src/lib.rs, crates/relational-field/src/bin/h1.rs, crates/relational-field/results/h1/summary.json, crates/relational-field/Cargo.toml, crates/relational-field/PREREGISTRATION.md, crates/relational-field/PREREGISTRATION-D2.md, src/services/semantic_type_registry.rs, crates/visionclaw-domain/src/utils/visibility_filter.rs, src/handlers/api_handler/graph/mod.rs, docs/DATA-authority-erasure.md]
 owner: jjohare
@@ -111,5 +111,7 @@ Since that check `docs/DATA-authority-erasure.md` alone changed among the cited 
 
 - **`9ec74c381`, the owner's answers.** `docs/DATA-authority-erasure.md` changed: version 0.2.16, and the table of questions now has the owner's answers (ADR-2274). No data class, owner or visibility rule changed. No clause of this record rests on that table. The decision, still proposed, is unaffected by this change.
 - **`d40acfde3`.** `crates/visionclaw-domain/src/utils/visibility_filter.rs` judges the slug of a class by the link on record, or else by names at its beginning and behind known folders, and can list hidden names. `docs/DATA-authority-erasure.md` says that the words of a recording go to no agent. I5 does not rest on either file and holds. The other conditions, M2 on filtering every read among them, could not be shown from the source on 2026-12-26, and this change does not show them.
+- **`7e3f4b48e`, a restore check and a removed route (read on 2026-12-28).** `docs/DATA-authority-erasure.md` (0.2.18) says a restore compares the provenance graph statement by statement, and renames the share withdrawal it cites. `src/handlers/api_handler/graph/mod.rs` loses the auto-balance notifications route; the reads still take the caller and apply `visible_subgraph`. No clause of this proposed record changes; I5 holds and the rest still cannot be shown from the source.
+- **`19027a6b4`, what becomes of a spoken task (read on 2026-12-28).** `docs/DATA-authority-erasure.md` says that no turns of a voice session are kept, how long the words of a spoken task stay in memory, and that a confirmed one goes to the forum. No data class, owner or visibility rule changed, and no clause of this proposed record rests on that section.
 
 **Earlier wording.** This entry replaced 61 sections on 2026-12-26; 41 of them said that they were not checked clause by clause or against the decision. Their full text, with test counts and moved line numbers, is in `git show 82fceb5d2:docs/adr/ADR-2176-the-learned-relation-law-is-the-shared-epistemic-layer-for-multi-principal-agents.md`; a pointer elsewhere in this record to a re-verification means that text.

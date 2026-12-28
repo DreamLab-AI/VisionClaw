@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 977f325bdc3817c3881bae6a5da020f89a5fe8ac
+verified_commit: 7e3f4b48eb2754f1f1d01fb30622f603f84175a9
 verified_paths: [src/gpu/mod.rs, src/actors/gpu/connected_components_actor.rs, src/handlers/socket_flow_handler/mod.rs, src/handlers/socket_flow_handler/actor_messages.rs, src/handlers/socket_flow_handler/types.rs, tests/gpu_safety_tests.rs]
 owner: jjohare
 review_trigger: Any reintroduction of a message type, module or kernel with no caller at merge time
@@ -44,8 +44,9 @@ grep before deletion, not merely assumed.
 ## Decision
 
 Dead code is deleted, not stubbed, not feature-gated, not left with a "future use" comment.
-Each deletion site carries a one-line `REMOVED (ADR-2054):` comment recording what was there
-and why it went, so the next reader does not rediscover the same absence as a gap.
+Deletion sites carry a one-line `REMOVED (ADR-2054):` comment recording what was there
+and why it went, so the next reader does not rediscover the same absence as a gap. The
+`apsp_module` field has no such comment; this record and ADR-2238 are its breadcrumb.
 
 Two things are deliberately **kept**, and the distinction is the substance of this decision:
 
@@ -54,11 +55,12 @@ NFR-7 refusal naming the O(n²) memory reason. An endpoint that refuses clearly 
 code — deleting it would turn a documented, intelligible error into a 404 and lose the
 explanation.
 
-The `ComputeShortestPaths` and `ComputeConnectedComponents` handlers on `GPUManagerActor` and
+The `ComputeConnectedComponents` handlers on `GPUManagerActor` and
 `GraphAnalyticsSupervisor` are retained. Phase 1 assessed them as unreachable, and in the
-tree as found they were — but ADR-2053 makes them the live entry point for the
-`/pathfinding/*` routes once those are retargeted off the standalone actors. Deleting code
-that is about to become load-bearing was caught during implementation and reversed.
+tree as found they were — but ADR-2053 makes them the live entry point for its
+`/pathfinding/*` route. Their `ComputeShortestPaths` twins were retained for the same reason,
+never got a sender (the path routes send `ComputeSSP`), and were deleted at `977f325bd`
+(ADR-2238).
 
 ## Consequences
 
@@ -173,8 +175,8 @@ Amendment 2026-11-20, re-verified at b188b0397 (`git diff 7bd25427e..b188b0397 -
 
 **Differs**
 
-- One deletion, `apsp_module`, has no breadcrumb. (VC-RECORDS-WORDING)
-- The path routes send `ComputeSSP`; nothing sends `ComputeShortestPaths` to the two GPU handlers this record keeps. (VC-RECORDS-WORDING) *(Settled at `977f325bd`; see "Read since".)*
+- One deletion, `apsp_module`, has no breadcrumb. (VC-RECORDS-WORDING) **Wording corrected on 2026-12-28.**
+- The path routes send `ComputeSSP`; nothing sends `ComputeShortestPaths` to the two GPU handlers this record keeps. (VC-RECORDS-WORDING) *(Settled at `977f325bd`; see "Read since".)* **Wording corrected on 2026-12-28.**
 
 The decision is not changed by this note. The ids are rows of the open-work register.
 
@@ -191,6 +193,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 **Read since, on 2026-12-26 unless a line says otherwise.** Only what had changed in the cited files was read, not every clause again. What a line says of a commit holds for that commit.
 
 - **`977f325bd`, one route for shortest paths.** The second point under **Differs** is settled: the two handlers of `ComputeShortestPaths` that this record kept had no sender and are gone, with the route that used the same message elsewhere (ADR-2238). `ComputeConnectedComponents` stays, as the live entry of its route.
+- **`7e3f4b48e`, components sweeps, release on disconnect, one test (2026-12-28).** `connected_components_actor.rs` reports the sweeps the kernel ran, the socket handler releases held nodes through its new engine queue, and `tests/gpu_safety_tests.rs` drops a test that only simulated a fallback compile. Nothing this record deleted came back and both retained handlers it names for components are unaffected. The clauses hold.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

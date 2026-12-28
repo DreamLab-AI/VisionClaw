@@ -22,7 +22,6 @@ async fn kept_answers_are_not_given_for_other_numbers() {
     std::env::set_var("DATA_DIR", data.path());
     std::env::set_var("ELEVATION_ACTOR_ENABLED", "0");
     std::env::set_var("VISIONCLAW_DEV_MODE", "1");
-    std::env::remove_var("ORCHESTRATOR_WS_URL");
 
     let settings = AppFullSettings::default();
     let shared = Arc::new(tokio::sync::RwLock::new(settings.clone()));

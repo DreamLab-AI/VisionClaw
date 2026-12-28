@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: ad200cbab1021bc292c52d6f0109976bc575b4c2
 verified_paths: [src/bin/generate_types.rs, crates/visionclaw-ontology/src/open_world.rs, crates/visionclaw-ontology/src/lib.rs, crates/visionclaw-ontology/src/types/ontology_tools.rs, src/services/ontology_query_service.rs, src/handlers/ontology_agent_handler.rs, tests/ontology_agent_integration_test.rs]
 owner: jjohare
 review_trigger: the first entailed-false result (ADR-2125 disjointness landing); a change to the ontology-agent response types; an agent decision traced to an empty ontology result
@@ -25,7 +25,7 @@ The ontology agent surface (`src/handlers/ontology_agent_handler.rs:366-378`: di
 
 1. **Every fact carries a basis**: `asserted` (authored), `inferred` (Whelk closure), or `provenance` (named graph), on every row or edge the surface returns, including `QueryResult` rows.
 2. **Membership and relation checks are tri-valued**: `entailed`, `entailed_false` (contradicts a disjointness or definition), or `not_asserted`. A boolean field is not used for these.
-3. **Empty results are labelled.** An empty result carries `closure: "open"` and the generation it was computed against (ADR-2128 `versionIRI`), so the caller can tell "the corpus is silent at this generation" from "the answer is no".
+3. **Empty results are labelled.** An empty result carries `closure: "open"` and, for signed-in callers, the generation it was computed against (ADR-2128 `versionIRI`), so the caller can tell "the corpus is silent at this generation" from "the answer is no".
 4. **The response types are generated** (`cargo run --bin generate_types`); the client and agent consumers read the new fields rather than inferring them.
 
 ## Consequences
@@ -90,14 +90,18 @@ The React component and tests live under
 `client/src/features/ontology/components/TaskInspector.tsx` and
 `__tests__/TaskInspector.test.tsx`. No ontology REST response changes.
 
+## Note — 2026-12-28: `/read` and `/validate` carry the labels
+
+`/read` and `/validate` answer with `scope` (closure, generation, whether inference is loaded), and `/read` lists `ontology_metadata.parents`, each parent with its basis. Both are additions; `parent_classes` and every other field are unchanged.
+
 ## Last check
 
 **Checked clause by clause on 2026-12-26 at `2092e3cfe`.** **The code differs from this record in the points below.** 4 clauses hold, 2 differ, 1 cannot be shown from the source. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
 
 **Differs**
 
-- `/read` gives parent classes without a basis. (VC-READ-ANSWERS-UNLABELLED)
-- `/read` and `/validate` do not say that an empty answer is open-world. (VC-READ-ANSWERS-UNLABELLED)
+- `/read` gives parent classes without a basis. (VC-READ-ANSWERS-UNLABELLED) **Settled at `8aede9641`:** `parents` carries each with its basis.
+- `/read` and `/validate` do not say that an empty answer is open-world. (VC-READ-ANSWERS-UNLABELLED) **Settled at `8aede9641`:** both carry `scope`.
 
 The decision is not changed by this note. The ids are rows of the open-work register.
 
@@ -111,6 +115,10 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - D4a: TypeScript types for the new fields are generated from Rust (`src/bin/generate_types.rs:57`, `client/package.json`)
 - Amendment 2026-12-13: a local task inspector shows a task's report without network or storage, with bounded input (`client/src/features/ontology/components/TaskInspector.tsx`, `OntologyTabContent.tsx:79-82`)
 - Consequence: the integration test asserts the new shapes (`tests/ontology_agent_integration_test.rs:226-519`)
+
+**Read since.** Only what had changed in the cited files was read, not every clause again.
+
+- **`ad200cbab`, labels on every answer (read on 2026-12-28).** `/read` and `/validate` carry the scope, and the generation is given to signed-in callers only (point 3 as amended). The generator now writes the types of the `/read` note, its parents included, so decision 4 holds for them; no client reads them yet. The three-valued answers did not change. The clauses hold.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 
