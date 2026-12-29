@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 2cd120590da267363f5400a6cc187a56cedfca2c
+verified_commit: 39ae4268ddf75e5c638c3b2c89e7b8c1ab234dcd
 verified_paths: [crates/visionclaw-candidate/src/question.rs, src/handlers/candidate_handler.rs]
 relates: [ADR-2010, ADR-2021, ADR-2110, ADR-2113, ADR-2116, ADR-2127, ADR-2147, ADR-2204, ADR-2206, ADR-2234, ADR-2236, ADR-2260, ADR-2262, ADR-2276, ADR-2277, ADR-2278, ADR-2279, ADR-2280, ADR-2281, ADR-2282]
 owner: jjohare
@@ -105,3 +105,8 @@ the consequences of a proposal beside the draft (point 7).
 keyword search and text similarity, **recovers**: each found again links that had been hidden, better than the number of
 links did. That is recovery of links already recorded, not discovery. It allows blind review of missing links by people,
 under a registration of its own; it does not pass a method under ADR-2276, and the interface stays off.
+
+Read again at `39ae4268d` on 29 December 2026, after the final review: in `question.rs` a stored question is read as it
+was written, also when its relation has since been put on the list of symmetric ones or taken from it; that list decides
+for new questions only. In `candidate_handler.rs` the erasure for another person takes the key in the body, a refused
+caller gets the answer of an unknown path, and requests are limited. Nothing goes into the graph by either.

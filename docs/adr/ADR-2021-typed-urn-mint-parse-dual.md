@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 9bb6e66ef3822ab460155f52a7acb919da2e7b21
+verified_commit: 39ae4268ddf75e5c638c3b2c89e7b8c1ab234dcd
 verified_paths: [src/uri/mod.rs, crates/visionclaw-domain/src/uri.rs, src/services/github_sync_service.rs, src/adapters/oxigraph_graph_repository.rs]
 owner: jjohare
 review_trigger: any new persisted identifier namespace, or a decision to rewrite/retire the legacy urn:ngm:* scheme
@@ -178,6 +178,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - **`7e3f4b48e`, stored identifiers built by constructors (`69daea301`; 2026-12-28).** `crates/visionclaw-domain/src/uri.rs` gains the constructors the note of 2026-12-28 names, `src/uri/mod.rs` re-exports the legacy ones, and `ontology_derived_handler.rs` and the ontology repository mint activity ids through `execution(..)`. A search found no hand-built `urn:visionclaw` or `urn:ngm` id left outside tests in `src/` and `crates/`, so both points under **Differs** are settled. `parse` and `parse_dual` did not change. `urn:visionclaw:linked:` and the reasoner's agent id are built in the domain crate, not in `src/uri/mod.rs`, and `parse` has no kind for either; the note records the agent id as the exception, not the linked-page node. The other clauses hold.
 - **`fe28a1783`, the candidate crate and identifier (read on 2026-12-28).** `crates/visionclaw-domain/src/uri.rs` and `src/uri/mod.rs` gain the `candidate` constructor and its parse arm (see the note of 2026-12-28). The other constructors, `parse_dual` and the legacy forms did not change, and `parse` changed only by that arm. A search of the new crate found no identifier built for minting. The two other listed files did not change. The clauses hold.
 - **`9bb6e66ef`, erasing co-analysis candidates (read on 2026-12-29).** `github_sync_service.rs`: at its end a sync also erases from the co-analysis store, if there is one, what names a page that is private or gone (ADR-2280, proposed). It compares page names and mints no identifier; a search of the changed server, crate and headset code found none built by hand. The other listed files did not change. The clauses hold.
+- **`39ae4268d`, after the final review of co-analysis (read on 2026-12-29).** `github_sync_service.rs`: after its erasure a sync adds one fixed sentence to its notes if something in the co-analysis store cannot be read; it names nothing and mints no identifier. The clauses hold.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

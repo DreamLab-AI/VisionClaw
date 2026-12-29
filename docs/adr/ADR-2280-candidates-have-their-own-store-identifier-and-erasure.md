@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 2cd120590da267363f5400a6cc187a56cedfca2c
+verified_commit: 39ae4268ddf75e5c638c3b2c89e7b8c1ab234dcd
 verified_paths: [crates/visionclaw-candidate/src, src/adapters/sqlite_candidate_repository.rs, src/services/candidate_erasure.rs, src/services/candidate_sight.rs, src/services/candidate_passages.rs, src/services/github_sync_service.rs, scripts/backup-sqlite.sh]
 relates: [ADR-2021, ADR-2040, ADR-2069, ADR-2113, ADR-2114, ADR-2269, ADR-2275, ADR-2276, ADR-2279, ADR-2281]
 owner: jjohare
@@ -139,3 +139,9 @@ Read at `2cd120590` on 29 December 2026: the shared crate `crates/visionclaw-can
 tests are beside the store (`sqlite_candidate_repository/tests.rs`) and in `tests/candidate_erasure.rs`,
 `crates/visionclaw-integration-tests/tests/backup_posture.rs` and `crates/visionclaw-backup/tests/restore_roundtrip.rs`.
 They were read for this note, not run. Points 2, 7 to 9, 11 and 12 were brought into line with the code on that day.
+
+Read again at `39ae4268d` on 29 December 2026, after the final review: `question.rs`, `bundle.rs` and `codes.rs` of the
+shared crate, the store, `candidate_passages.rs`, the end of the sync and `scripts/backup-sqlite.sh`. Points 2 and 9
+were changed with the code. The tests named above were run, with new ones for a page or row that cannot be read, a
+changed list of symmetric relations and the tables of the restore check; `tests/candidate_request_log.rs` is for the
+logs.

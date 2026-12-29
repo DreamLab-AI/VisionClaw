@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []                   # legacy ADR-011/ADR-142 distilled — not in this tree; see lineage
 superseded_by: []
-verified_commit: 9bb6e66ef3822ab460155f52a7acb919da2e7b21
+verified_commit: 39ae4268ddf75e5c638c3b2c89e7b8c1ab234dcd
 verified_paths: [src/middleware/rbac_gate.rs, src/utils/auth.rs]
 owner: jjohare
 review_trigger: addition of an /api sub-scope with a distinct auth requirement, or any change to the public-prefix allowlist
@@ -140,6 +140,7 @@ Unsigned callers are treated as everywhere else. With the experiment off, the de
 - **`7e3f4b48e`, two sockets withdrawn (read on 2026-12-28).** `src/utils/auth.rs` changes one string in a proxy test, to the location nginx now lists. An upgrade to `/ws/mcp-relay` or `/api/multi-mcp/ws` now passes the listed-sockets filter and is answered 410 (ADR-2238, `src/middleware/listed_sockets.rs`); no upgrade is made, and any other unlisted route is still answered 400. The gate is unchanged. The decision holds.
 - **`19027a6b4`, the retired proposal route (read on 2026-12-28).** `rbac_gate.rs` gains one exception: `POST /api/ontology-agent/propose`, that method and path alone, needs no sign-in, because it only answers 410 (`26f1ba536`). The route changes nothing, so no mutation is admitted below `WriteGraph` and no other write or admin path changed level. It is a public method and path outside the whole-segment prefix list, as the socket routes are. The decision holds.
 - **`9bb6e66ef`, the co-analysis routes (read on 2026-12-29).** `rbac_gate.rs` can now be told that `/api/candidates` is mounted. Only then, and on those paths alone, any signed caller passes the gate, reads and writes alike; the routes' own check asks for a person with a stored Editor role (`candidate_caller.rs`). That is a second kind of exception to the write rule, and one where the handler decides: see the note of 2026-12-29 above. With the experiment off the gate behaves as before. The other clauses hold.
+- **`39ae4268d`, after the final review of co-analysis (read on 2026-12-29).** `rbac_gate.rs`: while the co-analysis routes are mounted, an answer in which they have let nobody in is replaced by the 403 that the same request gets on any other path, so a Viewer's write there is a 403 again; in report mode nothing is replaced, as nothing is refused. The note of 2026-12-29 above says so now. `auth.rs`: the 403 is made in one function, and log lines cut the address of a candidate route down (`src/utils/log_path.rs`). With the experiment off the gate behaves as before. The other clauses hold.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

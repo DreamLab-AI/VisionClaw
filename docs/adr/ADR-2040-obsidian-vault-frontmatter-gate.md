@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: [ADR-2014]
 superseded_by: [ADR-2112]
-verified_commit: 9bb6e66ef3822ab460155f52a7acb919da2e7b21
+verified_commit: 39ae4268ddf75e5c638c3b2c89e7b8c1ab234dcd
 verified_paths: [crates/visionclaw-domain/src/vault/mod.rs, crates/visionclaw-domain/src/vault/link.rs, src/services/file_service.rs, src/services/github_sync_service.rs, src/services/parsers/knowledge_graph_parser.rs, src/services/github/content_enhanced.rs, src/services/decision_elevation.rs, docs/VAULT-corpus-format.md, src/services/markdown_mirror.rs]
 owner: jjohare
 review_trigger: "the first GitHub sync run after the corpus repo is converted in place, or 2026-12-01, whichever is earlier — at which point the Logseq `key:: value` tolerance is removed"
@@ -352,6 +352,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - **`7e3f4b48e`, no page names above debug, the bare scheme, inferred links (2026-12-28).** `vault/mod.rs` changed only `is_class_marker`, which now refuses a scheme with nothing after it; `github_sync_service.rs`, `file_service.rs` and `knowledge_graph_parser.rs` name a page only at debug, and the sync handles inferred links differently. `docs/VAULT-corpus-format.md` 5.0.0 now states the gate of decision 2, published or a valid `owl-class` marker, as what runs; decisions 1, 5 and 6 as amended did not change. The clauses hold, and both points under **Differs** are settled. As the note of 2026-12-28 says, an unchanged page with the bare marker keeps its node until it is edited or a full sync runs.
 - **`19027a6b4`, proposals carry no expiry (read on 2026-12-28).** `docs/VAULT-corpus-format.md` (5.1.0) says in its readers and writers table and its history that a new proposal carries no `stale_after`. Its rules V1 to V5, on which this record rests, are untouched; a page's own `stale_after` is unchanged.
 - **`9bb6e66ef`, erasing co-analysis candidates (read on 2026-12-29).** `github_sync_service.rs`: at its end a sync also erases from the co-analysis store, if there is one, what names a page that is private or gone (ADR-2280, proposed). Which pages are let in, withdrawn or kept on record as unpublished is decided as before, and the same reading of a page now also says when its frontmatter could not be read, so that such a page hides a candidate and does not erase it. A failure is logged and answered in one fixed sentence without a name. The rule that an incomplete listing removes nothing now also covers a local vault with a file or folder that is there and cannot be looked at (`corpus_source/local.rs`): before, such a page counted as deleted. The clauses hold.
+- **`39ae4268d`, after the final review of co-analysis (read on 2026-12-29).** `github_sync_service.rs`: after its erasure a sync adds one fixed sentence to its notes if something in the co-analysis store cannot be read; it names nothing, so the rule that no page name is logged above debug holds. Which pages are let in, withdrawn or kept on record did not change. The clauses hold.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

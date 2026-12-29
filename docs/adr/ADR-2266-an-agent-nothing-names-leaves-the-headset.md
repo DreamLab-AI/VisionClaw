@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: b8a8bb8667bb569994451942dae20699e2bc1ba7
+verified_commit: 39ae4268ddf75e5c638c3b2c89e7b8c1ab234dcd
 verified_paths: [xr-client/rust/src/render_store.rs, xr-client/rust/src/binary_protocol.rs, src/actors/agent_roster_feed.rs]
 owner: jjohare
 review_trigger: a producer that sends an agent's state less than once a minute; the first session on a headset
@@ -90,6 +90,7 @@ Unit tests in `xr-client/rust/src/render_store.rs` (`an_agent_nothing_names_any_
 - **`860f6c503`, one group of cores (read 2026-12-29).** `binary_protocol.rs`: one comment, on the function that keeps the main thread to a group of cores; no code changed. The clauses hold as before.
 - **`22ba0b208`, page readers (read on 2026-12-29).** `render_store.rs` gains three readers, which say which nodes stand for a page and whether a node is itself drawn, and a counter that moves when names change. Agents' ageing, keep-alives and states did not change. The clauses hold.
 - **`b8a8bb866`, merge of main `a62c5a5bd` (read on 2026-12-29).** Both sets of changes read together. They touch different listed files: main comments in `agent_roster_feed.rs`, ours `render_store.rs`. Nothing new for the clauses.
+- **`39ae4268d`, merge of main `6a262f1b4` (read on 2026-12-29).** Both sets of changes read together. In `binary_protocol.rs` main changed one comment; ours changed none of the listed files since the line above. Nothing new for the clauses.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: b8a8bb8667bb569994451942dae20699e2bc1ba7
+verified_commit: 39ae4268ddf75e5c638c3b2c89e7b8c1ab234dcd
 verified_paths: [src/services/ontology_generation.rs, .github/workflows/ontology-publish.yml, src/services/ontology_pull.rs, src/main.rs, scripts/ontology/pack-pod-resources.py, env.example, scripts/ontology/build-local-release.sh, docker-compose.unified.yml]
 owner: jjohare
 review_trigger: A pod that becomes reachable from CI (self-hosted runner or public endpoint); a change to the /public/ontology/ resource set; the release channel moving off GitHub (e.g. to the Loom or narrativegoldmine.com).
@@ -198,6 +198,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - **`e1739aa67`, the builder is no longer said to run in Agentbox (read on 2026-12-28).** The comments in `docker-compose.unified.yml:130` and `env.example` now say that `build-local-release.sh` runs where `ontomark` is installed, as the script's own header does (`:11-12`) and as the current-state note of 2026-12-21 asks; the module comment of `src/services/ontology_pull.rs` says "the vault checkout". No code changed, and the four `ONTOLOGY_PULL_*` variables and their defaults are as they were. The clauses hold; the points under **Differs** stand.
 - **`9bb6e66ef`, the co-analysis routes (read on 2026-12-29).** `main.rs` hands the candidate store to the sync, builds the candidate routes' state only if `CO_ANALYSIS_EXPERIMENT` is on, and passes it to `api_routes::mount`; nothing else in it changed. The pull, its variables and its place after the pod state did not change. The clauses hold as recorded.
 - **`b8a8bb866`, merge of main `a62c5a5bd` (read on 2026-12-29).** Both sets of changes read together. They touch different listed files: main comments in the Compose file, `env.example` and `ontology_pull.rs`, ours `main.rs`, away from the pull. Nothing new for the clauses.
+- **`39ae4268d`, after the final review of co-analysis (read on 2026-12-29).** `main.rs`: the request log is made by `log_path::request_log`, which has the format of before and leaves out the candidate routes. The pull, its variables and its place did not change. The clauses hold as recorded.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

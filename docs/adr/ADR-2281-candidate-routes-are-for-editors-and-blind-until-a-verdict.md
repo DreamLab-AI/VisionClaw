@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 2cd120590da267363f5400a6cc187a56cedfca2c
+verified_commit: 39ae4268ddf75e5c638c3b2c89e7b8c1ab234dcd
 verified_paths: [src/handlers/candidate_caller.rs, src/handlers/candidate_handler.rs, crates/visionclaw-candidate/src/reply.rs, crates/visionclaw-candidate/src/codes.rs, src/middleware/rbac_gate.rs]
 relates: [ADR-2002, ADR-2010, ADR-2116, ADR-2127, ADR-2205, ADR-2234, ADR-2236, ADR-2260, ADR-2275, ADR-2279, ADR-2280, ADR-2282]
 owner: jjohare
@@ -124,3 +124,9 @@ Read at `2cd120590` on 29 December 2026: `src/handlers/candidate_caller.rs`, `sr
 read or located for this note, not run. The known tell of point 9 was read from the gate;
 `scripts/co-analysis-acceptance.sh` prints it as a note and does not fail on it. Points 1, 3,
 5, 6, 8, 9, 11 and 12 were brought into line with the code on that day.
+
+Read again at `39ae4268d` on 29 December 2026, after the final review: `candidate_caller.rs`, `candidate_handler.rs`,
+`codes.rs` and `rbac_gate.rs`. Points 1, 2, 3, 5 and 9 were changed with the code. `tests/candidate_routes.rs` was run;
+it compares every candidate path with an unknown one for each class of caller. `scripts/co-analysis-acceptance.sh` was
+run too: it does the same against a real server with request logging on, prints the replies, and fails on a difference.
+The known tell named above, a signed Viewer's write, is gone.

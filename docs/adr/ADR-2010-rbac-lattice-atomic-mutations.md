@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []                   # legacy ADR-142/ADR-094 distilled — not in this tree; see lineage
 superseded_by: []
-verified_commit: 7e3f4b48eb2754f1f1d01fb30622f603f84175a9
+verified_commit: 39ae4268ddf75e5c638c3b2c89e7b8c1ab234dcd
 verified_paths: [src/models/rbac.rs, src/services/role_store.rs, src/utils/auth.rs, src/handlers/admin_rbac_handler.rs, tests/rbac_concurrent_mutation_http_test.rs, tests/rbac_audit_http_test.rs, tests/wss_layout_write_roles.rs, src/handlers/socket_flow_handler/position_updates.rs]
 owner: jjohare
 review_trigger: adoption of a multi-user-locked deployment, or any change to default_authenticated() or the last-Owner guard
@@ -187,6 +187,7 @@ A refusal used to be only logged. The client now receives `layoutWriteRefused` w
 
 - **`f10325026`, after the review.** `release_holds` in `position_updates.rs` changed: when a socket closes, the orchestrator is told the holder is gone instead of being told node by node. `handle_layout_write` is still the only way in and still reads the role before every drag and pin. The clauses hold.
 - **`7e3f4b48e`, a held node stays with its holder (read on 2026-12-28).** `position_updates.rs`: a drag of a node that another connection holds is refused with `layoutWriteRefused` (`requires: free_node`, ADR-2169 item 15), and holds and releases go to the engine in order without waiting for it. `handle_layout_write` is still the only way in and still reads the role before every drag and pin, and a role refusal still ends the hold. `tests/wss_layout_write_roles.rs` uses `/ws/client-messages` where it used the withdrawn relay. No role rule changed. The clauses hold.
+- **`39ae4268d`, after the final review of co-analysis (read on 2026-12-29).** `auth.rs`: the 403 of a caller whose level is not enough is made in one function, with the same words, and one log line cuts the address of a candidate route down. No role rule changed. The clauses hold.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

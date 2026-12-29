@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 7e3f4b48eb2754f1f1d01fb30622f603f84175a9
+verified_commit: 39ae4268ddf75e5c638c3b2c89e7b8c1ab234dcd
 verified_paths: [tests/signed_pod_proxy.rs, nginx.dev.conf, nginx.production.conf, scripts/production-startup.sh, scripts/tests/test-production-startup-stop.sh, src/services/proposal_spine.rs, src/services/decision_service.rs, tests/startup_refusals.rs, client/src/features/solid/components/PodSettings.tsx, client/src/features/solid/components/PodBrowser.tsx]
 owner: jjohare
 review_trigger: a client that records decisions without a signature, a server that can delete a whole pod, or a GPU runner for hosted checks
@@ -71,3 +71,4 @@ The HP development proxy now keeps the public URI on rewritten requests. With a 
 **Read on 2026-12-28; not checked clause by clause.** Only what had changed in the cited files was read. What a line says of a commit holds for that commit.
 
 - **`7e3f4b48e`, the relay route withdrawn, pod views and two start-up tests.** Both nginx files now answer `/ws/mcp-relay` with 410 and no longer pass it to the server (ADR-2238), so the section of 26 December on that route describes a route that is gone; decision 2 is about routes that reach the server. `PodBrowser.tsx` and `PodSettings.tsx` repair paths and an error message and add no deletion (decision 3). `tests/startup_refusals.rs` gains tests of the security profile and keeps the ones for decision 1. The clauses that rest on these files hold.
+- **`39ae4268d`, after the final review of co-analysis (read on 2026-12-29).** `nginx.dev.conf`: the request log leaves out the candidate routes (ADR-2281, point 9). No route, host header or status changed, so decision 2 holds, as do the others.

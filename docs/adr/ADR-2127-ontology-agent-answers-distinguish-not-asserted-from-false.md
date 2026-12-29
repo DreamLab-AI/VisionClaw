@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 9bb6e66ef3822ab460155f52a7acb919da2e7b21
+verified_commit: 39ae4268ddf75e5c638c3b2c89e7b8c1ab234dcd
 verified_paths: [src/bin/generate_types.rs, crates/visionclaw-ontology/src/open_world.rs, crates/visionclaw-ontology/src/lib.rs, crates/visionclaw-ontology/src/types/ontology_tools.rs, src/services/ontology_query_service.rs, src/handlers/ontology_agent_handler.rs, tests/ontology_agent_integration_test.rs]
 owner: jjohare
 review_trigger: the first entailed-false result (ADR-2125 disjointness landing); a change to the ontology-agent response types; an agent decision traced to an empty ontology result
@@ -120,6 +120,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 
 - **`ad200cbab`, labels on every answer (read on 2026-12-28).** `/read` and `/validate` carry the scope, and the generation is given to signed-in callers only (point 3 as amended). The generator now writes the types of the `/read` note, its parents included, so decision 4 holds for them; no client reads them yet. The three-valued answers did not change. The clauses hold.
 - **`9bb6e66ef`, types for another feature (read on 2026-12-29).** `generate_types.rs` also writes `client/src/types/generated/candidates.ts` for the co-analysis replies. What it writes for the ontology agent is unchanged, and so are the services and the handler. The clauses hold as recorded.
+- **`39ae4268d`, after the final review of co-analysis (read on 2026-12-29).** `generate_types.rs`: the types of the co-analysis replies are now committed, with a header that says how they are made and a test that they are current, because the client imports tables from them. The types of the ontology agent are still ignored by git and made by `npm run build`, and what is written for them is unchanged. The clauses hold as recorded.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

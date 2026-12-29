@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 2cd120590da267363f5400a6cc187a56cedfca2c
+verified_commit: 39ae4268ddf75e5c638c3b2c89e7b8c1ab234dcd
 verified_paths: [client/src/features/co-analysis, xr-client/rust/src/candidates, xr-client/scripts/hud_candidates.gd, xr-client/scripts/candidate_mark.gd]
 relates: [ADR-2110, ADR-2127, ADR-2242, ADR-2260, ADR-2263, ADR-2270, ADR-2275, ADR-2277, ADR-2279, ADR-2281]
 owner: jjohare
@@ -88,3 +88,7 @@ Read at `2cd120590` on 29 December 2026: `client/src/features/co-analysis/`, `xr
 is read by all three programs. `scripts/co-analysis-acceptance.sh` drives the desktop's own code against a real server,
 not the headset. None of these was run for this note. Points 1 to 7 were brought into line with the code on that day; rows
 T29 and T30 of the plan's test matrix wait for point 7.
+
+Read again at `39ae4268d` on 29 December 2026, after the final review: both clients take a 401 or 403 of the gate on the
+first list as no such feature, and say in words when they have asked too often. Points 3 and 4 were changed with the
+code. The client's tests and those of the headset crate were run, not a headset.
