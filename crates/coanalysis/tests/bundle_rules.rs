@@ -487,3 +487,34 @@ fn a_vault_that_is_not_marked_synthetic_is_refused_for_every_rule() {
         ));
     }
 }
+
+/// With one page of each planted case made private, neither the case nor the name
+/// of the page is in the bundle.
+#[test]
+fn a_page_that_is_not_public_is_never_named() {
+    let (dir, cases) = planted(Spec::no_signal(Size::Small), PLANTS);
+    let kinds = [
+        Kind::ConflictingEvidence,
+        Kind::MissingStep,
+        Kind::UnexpectedLink,
+    ];
+    let json = |made: &Made| made.bundle.to_json().unwrap();
+    let before = make(dir.path(), &ruled(kinds, 1000)).unwrap();
+    let mut hidden = Vec::new();
+    for (at, (_, pages)) in cases.iter().enumerate() {
+        let name = &pages[at % pages.len()];
+        assert!(json(&before).contains(name.as_str()), "{name}");
+        let file = dir.path().join(format!("knowledge/{name}.md"));
+        let text = fs::read_to_string(&file).unwrap();
+        assert!(text.contains("public: true"));
+        fs::write(file, text.replacen("public: true", "public: false", 1)).unwrap();
+        hidden.push(name);
+    }
+    let after = make(dir.path(), &ruled(kinds, 1000)).unwrap();
+    check_references(dir.path(), &after);
+    for name in hidden {
+        assert!(!json(&after).contains(name.as_str()), "{name}");
+    }
+    let found: Vec<usize> = after.counts.iter().map(|count| count.found).collect();
+    assert_eq!(found[..2], [0, 0]);
+}
