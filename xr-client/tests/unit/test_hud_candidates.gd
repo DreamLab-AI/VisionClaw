@@ -2,14 +2,15 @@ extends "res://addons/gut/test.gd"
 const HeldPress := preload("res://tests/unit/held_press.gd")
 
 # Find › Questions (ADR-2282): the panel's page, driven through its buttons, against a server on
-# this machine that gives the replies of tests/fixtures/candidate_replies.json. Those are written by
-# the types of the real server (rust/src/candidates/tests.rs).
+# this machine that gives the replies of tests/candidate-replies.json at the root of the repository.
+# Those are written by the types of the real server.
 
 const TABS := "HudViewport/HudControl/Root/Tabs"
 const BODY_END := "\r\n\r\n"
 const CANARY := "planted-canary"
-const LINK := "/api/candidates/urn:visionclaw:candidate:sha256-12-0000000000aa"
-const CHAIN := "/api/candidates/urn:visionclaw:candidate:sha256-12-0000000000bb"
+const LINK := "/api/candidates/urn:visionclaw:candidate:sha256-12-000000000001"
+const CHAIN := "/api/candidates/urn:visionclaw:candidate:sha256-12-000000000002"
+const ASKED := "“heats” is not recorded between The Copper Kettle and The Moss Teapot. Should it be?"
 const LIST := "/api/candidates?limit=20"
 
 var _server: TCPServer
@@ -19,7 +20,10 @@ var _replies: Dictionary
 
 
 func before_each() -> void:
-	_replies = JSON.parse_string(FileAccess.get_file_as_string("res://tests/fixtures/candidate_replies.json"))
+	var text: String = FileAccess.get_file_as_string(ProjectSettings.globalize_path("res://").path_join("../tests/candidate-replies.json"))
+	var all: Dictionary = JSON.parse_string(text.replace("made-up-method", CANARY))
+	_replies = {"list": all["list"][0], "blind": all["blind"][0], "revealed": all["revealed"][0], "changed": all["conflicts"]["basis-changed"]}
+	_replies["changed"]["candidate"]["basis"] = "0".repeat(64)
 	_server = TCPServer.new()
 	assert_eq(_server.listen(0, "127.0.0.1"), OK)
 	_hud = (load("res://scenes/HUD.tscn") as PackedScene).instantiate()
@@ -166,7 +170,7 @@ func test_the_page_comes_under_find_and_goes_with_the_connection() -> void:
 	_hud.show_page("agents")
 	assert_does_not_have(_on_rail(), "Questions")
 	_hud.show_page("questions")
-	assert_eq(_c.question.text, "Is something missing between Moon Clay and Salt Moss?")
+	assert_eq(_c.question.text, ASKED)
 	_hud._on_connection_status(false)
 	assert_eq(_hud.active_page(), "find", "it does not leave the wearer on a page that is gone")
 	assert_eq(_on_rail(), ["By name", "Memory", "Query"])
@@ -186,7 +190,7 @@ func test_a_server_that_is_not_ready_can_be_asked_again() -> void:
 	await _answer(503, {"error": "unavailable"})
 	_hud.show_page("questions")
 	assert_eq(_c.middle.text, "Ask again")
-	assert_string_contains(_c.note.text, "cannot answer")
+	assert_string_contains(_c.note.text, "cannot be answered now")
 	assert_true(_c.next.disabled and _c.previous.disabled)
 	assert_false(_c.verdict_row.visible)
 	_c.middle.pressed.emit()
@@ -200,12 +204,12 @@ func test_a_question_is_opened_read_and_left() -> void:
 	await _open()
 	assert_string_contains(_c.label.text, "Synthetic data")
 	assert_string_contains(_c.label.text, "No method has passed its test yet.")
-	assert_eq(_c.question.text, "Is something missing between The Moon Clay and The Salt Moss?")
+	assert_eq(_c.question.text, ASKED)
 	assert_true(_c.client.question_open())
 	assert_true(_c.leaf_row.visible and _c.verdict_row.visible)
 	var of: int = _c._view["headings"].size()
-	assert_eq(_c.heading.text, "1/%d  Passage for it, 1 of 2 · The Kiln Notes" % of)
-	assert_eq(_c.leaf.text, "Moon clay cracks")
+	assert_eq(_c.heading.text, "1/%d  Passage for it, 1 of 4 · The Copper Kettle" % of)
+	assert_eq(_c.leaf.text, "Kettles heat.")
 	assert_true(_c.leaf_back.disabled)
 	for i: int in of + 2:
 		_c.leaf_on.pressed.emit()
@@ -215,6 +219,7 @@ func test_a_question_is_opened_read_and_left() -> void:
 	assert_false(_c.client.question_open(), "the marks of the last one go at once")
 	assert_eq((await _answer(404, ""))["line"], "GET " + CHAIN)
 	assert_string_contains(_c.note.text, "no longer available")
+	_c.previous.pressed.emit()
 	_c.middle.pressed.emit()
 	assert_eq((await _answer(200, _replies["blind"]))["line"], "GET " + LINK)
 	_c.middle.pressed.emit()
@@ -266,7 +271,7 @@ func test_the_first_verdict_takes_two_presses_and_a_revision_one() -> void:
 	assert_eq(sent["line"], "POST %s/verdicts" % LINK)
 	assert_eq(JSON.parse_string(sent["body"]), {"verdict": "cannot-tell", "basis": _replies["blind"]["basis"], "revision": false})
 	assert_eq(_c._view["state"], "revealed")
-	assert_eq(_c.verdicts["wrong"].text, "● Wrong", "what the server has of the wearer")
+	assert_eq(_c.verdicts["worth-pursuing"].text, "● Worth pursuing", "what the server has of the wearer")
 	assert_string_contains(_c.heading.text, "Verdicts")
 
 	_c.verdicts["already-known"].pressed.emit()
@@ -280,14 +285,15 @@ func test_the_first_verdict_takes_two_presses_and_a_revision_one() -> void:
 func test_evidence_that_changed_is_read_again_before_it_is_judged() -> void:
 	await _open()
 	_judge("wrong")
-	await _answer(409, _replies["basisChanged"])
+	await _answer(409, _replies["changed"])
 	assert_eq(_c._view["state"], "conflict")
-	assert_string_contains(_c.note.text, "nothing was stored")
+	assert_string_contains(_c.heading.text, "Your verdict was not stored")
+	assert_string_contains(_c.leaf.text, "Read it again")
 	_c.verdicts["wrong"].pressed.emit()
 	assert_null(_c.second.what, "it has to be before them for a while first")
 	_judge("wrong")
 	var sent: Dictionary = await _answer(409, {"error": "already-given"})
-	assert_eq(JSON.parse_string(sent["body"])["basis"], _replies["basisChanged"]["candidate"]["basis"])
+	assert_eq(JSON.parse_string(sent["body"])["basis"], _replies["changed"]["candidate"]["basis"])
 	assert_eq((await _answer(200, _replies["revealed"]))["line"], "GET " + LINK)
 	assert_eq(_c._view["state"], "revealed")
 
@@ -313,8 +319,8 @@ func test_leaving_the_page_forgets_a_first_press() -> void:
 func test_the_longest_texts_fit_and_the_question_is_not_cut() -> void:
 	var host: Control = _hud.get_node(TABS)
 	for word: String in ["Ash lamp and moss ", "WWWWWWWW ", "MMMMmmmm", "illi ", "名前", "Щёлочь "]:
-		var asked: Dictionary = JSON.parse_string(JSON.stringify(_replies["blind"]).replace("The Moon Clay", word.repeat(30)) \
-				.replace("The Salt Moss", word.repeat(30)).replace("Moon clay cracks", word.repeat(200)))
+		var asked: Dictionary = JSON.parse_string(JSON.stringify(_replies["blind"]).replace("The Copper Kettle", word.repeat(30)) \
+				.replace("The Moss Teapot", word.repeat(30)).replace("Kettles heat.", word.repeat(200)))
 		_connect()
 		await _answer(200, _replies["list"])
 		_hud.show_page("questions")

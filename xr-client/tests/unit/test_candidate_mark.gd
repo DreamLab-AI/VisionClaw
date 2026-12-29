@@ -16,9 +16,9 @@ func _start() -> void:
 	_client = _scene.hud.candidates.client
 	_seed(_scene)
 	_scene._vc_conn.client.ingest_text(JSON.stringify({"type": "initialGraphLoad", "nodes": [
-		{"id": 5, "label": "Moon Clay", "metadata_id": "Moon Clay"},
-		{"id": 6, "label": "Salt Moss", "metadata_id": "Salt Moss"},
-		{"id": 7, "label": "Moon Clay", "metadata_id": "Moon Clay"},
+		{"id": 5, "label": "Copper Kettle", "metadata_id": "Copper Kettle"},
+		{"id": 6, "label": "Moss Teapot", "metadata_id": "Moss Teapot"},
+		{"id": 7, "label": "Copper Kettle", "metadata_id": "Copper Kettle"},
 	], "edges": []}))
 	_step(_scene, 40)
 
@@ -33,12 +33,13 @@ func _frame(n: int = 1) -> void:
 
 # Opens the question of the fixture, as if the server had answered.
 func _ask() -> void:
-	var replies: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://tests/fixtures/candidate_replies.json"))
+	var replies: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(
+			ProjectSettings.globalize_path("res://").path_join("../tests/candidate-replies.json")))
 	_client.configure("http://127.0.0.1:9", NostrAuth.create("01".repeat(32)))
 	_client.set_connected(true)
-	_say(replies["list"])
+	_say(replies["list"][0])
 	_client.open()
-	_say(replies["blind"])
+	_say(replies["blind"][0])
 	assert_true(_client.question_open())
 
 

@@ -5,7 +5,8 @@
 
 use visionclaw_candidate::{
     CandidateBlind, CandidateId, CandidateList, CandidateListItem, CandidateReply,
-    CandidateRevealed, Question, Refusal, RefusalCode, Verdict, VerdictConflict, VerdictRequest,
+    CandidateRevealed, ConflictCode, Question, Refusal, RefusalCode, Verdict, VerdictConflict,
+    VerdictRequest,
 };
 
 /// Where the routes are, under the server's origin.
@@ -47,9 +48,9 @@ pub enum Why {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Said {
     Gone,
-    AlreadyGiven,
-    NothingToRevise,
-    EvidenceChanged,
+    /// A verdict was not stored. The reason stays until the wearer goes on, also where the question
+    /// had to be asked for again.
+    NotStored(ConflictCode),
     Refused,
     /// The server's own code for it.
     RefusedAs(RefusalCode),
@@ -266,7 +267,9 @@ impl Machine {
         if !ask || self.awaited.is_some() {
             return None;
         }
-        self.said = None;
+        if self.state == State::List {
+            self.said = None;
+        }
         Some(match self.item() {
             Some(item) => {
                 let id = item.id.clone();
@@ -425,17 +428,13 @@ impl Machine {
             (_, Some(Ok(VerdictConflict::BasisChanged { candidate })))
                 if first && candidate.id == id =>
             {
-                self.said = Some(Said::EvidenceChanged);
+                self.said = Some(Said::NotStored(ConflictCode::BasisChanged));
                 self.state = State::Conflict(*candidate);
             }
             // Everything else that conflicts is settled by looking at the question again. It may
             // be revealed now, or blind again if the verdicts were erased somewhere else.
             (_, Some(Ok(conflict))) => {
-                self.said = Some(match conflict {
-                    VerdictConflict::BasisChanged { .. } => Said::EvidenceChanged,
-                    VerdictConflict::AlreadyGiven => Said::AlreadyGiven,
-                    VerdictConflict::NothingToRevise => Said::NothingToRevise,
-                });
+                self.said = Some(Said::NotStored(conflict.code()));
                 return Some(self.ask_question(id));
             }
             (NOT_FOUND, _) => self.gone(&id),

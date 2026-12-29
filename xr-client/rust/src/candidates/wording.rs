@@ -9,16 +9,13 @@ use std::collections::HashMap;
 
 use visionclaw_candidate::{
     CandidateBlind, Claim, FindingView, PageName, PageTitle, PassageRef, PassageState, PassageView,
-    Question, Relation, SimplestMethod, Subject, VerdictView,
+    Question, RefusalCode, Relation, SimplestMethod, Subject, VerdictView, SYNTHETIC_LABEL,
 };
 
 use super::state::{Judged, Machine, Revealed, Said, State, Why};
 
 /// The label of ADR-2279, point 6.
 pub const EXPERIMENT: &str = "Experiment. No method has passed its test yet.";
-/// ADR-2282, point 1.
-pub const SYNTHETIC: &str = "Synthetic data: made-up test data.";
-
 /// Lines the page keeps for the question, at its largest text (24 px over 976 px).
 pub const QUESTION_LINES: usize = 3;
 pub const QUESTION_EMS: f32 = 38.0;
@@ -109,7 +106,7 @@ pub fn view(machine: &Machine) -> View {
             view.can_close = item.is_some();
             view.note = match (waiting, why) {
                 (true, _) => "Asking the server…",
-                (_, Why::Busy) => "The server cannot answer this now. Ask again in a while.",
+                (_, Why::Busy) => RefusalCode::Unavailable.wording(),
                 (_, Why::Lost) => "The server did not answer. Ask again to see what it has.",
                 (_, Why::NotUnderstood) => {
                     "The server's answer is not one this headset understands, so it is not shown."
@@ -166,8 +163,14 @@ pub fn view(machine: &Machine) -> View {
             otherwise(&mut view, &own);
         }
     }
+    if let Some(Said::NotStored(code)) = machine.said() {
+        if !view.leaves.is_empty() {
+            let why = paged("Your verdict was not stored", code.wording());
+            view.leaves.splice(0..0, why);
+        }
+    }
     if synthetic {
-        view.label = format!("{SYNTHETIC} {EXPERIMENT}");
+        view.label = format!("{SYNTHETIC_LABEL}. {EXPERIMENT}");
     }
     view
 }
@@ -184,11 +187,8 @@ pub fn marked(marked: usize, of: usize) -> String {
 fn said(said: Said) -> &'static str {
     match said {
         Said::Gone => "That question is no longer available.",
-        Said::AlreadyGiven => "You have already given a verdict on this question.",
-        Said::NothingToRevise => "Your earlier verdict was erased, so there is none to revise.",
-        Said::EvidenceChanged => {
-            "The evidence changed meanwhile, and nothing was stored. Read it again, then judge."
-        }
+        // Too long for the note: it has a leaf of its own, the first.
+        Said::NotStored(_) => "",
         Said::Refused => "The server refused this. Nothing was stored.",
         Said::RefusedAs(code) => code.wording(),
         Said::NoMoreNow => "No more questions can be fetched now.",
@@ -344,16 +344,10 @@ fn passage(view: &PassageView, titles: &[PageTitle]) -> (String, String) {
     };
     let text = match &view.state {
         PassageState::Shown { text } => text.trim().to_string(),
-        PassageState::PageChanged => {
-            "This page has changed since the run, so the passage is not shown.".to_string()
+        state => {
+            let why = state.not_shown().map_or("", |code| code.wording());
+            format!("{why}{address}")
         }
-        PassageState::CopyWithRun => {
-            format!(
-            "The run read a copy of this web page. The server has no copy, so the passage is not \
-             shown.{address}"
-        )
-        }
-        PassageState::NotChecked => format!("This web address was not checked.{address}"),
     };
     (from, text)
 }
@@ -403,15 +397,15 @@ fn finding(view: &FindingView) -> String {
         number(found.score)
     )];
     said.push(match &found.simplest {
-        SimplestMethod::NotChecked => {
-            "Whether a simpler method finds it too was not checked.".to_string()
-        }
-        SimplestMethod::NoneFindsIt => "No simpler method finds it.".to_string(),
         SimplestMethod::Found { method } => format!(
-            "A simpler method finds it too: {} {}.",
+            "Simplest method that also finds it: {} {}.",
             method.name.as_str(),
             method.version.as_str()
         ),
+        other => {
+            let state = other.unnamed().map_or("", |code| code.wording());
+            format!("Simplest method that also finds it: {state}")
+        }
     });
     said.push(match &found.comparison {
         None => "The method was not compared with a simpler one.".to_string(),

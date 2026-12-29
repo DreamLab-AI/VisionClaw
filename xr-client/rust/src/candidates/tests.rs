@@ -496,7 +496,9 @@ fn evidence_that_changed_is_shown_before_it_is_judged() {
     assert!(!everything(&m).contains(CANARY));
     let shown = view(&m);
     assert_eq!((shown.state, shown.own), ("conflict", ""));
-    assert!(shown.can_judge && !shown.is_revision && shown.note.contains("nothing was stored"));
+    assert!(
+        shown.can_judge && !shown.is_revision && shown.leaves[0].text.contains("verdict was not")
+    );
     let again = m.give(Verdict::Wrong).unwrap();
     let body: Value = serde_json::from_str(&again.body).unwrap();
     assert_eq!(body["basis"], json!(fresh.basis));
@@ -520,14 +522,18 @@ fn other_conflicts_are_settled_by_looking_again() {
         (
             opened(),
             r#"{"error":"already-given"}"#.to_string(),
-            Said::AlreadyGiven,
+            Said::NotStored(ConflictCode::AlreadyGiven),
         ),
         (
             judged(),
             r#"{"error":"nothing-to-revise"}"#.to_string(),
-            Said::NothingToRevise,
+            Said::NotStored(ConflictCode::NothingToRevise),
         ),
-        (judged(), changed, Said::EvidenceChanged),
+        (
+            judged(),
+            changed,
+            Said::NotStored(ConflictCode::BasisChanged),
+        ),
     ] {
         m.give(Verdict::Wrong).unwrap();
         let look = m.answered(409, &body).unwrap();
@@ -540,6 +546,10 @@ fn other_conflicts_are_settled_by_looking_again() {
         erased.answered(200, &blind_reply());
         assert!(matches!(erased.state(), State::Blind(_)));
         assert_eq!(erased.said(), Some(said));
+        assert_eq!(
+            view(&erased).leaves[0].heading,
+            "Your verdict was not stored"
+        );
     }
     let mut m = opened();
     m.give(Verdict::Wrong);
@@ -616,7 +626,7 @@ fn a_question_is_one_and_never_calls_a_link_false() {
     );
     assert_eq!(
         shown.label,
-        format!("{} {}", wording::SYNTHETIC, wording::EXPERIMENT)
+        format!("{SYNTHETIC_LABEL}. {}", wording::EXPERIMENT)
     );
     assert_eq!(
         wording::question(&chain(), &[]),
@@ -996,26 +1006,119 @@ fn ends_close_together_or_one_over_the_other_still_have_a_mark() {
     }
 }
 
-// --- the fixture the panel's tests read -------------------------------------------------
+// --- the replies that every reader is tested with ------------------------------------------
 
-/// `test_hud_candidates.gd` serves these replies, so they must be what the server's types write.
-#[test]
-fn the_replies_the_panel_is_tested_with_are_the_servers() {
-    let built = json!({
-        "list": serde_json::from_str::<Value>(&list_of(&[(LINK, link()), (CHAIN, chain())], false)).unwrap(),
-        "blind": serde_json::from_str::<Value>(&blind_reply()).unwrap(),
-        "revealed": serde_json::from_str::<Value>(&revealed_reply(vec![own(Verdict::Wrong, false)])).unwrap(),
-        "basisChanged": VerdictConflict::BasisChanged {
-            candidate: Box::new(blind_with(LINK, link(), "second run")),
-        },
-    });
+/// `tests/candidate-replies.json`, which the types themselves write (T22).
+fn examples() -> Value {
     let path = concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../tests/fixtures/candidate_replies.json"
+        "/../../tests/candidate-replies.json"
     );
-    if std::env::var_os("WRITE_FIXTURES").is_some() {
-        std::fs::write(path, serde_json::to_string_pretty(&built).unwrap() + "\n").unwrap();
+    serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+}
+
+/// A machine that has just asked for the question `id`.
+fn asking_for(id: &str) -> Machine {
+    let mut m = Machine::default();
+    m.connected();
+    m.answered(200, &list_of(&[(id, link())], false));
+    m.open_item().unwrap();
+    m
+}
+
+fn id_in(reply: &Value) -> &str {
+    reply["id"].as_str().unwrap()
+}
+
+#[test]
+fn every_example_of_a_reply_is_read() {
+    let all = examples();
+    for list in all["list"].as_array().unwrap() {
+        let mut m = Machine::default();
+        m.connected();
+        m.answered(200, &list.to_string());
+        assert_eq!(*m.state(), State::List);
+        let first = list["items"].get(0).map(id_in);
+        assert_eq!(m.item().map(|i| i.id.as_str()), first);
+        assert_eq!(m.has_next(), list["more"] == true);
+        assert_eq!(view(&m).question.is_empty(), first.is_none());
     }
-    let kept: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
-    assert_eq!(kept, built, "write it anew with WRITE_FIXTURES=1");
+    for (part, name) in [("blind", "blind"), ("revealed", "revealed")] {
+        for reply in all[part].as_array().unwrap() {
+            let mut newer = reply.clone();
+            newer["added later"] = json!({ "x": 1 });
+            let mut m = asking_for(id_in(reply));
+            m.answered(200, &newer.to_string());
+            let shown = view(&m);
+            assert_eq!(shown.state, name);
+            assert_eq!(
+                shown.label.contains(SYNTHETIC_LABEL),
+                reply["synthetic"] == true
+            );
+            let texts = shown
+                .leaves
+                .iter()
+                .map(|l| &l.text)
+                .chain([&shown.question]);
+            for text in texts {
+                assert!(!text.is_empty() && !text.contains(['{', '}']), "{text}");
+            }
+        }
+    }
+    let mut unknown = all["blind"][0].clone();
+    unknown["question"]["kind"] = json!("same-shape");
+    let mut m = asking_for(id_in(&unknown));
+    m.answered(200, &unknown.to_string());
+    assert_eq!(*m.state(), State::Unavailable(Why::NotUnderstood));
+}
+
+#[test]
+fn every_example_of_a_refusal_is_read() {
+    let all = examples();
+    let blind = &all["blind"][0];
+    let judging = || {
+        let mut m = asking_for(id_in(blind));
+        m.answered(200, &blind.to_string());
+        m.give(Verdict::Wrong).unwrap();
+        m
+    };
+    for (code, conflict) in all["conflicts"].as_object().unwrap() {
+        let mut m = judging();
+        let next = m.answered(409, &conflict.to_string());
+        assert_eq!(m.said(), Some(Said::NotStored(code.parse().unwrap())));
+        // The new evidence comes with it. For the others the question is asked for again.
+        assert_eq!(next.is_none(), code == "basis-changed");
+        assert_eq!(
+            view(&m).state,
+            if next.is_none() { "conflict" } else { "list" }
+        );
+    }
+    for (code, refusal) in all["refusals"].as_object().unwrap() {
+        let mut m = judging();
+        m.answered(422, &refusal.to_string());
+        let code: RefusalCode = code.parse().unwrap();
+        assert_eq!(m.said(), Some(Said::RefusedAs(code)));
+        assert_eq!(view(&m).note, code.wording());
+    }
+}
+
+#[test]
+fn no_blind_example_keeps_what_is_planted_in_it() {
+    let all = examples();
+    let hidden = all["revealed"][0]
+        .to_string()
+        .replace("made-up-method", CANARY);
+    let hidden: Value = serde_json::from_str(&hidden).unwrap();
+    for reply in all["blind"].as_array().unwrap() {
+        let mut planted = reply.clone();
+        for key in REVEALED_ONLY_KEYS {
+            planted[*key] = hidden[*key].clone();
+        }
+        assert!(planted.to_string().contains(CANARY));
+        let (mut with, mut without) = (asking_for(id_in(reply)), asking_for(id_in(reply)));
+        with.answered(200, &planted.to_string());
+        without.answered(200, &reply.to_string());
+        assert_eq!(everything(&with), everything(&without), "not a trace");
+        assert!(!everything(&with).contains(CANARY));
+    }
 }
