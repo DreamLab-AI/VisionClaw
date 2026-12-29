@@ -1,0 +1,377 @@
+{
+  "basisChanged": {
+    "candidate": {
+      "basis": "791d43e21f7b8031e0a268cf4fef3379cea793a242094611c76b486ad3dd3150",
+      "counter": [
+        {
+          "code": "joined-by-hubs",
+          "pages": [
+            "Ash Lamp"
+          ]
+        }
+      ],
+      "disproof": [],
+      "id": "urn:visionclaw:candidate:sha256-12-0000000000aa",
+      "missing": [
+        "url-not-checked",
+        "no-disproof"
+      ],
+      "pages": [
+        {
+          "page": "Ash Lamp",
+          "title": "The Ash Lamp"
+        },
+        {
+          "page": "Kiln Notes",
+          "title": "The Kiln Notes"
+        },
+        {
+          "page": "Moon Clay",
+          "title": "The Moon Clay"
+        },
+        {
+          "page": "Rewritten",
+          "title": "The Rewritten"
+        },
+        {
+          "page": "Salt Moss",
+          "title": "The Salt Moss"
+        }
+      ],
+      "passagesAgainst": [
+        {
+          "reference": {
+            "url": "https://example.org/clay"
+          },
+          "state": {
+            "status": "not-checked"
+          }
+        }
+      ],
+      "passagesFor": [
+        {
+          "reference": {
+            "contentDigest": "b8355fbb30a1b9a692318858881f35ea0510e8bd3dfeb1a56693894af2a0d2d0",
+            "location": {
+              "end": 9,
+              "start": 0
+            },
+            "page": "Kiln Notes"
+          },
+          "state": {
+            "status": "shown",
+            "text": "Moon clay cracks"
+          }
+        },
+        {
+          "reference": {
+            "contentDigest": "b8355fbb30a1b9a692318858881f35ea0510e8bd3dfeb1a56693894af2a0d2d0",
+            "location": {
+              "end": 9,
+              "start": 0
+            },
+            "page": "Rewritten"
+          },
+          "state": {
+            "status": "page-changed"
+          }
+        }
+      ],
+      "paths": [
+        [
+          {
+            "from": "Moon Clay",
+            "relation": "fired-in",
+            "to": "Ash Lamp"
+          }
+        ]
+      ],
+      "question": {
+        "kind": "missing-link",
+        "pages": [
+          "Moon Clay",
+          "Salt Moss"
+        ],
+        "relation": {
+          "name": "unstated",
+          "symmetric": true
+        }
+      },
+      "synthetic": true,
+      "wording": "link-unstated"
+    },
+    "error": "basis-changed"
+  },
+  "blind": {
+    "basis": "7d48a58261da7384cdc61ebe4735a8664ac5cdc8abb9d0cdcfa3e77cff58e7de",
+    "counter": [
+      {
+        "code": "joined-by-hubs",
+        "pages": [
+          "Ash Lamp"
+        ]
+      }
+    ],
+    "disproof": [],
+    "id": "urn:visionclaw:candidate:sha256-12-0000000000aa",
+    "missing": [
+      "url-not-checked",
+      "no-disproof"
+    ],
+    "pages": [
+      {
+        "page": "Ash Lamp",
+        "title": "The Ash Lamp"
+      },
+      {
+        "page": "Kiln Notes",
+        "title": "The Kiln Notes"
+      },
+      {
+        "page": "Moon Clay",
+        "title": "The Moon Clay"
+      },
+      {
+        "page": "Rewritten",
+        "title": "The Rewritten"
+      },
+      {
+        "page": "Salt Moss",
+        "title": "The Salt Moss"
+      }
+    ],
+    "passagesAgainst": [
+      {
+        "reference": {
+          "url": "https://example.org/clay"
+        },
+        "state": {
+          "status": "not-checked"
+        }
+      }
+    ],
+    "passagesFor": [
+      {
+        "reference": {
+          "contentDigest": "b8355fbb30a1b9a692318858881f35ea0510e8bd3dfeb1a56693894af2a0d2d0",
+          "location": {
+            "end": 9,
+            "start": 0
+          },
+          "page": "Kiln Notes"
+        },
+        "state": {
+          "status": "shown",
+          "text": "Moon clay cracks"
+        }
+      },
+      {
+        "reference": {
+          "contentDigest": "b8355fbb30a1b9a692318858881f35ea0510e8bd3dfeb1a56693894af2a0d2d0",
+          "location": {
+            "end": 9,
+            "start": 0
+          },
+          "page": "Rewritten"
+        },
+        "state": {
+          "status": "page-changed"
+        }
+      }
+    ],
+    "paths": [
+      [
+        {
+          "from": "Moon Clay",
+          "relation": "fired-in",
+          "to": "Ash Lamp"
+        }
+      ]
+    ],
+    "question": {
+      "kind": "missing-link",
+      "pages": [
+        "Moon Clay",
+        "Salt Moss"
+      ],
+      "relation": {
+        "name": "unstated",
+        "symmetric": true
+      }
+    },
+    "synthetic": true,
+    "view": "blind",
+    "wording": "link-unstated"
+  },
+  "list": {
+    "items": [
+      {
+        "id": "urn:visionclaw:candidate:sha256-12-0000000000aa",
+        "pages": [],
+        "question": {
+          "kind": "missing-link",
+          "pages": [
+            "Moon Clay",
+            "Salt Moss"
+          ],
+          "relation": {
+            "name": "unstated",
+            "symmetric": true
+          }
+        },
+        "synthetic": true,
+        "wording": "link-unstated"
+      },
+      {
+        "id": "urn:visionclaw:candidate:sha256-12-0000000000bb",
+        "pages": [],
+        "question": {
+          "kind": "open-chain",
+          "pages": [
+            "Moon Clay",
+            "Ash Lamp",
+            "Salt Moss"
+          ],
+          "relation": {
+            "name": "depends-on",
+            "symmetric": false
+          }
+        },
+        "synthetic": true,
+        "wording": "chain-named"
+      }
+    ],
+    "more": false
+  },
+  "revealed": {
+    "basis": "7d48a58261da7384cdc61ebe4735a8664ac5cdc8abb9d0cdcfa3e77cff58e7de",
+    "counter": [
+      {
+        "code": "joined-by-hubs",
+        "pages": [
+          "Ash Lamp"
+        ]
+      }
+    ],
+    "disproof": [],
+    "findings": [
+      {
+        "finding": {
+          "comparison": null,
+          "novelty": "D4",
+          "score": 0.625,
+          "simplest": {
+            "status": "none-finds-it"
+          }
+        },
+        "generation": "invented-1",
+        "method": {
+          "name": "planted-canary",
+          "version": "7"
+        }
+      }
+    ],
+    "id": "urn:visionclaw:candidate:sha256-12-0000000000aa",
+    "missing": [
+      "url-not-checked",
+      "no-disproof"
+    ],
+    "pages": [
+      {
+        "page": "Ash Lamp",
+        "title": "The Ash Lamp"
+      },
+      {
+        "page": "Kiln Notes",
+        "title": "The Kiln Notes"
+      },
+      {
+        "page": "Moon Clay",
+        "title": "The Moon Clay"
+      },
+      {
+        "page": "Rewritten",
+        "title": "The Rewritten"
+      },
+      {
+        "page": "Salt Moss",
+        "title": "The Salt Moss"
+      }
+    ],
+    "passagesAgainst": [
+      {
+        "reference": {
+          "url": "https://example.org/clay"
+        },
+        "state": {
+          "status": "not-checked"
+        }
+      }
+    ],
+    "passagesFor": [
+      {
+        "reference": {
+          "contentDigest": "b8355fbb30a1b9a692318858881f35ea0510e8bd3dfeb1a56693894af2a0d2d0",
+          "location": {
+            "end": 9,
+            "start": 0
+          },
+          "page": "Kiln Notes"
+        },
+        "state": {
+          "status": "shown",
+          "text": "Moon clay cracks"
+        }
+      },
+      {
+        "reference": {
+          "contentDigest": "b8355fbb30a1b9a692318858881f35ea0510e8bd3dfeb1a56693894af2a0d2d0",
+          "location": {
+            "end": 9,
+            "start": 0
+          },
+          "page": "Rewritten"
+        },
+        "state": {
+          "status": "page-changed"
+        }
+      }
+    ],
+    "paths": [
+      [
+        {
+          "from": "Moon Clay",
+          "relation": "fired-in",
+          "to": "Ash Lamp"
+        }
+      ]
+    ],
+    "question": {
+      "kind": "missing-link",
+      "pages": [
+        "Moon Clay",
+        "Salt Moss"
+      ],
+      "relation": {
+        "name": "unstated",
+        "symmetric": true
+      }
+    },
+    "synthetic": true,
+    "verdictRemoved": false,
+    "verdicts": [
+      {
+        "author": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "generation": "invented-1",
+        "givenAt": 1798416000,
+        "inRoom": false,
+        "own": true,
+        "revision": false,
+        "stale": false,
+        "verdict": "wrong"
+      }
+    ],
+    "view": "revealed",
+    "wording": "link-unstated"
+  }
+}

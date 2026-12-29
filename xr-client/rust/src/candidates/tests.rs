@@ -1,0 +1,1001 @@
+//! The questions without Godot: every transition, what stays hidden, the words, and the mark.
+
+use serde_json::{json, Value};
+use visionclaw_candidate::*;
+
+use super::mark::*;
+use super::state::*;
+use super::wording::{self, view, View, LEAF_LINES, QUESTION_LINES};
+use crate::render_store::RenderStore;
+
+/// Planted wherever a method, a score or somebody's verdict could show through.
+const CANARY: &str = "planted-canary";
+const LINK: &str = "urn:visionclaw:candidate:sha256-12-0000000000aa";
+const CHAIN: &str = "urn:visionclaw:candidate:sha256-12-0000000000bb";
+const LATER: &str = "urn:visionclaw:candidate:sha256-12-0000000000cc";
+
+fn page(name: &str) -> PageName {
+    PageName::new(name).unwrap()
+}
+
+fn relation(name: &str) -> RelationName {
+    RelationName::new(name).unwrap()
+}
+
+fn link() -> Question {
+    Question::missing_link(page("Moon Clay"), page("Salt Moss"), Relation::Unstated).unwrap()
+}
+
+fn chain() -> Question {
+    let asked = Relation::Directed(relation("depends-on"));
+    Question::open_chain(
+        page("Moon Clay"),
+        page("Ash Lamp"),
+        page("Salt Moss"),
+        asked,
+    )
+    .unwrap()
+}
+
+fn evidence() -> Evidence {
+    let excerpt = Excerpt::of(b"Moon clay cracks.", ByteRange::new(0, 9).unwrap()).unwrap();
+    let of = |name| PassageRef::Page {
+        page: page(name),
+        excerpt,
+    };
+    Evidence {
+        paths: vec![Path::new(vec![RecordedLink {
+            from: page("Moon Clay"),
+            relation: relation("fired-in"),
+            to: page("Ash Lamp"),
+        }])
+        .unwrap()],
+        passages_for: vec![of("Kiln Notes"), of("Rewritten")],
+        passages_against: vec![PassageRef::Url {
+            url: WebUrl::new("https://example.org/clay").unwrap(),
+            excerpt: None,
+        }],
+        counter: vec![CounterNote {
+            code: CounterCode::JoinedByHubs,
+            pages: vec![page("Ash Lamp")],
+        }],
+        disproof: vec![],
+    }
+}
+
+fn blind_with(id: &str, question: Question, basis: &str) -> CandidateBlind {
+    CandidateBlind::new(
+        CandidateId::new(id).unwrap(),
+        Sha256Digest::of(basis.as_bytes()),
+        true,
+        question,
+        evidence(),
+        |page| format!("The {page}"),
+        |page, _| (page.as_str() != "Rewritten").then(|| "Moon clay cracks".to_string()),
+    )
+}
+
+fn blind() -> CandidateBlind {
+    blind_with(LINK, link(), "first run")
+}
+
+fn own(verdict: Verdict, revision: bool) -> VerdictView {
+    VerdictView {
+        author: PublicKey::new("a".repeat(64)).unwrap(),
+        own: true,
+        verdict,
+        revision,
+        in_room: false,
+        stale: false,
+        generation: Token::new("invented-1").unwrap(),
+        given_at: 1_798_416_000 + u64::from(revision),
+    }
+}
+
+fn revealed(verdicts: Vec<VerdictView>) -> CandidateRevealed {
+    CandidateRevealed {
+        candidate: blind(),
+        findings: vec![FindingView {
+            method: MethodRef {
+                name: Token::new(CANARY).unwrap(),
+                version: Token::new("7").unwrap(),
+            },
+            generation: Token::new("invented-1").unwrap(),
+            finding: Finding {
+                score: 0.625,
+                simplest: SimplestMethod::NoneFindsIt,
+                comparison: None,
+                novelty: Some(Novelty::D4),
+            },
+        }],
+        verdicts,
+        verdict_removed: false,
+    }
+}
+
+fn text(value: &impl serde::Serialize) -> String {
+    serde_json::to_string(value).unwrap()
+}
+
+fn blind_reply() -> String {
+    text(&CandidateReply::Blind(blind()))
+}
+
+fn revealed_reply(verdicts: Vec<VerdictView>) -> String {
+    text(&CandidateReply::Revealed(revealed(verdicts)))
+}
+
+fn list_of(asked: &[(&str, Question)], more: bool) -> String {
+    let items = asked.iter().map(|(id, question)| CandidateListItem {
+        id: CandidateId::new(*id).unwrap(),
+        synthetic: true,
+        wording: question.code(),
+        pages: vec![],
+        question: question.clone(),
+    });
+    text(&CandidateList {
+        items: items.collect(),
+        more,
+    })
+}
+
+fn listed() -> Machine {
+    let mut m = Machine::default();
+    m.connected();
+    assert_eq!(
+        m.answered(200, &list_of(&[(LINK, link()), (CHAIN, chain())], false)),
+        None
+    );
+    m
+}
+
+fn opened() -> Machine {
+    let mut m = listed();
+    m.open_item().unwrap();
+    m.answered(200, &blind_reply());
+    assert!(matches!(m.state(), State::Blind(_)));
+    m
+}
+
+fn judged() -> Machine {
+    let mut m = opened();
+    m.give(Verdict::Wrong).unwrap();
+    m.answered(200, &revealed_reply(vec![own(Verdict::Wrong, false)]));
+    assert!(matches!(m.state(), State::Revealed(_)));
+    m
+}
+
+/// All that a script could read, and all that the machine holds.
+fn everything(m: &Machine) -> String {
+    format!("{:?} {m:?}", view(m))
+}
+
+// --- the feature is there, or it is not ------------------------------------------------
+
+#[test]
+fn a_connection_is_asked_once_and_no_feature_shows_nothing() {
+    let html = "<!doctype html><title>Something else</title>";
+    for (status, body) in [
+        (404, ""),
+        (403, ""),
+        (401, r#"{"error":"unauthorised"}"#),
+        (500, ""),
+        (0, ""),
+        (200, html),
+        (200, "{}"),
+        (503, html),
+        (503, r#"{"error":"something-else"}"#),
+    ] {
+        let mut m = Machine::default();
+        let asked = m.connected();
+        assert_eq!(
+            (asked.method, asked.path.as_str()),
+            ("GET", "/api/candidates?limit=20")
+        );
+        assert_eq!(asked.body, "");
+        assert_eq!(
+            view(&m).state,
+            "absent",
+            "nothing is shown while it is not known"
+        );
+        assert_eq!(m.answered(status, body), None, "it is not asked again");
+        assert_eq!(*m.state(), State::Absent, "{status} {body}");
+        let shown = View {
+            state: "absent",
+            ..View::default()
+        };
+        assert_eq!(view(&m), shown, "no word, no control");
+        for request in [
+            m.again(),
+            m.step(true),
+            m.step(false),
+            m.open_item(),
+            m.give(Verdict::Wrong),
+        ] {
+            assert_eq!(request, None);
+        }
+    }
+}
+
+#[test]
+fn a_server_that_is_not_ready_says_so_and_is_asked_again_on_demand() {
+    let mut m = Machine::default();
+    m.connected();
+    m.answered(503, r#"{"error":"unavailable"}"#);
+    assert_eq!(*m.state(), State::Unavailable(Why::Busy));
+    let shown = view(&m);
+    assert!(shown.can_ask_again && !shown.can_next && !shown.can_open && !shown.can_close);
+    assert_eq!(m.again().unwrap().path, "/api/candidates?limit=20");
+    assert_eq!(m.again(), None, "one request at a time");
+    m.answered(0, "");
+    assert_eq!(*m.state(), State::Unavailable(Why::Lost));
+    m.again().unwrap();
+    m.answered(200, &list_of(&[(LINK, link())], false));
+    assert_eq!(*m.state(), State::List);
+    // The feature may also be gone by then.
+    let mut m = Machine::default();
+    m.connected();
+    m.answered(503, r#"{"error":"unavailable"}"#);
+    m.again();
+    m.answered(404, "");
+    assert_eq!(*m.state(), State::Absent);
+}
+
+#[test]
+fn a_list_with_an_unknown_kind_is_not_shown_half() {
+    let mut list: Value = serde_json::from_str(&list_of(&[(LINK, link())], false)).unwrap();
+    list["items"][0]["question"]["kind"] = json!(CANARY);
+    let mut m = Machine::default();
+    m.connected();
+    m.answered(200, &list.to_string());
+    assert_eq!(*m.state(), State::Unavailable(Why::NotUnderstood));
+    assert!(!everything(&m).contains(CANARY));
+}
+
+#[test]
+fn an_empty_list_can_be_asked_for_again() {
+    let mut m = Machine::default();
+    m.connected();
+    m.answered(200, &list_of(&[], false));
+    let shown = view(&m);
+    assert_eq!((shown.state, shown.question.as_str()), ("list", ""));
+    assert!(shown.can_ask_again && !shown.can_open);
+    assert!(m.again().is_some());
+}
+
+#[test]
+fn a_lost_connection_forgets_everything() {
+    let mut m = judged();
+    m.disconnected();
+    assert_eq!(*m.state(), State::Absent);
+    assert!(!everything(&m).contains(CANARY));
+    assert_eq!(m.answered(200, &blind_reply()), None);
+    assert_eq!(*m.state(), State::Absent, "an answer that nobody waits for");
+}
+
+// --- the list -------------------------------------------------------------------------
+
+#[test]
+fn next_and_previous_go_through_the_list_and_fetch_more_of_it() {
+    let mut m = Machine::default();
+    m.connected();
+    m.answered(200, &list_of(&[(LINK, link()), (CHAIN, chain())], true));
+    assert!(!m.has_previous() && m.has_next());
+    assert_eq!(m.step(false), None);
+    assert_eq!(m.step(true), None, "it is here already");
+    assert_eq!((m.at(), view(&m).place.as_str()), (1, "Question 2"));
+    let more = m.step(true).unwrap();
+    assert_eq!(more.path, format!("/api/candidates?after={CHAIN}&limit=20"));
+    assert_eq!(m.step(true), None, "not twice");
+    // One of them moved to the next page meanwhile.
+    m.answered(200, &list_of(&[(CHAIN, chain()), (LATER, link())], false));
+    assert_eq!((m.at(), m.has_next(), m.has_previous()), (2, false, true));
+    assert_eq!(m.item().unwrap().id.as_str(), LATER);
+    m.step(false);
+    assert_eq!(m.at(), 1);
+}
+
+#[test]
+fn a_next_page_that_does_not_come_leaves_the_list() {
+    for (status, body) in [(503, r#"{"error":"unavailable"}"#), (0, ""), (200, "[]")] {
+        let mut m = Machine::default();
+        m.connected();
+        m.answered(200, &list_of(&[(LINK, link())], true));
+        m.step(true).unwrap();
+        m.answered(status, body);
+        assert_eq!((m.state(), m.at()), (&State::List, 0));
+        assert_eq!(m.said(), Some(Said::NoMoreNow));
+        assert!(m.has_next(), "it can be tried again");
+    }
+    let mut m = Machine::default();
+    m.connected();
+    m.answered(200, &list_of(&[(LINK, link())], true));
+    m.step(true).unwrap();
+    m.answered(404, "");
+    assert_eq!(*m.state(), State::Absent, "the role went");
+}
+
+#[test]
+fn from_an_open_question_the_next_one_is_opened() {
+    let mut m = opened();
+    let asked = m.step(true).unwrap();
+    assert_eq!(asked.path, format!("/api/candidates/{CHAIN}"));
+    assert_eq!(
+        m.open_question(),
+        None,
+        "the mark of the last one goes at once"
+    );
+    // Back before the answer: the first is opened instead, and nothing of the second is kept.
+    let asked = m.step(false).unwrap();
+    assert_eq!(asked.path, format!("/api/candidates/{LINK}"));
+    m.answered(200, &blind_reply());
+    assert_eq!(m.open_question(), Some(&link()));
+    m.close();
+    assert_eq!((m.state(), m.open_question()), (&State::List, None));
+}
+
+#[test]
+fn a_question_that_is_gone_leaves_the_list() {
+    for status in [404, 403] {
+        let mut m = listed();
+        m.open_item();
+        m.answered(status, "");
+        assert_eq!((m.state(), m.said()), (&State::List, Some(Said::Gone)));
+        assert_eq!(m.item().unwrap().id.as_str(), CHAIN);
+        m.open_item();
+        m.answered(status, "");
+        assert_eq!(m.item(), None);
+        assert!(view(&m).can_ask_again);
+    }
+}
+
+#[test]
+fn a_question_that_cannot_be_shown_can_be_asked_for_again_or_left() {
+    let other = text(&CandidateReply::Blind(blind_with(CHAIN, chain(), "x")));
+    for (status, body, why) in [
+        (503, r#"{"error":"unavailable"}"#, Why::Busy),
+        (0, "", Why::Lost),
+        (500, "", Why::NotUnderstood),
+        (200, "{", Why::NotUnderstood),
+        (200, other.as_str(), Why::NotUnderstood),
+    ] {
+        let mut m = listed();
+        m.open_item();
+        m.answered(status, body);
+        assert_eq!(*m.state(), State::Unavailable(why), "{status} {body}");
+        assert!(m.has_next() && view(&m).can_close);
+        assert_eq!(m.again().unwrap().path, format!("/api/candidates/{LINK}"));
+        m.answered(200, &blind_reply());
+        assert!(matches!(m.state(), State::Blind(_)));
+    }
+}
+
+// --- blindness ------------------------------------------------------------------------
+
+#[test]
+fn nothing_hidden_that_a_blind_reply_carries_is_kept() {
+    let mut reply: Value = serde_json::from_str(&blind_reply()).unwrap();
+    let hidden: Value =
+        serde_json::from_str(&revealed_reply(vec![own(Verdict::Wrong, false)])).unwrap();
+    for key in REVEALED_ONLY_KEYS {
+        reply[*key] = hidden[*key].clone();
+    }
+    reply["method"] = json!(CANARY);
+    reply["question"]["score"] = json!(CANARY);
+    reply["passagesFor"][0]["foundBy"] = json!(CANARY);
+    assert!(reply.to_string().matches(CANARY).count() >= 4);
+    let mut m = listed();
+    m.open_item();
+    m.answered(200, &reply.to_string());
+    assert!(matches!(m.state(), State::Blind(_)));
+    assert!(!everything(&m).contains(CANARY));
+    assert_eq!(view(&m).own, "");
+    // Nor while the verdict is on its way.
+    m.give(Verdict::Wrong);
+    assert!(!everything(&m).contains(CANARY));
+}
+
+#[test]
+fn a_revealed_reply_without_an_own_verdict_is_not_shown() {
+    let somebody = VerdictView {
+        own: false,
+        ..own(Verdict::Wrong, false)
+    };
+    for verdicts in [vec![], vec![somebody]] {
+        assert_eq!(
+            Revealed::after_own_verdict(revealed(verdicts.clone())),
+            None
+        );
+        let mut m = listed();
+        m.open_item();
+        m.answered(200, &revealed_reply(verdicts.clone()));
+        assert_eq!(*m.state(), State::Unavailable(Why::NotUnderstood));
+        assert!(!everything(&m).contains(CANARY));
+        let mut m = opened();
+        m.give(Verdict::Wrong);
+        m.answered(200, &revealed_reply(verdicts));
+        assert_eq!(*m.state(), State::Unavailable(Why::NotUnderstood));
+        assert!(!everything(&m).contains(CANARY));
+    }
+}
+
+#[test]
+fn what_is_not_understood_is_not_quoted() {
+    let mut reply: Value = serde_json::from_str(&blind_reply()).unwrap();
+    reply["missing"] = json!([CANARY]);
+    let mut m = listed();
+    m.open_item();
+    m.answered(200, &reply.to_string());
+    assert_eq!(*m.state(), State::Unavailable(Why::NotUnderstood));
+    assert!(!everything(&m).contains(CANARY));
+}
+
+// --- the verdict ----------------------------------------------------------------------
+
+#[test]
+fn the_first_verdict_is_sent_blind_and_reveals() {
+    let mut m = opened();
+    assert_eq!(m.first_verdict(), Some(true));
+    let sent = m.give(Verdict::CannotTell).unwrap();
+    assert_eq!(
+        (sent.method, sent.path),
+        ("POST", format!("/api/candidates/{LINK}/verdicts"))
+    );
+    let body: Value = serde_json::from_str(&sent.body).unwrap();
+    let expected = json!({ "verdict": "cannot-tell", "basis": blind().basis, "revision": false });
+    assert_eq!(body, expected, "and no room");
+    let shown = view(&m);
+    assert_eq!((shown.state, shown.own), ("pending", "cannot-tell"));
+    assert!(!shown.can_judge && !shown.can_next && !shown.can_previous && !shown.can_close);
+    assert_eq!(m.open_question(), Some(&link()), "the mark stays");
+    assert_eq!((m.give(Verdict::Wrong), m.step(true)), (None, None));
+    m.close();
+    assert_eq!(view(&m).state, "pending");
+
+    m.answered(200, &revealed_reply(vec![own(Verdict::CannotTell, false)]));
+    let shown = view(&m);
+    assert_eq!((shown.state, shown.own), ("revealed", "cannot-tell"));
+    assert!(shown.can_judge && shown.is_revision);
+    assert_eq!(shown.leaves[0].heading, "Verdicts");
+    assert_eq!(shown.leaves[0].text, "You: Cannot tell.");
+    assert!(shown.leaves[1].text.contains(CANARY), "now it may be seen");
+}
+
+#[test]
+fn a_revision_says_that_it_is_one() {
+    let mut m = judged();
+    let sent = m.give(Verdict::AlreadyKnown).unwrap();
+    let body: Value = serde_json::from_str(&sent.body).unwrap();
+    assert_eq!(body["revision"], true);
+    assert_eq!(view(&m).state, "pending");
+    let both = vec![own(Verdict::Wrong, false), own(Verdict::AlreadyKnown, true)];
+    m.answered(200, &revealed_reply(both));
+    assert_eq!(view(&m).own, "already-known");
+}
+
+#[test]
+fn a_question_judged_before_opens_revealed() {
+    let mut m = listed();
+    m.open_item();
+    m.answered(200, &revealed_reply(vec![own(Verdict::Wrong, false)]));
+    assert_eq!(view(&m).state, "revealed");
+}
+
+#[test]
+fn evidence_that_changed_is_shown_before_it_is_judged() {
+    let fresh = blind_with(LINK, link(), "second run");
+    let conflict = text(&VerdictConflict::BasisChanged {
+        candidate: Box::new(fresh.clone()),
+    });
+    let mut planted: Value = serde_json::from_str(&conflict).unwrap();
+    planted["candidate"]["findings"] = json!([CANARY]);
+    let mut m = opened();
+    m.give(Verdict::Wrong);
+    assert_eq!(m.answered(409, &planted.to_string()), None);
+    assert_eq!(*m.state(), State::Conflict(fresh.clone()));
+    assert!(!everything(&m).contains(CANARY));
+    let shown = view(&m);
+    assert_eq!((shown.state, shown.own), ("conflict", ""));
+    assert!(shown.can_judge && !shown.is_revision && shown.note.contains("nothing was stored"));
+    let again = m.give(Verdict::Wrong).unwrap();
+    let body: Value = serde_json::from_str(&again.body).unwrap();
+    assert_eq!(body["basis"], json!(fresh.basis));
+
+    // A conflict about another question is none.
+    let other = blind_with(CHAIN, chain(), "x");
+    let mut m = opened();
+    m.give(Verdict::Wrong);
+    let other = text(&VerdictConflict::BasisChanged {
+        candidate: Box::new(other),
+    });
+    assert!(m.answered(409, &other).is_some(), "it looks again");
+}
+
+#[test]
+fn other_conflicts_are_settled_by_looking_again() {
+    let changed = text(&VerdictConflict::BasisChanged {
+        candidate: Box::new(blind_with(LINK, link(), "second run")),
+    });
+    for (mut m, body, said) in [
+        (
+            opened(),
+            r#"{"error":"already-given"}"#.to_string(),
+            Said::AlreadyGiven,
+        ),
+        (
+            judged(),
+            r#"{"error":"nothing-to-revise"}"#.to_string(),
+            Said::NothingToRevise,
+        ),
+        (judged(), changed, Said::EvidenceChanged),
+    ] {
+        m.give(Verdict::Wrong).unwrap();
+        let look = m.answered(409, &body).unwrap();
+        assert_eq!(
+            (look.method, look.path),
+            ("GET", format!("/api/candidates/{LINK}"))
+        );
+        assert!(!everything(&m).contains(CANARY));
+        let mut erased = m;
+        erased.answered(200, &blind_reply());
+        assert!(matches!(erased.state(), State::Blind(_)));
+        assert_eq!(erased.said(), Some(said));
+    }
+    let mut m = opened();
+    m.give(Verdict::Wrong);
+    m.answered(409, "{}");
+    assert_eq!(*m.state(), State::Unavailable(Why::NotUnderstood));
+}
+
+#[test]
+fn a_refused_verdict_leaves_the_question_as_it_was() {
+    let refused = |code: &str| json!({ "error": code }).to_string();
+    for (status, body, said) in [
+        (
+            401,
+            refused("body-not-signed"),
+            Said::RefusedAs(RefusalCode::BodyNotSigned),
+        ),
+        (401, String::new(), Said::Refused),
+        (
+            403,
+            refused("not-in-room"),
+            Said::RefusedAs(RefusalCode::NotInRoom),
+        ),
+        (
+            413,
+            refused("too-large"),
+            Said::RefusedAs(RefusalCode::TooLarge),
+        ),
+        (
+            422,
+            refused("not-understood"),
+            Said::RefusedAs(RefusalCode::NotUnderstood),
+        ),
+    ] {
+        for (mut m, name) in [(opened(), "blind"), (judged(), "revealed")] {
+            m.give(Verdict::Wrong);
+            assert_eq!(m.answered(status, &body), None);
+            assert_eq!((view(&m).state, m.said()), (name, Some(said)));
+            assert!(view(&m).can_judge);
+        }
+    }
+}
+
+#[test]
+fn a_verdict_whose_fate_is_unknown_is_looked_up() {
+    for (status, body, why) in [
+        (0, "", Why::Lost),
+        (503, r#"{"error":"unavailable"}"#, Why::Busy),
+        (500, "", Why::NotUnderstood),
+        (200, "", Why::NotUnderstood),
+    ] {
+        let mut m = opened();
+        m.give(Verdict::Wrong);
+        m.answered(status, body);
+        assert_eq!(*m.state(), State::Unavailable(why));
+        assert_eq!(m.again().unwrap().path, format!("/api/candidates/{LINK}"));
+        m.answered(200, &revealed_reply(vec![own(Verdict::Wrong, false)]));
+        assert_eq!(view(&m).state, "revealed");
+    }
+    let mut m = opened();
+    m.give(Verdict::Wrong);
+    m.answered(404, "");
+    assert_eq!((m.state(), m.said()), (&State::List, Some(Said::Gone)));
+}
+
+// --- the words ------------------------------------------------------------------------
+
+#[test]
+fn a_question_is_one_and_never_calls_a_link_false() {
+    let m = opened();
+    let shown = view(&m);
+    assert_eq!(
+        shown.question,
+        "Is something missing between The Moon Clay and The Salt Moss?"
+    );
+    assert_eq!(
+        shown.label,
+        format!("{} {}", wording::SYNTHETIC, wording::EXPERIMENT)
+    );
+    assert_eq!(
+        wording::question(&chain(), &[]),
+        "Ash Lamp is linked with Moon Clay and with Salt Moss. \u{201c}depends on\u{201d} is not \
+         recorded between Moon Clay and Salt Moss. Should it be?"
+    );
+    let claim = Claim::Relation {
+        subject: page("Moon Clay"),
+        relation: Relation::Directed(relation("requires")),
+        object: page("Salt Moss"),
+    };
+    let asked = Question::conflicting_evidence([page("Kiln Notes")], claim).unwrap();
+    assert_eq!(
+        wording::question(&asked, &[]),
+        "Do these pages disagree about \u{201c}Moon Clay requires Salt Moss\u{201d}?"
+    );
+}
+
+#[test]
+fn a_real_question_is_not_called_made_up() {
+    let mut m = listed();
+    m.open_item();
+    let real = CandidateBlind {
+        synthetic: false,
+        ..blind()
+    };
+    m.answered(200, &text(&CandidateReply::Blind(real)));
+    assert_eq!(view(&m).label, wording::EXPERIMENT);
+}
+
+#[test]
+fn long_titles_never_cost_the_end_of_the_question() {
+    for letter in ["W", "名", "a b "] {
+        let long = |n: &str| page(&format!("{n}{}", letter.repeat(200)));
+        let asked = Relation::Directed(relation(&"m".repeat(64)));
+        let asked = Question::open_chain(long("1"), long("2"), long("3"), asked).unwrap();
+        let words = wording::question(&asked, &[]);
+        assert!(words.ends_with("Should it be?"), "{words}");
+        assert!(words.contains('1') && words.contains('2') && words.contains('3'));
+    }
+    let asked = Question::open_chain(
+        page(&"Ash ".repeat(60)),
+        page(&"Lamp ".repeat(60)),
+        page(&"Moss ".repeat(60)),
+        Relation::Directed(relation("depends-on")),
+    );
+    let words = wording::question(&asked.unwrap(), &[]);
+    assert!(wording::question_lines(&words) <= QUESTION_LINES, "{words}");
+}
+
+#[test]
+fn a_title_with_braces_is_only_a_title() {
+    let titles = [PageTitle {
+        page: page("Moon Clay"),
+        title: "{other} {".into(),
+    }];
+    let words = wording::question(&link(), &titles);
+    assert_eq!(
+        words,
+        "Is something missing between {other} { and Salt Moss?"
+    );
+}
+
+#[test]
+fn the_evidence_is_paged_and_says_what_is_missing() {
+    let mut long = blind();
+    long.passages_for[0].state = PassageState::Shown {
+        text: "Moon clay cracks when it dries. ".repeat(40),
+    };
+    let mut m = listed();
+    m.open_item();
+    m.answered(200, &text(&CandidateReply::Blind(long)));
+    let leaves = view(&m).leaves;
+    assert!(leaves
+        .iter()
+        .all(|l| (1..=LEAF_LINES).contains(&l.text.lines().count())));
+    assert_eq!(leaves[0].heading, "Passage for it, 1 of 2 · The Kiln Notes");
+    assert_eq!(
+        leaves[1].heading,
+        "Passage for it, 1 of 2 · The Kiln Notes, continued"
+    );
+    let told: Vec<_> = leaves
+        .iter()
+        .filter(|l| l.heading.starts_with("Passage for it, 1"))
+        .collect();
+    let words: usize = told.iter().map(|l| l.text.split_whitespace().count()).sum();
+    assert_eq!(words, 240, "no word is lost");
+    let of = |heading: &str| {
+        &leaves
+            .iter()
+            .find(|l| l.heading.starts_with(heading))
+            .unwrap()
+            .text
+    };
+    assert!(of("Passage for it, 2 of 2 · The Rewritten").contains("changed since"));
+    assert!(of("Passage against it, 1 of 1 · a web source").contains("https://example.org/clay"));
+    assert!(of("Also against it").contains("links to very many others: The Ash Lamp."));
+    assert_eq!(
+        of("Recorded links"),
+        "The Moon Clay · fired in · The Ash Lamp"
+    );
+    assert!(of("What is missing").contains("What would disprove it is not stated."));
+    assert!(leaves.iter().all(|l| l.heading != "What would disprove it"));
+}
+
+// --- the mark -------------------------------------------------------------------------
+
+const HERE: Xf12 = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0];
+type Xf12 = [f32; 12];
+const KNOWLEDGE: i64 = 1;
+const ONTOLOGY: i64 = 2;
+
+/// Nodes with ids from 1, their pages and places, drawn in the slot of knowledge.
+fn store(nodes: &[(&str, [f32; 3])]) -> RenderStore {
+    let mut s = RenderStore::default();
+    for (i, (name, at)) in nodes.iter().enumerate() {
+        let id = i as u32 + 1;
+        s.upsert(id, *at, 0, 0.0, 0.0);
+        s.set_meta(
+            id,
+            (*name).into(),
+            format!("The {name}"),
+            "page".into(),
+            String::new(),
+        );
+    }
+    draw(
+        &mut s,
+        KNOWLEDGE,
+        &(1..=nodes.len() as i32).collect::<Vec<_>>(),
+    );
+    s
+}
+
+fn draw(s: &mut RenderStore, slot: i64, ids: &[i32]) {
+    s.select_pack_slot(slot);
+    s.build_node_buffer(ids, 1.0, 1.0, 1.0);
+}
+
+fn volume(store: &RenderStore, slot: i64, xf: Xf12) -> Volume<'_> {
+    Volume {
+        store,
+        slot,
+        xf,
+        node_radius: 0.005,
+        sizes: (1.0, 1.0),
+    }
+}
+
+fn shapes(mark: &Mark, shape: Shape) -> Vec<[f32; 3]> {
+    let glyphs = mark.buffer().chunks_exact(STRIDE);
+    glyphs
+        .filter(|g| g[12] == shape as u8 as f32)
+        .map(|g| [g[3], g[7], g[11]])
+        .collect()
+}
+
+fn three() -> RenderStore {
+    store(&[
+        ("Moon Clay", [0.0, 1.0, 0.0]),
+        ("Ash Lamp", [0.5, 1.4, 0.0]),
+        ("Salt Moss", [1.0, 1.0, 0.0]),
+        ("Tray", [2.0, 1.0, 0.0]),
+    ])
+}
+
+#[test]
+fn a_missing_link_is_two_rings_and_a_row_with_a_gap() {
+    let s = three();
+    let mut mark = Mark::default();
+    mark.set_question(Some(&link()));
+    assert!(mark.update(&[volume(&s, KNOWLEDGE, HERE)]));
+    assert_eq!(
+        shapes(&mark, Shape::Ring),
+        [[0.0, 1.0, 0.0], [1.0, 1.0, 0.0]]
+    );
+    assert_eq!(mark.pages_marked(), (2, 2));
+    let ask = shapes(&mark, Shape::Ask);
+    assert_eq!(ask.len(), 1);
+    assert!(
+        (ask[0][0] - 0.5).abs() < 1e-5 && ask[0][1] > 1.1,
+        "over the straight line: {ask:?}"
+    );
+    let dots = shapes(&mark, Shape::Dot);
+    assert_eq!(dots.len(), 2 * DOTS_MOST);
+    for (i, d) in dots.iter().enumerate() {
+        assert!((d[0] - 0.5).abs() >= GAP_M, "the gap is free: {d:?}");
+        assert!(
+            d[0] > RING_LEAST_M && d[0] < 1.0 - RING_LEAST_M,
+            "clear of the rings: {d:?}"
+        );
+        for e in &dots[i + 1..] {
+            let apart = (d[0] - e[0]).hypot(d[1] - e[1]);
+            assert!(apart > 2.5 * DOT_M, "separate dots: {apart}");
+        }
+    }
+    let (low, high) = mark.bounds().unwrap();
+    assert!(low[0] < -RING_LEAST_M && high[0] > 1.0 + RING_LEAST_M && high[1] > ask[0][1]);
+}
+
+#[test]
+fn each_kind_of_question_has_its_mark() {
+    let s = three();
+    let requires = || Relation::Directed(relation("requires"));
+    let text = Claim::text_from_nfc("Moon clay cracks").unwrap();
+    let (a, b, c) = (
+        || page("Moon Clay"),
+        || page("Ash Lamp"),
+        || page("Salt Moss"),
+    );
+    for (question, rings, asks, dotted) in [
+        (
+            Question::conflicting_evidence([a(), b()], text),
+            2,
+            0,
+            false,
+        ),
+        (
+            Question::missing_step(a(), None, c(), requires()),
+            2,
+            1,
+            true,
+        ),
+        (
+            Question::missing_step(a(), Some(b()), c(), requires()),
+            3,
+            2,
+            true,
+        ),
+        (Question::missing_link(a(), c(), requires()), 2, 1, true),
+        (Question::unexpected_link(a(), c(), requires()), 2, 1, false),
+        (Question::open_chain(a(), b(), c(), requires()), 3, 1, true),
+    ] {
+        let question = question.unwrap();
+        let mut mark = Mark::default();
+        mark.set_question(Some(&question));
+        mark.update(&[volume(&s, KNOWLEDGE, HERE)]);
+        let of = |shape| shapes(&mark, shape).len();
+        assert_eq!(
+            (of(Shape::Ring), of(Shape::Ask)),
+            (rings, asks),
+            "{question:?}"
+        );
+        assert_eq!(of(Shape::Dot) > 0, dotted, "{question:?}");
+    }
+}
+
+#[test]
+fn only_nodes_that_are_shown_are_marked() {
+    let mut s = three();
+    let mut mark = Mark::default();
+    mark.set_question(Some(&chain()));
+    draw(&mut s, KNOWLEDGE, &[1, 2, 4]);
+    mark.update(&[volume(&s, KNOWLEDGE, HERE)]);
+    assert_eq!(shapes(&mark, Shape::Ring).len(), 2);
+    assert!(shapes(&mark, Shape::Dot).is_empty() && shapes(&mark, Shape::Ask).is_empty());
+    assert_eq!(mark.pages_marked(), (2, 3));
+    // Its volume is hidden.
+    assert!(mark.update(&[]));
+    assert!(mark.buffer().is_empty() && mark.bounds().is_none());
+    draw(&mut s, KNOWLEDGE, &[1, 2, 3, 4]);
+    mark.update(&[volume(&s, KNOWLEDGE, HERE)]);
+    assert_eq!(mark.pages_marked(), (3, 3));
+    // Folded into another node it is not drawn itself, and that node is not in question.
+    s.set_fold_plan(&[], &[3], &[4]);
+    for _ in 0..200 {
+        s.hunt_grabs(0.5, &[]);
+    }
+    draw(&mut s, KNOWLEDGE, &[1, 2, 3, 4]);
+    mark.update(&[volume(&s, KNOWLEDGE, HERE)]);
+    assert_eq!(mark.pages_marked(), (2, 3));
+}
+
+#[test]
+fn a_page_shown_twice_has_a_ring_at_each_and_a_row_where_both_ends_are() {
+    let mut s = three();
+    s.upsert(9, [0.0, 0.0, 0.0], 0, 0.0, 0.0);
+    s.set_meta(
+        9,
+        "Moon Clay".into(),
+        "Moon Clay".into(),
+        "owl_class".into(),
+        String::new(),
+    );
+    draw(&mut s, ONTOLOGY, &[9]);
+    draw(&mut s, KNOWLEDGE, &[1, 2, 3, 4]);
+    let mut mark = Mark::default();
+    mark.set_question(Some(&link()));
+    let aside = [1.0, 0.0, 0.0, 5.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0];
+    mark.update(&[volume(&s, ONTOLOGY, aside), volume(&s, KNOWLEDGE, HERE)]);
+    assert_eq!(mark.times_looked_up(), 1, "both volumes are of one store");
+    assert_eq!(shapes(&mark, Shape::Ring).len(), 3);
+    assert!(shapes(&mark, Shape::Ring).contains(&[5.0, 0.0, 0.0]));
+    let ask = shapes(&mark, Shape::Ask);
+    assert!(ask.len() == 1 && (ask[0][0] - 0.5).abs() < 1e-5, "{ask:?}");
+}
+
+#[test]
+fn the_mark_is_placed_only_when_something_changed() {
+    let mut s = three();
+    let mut mark = Mark::default();
+    for _ in 0..100 {
+        assert!(!mark.update(&[volume(&s, KNOWLEDGE, HERE)]));
+    }
+    assert_eq!(
+        (mark.times_placed(), mark.times_looked_up()),
+        (0, 0),
+        "nothing without a question"
+    );
+
+    mark.set_question(Some(&link()));
+    let settle = |mark: &mut Mark, s: &RenderStore, xf: Xf12| {
+        let changed = mark.update(&[volume(s, KNOWLEDGE, xf)]);
+        for _ in 0..100 {
+            mark.set_question(Some(&link()));
+            assert!(!mark.update(&[volume(s, KNOWLEDGE, xf)]));
+        }
+        (changed, mark.times_placed(), mark.times_looked_up())
+    };
+    assert_eq!(settle(&mut mark, &s, HERE), (true, 1, 1));
+    // A node of the question moved.
+    s.upsert(3, [1.0, 2.0, 0.0], 0, 0.0, 0.0);
+    s.hunt_grabs(1.0, &[]);
+    assert_eq!(settle(&mut mark, &s, HERE), (true, 2, 1));
+    // Another node moved: not this mark's concern.
+    s.upsert(4, [3.0, 2.0, 0.0], 0, 0.0, 0.0);
+    s.hunt_grabs(1.0, &[]);
+    assert_eq!(settle(&mut mark, &s, HERE), (false, 2, 1));
+    // The box was carried elsewhere.
+    let mut moved = HERE;
+    moved[3] = 0.5;
+    assert_eq!(settle(&mut mark, &s, moved), (true, 3, 1));
+    // Names came: searched once more, and nothing is different.
+    s.set_meta(
+        4,
+        "Tray".into(),
+        "Tray".into(),
+        "page".into(),
+        String::new(),
+    );
+    assert_eq!(settle(&mut mark, &s, moved), (false, 3, 2));
+    // The question was closed.
+    mark.set_question(None);
+    assert!(mark.buffer().is_empty() && !mark.is_on());
+    assert!(!mark.update(&[volume(&s, KNOWLEDGE, moved)]));
+}
+
+#[test]
+fn ends_close_together_or_one_over_the_other_still_have_a_mark() {
+    for b in [[0.0, 1.0, 0.0], [0.03, 1.0, 0.0], [0.0, 2.0, 0.0]] {
+        let s = store(&[("Moon Clay", [0.0, 1.0, 0.0]), ("Salt Moss", b)]);
+        let mut mark = Mark::default();
+        mark.set_question(Some(&link()));
+        mark.update(&[volume(&s, KNOWLEDGE, HERE)]);
+        assert!(mark.buffer().iter().all(|n| n.is_finite()), "{b:?}");
+        assert_eq!(shapes(&mark, Shape::Ask).len(), 1);
+    }
+}
+
+// --- the fixture the panel's tests read -------------------------------------------------
+
+/// `test_hud_candidates.gd` serves these replies, so they must be what the server's types write.
+#[test]
+fn the_replies_the_panel_is_tested_with_are_the_servers() {
+    let built = json!({
+        "list": serde_json::from_str::<Value>(&list_of(&[(LINK, link()), (CHAIN, chain())], false)).unwrap(),
+        "blind": serde_json::from_str::<Value>(&blind_reply()).unwrap(),
+        "revealed": serde_json::from_str::<Value>(&revealed_reply(vec![own(Verdict::Wrong, false)])).unwrap(),
+        "basisChanged": VerdictConflict::BasisChanged {
+            candidate: Box::new(blind_with(LINK, link(), "second run")),
+        },
+    });
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../tests/fixtures/candidate_replies.json"
+    );
+    if std::env::var_os("WRITE_FIXTURES").is_some() {
+        std::fs::write(path, serde_json::to_string_pretty(&built).unwrap() + "\n").unwrap();
+    }
+    let kept: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    assert_eq!(kept, built, "write it anew with WRITE_FIXTURES=1");
+}

@@ -613,6 +613,8 @@ pub struct RenderStore {
     // change an instance's look or the drawn set; plans are reused only while
     // it is unchanged.
     visual_epoch: u64,
+    /// Bumped when a node may have got or lost its page ([`RenderStore::nodes_of_pages`]).
+    pages_epoch: u64,
     /// Bumped when a node joins or leaves the faded pass. The plan follows that in place: the
     /// titles near the wearer change all the time, and packing everything anew for each is a hitch.
     fade_epoch: u64,
@@ -693,6 +695,7 @@ impl RenderStore {
         self.render_ids.clear();
         self.render_positions.clear();
         self.meta.clear();
+        self.pages_epoch += 1;
         self.fold_hidden.clear();
         self.fold_remap.clear();
         self.fold_badge.clear();
@@ -1650,6 +1653,7 @@ impl RenderStore {
         detail: String,
     ) {
         self.touch();
+        self.pages_epoch += 1;
         // Preserve any file_size already recorded (set_file_size can land before or
         // after the label metadata) so re-setting the label doesn't zero it.
         let file_size = self.meta.get(&node_id).map(|m| m.file_size).unwrap_or(0);
@@ -1671,6 +1675,7 @@ impl RenderStore {
     /// no longer for this user.
     pub fn keep_meta(&mut self, ids: &HashSet<u32>) {
         self.touch();
+        self.pages_epoch += 1;
         self.meta.retain(|id, _| ids.contains(id));
     }
 
@@ -1699,6 +1704,31 @@ impl RenderStore {
             .then(|| self.meta.iter().find(|(_, m)| m.meta_id == meta_id))
             .flatten()
             .map(|(&id, _)| id)
+    }
+
+    /// Unchanged for as long as [`nodes_of_pages`](Self::nodes_of_pages) would answer the same.
+    pub fn pages_epoch(&self) -> u64 {
+        self.pages_epoch
+    }
+
+    /// The nodes that stand for each of `pages`, by id. Several may: a page and what the ontology
+    /// has of it. One pass over all names, so ask only when [`pages_epoch`](Self::pages_epoch) moved.
+    pub fn nodes_of_pages(&self, pages: &[String]) -> Vec<Vec<u32>> {
+        let mut found = vec![Vec::new(); pages.len()];
+        for (&id, meta) in &self.meta {
+            for (page, nodes) in pages.iter().zip(&mut found) {
+                if meta.meta_id == *page {
+                    nodes.push(id);
+                }
+            }
+        }
+        found.iter_mut().for_each(|nodes| nodes.sort_unstable());
+        found
+    }
+
+    /// Whether `node_id` itself is drawn in pack slot `slot`, and not another node it is folded into.
+    pub fn is_itself_drawn(&self, slot: i64, node_id: u32) -> bool {
+        self.edge_endpoint(node_id) == node_id && self.is_drawn_in_slot(slot, node_id)
     }
 
     /// Secondary detail line: node type and one metadata value, joined by " · ".

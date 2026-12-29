@@ -2545,6 +2545,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
+name = "visionclaw-candidate"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror 2.0.18",
+]
+
+[[package]]
 name = "visionclaw-splat"
 version = "0.1.0"
 dependencies = [
@@ -2594,6 +2604,7 @@ dependencies = [
  "tracing",
  "tracing-android",
  "tracing-subscriber",
+ "visionclaw-candidate",
  "visionclaw-splat",
  "visionclaw-tri-layout",
  "visionclaw-wire",

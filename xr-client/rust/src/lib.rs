@@ -17,6 +17,7 @@
 //! - distance-bucket LOD policy (`lod`)
 //! - desktop semantic encoding, attention heat and beat clock ports
 //!   (`semantic`, `attention`, `beat`) and their Godot glue (`pulse`)
+//! - co-analysis questions (ADR-2282): requests, state, words and the mark (`candidates`)
 //! - which nodes carry a title, and where it stands (`title_pick`)
 //! - spatial voice routing surface (`webrtc_audio`)
 //! - hold to talk (ADR-2262): what may be said and which node a spoken name means
@@ -37,6 +38,7 @@ pub mod attention;
 pub mod avatar_state;
 pub mod beat;
 pub mod binary_protocol;
+pub mod candidates;
 pub mod cloud_frame;
 pub mod domain_palette;
 pub mod frame_budget;
