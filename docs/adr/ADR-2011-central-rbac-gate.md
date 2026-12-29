@@ -111,8 +111,9 @@ ADR-2281 (proposed) needs an exception to "mutations require `WriteGraph`". Whil
 asks only for a signed caller on `/api/candidates` and below, for writes too (`RbacGate::serving_candidates`). The gate knows
 the key that signed, and a paired headset's own key has no role. `candidate_caller.rs` therefore finds the person first and asks
 for their stored Editor role; loading a run and erasing another person's verdicts need Admin. So on these paths the handler, not
-the gate, enforces the level, which the decision otherwise forecloses. No route there changes the graph. Unsigned callers are
-treated as everywhere else. With the experiment off, the default, and always in production, nothing is excepted.
+the gate, enforces the level, which the decision otherwise forecloses. No route there changes the graph. Where the handler lets
+nobody in, the gate gives the refusal that its own rule gives on any other path, so that a Viewer's write is a 403 here too.
+Unsigned callers are treated as everywhere else. With the experiment off, the default, and always in production, nothing is excepted.
 
 ## Last check
 

@@ -270,6 +270,9 @@ codes! {
         BodyNotSigned = "body-not-signed", "The request must be signed together with its body.";
         /// 403. Only an administrator may do this.
         AdminOnly = "admin-only", "Only an administrator can do this.";
+        /// 403. A paired headset signed, and this is for the person's own key alone (ADR-2233).
+        OwnKeyOnly = "own-key-only",
+            "This needs your own key. A headset cannot do it for you; use the desktop page.";
         /// 403. The room is private and the person is not on its list.
         NotInRoom = "not-in-room", "You are not on the list of this room.";
         /// 409. A draft needs one's own latest verdict to be "worth pursuing".

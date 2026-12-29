@@ -17,8 +17,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Off by default, never on in production.** Only `CO_ANALYSIS_EXPERIMENT=1` (or `true`) switches it on, and a production server
   ignores that and logs it. While it is off there are no routes and nothing to see in either client. Only made-up test data can be loaded.
 - **What erasure deletes:** when a page is made private, withdrawn or deleted, the next sync deletes every question that names it,
-  with its verdicts, passages and proposal reference. A person can erase their own verdicts, and an administrator can do it for
-  them; a note that a verdict was removed stays and names nobody. Backups keep old rows until they are rotated out.
+  with its verdicts, passages and proposal reference. A person can erase their own verdicts, also after losing the role, and an
+  administrator can do it for them; a note that a verdict was removed stays and names nobody. Requests about questions are kept out
+  of the server's and the development proxy's logs. Backups keep old rows until they are rotated out.
+- **What a paired headset may do:** read questions, and give and revise verdicts as its person. Erasing verdicts and loading runs
+  need the person's own key.
 - **Backup:** `candidates.sqlite3` is copied where it exists. If you switch the experiment on, add it to `REQUIRED_DBS`.
 - **Result of the registered run `coanalysis-1`:** three simple methods (shared neighbours, keyword search, text similarity) found
   recorded links again that had been hidden from them, which is recovery and not discovery.

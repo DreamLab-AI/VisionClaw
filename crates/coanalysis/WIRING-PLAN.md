@@ -169,7 +169,7 @@ None of these exist yet. "Gate" is the slice that may not merge without it.
 | T9 | Incomplete listing or empty graph erases nothing | sync test | S2 |
 | T10 | Unchanged digests keep verdicts; one changed digest marks them `stale`; unjudged and not found again: deleted | repository tests | S2 |
 | T11 | Backup copies the file if present and succeeds without it; a restored old copy shows no page that is private now | `crates/visionclaw-integration-tests/tests/backup_posture.rs`, repository tests | S2 |
-| T12 | Not signed 401; default role, power-user list, development identity, open rooms: 403; stored Editor: 200 | `tests/candidate_routes.rs` | S4 |
+| T12 | Default role, power-user list, development identity, open rooms, not signed: the same as on an unknown path (ADR-2281, point 9); stored Editor: 200 | `tests/candidate_routes.rs` | S4 |
 | T13 | POST without `payload` tag, or with a wrong one, is refused | same | S4 |
 | T14 | Blind reply has exactly the allowed keys, and no value of method, score or others' verdicts appears anywhere in it | same, and a key list in the shared crate | S4 |
 | T15 | Others' verdicts change nothing in the blind reply or the list: same bytes before and after | same | S4 |
@@ -305,7 +305,7 @@ New rows in "REST + WebSocket endpoints and auth":
 > | `/api/candidates/{id}/verdicts` | POST | same, `payload` tag required; private room: on its list | `{verdict, revision, room?}`; second blind verdict 409 |
 > | `/api/candidates/{id}/proposal` | GET | same, after own `worth-pursuing` | Draft for `vault propose`; the server posts nothing |
 > | `/api/candidates/verdicts/mine` | DELETE | same | Erases the caller's verdicts |
-> | `/api/candidates/verdicts/{pubkey}` | DELETE | stored role Admin or above | Erases a person's verdicts |
+> | `/api/candidates/verdicts/erase` | POST | stored role Admin or above, with their own key | `{person}` in the signed body. Erases a person's verdicts |
 > | `/api/candidates/runs` | POST | stored role Admin or above, `payload` tag required | Loads a `coanalysis` bundle; all or nothing, repeatable |
 
 In the table of room messages, for the state and the list of participants (S10):

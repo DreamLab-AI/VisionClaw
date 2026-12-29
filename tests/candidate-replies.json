@@ -887,6 +887,9 @@
     "not-worth-pursuing": {
       "error": "not-worth-pursuing"
     },
+    "own-key-only": {
+      "error": "own-key-only"
+    },
     "too-large": {
       "error": "too-large"
     },

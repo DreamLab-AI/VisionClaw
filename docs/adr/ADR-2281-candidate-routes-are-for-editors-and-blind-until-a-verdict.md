@@ -23,8 +23,8 @@ acceptance_boundary: "The code and tests/candidate_routes.rs were read, not run,
 ## Context
 The nearest thing in the product is the approval inbox: `/api/broker/inbox` with a list, a case and a decision. Its shape
 is reused. Its gate, replies and socket messages are not: it is for power users, gives totals, shows everything to
-everyone it admits, and announces cases to all. By default an unknown key counts as an Editor (ADR-2010), and a
-headset signs with its own device key, not with its wearer's.
+everyone it admits, and announces cases to all. An unknown key has the default role, which an operator can set to Editor
+(ADR-2010), and a headset signs with its own device key, not with its wearer's.
 
 ## Decision
 1. **Routes**, in a scope of their own, in place only while ADR-2279 allows it:
@@ -35,16 +35,19 @@ headset signs with its own device key, not with its wearer's.
    | `GET /api/candidates/{id}` | Editor | One candidate, blind or revealed |
    | `POST /api/candidates/{id}/verdicts` | Editor | `{verdict, basis, revision?, room?}`; answers with the revealed view |
    | `GET /api/candidates/{id}/proposal` | Editor whose latest verdict is "worth pursuing" | A draft for `vault propose` |
-   | `DELETE /api/candidates/verdicts/mine` | Editor | Erases the caller's own verdicts |
+   | `DELETE /api/candidates/verdicts/mine` | Whoever has given a verdict, whatever their role is now; an Editor | Erases the caller's own verdicts |
    | `POST /api/candidates/verdicts/erase` | Admin | `{person: <key>}`. Erases that person's verdicts at their request |
    | `POST /api/candidates/runs` | Admin | Loads a bundle |
 
 2. **Who is asking.** NIP-98, or a session key bound to a person (ADR-2205). A paired headset key counts as the human it
-   is paired with, before any other check, so one person has one verdict on all devices.
+   is paired with, before any other check, so one person has one verdict on all devices. It reads, gives and revises. The
+   Admin routes and the erasure of one's verdicts need the person's own key or a session key bound to it: a headset that
+   asks for one gets 403 `own-key-only`, after the role has been checked.
 3. **Role.** The handler asks `RoleStore::get` for a **stored** role of Editor or above. The default role, a power-user
    list, `PRESENCE_ADMIT_ANY_KEY` and development identities do not count. The server's own key, and a key that the corpus
    roster has as something other than a person, are refused whatever their role. If the roles, the pairings or the roster
-   cannot be read: 503.
+   cannot be read: 503. **Taking back one's own verdicts asks for no role**: whoever signs with the key they were given
+   under may erase them, also after the role has gone and before the first sync since the start.
 4. **Writes carry their body's hash.** Every POST here must have the NIP-98 `payload` tag. Elsewhere it is optional.
 5. **Blind until one's own verdict.** There are two reply types. `CandidateBlind` has the question, kind, pages, paths,
    passages for and against, what would disprove it, what is missing, and whether the run is synthetic. The kind is
@@ -63,27 +66,32 @@ headset signs with its own device key, not with its wearer's.
 8. **What is left out leaves no sign.** A candidate is sent only if every page in it is public and in the graph now, and
    is not on the record of unpublished pages. The files themselves are read again for every answer, so a page that turned
    private since the last sync is noticed too. The list has no total, gap or placeholder, only `more`; a short page is
-   filled up from the next ones. An unknown id, an erased one and a hidden one give the same 404. The role is checked
-   first.
-9. **Errors.** Whoever may not use the routes gets a bare 404, the same as on a route that does not exist, so a refusal
-   does not tell that the feature is on. (Changed on 29 December 2026 to follow the code; the first draft had 401 and 403.)
+   filled up from the next ones. An unknown id, an erased one and a hidden one give the same 404, and so does one of which
+   something cannot be read (ADR-2280, point 9). The role is checked first.
+9. **Errors.** Whoever may not use the routes gets what the same request gets on a path that does not exist, so a refusal
+   does not tell that the feature is on: 404 for a read; for a write 401 without a signature, 403 from a key below the level
+   of a writer, as an unknown key is by default, and 404 from any other. The general gate lets any signed caller through to these paths, because a
+   paired headset key has no role of its own, and puts its own 403 in the place of an answer in which the routes have let
+   nobody in. The same holds for another method or path under `/api/candidates`, whoever asks. (Changed twice on 29 December
+   2026: to follow the code, and so that a Viewer's write is no exception.)
 
    | Status | When |
    |---|---|
    | 401 | An unsigned write, and an unsigned read while public reads are off, from the general gate as on every path; an Editor's POST whose signature does not cover its body |
-   | 403 | An Editor on a route for Admins; not on the list of the private room that the verdict names |
-   | 404 | No person with a stored role of Editor or above; feature off; unknown, erased or hidden candidate; other method or path |
+   | 403 | A write by a key below the level of a writer that the routes do not let in, as on every path; an Editor on a route for Admins; a headset's key where the person's own is needed; not on the list of the private room that the verdict names |
+   | 404 | No person with a stored role of Editor or above; feature off; unknown, erased, hidden or unreadable candidate; other method or path |
    | 409 | Blind verdict already given; a revision without one; `basis` replaced; a draft without "worth pursuing" |
    | 413 | A verdict over 4 KiB, a bundle over 2 MiB |
    | 422 | Body, room, cursor or limit not understood; bundle refused |
+   | 429 | More than 120 requests of one person in a minute, from all their devices together. Only after they were let in, so nobody else learns of it |
    | 503 | No sync since the start has yet seen a complete, non-empty corpus and finished its erasure; graph, corpus, roles or store not readable, so that the page check cannot be made; a load while a sync runs |
 
    A 503 never says which candidate. A refused bundle is answered with a code from a fixed list and, if it could not be
    read, the class of the error with its line and column; nothing of its text.
 
-   **Known tell.** While the flag is on, the general gate lets any signed caller through to `/api/candidates`, because a
-   paired headset key has no role of its own. So a signed Viewer's write gets 404 on these paths and 403 on an unknown
-   one, and can conclude that the feature is on. It learns nothing about any candidate.
+   **Known tell.** While the roles, the pairings or the roster cannot be read, or the store cannot for an erasure, every
+   signed caller gets the 503, which an unknown path does not give. It says nothing about any candidate.
+
    **No log has an address of these routes.** An identifier in it would outlive the erasure of its question, and a key would
    tell who has judged. The request log leaves them out, a line about a refused signature or a time-out has only
    `/api/candidates`, whatever was asked (`src/utils/log_path.rs`), and the development proxy logs none; the production one

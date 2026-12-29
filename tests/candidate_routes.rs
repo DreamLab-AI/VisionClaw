@@ -9,9 +9,12 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use actix::{Actor, ActorContext};
+use actix_web::body::MessageBody;
+use actix_web::dev::ServiceResponse;
 use actix_web::http::{Method, StatusCode};
 use actix_web::{test, web, App};
-use nostr_sdk::prelude::Keys;
+use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
+use nostr_sdk::prelude::{EventBuilder, JsonUtil, Keys, Kind, Tag, TagKind};
 use serde_json::{json, Value};
 use tokio::sync::OnceCell;
 
@@ -32,7 +35,7 @@ use visionclaw_server::ports::knowledge_graph_repository::KnowledgeGraphReposito
 use visionclaw_server::services::corpus_source::LocalDirectorySource;
 use visionclaw_server::services::headset_signer::HeadsetSigner;
 use visionclaw_server::services::nostr_service::NostrService;
-use visionclaw_server::services::role_store::{set_global_role_store, RoleStore};
+use visionclaw_server::services::role_store::{set_global_role_store, CallerAuthority, RoleStore};
 use visionclaw_server::services::room_admission::{ConfiguredRoomAdmission, PresenceRoomSettings};
 use visionclaw_server::utils::auth::nip98_request_url;
 use visionclaw_server::utils::nip98::{build_auth_header, generate_nip98_token, Nip98Config};
@@ -192,6 +195,99 @@ enum Sign<'a> {
     By(&'a Keys),
     /// Without the hash.
     WithoutBody(&'a Keys),
+    /// With a session key bound to the person of the second one.
+    Session(&'a Keys, &'a Keys),
+}
+
+/// What a browser sends that signs with a session key: as any other, and it names the person.
+fn session_header(session: &Keys, of: &Keys, url: String, method: &str, body: &str) -> String {
+    let tag = |name: &str, value: String| Tag::custom(TagKind::Custom(name.into()), [value]);
+    let mut tags = vec![
+        tag("u", url),
+        tag("method", method.into()),
+        tag("session", hex(of)),
+    ];
+    if !body.is_empty() {
+        let digest = Sha256Digest::of(body.as_bytes()).to_string();
+        tags.push(tag("payload", digest));
+    }
+    let event = EventBuilder::new(Kind::HttpAuth, "").tags(tags);
+    let event = event.sign_with_keys(session).unwrap().as_json();
+    build_auth_header(&BASE64.encode(event))
+}
+
+/// The server of a [`World`] with everything mounted, with the experiment on or off. A macro,
+/// because the type of what it makes has no name here.
+macro_rules! server {
+    ($world:expr, $on:expr) => {{
+        let world: &World = $world;
+        let limit = handlers::memory_cloud_query_rate_limit(60);
+        let state = $on.then(|| world.state.clone());
+        let app = App::new()
+            .app_data(world.nostr.clone())
+            .wrap(SignedBody)
+            .configure(|cfg| api_routes::mount(cfg, world.export.clone(), limit, state));
+        test::init_service(app).await
+    }};
+}
+
+/// A request with a signature over its address and, if asked for, its body.
+fn signed(how: (&str, &str), sign: Sign<'_>, body: &str) -> test::TestRequest {
+    let (method, path) = how;
+    // A signature is single-use, and two for one address in one second are the same event.
+    let sep = if path.contains('?') { '&' } else { '?' };
+    let uri = format!("{path}{sep}n={}", NONCE.fetch_add(1, Ordering::SeqCst));
+    let method = Method::from_bytes(method.as_bytes()).unwrap();
+    let mut request = test::TestRequest::with_uri(&uri).method(method.clone());
+    let signed = match sign {
+        Sign::Nobody | Sign::Session(..) => None,
+        Sign::By(keys) => Some((keys, Some(body.to_string()).filter(|b| !b.is_empty()))),
+        Sign::WithoutBody(keys) => Some((keys, None)),
+    };
+    if let Some((keys, body)) = signed {
+        let probe = test::TestRequest::with_uri(&uri).to_http_request();
+        let config = Nip98Config {
+            url: nip98_request_url(&probe),
+            method: method.to_string(),
+            body,
+        };
+        let token = generate_nip98_token(keys, &config).unwrap();
+        request = request.insert_header(("Authorization", build_auth_header(&token)));
+    }
+    if let Sign::Session(keys, of) = sign {
+        let probe = test::TestRequest::with_uri(&uri).to_http_request();
+        let url = nip98_request_url(&probe);
+        let header = session_header(keys, of, url, method.as_str(), body);
+        request = request.insert_header(("Authorization", header));
+    }
+    request.set_payload(body.to_string())
+}
+
+async fn read_reply<B: MessageBody>(reply: Result<ServiceResponse<B>, actix_web::Error>) -> Reply {
+    match reply {
+        Ok(reply) => {
+            let status = reply.status();
+            let headers = reply
+                .headers()
+                .iter()
+                .map(|(name, value)| (name.to_string(), value.to_str().unwrap_or("?").to_string()));
+            let headers = headers.collect();
+            let text = test::read_body(reply).await;
+            Reply {
+                status,
+                headers,
+                text: String::from_utf8(text.to_vec()).unwrap(),
+            }
+        }
+        Err(e) => {
+            let reply = e.error_response();
+            Reply {
+                status: reply.status(),
+                headers: BTreeMap::new(),
+                text: String::new(),
+            }
+        }
+    }
 }
 
 struct World {
@@ -271,65 +367,89 @@ impl World {
 
     /// One request to a server that mounts everything, with the experiment on or off.
     async fn ask(&self, on: bool, how: (&str, &str), sign: Sign<'_>, body: &str) -> Reply {
-        let (method, path) = how;
-        // A signature is single-use, and two for one address in one second are the same event.
-        let sep = if path.contains('?') { '&' } else { '?' };
-        let uri = format!("{path}{sep}n={}", NONCE.fetch_add(1, Ordering::SeqCst));
-        let method = Method::from_bytes(method.as_bytes()).unwrap();
-        let mut request = test::TestRequest::with_uri(&uri).method(method.clone());
-        let signed = match sign {
-            Sign::Nobody => None,
-            Sign::By(keys) => Some((keys, Some(body.to_string()).filter(|b| !b.is_empty()))),
-            Sign::WithoutBody(keys) => Some((keys, None)),
-        };
-        if let Some((keys, body)) = signed {
-            let probe = test::TestRequest::with_uri(&uri).to_http_request();
-            let config = Nip98Config {
-                url: nip98_request_url(&probe),
-                method: method.to_string(),
-                body,
-            };
-            let token = generate_nip98_token(keys, &config).unwrap();
-            request = request.insert_header(("Authorization", build_auth_header(&token)));
-        }
-        self.send(on, request.set_payload(body.to_string())).await
+        self.send(on, signed(how, sign, body)).await
     }
 
     async fn send(&self, on: bool, request: test::TestRequest) -> Reply {
-        let limit = handlers::memory_cloud_query_rate_limit(60);
-        let state = on.then(|| self.state.clone());
-        let app = App::new()
-            .app_data(self.nostr.clone())
-            .wrap(SignedBody)
-            .configure(|cfg| api_routes::mount(cfg, self.export.clone(), limit, state));
-        let app = test::init_service(app).await;
-        match test::try_call_service(&app, request.to_request()).await {
-            Ok(reply) => {
-                let status = reply.status();
-                let headers = reply.headers().iter().map(|(name, value)| {
-                    (name.to_string(), value.to_str().unwrap_or("?").to_string())
-                });
-                let headers = headers.collect();
-                let text = test::read_body(reply).await;
-                Reply {
-                    status,
-                    headers,
-                    text: String::from_utf8(text.to_vec()).unwrap(),
-                }
-            }
-            Err(e) => {
-                let reply = e.error_response();
-                Reply {
-                    status: reply.status(),
-                    headers: BTreeMap::new(),
-                    text: String::new(),
-                }
-            }
-        }
+        let app = server!(self, on);
+        read_reply(test::try_call_service(&app, request.to_request()).await).await
     }
 
     async fn get(&self, path: &str, who: &Keys) -> Reply {
         self.ask(true, ("GET", path), Sign::By(who), "").await
+    }
+
+    /// A new session key, bound as a browser does it.
+    async fn session_key_of(&self, keys: &Keys) -> Keys {
+        let session = Keys::generate();
+        let url = "http://localhost/api/auth/nostr/session-key";
+        let tag = |name: &str, value: &str| Tag::custom(TagKind::Custom(name.into()), [value]);
+        let proof = EventBuilder::new(Kind::Custom(27236), "")
+            .tags([
+                tag("principal", &hex(keys)),
+                tag("u", url),
+                tag("expires", "600"),
+                tag("nonce", "1"),
+            ])
+            .sign_with_keys(&session)
+            .unwrap()
+            .as_json();
+        let body = json!({ "sessionPubkey": hex(&session), "expiresIn": 600, "proof": proof });
+        let body = body.to_string();
+        let config = Nip98Config {
+            url: url.into(),
+            method: "POST".into(),
+            body: Some(body.clone()),
+        };
+        let header = build_auth_header(&generate_nip98_token(keys, &config).unwrap());
+        let bound = self.nostr.bind_session_key(&header, url, &body).await;
+        assert!(bound.is_ok(), "{:?}", bound.err());
+        session
+    }
+
+    /// Every method on every one of `paths` gives this caller what a path without a route gives.
+    /// Returns the statuses of reads and of writes.
+    async fn finds_nothing(
+        &self,
+        on: bool,
+        paths: &BTreeSet<String>,
+        who: &str,
+        sign: Sign<'_>,
+    ) -> [BTreeSet<u16>; 2] {
+        let app = server!(self, on);
+        let ask = |how: (&str, &str)| {
+            let sent = test::try_call_service(&app, signed(how, sign, "{}").to_request());
+            async move { read_reply(sent.await).await }
+        };
+        let mut statuses = [BTreeSet::new(), BTreeSet::new()];
+        for path in paths {
+            let other = path.replacen("candidates", "candidatez", 1);
+            for method in METHODS {
+                let here = ask((method, path)).await;
+                let there = ask((method, &other)).await;
+                assert_eq!(here.face(), there.face(), "{method} {path} as {who}");
+                let is_write = !["GET", "HEAD"].contains(&method);
+                statuses[usize::from(is_write)].insert(here.status.as_u16());
+            }
+        }
+        statuses
+    }
+
+    /// A new headset, paired with the person of `keys`.
+    async fn headset_of(&self, keys: &Keys) -> Keys {
+        let device = Keys::generate();
+        self.pair(&device, &hex(keys));
+        device
+    }
+
+    fn pair(&self, device: &Keys, human: &str) {
+        let row = format!(
+            "INSERT INTO headset_signer_pairings
+               (device_pubkey, human_pubkey, signer_pubkey, relays_json, client_secret_hex)
+             VALUES ('{}', '{human}', '{human}', '[]', '');",
+            hex(device)
+        );
+        self.sql("headset-signer.sqlite3", &row);
     }
 
     async fn load(&self, bundle: &Bundle) {
@@ -449,18 +569,21 @@ async fn with_the_experiment_off_every_path_is_an_unknown_route() {
         Sign::By(&w.editor),
         Sign::By(&w.admin),
     ];
-    let paths: BTreeSet<String> = routes(&id).into_iter().map(|(_, path)| path).collect();
-    for path in &paths {
-        let other = path.replacen("candidates", "candidatez", 1);
-        for method in METHODS {
-            for (who, sign) in callers.into_iter().enumerate() {
-                let here = w.ask(false, (method, path), sign, "{}").await;
-                let there = w.ask(false, (method, &other), sign, "{}").await;
-                assert_eq!(here.face(), there.face(), "{method} {path} as caller {who}");
-                assert_ne!(here.status, 200);
-            }
-        }
+    for (who, sign) in callers.into_iter().enumerate() {
+        w.finds_nothing(false, &paths(&id), &format!("caller {who}"), sign)
+            .await;
     }
+}
+
+/// The paths of [`routes`], and some beside them.
+fn paths(id: &str) -> BTreeSet<String> {
+    let beside = [
+        "/api/candidates/x/y/z",
+        "/api/candidates/runs/1",
+        "/api/candidates/verdicts/y",
+    ];
+    let known = routes(id).into_iter().map(|(_, path)| path);
+    known.chain(beside.map(String::from)).collect()
 }
 
 #[actix_web::test]
@@ -470,20 +593,22 @@ async fn with_it_on_another_method_or_path_is_still_an_unknown_route() {
     assert_eq!(unknown.status, 404);
     assert!(unknown.text.is_empty());
     let known = routes("x");
-    let paths = known.iter().map(|(_, path)| path.as_str());
-    for path in paths.chain([
-        "/api/candidates/x/y/z",
-        "/api/candidates/runs/1",
-        "/api/candidates/verdicts/y",
-    ]) {
+    let headset = w.headset_of(&w.admin).await;
+    for path in paths("x") {
         for method in METHODS {
-            let is_route = |(m, p): &(&str, String)| *m == method && p == path;
             // `runs` and `verdicts` are also what an identifier could look like.
-            if known.iter().any(is_route) {
+            if known.contains(&(method, path.clone())) {
                 continue;
             }
-            let reply = w.ask(true, (method, path), Sign::By(&w.admin), "{}").await;
+            let reply = w.ask(true, (method, &path), Sign::By(&w.admin), "{}").await;
             assert_eq!(reply.face(), unknown.face(), "{method} {path}");
+            // The headset's own key has no role: the same as on any path for a key like it.
+            let other = path.replacen("candidates", "candidatez", 1);
+            let reply = w.ask(true, (method, &path), Sign::By(&headset), "{}").await;
+            let other = w
+                .ask(true, (method, &other), Sign::By(&headset), "{}")
+                .await;
+            assert_eq!(reply.face(), other.face(), "{method} {path} from a headset");
         }
     }
 }
@@ -499,19 +624,9 @@ async fn only_a_person_who_is_an_editor_gets_in() {
     let viewer = someone(UserRole::Viewer).await;
     let (of_editor, of_viewer) = (Keys::generate(), someone(UserRole::Editor).await);
     let (of_nobody, unpaired) = (someone(UserRole::Editor).await, Keys::generate());
-    for (device, human) in [
-        (&of_editor, hex(&w.editor)),
-        (&of_viewer, hex(&viewer)),
-        (&of_nobody, hex(&Keys::generate())),
-    ] {
-        let row = format!(
-            "INSERT INTO headset_signer_pairings
-               (device_pubkey, human_pubkey, signer_pubkey, relays_json, client_secret_hex)
-             VALUES ('{}', '{human}', '{human}', '[]', '');",
-            hex(device)
-        );
-        w.sql("headset-signer.sqlite3", &row);
-    }
+    w.pair(&of_editor, &hex(&w.editor));
+    w.pair(&of_viewer, &hex(&viewer));
+    w.pair(&of_nobody, &hex(&Keys::generate()));
     // Keys that the roster has as something else than a person, though they have the role.
     let (agent, firm) = (
         someone(UserRole::Admin).await,
@@ -538,26 +653,24 @@ async fn only_a_person_who_is_an_editor_gets_in() {
         ("an organisation", &firm),
         ("the server itself", &w.server),
     ];
-    for (method, path) in routes(&id) {
-        for (who, keys) in outside {
-            for sign in [Sign::By(keys), Sign::WithoutBody(keys)] {
-                let reply = w.ask(true, (method, &path), sign, "{}").await;
-                assert_eq!(reply.face(), unknown.face(), "{method} {path} as {who}");
-            }
-        }
-        if method == "GET" {
-            let reply = w.ask(true, (method, &path), Sign::Nobody, "").await;
-            assert_eq!(reply.face(), unknown.face(), "{path} unsigned");
-        } else {
-            // The gate refuses unsigned writes on every path, known or not.
-            let reply = w.ask(true, (method, &path), Sign::Nobody, "{}").await;
-            let other = w
-                .ask(true, (method, "/api/no-such"), Sign::Nobody, "{}")
-                .await;
-            assert_eq!(reply.face(), other.face(), "{method} {path} unsigned");
-            assert_eq!(reply.status, 401);
+    // Final review, m1. Reads are 404 to them all. A write is 404 to a key that has the level of a
+    // write, and 403 to one below it, as an unknown key is by default: on any path.
+    let paths = paths(&id);
+    for (who, keys) in outside {
+        let low = ["nobody known", "a viewer", "a headset that is not paired"].contains(&who);
+        for sign in [Sign::By(keys), Sign::WithoutBody(keys)] {
+            let [reads, writes] = w.finds_nothing(true, &paths, who, sign).await;
+            assert_eq!(reads, BTreeSet::from([404]), "{who}");
+            assert_eq!(
+                writes,
+                BTreeSet::from([if low { 403 } else { 404 }]),
+                "{who}"
+            );
         }
     }
+    // The gate refuses unsigned writes on every path, known or not.
+    let [reads, writes] = w.finds_nothing(true, &paths, "nobody", Sign::Nobody).await;
+    assert_eq!([reads, writes], [[404].into(), [401].into()]);
     // What names somebody without a signature.
     for (name, value) in [
         ("Authorization", "Bearer dev-session-token".to_string()),
@@ -1023,9 +1136,11 @@ async fn before_the_first_sync_has_finished_every_route_says_it_cannot_tell() {
         let how = (method, path.as_str());
         let reply = w.ask(true, how, Sign::By(&w.admin), "").await;
         reply.is(503, "unavailable");
-        let outside = w.ask(true, how, Sign::By(&viewer), "").await;
-        assert_eq!(outside.status, 404, "{method} {path}");
     }
+    let [_, writes] = w
+        .finds_nothing(true, &paths(&id), "a viewer", Sign::By(&viewer))
+        .await;
+    assert_eq!(writes, [403].into());
     store.mark_checked();
     assert_eq!(w.ids("", &w.editor).await, (vec![id], false));
 }
@@ -1180,4 +1295,164 @@ async fn a_question_outlives_a_change_of_the_symmetric_relations() {
     assert_eq!(given.status, 200, "{}", given.text);
     let draft = format!("/api/candidates/{id}/proposal");
     assert_eq!(w.get(&draft, &w.editor).await.status, 200);
+}
+
+/// Final review, m3: taking back what one has said needs one's key and nothing else.
+#[actix_web::test]
+async fn whoever_has_lost_the_role_can_still_erase_their_own_verdicts() {
+    let mut w = world().await;
+    let (id, candidate) = kettle();
+    w.load(&bundle("g1", true, vec![candidate])).await;
+    let path = format!("/api/candidates/{id}");
+    let mine = ("DELETE", "/api/candidates/verdicts/mine");
+    let unknown = ("DELETE", "/api/candidatez/verdicts/mine");
+    let count = |w: &World| -> u32 {
+        let db = rusqlite::Connection::open(w.dir.path().join(CANDIDATES_DB)).unwrap();
+        db.query_row("SELECT count(*) FROM verdicts", [], |r| r.get(0))
+            .unwrap()
+    };
+
+    for left in ["a viewer", "no stored role", "an instrument on the roster"] {
+        let who = someone(UserRole::Editor).await;
+        w.read_and_judge(&id, &who, "wrong", false).await;
+        w.read_and_judge(&id, &w.editor, "wrong", false).await;
+        assert_eq!(count(&w), 2);
+        match left {
+            "a viewer" => {
+                let set = roles().await;
+                set.set(&hex(&who), UserRole::Viewer, None).await.unwrap();
+            }
+            "no stored role" => {
+                let owner = hex(&someone(UserRole::Owner).await);
+                let owner = CallerAuthority::new(&owner, false, UserRole::Owner);
+                let (store, key) = (roles().await, hex(&who));
+                let removed = store.remove_checked(&key, false, &owner).await;
+                assert!(removed.unwrap().had_explicit_role);
+            }
+            _ => {
+                let roster = format!(
+                    "generators:\n  - did: did:nostr:{}\n    label: x\n    kind: agent\n    principal: did:nostr:{}\n",
+                    hex(&who),
+                    hex(&w.editor),
+                );
+                std::fs::create_dir_all(w.dir.path().join("ontology")).unwrap();
+                std::fs::write(w.dir.path().join("ontology/attribution.yaml"), roster).unwrap();
+            }
+        }
+        let sign = Sign::By(&who);
+        assert_eq!(w.get(&path, &who).await.status, 404, "{left}");
+        let reply = w.ask(true, mine, sign, "").await;
+        assert_eq!((reply.status.as_u16(), &*reply.text), (204, ""), "{left}");
+        assert_eq!(count(&w), 1, "{left}: and only their own");
+        // Then there is nothing of theirs, and the route is none for them.
+        let reply = w.ask(true, mine, sign, "").await;
+        let other = w.ask(true, unknown, sign, "").await;
+        assert_eq!(reply.face(), other.face(), "{left}");
+        w.ask(true, mine, Sign::By(&w.editor), "").await;
+    }
+
+    // Nor does it wait for the first sync, as everything else does.
+    w.read_and_judge(&id, &w.editor, "wrong", false).await;
+    let (state, _, _) = state(w.dir.path(), w.graph.clone(), &w.server).await;
+    w.state = web::Data::new(state);
+    w.get(&path, &w.editor).await.is(503, "unavailable");
+    let reply = w.ask(true, mine, Sign::By(&w.editor), "").await;
+    assert_eq!(reply.status, 204, "{}", reply.text);
+    assert_eq!(count(&w), 0);
+}
+
+/// ADR-2233: the key of a paired headset reads and judges as its person, and does no more.
+#[actix_web::test]
+async fn the_key_of_a_headset_neither_erases_nor_administers() {
+    let w = world().await;
+    let (id, candidate) = kettle();
+    let run = bundle("g1", true, vec![candidate]);
+    let headset = w.headset_of(&w.admin).await;
+    let text = run.to_json().unwrap();
+    let load = ("POST", "/api/candidates/runs");
+    let refused = w.ask(true, load, Sign::By(&headset), &text).await;
+    refused.is(403, "own-key-only");
+    assert_eq!(w.ids("", &w.admin).await, (vec![], false));
+    w.load(&run).await;
+
+    assert_eq!(w.ids("", &headset).await, (vec![id.clone()], false));
+    for (verdict, revision) in [("wrong", false), ("worth-pursuing", true)] {
+        let given = w.read_and_judge(&id, &headset, verdict, revision).await;
+        assert_eq!(given.status, 200, "{}", given.text);
+    }
+    let path = format!("/api/candidates/{id}");
+    let own = w.get(&path, &w.admin).await;
+    assert_eq!(own.json()["verdicts"].as_array().unwrap().len(), 2);
+
+    let mine = ("DELETE", "/api/candidates/verdicts/mine");
+    let refused = w.ask(true, mine, Sign::By(&headset), "").await;
+    refused.is(403, "own-key-only");
+    let body = json!({ "person": hex(&w.admin) }).to_string();
+    let refused = w.ask(true, ERASE, Sign::By(&headset), &body).await;
+    refused.is(403, "own-key-only");
+    // One of an Editor is not told more than the Editor.
+    let of_editor = w.headset_of(&w.editor).await;
+    for (how, body) in [(load, &text), (ERASE, &body)] {
+        let refused = w.ask(true, how, Sign::By(&of_editor), body).await;
+        refused.is(403, "admin-only");
+    }
+    assert_eq!(w.get(&path, &w.admin).await.text, own.text, "nothing went");
+
+    let reply = w.ask(true, mine, Sign::By(&w.admin), "").await;
+    assert_eq!(reply.status, 204);
+    assert_eq!(w.get(&path, &headset).await.json()["view"], "blind");
+}
+
+/// A session key bound to a person (ADR-2205) does what their own key does.
+#[actix_web::test]
+async fn a_session_key_erases_and_administers_for_its_person() {
+    let w = world().await;
+    let session = w.session_key_of(&w.admin).await;
+    let sign = Sign::Session(&session, &w.admin);
+    let (id, candidate) = kettle();
+    let run = bundle("g1", true, vec![candidate]).to_json().unwrap();
+    let load = ("POST", "/api/candidates/runs");
+    let reply = w.ask(true, load, sign, &run).await;
+    assert_eq!(reply.status, 204, "{}", reply.text);
+    let given = w.read_and_judge(&id, &w.admin, "wrong", false).await;
+    assert_eq!(given.status, 200, "{}", given.text);
+    let mine = ("DELETE", "/api/candidates/verdicts/mine");
+    let reply = w.ask(true, mine, sign, "").await;
+    assert_eq!(reply.status, 204, "{}", reply.text);
+    let path = format!("/api/candidates/{id}");
+    assert_eq!(w.get(&path, &w.admin).await.json()["view"], "blind");
+}
+
+/// Final review, m4. The limit counts a person and not a key, and nobody else learns of it.
+#[actix_web::test]
+async fn one_person_asks_only_so_often_on_all_their_devices() {
+    /// As `LIMIT_REQUESTS` of the routes.
+    const LIMIT: usize = 120;
+    let w = world().await;
+    let headset = w.headset_of(&w.editor).await;
+    // One server for all of them: a new one for each would take longer than the minute.
+    let app = server!(&w, true);
+    let get = |path: &'static str, who: &Keys| {
+        let request = signed(("GET", path), Sign::By(who), "").to_request();
+        let sent = test::try_call_service(&app, request);
+        async move { read_reply(sent.await).await }
+    };
+    let list = "/api/candidates";
+    for i in 0..LIMIT {
+        let who = if i % 2 == 0 { &w.editor } else { &headset };
+        assert_eq!(get(list, who).await.status, 200, "request {i}");
+    }
+    for who in [&w.editor, &headset] {
+        assert_eq!(get(list, who).await.status, 429);
+    }
+    assert_eq!(get(list, &w.admin).await.status, 200, "another person");
+    // What is no route for them is answered as before, however often they ask.
+    let unknown = get("/api/candidatez", &w.editor).await;
+    let reply = get("/api/candidates/x/y/z", &w.editor).await;
+    assert_eq!(reply.face(), unknown.face());
+    let stranger = Keys::generate();
+    for i in 0..=LIMIT {
+        let reply = get(list, &stranger).await;
+        assert_eq!(reply.face(), unknown.face(), "request {i}");
+    }
 }

@@ -563,9 +563,11 @@ Verified at `3c649bac5`: `cargo test -p vault -p vault-core` (default features: 
 The threat note above says that the headset's device key authenticates intents only, each approved on the human's signer. With
 co-analysis on (ADR-2281, proposed; off by default, never in production) the pairing does more. On `/api/candidates` a request signed
 by a paired device key counts as the human's own (`src/handlers/candidate_caller.rs`): it reads the questions, gives and revises
-verdicts, and can erase that human's verdicts, and the signer is not asked. Where the human is an Admin it also has the Admin
-routes there. So a stolen paired headset can do this until the human unpairs it. A verdict is no signed decision and approves
+verdicts, and the signer is not asked. It does nothing else: erasing that human's verdicts, loading a run and erasing another
+person's are refused to a device key (403 `own-key-only`) and need the human's own key or a session key bound to it. So a stolen
+paired headset can read and judge until the human unpairs it, and can destroy nothing. A verdict is no signed decision and approves
 nothing; decisions still go through the signer as decided here. Whether this is acceptable is for the owner to say with ADR-2281.
+(Changed later on the same day: at first the device key could erase as well and had an Admin's routes.)
 
 ## Last check
 

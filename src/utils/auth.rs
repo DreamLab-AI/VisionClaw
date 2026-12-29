@@ -90,6 +90,11 @@ pub(crate) async fn access_level_from(
     }
 }
 
+/// `403` for a signed caller whose level is not enough.
+pub(crate) fn insufficient_permissions() -> HttpResponse {
+    HttpResponse::Forbidden().body("Insufficient permissions for this operation")
+}
+
 /// Effective [`AccessLevel`] of a pubkey whose request signature has
 /// **already** been verified upstream (by `RbacGate` or `RequireAuth`, which
 /// leave an `AuthenticatedUser` in the request extensions).
@@ -402,8 +407,7 @@ pub async fn verify_access(
                             "User {} with level {:?} lacks required {:?}",
                             user.pubkey, user_level, required_level
                         );
-                        return Err(HttpResponse::Forbidden()
-                            .body("Insufficient permissions for this operation"));
+                        return Err(insufficient_permissions());
                     }
                 }
                 Err(crate::services::nostr_service::NostrError::SessionKeyExpired) => {
@@ -468,7 +472,7 @@ pub async fn verify_access(
             pubkey = %pubkey,
             "Access denied - insufficient permissions"
         );
-        Err(HttpResponse::Forbidden().body("Insufficient permissions for this operation"))
+        Err(insufficient_permissions())
     }
 }
 

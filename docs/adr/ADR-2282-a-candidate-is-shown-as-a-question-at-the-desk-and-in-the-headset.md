@@ -37,12 +37,15 @@ bridges and data-space links. A candidate drawn as one more line would soon be r
    proposal; an Admin can load a run.
 3. **Types come from Rust.** `src/bin/generate_types.rs` writes `client/src/types/generated/candidates.ts` from the
    shared crate `crates/visionclaw-candidate`. The headset links the same crate. The server uses it for its replies.
+   This generated file is committed, unlike the others, because the client imports tables from it and not only types, and
+   its tests and the production image are built without Rust. A test of the generator fails if it is out of date.
 4. **Headset.** A page **Find > Questions**. Requests, parsing, state, wording and the geometry of the mark are in the
    gdext crate (`xr-client/rust/src/candidates.rs`, with `client.rs`, `state.rs`, `wording.rs` and `mark.rs` under
    `candidates/`). Its class `CandidateClient` signs and sends the requests itself through Godot's `HTTPRequest`, so no
    script sees a reply; `hud_candidates.gd` lays out the page and passes presses on. The list is asked for once at each
    connection. The page is there only if the answer is a list or the server's own "not now" (503). The headset can read,
-   judge and revise. It drafts no proposal, erases nothing and loads no run: those stay at the desk.
+   judge and revise. It drafts no proposal, erases nothing and loads no run: those stay at the desk, and the server takes
+   the last two only from the person's own key (ADR-2281, point 2).
 5. **The mark.** It is drawn only for the question that is open, and only between nodes that are shown.
    - Each page has a ring broken in four places. The room's marks are whole.
    - A missing link, step or chain end is a row of separate dots with a wide gap in the middle and a "?" in it, in a colour

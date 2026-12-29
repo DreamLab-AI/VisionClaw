@@ -2,7 +2,9 @@
 //! one's own verdict (ADR-2281).
 //!
 //! The routes are mounted only while the experiment is on ([`crate::config::co_analysis`]). Whoever
-//! may not use them gets the 404 of a route that does not exist (`candidate_caller`).
+//! may not use them (`candidate_caller`) gets the answer of a path that does not exist: from here
+//! its 404, which the general gate turns into the 403 of any write by a key below that level
+//! ([`crate::middleware::RbacGate::serving_candidates`]).
 //!
 //! | Route | Answer |
 //! |---|---|
@@ -10,7 +12,7 @@
 //! | `GET /candidates/{id}` | [`CandidateReply`] |
 //! | `POST /candidates/{id}/verdicts` | takes a [`VerdictRequest`], answers [`CandidateReply`] or a [`VerdictConflict`] |
 //! | `GET /candidates/{id}/proposal` | [`ProposalDraft`] |
-//! | `DELETE /candidates/verdicts/mine` | 204 |
+//! | `DELETE /candidates/verdicts/mine` | 204; also for one who has no role any more |
 //! | `POST /candidates/verdicts/erase` | takes `{"person": <key>}`, answers 204, administrators only |
 //! | `POST /candidates/runs` | takes a bundle, answers 204, administrators only |
 //!
@@ -20,7 +22,7 @@
 //! a gap.
 //!
 //! Until the first sync since the start has finished its erasure, every route answers 503: the store
-//! may be an old copy that was put back.
+//! may be an old copy that was put back. Only one's own verdicts can be erased before.
 //!
 //! **The list is sorted by identifier**, a digest of the question alone. Neither score, method,
 //! time of loading nor verdict goes into it, so the order tells nothing about them.
@@ -30,10 +32,14 @@
 
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
+use std::time::Duration;
 
 use actix::Addr;
+use actix_web::body::{BoxBody, MessageBody};
+use actix_web::dev::{ServiceRequest, ServiceResponse};
 use actix_web::http::{header, StatusCode};
-use actix_web::{web, HttpRequest, HttpResponse, ResponseError};
+use actix_web::middleware::{from_fn, Next};
+use actix_web::{web, HttpMessage, HttpRequest, HttpResponse, ResponseError, Route};
 use bytes::BytesMut;
 use futures::StreamExt;
 use serde::{Deserialize, Serialize};
@@ -46,7 +52,7 @@ use visionclaw_domain::utils::visibility_filter::HiddenLinks;
 use visionclaw_xr_presence::ports::RoomAdmission;
 use visionclaw_xr_presence::{Did, RoomError, RoomId};
 
-use super::candidate_caller::{nip98_header, Caller, CallerCheck, NoCaller};
+use super::candidate_caller::{nip98_header, signer, CallerCheck, NoCaller};
 use crate::actors::graph_service_supervisor::GraphServiceSupervisor;
 use crate::adapters::sqlite_candidate_repository::{
     BlindRecord, CandidateStoreError, NewVerdict, RevealedRecord, SqliteCandidateRepository,
@@ -54,7 +60,10 @@ use crate::adapters::sqlite_candidate_repository::{
 };
 use crate::adapters::SqliteSettingsRepository;
 use crate::app_state::AppState;
+use crate::middleware::rate_limit::RateLimitConfig;
+use crate::middleware::rbac_gate::LetIn;
 use crate::middleware::signed_body::{body_matches, MAX_SIGNED_BODY};
+use crate::middleware::{AuthenticatedUser, RateLimit};
 use crate::models::rbac::UserRole;
 use crate::services::candidate_passages::{CorpusUnreadable, PresentCorpus, PresentPage};
 use crate::services::candidate_sight::{CandidateSight, SightError};
@@ -69,6 +78,11 @@ const LIST_DEFAULT: usize = 20;
 /// The most entries of a page. Every page that an entry names is read from the corpus, so a longer
 /// one would keep the caller waiting.
 const LIST_MAX: usize = 50;
+/// The most requests of one person in [`LIMIT_WINDOW`], from all their devices together: two a
+/// second, more than somebody who reads the questions can make. Each one reads files of the corpus.
+const LIMIT_REQUESTS: usize = 120;
+/// The time over which [`LIMIT_REQUESTS`] are counted.
+const LIMIT_WINDOW: Duration = Duration::from_secs(60);
 /// The most bytes of a verdict's body, or of a request to erase a person's: several times a
 /// verdict, a digest and a room.
 const SMALL_BODY: usize = 4096;
@@ -102,6 +116,18 @@ pub struct CoAnalysis {
     corpus: PresentCorpus,
     rooms: ConfiguredRoomAdmission,
     check: CallerCheck,
+    limit: RateLimit,
+}
+
+/// Whom a route lets in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum For {
+    /// People with a stored role of Editor or above, on any of their devices.
+    Editors,
+    /// Administrators, with their own key.
+    Admins,
+    /// Whoever has given verdicts, with the key they were given under, and Editors with their own.
+    Authors,
 }
 
 impl CoAnalysis {
@@ -143,21 +169,37 @@ impl CoAnalysis {
                 corpus: parts.corpus,
                 server_key: parts.server_key,
             },
+            limit: RateLimit::new(
+                RateLimitConfig::new(LIMIT_REQUESTS, LIMIT_WINDOW).with_user_id(),
+            ),
         }
     }
 
-    /// The person behind `req`, if this server can answer yet.
+    /// The person behind `req`, if the route is for them and this server can answer yet.
     ///
     /// Before the first sync since the start it cannot. The store may be an old copy that was put
     /// back, and so may be the graph and the record of unpublished pages: only the sync finds out
     /// which page has turned private since, and erases what is due (ADR-2280, points 9 and 11).
-    async fn admit(&self, req: &HttpRequest) -> Result<Caller, Refused> {
-        let caller = self.check.caller(req).await?;
-        if self.store.is_checked() {
-            Ok(caller)
-        } else {
-            Err(Refused::Because(RefusalCode::Unavailable))
+    ///
+    /// Erasing one's own verdicts waits for none of that and asks for no role: whoever proves the key
+    /// that a verdict was given under may take it back. Verdicts are stored under the person's own
+    /// key, so the key of a headset never proves that.
+    async fn admit(&self, req: &HttpRequest, route: For) -> Result<PublicKey, Refused> {
+        let signer = signer(req).await?;
+        if route == For::Authors && self.store.has_judged(&signer).await? {
+            return Ok(signer);
         }
+        let caller = self.check.caller(signer).await?;
+        if !self.store.is_checked() {
+            return Err(Refused::Because(RefusalCode::Unavailable));
+        }
+        if route == For::Admins && !caller.role.satisfies(UserRole::Admin) {
+            return Err(Refused::Because(RefusalCode::AdminOnly));
+        }
+        if route != For::Editors && caller.by_headset {
+            return Err(Refused::Because(RefusalCode::OwnKeyOnly));
+        }
+        Ok(caller.person)
     }
 
     async fn sight(&self) -> Result<CandidateSight, Refused> {
@@ -298,7 +340,9 @@ impl ResponseError for Refused {
             Self::Unreadable(_) => StatusCode::UNPROCESSABLE_ENTITY,
             Self::Because(code) => match code {
                 RefusalCode::BodyNotSigned => StatusCode::UNAUTHORIZED,
-                RefusalCode::AdminOnly | RefusalCode::NotInRoom => StatusCode::FORBIDDEN,
+                RefusalCode::AdminOnly | RefusalCode::OwnKeyOnly | RefusalCode::NotInRoom => {
+                    StatusCode::FORBIDDEN
+                }
                 RefusalCode::NotWorthPursuing => StatusCode::CONFLICT,
                 RefusalCode::TooLarge => StatusCode::PAYLOAD_TOO_LARGE,
                 RefusalCode::NotUnderstood
@@ -368,26 +412,66 @@ impl From<BundleError> for Refused {
 
 type Answer = Result<HttpResponse, Refused>;
 type State = web::Data<CoAnalysis>;
+/// The person that [`let_in`] has found, for the handler.
+type ByPerson = web::ReqData<PublicKey>;
 
 /// Mount the routes on the `/api` scope.
 pub(crate) fn configure(cfg: &mut web::ServiceConfig, state: State) {
+    let limit = state.limit.clone();
+    // The last one wrapped runs first. So nobody is counted who is not let in, and nobody can tell
+    // these routes by a 429 that an unknown path does not give.
+    let open_to = |who: For, route: Route| {
+        route
+            .wrap(limit.clone())
+            .wrap(from_fn(move |req, next| let_in(who, req, next)))
+    };
     // Another method on one of the paths is an unknown route too, and not a 405.
     let resource = |path: &str| web::resource(path).default_service(web::to(not_found));
     cfg.service(
         web::scope("/candidates")
             .app_data(state)
-            .service(resource("").route(web::get().to(list)))
-            .service(resource("/runs").route(web::post().to(load)))
-            .service(resource("/verdicts/mine").route(web::delete().to(erase_mine)))
-            .service(resource("/verdicts/erase").route(web::post().to(erase_person)))
-            .service(resource("/{id}").route(web::get().to(read)))
-            .service(resource("/{id}/verdicts").route(web::post().to(judge)))
-            .service(resource("/{id}/proposal").route(web::get().to(draft))),
+            .service(resource("").route(open_to(For::Editors, web::get().to(list))))
+            .service(resource("/runs").route(open_to(For::Admins, web::post().to(load))))
+            .service(
+                resource("/verdicts/mine")
+                    .route(open_to(For::Authors, web::delete().to(erase_mine))),
+            )
+            .service(
+                resource("/verdicts/erase")
+                    .route(open_to(For::Admins, web::post().to(erase_person))),
+            )
+            .service(resource("/{id}").route(open_to(For::Editors, web::get().to(read))))
+            .service(resource("/{id}/verdicts").route(open_to(For::Editors, web::post().to(judge))))
+            .service(resource("/{id}/proposal").route(open_to(For::Editors, web::get().to(draft)))),
     );
 }
 
 async fn not_found() -> HttpResponse {
     HttpResponse::NotFound().finish()
+}
+
+/// Let the request through if the route is for whoever signed it, and hand on which person that is.
+/// Every answer but the one of an unknown path is marked for the general gate.
+async fn let_in(
+    who: For,
+    req: ServiceRequest,
+    next: Next<impl MessageBody + 'static>,
+) -> Result<ServiceResponse<BoxBody>, actix_web::Error> {
+    let state = req.app_data::<State>().cloned();
+    let state = state.ok_or(Refused::Because(RefusalCode::Unavailable))?;
+    let mut answer = match state.admit(req.request(), who).await {
+        Ok(person) => {
+            // The rate limit counts by this one: the person, whichever of their keys signed.
+            let pubkey = person.to_string();
+            req.extensions_mut().insert(AuthenticatedUser { pubkey });
+            req.extensions_mut().insert(person);
+            next.call(req).await?.map_into_boxed_body()
+        }
+        Err(Refused::NotFound) => return Ok(req.into_response(Refused::NotFound.error_response())),
+        Err(refused) => req.into_response(refused.error_response()),
+    };
+    answer.response_mut().extensions_mut().insert(LetIn);
+    Ok(answer)
 }
 
 /// What a person sees depends on them and on this moment, so nobody keeps it.
@@ -400,14 +484,6 @@ fn sent(status: StatusCode, body: &impl Serialize) -> HttpResponse {
 /// One of the path's parts, checked. An identifier that has not its form is one that is not there.
 fn from_path<T: std::str::FromStr>(req: &HttpRequest, name: &str) -> Option<T> {
     req.match_info().query(name).parse().ok()
-}
-
-fn needs_admin(caller: &Caller) -> Result<(), Refused> {
-    if caller.role.satisfies(UserRole::Admin) {
-        Ok(())
-    } else {
-        Err(Refused::Because(RefusalCode::AdminOnly))
-    }
 }
 
 /// The body, if the signature covers it. The rest of the server takes a signature without a hash
@@ -440,8 +516,7 @@ struct ListQuery {
     limit: Option<usize>,
 }
 
-async fn list(req: HttpRequest, state: State) -> Answer {
-    let Caller { person, .. } = state.admit(&req).await?;
+async fn list(req: HttpRequest, state: State, person: ByPerson) -> Answer {
     let not_understood = Refused::Because(RefusalCode::NotUnderstood);
     let query = web::Query::<ListQuery>::from_query(req.query_string());
     let ListQuery { mut after, limit } = query.map_err(|_| not_understood.clone())?.into_inner();
@@ -500,16 +575,14 @@ fn list_item(record: BlindRecord, pages: &HashMap<PageName, PresentPage>) -> Can
     }
 }
 
-async fn read(req: HttpRequest, state: State) -> Answer {
-    let Caller { person, .. } = state.admit(&req).await?;
+async fn read(req: HttpRequest, state: State, person: ByPerson) -> Answer {
     let sight = state.sight().await?;
     let id = from_path(&req, "id").ok_or(Refused::NotFound)?;
     let seen = state.seen(&id, &person, &sight).await?;
     Ok(sent(StatusCode::OK, &seen.reply()))
 }
 
-async fn judge(req: HttpRequest, state: State, payload: web::Payload) -> Answer {
-    let Caller { person, .. } = state.admit(&req).await?;
+async fn judge(req: HttpRequest, state: State, person: ByPerson, payload: web::Payload) -> Answer {
     let body = signed_body(&req, payload, SMALL_BODY).await?;
     let sight = state.sight().await?;
     // Before the body is looked at, so that an answer about it does not tell of a hidden one.
@@ -543,8 +616,7 @@ async fn judge(req: HttpRequest, state: State, payload: web::Payload) -> Answer 
 
 /// A draft for `vault propose`. It posts nothing, opens nothing and writes one random reference to
 /// the candidate store; asking again gives the same one.
-async fn draft(req: HttpRequest, state: State) -> Answer {
-    let Caller { person, .. } = state.admit(&req).await?;
+async fn draft(req: HttpRequest, state: State, person: ByPerson) -> Answer {
     let sight = state.sight().await?;
     let id = from_path(&req, "id").ok_or(Refused::NotFound)?;
     let seen = state.seen(&id, &person, &sight).await?;
@@ -560,8 +632,7 @@ async fn draft(req: HttpRequest, state: State) -> Answer {
     Ok(sent(StatusCode::OK, &draft))
 }
 
-async fn erase_mine(req: HttpRequest, state: State) -> Answer {
-    let Caller { person, .. } = state.admit(&req).await?;
+async fn erase_mine(state: State, person: ByPerson) -> Answer {
     state.store.erase_person(&person).await?;
     Ok(HttpResponse::NoContent().finish())
 }
@@ -574,7 +645,6 @@ struct ErasePerson {
 
 /// For one who cannot sign any more.
 async fn erase_person(req: HttpRequest, state: State, payload: web::Payload) -> Answer {
-    needs_admin(&state.admit(&req).await?)?;
     let body = signed_body(&req, payload, SMALL_BODY).await?;
     let asked: ErasePerson =
         serde_json::from_str(&body).map_err(|_| Refused::Because(RefusalCode::NotUnderstood))?;
@@ -585,7 +655,6 @@ async fn erase_person(req: HttpRequest, state: State, payload: web::Payload) -> 
 /// Load a bundle: all that may be loaded of it, or nothing. That some of it was left out is not
 /// said.
 async fn load(req: HttpRequest, state: State, payload: web::Payload) -> Answer {
-    needs_admin(&state.admit(&req).await?)?;
     let body = signed_body(&req, payload, MAX_SIGNED_BODY).await?;
     let bundle = Bundle::from_json(&body)?;
     // WIRING-PLAN, question 3: until the owner says otherwise, nothing of the real corpus.

@@ -79,11 +79,12 @@ export const CANDIDATE_VERDICT_WORDING: Readonly<Record<CandidateVerdict, string
   "cannot-tell": "Cannot tell",
 };
 
-export type CandidateRefusalCode = "body-not-signed" | "admin-only" | "not-in-room" | "not-worth-pursuing" | "too-large" | "not-understood" | "bundle-unreadable" | "bundle-schema" | "bundle-digest" | "bundle-invalid" | "bundle-shared-identifier" | "bundle-not-synthetic" | "unavailable";
+export type CandidateRefusalCode = "body-not-signed" | "admin-only" | "own-key-only" | "not-in-room" | "not-worth-pursuing" | "too-large" | "not-understood" | "bundle-unreadable" | "bundle-schema" | "bundle-digest" | "bundle-invalid" | "bundle-shared-identifier" | "bundle-not-synthetic" | "unavailable";
 
 export const CANDIDATE_REFUSAL_WORDING: Readonly<Record<CandidateRefusalCode, string>> = {
   "body-not-signed": "The request must be signed together with its body.",
   "admin-only": "Only an administrator can do this.",
+  "own-key-only": "This needs your own key. A headset cannot do it for you; use the desktop page.",
   "not-in-room": "You are not on the list of this room.",
   "not-worth-pursuing": "A proposal can be drafted once your own verdict is “worth pursuing”.",
   "too-large": "The request is too large.",

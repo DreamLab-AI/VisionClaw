@@ -1,10 +1,11 @@
 ---
 title: Data Authority & Erasure
 doc_id: VC-DATA
-version: 0.3.2
+version: 0.3.3
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.3.3 (2026-12-29): co-analysis: whoever has given verdicts may erase them without a role, no log has an address of the candidate routes, and what is done with a row that cannot be read (ADR-2280, ADR-2281). No invariant changed."
   - "0.3.2 (2026-12-29): co-analysis: which sync ends the wait after a start, and how an erasure leaves no copy in the file (ADR-2280). No invariant changed."
   - "0.3.1 (2026-12-28): co-analysis: which pages count as gone or held back for the erasure and which do not, nothing is shown before a sync has finished, and the backup of the other stores goes on without a damaged candidates file (review of ADR-2280's store). No invariant changed."
   - "0.3.0 (2026-12-28): co-analysis candidates and verdicts: their owner and store, their erasure at the end of a sync and at a person's request, and their optional backup (ADR-2280, proposed; off by default). Invariant 7 added."
@@ -177,8 +178,10 @@ page are hidden and not erased: one with frontmatter that cannot be read, until 
 page while a private note has its name. The server shows nothing of the store until a sync since its start has seen a
 complete, non-empty corpus and finished this erasure, because the file may be an old copy that was put back
 (`sqlite_candidate_repository.rs`, `is_checked`). An erasure that deleted something, or that follows a load, also writes
-the file anew and empties its write-ahead log; what its duration and the file's size still tell is in ADR-2280, point 11. A person's verdicts are deleted on request; the note that a verdict was removed says neither whose nor how
-many. Backups keep both until they are rotated out; after a restore, repeat the persons' erasures. No log or manifest of
+the file anew and empties its write-ahead log; what its duration and the file's size still tell is in ADR-2280, point 11. A person's verdicts are deleted on request: their own with their
+key alone, whatever their role is now, and another's by an administrator. The note that a verdict was removed says neither whose nor how
+many. No log has an address of the candidate routes, which would name a question after its erasure (`src/utils/log_path.rs`). A
+stored candidate that cannot be read is shown to nobody and stays until its page, its person or a newer run takes it. Backups keep both until they are rotated out; after a restore, repeat the persons' erasures. No log or manifest of
 a backup has the size or the row counts of this file.
 
 ### Linearisation of dual-writes

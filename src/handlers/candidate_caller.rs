@@ -11,7 +11,11 @@
 //!    corpus roster has as an organisation or an instrument. An agent's key that the roster does
 //!    not know and that was given an Editor role cannot be told from a person's.
 //!
-//! Whoever fails one of these gets the reply of a route that does not exist.
+//! Whoever fails one of these gets the reply of a path that does not exist.
+//!
+//! What the key of a headset may do is less than what its person may (ADR-2233): it says which
+//! device asks and not that the person has agreed. It reads and gives verdicts. Erasing and the
+//! routes of administrators need the person's own key, or a session key bound to it.
 
 use std::sync::Arc;
 
@@ -35,6 +39,8 @@ pub(super) struct Caller {
     pub person: PublicKey,
     /// Their stored role: Editor or above.
     pub role: UserRole,
+    /// The key of a paired headset signed, and not their own or a session key bound to it.
+    pub by_headset: bool,
 }
 
 /// Why nobody is let in.
@@ -55,12 +61,13 @@ pub(super) struct CallerCheck {
 }
 
 impl CallerCheck {
-    /// The person behind `req`.
-    pub async fn caller(&self, req: &HttpRequest) -> Result<Caller, NoCaller> {
-        let signer = signer(req).await?;
+    /// The person behind the key that signed.
+    pub async fn caller(&self, signer: PublicKey) -> Result<Caller, NoCaller> {
         let headsets = self.headsets.as_ref().ok_or(NoCaller::Unreadable)?;
         let paired = headsets.store.human_of(signer.as_str()).await;
-        let person = match paired.map_err(|_| NoCaller::Unreadable)? {
+        let paired = paired.map_err(|_| NoCaller::Unreadable)?;
+        let by_headset = paired.is_some();
+        let person = match paired {
             Some(human) => key(&human).ok_or(NoCaller::Unreadable)?,
             None => signer,
         };
@@ -79,7 +86,11 @@ impl CallerCheck {
         if known.is_some_and(|known| known.kind != PrincipalKind::Human) {
             return Err(NoCaller::NotFound);
         }
-        Ok(Caller { person, role })
+        Ok(Caller {
+            person,
+            role,
+            by_headset,
+        })
     }
 }
 
@@ -94,7 +105,7 @@ fn key(hex: &str) -> Option<PublicKey> {
 }
 
 /// Whose signature is on `req`; for a session key, the person it is bound to.
-async fn signer(req: &HttpRequest) -> Result<PublicKey, NoCaller> {
+pub(super) async fn signer(req: &HttpRequest) -> Result<PublicKey, NoCaller> {
     let header = nip98_header(req).ok_or(NoCaller::NotFound)?;
     // The gate has checked it already, unless it lets reads through unsigned or runs with the
     // development bypass, whose identity is no key. A signature can be checked only once.
