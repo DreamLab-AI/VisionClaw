@@ -1686,9 +1686,7 @@ func _ready() -> void:
 	_tune_standalone()
 	_build_room()
 	CandidateMark.attach(self, hud.candidates.client)
-	if _presence_client != null and _presence_client.has_method("set_open_question"):
-		hud.candidates.client.changed.connect(func() -> void:
-			_presence_client.set_open_question(hud.candidates.client.shown_question()))
+	hud.candidates.client.changed.connect(_tell_open_question)
 	_guide = ConnectionGuide.new()
 	_guide.name = "ConnectionGuide"
 	add_child(_guide)
@@ -6360,6 +6358,12 @@ func _show_participants(people: Array, known: bool = false) -> void:
 func _set_question_room(room_urn: String) -> void:
 	if hud != null and hud.get("candidates") != null:
 		hud.candidates.set_room(room_urn)
+
+
+# The room is told which question the wearer chose to show it, or none.
+func _tell_open_question() -> void:
+	if _presence_client != null and _presence_client.has_method("set_open_question"):
+		_presence_client.set_open_question(hud.candidates.client.shown_question())
 
 
 func _own_did() -> String:
