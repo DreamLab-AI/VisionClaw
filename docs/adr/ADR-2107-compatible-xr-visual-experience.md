@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 22ba0b208af528b1ee9eef0438cfbf71fca2e817
+verified_commit: b8a8bb8667bb569994451942dae20699e2bc1ba7
 verified_paths: [xr-client/scenes/GraphScene.tscn, xr-client/scenes/HUD.tscn, xr-client/scripts/spatial_environment.gd, xr-client/scripts/xr_theme.gd, xr-client/scripts/hud.gd, xr-client/scripts/radial_menu.gd, xr-client/scripts/dwell_reticle.gd, xr-client/scripts/agent_avatar.gd, xr-client/materials/spatial_floor.gdshader, xr-client/materials/edge_flow.gdshader, xr-client/tests/spatial_visual_fixture.gd, xr-client/tests/unit/test_xr_visual_accessibility.gd]
 owner: jjohare
 review_trigger: Headset acceptance, a renderer change, or a change to graph instance channels and world-radius compensation.
@@ -111,6 +111,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - **`7e3f4b48e`, halos under low cost, status colours, draw order (read 2026-12-28).** `spatial_environment.gd` marks the halo template under low cost and `connection_volume_source.gd` hides the halos of each drawn volume by that mark, so low-cost quality now removes them as decided. `agent_avatar.gd` makes idle agents slate and gives done agents one colour. `radial_menu.gd` and `hud.gd` say in words that a second press came too soon. `GraphScene.tscn` adds a sorting offset to halos and beams. No screen-space effect, texture or renderer dependency is added. The clauses hold.
 - **`d77d26b63`, a settled layout rests (read 2026-12-29).** `hud.gd`: shows the state of the new switch. The clauses hold as before.
 - **`22ba0b208`, the Questions page of co-analysis (read on 2026-12-29).** `hud.gd` gains the Questions page under Find, which is there only where the server offers it (ADR-2282, proposed). It is built from the panel's own rows, buttons and colours. The marks it puts in the graph are in a file this record does not list: one unshaded draw call without texture, screen read or motion, in the desktop's green, told by shape as well as by colour, and drawn before route, panel and hands. The clauses hold. Seen in the source only; how the marks look in a headset is not known.
+- **`b8a8bb866`, merge of main `a62c5a5bd` (read on 2026-12-29).** Both sets of changes read together. In `hud.gd` main adds `set_rest_state`, which shows a switch on Layout › Arrange; ours builds a page under Find, configures it with the card and hides its tab where the server has none. The two share no control and no state. Nothing new for the clauses.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

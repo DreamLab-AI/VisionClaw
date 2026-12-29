@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 9bb6e66ef3822ab460155f52a7acb919da2e7b21
+verified_commit: b8a8bb8667bb569994451942dae20699e2bc1ba7
 verified_paths: [src/config/security_profile.rs, src/middleware/rbac_gate.rs, src/main.rs, src/services/role_store.rs, src/handlers/socket_flow_handler/position_updates.rs, docker-compose.unified.yml]
 owner: jjohare
 review_trigger: adding a fourth profile, machine-selecting a profile at boot, or changing a compose security default
@@ -211,6 +211,7 @@ Reviewed the governed-path delta through `a45077526e9bad84163ccd0883c2fd1ff8a937
 - **`19027a6b4`, the retired proposal route (read on 2026-12-28).** `rbac_gate.rs` gains one exception: `POST /api/ontology-agent/propose`, that method and path alone, needs no sign-in, because it only answers 410 (`26f1ba536`). One route exception for the profile inventory: it is the same in all three profiles and reaches no service. No profile or flag changed. The decision holds.
 - **`e1739aa67`, comments no longer name Agentbox (read on 2026-12-28).** In `docker-compose.unified.yml` only comments changed; a YAML parser reads the same document before and after, and `docker compose config` was not run. The profile is still forwarded without a default (`:15`). The clauses hold.
 - **`9bb6e66ef`, the co-analysis routes (read on 2026-12-29).** `rbac_gate.rs` can now be told that `/api/candidates` is mounted. Only then, and on those paths alone, any signed caller passes the gate, reads and writes alike; the routes' own check asks for a person with a stored Editor role (`candidate_caller.rs`). `main.rs` hands the candidate store to the sync, builds the candidate routes' state only if `CO_ANALYSIS_EXPERIMENT` is on, and passes it to `api_routes::mount`; nothing else in it changed. One conditional route exception for the profile inventory. The new flag is not one of the profile's flags and no profile pins it: it is off by default, and a declared profile counts as production, where it is ignored. The three profiles and their flags are unchanged. The decision holds.
+- **`b8a8bb866`, merge of main `a62c5a5bd` (read on 2026-12-29).** Both sets of changes read together. They touch different listed files: main comments in `docker-compose.unified.yml`, ours `main.rs` and `rbac_gate.rs`. The Compose file does not name `CO_ANALYSIS_EXPERIMENT`. Nothing new for the clauses.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

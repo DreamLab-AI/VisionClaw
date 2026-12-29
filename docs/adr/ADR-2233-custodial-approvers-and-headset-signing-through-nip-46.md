@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 22ba0b208af528b1ee9eef0438cfbf71fca2e817
+verified_commit: b8a8bb8667bb569994451942dae20699e2bc1ba7
 verified_paths: [src/services/acsp/forum_confirmation.rs, src/services/signed_decision.rs, src/services/headset_signer.rs, src/handlers/headset_signer_handler.rs, src/handlers/enrichment_proposals_handler.rs, src/adapters/sqlite_enrichment_repository.rs, migrations/sqlite/0008_decision_approver_label.sql, migrations/sqlite/0009_decision_supersessions.sql, migrations/sqlite/0010_case_lifecycle.sql, src/adapters/sqlite_enrichment_repository/lifecycle.rs, src/actors/case_application.rs, src/services/acsp/client.rs, src/actors/elevation_actor.rs, src/actors/decision_elevation_actor.rs, src/services/github_pr_service.rs, src/adapters/sqlite_enrichment_repository/lifecycle_properties.rs, src/adapters/sqlite_enrichment_repository/writer_scan.rs, src/config/security_profile.rs, xr-client/scripts/hud.gd, xr-client/scripts/hud_decisions.gd, client/src/features/control-center/governance/decisionHistory.ts, client/src/features/control-center/governance/AcspCaseQueue.tsx]
 owner: jjohare
 review_trigger: a change to VISIONCLAW_DECISION_APPROVERS labels or to the agent-only sign-off default; leaving development (see the checklist); a `nostr` or `nostr-sdk` version change (NIP-44 properties below); a headset that can hold a signer itself; a request to offer nostrconnect:// pairing
@@ -612,6 +612,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - **`e1739aa67`, a comment no longer names Agentbox (read on 2026-12-28).** In `src/adapters/sqlite_enrichment_repository.rs` one doc comment on the proposal body changed. No code changed. The clauses hold; the points under **Differs** stand.
 - **`d77d26b63`, a settled layout rests (read 2026-12-29).** `hud.gd`: shows the state of the new switch. The clauses hold as before.
 - **`22ba0b208`, a paired headset also judges candidates (read on 2026-12-29).** `hud.gd` gains the Questions page under Find, which is there only where the server offers it (ADR-2282, proposed). It gets the server's address and the headset's key together with the card. The card, the signer states, the second press and what is sent for a decision did not change. The threat note on a stolen headset is affected: see the note of 2026-12-29 above. The other clauses hold, with the remaining difference listed earlier.
+- **`b8a8bb866`, merge of main `a62c5a5bd` (read on 2026-12-29).** Both sets of changes read together. In `hud.gd` main adds `set_rest_state`, which shows a switch on Layout › Arrange; ours builds a page under Find, configures it with the card and hides its tab where the server has none. Main's other change is a comment. The note of 2026-12-29 on a paired headset stands. Nothing new for the clauses.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

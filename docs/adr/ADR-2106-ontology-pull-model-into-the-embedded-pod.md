@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 9bb6e66ef3822ab460155f52a7acb919da2e7b21
+verified_commit: b8a8bb8667bb569994451942dae20699e2bc1ba7
 verified_paths: [src/services/ontology_generation.rs, .github/workflows/ontology-publish.yml, src/services/ontology_pull.rs, src/main.rs, scripts/ontology/pack-pod-resources.py, env.example, scripts/ontology/build-local-release.sh, docker-compose.unified.yml]
 owner: jjohare
 review_trigger: A pod that becomes reachable from CI (self-hosted runner or public endpoint); a change to the /public/ontology/ resource set; the release channel moving off GitHub (e.g. to the Loom or narrativegoldmine.com).
@@ -197,6 +197,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - **`7e3f4b48e`, the publishing workflow builds with ontomark (2026-12-28).** `ontology-publish.yml` and `build-local-release.sh` now build with `ontomark`, pinned at 0.17.3 in the workflow, and take the certificate from the same run instead of `vault certify`; the packing, the release, its triggers and the pointer swap did not change. `ontology_pull.rs` changed one doc comment, and the changes to `main.rs`, `env.example` and the Compose file do not touch the pull. The clauses hold; the line above that the local script still calls `vault` is of its day. The difference under **Differs** stands: the client reader it names is now deleted (amendment of 2026-12-28 in the Decision).
 - **`e1739aa67`, the builder is no longer said to run in Agentbox (read on 2026-12-28).** The comments in `docker-compose.unified.yml:130` and `env.example` now say that `build-local-release.sh` runs where `ontomark` is installed, as the script's own header does (`:11-12`) and as the current-state note of 2026-12-21 asks; the module comment of `src/services/ontology_pull.rs` says "the vault checkout". No code changed, and the four `ONTOLOGY_PULL_*` variables and their defaults are as they were. The clauses hold; the points under **Differs** stand.
 - **`9bb6e66ef`, the co-analysis routes (read on 2026-12-29).** `main.rs` hands the candidate store to the sync, builds the candidate routes' state only if `CO_ANALYSIS_EXPERIMENT` is on, and passes it to `api_routes::mount`; nothing else in it changed. The pull, its variables and its place after the pod state did not change. The clauses hold as recorded.
+- **`b8a8bb866`, merge of main `a62c5a5bd` (read on 2026-12-29).** Both sets of changes read together. They touch different listed files: main comments in the Compose file, `env.example` and `ontology_pull.rs`, ours `main.rs`, away from the pull. Nothing new for the clauses.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

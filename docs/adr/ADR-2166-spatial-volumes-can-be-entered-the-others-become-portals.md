@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2158]
-verified_commit: 22ba0b208af528b1ee9eef0438cfbf71fca2e817
+verified_commit: b8a8bb8667bb569994451942dae20699e2bc1ba7
 verified_paths: [xr-client/scripts/space_portals.gd, xr-client/scripts/spatial_volume.gd, xr-client/scripts/emulated_volume.gd, xr-client/scripts/volume_arrangement.gd, xr-client/scripts/graph_scene.gd, xr-client/scripts/hud.gd, xr-client/scripts/hud_show_pages.gd, xr-client/scripts/xr_prefs.gd, xr-client/materials/portal_membrane.gdshader]
 owner: jjohare
 review_trigger: the first headset session with Enter used (stereo membranes, 90 Hz with an entered 6 m room, comfort of the dim); or XE merging FrameBudgetPass.set_volume_weights
@@ -108,6 +108,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - **`7e3f4b48e`, a headset taken off, three control names (read 2026-12-28).** `graph_scene.gd`: a headset that is not worn takes no box grip or node, and taking it off releases what was held, which agrees with item 5 as amended. `hud_show_pages.gd` renames three controls and leaves Enter and Leave. `hud.gd` gains notices. `space_portals.gd` did not change. The clauses hold, with the differences listed earlier.
 - **`d77d26b63`, a settled layout rests (read 2026-12-29).** `graph_scene.gd`: one more switch on Layout › Arrange, written like the others there: Editor role, one request at a time, kept only when the server took it; `hud.gd`: shows the state of the new switch. The clauses hold as before.
 - **`22ba0b208`, marks and a page under Find (read on 2026-12-29).** `graph_scene.gd` attaches the marks of an open co-analysis question (`candidate_mark.gd`, ADR-2282, proposed), and nothing else. `hud.gd` gains the Questions page under Find, which is there only where the server offers it (ADR-2282, proposed). Entering, leaving, the ring, the portals and the refusals did not change; the marks follow the boxes and move none. The clauses hold, with the differences listed earlier.
+- **`b8a8bb866`, merge of main `a62c5a5bd` (read on 2026-12-29).** Both sets of changes read together. In `graph_scene.gd` main adds the switch "Rest when settled" and its request; ours attaches the marks once, at the start. In `hud.gd` main adds `set_rest_state`, which shows a switch on Layout › Arrange; ours builds a page under Find, configures it with the card and hides its tab where the server has none. Neither touches entering, leaving or the ring. Nothing new for the clauses.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

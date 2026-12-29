@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 2cd120590da267363f5400a6cc187a56cedfca2c
+verified_commit: b8a8bb8667bb569994451942dae20699e2bc1ba7
 verified_paths: [src/config/co_analysis.rs, src/api_routes.rs]
 amends: [ADR-2275]
 relates: [ADR-2116, ADR-2234, ADR-2276, ADR-2277, ADR-2280, ADR-2281, ADR-2282]
@@ -73,3 +73,6 @@ The owner's goal is quoted from the task of 28 December 2026. Read at `2cd120590
 (`with_the_experiment_off_every_path_is_an_unknown_route`); `scripts/co-analysis-acceptance.sh` checks a real server with
 the flag off, on, and set in production. They were read for this note, not run. The label of point 6 stays true after run
 `coanalysis-1` (ADR-2276): no method has passed.
+
+Read again at `b8a8bb866` on 29 December 2026, the merge of main `a62c5a5bd`: in `src/api_routes.rs` main changed one comment, on the
+broker inbox. The mount and the flag are as they were.

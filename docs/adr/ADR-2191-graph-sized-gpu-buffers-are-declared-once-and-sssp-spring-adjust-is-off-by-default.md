@@ -9,7 +9,7 @@ supersedes: []
 superseded_by: []
 amends: [ADR-2140]
 relates: [ADR-2028, ADR-2029, ADR-2143, ADR-2169, ADR-2173]
-verified_commit: 22ba0b208af528b1ee9eef0438cfbf71fca2e817
+verified_commit: b8a8bb8667bb569994451942dae20699e2bc1ba7
 verified_paths: [src/adapters/sqlite_settings_repository.rs, src/handlers/api_handler/analytics/pathfinding.rs, scripts/gpu-physics-gate.sh, crates/visionclaw-gpu/tests/force_kernel_baseline/harness.rs, src/utils/unified_gpu_compute/buffers.rs, src/utils/unified_gpu_compute/construction.rs, src/utils/unified_gpu_compute/memory.rs, src/utils/unified_gpu_compute/sssp.rs, src/utils/unified_gpu_compute/community.rs, src/utils/unified_gpu_compute/execution.rs, src/utils/unified_gpu_compute/lifecycle_gpu_tests.rs, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu, crates/visionclaw-domain/src/types/physics_config.rs, src/handlers/api_handler/analytics/sssp_handlers.rs]
 owner: jjohare
 review_trigger: a new device buffer on UnifiedGPUCompute; stage S3 of the physics rework (separate path-length and stiffness buffers), which decides whether SSSP spring adjustment comes back on; any change to relaxation_step_kernel or the SSSP host loop
@@ -144,6 +144,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - **`49bc08afa`, the box of a graph and quieter logs (read 2026-12-28).** `execution.rs`: messages that repeat while the layout runs moved from `info` to `debug`; nothing else changed. The clauses hold as before.
 - **`d77d26b63`, a settled layout rests (read 2026-12-29).** `physics_config.rs`: "Rest when settled" is on by default, and a stored document without `autoPause` gets the shipped settings; the limit on how fast a node may still get away is 1.0; no force changed; `sqlite_settings_repository.rs`: the one-time change of a stored switch now also changes a stored rest limit (`0005_rest_limit`); the earlier two run as they did. Its own migration keeps its marker, its rows and its archive; the function is called `change_once` now. The other clauses hold as before.
 - **`22ba0b208`, the gate runs more tests (read on 2026-12-29).** `scripts/gpu-physics-gate.sh` also tests the candidate crate and four server test files on erasure and co-analysis; the steps on the card, their minimum counts and the refusal of a skip are the same. `sqlite_settings_repository.rs` makes the lock of a corpus sync public; the migration of `ssspEnabled` did not change. The clauses hold. The gate was not run for this reading.
+- **`b8a8bb866`, merge of main `a62c5a5bd` (read on 2026-12-29).** Both sets of changes read together. Both changed `sqlite_settings_repository.rs`, in different places: main the one-time changes at opening, ours only who may take `sync_turn`. `0003_sssp_spring_adjust_off` runs first, as before. Nothing new for the clauses. The gate was not run.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 
