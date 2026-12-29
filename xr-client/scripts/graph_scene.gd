@@ -1459,6 +1459,16 @@ signal avatar_count_changed(count: int)
 signal connection_status_changed(connected: bool)
 
 
+# On a machine whose cores come in groups with a cache each, a move to another group makes the
+# next steps several times dearer, and a busy machine moves this thread often: dropped frames
+# with the graph at rest (docs/XR-client.md, CPU gate). Does nothing where there is one group.
+func _stay_near_the_cache() -> void:
+	if _binary_client == null or not _binary_client.has_method("pin_thread_to_l3"):
+		return
+	_own_cpus = _binary_client.pin_thread_to_l3()
+	print("GraphScene: main thread kept on CPUs %s" % (str(_own_cpus) if not _own_cpus.is_empty() else "of any group"))
+
+
 func _ready() -> void:
 	# The flat fallback camera is only for non-XR (desktop diagnostic / no-HMD
 	# fallback). In an XR session the XRCamera3D must drive both eyes, so release
@@ -1486,6 +1496,7 @@ func _ready() -> void:
 	NetTrust.restore()
 	# gdext classes are #[class(no_init)] in Rust — construct via their static create() factory, not ClassDB.instantiate() (which cannot build a no_init class).
 	_build_connections()
+	_stay_near_the_cache()
 	_presence_client = PresenceClientNode.create()
 	_interaction = XrInteraction.create()
 	_lod_policy = LodPolicy.create()
@@ -4585,6 +4596,8 @@ func _update_lod() -> void:
 # World metres per graph unit in GraphRoot (the overlay volume's Content scale);
 # label reach, beam radius and query planes compensate for it.
 var _graph_scale: float = 1.0
+## The CPUs the main thread keeps to (_stay_near_the_cache); empty = it may run on any.
+var _own_cpus := PackedInt32Array()
 ## World metres a travelling agent may stand outside its graph's box with its beam still drawn.
 const BEAM_CULL_M := 3.0
 

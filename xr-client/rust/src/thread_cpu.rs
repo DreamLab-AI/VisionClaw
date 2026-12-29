@@ -68,14 +68,15 @@ pub fn parse_cpu_list(list: &str) -> Vec<usize> {
 /// cache, returning that set; `None` where the topology or the call is
 /// unavailable (the thread is then left as it was).
 ///
-/// For the benchmark's CPU gate only. On a multi-L3 host (HP's Threadripper
-/// 7965WX: four 6-core domains) the scheduler sometimes migrates the main thread
-/// across domains; the pack's working set is then cold and the next two frames
-/// run ~8x slower on-CPU (0.5 -> 4.2 ms, thread CPU ≈ wall, so not preemption).
-/// How often depends on host load, which made the p99 gate intermittent
-/// (2026-10-07: 2.62 ms against 2.0 once; 0 spikes in 10 pinned runs, 3-25 in
-/// each of 10 unpinned). The gate budgets the pack itself for a single-cluster
-/// headset, so the benchmark measures it inside one domain.
+/// On a multi-L3 host (HP's Threadripper 7965WX: four 6-core domains) the
+/// scheduler sometimes migrates the main thread across domains; the pack's
+/// working set is then cold and the next two frames run several times slower
+/// on-CPU (thread CPU ≈ wall, so not preemption). How often depends on host
+/// load. The benchmark showed it first (2026-10-07: 0 spikes in 10 pinned runs,
+/// 3-25 in each of 10 unpinned). The headset's scene does the same
+/// (2026-12-29, 9,909 nodes, still, another program busy on four cores): builds
+/// of 0.9 ms took over 3 ms 60 times in 500 as it was, once in 500 pinned.
+/// Threads started later by this one inherit the set.
 #[cfg(target_os = "linux")]
 pub fn pin_current_thread_to_l3() -> Option<Vec<usize>> {
     // SAFETY: sched_getcpu has no preconditions; it returns -1 on failure.
