@@ -453,6 +453,84 @@ fn a_sentence_in_the_page_digests_alone_refuses_the_file_without_an_echo() {
     assert!(!format!("{refused} {refused:?}").contains("harbour"));
 }
 
+/// The bundle in the repository, which the offline command made, reads and loads whole.
+#[tokio::test]
+async fn the_committed_bundle_loads_into_the_store() {
+    let run = Bundle::from_json(include_str!(
+        "../../../tests/fixtures/candidate-bundle.json"
+    ))
+    .expect("the committed bundle reads");
+    assert!(!run.candidates().is_empty());
+    let known: Vec<_> = run.pages().iter().map(|p| p.page.as_str()).collect();
+    let f = Fixture::new().await;
+    assert_eq!(f.store.load(&run, &sight(&known)).await, Ok(()));
+    assert_eq!(f.count("candidates"), run.candidates().len());
+}
+
+/// Adds a field, whose name and value are both made of `canary`, to every object.
+fn sow(value: &mut serde_json::Value, canary: &str, sown: &mut usize) {
+    match value {
+        serde_json::Value::Object(map) => {
+            for inner in map.values_mut() {
+                sow(inner, canary, sown);
+            }
+            *sown += 1;
+            let text = format!("{canary} value {sown}");
+            map.insert(format!("{canary} key {sown}"), text.into());
+        }
+        serde_json::Value::Array(list) => {
+            for inner in list {
+                sow(inner, canary, sown);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// ADR-2280 point 7: a field that is not known is ignored and never stored.
+#[tokio::test]
+async fn no_byte_of_an_unknown_field_reaches_the_database() {
+    const CANARY: &str = "zq-canary-7f3a";
+    let claim = Claim::Relation {
+        subject: page("Kettle"),
+        relation: Relation::Directed(RelationName::new("uses").unwrap()),
+        object: page("Teapot"),
+    };
+    let of = vec![
+        asked(
+            link("Kettle", "Teapot"),
+            full_evidence("Kettle", "Teapot"),
+            0.5,
+        ),
+        asked(
+            Question::conflicting_evidence([page("Tray")], claim).unwrap(),
+            Evidence::default(),
+            0.25,
+        ),
+    ];
+    let written = bundle("m", "g1", "v1", of).to_json().unwrap();
+    let mut file: serde_json::Value = serde_json::from_str(&written).unwrap();
+    let mut sown = 0;
+    sow(&mut file["content"], CANARY, &mut sown);
+    assert!(sown > 20, "{sown} objects");
+    let content = file["content"].to_string();
+    let digest = Sha256Digest::of(content.as_bytes());
+    let text = format!(
+        "{{\"digest\":\"{digest}\",\"{CANARY} key\":\"{CANARY} value\",\"content\":{content}}}"
+    );
+
+    let read = Bundle::from_json(&text).expect("unknown fields are ignored");
+    let f = Fixture::new().await;
+    let sight = sight(&["Kettle", "Teapot", "Tray"]);
+    assert_eq!(f.store.load(&read, &sight).await, Ok(()));
+    assert_eq!(f.count("candidates"), 2, "both are stored");
+    assert!(
+        f.on_disk("Teapot"),
+        "the search of the files finds what is there"
+    );
+    assert!(!f.on_disk(CANARY));
+}
+
 /// T8 in the store: every table is empty of the page, and so are the bytes of the files. There are
 /// enough rows for SQLite to have split, filled and rebalanced its pages.
 #[tokio::test]

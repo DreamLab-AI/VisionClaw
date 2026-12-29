@@ -216,6 +216,52 @@ codes! {
 }
 
 codes! {
+    /// Why a passage is not shown: the `status` of every
+    /// [`PassageState`](crate::PassageState) but `shown`.
+    PassageNotShown, "passage state" {
+        /// The page has changed since the run.
+        PageChanged = "page-changed",
+            "This page has changed since the run, so the passage is not shown.";
+        /// A web address that the run held a copy of. The server has no copy.
+        CopyWithRun = "copy-with-run",
+            "The run read a copy of this web page. The server has no copy, so the passage is not shown.";
+        /// A web address that nobody checked.
+        NotChecked = "not-checked", "This web address was not checked.";
+    }
+}
+
+codes! {
+    /// What is said of the simplest method when none is named: the `status` of
+    /// every [`SimplestMethod`](crate::SimplestMethod) but `found`, which is
+    /// shown by the method's name and version.
+    SimplestUnnamed, "simplest-method state" {
+        /// No simple method finds it.
+        NoneFindsIt = "none-finds-it", "No simpler method finds it.";
+        /// The run did not look.
+        NotChecked = "not-checked", "Not checked.";
+    }
+}
+
+codes! {
+    /// Why a verdict was not stored: the `error` of a
+    /// [`VerdictConflict`](crate::VerdictConflict).
+    ConflictCode, "verdict conflict" {
+        /// The evidence is not that which was judged.
+        BasisChanged = "basis-changed",
+            "The evidence for this question has changed since you opened it, so your verdict was not stored. This is the question as it is now. Read it again before you give a verdict.";
+        /// The blind verdict is given already.
+        AlreadyGiven = "already-given",
+            "You have already given your first verdict on this question, perhaps in another window or in a headset. It was kept, and the one you have just chosen was not stored.";
+        /// A revision without a blind verdict.
+        NothingToRevise = "nothing-to-revise",
+            "You have no verdict on this question any more, so there was nothing to revise. Nothing was stored.";
+    }
+}
+
+/// What is shown beside everything from a made-up corpus (ADR-2279, point 7).
+pub const SYNTHETIC_LABEL: &str = "Synthetic data: made-up test data";
+
+codes! {
     /// Why a request about candidates was refused, as `{"error": <code>}`. A 404
     /// has no body, and a 409 on a verdict is a
     /// [`VerdictConflict`](crate::VerdictConflict).
@@ -299,6 +345,9 @@ mod tests {
             DisproofCode,
             MissingCode,
             Novelty,
+            PassageNotShown,
+            SimplestUnnamed,
+            ConflictCode,
             RefusalCode
         );
     }

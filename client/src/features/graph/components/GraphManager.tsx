@@ -18,6 +18,7 @@ import { PathLine } from '../paths/PathLine'
 import { TransientBeamsLayer, type BeamPositionResolver } from '../../visualisation/components/TransientBeamsLayer'
 import { VirtualAgentMarkers } from '../../visualisation/components/VirtualAgentMarkers'
 import { RoomMarks } from '../../room-presence/RoomMarks'
+import { CandidateMark } from '../../co-analysis/CandidateMark'
 import { agentMarkers, agentMarkerPosition, liveMarkerDeps, anyAgentPresent, SceneEdgeWatch } from '../../bots/agentMarkerPass'
 import { resolveNodeWorldPosition } from '../../visualisation/cameraFocus'
 import { drawnPositions, fillLabelPositions } from '../utils/drawnPositions'
@@ -711,6 +712,7 @@ const GraphManager: React.FC<GraphManagerProps> = ({ onDragStateChange }) => {
         nodeSize={nodeSizeOf(spriteMode ?? 'knowledge_graph', graphTypeVisuals, nodeSizes)}
       >
         <InferredEdges nodeIdToIndexMap={nodeIdToIndexMap} />
+        <CandidateMark nodes={typeFilteredNodes} nodeIdToIndexMap={nodeIdToIndexMap} />
       </OverviewLayer>
 
       <KnowledgeRings

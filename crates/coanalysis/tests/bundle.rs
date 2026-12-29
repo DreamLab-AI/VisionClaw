@@ -26,7 +26,7 @@ use coanalysis::synth::{Size, Spec};
 use coanalysis::text::split_units;
 use serde_json::Value;
 use visionclaw_candidate::{
-    Bundle, BundleError, CounterCode, Kind, Novelty, PassageRef, Sha256Digest,
+    Bundle, BundleError, CounterCode, Kind, Novelty, PassageRef, Sha256Digest, UnreadableClass,
 };
 use visionclaw_domain::vault::page_name_from_repo_path;
 
@@ -339,8 +339,13 @@ fn a_changed_bundle_is_refused() {
 
     let content = serde_json::from_str::<Value>(&json).unwrap()["content"].take();
     let unknown = content.to_string().replace("open-chain", "same-shape");
+    // Refused, and told by its place alone: an error never repeats words of the file.
     let error = Bundle::from_json(&sealed(&unknown)).unwrap_err();
-    assert!(error.to_string().contains("same-shape"), "{error}");
+    assert!(
+        matches!(&error, BundleError::Json(at) if at.class == UnreadableClass::Data),
+        "{error}"
+    );
+    assert!(!format!("{error} {error:?}").contains("same-shape"));
 
     let sentence = "Some words of a page, as free text.";
     let mut strings = 0;

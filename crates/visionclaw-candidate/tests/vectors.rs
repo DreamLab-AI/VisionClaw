@@ -6,13 +6,15 @@ use std::collections::BTreeMap;
 use serde::Deserialize;
 use visionclaw_candidate::{
     Bundle, BundleCandidate, CandidateId, Claim, Evidence, Finding, Kind, MethodRef, PageName,
-    Question, Relation, RunHeader, Sha256Digest, SimplestMethod, Subject, Token,
+    Question, Relation, RelationName, RunHeader, Sha256Digest, SimplestMethod, Subject, Token,
+    SYMMETRIC_RELATIONS,
 };
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct File {
     vectors: Vec<Vector>,
+    order_pairs: Vec<OrderPair>,
     text_claims: Vec<TextClaim>,
     runs: Vec<Run>,
 }
@@ -26,6 +28,14 @@ struct Vector {
     sha256: Sha256Digest,
     short: String,
     id: CandidateId,
+}
+
+/// One missing link asked with its ends as given, and then the other way round.
+#[derive(Deserialize)]
+struct OrderPair {
+    relation: RelationName,
+    pages: [PageName; 2],
+    ids: [CandidateId; 2],
 }
 
 /// The parts before they are put in order.
@@ -93,6 +103,39 @@ fn every_vector_gives_its_bytes_and_digest() {
     for kind in Kind::ALL {
         assert!(seen.values().any(|k| k == kind), "no vector for {kind}");
     }
+}
+
+/// A–B and B–A are one question for a symmetric relation and two for a directed one.
+#[test]
+fn the_order_of_the_ends_counts_only_for_a_directed_relation() {
+    let mut symmetric = Vec::new();
+    let mut directed = 0;
+    for OrderPair {
+        relation,
+        pages: [a, b],
+        ids,
+    } in file().order_pairs
+    {
+        let name = relation.as_str().to_string();
+        let relation = Relation::named(relation);
+        let digests = [(&a, &b), (&b, &a)].map(|(from, to)| {
+            Question::missing_link(from.clone(), to.clone(), relation.clone())
+                .unwrap()
+                .digest()
+        });
+        for (digest, id) in digests.iter().zip(&ids) {
+            assert!(id.as_str().ends_with(&digest.short()), "{name}");
+        }
+        if relation.is_directed() {
+            assert_ne!(ids[0], ids[1], "{name}");
+            directed += 1;
+        } else {
+            assert_eq!(ids[0], ids[1], "{name}");
+            symmetric.push(name);
+        }
+    }
+    assert_eq!(symmetric, SYMMETRIC_RELATIONS, "a vector for each");
+    assert!(directed > 0);
 }
 
 #[test]

@@ -7,9 +7,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::{
-    CandidateId, CounterNote, DisproofNote, Evidence, Finding, MethodRef, MissingCode, PageName,
-    PassageRef, Path, PublicKey, Question, QuestionCode, RefusalCode, Sha256Digest, Token,
-    Unreadable, Verdict,
+    CandidateId, ConflictCode, CounterNote, DisproofNote, Evidence, Finding, MethodRef,
+    MissingCode, PageName, PassageNotShown, PassageRef, Path, PublicKey, Question, QuestionCode,
+    RefusalCode, Sha256Digest, Token, Unreadable, Verdict,
 };
 
 /// The keys at the top of a blind reply as it is sent: all of them, always.
@@ -160,6 +160,19 @@ pub enum PassageState {
     CopyWithRun,
     /// A web address that nobody checked.
     NotChecked,
+}
+
+impl PassageState {
+    /// The code to word it by, or `None` if the passage is shown.
+    #[must_use]
+    pub fn not_shown(&self) -> Option<PassageNotShown> {
+        match self {
+            Self::Shown { .. } => None,
+            Self::PageChanged => Some(PassageNotShown::PageChanged),
+            Self::CopyWithRun => Some(PassageNotShown::CopyWithRun),
+            Self::NotChecked => Some(PassageNotShown::NotChecked),
+        }
+    }
 }
 
 /// A passage in a reply.
@@ -381,6 +394,18 @@ pub enum VerdictConflict {
     AlreadyGiven,
     /// A revision, but the caller has given no blind verdict.
     NothingToRevise,
+}
+
+impl VerdictConflict {
+    /// The code to word it by.
+    #[must_use]
+    pub fn code(&self) -> ConflictCode {
+        match self {
+            Self::BasisChanged { .. } => ConflictCode::BasisChanged,
+            Self::AlreadyGiven => ConflictCode::AlreadyGiven,
+            Self::NothingToRevise => ConflictCode::NothingToRevise,
+        }
+    }
 }
 
 /// The body of every refusal but a [`VerdictConflict`] and a 404, which has

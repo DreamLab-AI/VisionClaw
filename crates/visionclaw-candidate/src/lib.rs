@@ -30,11 +30,17 @@
 //! # Ok::<(), visionclaw_candidate::CandidateError>(())
 //! ```
 //!
+//! # Direction
+//!
+//! Which relations have none is not the choice of a method or a file:
+//! [`SYMMETRIC_RELATIONS`] lists them and [`Relation::named`] applies the list.
+//!
 //! # Reading
 //!
 //! Unknown fields are ignored, so that an older client can read a newer
 //! server. An unknown kind, verdict or other code is refused with an error that
-//! names it: a question that is only half understood must not be shown.
+//! names it: a question that is only half understood must not be shown. A
+//! [`Bundle`] that cannot be read is told by line and column alone.
 //!
 //! # No free text
 //!
@@ -59,7 +65,8 @@ pub use bundle::{
     SimplestMethod, Unreadable, UnreadableClass, BUNDLE_SCHEMA,
 };
 pub use codes::{
-    CounterCode, DisproofCode, Kind, MissingCode, Novelty, QuestionCode, RefusalCode, Verdict,
+    ConflictCode, CounterCode, DisproofCode, Kind, MissingCode, Novelty, PassageNotShown,
+    QuestionCode, RefusalCode, SimplestUnnamed, Verdict, SYNTHETIC_LABEL,
 };
 pub use digest::Sha256Digest;
 pub use error::CandidateError;
@@ -67,7 +74,7 @@ pub use evidence::{
     ByteRange, CounterNote, DisproofNote, Evidence, Excerpt, PassageRef, Path, RecordedLink,
 };
 pub use names::{CandidateId, PageName, PublicKey, RelationName, Token, WebUrl};
-pub use question::{Claim, Question, Relation, Subject, CANONICAL_PREFIX};
+pub use question::{Claim, Question, Relation, Subject, CANONICAL_PREFIX, SYMMETRIC_RELATIONS};
 pub use reply::{
     key_paths, CandidateBlind, CandidateList, CandidateListItem, CandidateReply, CandidateRevealed,
     FindingView, PageTitle, PassageState, PassageView, ProposalDraft, Refusal, VerdictConflict,

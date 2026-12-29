@@ -3,7 +3,8 @@ use regex::Regex;
 use std::fs;
 use std::path::Path;
 use visionclaw_candidate::{
-    CounterCode, DisproofCode, Kind, MissingCode, Novelty, QuestionCode, RefusalCode, Verdict,
+    ConflictCode, CounterCode, DisproofCode, Kind, MissingCode, Novelty, PassageNotShown,
+    QuestionCode, RefusalCode, SimplestUnnamed, Verdict, SYNTHETIC_LABEL,
 };
 use visionclaw_ontology::types::ontology_tools::{
     Closure, Entailment, FactBasis, RelationConstraint,
@@ -1040,7 +1041,14 @@ fn generate_candidate_types() -> String {
         Novelty, "CandidateNovelty", "CANDIDATE_NOVELTY_WORDING";
         Verdict, "CandidateVerdict", "CANDIDATE_VERDICT_WORDING";
         RefusalCode, "CandidateRefusalCode", "CANDIDATE_REFUSAL_WORDING";
+        PassageNotShown, "CandidatePassageNotShown", "CANDIDATE_PASSAGE_WORDING";
+        SimplestUnnamed, "CandidateSimplestUnnamed", "CANDIDATE_SIMPLEST_WORDING";
+        ConflictCode, "CandidateConflictCode", "CANDIDATE_CONFLICT_WORDING";
     }
+    ts += &format!(
+        "/** Beside everything from a made-up corpus. */\nexport const CANDIDATE_SYNTHETIC_LABEL = {};\n\n",
+        wire(&SYNTHETIC_LABEL)
+    );
     ts + CANDIDATE_INTERFACES
 }
 
@@ -1566,5 +1574,15 @@ export interface TestInterface {
             assert!(ts.contains(&row), "{row}");
         }
         assert!(ts.contains("export type CandidateRefusalCode = \"body-not-signed\" | "));
+        for conflict in ConflictCode::ALL {
+            let row = format!("  \"{conflict}\": {},", wire(&conflict.wording()));
+            assert!(ts.contains(&row), "{row}");
+        }
+        for table in ["PASSAGE", "SIMPLEST", "CONFLICT"] {
+            let head = format!("export const CANDIDATE_{table}_WORDING: ");
+            assert!(ts.contains(&head), "{head}");
+        }
+        let label = format!("CANDIDATE_SYNTHETIC_LABEL = {};", wire(&SYNTHETIC_LABEL));
+        assert!(ts.contains(&label), "{label}");
     }
 }
