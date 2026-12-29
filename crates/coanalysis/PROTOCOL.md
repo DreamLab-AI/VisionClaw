@@ -674,3 +674,58 @@ was drafted. Reported, not verified: on 19 November one language model judged 12
 earlier snapshot, and all 12 proposals of a text-similarity method were duplicate or alias pages. It is part of the
 unrecorded internal check of item 3. It bears on TS and on the exclusion of equivalents (4.2), and changed nothing
 in this protocol.
+
+**D4 (29 December 2026, after commit `6375f4c22`; no score seen, no real pair drawn or matched).** Changes after an
+independent review of the code before the freeze. The review found that some names escaped both the remover and the
+search of 7.3, so that their words stayed in the text for KW and TS while the pair still counted as having lost no
+text. On one synthetic wording-only vault wrapped at 80 columns the KW gain moved from −0.004 to +0.010 with 7.2 and
+7.3 both passing.
+
+*Rule changed: names across units (sections 3, 7.2, 7.3).*
+1. A *paragraph* is a run of consecutive non-empty lines of prose. A blank line ends it. A heading, bullet, table row
+   or block of fenced code is a paragraph of its own, and the line after it begins a new one. Numbered items are prose.
+2. Names are matched in the text of a whole paragraph: its units as read, joined by one space. A match may cross a
+   line break or a cut between sentences. Every unit it touches names the page and has its own removal block. In 7.2
+   each such unit shows one `PAGENAME`.
+3. A bracketed abbreviation may follow its name across a line break. A wikilink broken across a line is no link to the
+   loader; its words are read as written.
+4. The search of 7.3 has the same reach by its own code. It joins kept units that stood side by side in a paragraph,
+   and not units that a removed one parted. It shares only the name table and link resolver with the remover.
+5. Known limit: a name that runs from a bullet into the prose line below it is not found.
+
+*Rule changed: bracketed names (section 3).*
+6. For a title, alias or file stem of the form "X (Y)", the bracket closing at its end, X and Y are names of the page
+   too, and the rule applies again to each. Y matches with case if it has 2 to 8 characters and at least two capitals;
+   otherwise it is an ordinary name, also when it is a common word. That widens removal for at most 10 titles and is
+   kept because it errs towards removing. Slugs are not split and initials of X are not added. Sections 4.2 and
+   4.3 (3) still compare whole names.
+7. Abbreviation rule (ii) also holds after a name that ends in a sign, as in "X (Y) (Z)", if the sign stands there as
+   the name has it.
+
+*Plant added (7.4, Name).*
+8. The title broken across a line, at one of its spaces drawn at random, where section 3 still counts it as a name.
+
+*Small counts (section 15).*
+9. A mean, share or planted share that stands for 1 to 4, or a share that leaves 1 to 4, is held back. Where a total
+   is known, the next smallest parts are held back with a "<5" until it stays open; if that cannot be done, all parts
+   but 0 and the total are held back. A subset or tool that leaves out 1 to 4 pairs gets no figures. Ends with eight or
+   more blocks share a row. Figures in `report.json` have six decimals. A top-K share that leaves out 1 to 4 of K is
+   still printed.
+
+*Runner (section 12).*
+10. The run log is on branch `coanalysis/census-and-tests` only. A push is tried before any work. A line counts as
+    pushed only when the remote log, read back, holds it. The runner refuses to log if the branch, commit, index or
+    results folder is not as it left it. The run is made from a clone that nothing else uses.
+11. The freeze also covers build profile, target, optimisation, compiler flags and results of the system's maths
+    library. Freeze and run are refused unless the committed table of section 14 is of the same code and every row
+    passed.
+12. After a crash the output is deleted before the crash is logged.
+
+*Correction.*
+13. D1, item 6: for `[[Name\|label]]` only the label is searched, not the target.
+
+*Exposure.* Counted on the snapshot with the loader, splitter and name table alone, no pair looked at: 2,933 bodies
+with a paragraph of two or more prose lines; 30 bodies (30 names) that name another page only across a line break;
+166 (194) only across a cut within a line; 1 (1) only between a bullet and the line below; no title that the splitter
+cuts; 31 titles "X (Y)", of which 29 lack X, 30 lack Y and 28 lack both among the page's other names; in 10, Y is no
+abbreviation, and in 7 of these it is one word.
