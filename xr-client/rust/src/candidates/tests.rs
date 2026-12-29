@@ -418,13 +418,19 @@ fn what_others_show_is_asked_for_with_the_own_key_and_named_only_if_it_is_given(
     assert!(room.heard(vec![shows("Ben", CHAIN), shows("Cleo", LATER)], now));
     assert!(!room.heard(vec![shows("Ben", CHAIN), shows("Cleo", LATER)], now));
     assert_eq!(room_view(&m, &room), RoomView::default(), "not known yet");
-    assert_eq!(room.ask(now).unwrap().path, format!("/api/candidates/{CHAIN}"));
+    assert_eq!(
+        room.ask(now).unwrap().path,
+        format!("/api/candidates/{CHAIN}")
+    );
     assert_eq!(room.ask(now), None, "one at a time");
     room.answered(404, "", now);
     assert_eq!(room_view(&m, &room), RoomView::default(), "not a word");
     assert_eq!(room.question(), None);
 
-    assert_eq!(room.ask(now).unwrap().path, format!("/api/candidates/{LATER}"));
+    assert_eq!(
+        room.ask(now).unwrap().path,
+        format!("/api/candidates/{LATER}")
+    );
     let reply = text(&CandidateReply::Blind(blind_with(
         LATER,
         link(),
@@ -481,7 +487,10 @@ fn an_answer_that_cannot_be_read_can_be_asked_for_by_opening_it() {
         room.heard(vec![shows("Ben", LINK)], now);
         room.ask(now).unwrap();
         room.answered(status, body, now);
-        assert!(room.asks_in(now).is_none(), "it is not asked for again by itself");
+        assert!(
+            room.asks_in(now).is_none(),
+            "it is not asked for again by itself"
+        );
         assert_eq!(room.question(), None);
         assert_eq!(room.theirs().map(|t| t.who.as_str()), Some("Ben"));
     }
@@ -513,7 +522,12 @@ fn asked_while(room: &mut InRoom, now: &mut Instant, turns: &[(Option<&str>, u64
 fn two_questions_that_take_turns_are_asked_for_once_each() {
     let (mut room, mut now) = (in_room(), Instant::now());
     // The review of pull request 228 found 98 requests a minute.
-    let turns = [(Some(LINK), 420), (None, 180), (Some(CHAIN), 420), (None, 180)];
+    let turns = [
+        (Some(LINK), 420),
+        (None, 180),
+        (Some(CHAIN), 420),
+        (None, 180),
+    ];
     assert_eq!(asked_while(&mut room, &mut now, &turns.repeat(50)), 2);
     assert_eq!(asked_while(&mut room, &mut now, &turns[..1]), 0);
     // A minute after it was last shown it is another matter: a page of it may have changed.

@@ -42,7 +42,8 @@ fn the_command_names_its_method_and_warns_of_what_other_names_have_stored() {
     for (said, name) in [(first, one), (second, other)] {
         let lines: Vec<&str> = said.lines().collect();
         assert!(lines.contains(&&*format!("method name: {name}")), "{said}");
-        let warns = |line: &&&str| line.starts_with("warning: ") && line.contains("another method name");
+        let warns =
+            |line: &&&str| line.starts_with("warning: ") && line.contains("another method name");
         assert_eq!(lines.iter().filter(warns).count(), 1, "{said}");
     }
 }
