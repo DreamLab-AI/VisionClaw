@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: a0cebbd7d54d8ffbdb24b1f9bfc5103b4c40512c
+verified_commit: 6990f052c14f12f4d96bd59dbe00022bc95ac6f3
 verified_paths: [src/handlers/candidate_caller.rs, src/handlers/candidate_handler.rs, crates/visionclaw-candidate/src/reply.rs, crates/visionclaw-candidate/src/codes.rs, src/middleware/rbac_gate.rs]
 relates: [ADR-2002, ADR-2010, ADR-2116, ADR-2127, ADR-2205, ADR-2234, ADR-2236, ADR-2260, ADR-2275, ADR-2279, ADR-2280, ADR-2282]
 owner: jjohare
@@ -143,3 +143,8 @@ Points 7, 9 and 10 were changed with the code. That the person must be in the ro
 one, was decided while building: a list says who may come, not who is there. `tests/candidate_routes.rs` was run, and
 `scripts/co-analysis-acceptance.sh`, which puts two Editors and a Viewer in one room of a real server: the Viewer gets the
 same bytes with a question open as without one.
+
+Read again at `6990f052c` on 29 December 2026, after the review of rooms: `candidate_caller.rs` and `candidate_handler.rs`. Who may be told of a
+question is still whoever `GET /api/candidates/{id}` would answer without a verdict of theirs; the question is refused early where a
+lookup by key is enough, and the rest is worked out off the room's thread (point 10). `tests/candidate_routes.rs` was run. It has the time
+that this takes a room with 6,000 pages, and that no line of the log tells of a question that is shown.

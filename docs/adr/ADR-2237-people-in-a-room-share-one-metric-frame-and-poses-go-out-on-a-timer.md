@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: a0cebbd7d54d8ffbdb24b1f9bfc5103b4c40512c
+verified_commit: 6990f052c14f12f4d96bd59dbe00022bc95ac6f3
 verified_paths: [src/actors/presence_actor.rs, src/handlers/presence_handler.rs, xr-client/rust/src/pose_pacer.rs, xr-client/rust/src/presence.rs, xr-client/scripts/avatar.gd, xr-client/scenes/Avatar.tscn, tests/xr_room_admission.rs]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first session with two headsets; shared volume arrangements or colocation; a change to Codescape's pose cap or to the validators' limits
@@ -78,6 +78,7 @@ Server: `presence_actor` tests, and in `tests/xr_room_admission.rs` `two_members
 
 - **`7e3f4b48e`, a comment on joining (read 2026-12-28).** `presence.rs` now says that a headset without a readable key has no room session; the change in the file is that comment. Pacing, what is sent and the handling of a 4410 close are unchanged. The clauses hold.
 - **`a0cebbd7d`, an open question in a shared room (read on 2026-12-29).** `presence_actor.rs`: with each round of the list of people a room asks who may be told of an open question, only while there is one. Poses, their timer and the ping are untouched. `presence.rs` gains the question in what a headset says of its user; pacing and what a pose holds are unchanged. The clauses hold.
+- **`6990f052c`, a question does not hold up a room (read on 2026-12-29).** `presence_actor.rs`: the look for who may be told of an open question no longer works on the thread that sends the poses (45 ms in one piece before, 0.4 ms now, as without a question; `a_question_does_not_hold_up_the_room` in `tests/candidate_routes.rs`, which was run). The 30 Hz timer, who gets which pose and the ping are untouched. The clauses hold.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

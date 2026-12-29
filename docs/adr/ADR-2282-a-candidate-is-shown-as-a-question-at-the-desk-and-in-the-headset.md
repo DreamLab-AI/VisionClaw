@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 50a4601c8034f96049ff0a959325dc7128955594
+verified_commit: 6990f052c14f12f4d96bd59dbe00022bc95ac6f3
 verified_paths: [client/src/features/co-analysis, xr-client/rust/src/candidates, xr-client/scripts/hud_candidates.gd, xr-client/scripts/candidate_mark.gd]
 relates: [ADR-2110, ADR-2127, ADR-2242, ADR-2260, ADR-2263, ADR-2270, ADR-2275, ADR-2277, ADR-2279, ADR-2281]
 owner: jjohare
@@ -150,3 +150,11 @@ Read again at `50a4601c8` on 29 December 2026: for a missing step, both clients 
 note at `d43fa6001` and point 5 were corrected with the code. Which half is recorded is told by a link of the evidence with the question's
 relation, in its direction. The client's co-analysis tests and the headset crate's candidate tests have the three cases and were run;
 the mark was not looked at again.
+
+Read again at `6990f052c` on 29 December 2026, after an independent review of rooms. The review found that a question that was shown held up
+everybody's poses about once a second, for 14 to 70 ms, and that two questions that took turns made each recipient's client fetch 98 times
+a minute. The statement that everybody else hears "at the same times" was not true then. Point 7 now says what is measured. The tests are
+`a_question_does_not_hold_up_the_room` and `the_log_does_not_tell_that_a_question_is_shown` in `tests/candidate_routes.rs`,
+`an_answer_that_takes_long_counts_when_it_comes` in `tests/desk_presence.rs`, that of `src/actors/room_roster.rs`, and those of the
+fetches in `CandidatePanel.test.tsx` and `candidates/tests.rs`. Point 5 has the switch for the dark layer, and no longer says for both
+clients what holds at the desk only. The tests of the server, both clients and the headset crate were run, not a headset.
