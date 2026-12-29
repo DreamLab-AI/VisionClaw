@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: [ADR-2108]
 superseded_by: []
-verified_commit: 7e3f4b48eb2754f1f1d01fb30622f603f84175a9
+verified_commit: 9bb6e66ef3822ab460155f52a7acb919da2e7b21
 verified_paths: [src/utils/auth.rs, src/settings/auth_extractor.rs, src/handlers/socket_flow_handler/filter_auth.rs, src/main.rs, docker-compose.unified.yml, env.example, env.development.template]
 owner: jjohare
 review_trigger: any change to verify_access, the dev-auth feature gates, enforce_release_env_hygiene, the WS authenticate handler, or the dev compose environment block
@@ -181,6 +181,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - **`530709ae7`, the class of a case leaves the log.** `main.rs` gives the log's writer one more step (`log_filter::without_case_names`), which replaces the class in the id of an elevation case. The bypass and its banner did not change.
 - **`24ceabf03`, the vault's owner in the example (read on 2026-12-27).** `env.example` gives `DreamLab-AI` as `GITHUB_OWNER` and names the new address in the comment on the token. Nothing on `VISIONCLAW_DEV_MODE` changed, there or in the other governed files.
 - **`7e3f4b48e`, one name for the development token (read on 2026-12-28).** `filter_auth.rs` now signs the development token in as `dev-user`; the full bypass's own branches did not change. Compose still defaults `VISIONCLAW_DEV_MODE` to 0 and binds the development ports to loopback, the two env files keep the two opt-in lines, and the boot banner and both release refusals are unchanged. `auth.rs` changes one string in a test. The clauses hold.
+- **`9bb6e66ef`, the co-analysis routes (read on 2026-12-29).** `main.rs` hands the candidate store to the sync, builds the candidate routes' state only if `CO_ANALYSIS_EXPERIMENT` is on, and passes it to `api_routes::mount`; nothing else in it changed. The bypass, its banner and both release refusals did not change. The candidate routes do not count its principal as a person, so the bypass does not open them. The clauses hold as recorded.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

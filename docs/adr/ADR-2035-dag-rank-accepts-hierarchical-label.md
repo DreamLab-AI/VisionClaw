@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 49bc08afa33498cb4ab8ba1fb319e9638b679568
+verified_commit: 9bb6e66ef3822ab460155f52a7acb919da2e7b21
 verified_paths: [src/actors/gpu/force_compute_actor.rs, crates/visionclaw-domain/src/models/edge.rs, src/services/github_sync_service.rs, src/services/inferred_edge_materialiser.rs, src/services/semantic_type_registry.rs]
 owner: jjohare
 review_trigger: a producer that writes a 'hierarchical' subclass edge without rdfs:subClassOf in owl_property_iri (it would silently stop ranking), a store path that drops vc:owlProperty, or a new producer of explicit subclass_of labels
@@ -309,6 +309,7 @@ Amendment 2026-11-20, re-verified at b188b0397 (`git diff 01196ca74..b188b0397` 
 - **`69b3c73b4`, GPU errors, contexts and reductions.** `force_compute_actor.rs` changes how speed, energy and anomalies are read. The ranks and the labels they accept did not change. The clauses hold.
 - **`7e3f4b48e`, radial shells and inferred links (2026-12-28).** The radial shells now take their links from `SemanticForcesEngine::hierarchy` (`src/gpu/semantic_forces.rs`), which starts from `hierarchy_pairs`, so still subclass links only, and leaves out a hidden parent of a public child; a cycle is entered at its first node by name, not the lowest index. In `github_sync_service.rs` the sync now removes outdated inferred links and takes those between public pages from the closure an anonymous reader sees; they keep `rdfs:subClassOf` provenance. The clauses on what may be ranked, on domain spokes and on domain roots hold. The line numbers under **Holds** have moved.
 - **`49bc08afa`, the box of a graph and quieter logs (read 2026-12-28).** `force_compute_actor.rs`: messages that repeat while the layout runs moved from `info` to `debug`; nothing else changed. The clauses hold as before.
+- **`9bb6e66ef`, erasing co-analysis candidates (read on 2026-12-29).** `github_sync_service.rs`: at its end a sync also erases from the co-analysis store, if there is one, what names a page that is private or gone (ADR-2280, proposed). The graph is not touched by it: links, their provenance, domain roots and spokes are written as before, and the ranker did not change. The clauses hold.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

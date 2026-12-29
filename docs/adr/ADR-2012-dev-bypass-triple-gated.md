@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []                   # legacy ADR-011 dev-bypass clause distilled — not in this tree; see lineage
 superseded_by: []
-verified_commit: 19027a6b46019addf48fe914c0a6079ede7779b9
+verified_commit: 9bb6e66ef3822ab460155f52a7acb919da2e7b21
 verified_paths: [src/utils/auth.rs, src/middleware/rbac_gate.rs]
 owner: jjohare
 review_trigger: any change to the dev-auth feature gate, DEV_AUTH_LOOPBACK handling, or the report-mode ack check
@@ -136,10 +136,11 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - The acknowledgement is checked at construction and does not expire in a running middleware instance (`src/middleware/rbac_gate.rs:227-242`)
 - Acceptance work: presence of any forbidden dev variable, a dev-auth artefact, --allow-skip-auth or profile drift is fatal in a non-debug artefact before the listener binds (`src/config/security_profile.rs:60-65`, `src/main.rs`)
 
-**Read since, on 2026-12-28.** Only what had changed in the cited files was read, not every clause again. What a line says of a commit holds for that commit.
+**Read since, on 2026-12-28 unless a line says otherwise.** Only what had changed in the cited files was read, not every clause again. What a line says of a commit holds for that commit.
 
 - **`7e3f4b48e`, one name for the development token (read on 2026-12-28).** The difference of 2026-12-26 is settled at `64270c44c`: `/wss` (`filter_auth.rs:193`) and `/ws/speech` (`speech_socket_handler.rs:1220`) sign the development token in as `DEV_TOKEN_USER`, whatever key the frame names. The three gates on both sockets are unchanged. `src/utils/auth.rs` changes one string in a proxy test. The other clauses hold.
 - **`19027a6b4`, the retired proposal route (read on 2026-12-28).** `rbac_gate.rs` gains one exception: `POST /api/ontology-agent/propose`, that method and path alone, needs no sign-in, because it only answers 410 (`26f1ba536`). The route reads no identity, and none of the three conditions of the bypass or of report mode changed. The clauses hold.
+- **`9bb6e66ef`, the co-analysis routes (read on 2026-12-29).** `rbac_gate.rs` can now be told that `/api/candidates` is mounted. Only then, and on those paths alone, any signed caller passes the gate, reads and writes alike; the routes' own check asks for a person with a stored Editor role (`candidate_caller.rs`). Neither the three conditions of the bypass nor report mode changed, and a development identity does not open these routes. The clauses hold.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

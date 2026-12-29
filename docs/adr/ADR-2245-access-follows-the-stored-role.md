@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 19027a6b46019addf48fe914c0a6079ede7779b9
+verified_commit: 9bb6e66ef3822ab460155f52a7acb919da2e7b21
 verified_paths: [src/middleware/rbac_gate.rs, src/middleware/unsigned_write_switch.rs, src/settings/auth_extractor.rs, src/config/security_profile.rs, tests/unsigned_write_paths_auth.rs]
 relates: [ADR-2006, ADR-2010, ADR-2011, ADR-2027, ADR-2169, ADR-2236]
 owner: jjohare
@@ -76,10 +76,11 @@ refuses an Owner by default, and the reads, queries and reloads beside them do n
 - 6. A read-only demo refuses drags and pins on /wss and the upgrade of the writing sockets; /ws/speech stays open and checks each command (`ws_auth.rs`, `ws_upgrade.rs:81-84`)
 - Role table: Viewer reads and exports; Editor also moves, pins, shares, starts agents; Admin and Owner also change settings, decide cases, reload the corpus and grant roles (`src/utils/auth.rs:41-51`, `rbac_gate.rs`)
 
-**Read since, on 2026-12-28.** Only what had changed in the cited files was read, not every clause again. What a line says of a commit holds for that commit.
+**Read since, on 2026-12-28 unless a line says otherwise.** Only what had changed in the cited files was read, not every clause again. What a line says of a commit holds for that commit.
 
 - **`7e3f4b48e`, two more pins (read on 2026-12-28).** `security_profile.rs` adds checks of `APP_ENV` and the memory cloud's exclusion list to every declared profile. The roles each profile accepts and `demo-open`'s `PUBLIC_DEMO=read-only` are unchanged, so decision 5 holds, as do the others.
 - **`19027a6b4`, the retired proposal route (read on 2026-12-28).** `rbac_gate.rs` gains one exception: `POST /api/ontology-agent/propose`, that method and path alone, needs no sign-in, because it only answers 410 (`26f1ba536`). No role in the table gains a write by it. The clauses hold.
+- **`9bb6e66ef`, the co-analysis routes (read on 2026-12-29).** `rbac_gate.rs` can now be told that `/api/candidates` is mounted. Only then, and on those paths alone, any signed caller passes the gate, reads and writes alike; the routes' own check asks for a person with a stored Editor role (`candidate_caller.rs`). No role gains a write to the graph, and Viewers are refused there. While that experiment is on, an Editor may also give verdicts and an Admin load a run (ADR-2281, proposed), which the role table does not list. The clauses hold.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

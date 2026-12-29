@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 19027a6b46019addf48fe914c0a6079ede7779b9
+verified_commit: 9bb6e66ef3822ab460155f52a7acb919da2e7b21
 verified_paths: [src/utils/auth.rs, src/services/nostr_service.rs, src/middleware/rbac_gate.rs, client/src/services/api/authInterceptor.ts]
 owner: jjohare
 review_trigger: React client migrating to per-request NIP-98 signing, or any multi-tenant deployment where session-bearer mutations are unacceptable
@@ -114,10 +114,11 @@ Amendment 2026-11-20, re-verified at b188b0397 (`git diff 493148a3c..b188b0397` 
 - The browser signs per request and sends no legacy session token (`client/src/services/api/authInterceptor.ts:51-72`)
 - IDENTITY-authority-chain.md presents both realms (`docs/IDENTITY-authority-chain.md:76-90`, `nostr_service.rs`)
 
-**Read since, on 2026-12-28.** Only what had changed in the cited files was read, not every clause again. What a line says of a commit holds for that commit.
+**Read since, on 2026-12-28 unless a line says otherwise.** Only what had changed in the cited files was read, not every clause again. What a line says of a commit holds for that commit.
 
 - **`7e3f4b48e`, session writes in order; two sockets withdrawn (read on 2026-12-28).** `src/services/nostr_service.rs` writes and removes stored sessions one at a time (only with the `redis` feature); what a session is and when it expires did not change. `src/utils/auth.rs` changes one string in a proxy test. The MCP relay and multi-MCP sockets are withdrawn (ADR-2238) and answer 410, so the clause on signed-only sockets now concerns agent-events and client-messages, which `ws_upgrade::SOCKET_ROUTES` still lists as signed only. The clauses hold.
 - **`19027a6b4`, the retired proposal route (read on 2026-12-28).** `rbac_gate.rs` gains one exception: `POST /api/ontology-agent/propose`, that method and path alone, needs no sign-in, because it only answers 410 (`26f1ba536`). Neither realm, how it is verified nor how long a session lasts changed. The clauses hold.
+- **`9bb6e66ef`, the co-analysis routes (read on 2026-12-29).** `rbac_gate.rs` can now be told that `/api/candidates` is mounted. Only then, and on those paths alone, any signed caller passes the gate, reads and writes alike; the routes' own check asks for a person with a stored Editor role (`candidate_caller.rs`). How either realm is verified and how long a session lasts did not change; a legacy session opens none of these routes. The clauses hold.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

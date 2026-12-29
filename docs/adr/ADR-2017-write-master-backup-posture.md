@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 7e3f4b48eb2754f1f1d01fb30622f603f84175a9
+verified_commit: 9bb6e66ef3822ab460155f52a7acb919da2e7b21
 verified_paths: [src/services/data_reconciliation.rs, src/services/github_sync_service.rs, scripts/backup-sqlite.sh, scripts/backup-secrets.sh]
 owner: jjohare
 review_trigger: an Oxigraph/RocksDB PITR or backup requirement, a cross-store consistency incident, or wiring RuVector delete-propagation
@@ -165,6 +165,15 @@ What this record decides is unchanged: one write-master per data class, no cross
 transaction, and the SQLite online backup API for the SQLite databases (five, not four).
 Point-in-time recovery between checkpoints still does not exist. Checked by reading.
 
+## Note — 2026-12-29: a second optional database, and a damaged one no longer stops the run
+
+The SQLite set is now four required databases and two optional ones: `liveness.sqlite3` and `candidates.sqlite3`, the
+co-analysis store (ADR-2280, proposed). It is there only where that experiment is or was on. Its verdicts cannot be rebuilt, so
+whoever switches the experiment on adds it to `REQUIRED_DBS`. An optional member that is there and cannot be copied, or fails its
+check, is named as an error and in `failed_optional=` of the manifest, and the others are still backed up; until now it ended the
+run. A required one still does. Of `candidates.sqlite3` no size or row count is logged, because two logs side by side would tell of
+an erasure. The decision is unchanged.
+
 ## Last check
 
 **Checked clause by clause on 2026-12-26 at `2092e3cfe`.** **The code differs from this record in the points below.** 8 clauses hold, 2 differ, 0 cannot be shown from the source, 2 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
@@ -191,6 +200,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 
 - **`3adb41e66`, decisions and backups.** `scripts/backup-sqlite.sh` changed. The run now lists the databases that are in the data directory and not in the set, in its log and in `left_out=` of the manifest. `headset-signer.sqlite3` is left out on purpose: it holds each pairing's key in plain text, and a headset can be paired again. This settles the second point under **Differs** above (VC-BACKUP-SIXTH-STORE). Read against the clauses that rest on this script: it still uses the online backup and `integrity_check`, the required and optional lists are the same, and `VERIFY_RESTORE` is still on by default. They hold. The first point under **Differs** stands.
 - **`7e3f4b48e`, backup scripts and inferred links (2026-12-28).** `scripts/backup-sqlite.sh` now keeps every required database in a run that names a narrower `DBS`; the required and optional lists, the online backup, `integrity_check` and `VERIFY_RESTORE` did not change. `scripts/backup-secrets.sh` writes its zip for its owner only, which no clause rests on. `github_sync_service.rs` now removes outdated inferred links, which are derived; the full rebuild of `:assert` did not change. The clauses that rest on these files hold; the first point under **Differs** stands as corrected.
+- **`9bb6e66ef`, the candidate store in the backup (read on 2026-12-29).** `scripts/backup-sqlite.sh` has a second optional member, `candidates.sqlite3`, and a damaged optional member no longer stops the run: see the note of 2026-12-29 above. The online backup, `integrity_check`, `VERIFY_RESTORE` and the required list did not change. `github_sync_service.rs`: at the end of a sync the service also erases from the co-analysis store, if there is one (ADR-2280). It writes nothing new to the graph, and neither the full rebuild of `:assert` nor when a forced sync clears changed. The other clauses hold.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

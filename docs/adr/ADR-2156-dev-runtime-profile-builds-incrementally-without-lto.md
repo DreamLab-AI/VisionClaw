@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: fe28a1783c8963f73ef9a3bc71e1f70329bbdc49
+verified_commit: 9bb6e66ef3822ab460155f52a7acb919da2e7b21
 verified_paths: [Cargo.toml, scripts/rust-backend-wrapper.sh, build.rs]
 owner: jjohare
 review_trigger: a runtime-performance regression traced to the dev-runtime profile, or a move to pre-baked dev binaries (ADR-2008)
@@ -89,6 +89,7 @@ Re-verified 2026-11-20 at b188b0397: `git diff 5db8ccf30..b188b0397 -- Cargo.tom
 - **`d40acfde3`.** `Cargo.toml` adds the crate `unicode-security` and the `v7` feature of `uuid`. `[profile.release]` and `[profile.dev-runtime]` are the same, and neither the build wrapper nor `build.rs` changed. The clauses hold.
 - **`7e3f4b48e`, the skip switch and the deleted production entrypoint (read 2026-12-28).** With `SKIP_RUST_REBUILD=true` the wrapper now runs the binary of the last dev-runtime build, not `$APP_ROOT/visionclaw-server`. The build, its single retry and the package-only clean are as they were. `scripts/prod-entrypoint.sh` is deleted; release artefacts are built with `--release` by `Dockerfile.production`, and the citation above now says so. The clauses hold.
 - **`fe28a1783`, the candidate crate and identifier (read on 2026-12-28).** `Cargo.toml` adds one workspace member, `crates/visionclaw-candidate`. No profile changed, and neither the build wrapper nor `build.rs` did. The clauses hold.
+- **`9bb6e66ef`, one dependency of the root package (read on 2026-12-29).** `Cargo.toml` makes `visionclaw-candidate`, a workspace member already, a dependency of the root package. No profile changed, and neither the build wrapper nor `build.rs` did. The clauses hold.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 
