@@ -46,7 +46,7 @@ const SPAWNS: &[(&str, usize, &str)] = &[
     (
         "crates/coanalysis/src/run/ledger.rs",
         1,
-        "git over the checkout that `coanalysis run`, `freeze`, `crashed` and `publish` log to, \
+        "git over the checkout that `coanalysis run`, `crashed` and `publish` log to, \
          run by the person making the registered run; fixed subcommands, and the file names are \
          the runner's own. The server does not link this crate",
     ),

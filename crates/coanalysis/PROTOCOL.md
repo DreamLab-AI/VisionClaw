@@ -732,7 +732,8 @@ abbreviation, and in 7 of these it is one word.
 
 **Note after the run (29 December 2026; not a deviation, the run and its report stand as published).** A fault was
 found in the code that holds back small counts (`src/run/count.rs`, D4 item 9): one sum could overflow. In the release
-build that made the run, an overflow wraps to a small number, and the rule then holds back every part but 0, and the
-total: more than was needed, never less. So the published report may say "held back" where a figure could have been
-printed, and gives no small count away. A debug build stopped with an error at the same place. The sum now saturates.
+build that made the run, an overflow wraps to a small number. Where the old and the new sum differ, the old one held
+back every part that is not 0, and the total; an overflow did not always change the result, and never was less held
+back. So the published report may say "held back" where a figure could have been printed, and gives no small count away.
+A debug build stopped with an error at the same place. The sum now saturates.
 The code digest of the freeze is of the code as it ran; this file and that source file have changed since.
