@@ -6,7 +6,7 @@ use std::sync::OnceLock;
 use regex::Regex;
 use vault_core::Wikilink;
 
-use super::UnitKind;
+use super::{Unit, UnitKind};
 use crate::corpus::{PageIx, Resolver};
 
 /// The wikilinks of one line, found as the loader finds them.
@@ -67,6 +67,58 @@ pub fn read_unit(raw: &str, kind: UnitKind, resolver: &Resolver) -> Reading {
     }
     reading.text.push_str(&raw[done..]);
     reading
+}
+
+/// A paragraph as section 3 reads it: the readings of its units, a space between
+/// each two. What the methods read unit by unit is thus read here in one piece.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Passage {
+    /// The text and wikilinks of the whole paragraph.
+    pub reading: Reading,
+    /// Where each unit stands in the text.
+    units: Vec<Range<usize>>,
+}
+
+impl Passage {
+    /// Read the units of one paragraph of `body`.
+    #[must_use]
+    pub fn new(body: &str, units: &[Unit], resolver: &Resolver) -> Self {
+        let mut passage = Self {
+            reading: Reading {
+                text: String::new(),
+                links: Vec::new(),
+            },
+            units: Vec::with_capacity(units.len()),
+        };
+        let whole = &mut passage.reading;
+        for unit in units {
+            if !passage.units.is_empty() {
+                whole.text.push(' ');
+            }
+            let start = whole.text.len();
+            let own = read_unit(&body[unit.range.clone()], unit.kind, resolver);
+            whole.text.push_str(&own.text);
+            whole.links.extend(own.links.into_iter().map(|link| LinkAt {
+                range: start + link.range.start..start + link.range.end,
+                page: link.page,
+            }));
+            passage.units.push(start..whole.text.len());
+        }
+        passage
+    }
+
+    /// The text of each unit.
+    pub fn unit_texts(&self) -> impl Iterator<Item = &str> {
+        self.units.iter().map(|at| &self.reading.text[at.clone()])
+    }
+
+    /// The units, counted from 0, that a piece of the text touches: those of its
+    /// first and last byte and all between them.
+    #[must_use]
+    pub fn touched(&self, piece: &Range<usize>) -> Range<usize> {
+        self.units.partition_point(|unit| unit.end <= piece.start)
+            ..self.units.partition_point(|unit| unit.start < piece.end)
+    }
 }
 
 /// `text` with every URL replaced by a space (section 6). A URL is

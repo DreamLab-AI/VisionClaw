@@ -269,10 +269,20 @@ impl fmt::Debug for View<'_> {
 pub struct KeptUnit<'s> {
     /// Its position in the unedited body.
     pub unit: usize,
+    /// Where it starts in the unedited body.
+    pub start: usize,
     /// Its text as written.
     pub raw: &'s str,
     /// The kind of its line.
     pub kind: UnitKind,
+}
+
+impl KeptUnit<'_> {
+    /// The bytes of the unedited body it covers.
+    #[must_use]
+    pub fn range(&self) -> std::ops::Range<usize> {
+        self.start..self.start + self.raw.len()
+    }
 }
 
 /// Builds the view of any item. Not for methods: it holds the unedited corpus.
@@ -378,6 +388,7 @@ impl<'s> Views<'s> {
                 .filter(|(unit, _)| !removed[end].contains(unit))
                 .map(|(unit, u)| KeptUnit {
                     unit,
+                    start: u.range.start,
                     raw: &body[u.range.clone()],
                     kind: u.kind,
                 })

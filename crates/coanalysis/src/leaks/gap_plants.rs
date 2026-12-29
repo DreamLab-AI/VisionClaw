@@ -7,7 +7,7 @@ use serde::Serialize;
 
 use super::{below, choose, Effort, SHARES};
 use crate::gapclf::{self, Example, Gap, UnitType, CONTEXT, LIMIT};
-use crate::run::hide_small;
+use crate::run::{hide_small, is_small};
 use crate::seeds::{plant_purpose, ChaCha20Rng, Seeds};
 use crate::stats::Kind;
 
@@ -85,8 +85,9 @@ pub struct GapRow {
     /// Items planted: all that have a gap, if those are fewer.
     #[serde(serialize_with = "hide_small")]
     pub planted: usize,
-    /// The share really planted, in per cent of linked items.
-    pub real_percent: f64,
+    /// The share really planted, in per cent of linked items. `None` if it would
+    /// give a planted number of 1 to 4 away.
+    pub real_percent: Option<f64>,
     /// Seeds in which the upper end reached the limit, or the fit failed.
     pub caught: usize,
     /// Seeds tried.
@@ -146,7 +147,8 @@ pub(super) fn rows(
                 percent,
                 wanted,
                 planted,
-                real_percent: 100.0 * planted as f64 / linked.max(1) as f64,
+                real_percent: (!is_small(planted))
+                    .then(|| 100.0 * planted as f64 / linked.max(1) as f64),
                 caught: runs
                     .iter()
                     .filter(|run| run.is_none_or(|(_, upper)| upper >= LIMIT))

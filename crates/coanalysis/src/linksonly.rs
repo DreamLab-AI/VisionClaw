@@ -34,7 +34,7 @@ use serde::Serialize;
 use crate::eligible::{page_pair, Eligible, Ground, PagePair};
 use crate::leaks::{below, choose};
 use crate::matching::{Matching, MOST_DRAWS, SAMPLE_SIZE};
-use crate::run::Count;
+use crate::run::{is_small, that_add_up, Count};
 use crate::scores::Estimate;
 use crate::seeds::{graph_purpose, ChaCha20Rng, Seeds, BOOTSTRAP, GRAPH_ALL, GRAPH_ELIGIBLE, OPEN};
 use crate::shuffle::{
@@ -364,8 +364,9 @@ pub struct ShuffleSummary {
     /// Steps per edge, then means over chains: share of original pairs, share of
     /// pairs with one tool, and steps accepted.
     pub trace: Vec<(u64, [f64; 3])>,
-    /// Mean number of linked pairs left without an unlinked one.
-    pub mean_unmatched: f64,
+    /// Mean number of linked pairs left without an unlinked one. `None` if it
+    /// stands for 1 to 4 pairs over all chains.
+    pub mean_unmatched: Option<f64>,
     /// The version *all links*.
     pub all: Against,
     /// The version *eligible links*.
@@ -506,7 +507,15 @@ struct Real {
     version: Version,
 }
 
-fn real(drawn: &Drawn, pages: usize, seeds: &Seeds, count: usize) -> Result<Real, Error> {
+/// Score and resample one version of `Γ`. `dropped` edges were drawn for it and not
+/// used; readers know how many were drawn.
+fn real(
+    drawn: &Drawn,
+    dropped: usize,
+    pages: usize,
+    seeds: &Seeds,
+    count: usize,
+) -> Result<Real, Error> {
     let (sample, bootstrap) = drawn.bootstrap(pages, seeds, count)?;
     let one = |name: &str| -> Result<(f64, Vec<f64>, Estimate), stats::Error> {
         let value = sample.estimate(name, Measure::Auc)?;
@@ -515,12 +524,13 @@ fn real(drawn: &Drawn, pages: usize, seeds: &Seeds, count: usize) -> Result<Real
         Ok((value, replicates, Estimate { value, interval }))
     };
     let (sn, nl) = (one("SN")?, one("NL")?);
+    let (counts, _) = that_add_up(&[drawn.items.len() / 2, drawn.unmatched, dropped]);
     Ok(Real {
         values: [sn.0, nl.0],
         replicates: [sn.1, nl.1],
         version: Version {
-            pairs: Count::new(drawn.items.len() / 2),
-            unmatched: Count::new(drawn.unmatched),
+            pairs: counts[0],
+            unmatched: counts[1],
             sn: sn.2,
             nl: nl.2,
         },
@@ -605,9 +615,9 @@ pub fn shuffle_all(
     let mut rng = seeds.generator(GRAPH_ALL);
     let replaced = procedure.draw_real(&graph, &eligible, &run, &mut rng);
     let drawn = procedure.fill(&graph, &replaced.linked, &mut rng);
-    let all = real(&drawn, pages, seeds, effort.replicates)?;
+    let all = real(&drawn, replaced.dropped, pages, seeds, effort.replicates)?;
     let drawn = procedure.fill(&graph, &run, &mut seeds.generator(GRAPH_ELIGIBLE));
-    let only_eligible = real(&drawn, pages, seeds, effort.replicates)?;
+    let only_eligible = real(&drawn, 0, pages, seeds, effort.replicates)?;
 
     let records = &ground.corpus().pages;
     let tools = classes(records.iter().map(|p| p.tool.as_ref().map(|t| &t.via)));
@@ -642,7 +652,8 @@ pub fn shuffle_all(
             mixing,
             extended: run.extended(),
             trace,
-            mean_unmatched: mean(&|c| c.unmatched as f64),
+            mean_unmatched: (!is_small(chains.iter().map(|c| c.unmatched).sum()))
+                .then(|| mean(&|c| c.unmatched as f64)),
             all: all.against(name, &aucs, mixing)?,
             eligible: only_eligible.against(name, &aucs, mixing)?,
             tests: run.tests,
@@ -652,7 +663,9 @@ pub fn shuffle_all(
     let trace = shuffles
         .iter()
         .any(|s| s.shuffle == "S3" && s.all.sn.label == Some(AgainstShuffle::Vanishes));
-    let unbalanced = unbalanced(&procedure, &graph, &replaced.linked, seeds, effort)?;
+    let mut unbalanced = unbalanced(&procedure, &graph, &replaced.linked, seeds, effort)?;
+    let linked = replaced.linked.len();
+    unbalanced.linked = Count::part(linked, linked + replaced.dropped);
     let shuffled = Shuffled {
         all: all.version,
         replaced: Count::new(replaced.eligible_drawn - replaced.dropped),

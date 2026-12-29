@@ -13,8 +13,9 @@
 //! * *Place* moves the gaps and leaves the words beside them as they are, so that
 //!   only the place can give the plant away.
 //! * *Words* puts the token straight after the first gap of the item.
-//! * *Name* puts the form into a unit of its own between two made-up words. A form
-//!   is planted only if section 3 makes it a name of the page: the folds do not
+//! * *Name* puts the form into a paragraph of its own between two made-up words; the
+//!   *broken* form is the title with one of its white spaces, drawn at random, made
+//!   a line break. A form is planted only if section 3 makes it a name of the page: the folds do not
 //!   undo every plural (`-ics`, `-ws`, `-us`, `-is`, words under four letters).
 //!   Titles with such a plural are counted.
 

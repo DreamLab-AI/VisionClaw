@@ -2,7 +2,8 @@
 //! section 3).
 //!
 //! * [`split_units`] cuts a body into [`Unit`]s.
-//! * [`read_unit`] reads one as the protocol reads text: a wikilink as its label.
+//! * [`read_unit`] reads one as the protocol reads text: a wikilink as its label;
+//!   [`Passage`] does so for a whole paragraph.
 //! * [`NameTable`] holds every page's names, abbreviations included.
 //! * [`Texts`] puts them together for a corpus: for each page, its units and the
 //!   units that name each other page. This is the *remover* of section 7.3.
@@ -23,6 +24,13 @@
 //!   case rule void.
 //! * An abbreviation stands *straight after* a name when only white space,
 //!   emphasis marks or closing quotes lie between.
+//! * That holds too for a name that ends in signs of its own, such as `Zorb (Old)`
+//!   in `Zorb (Old) (ZO)`: they must stand there as the name has them.
+//! * A title, alias or stem of the form `X (Y)` gives the names `X` and `Y` besides,
+//!   and so do `X` and `Y` if they have that form. `Y` is an abbreviation if it
+//!   has 2 to 8 characters and two capitals.
+//! * A name may run from one unit into the next within a paragraph
+//!   ([`Unit::paragraph`]). Every unit it touches names the page.
 
 mod read;
 mod table;
@@ -33,10 +41,10 @@ use std::ops::Range;
 
 use rayon::prelude::*;
 
-pub use read::{read_unit, without_urls, LinkAt, Reading};
+pub use read::{read_unit, without_urls, LinkAt, Passage, Reading};
 pub(crate) use table::file_stem;
 pub use table::{NameTable, PageNames};
-pub use units::{following_unit, split_units, Unit, UnitKind};
+pub use units::{following_unit, paragraphs, split_units, Unit, UnitKind};
 
 use crate::corpus::{Corpus, PageIx};
 use crate::names::{fold_tokens, fold_tokens_at};
@@ -57,16 +65,22 @@ pub fn text_tokens(reading: &str) -> Vec<String> {
 /// capitals, so it can be mistaken for none.
 pub const PAGE_NAME: &str = "PAGENAME";
 
-/// The folded tokens of a reading, one-character ones included, with every name
-/// of any public page replaced by one [`PAGE_NAME`] (section 7.2).
+/// The folded tokens of each unit of a paragraph, one-character ones included,
+/// with every name of any public page replaced by one [`PAGE_NAME`] in each unit it
+/// touches (section 7.2).
 ///
 /// A name is a name match, or the label of a wikilink that resolves to a public
 /// page, which section 3 makes a name in that link. Names that share a
 /// character are replaced together by one token, so that no part of either is
 /// left.
 #[must_use]
-pub fn masked_tokens(reading: &Reading, names: &NameTable) -> Vec<String> {
-    let mut places = names.name_places(&reading.text);
+pub fn masked_tokens(passage: &Passage, names: &NameTable) -> Vec<Vec<String>> {
+    let reading = &passage.reading;
+    let mut places: Vec<Range<usize>> = names
+        .matches(&reading.text)
+        .into_iter()
+        .map(|(place, _)| place)
+        .collect();
     places.extend(
         reading
             .links
@@ -82,21 +96,20 @@ pub fn masked_tokens(reading: &Reading, names: &NameTable) -> Vec<String> {
             _ => merged.push(place),
         }
     }
-    let mut out = Vec::new();
+    let mut out = vec![Vec::new(); passage.unit_texts().count()];
     let mut masks = merged.into_iter().peekable();
-    // Whether the mask in front has been written.
-    let mut written = false;
+    // The last unit in which the mask in front has been written.
+    let mut written = None;
     for (at, token) in fold_tokens_at(&reading.text) {
         while masks.next_if(|mask| mask.end <= at.start).is_some() {
-            written = false;
+            written = None;
         }
-        if masks.peek().is_some_and(|mask| mask.start < at.end) {
-            if !written {
-                out.push(PAGE_NAME.to_owned());
-                written = true;
-            }
-        } else {
-            out.push(token);
+        let unit = passage.touched(&at).start;
+        if masks.peek().is_none_or(|mask| mask.start >= at.end) {
+            out[unit].push(token);
+        } else if written != Some(unit) {
+            out[unit].push(PAGE_NAME.to_owned());
+            written = Some(unit);
         }
     }
     out
@@ -216,24 +229,30 @@ impl Texts {
     }
 }
 
+/// Find who is named in one body. Names are matched over whole paragraphs, and a
+/// match makes every unit it touches a naming unit.
 fn page_text(corpus: &Corpus, names: &NameTable, page: PageIx, units: Vec<Unit>) -> PageText {
     let body = &corpus.pages[page].body;
     let mut naming: BTreeMap<PageIx, Vec<Naming>> = BTreeMap::new();
     let mut words = Vec::with_capacity(units.len());
-    for (unit, piece) in units.iter().enumerate() {
-        let reading = read_unit(&body[piece.range.clone()], piece.kind, &corpus.resolver);
-        let mut named: BTreeMap<PageIx, bool> = reading
-            .links
-            .iter()
-            .filter_map(|l| Some((l.page?, false)))
-            .collect();
-        named.extend(
-            names
-                .pages_named_in(&reading.text)
-                .into_iter()
-                .map(|p| (p, true)),
-        );
-        for (other, by_name) in named {
+    for paragraph in paragraphs(&units) {
+        let passage = Passage::new(body, paragraph, &corpus.resolver);
+        let first = words.len();
+        // By unit and page, whether a name match names it.
+        let mut named: BTreeMap<(usize, PageIx), bool> = BTreeMap::new();
+        for link in &passage.reading.links {
+            if let Some(other) = link.page {
+                for unit in passage.touched(&link.range) {
+                    named.insert((first + unit, other), false);
+                }
+            }
+        }
+        for (place, other) in names.matches(&passage.reading.text) {
+            for unit in passage.touched(&place) {
+                named.insert((first + unit, other), true);
+            }
+        }
+        for ((unit, other), by_name) in named {
             if other != page {
                 naming
                     .entry(other)
@@ -241,7 +260,7 @@ fn page_text(corpus: &Corpus, names: &NameTable, page: PageIx, units: Vec<Unit>)
                     .push(Naming { unit, by_name });
             }
         }
-        words.push(text_tokens(&reading.text));
+        words.extend(passage.unit_texts().map(text_tokens));
     }
     PageText {
         units,

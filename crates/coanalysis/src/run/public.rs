@@ -3,13 +3,17 @@
 //! Nothing here can hold a page's name, title or text. Its only words from the
 //! corpus are the vocabulary's relation keys, which the census published. Domains
 //! and tools are numbered by falling number of pages.
+//!
+//! No figure here gives away a count printed as `<5`: see [`Count`] for counts, and
+//! [`mean_to_show`] for shares and means.
 
 use std::collections::BTreeMap;
 
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
-use super::{Count, Drawn, Freeze, Subject};
+use super::count::nested;
+use super::{is_small, that_add_up, Count, Drawn, Freeze, Subject};
 use crate::eligible::{Exclusion, LinkGraph};
 use crate::gapclf::{self, LIMIT};
 use crate::hex;
@@ -18,8 +22,8 @@ use crate::leaks::{Blind, Failure, Form, GapRow, Leaks};
 use crate::linksonly::Shuffled;
 use crate::matching::{Item, Rejection};
 use crate::residue::HitKind;
-use crate::scores::{Estimate, Results, Subset};
-use crate::stats::{Interval, DELTA};
+use crate::scores::{Estimate, Results, Subset, Top, BASELINE};
+use crate::stats::{Interval, DELTA, TOP_K};
 
 /// How far the run got.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -67,7 +71,7 @@ pub struct SampleReport {
     /// Ends of unmatched pairs by domain number.
     pub unmatched_by_domain: BTreeMap<usize, Count>,
     /// Ends of unmatched pairs by number of blocks.
-    pub unmatched_by_blocks: BTreeMap<usize, Count>,
+    pub unmatched_by_blocks: BTreeMap<String, Count>,
     /// Ends of unmatched pairs by `floor(log2 degree)`.
     pub unmatched_by_degree_band: BTreeMap<u32, Count>,
 }
@@ -77,10 +81,11 @@ pub struct SampleReport {
 pub struct BalanceRow {
     /// What is compared.
     pub what: &'static str,
-    /// Its mean on linked and on unlinked pairs.
-    pub means: [f64; 2],
+    /// Its mean on linked and on unlinked pairs. `None` if it would give a count of
+    /// 1 to 4 away.
+    pub means: [Option<f64>; 2],
     /// Difference of the means over the root of the mean variance; `None` if
-    /// nothing varies.
+    /// nothing varies or a mean is not shown.
     pub standardised_difference: Option<f64>,
 }
 
@@ -133,10 +138,9 @@ pub struct EveryOne {
     pub plant: String,
     /// Items asked for in each seed.
     pub wanted: usize,
-    /// Items planted, over all seeds.
-    pub planted: Count,
-    /// Items caught.
-    pub caught: Count,
+    /// Items planted, and those of them caught, over all seeds.
+    #[serde(rename = "planted_and_caught")]
+    pub counts: [Count; 2],
     /// Whether all must be caught. If not, the row shows a known blind spot.
     pub must: bool,
 }
@@ -243,6 +247,60 @@ fn rejection(reason: Rejection) -> String {
     }
 }
 
+/// Blocks from which ends are counted together: a page with very many would show
+/// in a row of its own.
+const MANY_BLOCKS: usize = 8;
+
+/// Counts by number of blocks, those from [`MANY_BLOCKS`] on together.
+fn pool_blocks(counts: BTreeMap<usize, usize>) -> BTreeMap<String, usize> {
+    let mut pooled = BTreeMap::new();
+    for (blocks, count) in counts {
+        let key = if blocks < MANY_BLOCKS {
+            blocks.to_string()
+        } else {
+            format!("{MANY_BLOCKS} or more")
+        };
+        *pooled.entry(key).or_insert(0) += count;
+    }
+    pooled
+}
+
+/// What a figure of the balance table is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Unit {
+    /// 1 for items that have a property, 0 for the others.
+    Share,
+    /// The mean of whole numbers over the two ends of an item.
+    Count,
+    /// A figure that counts nothing.
+    Real,
+}
+
+/// The mean of `n` items, unless it stands for a count of 1 to 4: mean times
+/// items is the count, and one less the share is the share of the rest.
+fn mean_to_show(mean: f64, n: usize, unit: Unit) -> Option<f64> {
+    let total = mean * n as f64;
+    let few = |count: f64| is_small(count.round() as usize);
+    let hidden = match unit {
+        Unit::Share => few(total) || few(n as f64 - total),
+        Unit::Count => few(2.0 * total),
+        Unit::Real => false,
+    };
+    (!hidden).then_some(mean)
+}
+
+/// Counts by some property of the ends of unmatched pairs, which sum to
+/// `2 · unmatched`.
+fn by_end<K: Ord>(counts: BTreeMap<K, usize>, unmatched: Count) -> BTreeMap<K, Count> {
+    let values: Vec<usize> = counts.values().copied().collect();
+    let shown = match unmatched {
+        Count::Is(n) if !is_small(n) => that_add_up(&values).0,
+        // Any of them would tell the number of pairs.
+        _ => vec![Count::HeldBack; values.len()],
+    };
+    counts.into_keys().zip(shown).collect()
+}
+
 /// Domains numbered from 1 by falling number of pages.
 fn domain_numbers(subject: &Subject) -> BTreeMap<Option<String>, usize> {
     let mut pages: BTreeMap<Option<String>, usize> = BTreeMap::new();
@@ -283,22 +341,42 @@ fn sample(subject: &Subject, drawn: &Drawn<'_>) -> SampleReport {
     let unmatched = matching.unmatched_counts(drawn.ground);
     let flagged = |linked: bool| {
         let items = matching.items.iter();
-        Count::new(items.filter(|i| i.linked == linked && i.wide).count())
+        let flagged = items.filter(|i| i.linked == linked && i.wide).count();
+        Count::part(flagged, matching.pairs())
     };
+    // `linked_pairs` is the sum of the excluded and the eligible, and `eligible`
+    // that of the matched, the unmatched and the reserved. `matched` is always
+    // shown: it is the size of everything that follows.
+    let (missed, reserved) = (matching.unmatched.len(), matching.reserved.len());
+    let (rest, eligible_too) = that_add_up(&[missed, reserved]);
+    let eligible = drawn.eligible.pairs.len();
+    let reasons = drawn.eligible.counts();
+    let mut summands: Vec<usize> = reasons.values().copied().collect();
+    if !eligible_too {
+        // Then the excluded must not give it away: one more small summand makes
+        // room for it.
+        summands.push(1);
+    }
+    let (excluded, _) = that_add_up(&summands);
+    let by_domain = unmatched.by_domain.into_iter();
+    let by_domain = by_domain.map(|(domain, count)| (domains[&domain], count));
     SampleReport {
         pages: Count::new(corpus.pages.len()),
         linked_pairs: Count::new(drawn.ground.graph().edges().len()),
-        excluded: drawn
-            .eligible
-            .counts()
-            .into_iter()
-            .map(|(reason, count)| (exclusion(reason), Count::new(count)))
+        excluded: reasons
+            .keys()
+            .map(|r| exclusion(*r))
+            .zip(excluded)
             .collect(),
         roots_not_found: Count::new(drawn.ground.unresolved_roots()),
-        eligible: Count::new(drawn.eligible.pairs.len()),
+        eligible: if eligible_too {
+            Count::new(eligible)
+        } else {
+            Count::HeldBack
+        },
         matched: Count::new(matching.pairs()),
-        unmatched: Count::new(matching.unmatched.len()),
-        reserved: Count::new(matching.reserved.len()),
+        unmatched: rest[0],
+        reserved: rest[1],
         rejected_draws: matching
             .rejections
             .iter()
@@ -309,28 +387,22 @@ fn sample(subject: &Subject, drawn: &Drawn<'_>) -> SampleReport {
         flagged: [flagged(true), flagged(false)],
         relations: relations
             .into_iter()
-            .map(|(key, counts)| (key, counts.map(Count::new)))
+            .map(|(key, counts)| {
+                let mut shown = nested(counts);
+                if Count::part(counts[2], matching.pairs()) == Count::HeldBack {
+                    shown[2] = Count::HeldBack;
+                }
+                (key, shown)
+            })
             .collect(),
         unmatched_by_relation: unmatched
             .by_relation
             .into_iter()
             .map(|(r, count)| (key(r), Count::new(count)))
             .collect(),
-        unmatched_by_domain: unmatched
-            .by_domain
-            .into_iter()
-            .map(|(domain, count)| (domains[&domain], Count::new(count)))
-            .collect(),
-        unmatched_by_blocks: unmatched
-            .by_blocks
-            .into_iter()
-            .map(|(blocks, count)| (blocks, Count::new(count)))
-            .collect(),
-        unmatched_by_degree_band: unmatched
-            .by_degree_band
-            .into_iter()
-            .map(|(band, count)| (band, Count::new(count)))
-            .collect(),
+        unmatched_by_domain: by_end(by_domain.collect(), rest[0]),
+        unmatched_by_blocks: by_end(pool_blocks(unmatched.by_blocks), rest[0]),
+        unmatched_by_degree_band: by_end(unmatched.by_degree_band, rest[0]),
     }
 }
 
@@ -343,29 +415,35 @@ fn balance(drawn: &Drawn<'_>) -> Vec<BalanceRow> {
     let ends = |of: &dyn Fn(usize) -> f64| (of(0) + of(1)) / 2.0;
     let share = |same: bool| f64::from(u8::from(same));
     type Figure<'f> = Box<dyn Fn(&Item) -> f64 + 'f>;
-    let figures: Vec<(&'static str, Figure<'_>)> = vec![
+    let figures: Vec<(&'static str, Unit, Figure<'_>)> = vec![
         (
             "log(1 + degree)",
+            Unit::Real,
             Box::new(|i| ends(&|e| (graph.degree(i.pages()[e]) as f64).ln_1p())),
         ),
         (
             "neighbours removed",
+            Unit::Count,
             Box::new(|i| ends(&|e| i.removals[e].neighbours.len() as f64)),
         ),
         (
             "frontmatter keys removed",
+            Unit::Count,
             Box::new(|i| ends(&|e| i.removals[e].keys.len() as f64)),
         ),
         (
             "blocks removed",
+            Unit::Count,
             Box::new(|i| ends(&|e| i.removals[e].blocks.len() as f64)),
         ),
         (
             "units removed",
+            Unit::Count,
             Box::new(|i| ends(&|e| i.removals[e].units.len() as f64)),
         ),
         (
             "tokens removed",
+            Unit::Count,
             Box::new(|i| {
                 ends(&|e| {
                     let units = &i.removals[e].units;
@@ -375,26 +453,32 @@ fn balance(drawn: &Drawn<'_>) -> Vec<BalanceRow> {
         ),
         (
             "units in the body",
+            Unit::Count,
             Box::new(|i| ends(&|e| texts.page(i.pages()[e]).units().len() as f64)),
         ),
         (
             "units naming the other page, before hiding",
+            Unit::Count,
             Box::new(|i| ends(&|e| texts.page(i.pages()[e]).naming(i.pages()[1 - e]).len() as f64)),
         ),
         (
             "share that loses text",
+            Unit::Share,
             Box::new(|i| share(!i.loses_no_text())),
         ),
         (
             "share within one domain",
+            Unit::Share,
             Box::new(|i| share(corpus.pages[i.a].domain == corpus.pages[i.b].domain)),
         ),
         (
             "share with one tool",
+            Unit::Share,
             Box::new(|i| share(corpus.pages[i.a].tool == corpus.pages[i.b].tool)),
         ),
         (
             "share derivable by the wide rule",
+            Unit::Share,
             Box::new(|i| share(i.wide)),
         ),
     ];
@@ -409,13 +493,16 @@ fn balance(drawn: &Drawn<'_>) -> Vec<BalanceRow> {
     };
     let mut rows: Vec<BalanceRow> = figures
         .iter()
-        .map(|(what, of)| {
+        .map(|(what, unit, of)| {
             let ((one, var_one), (two, var_two)) = (moments(true, of), moments(false, of));
             let spread = ((var_one + var_two) / 2.0).sqrt();
+            let pairs = drawn.matching.pairs();
+            let means = [one, two].map(|mean| mean_to_show(mean, pairs, *unit));
+            let shown = spread > 0.0 && means.iter().all(Option::is_some);
             BalanceRow {
                 what,
-                means: [one, two],
-                standardised_difference: (spread > 0.0).then(|| (one - two) / spread),
+                means,
+                standardised_difference: shown.then(|| (one - two) / spread),
             }
         })
         .collect();
@@ -434,6 +521,18 @@ fn form_name(form: Form) -> &'static str {
         Form::Hyphenated => "name: hyphenated",
         Form::Plural => "name: plural",
         Form::Spelling => "name: UK/US spelling",
+        Form::Broken => "name: broken across a line",
+    }
+}
+
+/// Items planted and caught over all seeds. If fewer could be planted than were
+/// asked for, their number is one of the corpus, and the total over the seeds
+/// must not tell that it is 1 to 4.
+fn plants(wanted: usize, planted: usize, planted_in_all: usize, caught: usize) -> [Count; 2] {
+    if planted < wanted && is_small(planted) {
+        [Count::HeldBack; 2]
+    } else {
+        [Count::new(planted_in_all), Count::new(caught)]
     }
 }
 
@@ -442,15 +541,13 @@ impl LeakReport {
         let balance = leaks.balance_plants.iter().map(|row| EveryOne {
             plant: "balance: one more unit".into(),
             wanted: row.wanted,
-            planted: Count::new(row.planted_in_all),
-            caught: Count::new(row.caught),
+            counts: plants(row.wanted, row.planted, row.planted_in_all, row.caught),
             must: true,
         });
         let names = leaks.name_plants.iter().map(|row| EveryOne {
             plant: form_name(row.form).into(),
             wanted: row.wanted,
-            planted: Count::new(row.planted_in_all),
-            caught: Count::new(row.caught),
+            counts: plants(row.wanted, row.planted, row.planted_in_all, row.caught),
             must: true,
         });
         let blind = leaks.blind_plants.iter().map(|row| EveryOne {
@@ -459,8 +556,7 @@ impl LeakReport {
                 Blind::Paraphrase => "blind: paraphrase".into(),
             },
             wanted: row.wanted,
-            planted: Count::new(row.planted_in_all),
-            caught: Count::new(row.caught),
+            counts: plants(row.wanted, row.planted, row.planted_in_all, row.caught),
             must: false,
         });
         let hits = [
@@ -503,11 +599,40 @@ impl GapCheck {
                     upper: r.interval.upper,
                 },
             }),
-            // An error names items by number at most.
+            // An error names an item or its pages by number at most.
             error: gap.as_ref().err().map(ToString::to_string),
             limit: LIMIT,
             steps: report.map_or_else(Vec::new, |r| r.fit.steps.clone()),
             passes: report.is_some_and(|r| r.passes),
+        }
+    }
+}
+
+/// Hold back shares of the top `K` that stand for 1 to 4 linked pairs, with the
+/// gains that would give them away.
+fn hide_few_at_the_top(top: &mut [Top]) {
+    // A tied group at the cut counts in part.
+    let few = |share: f64, k: usize| {
+        let pairs = share * k as f64;
+        pairs > 0.0 && pairs < 5.0 - 1e-9
+    };
+    let hidden: Vec<bool> = top
+        .iter()
+        .map(|t| t.share.is_none_or(|e| few(e.value, TOP_K)))
+        .collect();
+    let baseline = top
+        .iter()
+        .zip(&hidden)
+        .any(|(t, h)| *h && t.method == BASELINE);
+    for (one, hidden) in top.iter_mut().zip(hidden) {
+        if hidden {
+            one.share = None;
+        }
+        if hidden || baseline {
+            one.gain = None;
+        }
+        for (&k, share) in &mut one.others {
+            *share = share.filter(|&share| !few(share, k));
         }
     }
 }
@@ -543,6 +668,11 @@ impl Public {
     }
 
     pub(super) fn add_results(&mut self, results: Results, shuffled: Shuffled) {
+        let mut results = results;
+        let matched = match self.sample.matched {
+            Count::Is(n) => n,
+            Count::HeldBack => unreachable!("the number of matches is always shown"),
+        };
         let left = results.left(shuffled.trace);
         self.stop = Some(Stop {
             stops: left.is_empty(),
@@ -551,12 +681,29 @@ impl Public {
         self.subsets = results
             .subsets
             .iter()
-            .map(|(subset, matches, found)| SubsetReport {
-                subset: subset.clone(),
-                matches: Count::new(*matches),
-                results: found.clone(),
+            .map(|(subset, matches, found)| {
+                let relation = subset.strip_prefix("relation ");
+                let matches = relation
+                    .and_then(|key| self.sample.relations.get(key))
+                    .map_or_else(|| Count::part(*matches, matched), |counts| counts[2]);
+                SubsetReport {
+                    subset: subset.clone(),
+                    matches,
+                    // An AUC is a fraction, and its denominator is a matter of the
+                    // size.
+                    results: found.clone().filter(|_| matches != Count::HeldBack),
+                }
             })
             .collect();
+        for tool in &mut results.held_out {
+            if let Count::Is(matches) = tool.matches {
+                tool.matches = Count::part(matches, matched);
+            }
+            if tool.matches == Count::HeldBack {
+                tool.gain.clear();
+            }
+        }
+        hide_few_at_the_top(&mut results.top);
         self.results = Some(results);
         self.shuffles = Some(shuffled);
     }
@@ -564,5 +711,60 @@ impl Public {
     pub(super) fn add_private_file(&mut self, name: &str, text: &str) {
         let digest = hex(&Sha256::digest(text.as_bytes()));
         self.private_files.insert(name.to_owned(), digest);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_page_with_very_many_blocks_has_no_row_of_its_own() {
+        let pooled = pool_blocks([(0, 90), (7, 6), (8, 4), (57, 2)].into());
+        let expected = [("0", 90), ("7", 6), ("8 or more", 6)];
+        assert_eq!(pooled, expected.map(|(k, n)| (k.to_owned(), n)).into());
+    }
+
+    #[test]
+    fn a_mean_that_stands_for_a_few_is_not_shown() {
+        let shown = |count: usize, unit| mean_to_show(count as f64 / 600.0, 600, unit).is_some();
+        for few in 1..5 {
+            assert!(!shown(few, Unit::Share) && !shown(600 - few, Unit::Share));
+            // Over two ends the sum is twice the mean.
+            assert!(mean_to_show(few as f64 / 1_200.0, 600, Unit::Count).is_none());
+            assert!(shown(few, Unit::Real));
+        }
+        for enough in [0, 5, 300, 595, 600] {
+            assert!(shown(enough, Unit::Share) && shown(enough, Unit::Count));
+        }
+    }
+
+    #[test]
+    fn a_share_of_the_top_that_stands_for_a_few_takes_its_gains_along() {
+        let estimate = |value| Estimate {
+            value,
+            interval: Interval {
+                lower: 0.0,
+                upper: 1.0,
+            },
+        };
+        let top = |share: f64| {
+            [("NL", None), ("SN", Some(estimate(0.1)))].map(|(method, gain)| Top {
+                method,
+                share: Some(estimate(if method == BASELINE { share } else { 0.5 })),
+                gain,
+                others: [(50, Some(0.02)), (200, Some(0.5)), (500, Some(0.0))].into(),
+            })
+        };
+        let mut shown = top(0.05);
+        hide_few_at_the_top(&mut shown);
+        assert!(shown[0].share.is_some() && shown[1].gain.is_some());
+        let others: Vec<_> = shown[0].others.values().copied().collect();
+        assert_eq!(others, [None, Some(0.5), Some(0.0)]);
+        let mut hidden = top(0.04);
+        hide_few_at_the_top(&mut hidden);
+        assert!(hidden[0].share.is_none());
+        // The gain and the other share would give it.
+        assert!(hidden[1].share.is_some() && hidden[1].gain.is_none());
     }
 }

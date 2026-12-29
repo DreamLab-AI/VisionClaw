@@ -69,4 +69,17 @@ fn main() {
     let version = String::from_utf8(version.stdout).expect("rustc prints text");
     let line = version.lines().collect::<Vec<_>>().join("; ");
     println!("cargo:rustc-env=COANALYSIS_TOOLCHAIN={line}");
+
+    // How it is compiled, as far as cargo says.
+    let set = |name: &str| std::env::var(name).unwrap_or_default();
+    let flags = set("CARGO_ENCODED_RUSTFLAGS").replace('\x1f', " ");
+    let build = format!(
+        "{} for {}; optimisation {}; target features {}; flags {}",
+        set("PROFILE"),
+        set("TARGET"),
+        set("OPT_LEVEL"),
+        set("CARGO_CFG_TARGET_FEATURE"),
+        if flags.is_empty() { "none" } else { &flags },
+    );
+    println!("cargo:rustc-env=COANALYSIS_BUILD={build}");
 }

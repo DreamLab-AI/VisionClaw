@@ -126,7 +126,7 @@ fn pages_left_out_are_as_if_never_written() {
     assert_eq!(with, fresh);
 }
 
-/// Section 7.4, *name*, in all eight forms, which made-up words cannot offer.
+/// Section 7.4, *name*, in every form, which made-up words cannot offer.
 #[test]
 fn a_name_is_caught_in_every_form() {
     const LAST: [&str; 5] = ["Colour", "Centre", "Optimization", "Program", "Behaviour"];
@@ -171,12 +171,11 @@ fn a_name_is_caught_in_every_form() {
     let leaks = check(&edited, &Seeds::rehearsal(), &effort);
     assert!(leaks.balance.passes() && leaks.residue.is_clean());
     assert_eq!(leaks.still_naming, 0);
-    assert_eq!(leaks.name_plants.len(), 8 * 3);
+    assert_eq!(leaks.name_plants.len(), Form::ALL.len() * 3);
     for row in &leaks.name_plants {
         assert_eq!(row.planted, row.wanted.min(items.len()), "{row:?}");
         assert_eq!(row.caught, row.planted_in_all, "{row:?}");
     }
-    assert!(leaks.name_plants.iter().any(|r| r.form == Form::Spelling));
     for row in &leaks.balance_plants {
         assert_eq!(row.caught, row.planted_in_all, "{row:?}");
     }

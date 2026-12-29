@@ -195,7 +195,8 @@ fn leaks(out: &mut String, l: &LeakReport) {
     );
     out.push_str("\nPlants by item (7.4), over all seeds:\n");
     let rows = l.plants_by_item.iter().map(|p| {
-        let must = match (p.must, p.planted == Count::default()) {
+        let [planted, caught] = p.counts;
+        let must = match (p.must, planted == Count::default()) {
             (true, false) => "every one",
             (true, true) => "none could be planted",
             (false, _) => "reported: a known blind spot",
@@ -203,8 +204,8 @@ fn leaks(out: &mut String, l: &LeakReport) {
         vec![
             p.plant.clone(),
             p.wanted.to_string(),
-            p.planted.to_string(),
-            p.caught.to_string(),
+            planted.to_string(),
+            caught.to_string(),
             must.into(),
         ]
     });
@@ -230,7 +231,10 @@ fn leaks(out: &mut String, l: &LeakReport) {
         vec![
             p.plant.name().into(),
             format!("{}%", p.percent),
-            format!("{} ({:.1}%)", Count::new(p.planted), p.real_percent),
+            p.real_percent.map_or_else(
+                || Count::new(p.planted).to_string(),
+                |real| format!("{} ({real:.1}%)", Count::new(p.planted)),
+            ),
             range(p.auc),
             range(p.upper),
             format!("{} of {}", p.caught, p.seeds),
@@ -374,8 +378,13 @@ fn results(out: &mut String, report: &Public, r: &Results, trace: bool) {
          is linked, so 0.5 is chance and these are not discovery rates.\n",
     );
     let rows = r.top.iter().map(|t| {
-        let others = [50, 200, 500].map(|k| t.others.get(&k).map_or("–".into(), |x| figure(*x)));
-        let head = vec![t.method.into(), estimate(&t.share), maybe(t.gain.as_ref())];
+        let few = || "<5 pairs".to_owned();
+        let others = [50, 200, 500].map(|k| {
+            let share = t.others.get(&k);
+            share.map_or("–".into(), |x| x.map_or_else(few, figure))
+        });
+        let share = t.share.as_ref().map_or_else(few, estimate);
+        let head = vec![t.method.into(), share, maybe(t.gain.as_ref())];
         [head, others.to_vec()].concat()
     });
     table(
@@ -582,7 +591,10 @@ pub fn markdown(report: &Public) -> String {
         Outcome::ChecksFailed => "**A leak check failed. Nothing was scored.**\n",
         Outcome::SampleTooSmall => "**Too few pairs were matched. Nothing was scored.**\n",
     });
-    out.push_str("\nRules: `PROTOCOL.md`. Counts of 1 to 4 are printed as <5.\n");
+    out.push_str(
+        "\nRules: `PROTOCOL.md`. Counts of 1 to 4 are printed as <5. Figures \
+         that would give such a count away are held back.\n",
+    );
     let freeze = &report.freeze;
     table(
         &mut out,
@@ -644,8 +656,8 @@ pub fn markdown(report: &Public) -> String {
     let rows = report.balance.iter().map(|b| {
         vec![
             b.what.into(),
-            figure(b.means[0]),
-            figure(b.means[1]),
+            b.means[0].map_or("held back".into(), figure),
+            b.means[1].map_or("held back".into(), figure),
             b.standardised_difference.map_or("–".into(), figure),
         ]
     });

@@ -5,7 +5,8 @@ use std::ops::Range;
 
 use rayon::prelude::*;
 
-use super::read::read_unit;
+use super::read::Passage;
+use super::units::paragraphs;
 use super::Unit;
 use crate::corpus::{Corpus, PageIx, PageRecord};
 use crate::names::{fold_tokens, fold_tokens_at};
@@ -25,6 +26,9 @@ pub struct PageNames {
     /// as written, joined. These are the abbreviations, and names of four
     /// characters or fewer all in capitals.
     pub cased: BTreeSet<String>,
+    /// Those of the names above that are written with signs after their last
+    /// letter or digit, such as a closing bracket, with these signs.
+    tailed: BTreeSet<(String, String)>,
 }
 
 /// Runs of tokens over one joined string.
@@ -54,12 +58,8 @@ impl Joined {
         Self::new(runs(text))
     }
 
-    /// Every run of whole tokens of at most `longest` bytes.
-    fn all_runs(&self, longest: usize) -> impl Iterator<Item = &str> {
-        self.runs_at(longest).map(|(_, run)| run)
-    }
-
-    /// The same, each with the numbers of its first and last token.
+    /// Every run of whole tokens of at most `longest` bytes, each with the
+    /// numbers of its first and last token.
     fn runs_at(&self, longest: usize) -> impl Iterator<Item = ([usize; 2], &str)> {
         self.bounds.iter().enumerate().flat_map(move |(i, &start)| {
             self.bounds[i + 1..]
@@ -70,10 +70,12 @@ impl Joined {
         })
     }
 
-    /// Every run of whole tokens that ends with the last one.
-    fn last_runs(&self) -> impl Iterator<Item = &str> {
+    /// Every run of whole tokens of at most `longest` bytes that ends with the last
+    /// one.
+    fn last_runs(&self, longest: usize) -> impl Iterator<Item = &str> {
         self.bounds[..self.bounds.len() - 1]
             .iter()
+            .filter(move |&&start| self.text.len() - start <= longest)
             .map(|&start| &self.text[start..])
     }
 }
@@ -130,7 +132,64 @@ fn long_enough(name: &str) -> bool {
     name.chars().count() >= SHORTEST_NAME
 }
 
+/// The parts `X` and `Y` of a name of the form `X (Y)`: `Y` stands in the bracket
+/// that closes at the end of the name. Neither may lack letters and digits.
+fn bracket_parts(name: &str) -> Option<[&str; 2]> {
+    let inside = name.trim().strip_suffix(')')?;
+    let mut closed = 0_usize;
+    let open = inside.char_indices().rev().find_map(|(at, c)| match c {
+        '(' if closed == 0 => Some(at),
+        '(' => {
+            closed -= 1;
+            None
+        }
+        ')' => {
+            closed += 1;
+            None
+        }
+        _ => None,
+    })?;
+    let parts = [&inside[..open], &inside[open + 1..]].map(str::trim);
+    let has_word = |part: &&str| part.contains(char::is_alphanumeric);
+    parts.iter().all(has_word).then_some(parts)
+}
+
+/// Whether a string in brackets can be an abbreviation: 2 to 8 characters, at
+/// least two of them capitals.
+fn is_abbreviation(inner: &str) -> bool {
+    (2..=8).contains(&inner.chars().count())
+        && inner.chars().filter(|c| c.is_uppercase()).count() >= 2
+        && long_enough(&joined_as_written(inner))
+}
+
+/// `text` without what may stand between a name and its bracket.
+fn trim_to_name(text: &str) -> &str {
+    text.trim_end_matches(|c: char| {
+        c.is_whitespace() || matches!(c, '*' | '_' | '`' | '"' | '\'' | '”' | '’' | '»')
+    })
+}
+
+/// The signs after the last letter or digit of a name, white space dropped.
+fn tail(name: &str) -> String {
+    let name = trim_to_name(name);
+    let word_end = name.trim_end_matches(|c: char| !c.is_alphanumeric()).len();
+    name[word_end..].split_whitespace().collect()
+}
+
 impl PageNames {
+    /// Add a title, alias or stem, and the parts of one of the form `X (Y)`.
+    fn add_with_parts(&mut self, name: &str) {
+        self.add(name);
+        if let Some([base, inner]) = bracket_parts(name) {
+            self.add_with_parts(base);
+            if is_abbreviation(inner) {
+                self.cased.insert(joined_as_written(inner));
+            } else {
+                self.add_with_parts(inner);
+            }
+        }
+    }
+
     fn add(&mut self, name: &str) {
         let (set, joined) = if is_short_capitals(name) {
             (&mut self.cased, joined_as_written(name))
@@ -138,6 +197,10 @@ impl PageNames {
             (&mut self.folded, fold_tokens(name).concat())
         };
         if long_enough(&joined) {
+            let tail = tail(name);
+            if !tail.is_empty() {
+                self.tailed.insert((joined.clone(), tail));
+            }
             set.insert(joined);
         }
     }
@@ -150,7 +213,7 @@ impl PageNames {
             .into_iter()
             .chain(page.aliases.iter().map(String::as_str))
         {
-            names.add(name);
+            names.add_with_parts(name);
         }
         let respelt: BTreeSet<String> = names
             .cased
@@ -180,10 +243,13 @@ struct Bracketed {
     abbreviation: String,
     folded: Joined,
     as_written: Joined,
+    /// The signs between the last letter or digit before it and the bracket. If
+    /// there are any, they must belong to the name.
+    tail: String,
     linked: Option<PageIx>,
 }
 
-/// The candidates for abbreviations of kind (ii) in one unit's text.
+/// The candidates for abbreviations of kind (ii) in one paragraph's text.
 fn bracketed(reading: &super::Reading) -> Vec<Bracketed> {
     let text = &reading.text;
     text.match_indices('(')
@@ -191,29 +257,20 @@ fn bracketed(reading: &super::Reading) -> Vec<Bracketed> {
             let inner = &text[open + 1..];
             let inner = &inner[..inner.find([')', '('])?];
             let closed = text[open + 1 + inner.len()..].starts_with(')');
-            let capitals = inner.chars().filter(|c| c.is_uppercase()).count();
-            let abbreviation = joined_as_written(inner);
-            if !closed
-                || !(2..=8).contains(&inner.chars().count())
-                || capitals < 2
-                || !long_enough(&abbreviation)
-            {
+            if !closed || !is_abbreviation(inner) {
                 return None;
             }
-            let before = text[..open].trim_end_matches(|c: char| {
-                c.is_whitespace() || matches!(c, '*' | '_' | '`' | '"' | '\'' | '”' | '’' | '»')
-            });
+            let before = trim_to_name(&text[..open]);
             let linked = reading
                 .links
                 .iter()
                 .find(|l| l.range.end == before.len())
                 .and_then(|l| l.page);
-            let named = before.ends_with(char::is_alphanumeric);
-            let words = if named { before } else { "" };
-            (named || linked.is_some()).then(|| Bracketed {
-                abbreviation,
-                folded: Joined::folded(words),
-                as_written: Joined::as_written(words),
+            Some(Bracketed {
+                abbreviation: joined_as_written(inner),
+                folded: Joined::folded(before),
+                as_written: Joined::as_written(before),
+                tail: tail(before),
                 linked,
             })
         })
@@ -240,7 +297,10 @@ impl NameTable {
         let mut table = Self::default();
         for (page, record) in corpus.pages.iter().enumerate() {
             let names = PageNames::of(record);
-            table.pages.push(PageNames::default());
+            table.pages.push(PageNames {
+                tailed: names.tailed,
+                ..PageNames::default()
+            });
             for name in names.folded {
                 table.longest_folded = table.longest_folded.max(name.len());
                 table.folded.entry(name.clone()).or_default().push(page);
@@ -255,10 +315,10 @@ impl NameTable {
             .par_iter()
             .zip(units)
             .flat_map_iter(|(page, units)| {
-                units.iter().flat_map(|u| {
-                    let raw = &page.body[u.range.clone()];
+                paragraphs(units).flat_map(|units| {
+                    let raw = &page.body[units[0].range.start..units[units.len() - 1].range.end];
                     if raw.contains('(') {
-                        bracketed(&read_unit(raw, u.kind, &corpus.resolver))
+                        bracketed(&Passage::new(&page.body, units, &corpus.resolver).reading)
                     } else {
                         Vec::new()
                     }
@@ -269,11 +329,15 @@ impl NameTable {
             let mut added = false;
             for candidate in &candidates {
                 let mut named: BTreeSet<PageIx> = candidate.linked.into_iter().collect();
-                for run in candidate.folded.last_runs() {
-                    named.extend(table.bearing_folded(run));
+                let ends_here = |run: &str, page: &PageIx| {
+                    let as_written = (run.to_owned(), candidate.tail.clone());
+                    candidate.tail.is_empty() || table.pages[*page].tailed.contains(&as_written)
+                };
+                for run in candidate.folded.last_runs(table.longest_folded) {
+                    named.extend(table.bearing_folded(run).filter(|p| ends_here(run, p)));
                 }
-                for run in candidate.as_written.last_runs() {
-                    named.extend(table.bearing_cased(run));
+                for run in candidate.as_written.last_runs(table.longest_cased) {
+                    named.extend(table.bearing_cased(run).filter(|p| ends_here(run, p)));
                 }
                 for page in named {
                     added |= table.add_cased(page, candidate.abbreviation.clone());
@@ -320,40 +384,23 @@ impl NameTable {
         (self.folded.len(), self.cased.len())
     }
 
-    /// The pages with a name match in a text read as section 3 says.
+    /// Every name match in a text read as section 3 says: the bytes it covers and
+    /// the page named. A name of several pages gives a match for each.
     #[must_use]
-    pub fn pages_named_in(&self, reading: &str) -> BTreeSet<PageIx> {
-        let mut pages = BTreeSet::new();
-        for run in Joined::folded(reading).all_runs(self.longest_folded) {
-            pages.extend(self.bearing_folded(run));
-        }
-        for run in Joined::as_written(reading).all_runs(self.longest_cased) {
-            pages.extend(self.bearing_cased(run));
-        }
-        pages
-    }
-
-    /// Where the names of any page stand in a text read as section 3 says: the
-    /// bytes of every name match, sorted. Matches may overlap.
-    #[must_use]
-    pub fn name_places(&self, reading: &str) -> Vec<Range<usize>> {
+    pub fn matches(&self, reading: &str) -> Vec<(Range<usize>, PageIx)> {
         let folded = fold_tokens_at(reading);
         let written = run_places(reading);
-        let mut places = Vec::new();
+        let mut matches = Vec::new();
         for ([first, last], run) in
             Joined::new(folded.iter().map(|(_, token)| token)).runs_at(self.longest_folded)
         {
-            if self.folded.contains_key(run) {
-                places.push(folded[first].0.start..folded[last].0.end);
-            }
+            let place = folded[first].0.start..folded[last].0.end;
+            matches.extend(self.bearing_folded(run).map(|p| (place.clone(), p)));
         }
         for ([first, last], run) in Joined::as_written(reading).runs_at(self.longest_cased) {
-            if self.bearing_cased(run).next().is_some() {
-                places.push(written[first].start..written[last].end);
-            }
+            let place = written[first].start..written[last].end;
+            matches.extend(self.bearing_cased(run).map(|p| (place.clone(), p)));
         }
-        places.sort_unstable_by_key(|place| (place.start, place.end));
-        places.dedup();
-        places
+        matches
     }
 }

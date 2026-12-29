@@ -1,0 +1,8 @@
+{
+  "question": "coanalysis-1",
+  "code": "46563b6a1203382267ad8b7b53c63d784f9f244de6322bff2363f3a7670f7607",
+  "toolchain": "rustc 1.99.1 (58cf8f9c3 2026-10-13); binary: rustc; commit-hash: 58cf8f9c35b355199727627d07ae34a4e2846d67; commit-date: 2026-10-13; host: x86_64-unknown-linux-gnu; release: 1.99.1; LLVM version: 23.1.1",
+  "build": "release for x86_64-unknown-linux-gnu; optimisation 3; target features fxsr,sse,sse2; flags none",
+  "maths": "a53227c76b533a6670cfa4752bf077d481ee46e7db27cb250aafb4b7816cfd53",
+  "snapshot": "ec968ec12e304adbfc9d1f05e62572cb6ddeb147bccb37fc8a99332e6739b315"
+}
