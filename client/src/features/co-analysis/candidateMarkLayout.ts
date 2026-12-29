@@ -6,7 +6,9 @@
  *  - What is not recorded is a row of separate dots with a gap in the middle and a "?" in it.
  *  - A recorded link in question keeps its own line, and gets the "?" beside it.
  *
- * All of it is drawn only between nodes that the graph shows.
+ * All of it is drawn only between nodes that the graph shows. While the reader has the question open
+ * themselves, a veil under it dims the rest of the view, so that the marked pages stand out of a
+ * dense graph.
  */
 import type { CandidateQuestion } from '../../types/generated/candidates';
 
@@ -17,6 +19,8 @@ export const DOTS_PER_SIDE = 8;
 export const SHAPE_RING = 0;
 export const SHAPE_DOT = 1;
 export const SHAPE_ASK = 2;
+/** Dims the whole view, under the other shapes. */
+export const SHAPE_VEIL = 3;
 
 /** Between two nodes, by render index. */
 export interface Span {
@@ -80,8 +84,9 @@ export function layoutMark(question: CandidateQuestion, indexOf: (page: string) 
   return layout;
 }
 
-export function instanceCount({ rings, rows, asks }: MarkLayout): number {
-  return rings.length + rows.length * (2 * DOTS_PER_SIDE + 1) + asks.length;
+/** `veiled`: dim the rest. There is no veil without a page to see over it. */
+export function instanceCount({ rings, rows, asks }: MarkLayout, veiled: boolean): number {
+  return (veiled && rings.length > 0 ? 1 : 0) + rings.length + rows.length * (2 * DOTS_PER_SIDE + 1) + asks.length;
 }
 
 /** What the shader reads for each instance. */
@@ -96,13 +101,17 @@ export interface MarkInstances {
  * Write the instances and return how many there are. `radiusOf` is the radius of a node in graph
  * units. A dot's slot counts from the middle, negative towards `from`.
  */
-export function writeInstances(layout: MarkLayout, radiusOf: (index: number) => number, out: MarkInstances): number {
+export function writeInstances(
+  layout: MarkLayout, veiled: boolean, radiusOf: (index: number) => number, out: MarkInstances,
+): number {
   let n = 0;
   const add = ({ from, to, beside }: Span, shape: number, slot = 0, radius = 0): void => {
     out.ends.set([from, to], n * 2);
     out.look.set([shape, slot, radius, beside ? 1 : 0], n * 4);
     n += 1;
   };
+  // The first instance, so that the others are drawn over it.
+  if (veiled && layout.rings.length > 0) add({ from: 0, to: 0, beside: false }, SHAPE_VEIL);
   for (const index of layout.rings) add({ from: index, to: index, beside: false }, SHAPE_RING, 0, radiusOf(index));
   for (const row of layout.rows) {
     // The dots keep clear of the larger ring, on both sides alike.

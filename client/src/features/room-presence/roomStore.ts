@@ -4,6 +4,11 @@
  * Joining goes over the graph socket, which is already signed in, so it never asks for a
  * signature. Until the server says `roomJoined` nothing about what the user is doing is sent, and
  * from the moment they leave nothing more is.
+ *
+ * A co-analysis question goes into the room only while its reader shows it there (ADR-2282, point
+ * 7), by its identifier alone. Whatever ends the stay ends that too, a lost connection included:
+ * they have to ask for it again. The server names it to those who may see it, and nothing here
+ * knows or sends anything of a verdict.
  */
 import { create } from 'zustand';
 import type { Surface } from './personLook';
@@ -11,6 +16,7 @@ import type { Surface } from './personLook';
 /** The room a headset opens unless told otherwise (`graph_scene.gd` DEFAULT_ROOM_URN). */
 export const DEFAULT_ROOM = 'urn:visionclaw:room:sha256-12-deadbeefcafe';
 const ROOM_ID = /^urn:visionclaw:room:sha256-12-[0-9a-f]{12}$/i;
+const QUESTION_ID = /^urn:visionclaw:candidate:sha256-12-[0-9a-f]{12}$/;
 export const isRoomId = (text: string): boolean => ROOM_ID.test(text);
 
 export interface Participant {
@@ -19,6 +25,8 @@ export interface Participant {
   surface: Surface;
   selected: number | null;
   held: number[];
+  /** The question they show the room that they have open. A server from before that never says. */
+  candidate: string | null;
 }
 
 export type Position = [number, number, number];
@@ -39,11 +47,15 @@ interface RoomState {
   heads: ReadonlyMap<string, Position>;
   /** Pointed-at nodes that this view has but does not draw: filtered, collapsed or switched off. */
   offView: ReadonlySet<number>;
+  /** The question that this browser shows the room. */
+  shownQuestion: string | null;
 
   join(room: string, name: string): void;
   leave(): void;
   setSelected(node: number | null): void;
   setHeld(node: number | null): void;
+  /** Tell the room that this question is open here, or take that back. Only in a room. */
+  showQuestion(id: string | null): void;
 }
 
 const REFUSALS: Record<string, string> = {
@@ -61,7 +73,7 @@ const NO_ANSWER = 'The server did not answer. It may not have shared rooms.';
 /** The server gives its own admission question five seconds. */
 const ANSWER_MS = 15_000;
 
-const NOBODY = { participants: [] as Participant[], heads: new Map<string, Position>() };
+const NOBODY = { participants: [] as Participant[], heads: new Map<string, Position>(), shownQuestion: null };
 
 // Not in the store: nothing is drawn from these.
 let socket: RoomSocket | null = null;
@@ -81,6 +93,12 @@ function ask(): void {
   }, ANSWER_MS);
 }
 
+/** Tell the room what this user is doing. An older server ignores the question. */
+function tell(): void {
+  const { shownQuestion } = useRoomStore.getState();
+  socket?.send('roomState', { ...pointing, ...(shownQuestion !== null && { candidate: shownQuestion }) });
+}
+
 const nodeId = (v: unknown): number | null =>
   typeof v === 'number' && Number.isInteger(v) && v >= 0 ? v : null;
 
@@ -95,6 +113,7 @@ export function readParticipants(data: unknown): Participant[] {
       surface: p.surface,
       selected: nodeId(p.selected),
       held: Array.isArray(p.held) ? p.held.map(nodeId).filter((id: number | null) => id !== null) : [],
+      candidate: typeof p.candidate === 'string' && QUESTION_ID.test(p.candidate) ? p.candidate : null,
     }];
   });
 }
@@ -115,7 +134,7 @@ export function readHeads(data: unknown): Map<string, Position> {
 export const useRoomStore = create<RoomState>((set, get) => {
   const point = (next: typeof pointing): void => {
     pointing = next;
-    if (get().status === 'in' && socket?.isOpen()) socket.send('roomState', pointing);
+    if (get().status === 'in' && socket?.isOpen()) tell();
   };
   return {
     status: 'out',
@@ -146,6 +165,11 @@ export const useRoomStore = create<RoomState>((set, get) => {
     setHeld: (node) => {
       if (node !== (pointing.held[0] ?? null)) point({ ...pointing, held: node === null ? [] : [node] });
     },
+    showQuestion: (id) => {
+      if (id === get().shownQuestion || get().status !== 'in' || !socket?.isOpen()) return;
+      set({ shownQuestion: id });
+      tell();
+    },
   };
 });
 
@@ -165,7 +189,7 @@ export function roomFrame(frame: { type?: string; data?: unknown }): void {
     case 'roomJoined':
       stopWaiting();
       useRoomStore.setState({ status: 'in' });
-      if (pointing.selected !== null || pointing.held.length > 0) socket?.send('roomState', pointing);
+      if (pointing.selected !== null || pointing.held.length > 0) tell();
       break;
     case 'roomRefused':
     case 'roomLeft': {

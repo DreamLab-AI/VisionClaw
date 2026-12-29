@@ -1,5 +1,7 @@
 /**
- * Marks the pages of the question that is open in the panel (ADR-2282, point 5).
+ * Marks the pages of the question that is open in the panel, or else of one that somebody shows the
+ * room (ADR-2282, points 5 and 7). Only one's own dims the rest of the view: what somebody else opens
+ * does not change how the graph looks here.
  *
  * It adds nothing to the graph: it reads which nodes are drawn, and draws over them. With no question
  * open it is not mounted. With one, there is no work per frame here: a handful of instances are
@@ -54,8 +56,8 @@ function indexPages(pages: readonly string[], { nodes, nodeIdToIndexMap }: Props
   return found;
 }
 
-const Mark: React.FC<Props & { question: CandidateQuestion; positions: NodePositionTexture }> = ({
-  question, positions, nodes, nodeIdToIndexMap,
+const Mark: React.FC<Props & { question: CandidateQuestion; veiled: boolean; positions: NodePositionTexture }> = ({
+  question, veiled, positions, nodes, nodeIdToIndexMap,
 }) => {
   const size = useThree((s) => s.size);
   const invalidate = useThree((s) => s.invalidate);
@@ -69,7 +71,7 @@ const Mark: React.FC<Props & { question: CandidateQuestion; positions: NodePosit
   }, [layout]);
   useEffect(() => () => useMarkStore.setState({ notInView: null, failed: false }), []);
 
-  const count = instanceCount(layout);
+  const count = instanceCount(layout, veiled);
   const capacity = 2 ** Math.ceil(Math.log2(Math.max(1, count)));
   const geometry = useMemo(() => createQuestionMarkGeometry(capacity), [capacity]);
   useEffect(() => () => geometry.dispose(), [geometry]);
@@ -97,14 +99,14 @@ const Mark: React.FC<Props & { question: CandidateQuestion; positions: NodePosit
     const ends = geometry.getAttribute('aEnds') as THREE.InstancedBufferAttribute;
     const look = geometry.getAttribute('aLook') as THREE.InstancedBufferAttribute;
     const radiusOf = (index: number): number => (nodeEncoding.sizes[index] ?? 0) * UNIT_RADIUS;
-    geometry.instanceCount = writeInstances(layout, radiusOf, {
+    geometry.instanceCount = writeInstances(layout, veiled, radiusOf, {
       ends: ends.array as Float32Array,
       look: look.array as Float32Array,
     });
     ends.needsUpdate = true;
     look.needsUpdate = true;
     invalidate();
-  }, [layout, geometry, sizes, invalidate]);
+  }, [layout, veiled, geometry, sizes, invalidate]);
 
   const material = useOverviewMaterial(geometry, uniforms, createQuestionMarkMaterial, failed);
   const mesh = useMemo(() => {
@@ -130,7 +132,9 @@ const Mark: React.FC<Props & { question: CandidateQuestion; positions: NodePosit
 };
 
 export const CandidateMark: React.FC<Props> = (props) => {
-  const question = useMarkStore((s) => s.question);
+  const own = useMarkStore((s) => s.question);
+  const inRoom = useMarkStore((s) => s.inRoom);
+  const question = own ?? inRoom;
   const positions = useOverviewPositionTexture();
-  return question && positions ? <Mark question={question} positions={positions} {...props} /> : null;
+  return question && positions ? <Mark question={question} veiled={own !== null} positions={positions} {...props} /> : null;
 };

@@ -18,6 +18,8 @@ import {
 export const FEATURE = 'Questions';
 /** ADR-2279, point 6. */
 export const EXPERIMENT = 'Experiment. No method has passed its test yet.';
+/** On the chip, while somebody shows the room a question. */
+export const IN_ROOM = 'open in the room';
 export const NOT_AVAILABLE_YET = 'Not available yet.';
 
 export const NOT_KNOWN_HERE = 'The server sent something that this version of the page cannot show. Reload the page.';
@@ -37,6 +39,9 @@ export const NOT_SURE_STORED = 'It is not known whether your verdict was stored.
 function fill(wording: string, values: Readonly<Record<string, string | undefined>>): string {
   return wording.replace(/\{(\w+)\}/g, (brace, name: string) => values[name] ?? brace);
 }
+
+/** A sentence of the room wording with the name of a person in it. */
+export const withWho = (wording: string, who: string): string => fill(wording, { who });
 
 /** The title of each page; a page without one goes by its name. */
 export function titlesOf(pages: readonly CandidatePageTitle[]): (page: string) => string {

@@ -12,12 +12,12 @@ import { initializeAuthInterceptor } from '../../../services/api/authInterceptor
 import { unifiedApiClient } from '../../../services/api/UnifiedApiClient';
 import {
   CANDIDATE_CONFLICT_WORDING, CANDIDATE_COUNTER_WORDING, CANDIDATE_MISSING_WORDING, CANDIDATE_REFUSAL_WORDING,
-  CANDIDATE_SYNTHETIC_LABEL, CANDIDATE_VERDICT_WORDING,
+  CANDIDATE_ROOM_WORDING, CANDIDATE_SYNTHETIC_LABEL, CANDIDATE_VERDICT_WORDING,
 } from '../../../types/generated/candidates';
 import { clientDebugState } from '../../../utils/clientDebugState';
 import { updateAllLoggers } from '../../../utils/loggerConfig';
 import { useControlCenterUI } from '../../control-center/state/useControlCenterUI';
-import { useRoomStore } from '../../room-presence/roomStore';
+import { DEFAULT_ROOM, roomFrame, setRoomSocket, useRoomStore } from '../../room-presence/roomStore';
 import { CandidatePanel } from '../CandidatePanel';
 import { useCandidateStore } from '../candidateStore';
 import { useMarkStore } from '../markStore';
@@ -38,7 +38,8 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   useControlCenterUI.setState({ cornerPanel: { left: null, right: null } });
-  useRoomStore.setState({ status: 'out' });
+  act(() => { useRoomStore.getState().leave(); useRoomStore.setState({ status: 'out' }); });
+  setRoomSocket(null);
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -504,5 +505,129 @@ describe('loading a run', () => {
     press('Load the bundle');
     expect(await screen.findByText('The run has been loaded.')).toBeInTheDocument();
     expect(server.calls.find((c) => c.path === '/api/candidates/runs')).toMatchObject({ body: bundle, signed: `Nostr a1:POST:${bundle}` });
+  });
+});
+
+describe('in a shared room', () => {
+  const SHOW = CANDIDATE_ROOM_WORDING.show;
+  const STOP = CANDIDATE_ROOM_WORDING.stop;
+  const BENS_DID = `did:nostr:${BEN}`;
+  let sent: Array<[string, unknown]>;
+  const states = () => sent.filter(([type]) => type === 'roomState').map(([, data]) => data);
+  const enter = () => act(() => {
+    sent = [];
+    setRoomSocket({ isOpen: () => true, send: (type, data) => { sent.push([type, data]); } });
+    useRoomStore.getState().join(DEFAULT_ROOM, 'Ada');
+    roomFrame({ type: 'roomJoined', data: { room: DEFAULT_ROOM } });
+    sent = [];
+  });
+  /** What the room says of Ben at his desk. */
+  const benShows = (candidate?: string) => act(() => roomFrame({
+    type: 'roomParticipants',
+    data: { participants: [{ did: BENS_DID, name: 'Ben', surface: 'desk', ...(candidate && { candidate }) }] },
+  }));
+  const fetched = (n: number) => server.asked().filter((call) => call === `GET /api/candidates/${idOf(n)}`);
+
+  it('offers to show the open question only there, and tells the room only when asked to', async () => {
+    await openQuestion();
+    expect(screen.queryByRole('button', { name: SHOW })).toBeNull();
+    enter();
+    expect(states()).toEqual([]);
+    press(SHOW);
+    expect(states()).toEqual([{ selected: null, held: [], candidate: idOf(1) }]);
+    expect(page()).toContain(CANDIDATE_ROOM_WORDING.shown);
+    press(STOP);
+    expect(states().slice(1)).toEqual([{ selected: null, held: [] }]);
+  });
+
+  it('a verdict sends nothing to the room and takes nothing back', async () => {
+    await openQuestion();
+    enter();
+    press(SHOW);
+    sent = [];
+    await judge('Wrong');
+    expect(sent).toEqual([]);
+    expect(button(STOP)).toBeTruthy();
+    expect(JSON.stringify(useRoomStore.getState())).not.toContain(CANARY);
+  });
+
+  it('closing the question, or the panel, takes it back', async () => {
+    await openQuestion();
+    enter();
+    press(SHOW);
+    press(/All questions/);
+    expect(states().at(-1)).toEqual({ selected: null, held: [] });
+    press(/Kettle 2 /);
+    await screen.findByRole('heading', { name: askOf(2) });
+    expect(button(SHOW)).toBeTruthy();
+    press(SHOW);
+    press('Questions');
+    expect(states().at(-1)).toEqual({ selected: null, held: [] });
+  });
+
+  it('shows whose question is open, what it asks and its mark, and opens it', async () => {
+    await openList();
+    enter();
+    benShows(idOf(2));
+    await screen.findByText('Ben has a question open in the room.');
+    const shown = screen.getByRole('list', { name: 'Open in the room' });
+    expect(shown.textContent).toContain(askOf(2));
+    expect(screen.getByTestId('questions-in-room')).toBeTruthy();
+    expect(useMarkStore.getState().inRoom?.pages).toEqual(['kettle-2', 'teapot-2']);
+    // Each time he says more of himself is no reason to ask again.
+    benShows(idOf(2));
+    await settle();
+    expect(fetched(2)).toHaveLength(1);
+    fireEvent.click(within(shown).getByRole('button', { name: CANDIDATE_ROOM_WORDING['open-theirs'] }));
+    await screen.findByRole('heading', { name: askOf(2) });
+    expect(page()).toContain('Ben has this question open too.');
+    expect(states()).toEqual([]);
+    benShows();
+    expect(page()).not.toContain('Ben has');
+    expect(useMarkStore.getState().inRoom).toBeNull();
+  });
+
+  it('keeps nothing that a verdict opened, though its reader has judged the question', async () => {
+    await openQuestion(2);
+    await judge('Wrong');
+    press(/All questions/);
+    enter();
+    benShows(idOf(2));
+    await screen.findByText('Ben has a question open in the room.');
+    expect(page()).not.toContain(CANARY);
+    expect(page()).not.toContain('Wrong');
+  });
+
+  it('shows nothing at all of one that the server does not give this person', async () => {
+    await openList();
+    enter();
+    benShows(idOf(9));
+    await waitFor(() => expect(fetched(9)).toHaveLength(1));
+    await settle();
+    expect(page()).not.toContain('Ben');
+    expect(screen.queryByTestId('questions-in-room')).toBeNull();
+    expect(useMarkStore.getState().inRoom).toBeNull();
+  });
+
+  it('asks for nothing where the feature is not there', async () => {
+    server.off = true;
+    signIn(ADA);
+    const { container } = render(<CandidatePanel />);
+    await waitFor(() => expect(server.asked()).toHaveLength(1));
+    enter();
+    benShows(idOf(2));
+    await act(async () => { await new Promise((r) => setTimeout(r, 600)); });
+    expect(server.asked()).toHaveLength(1);
+    expect(container.innerHTML).toBe('');
+  });
+
+  it('asks only for the one that stays, when somebody opens and closes many', async () => {
+    await openList();
+    enter();
+    for (let n = 3; n < 40; n++) benShows(idOf(n));
+    benShows(idOf(2));
+    await screen.findByText('Ben has a question open in the room.');
+    const others = server.asked().filter((call) => /candidates\/urn/.test(call));
+    expect(others).toEqual([`GET /api/candidates/${idOf(2)}`]);
   });
 });

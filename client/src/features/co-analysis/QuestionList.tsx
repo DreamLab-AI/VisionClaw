@@ -7,6 +7,7 @@ import { CANDIDATE_KIND_WORDING } from '../../types/generated/candidates';
 import { useCandidateStore } from './candidateStore';
 import { Button, SyntheticLabel, TroubleNote } from './controls';
 import { LoadRun } from './LoadRun';
+import { RoomQuestions } from './OpenInRoom';
 import type { ListEntry } from './readReply';
 import { askedText, NOT_KNOWN_HERE, titlesOf } from './wording';
 
@@ -101,6 +102,7 @@ export const QuestionList: React.FC<Props> = ({ lastOpen }) => {
     <div aria-busy={busy}>
       <p role="status" className="text-xs">{notice ?? (busy ? 'Reading…' : '')}</p>
       {trouble && <TroubleNote trouble={trouble} busy={busy} retry="Try again" onRetry={() => void readList()} />}
+      <RoomQuestions />
       {items.length === 0 && !busy && !trouble && <p className="text-xs">There are no questions to show.</p>}
       {items.length > 0 && (
         <ul aria-label="Questions">

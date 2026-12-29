@@ -5,7 +5,7 @@
  * it. A reply that was asked for before that, or for a question that is no longer open, is dropped.
  *
  * Nothing here asks for more than what is on the screen. In particular no other question is fetched
- * ahead, and the list does not say which ones have been judged, because the server does not.
+ * ahead, but for one that somebody shows the room (`roomQuestions.ts`), and the list does not say which ones have been judged, because the server does not.
  */
 import { create } from 'zustand';
 import {

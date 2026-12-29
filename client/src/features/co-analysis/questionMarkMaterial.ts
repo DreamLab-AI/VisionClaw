@@ -7,34 +7,43 @@
  * question or the set of nodes drawn.
  *
  * Shapes, all told by form and not by colour alone: a ring broken in four places (the rings of the
- * room are whole), round dots, and a "?". Each has a dark edge, so that it can be read over a light
- * node as well as over the scene.
+ * room are whole), round dots, and a "?" on a dark disc. Each has a dark edge, so that it can be read
+ * over a light node or a label as well as over the scene. Under them a veil can dim the whole view:
+ * it is one more quad of the same draw, does not move or fade, and so asks nothing of reduced motion.
  */
 import * as THREE from 'three';
 import { DARK } from '../room-presence/personLook';
-import { DOTS_PER_SIDE, SHAPE_ASK, SHAPE_RING } from './candidateMarkLayout';
+import { DOTS_PER_SIDE, SHAPE_ASK, SHAPE_RING, SHAPE_VEIL } from './candidateMarkLayout';
 
 /** A green that no link, path, selection or person is drawn in. */
 export const QUESTION_COLOUR = '#1dffa2';
 
-/** Sizes in CSS pixels. */
-const RING_MIN_RADIUS = 17;
-const RING_WIDTH = 3;
+/**
+ * Sizes in CSS pixels. Over 2,000 nodes with their labels a ring of 17 with a line of 3 was lost: a
+ * label is 12 high, and many nodes are as wide as such a ring.
+ */
+const RING_MIN_RADIUS = 26;
+const RING_WIDTH = 5;
 /** Width of each of the ring's four breaks. */
-const RING_BREAK = 9;
-const DOT_RADIUS = 3;
+const RING_BREAK = 14;
+const DOT_RADIUS = 5;
 /** Below this a dot cannot be seen, and is left out. */
 const DOT_MIN_RADIUS = 1;
-const ASK_HEIGHT = 24;
+const ASK_HEIGHT = 32;
+/** The dark disc under the "?", and the line round it. */
+const DISC_RADIUS = 24;
+const DISC_LINE = 2;
 /** From the middle of the "?" to the first dot. */
-const ASK_CLEAR = 24;
-/** How far beside a recorded link its "?" stands. */
-const BESIDE = 24;
+const ASK_CLEAR = 36;
+/** How far beside a recorded link its "?" stands: the disc keeps clear of the line. */
+const BESIDE = 34;
 /** Width of the dark edge. */
-const EDGE = 1.5;
+const EDGE = 3;
+/** How much of what is under the veil it covers: labels stay readable, and the mark is brighter than all of them. */
+const VEIL_OPACITY = 0.55;
 
 /** Room between a node's outline and its ring, as a share of the node's radius. */
-const RING_CLEAR = 1.35;
+const RING_CLEAR = 1.5;
 /** Share of the distance between two dots that one of them fills at most, so that they stay separate. */
 const DOT_FILL = 0.3;
 
@@ -89,7 +98,8 @@ export async function createQuestionMarkMaterial(
   const ends = instancedBufferAttribute(geometry.getAttribute('aEnds'));
   const look = instancedBufferAttribute(geometry.getAttribute('aLook'));
   const isRing = look.x.lessThan(SHAPE_RING + 0.5);
-  const isAsk = look.x.greaterThan(SHAPE_ASK - 0.5);
+  const isVeil = look.x.greaterThan(SHAPE_VEIL - 0.5);
+  const isAsk = look.x.greaterThan(SHAPE_ASK - 0.5).and(isVeil.not());
 
   const nodeAt = (index: unknown) => {
     const i = int(float(index).add(0.5));
@@ -132,7 +142,7 @@ export async function createQuestionMarkMaterial(
       const reach = span.mul(0.5).sub(ring).sub(RING_WIDTH);
       const step = reach.sub(ASK_CLEAR).div(DOTS_PER_SIDE).toVar();
       const dot = min(float(DOT_RADIUS), step.mul(DOT_FILL));
-      const radius = select(isRing, ring, select(isAsk, float(ASK_HEIGHT / 2), dot)).toVar();
+      const radius = select(isRing, ring, select(isAsk, float(DISC_RADIUS), dot)).toVar();
 
       const slot = look.y;
       const offset = select(abs(slot).greaterThan(0.5), sign(slot).mul(step.mul(abs(slot).sub(0.5)).add(ASK_CLEAR)), float(0));
@@ -144,6 +154,7 @@ export async function createQuestionMarkMaterial(
         out.assign(vec4(centre.add(at).div(half), 0, 1));
       });
     });
+    If(isVeil, () => { out.assign(vec4(positionGeometry.xy, 0, 1)); });
     return out;
   })();
 
@@ -166,11 +177,17 @@ export async function createQuestionMarkMaterial(
   };
 
   const fragment = Fn(() => {
+    const isAskHere = vShape.greaterThan(SHAPE_ASK - 0.5);
+    const isVeilHere = vShape.greaterThan(SHAPE_VEIL - 0.5);
+    // Of the "?" the disc is the shape; the sign and the line round the disc are the ink on it.
+    const fromMiddle = length(vAt).toVar();
+    const line = abs(fromMiddle.sub(DISC_RADIUS - DISC_LINE / 2)).sub(DISC_LINE / 2);
     const distance = select(vShape.lessThan(SHAPE_RING + 0.5), ringDistance(),
-      select(vShape.greaterThan(SHAPE_ASK - 0.5), askDistance(), length(vAt).sub(vRadius))).toVar();
-    const alpha = float(1).sub(smoothstep(-0.5, 0.5, distance.sub(EDGE))).toVar();
+      select(isAskHere, min(askDistance(), line), fromMiddle.sub(vRadius))).toVar();
+    const outline = select(isAskHere, fromMiddle.sub(DISC_RADIUS), distance);
+    const alpha = select(isVeilHere, float(VEIL_OPACITY), float(1).sub(smoothstep(-0.5, 0.5, outline.sub(EDGE)))).toVar();
     If(alpha.lessThanEqual(0), () => { Discard(); });
-    return vec4(mix(ink, edge, smoothstep(-0.5, 0.5, distance)), alpha);
+    return vec4(mix(ink, edge, select(isVeilHere, float(1), smoothstep(-0.5, 0.5, distance))), alpha);
   })();
 
   const material = new W.MeshBasicNodeMaterial({
