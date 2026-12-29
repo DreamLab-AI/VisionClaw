@@ -1,6 +1,6 @@
 # Synthetic tests of `PROTOCOL.md` section 14 on whole vaults
 
-Code and protocol `8aeb74a0ef68b3ff7e05f323c5dd826b6f52dc8af57bfa87c985e91d34037454`, as in `FREEZE.json`. Nothing here comes from the corpus.
+Code and protocol `46563b6a1203382267ad8b7b53c63d784f9f244de6322bff2363f3a7670f7607`, as in `FREEZE.json`. Nothing here comes from the corpus.
 
 | Test | Vaults | Pages | Fewest pairs | Measured | Passes |
 |---|---|---|---|---|---|
