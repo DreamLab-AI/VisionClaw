@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 2026-12-29: the backup tool refuses an empty store and mixed sources
+
+- **An Oxigraph store or checkpoint without statements is refused** by `visionclaw-backup backup`: exit 1, nothing published, no
+  old run removed. `--allow-empty` takes one that is meant to be empty. Before, such a run passed, and enough of them removed every
+  good one.
+- **`--keep` counts only runs that hold statements.** A run whose manifest cannot be read is no longer removed.
+  Runs dated later than the new one, after a wrong clock, and runs with a missing or cut-off file neither count nor are removed;
+  before, enough of them removed good runs, and later-dated ones even the run just made.
+- **`--data-dir` beside an Oxigraph source that only a variable names is refused.** Jobs that set their sources by variable, such as
+  the example systemd unit, work as before.
+- The output and the manifest say where each part was read from, and every command prints the number of statements. The manifest
+  format stays 1, and older versions of the tool read the new runs.
+
 ### 2026-12-29: co-analysis, an experiment that is off by default
 
 - **What it adds:** questions about what the graph may be missing, for people with a stored role of Editor or above. An offline

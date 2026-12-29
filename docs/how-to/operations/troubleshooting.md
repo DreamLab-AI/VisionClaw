@@ -19,13 +19,15 @@ difficulty-level: intermediate
 
 Comprehensive troubleshooting guide for VisionClaw, covering installation, deployment, runtime issues, and system recovery. Start and rebuild the stack with `./scripts/launch.sh`; the Compose file is `docker-compose.unified.yml`.
 
+The commands below are for the development stack: container `visionclaw_container`, service `visionclaw`, profile `dev`. For production use `visionclaw_prod_container`, `visionclaw-production` and `prod`. Run them in the repository root. `docker compose` by itself reads `.env`, not the `.env.dev` or `.env.prod` that the launcher loads: if your settings are there, add `--env-file .env.dev` or `--env-file .env.prod`.
+
 ## Quick Reference - Common Issues
 
 | Symptom | Likely Cause | Quick Fix |
 |---------|-------------|-----------|
 | Container exits immediately | Port conflict or misconfiguration | Check logs: `docker logs <container>` |
 | GPU not detected | NVIDIA toolkit missing | Install nvidia-container-toolkit |
-| Connection refused | Service not started | `docker-compose restart <service>` |
+| Connection refused | Service not started | `./scripts/launch.sh restart <env>` |
 | Out of memory | Resource limits too low | Increase Docker memory limits |
 | WebXR not working | HTTPS required | Enable SSL in configuration |
 | Kokoro/Whisper unavailable | Network configuration | Run: `./scripts/fix-kokoro-network.sh` |
@@ -55,7 +57,9 @@ Comprehensive troubleshooting guide for VisionClaw, covering installation, deplo
 ```bash
 # Ubuntu/Debian - Install Docker
 sudo apt-get update
-sudo apt-get install -y docker.io docker-compose
+sudo apt-get install -y docker.io
+# The launcher needs the Compose plugin ("docker compose"):
+# https://docs.docker.com/compose/install/linux/
 sudo systemctl start docker
 sudo systemctl enable docker
 
@@ -65,7 +69,7 @@ newgrp docker
 
 # Verify installation
 docker --version
-docker-compose --version
+docker compose version
 ```
 
 **Prevention**:
@@ -79,22 +83,11 @@ docker-compose --version
 
 **Solution**:
 ```bash
-# Check current version
-docker-compose --version
-
-# Update Docker Compose to latest
-sudo curl -L "https://github.com/docker/compose/releases/latest/download/docker-compose-$(uname -s)-$(uname -m)" -o /usr/local/bin/docker-compose
-sudo chmod +x /usr/local/bin/docker-compose
-
-# Or use Docker Compose V2 (no hyphen)
+# The launcher uses the Compose plugin, not the old docker-compose program
 docker compose version
-```
 
-**Diagnostic**:
-```bash
-# Check which docker-compose is being used
-which docker-compose
-type docker-compose
+# Missing or too old: install the plugin
+# https://docs.docker.com/compose/install/linux/
 ```
 
 **Prevention**: Pin Docker Compose version in CI/CD pipelines
@@ -148,7 +141,7 @@ stat ./workspace
 
 ```
 
-**Prevention**: Use consistent UID/GID mapping in docker-compose.yml
+**Prevention**: Use consistent UID/GID mapping in docker-compose.unified.yml
 
 ---
 
@@ -203,40 +196,40 @@ pip3 list
 **Solution**:
 ```bash
 # Check container logs
-docker logs visionclaw-container
+docker logs visionclaw_container
 
 # Check exit code
 docker ps -a --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}"
 
 # Debug with interactive shell
-docker run -it --entrypoint /bin/bash visionclaw-container
+docker compose -f docker-compose.unified.yml --profile dev run --rm --entrypoint /bin/bash visionclaw
 
 # Check container configuration
-docker inspect visionclaw-container
+docker inspect visionclaw_container
 ```
 
 **Diagnostic Commands**:
 ```bash
 # View last 100 log lines
-docker logs --tail 100 visionclaw-container
+docker logs --tail 100 visionclaw_container
 
 # Follow logs in real-time
-docker logs -f visionclaw-container
+docker logs -f visionclaw_container
 
 # Check container events
-docker events --filter container=visionclaw-container
+docker events --filter container=visionclaw_container
 ```
 
 **Common Causes**:
-- Port already in use → Change port in docker-compose.yml
+- Port already in use → Change port in docker-compose.unified.yml
 - Missing environment variables → Check .env file
 - Volume mount errors → Verify paths exist and permissions are correct
 - Entrypoint script errors → Check script syntax and permissions
 
 **Prevention**:
-- Use health checks in docker-compose.yml
+- Use health checks in docker-compose.unified.yml
 - Validate configuration before deployment
-- Test with `docker-compose config`
+- Test with `docker compose -f docker-compose.unified.yml --profile dev config --quiet`
 
 ### Startup Failure Decision Tree
 
@@ -247,11 +240,11 @@ flowchart TD
     D --> E[Script syntax error] --> F[Fix script, rebuild image]
     D --> G[Missing CMD/ENTRYPOINT] --> H[Update Dockerfile]
     B --> I[Exit 1 - error] --> J{Read logs\ndocker logs}
-    J --> K[Port already in use\nEADDRINUSE] --> L[Change port in\ndocker-compose.yml]
+    J --> K[Port already in use\nEADDRINUSE] --> L[Change port in\ndocker-compose.unified.yml]
     J --> M[Missing env var] --> N[Check .env file\nadd missing variable]
     J --> O[Volume mount error\nEACCES/ENOENT] --> P[Fix path & permissions\nchown -R 1000:1000]
-    J --> Q[Image not found] --> R[docker-compose build\n--no-cache]
-    B --> S[Exit 137 - OOMKilled] --> T[Increase memory limits\nin docker-compose.yml]
+    J --> Q[Image not found] --> R["./scripts/launch.sh build dev"]
+    B --> S[Exit 137 - OOMKilled] --> T[Increase memory limits\nin docker-compose.unified.yml]
     B --> U[Restart loop] --> V{Inspect restart count\ndocker inspect}
     V --> W[Count > 3] --> X[docker stop → docker rm\nthen rebuild]
     V --> Y[Count = 1-2] --> Z[Wait 60s and\ncheck logs again]
@@ -263,19 +256,15 @@ flowchart TD
 
 **Solution**:
 ```bash
-# Stop the container
-docker stop visionclaw-container
-
-# Remove container (keeps volumes)
-docker rm visionclaw-container
-
 # Check restart policy
-docker inspect visionclaw-container | grep -A 5 RestartPolicy
+docker inspect visionclaw_container | grep -A 5 RestartPolicy
 
-# Rebuild and start fresh
-docker-compose down
-docker-compose build --no-cache
-docker-compose up -d
+# Stop and remove the containers (keeps volumes)
+./scripts/launch.sh down dev
+
+# Rebuild without a cache (also removes the cargo cache volumes), then start
+./scripts/launch.sh rebuild dev
+./scripts/launch.sh up dev
 ```
 
 **Diagnostic**:
@@ -284,7 +273,7 @@ docker-compose up -d
 docker events --filter event=restart
 
 # Check restart count
-docker inspect --format='{{.RestartCount}}' visionclaw-container
+docker inspect --format='{{.RestartCount}}' visionclaw_container
 ```
 
 **Prevention**: Set appropriate restart policies and fix underlying issues
@@ -297,11 +286,11 @@ docker inspect --format='{{.RestartCount}}' visionclaw-container
 
 **Solution**:
 ```bash
-# Build with no cache
-docker-compose build --no-cache
+# Build with the layer cache
+./scripts/launch.sh build dev
 
-# Build specific service
-docker-compose build visionclaw
+# Build with no cache (also removes the cargo cache volumes)
+./scripts/launch.sh rebuild dev
 
 # Build with verbose output
 docker build -t debug . --progress=plain --no-cache
@@ -318,13 +307,15 @@ docker build --network=host -t visionclaw .
 docker build --network=host -t visionclaw .
 
 # Out of disk space
-# Solution: Clean up Docker resources
+# Solution: Remove untagged images. Never add --volumes to a prune: it can delete data,
+# here and in other projects on this host
 docker system df
-docker system prune -a --volumes
+docker image prune
 
 # BuildKit cache issues
-# Solution: Clear BuildKit cache
-docker builder prune -a
+# Solution: Clear unused BuildKit cache (every project on this host shares it and
+# then builds more slowly once)
+docker builder prune
 
 # Multi-platform build issues
 # Solution: Ensure QEMU is installed
@@ -360,7 +351,7 @@ docker build . 2>&1 | tee build.log
 # Check current memory usage
 docker stats --no-stream
 
-# Increase memory limits in docker-compose.yml
+# Increase memory limits in docker-compose.unified.yml
 services:
   visionclaw:
     deploy:
@@ -374,8 +365,7 @@ services:
 # Recommended: 8GB minimum, 16GB for GPU workloads
 
 # Restart with new limits
-docker-compose down
-docker-compose up -d
+./scripts/launch.sh restart dev
 ```
 
 **Diagnostic**:
@@ -387,7 +377,7 @@ docker stats
 dmesg | grep -i "out of memory"
 
 # Check container memory limit
-docker inspect visionclaw-container | grep -i memory
+docker inspect visionclaw_container | grep -i memory
 ```
 
 **Prevention**:
@@ -404,22 +394,22 @@ docker inspect visionclaw-container | grep -i memory
 # Check CPU usage per container
 docker stats --format "table {{.Name}}\t{{.CPUPerc}}\t{{.MemUsage}}"
 
-# Limit CPU usage in docker-compose.yml
+# Limit CPU usage in docker-compose.unified.yml
 services:
   visionclaw:
     cpus: "4.0"
     cpu-shares: 1024
 
 # Find process consuming CPU inside container
-docker exec visionclaw-container top
-docker exec visionclaw-container ps aux --sort=-%cpu
+docker exec visionclaw_container top
+docker exec visionclaw_container ps aux --sort=-%cpu
 ```
 
 **Diagnostic**:
 ```bash
 # Profile Rust backend
-docker exec visionclaw-container perf record -F 99 -p <PID>
-docker exec visionclaw-container perf report
+docker exec visionclaw_container perf record -F 99 -p <PID>
+docker exec visionclaw_container perf report
 
 ```
 
@@ -445,14 +435,7 @@ Agents run outside this repository, so their containers and queues are not manag
 docker stats --format "table {{.Name}}\t{{.CPUPerc}}\t{{.MemUsage}}\t{{.NetIO}}\t{{.BlockIO}}"
 
 # Check disk I/O
-docker exec visionclaw-container iostat -x 1
-
-# Optimise database
-docker exec postgres psql -U visionclaw -c "VACUUM ANALYZE;"
-docker exec postgres psql -U visionclaw -c "REINDEX DATABASE visionclaw;"
-
-# Clear Redis cache
-docker exec redis redis-cli FLUSHDB
+docker exec visionclaw_container iostat -x 1
 
 ```
 
@@ -460,20 +443,18 @@ docker exec redis redis-cli FLUSHDB
 ```bash
 # System bottleneck analysis
 htop  # On host
-docker exec visionclaw-container htop  # Inside container
+docker exec visionclaw_container htop  # Inside container
 
 # I/O monitoring
 iotop -o  # On host
 
 # Network monitoring
 iftop  # On host
-docker exec visionclaw-container nethogs
+docker exec visionclaw_container nethogs
 ```
 
 **Prevention**:
-- Regular database maintenance
 - Implement caching strategies
-- Use connection pooling
 - Monitor and set resource limits
 
 ---
@@ -495,7 +476,7 @@ done
 RUSTFLAGS='-C instrument-memory=yes' cargo build
 
 # Restart affected service
-docker-compose restart visionclaw
+./scripts/launch.sh restart dev
 ```
 
 **Diagnostic Tools**:
@@ -535,14 +516,13 @@ echo "VITE-API-PORT=3002" >> .env
 echo "HOST-PORT=3002" >> .env
 
 # Restart services
-docker-compose down
-docker-compose up -d
+./scripts/launch.sh restart dev
 ```
 
 **Diagnostic**:
 ```bash
 # List all listening ports
-docker exec visionclaw-container netstat -tlnp
+docker exec visionclaw_container netstat -tlnp
 
 # Check port mapping
 docker ps --format "table {{.Names}}\t{{.Ports}}"
@@ -558,22 +538,21 @@ docker ps --format "table {{.Names}}\t{{.Ports}}"
 
 **Solution**:
 ```bash
-# Check Docker network
+# The stack's network is external: Compose uses it but does not create it
 docker network ls
-docker network inspect docker-ragflow
+docker network inspect visionclaw_network
 
+# If it does not exist, create it. Do not remove one that does: other stacks use it
+docker network create visionclaw_network
 
-# Recreate network
-docker-compose down
-docker network rm docker-ragflow
-docker network create docker-ragflow
-docker-compose up -d
+# Restart the stack
+./scripts/launch.sh restart dev
 ```
 
 **Prevention**:
 - Use service names instead of IP addresses
 - Ensure all services are on the same network
-- Use network aliases in docker-compose.yml
+- Use network aliases in docker-compose.unified.yml
 
 ---
 
@@ -583,9 +562,9 @@ docker-compose up -d
 flowchart TD
     A[Connection refused\nor WebSocket error] --> B{Which endpoint\nfails?}
     B --> C[Main API :4000\nor nginx :3001] --> D{Container running?\ndocker ps}
-    D --> N1[No] --> E[docker-compose up -d visionclaw]
+    D --> N1[No] --> E["./scripts/launch.sh up dev"]
     D --> Y1[Yes] --> F{Port mapped?\ndocker port}
-    F --> N2[No] --> G[Fix ports in\ndocker-compose.yml]
+    F --> N2[No] --> G[Fix ports in\ndocker-compose.unified.yml]
     F --> Y2[Yes] --> H{Firewall blocking?\nufw status}
     H --> Y3[Yes] --> I[sudo ufw allow\n3001/tcp 4000/tcp]
     H --> N3[No] --> J[Check nginx config\nnginx -t inside container]
@@ -613,7 +592,7 @@ docker ps --format "table {{.Names}}\t{{.Ports}}"
 curl http://localhost:3001/
 
 # Check if service is listening on correct interface
-docker exec visionclaw-container netstat -tlnp | grep 3001
+docker exec visionclaw_container netstat -tlnp | grep 3001
 
 # For remote access, check host firewall
 sudo iptables -L -n | grep 3001
@@ -626,14 +605,14 @@ sudo iptables -L -n | grep 3001
 curl http://localhost:3001
 
 # From container
-docker exec visionclaw-container curl http://localhost:3001
+docker exec visionclaw_container curl http://localhost:3001
 
 # From another machine on network
 curl http://<host-ip>:3001
 
 # Check nginx configuration
-docker exec visionclaw-container cat /etc/nginx/nginx.conf
-docker exec visionclaw-container nginx -t
+docker exec visionclaw_container cat /etc/nginx/nginx.conf
+docker exec visionclaw_container nginx -t
 ```
 
 **Prevention**:
@@ -670,7 +649,7 @@ sudo systemctl restart docker
 # Verify toolkit installation
 sudo nvidia-ctk --version
 
-# Update docker-compose.yml
+# Update docker-compose.unified.yml
 services:
   visionclaw:
     deploy:
@@ -695,10 +674,10 @@ nvidia-smi --query-gpu=driver-version --format=csv,noheader
 nvcc --version
 
 # Test in container
-docker exec visionclaw-container nvidia-smi
+docker exec visionclaw_container nvidia-smi
 
 # Check GPU allocation
-docker exec visionclaw-container echo $NVIDIA-VISIBLE-DEVICES
+docker exec visionclaw_container echo $NVIDIA-VISIBLE-DEVICES
 ```
 
 **Prevention**:
@@ -716,7 +695,7 @@ docker exec visionclaw-container echo $NVIDIA-VISIBLE-DEVICES
 nvidia-smi --query-gpu=memory.used,memory.total --format=csv
 
 # Inside container
-docker exec visionclaw-container nvidia-smi
+docker exec visionclaw_container nvidia-smi
 
 # Reduce batch size or grid dimensions in GPU kernels
 # Edit .env file
@@ -724,7 +703,7 @@ echo "HASH-GRID-SIZE=64" >> .env  # Reduce from default 128
 echo "GPU-MEMORY-LIMIT=2048" >> .env  # Limit to 2GB
 
 # Clear GPU memory
-docker restart visionclaw-container
+docker restart visionclaw_container
 ```
 
 **Diagnostic**:
@@ -733,10 +712,10 @@ docker restart visionclaw-container
 watch -n 1 nvidia-smi
 
 # Profile GPU kernels
-docker exec visionclaw-container nvprof ./target/release/visionclaw
+docker exec visionclaw_container nvprof ./target/release/visionclaw
 
 # Check kernel launch configuration
-docker logs visionclaw-container | grep -i "gpu\|cuda\|kernel"
+docker logs visionclaw_container | grep -i "gpu\|cuda\|kernel"
 ```
 
 **Prevention**:
@@ -758,13 +737,13 @@ docker logs visionclaw-container | grep -i "gpu\|cuda\|kernel"
 
 # Check CUDA architecture compatibility
 # For RTX 4080 (compute capability 8.9)
-export CUDA-ARCH=89
+export CUDA_ARCH=89
 
 # For RTX 3080 (compute capability 8.6)
-export CUDA-ARCH=86
+export CUDA_ARCH=86
 
 # Rebuild with correct architecture
-CUDA-ARCH=86 docker-compose build --no-cache visionclaw
+CUDA_ARCH=86 ./scripts/launch.sh rebuild dev
 
 # Test compilation
 ./scripts/test-compile.sh
@@ -779,11 +758,11 @@ find . -name "*.ptx" -exec ls -lh {} \;
 nvidia-smi --query-gpu=compute-cap --format=csv,noheader
 
 # Check build logs
-docker-compose build visionclaw 2>&1 | grep -i "ptx\|cuda\|nvcc"
+./scripts/launch.sh build dev 2>&1 | grep -i "ptx\|cuda\|nvcc"
 ```
 
 **Prevention**:
-- Set CUDA-ARCH in .env file
+- Set CUDA_ARCH in .env file
 - Use multi-architecture PTX builds for compatibility
 - Test on target hardware before deployment
 
@@ -831,14 +810,14 @@ docker ps | grep ragflow
 docker network inspect docker-ragflow | grep ragflow
 
 # Test connectivity
-docker exec visionclaw-container curl http://ragflow:9380/health
+docker exec visionclaw_container curl http://ragflow:9380/health
 
 # Check RAGFlow configuration in .env
 grep RAGFLOW .env
 
 # Update RAGFlow URL if needed
 echo "RAGFLOW-URL=http://ragflow:9380" >> .env
-docker-compose restart visionclaw
+./scripts/launch.sh restart dev
 ```
 
 **Diagnostic**:
@@ -850,7 +829,7 @@ docker logs ragflow-server
 curl http://localhost:9380/api/v1/status
 
 # Verify API key
-docker exec visionclaw-container env | grep RAGFLOW
+docker exec visionclaw_container env | grep RAGFLOW
 ```
 
 **Prevention**: Document RAGFlow setup and maintain version compatibility
@@ -870,13 +849,13 @@ docker ps | grep whisper
 ./scripts/test-whisper-stt.sh
 
 # Verify Whisper is accessible
-docker exec visionclaw-container curl http://whisper-service:8000/health
+docker exec visionclaw_container curl http://whisper-service:8000/health
 
 # Check audio input format
 # Whisper expects: 16kHz, mono, WAV or MP3
 
-# Restart Whisper service
-docker-compose restart whisper-service
+# Restart Whisper service (not part of this Compose file)
+docker restart whisper-service
 ```
 
 **Diagnostic**:
@@ -930,7 +909,7 @@ docker logs <kokoro-container-name>
 curl http://localhost:8880/health
 
 # Check network connectivity
-docker exec visionclaw-container ping <kokoro-container-name>
+docker exec visionclaw_container ping <kokoro-container-name>
 
 # Verify audio output format
 curl -X POST -d '{"text":"test"}' http://localhost:8880/synthesize \
@@ -960,7 +939,7 @@ echo
 # Docker status
 echo "1. Docker Status:"
 docker --version
-docker-compose --version
+docker compose version
 systemctl is-active docker
 echo
 
@@ -976,7 +955,7 @@ echo
 
 # Network connectivity
 echo "4. Network Test:"
-docker exec visionclaw-container curl -sf http://localhost:4000/ > /dev/null && \
+docker exec visionclaw_container curl -sf http://localhost:4000/ > /dev/null && \
   echo "✓ Main API: OK" || echo "✗ Main API: FAIL"
 
 echo
@@ -997,7 +976,7 @@ echo
 
 # Recent errors
 echo "7. Recent Errors (last 10):"
-docker-compose logs --tail=50 2>&1 | \
+docker compose -f docker-compose.unified.yml --profile dev logs --tail=50 2>&1 | \
   grep -i "error\|fail\|exception" | tail -10
 echo
 
@@ -1017,38 +996,38 @@ chmod +x health-check.sh
 **Centralised logging**:
 ```bash
 # View all logs
-docker-compose logs
+docker compose -f docker-compose.unified.yml --profile dev logs
 
-# Follow specific service
-docker-compose logs -f visionclaw
+# Follow
+./scripts/launch.sh logs dev
 
 # Filter by time
-docker-compose logs --since 1h
-docker-compose logs --since "2025-10-03T10:00:00"
+docker compose -f docker-compose.unified.yml --profile dev logs --since 1h
+docker compose -f docker-compose.unified.yml --profile dev logs --since "2025-10-03T10:00:00"
 
 # Search for patterns
-docker-compose logs | grep -i "error\|warn\|fail" | less
+docker compose -f docker-compose.unified.yml --profile dev logs | grep -i "error\|warn\|fail" | less
 
 # Export logs with timestamps
-docker-compose logs -t > visionclaw-logs-$(date +%Y%m%d-%H%M%S).log
+docker compose -f docker-compose.unified.yml --profile dev logs -t > visionclaw-logs-$(date +%Y%m%d-%H%M%S).log
 ```
 
 **Structured log search**:
 ```bash
 # Memory issues
-docker-compose logs | grep -E "OOM|OutOfMemory|heap|memory leak"
+docker compose -f docker-compose.unified.yml --profile dev logs | grep -E "OOM|OutOfMemory|heap|memory leak"
 
 # Network issues
-docker-compose logs | grep -E "timeout|refused|unreachable|disconnect|ECONNREFUSED"
+docker compose -f docker-compose.unified.yml --profile dev logs | grep -E "timeout|refused|unreachable|disconnect|ECONNREFUSED"
 
 # Database issues
-docker-compose logs | grep -E "deadlock|constraint|connection pool|postgres"
+docker compose -f docker-compose.unified.yml --profile dev logs | grep -iE "oxigraph|rocksdb|sqlite|database is locked"
 
 # GPU issues
-docker-compose logs | grep -E "cuda|gpu|nvidia|ptx"
+docker compose -f docker-compose.unified.yml --profile dev logs | grep -E "cuda|gpu|nvidia|ptx"
 
 # Agent issues
-docker-compose logs | grep -E "agent.*fail|spawn.*error|mcp.*timeout"
+docker compose -f docker-compose.unified.yml --profile dev logs | grep -E "agent.*fail|spawn.*error|mcp.*timeout"
 ```
 
 ---
@@ -1061,7 +1040,7 @@ docker-compose logs | grep -E "agent.*fail|spawn.*error|mcp.*timeout"
 ./scripts/gpu-physics-gate.sh
 
 # Profile GPU kernels
-docker exec visionclaw-container nvprof ./target/release/visionclaw
+docker exec visionclaw_container nvprof ./target/release/visionclaw
 
 # Monitor GPU utilisation
 watch -n 1 nvidia-smi
@@ -1081,8 +1060,8 @@ cargo flamegraph --bin visionclaw
 docker stats --format "table {{.Name}}\t{{.NetIO}}"
 
 # Capture traffic
-docker exec visionclaw-container tcpdump -i any -w /tmp/capture.pcap
-docker cp visionclaw-container:/tmp/capture.pcap ./
+docker exec visionclaw_container tcpdump -i any -w /tmp/capture.pcap
+docker cp visionclaw_container:/tmp/capture.pcap ./
 wireshark capture.pcap
 ```
 
@@ -1094,15 +1073,8 @@ wireshark capture.pcap
 
 **Quick restart**:
 ```bash
-# Restart all services
-docker-compose restart
-
-# Restart specific service
-docker-compose restart visionclaw
-
-# Full restart (preserves data)
-docker-compose down
-docker-compose up -d
+# Stops and removes the containers, then starts them again. Keeps the volumes
+./scripts/launch.sh restart dev
 ```
 
 ---
@@ -1112,102 +1084,100 @@ docker-compose up -d
 **Remove containers but keep data**:
 ```bash
 # Stop and remove containers (keeps volumes)
-docker-compose down
-
-# Remove stopped containers
-docker container prune -f
+./scripts/launch.sh down dev
 
 # Rebuild and restart
-docker-compose build
-docker-compose up -d
+./scripts/launch.sh build dev
+./scripts/launch.sh up dev
 ```
 
 ---
 
-### Nuclear Option - Complete Reset
+### Complete Reset
 
-**WARNING**: This deletes all data. Back up first!
+**This deletes the stores.** `<env>` is `dev` or `prod`; use the same one in every step.
 
-```bash
-#!/bin/bash
-# Save as reset.sh
+1. Do all of [Copy a volume out](../store-backup-restore.md#copy-a-volume-out), **in this order**: it reads the names of
+   the volumes while the containers are there, then stops the stack, which keeps the volumes. No backup command
+   holds everything that the reset deletes. The container commands have not been run yet, so read what they answer.
 
-echo "⚠️  WARNING: This will delete ALL containers, volumes, and data!"
-read -p "Are you sure? (type 'yes' to confirm): " confirm
+2. Go on only if it says `SAME` for the data and, in development, for the pods.
 
-if [ "$confirm" != "yes" ]; then
-  echo "Aborted."
-  exit 0
-fi
+   Then [back up the copy with the tool](../store-backup-restore.md#back-up-the-copy-with-the-tool).
 
-echo "Creating backup..."
-mkdir -p backups/reset-$(date +%Y%m%d-%H%M%S)
+   **That backup leaves these out; only your copy has them:** the Solid pods, the files of shared graphs, the payment
+   ledger, the journal of decision requests, the headset pairings, and every other file that is not Oxigraph or a
+   listed SQLite database. [The full list](../store-backup-restore.md#what-no-run-holds).
 
-# Backup volumes
-docker run --rm -v visionclaw-data:/data -v $(pwd)/backups:/backup \
-  alpine tar czf /backup/reset-$(date +%Y%m%d-%H%M%S)/data.tar.gz -C /data .
+3. Check before you delete. If one of these fails, stop here:
 
-# Stop all containers
-docker-compose down -v
+   - the copy of each volume compared as `SAME`
+   - `"quads"` in the run's `manifest.json` is not 0, and close to the newest checkpoint's `"triples"`
+   - the run restores into an empty folder without an error
+   - the copy and the run are also on another machine or disk
 
-# Remove all VisionClaw-related containers
-docker ps -a | grep visionclaw | awk '{print $1}' | xargs -r docker rm -f
+4. Delete everything. The command asks first, and goes on only if you type `yes`:
 
-# Remove all VisionClaw images
-docker images | grep visionclaw | awk '{print $3}' | xargs -r docker rmi -f
+   ```bash
+   ./scripts/launch.sh clean <env>
+   ```
 
-# Prune system
-docker system prune -a --volumes -f
+   It covers **both** environments, whichever you name. It removes the VisionClaw containers and the volumes
+   of the Compose file, then **every volume and image on this host whose listing contains `visionclaw` or
+   `ar-ai-knowledge-graph`**, so a second VisionClaw installation loses its data too. The server's
+   checkpoints (`visionclaw-checkpoints`) go with them. It also clears unused build cache, which all projects
+   on the host share. The external volume with the corpus (`multi-agent-docker_workspace`) is not removed.
+   It reports success even if a volume could not be removed, so look: `docker volume ls`.
 
-# Rebuild from scratch
-docker-compose build --no-cache
-docker-compose up -d
+5. To have the old data back, [put it into an empty volume](../store-backup-restore.md#put-a-folder-back-into-an-empty-volume)
+   **now**, before the first start. The old name is free after the reset, so set `NEW` to the name that `docker inspect`
+   showed at `/app/data`, and leave out the `DATA_VOLUME_NAME` step. **If you had to take
+   another name, do that step:** otherwise the server starts on the half-filled volume. In development, put the pods back too.
 
-echo "✓ Reset complete. System rebuilding..."
-```
+6. Start again. Missing images are built first:
+
+   ```bash
+   ./scripts/launch.sh up <env>
+   ```
+
+   In development this then follows the logs, and Ctrl+C there stops the stack and removes its containers.
 
 ---
 
 ### Data Recovery
 
-**Restore from backup**:
-```bash
-# List backups
-ls -lh backups/
-
-# Restore volume from backup
-docker run --rm -v visionclaw-data:/data -v $(pwd)/backups:/backup \
-  alpine tar xzf /backup/reset-20251003-120000/data.tar.gz -C /data
-
-# Restart services
-docker-compose up -d
-```
+1. Stop the server first.
+2. If you have a whole copy of the data, use that: nothing is missing from it. Otherwise restore a run into an
+   **empty** folder with [`visionclaw-backup restore`](../store-backup-restore.md#commands). The tool refuses a folder
+   that is not empty. Files unpacked over a store, old or in use, can mix two stores.
+3. A run does not hold everything: [what no run holds](../store-backup-restore.md#what-no-run-holds). Add those folders
+   from a copy, if you have one.
+4. With Docker, put the folder into a volume with a **new name** (`NEW`) and the right owner, compare, and point the
+   server at it with `DATA_VOLUME_NAME`:
+   [Put a folder back into an empty volume](../store-backup-restore.md#put-a-folder-back-into-an-empty-volume). The old
+   volume stays as it is until you have looked at the result.
 
 ---
 
 ### Database Recovery
 
-**PostgreSQL recovery**:
-```bash
-# Backup current database
-docker exec postgres pg-dump -U visionclaw visionclaw > backup-$(date +%Y%m%d).sql
+The stack runs no database server, so there is no PostgreSQL or Redis container to repair. The graph
+and the ontology are in an embedded Oxigraph store, `${DATA_DIR}/oxigraph`; settings, decisions, KPIs
+and shares are in SQLite files beside it. With Compose, `DATA_DIR` is `/app/data` in the volume
+`visionclaw-data`.
 
-# Check database integrity
-docker exec postgres psql -U visionclaw -d visionclaw -c "
-  SELECT schemaname, tablename,
-         pg-size-pretty(pg-total-relation-size(schemaname||'.'||tablename)) AS size
-  FROM pg-tables
-  WHERE schemaname NOT IN ('pg-catalog', 'information-schema')
-  ORDER BY pg-total-relation-size(schemaname||'.'||tablename) DESC
-  LIMIT 10;"
+**Do not copy these files while the server runs**: the copy can be torn. Use the tools that take a
+consistent snapshot:
 
-# Repair corrupted tables
-docker exec postgres psql -U visionclaw -d visionclaw -c "REINDEX DATABASE visionclaw;"
-docker exec postgres psql -U visionclaw -d visionclaw -c "VACUUM FULL;"
+| To do | Read |
+|---|---|
+| Back up, verify or restore Oxigraph and the SQLite databases (not Solid pods, the payment ledger or headset pairings) | [Store backup and restore](../store-backup-restore.md#commands) |
+| Back up or restore one SQLite database | [SQLite backup and restore](../sqlite-backup-restore.md) |
+| The server refuses to start with "SST file is ahead of WALs" | [That error, step by step](../store-backup-restore.md#the-server-refuses-to-start-sst-file-is-ahead-of-wals) |
 
-# Restore from backup
-docker exec -i postgres psql -U visionclaw visionclaw < backup-20251003.sql
-```
+The one PostgreSQL that VisionClaw can use is an external RuVector store, named by
+`RUVECTOR_PG_CONNINFO`. The memory cloud only reads it, and without it answers 503. Back it up and repair
+it where it runs.
 
 ---
 
@@ -1236,25 +1206,24 @@ cp env.example .env
 # Save as maintenance.sh - run weekly
 
 echo "=== Weekly Maintenance ==="
+cd /path/to/visionclaw || exit 1
 
-# 1. Backup data
+# 1. Back up the SQLite databases. Oxigraph needs visionclaw-backup:
+#    docs/how-to/store-backup-restore.md
+#    MODE=docker: without it, a missing container means a backup of ./data instead.
+#    Production: add CONTAINER=visionclaw_prod_container
 echo "Creating backup..."
-./backup.sh
+MODE=docker ./scripts/backup-sqlite.sh || exit 1
 
 # 2. Clean logs older than 30 days
 find ./logs -name "*.log" -mtime +30 -delete
 echo "✓ Old logs cleaned"
 
-# 3. Optimise database
-docker exec postgres vacuumdb -U visionclaw -d visionclaw -z -v
-echo "✓ Database optimised"
-
-# 4. Clean Docker resources
-docker system prune -f
-docker volume prune -f
+# 3. Remove untagged images (never prune volumes from a script)
+docker image prune -f
 echo "✓ Docker cleaned"
 
-# 5. Check for updates
+# 4. Check for updates
 echo "Checking for updates..."
 git fetch origin
 UPDATES=$(git rev-list HEAD...origin/main --count)
@@ -1262,11 +1231,11 @@ if [ "$UPDATES" -gt 0 ]; then
   echo "⚠️  $UPDATES updates available. Run 'git pull' to update."
 fi
 
-# 6. Security audit (Rust)
-docker exec visionclaw-container cargo audit
+# 5. Security audit (Rust)
+docker exec visionclaw_container cargo audit
 echo "✓ Security audit complete"
 
-# 7. Generate health report
+# 6. Generate health report
 ./health-check.sh > maintenance-report-$(date +%Y%m%d).txt
 echo "✓ Health report saved"
 
@@ -1288,7 +1257,7 @@ crontab -e
 
 **Prometheus + Grafana (optional)**:
 ```yaml
-# Add to docker-compose.yml
+# Add to docker-compose.unified.yml
 services:
   prometheus:
     image: prom/prometheus:latest
@@ -1371,10 +1340,10 @@ scrape-configs:
 # Add system information
 uname -a >> debug-info.txt
 docker version >> debug-info.txt
-docker-compose version >> debug-info.txt
+docker compose version >> debug-info.txt
 
 # Add recent logs
-docker-compose logs --tail=200 >> debug-logs.txt
+docker compose -f docker-compose.unified.yml --profile dev logs --tail=200 >> debug-logs.txt
 
 # Add configuration (remove sensitive data!)
 cat .env | grep -v "SECRET\|PASSWORD\|TOKEN\|KEY" >> debug-config.txt
@@ -1426,7 +1395,7 @@ What you've already tried
 
 | Error Code | Message Pattern | Common Fix |
 |------------|----------------|-----------|
-| ECONNREFUSED | Connection refused | Start service: `docker-compose up -d <service>` |
+| ECONNREFUSED | Connection refused | Start the stack: `./scripts/launch.sh up <env>` |
 | EADDRINUSE | Address already in use | Kill process or change port |
 | ENOENT | No such file or directory | Check file paths and permissions |
 | EACCES | Permission denied | Fix permissions: `chmod`/`chown` |
