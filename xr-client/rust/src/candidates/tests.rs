@@ -536,6 +536,18 @@ fn two_questions_that_take_turns_are_asked_for_once_each() {
 }
 
 #[test]
+fn an_answer_that_came_after_the_question_was_taken_back_is_not_kept_for_ever() {
+    let (mut room, mut now) = (in_room(), Instant::now());
+    room.heard(vec![shows("Ben", LINK)], now);
+    room.ask(now).unwrap();
+    room.heard(vec![], now);
+    room.answered(200, &blind_reply(), now);
+    // Nothing was shown since, so nothing but its own time tells how old this answer is.
+    now += Duration::from_secs(60);
+    assert_eq!(asked_while(&mut room, &mut now, &[(Some(LINK), 420)]), 1);
+}
+
+#[test]
 fn the_room_makes_a_headset_ask_only_so_often_and_the_next_one_is_told_of_unread() {
     let mut m = listed();
     let (mut room, mut now) = (in_room(), Instant::now());
