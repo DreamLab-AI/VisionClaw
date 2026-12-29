@@ -1,7 +1,7 @@
 ---
 title: VisionClaw Current Architecture Baseline
 doc_id: VC-BASELINE
-version: 0.4.19
+version: 0.4.20
 status: draft-for-ratification
 verified_commit: 
 date: 2026-08-31
@@ -20,6 +20,7 @@ sources:
   - crates/visionclaw-protocol/src/lib.rs
   - src/utils/binary_protocol.rs
 changelog:
+  - "0.4.20 (2026-12-29): the co-analysis section says what is built and what is not, with the result of run `coanalysis-1` (ADR-2275 to ADR-2282, proposed). No invariant changed."
   - "0.4.19 (2026-12-28): `candidates.sqlite3` added to the stores and `visionclaw-candidate` to the crates (ADR-2280, proposed; off by default). No invariant changed."
   - "0.4.18 (2026-12-28): the co-analysis interface may be built and tested before a method passes, off by default and never on in production (ADR-2279 to ADR-2282, proposed). No invariant changed."
   - "0.4.17 (2026-12-28): what watches readiness after a graph actor stops, and what `GET /pay/{resource}` does when payments are on (external review of 2026-12-28). The two healthcheck citations are refreshed, ADR-2111 is cited as `partial` (it said `none`), and the Codescape section says what `VISIONCLAW_BIND` publishes. No invariant changed."
@@ -510,9 +511,11 @@ Nothing below has been changed on an assumption; an answer names the record that
 | Is the "Cross-Domain Links" switch corrected? | It does not turn its force on or off. A correction shifts every layout, so it was left alone (ADR-2256). | VC-CROSS-DOMAIN-LINKS-SWITCH |
 | Is the graph in levels what the owner wants to see? | Built, never seen on the real graph. It needs the update of the development trial and "Levels" at 1.0 in the panel (ADR-2256). | VC-LEVELS-ON-REAL-GRAPH |
 
-## Proposed (not built): co-analysis and lexical hygiene (ADR-2275 to ADR-2278)
+## Proposed: co-analysis and lexical hygiene (ADR-2275 to ADR-2282)
 
-Nothing below exists in code, and no invariant above changes.
+Built, off by default and never on in production: the offline runs (`crates/coanalysis`, a workspace of its own), the
+store, the routes and both clients (ADR-2279 to ADR-2282). Not built: agents and shared rooms in co-analysis, the study of
+ADR-2277 and the table of names of ADR-2278. No invariant changes.
 
 - **Candidates stay outside the graph** ([ADR-2275](adr/ADR-2275-possible-discoveries-are-investigated-outside-the-graph.md)): offline runs over public pages produce typed candidate records investigated by people and agents in shared rooms (verdicts only from people an administrator has made `Editor` or above, each blind at first, with passages that can be checked); `vault propose` and a human-signed decision remain the only write path into the graph.
 - **Discovery methods must beat simple baselines** ([ADR-2276](adr/ADR-2276-a-discovery-method-must-beat-the-simplest-one.md)): corpus census first, a gain over the best simple method with Bonferroni-corrected intervals, shuffles that keep link counts, domains or tool stamps, hidden links that do not leak, and blind review by at least two people.
@@ -524,6 +527,10 @@ The interface is built and tested before a method passes ADR-2276, by the owner'
 default and always off in production. Store, identifier and erasure are in ADR-2280, routes and the blind rule in
 ADR-2281, both clients in ADR-2282. Delegated agent identity, private or team pages and key custody between nodes stay
 gated follow-on records.
+
+Run `coanalysis-1` (29 December 2026, `crates/coanalysis/results/coanalysis-1/report.md`) labels three simple methods
+"recovers": they found hidden recorded links again. That is not discovery, no list has been reviewed by people, and no
+method has passed ADR-2276.
 
 ## Invariants (must not silently change)
 

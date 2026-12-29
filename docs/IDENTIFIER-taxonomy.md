@@ -1,10 +1,11 @@
 ---
 title: Identifier Taxonomy
 doc_id: VC-IDENTIFIERS
-version: 0.1.7
+version: 0.1.8
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.8 (2026-12-29): line citations of the `execution` and `candidate` rows refreshed. Other citations of `src/uri/mod.rs` here are older. No grammar changed."
   - "0.1.7 (2026-12-28): new kind `candidate` (ADR-2280, proposed; ADR-2021), an unscoped question about public pages, with its row and paragraph in section 1. No other grammar changed."
   - "0.1.6 (2026-12-24): `OntologyMutationService` is removed (ADR-2267), and with it its `execution:propose-*` mint. No grammar changed."
   - "0.1.5 (2026-12-24): stored node ids described; each sync reports different pages that share one. No id changes."
@@ -51,8 +52,8 @@ There is deliberately **no** `urn:visionclaw:agent` kind — an agent's identity
 | `concept` | `urn:visionclaw:concept:<domain>:<slug>` | domain-scoped shared ontology class | `concept()` `:229` |
 | `kg` | `urn:visionclaw:kg:<hex-pubkey>:<sha256-12>` | owner-scoped, content-addressed KG node | `kg()` `:242`, `kg_with_address()` `:255` |
 | `bead` | `urn:visionclaw:bead:<hex-pubkey>:<sha256-12>` | owner-scoped, content-addressed | `bead()` `:265`, `bead_with_address()` `:284` |
-| `execution` | `urn:visionclaw:execution:<sha256-12>` | **unscoped** — owner travels in `owner_did` | `execution()` `:293` |
-| `candidate` | `urn:visionclaw:candidate:<sha256-12>` | unscoped question about public pages; not a graph node; never sent to anyone who may not see the candidate (ADR-2280) | `candidate()` |
+| `execution` | `urn:visionclaw:execution:<sha256-12>` | **unscoped** — owner travels in `owner_did` | `execution()` `:256`, defined in `crates/visionclaw-domain/src/uri.rs:48` |
+| `candidate` | `urn:visionclaw:candidate:<sha256-12>` | unscoped question about public pages; not a graph node; never sent to anyone who may not see the candidate (ADR-2280) | `candidate()` `:261`, defined in `crates/visionclaw-domain/src/uri.rs:60` |
 | `group` | `urn:visionclaw:group:<team>#members` | team-scoped membership ref | `group_members()` `:298` |
 | `room` | `urn:visionclaw:room:<sha256-12>` | unscoped XR presence room | `room()` `:308` |
 | `avatar` | `urn:visionclaw:avatar:<hex-pubkey>` | identity-bound 1:1 with a DID | `avatar()` `:313` |

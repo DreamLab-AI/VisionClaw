@@ -1,10 +1,11 @@
 ---
 title: Identity & Authority Chain
 doc_id: VC-IDENTITY
-version: 0.1.17
+version: 0.1.18
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.18 (2026-12-29): what a refused caller of the candidate routes is told, with the known tell (ADR-2281, point 9). No rule changed."
   - "0.1.17 (2026-12-28): who may judge a co-analysis candidate, and what a verdict is not (ADR-2281, proposed; off by default). `RbacGate` lets any signed caller through to `/api/candidates` while it is mounted; the routes ask for the role themselves."
   - "0.1.16 (2026-12-28): two open items from the external review of 2026-12-28: the agent key alone does not pass the `/api` gate, and a signer without a role cannot write to its own pod. No rule changed."
   - "0.1.15 (2026-12-28): the sockets `/ws/mcp-relay` and `/api/multi-mcp/ws` are withdrawn (ADR-2238)."
@@ -179,7 +180,8 @@ device key counts as the human it is paired with, before the role and the blind 
 **stored** for that person counts, Editor or above. The default role, the power-user list, `PRESENCE_ADMIT_ANY_KEY`, a
 place on a room's list and development identities do not. This server's own key, and a key that the corpus roster has as
 an organisation or an instrument, are refused whatever their role; an agent's key that the roster does not know and
-that was given an Editor role cannot be told from a person's, so do not give it one. A verdict is not a signed decision
+that was given an Editor role cannot be told from a person's, so do not give it one. Whoever is refused gets the bare 404
+of an unknown route, but for one known tell: a signed Viewer's write gets 404 there and 403 on an unknown path. A verdict is not a signed decision
 and has no authority over shared facts.
 
 ### The gate: RbacGate middleware

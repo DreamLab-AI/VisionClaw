@@ -1,10 +1,11 @@
 ---
 title: Data Authority & Erasure
 doc_id: VC-DATA
-version: 0.3.1
+version: 0.3.2
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.3.2 (2026-12-29): co-analysis: which sync ends the wait after a start, and how an erasure leaves no copy in the file (ADR-2280). No invariant changed."
   - "0.3.1 (2026-12-28): co-analysis: which pages count as gone or held back for the erasure and which do not, nothing is shown before a sync has finished, and the backup of the other stores goes on without a damaged candidates file (review of ADR-2280's store). No invariant changed."
   - "0.3.0 (2026-12-28): co-analysis candidates and verdicts: their owner and store, their erasure at the end of a sync and at a person's request, and their optional backup (ADR-2280, proposed; off by default). Invariant 7 added."
   - "0.2.19 (2026-12-28): expired shares are removed at start and every hour, not only at the next start; a share restored without its file answers 500 (external review of 2026-12-28). No invariant changed."
@@ -173,9 +174,10 @@ every read hides it. A page is taken for gone only after a complete listing in w
 by which the graph drops nodes: a vault without a page may just not be mounted. So if the last page of a vault is deleted,
 its candidates stay, and stay visible as the page itself does in the graph, until the vault has a page again. Two kinds of
 page are hidden and not erased: one with frontmatter that cannot be read, until somebody says it is private, and a public
-page while a private note has its name. The server shows nothing of the store before the first sync since its start has
-finished this erasure, because the file may be an old copy that was put back (`sqlite_candidate_repository.rs`,
-`is_checked`). A person's verdicts are deleted on request; the note that a verdict was removed says neither whose nor how
+page while a private note has its name. The server shows nothing of the store until a sync since its start has seen a
+complete, non-empty corpus and finished this erasure, because the file may be an old copy that was put back
+(`sqlite_candidate_repository.rs`, `is_checked`). An erasure that deleted something, or that follows a load, also writes
+the file anew and empties its write-ahead log; what its duration and the file's size still tell is in ADR-2280, point 11. A person's verdicts are deleted on request; the note that a verdict was removed says neither whose nor how
 many. Backups keep both until they are rotated out; after a restore, repeat the persons' erasures. No log or manifest of
 a backup has the size or the row counts of this file.
 
