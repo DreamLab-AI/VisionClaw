@@ -8,12 +8,15 @@ import shared from '../../../../../tests/candidate-replies.json';
 import { unifiedApiClient } from '../../../services/api/UnifiedApiClient';
 import {
   CANDIDATE_CONFLICT_WORDING,
+  CANDIDATE_KIND_WORDING,
   CANDIDATE_PASSAGE_WORDING,
+  CANDIDATE_QUESTION_WORDING,
   CANDIDATE_REFUSAL_WORDING,
   CANDIDATE_SIMPLEST_WORDING,
 } from '../../../types/generated/candidates';
 import { fetchCandidate, sendVerdict } from '../candidateApi';
 import { readCandidate, readDraft, readFreshBlind, readList, readRefusal } from '../readReply';
+import { askedText, titlesOf } from '../wording';
 
 type Json = Record<string, unknown>;
 
@@ -55,6 +58,17 @@ describe('the shared replies', () => {
       expect(readCandidate(newer(reply))).toEqual(reply);
     }
     expect(new Set(shared.blind.map((reply) => reply.synthetic))).toEqual(new Set([true, false]));
+  });
+
+  it('every kind of question is worded, with every page and relation filled in', () => {
+    const codes = shared.list.flatMap((list) => list.items.map((item) => item.wording));
+    expect(new Set(codes)).toEqual(new Set(Object.keys(CANDIDATE_QUESTION_WORDING)));
+    const kinds = shared.blind.map((reply) => reply.question.kind);
+    expect(new Set(kinds)).toEqual(new Set(Object.keys(CANDIDATE_KIND_WORDING)));
+    for (const { item } of readList(shared.list[0])?.items ?? []) {
+      expect(item).not.toBeNull();
+      if (item) expect(askedText(item.wording, item.question, titlesOf(item.pages))).toMatch(/^[^{}]+\?$/);
+    }
   });
 
   it('the blind reader keeps no revealed field', () => {

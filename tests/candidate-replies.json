@@ -503,6 +503,1061 @@
       "synthetic": false,
       "view": "blind",
       "wording": "conflict-on-text"
+    },
+    {
+      "basis": "d63873f6d73c74bfceb55d62bf785c921242c855ee55a6639cb715d2c792a1d0",
+      "counter": [
+        {
+          "code": "joined-by-hubs",
+          "pages": [
+            "Copper Kettle"
+          ]
+        },
+        {
+          "code": "linked-otherwise",
+          "pages": [
+            "Copper Kettle"
+          ]
+        },
+        {
+          "code": "one-source",
+          "pages": [
+            "Copper Kettle"
+          ]
+        },
+        {
+          "code": "different-meaning",
+          "pages": [
+            "Copper Kettle"
+          ]
+        },
+        {
+          "code": "different-scope",
+          "pages": [
+            "Copper Kettle"
+          ]
+        }
+      ],
+      "disproof": [
+        {
+          "code": "source-denies",
+          "pages": [
+            "Moss Teapot"
+          ]
+        },
+        {
+          "code": "meanings-differ",
+          "pages": [
+            "Moss Teapot"
+          ]
+        },
+        {
+          "code": "link-is-direct",
+          "pages": [
+            "Moss Teapot"
+          ]
+        },
+        {
+          "code": "both-can-hold",
+          "pages": [
+            "Moss Teapot"
+          ]
+        },
+        {
+          "code": "link-is-sourced",
+          "pages": [
+            "Moss Teapot"
+          ]
+        }
+      ],
+      "id": "urn:visionclaw:candidate:sha256-12-000000000005",
+      "missing": [
+        "url-not-checked"
+      ],
+      "pages": [
+        {
+          "page": "Copper Kettle",
+          "title": "The Copper Kettle"
+        },
+        {
+          "page": "Iron Stove",
+          "title": "The Iron Stove"
+        },
+        {
+          "page": "Moss Teapot",
+          "title": "The Moss Teapot"
+        },
+        {
+          "page": "Rewritten Notes",
+          "title": "The Rewritten Notes"
+        }
+      ],
+      "passagesAgainst": [
+        {
+          "reference": {
+            "contentDigest": "1da4fad9a808bffeb8fc54a19ff567d8cf1659780a816a7175403d68588754ed",
+            "location": {
+              "end": 13,
+              "start": 0
+            },
+            "page": "Copper Kettle"
+          },
+          "state": {
+            "status": "shown",
+            "text": "Kettles heat."
+          }
+        },
+        {
+          "reference": {
+            "contentDigest": "1da4fad9a808bffeb8fc54a19ff567d8cf1659780a816a7175403d68588754ed",
+            "location": {
+              "end": 13,
+              "start": 0
+            },
+            "page": "Rewritten Notes"
+          },
+          "state": {
+            "status": "page-changed"
+          }
+        },
+        {
+          "reference": {
+            "contentDigest": "1da4fad9a808bffeb8fc54a19ff567d8cf1659780a816a7175403d68588754ed",
+            "location": {
+              "end": 13,
+              "start": 0
+            },
+            "url": "https://example.org/kettles"
+          },
+          "state": {
+            "status": "copy-with-run"
+          }
+        },
+        {
+          "reference": {
+            "url": "https://example.org/kettles"
+          },
+          "state": {
+            "status": "not-checked"
+          }
+        }
+      ],
+      "passagesFor": [
+        {
+          "reference": {
+            "contentDigest": "1da4fad9a808bffeb8fc54a19ff567d8cf1659780a816a7175403d68588754ed",
+            "location": {
+              "end": 13,
+              "start": 0
+            },
+            "page": "Copper Kettle"
+          },
+          "state": {
+            "status": "shown",
+            "text": "Kettles heat."
+          }
+        },
+        {
+          "reference": {
+            "contentDigest": "1da4fad9a808bffeb8fc54a19ff567d8cf1659780a816a7175403d68588754ed",
+            "location": {
+              "end": 13,
+              "start": 0
+            },
+            "page": "Rewritten Notes"
+          },
+          "state": {
+            "status": "page-changed"
+          }
+        },
+        {
+          "reference": {
+            "contentDigest": "1da4fad9a808bffeb8fc54a19ff567d8cf1659780a816a7175403d68588754ed",
+            "location": {
+              "end": 13,
+              "start": 0
+            },
+            "url": "https://example.org/kettles"
+          },
+          "state": {
+            "status": "copy-with-run"
+          }
+        },
+        {
+          "reference": {
+            "url": "https://example.org/kettles"
+          },
+          "state": {
+            "status": "not-checked"
+          }
+        }
+      ],
+      "paths": [
+        [
+          {
+            "from": "Copper Kettle",
+            "relation": "part-of",
+            "to": "Moss Teapot"
+          }
+        ]
+      ],
+      "question": {
+        "kind": "missing-step",
+        "pages": [
+          "Copper Kettle",
+          "Iron Stove",
+          "Moss Teapot"
+        ],
+        "relation": {
+          "name": "requires",
+          "symmetric": false
+        }
+      },
+      "synthetic": true,
+      "view": "blind",
+      "wording": "step-proposed"
+    },
+    {
+      "basis": "aad078088f75d31c985c30fb1d9bfcf78b86a16ca2e8f43e34a25267ab2b3c65",
+      "counter": [
+        {
+          "code": "joined-by-hubs",
+          "pages": [
+            "Copper Kettle"
+          ]
+        },
+        {
+          "code": "linked-otherwise",
+          "pages": [
+            "Copper Kettle"
+          ]
+        },
+        {
+          "code": "one-source",
+          "pages": [
+            "Copper Kettle"
+          ]
+        },
+        {
+          "code": "different-meaning",
+          "pages": [
+            "Copper Kettle"
+          ]
+        },
+        {
+          "code": "different-scope",
+          "pages": [
+            "Copper Kettle"
+          ]
+        }
+      ],
+      "disproof": [
+        {
+          "code": "source-denies",
+          "pages": [
+            "Moss Teapot"
+          ]
+        },
+        {
+          "code": "meanings-differ",
+          "pages": [
+            "Moss Teapot"
+          ]
+        },
+        {
+          "code": "link-is-direct",
+          "pages": [
+            "Moss Teapot"
+          ]
+        },
+        {
+          "code": "both-can-hold",
+          "pages": [
+            "Moss Teapot"
+          ]
+        },
+        {
+          "code": "link-is-sourced",
+          "pages": [
+            "Moss Teapot"
+          ]
+        }
+      ],
+      "id": "urn:visionclaw:candidate:sha256-12-000000000006",
+      "missing": [
+        "url-not-checked"
+      ],
+      "pages": [
+        {
+          "page": "Copper Kettle",
+          "title": "The Copper Kettle"
+        },
+        {
+          "page": "Moss Teapot",
+          "title": "The Moss Teapot"
+        },
+        {
+          "page": "Rewritten Notes",
+          "title": "The Rewritten Notes"
+        }
+      ],
+      "passagesAgainst": [
+        {
+          "reference": {
+            "contentDigest": "1da4fad9a808bffeb8fc54a19ff567d8cf1659780a816a7175403d68588754ed",
+            "location": {
+              "end": 13,
+              "start": 0
+            },
+            "page": "Copper Kettle"
+          },
+          "state": {
+            "status": "shown",
+            "text": "Kettles heat."
+          }
+        },
+        {
+          "reference": {
+            "contentDigest": "1da4fad9a808bffeb8fc54a19ff567d8cf1659780a816a7175403d68588754ed",
+            "location": {
+              "end": 13,
+              "start": 0
+            },
+            "page": "Rewritten Notes"
+          },
+          "state": {
+            "status": "page-changed"
+          }
+        },
+        {
+          "reference": {
+            "contentDigest": "1da4fad9a808bffeb8fc54a19ff567d8cf1659780a816a7175403d68588754ed",
+            "location": {
+              "end": 13,
+              "start": 0
+            },
+            "url": "https://example.org/kettles"
+          },
+          "state": {
+            "status": "copy-with-run"
+          }
+        },
+        {
+          "reference": {
+            "url": "https://example.org/kettles"
+          },
+          "state": {
+            "status": "not-checked"
+          }
+        }
+      ],
+      "passagesFor": [
+        {
+          "reference": {
+            "contentDigest": "1da4fad9a808bffeb8fc54a19ff567d8cf1659780a816a7175403d68588754ed",
+            "location": {
+              "end": 13,
+              "start": 0
+            },
+            "page": "Copper Kettle"
+          },
+          "state": {
+            "status": "shown",
+            "text": "Kettles heat."
+          }
+        },
+        {
+          "reference": {
+            "contentDigest": "1da4fad9a808bffeb8fc54a19ff567d8cf1659780a816a7175403d68588754ed",
+            "location": {
+              "end": 13,
+              "start": 0
+            },
+            "page": "Rewritten Notes"
+          },
+          "state": {
+            "status": "page-changed"
+          }
+        },
+        {
+          "reference": {
+            "contentDigest": "1da4fad9a808bffeb8fc54a19ff567d8cf1659780a816a7175403d68588754ed",
+            "location": {
+              "end": 13,
+              "start": 0
+            },
+            "url": "https://example.org/kettles"
+          },
+          "state": {
+            "status": "copy-with-run"
+          }
+        },
+        {
+          "reference": {
+            "url": "https://example.org/kettles"
+          },
+          "state": {
+            "status": "not-checked"
+          }
+        }
+      ],
+      "paths": [
+        [
+          {
+            "from": "Copper Kettle",
+            "relation": "part-of",
+            "to": "Moss Teapot"
+          }
+        ]
+      ],
+      "question": {
+        "kind": "missing-step",
+        "pages": [
+          "Copper Kettle",
+          "Moss Teapot"
+        ],
+        "relation": {
+          "name": "requires",
+          "symmetric": false
+        }
+      },
+      "synthetic": true,
+      "view": "blind",
+      "wording": "step-unknown"
+    },
+    {
+      "basis": "acb8e2ed9e77cb3fc65b4038fb034c519f44e5a0fa03b579086ff812e5763e4e",
+      "counter": [
+        {
+          "code": "joined-by-hubs",
+          "pages": [
+            "Copper Kettle"
+          ]
+        },
+        {
+          "code": "linked-otherwise",
+          "pages": [
+            "Copper Kettle"
+          ]
+        },
+        {
+          "code": "one-source",
+          "pages": [
+            "Copper Kettle"
+          ]
+        },
+        {
+          "code": "different-meaning",
+          "pages": [
+            "Copper Kettle"
+          ]
+        },
+        {
+          "code": "different-scope",
+          "pages": [
+            "Copper Kettle"
+          ]
+        }
+      ],
+      "disproof": [
+        {
+          "code": "source-denies",
+          "pages": [
+            "Moss Teapot"
+          ]
+        },
+        {
+          "code": "meanings-differ",
+          "pages": [
+            "Moss Teapot"
+          ]
+        },
+        {
+          "code": "link-is-direct",
+          "pages": [
+            "Moss Teapot"
+          ]
+        },
+        {
+          "code": "both-can-hold",
+          "pages": [
+            "Moss Teapot"
+          ]
+        },
+        {
+          "code": "link-is-sourced",
+          "pages": [
+            "Moss Teapot"
+          ]
+        }
+      ],
+      "id": "urn:visionclaw:candidate:sha256-12-000000000007",
+      "missing": [
+        "url-not-checked"
+      ],
+      "pages": [
+        {
+          "page": "Copper Kettle",
+          "title": "The Copper Kettle"
+        },
+        {
+          "page": "Moss Teapot",
+          "title": "The Moss Teapot"
+        },
+        {
+          "page": "Rewritten Notes",
+          "title": "The Rewritten Notes"
+        }
+      ],
+      "passagesAgainst": [
+        {
+          "reference": {
+            "contentDigest": "1da4fad9a808bffeb8fc54a19ff567d8cf1659780a816a7175403d68588754ed",
+            "location": {
+              "end": 13,
+              "start": 0
+            },
+            "page": "Copper Kettle"
+          },
+          "state": {
+            "status": "shown",
+            "text": "Kettles heat."
+          }
+        },
+        {
+          "reference": {
+            "contentDigest": "1da4fad9a808bffeb8fc54a19ff567d8cf1659780a816a7175403d68588754ed",
+            "location": {
+              "end": 13,
+              "start": 0
+            },
+            "page": "Rewritten Notes"
+          },
+          "state": {
+            "status": "page-changed"
+          }
+        },
+        {
+          "reference": {
+            "contentDigest": "1da4fad9a808bffeb8fc54a19ff567d8cf1659780a816a7175403d68588754ed",
+            "location": {
+              "end": 13,
+              "start": 0
+            },
+            "url": "https://example.org/kettles"
+          },
+          "state": {
+            "status": "copy-with-run"
+          }
+        },
+        {
+          "reference": {
+            "url": "https://example.org/kettles"
+          },
+          "state": {
+            "status": "not-checked"
+          }
+        }
+      ],
+      "passagesFor": [
+        {
+          "reference": {
+            "contentDigest": "1da4fad9a808bffeb8fc54a19ff567d8cf1659780a816a7175403d68588754ed",
+            "location": {
+              "end": 13,
+              "start": 0
+            },
+            "page": "Copper Kettle"
+          },
+          "state": {
+            "status": "shown",
+            "text": "Kettles heat."
+          }
+        },
+        {
+          "reference": {
+            "contentDigest": "1da4fad9a808bffeb8fc54a19ff567d8cf1659780a816a7175403d68588754ed",
+            "location": {
+              "end": 13,
+              "start": 0
+            },
+            "page": "Rewritten Notes"
+          },
+          "state": {
+            "status": "page-changed"
+          }
+        },
+        {
+          "reference": {
+            "contentDigest": "1da4fad9a808bffeb8fc54a19ff567d8cf1659780a816a7175403d68588754ed",
+            "location": {
+              "end": 13,
+              "start": 0
+            },
+            "url": "https://example.org/kettles"
+          },
+          "state": {
+            "status": "copy-with-run"
+          }
+        },
+        {
+          "reference": {
+            "url": "https://example.org/kettles"
+          },
+          "state": {
+            "status": "not-checked"
+          }
+        }
+      ],
+      "paths": [
+        [
+          {
+            "from": "Copper Kettle",
+            "relation": "part-of",
+            "to": "Moss Teapot"
+          }
+        ]
+      ],
+      "question": {
+        "kind": "unexpected-link",
+        "pages": [
+          "Copper Kettle",
+          "Moss Teapot"
+        ],
+        "relation": {
+          "name": "requires",
+          "symmetric": false
+        }
+      },
+      "synthetic": true,
+      "view": "blind",
+      "wording": "recorded-link"
+    },
+    {
+      "basis": "cc223836b1eed5e0b7dbbff2c09b750bdbaa554cf47502c8e62e81ed35d41318",
+      "counter": [
+        {
+          "code": "joined-by-hubs",
+          "pages": [
+            "Copper Kettle"
+          ]
+        },
+        {
+          "code": "linked-otherwise",
+          "pages": [
+            "Copper Kettle"
+          ]
+        },
+        {
+          "code": "one-source",
+          "pages": [
+            "Copper Kettle"
+          ]
+        },
+        {
+          "code": "different-meaning",
+          "pages": [
+            "Copper Kettle"
+          ]
+        },
+        {
+          "code": "different-scope",
+          "pages": [
+            "Copper Kettle"
+          ]
+        }
+      ],
+      "disproof": [
+        {
+          "code": "source-denies",
+          "pages": [
+            "Moss Teapot"
+          ]
+        },
+        {
+          "code": "meanings-differ",
+          "pages": [
+            "Moss Teapot"
+          ]
+        },
+        {
+          "code": "link-is-direct",
+          "pages": [
+            "Moss Teapot"
+          ]
+        },
+        {
+          "code": "both-can-hold",
+          "pages": [
+            "Moss Teapot"
+          ]
+        },
+        {
+          "code": "link-is-sourced",
+          "pages": [
+            "Moss Teapot"
+          ]
+        }
+      ],
+      "id": "urn:visionclaw:candidate:sha256-12-000000000008",
+      "missing": [
+        "url-not-checked"
+      ],
+      "pages": [
+        {
+          "page": "Copper Kettle",
+          "title": "The Copper Kettle"
+        },
+        {
+          "page": "Iron Stove",
+          "title": "The Iron Stove"
+        },
+        {
+          "page": "Moss Teapot",
+          "title": "The Moss Teapot"
+        },
+        {
+          "page": "Rewritten Notes",
+          "title": "The Rewritten Notes"
+        }
+      ],
+      "passagesAgainst": [
+        {
+          "reference": {
+            "contentDigest": "1da4fad9a808bffeb8fc54a19ff567d8cf1659780a816a7175403d68588754ed",
+            "location": {
+              "end": 13,
+              "start": 0
+            },
+            "page": "Copper Kettle"
+          },
+          "state": {
+            "status": "shown",
+            "text": "Kettles heat."
+          }
+        },
+        {
+          "reference": {
+            "contentDigest": "1da4fad9a808bffeb8fc54a19ff567d8cf1659780a816a7175403d68588754ed",
+            "location": {
+              "end": 13,
+              "start": 0
+            },
+            "page": "Rewritten Notes"
+          },
+          "state": {
+            "status": "page-changed"
+          }
+        },
+        {
+          "reference": {
+            "contentDigest": "1da4fad9a808bffeb8fc54a19ff567d8cf1659780a816a7175403d68588754ed",
+            "location": {
+              "end": 13,
+              "start": 0
+            },
+            "url": "https://example.org/kettles"
+          },
+          "state": {
+            "status": "copy-with-run"
+          }
+        },
+        {
+          "reference": {
+            "url": "https://example.org/kettles"
+          },
+          "state": {
+            "status": "not-checked"
+          }
+        }
+      ],
+      "passagesFor": [
+        {
+          "reference": {
+            "contentDigest": "1da4fad9a808bffeb8fc54a19ff567d8cf1659780a816a7175403d68588754ed",
+            "location": {
+              "end": 13,
+              "start": 0
+            },
+            "page": "Copper Kettle"
+          },
+          "state": {
+            "status": "shown",
+            "text": "Kettles heat."
+          }
+        },
+        {
+          "reference": {
+            "contentDigest": "1da4fad9a808bffeb8fc54a19ff567d8cf1659780a816a7175403d68588754ed",
+            "location": {
+              "end": 13,
+              "start": 0
+            },
+            "page": "Rewritten Notes"
+          },
+          "state": {
+            "status": "page-changed"
+          }
+        },
+        {
+          "reference": {
+            "contentDigest": "1da4fad9a808bffeb8fc54a19ff567d8cf1659780a816a7175403d68588754ed",
+            "location": {
+              "end": 13,
+              "start": 0
+            },
+            "url": "https://example.org/kettles"
+          },
+          "state": {
+            "status": "copy-with-run"
+          }
+        },
+        {
+          "reference": {
+            "url": "https://example.org/kettles"
+          },
+          "state": {
+            "status": "not-checked"
+          }
+        }
+      ],
+      "paths": [
+        [
+          {
+            "from": "Copper Kettle",
+            "relation": "part-of",
+            "to": "Moss Teapot"
+          }
+        ]
+      ],
+      "question": {
+        "kind": "open-chain",
+        "pages": [
+          "Copper Kettle",
+          "Iron Stove",
+          "Moss Teapot"
+        ],
+        "relation": {
+          "name": "requires",
+          "symmetric": false
+        }
+      },
+      "synthetic": true,
+      "view": "blind",
+      "wording": "chain-named"
+    },
+    {
+      "basis": "2ab44f11fda38ba84eb2f89c555443f942dea260268a006f10c66a19a9ce152a",
+      "counter": [
+        {
+          "code": "joined-by-hubs",
+          "pages": [
+            "Copper Kettle"
+          ]
+        },
+        {
+          "code": "linked-otherwise",
+          "pages": [
+            "Copper Kettle"
+          ]
+        },
+        {
+          "code": "one-source",
+          "pages": [
+            "Copper Kettle"
+          ]
+        },
+        {
+          "code": "different-meaning",
+          "pages": [
+            "Copper Kettle"
+          ]
+        },
+        {
+          "code": "different-scope",
+          "pages": [
+            "Copper Kettle"
+          ]
+        }
+      ],
+      "disproof": [
+        {
+          "code": "source-denies",
+          "pages": [
+            "Moss Teapot"
+          ]
+        },
+        {
+          "code": "meanings-differ",
+          "pages": [
+            "Moss Teapot"
+          ]
+        },
+        {
+          "code": "link-is-direct",
+          "pages": [
+            "Moss Teapot"
+          ]
+        },
+        {
+          "code": "both-can-hold",
+          "pages": [
+            "Moss Teapot"
+          ]
+        },
+        {
+          "code": "link-is-sourced",
+          "pages": [
+            "Moss Teapot"
+          ]
+        }
+      ],
+      "id": "urn:visionclaw:candidate:sha256-12-000000000009",
+      "missing": [
+        "url-not-checked"
+      ],
+      "pages": [
+        {
+          "page": "Copper Kettle",
+          "title": "The Copper Kettle"
+        },
+        {
+          "page": "Iron Stove",
+          "title": "The Iron Stove"
+        },
+        {
+          "page": "Moss Teapot",
+          "title": "The Moss Teapot"
+        },
+        {
+          "page": "Rewritten Notes",
+          "title": "The Rewritten Notes"
+        }
+      ],
+      "passagesAgainst": [
+        {
+          "reference": {
+            "contentDigest": "1da4fad9a808bffeb8fc54a19ff567d8cf1659780a816a7175403d68588754ed",
+            "location": {
+              "end": 13,
+              "start": 0
+            },
+            "page": "Copper Kettle"
+          },
+          "state": {
+            "status": "shown",
+            "text": "Kettles heat."
+          }
+        },
+        {
+          "reference": {
+            "contentDigest": "1da4fad9a808bffeb8fc54a19ff567d8cf1659780a816a7175403d68588754ed",
+            "location": {
+              "end": 13,
+              "start": 0
+            },
+            "page": "Rewritten Notes"
+          },
+          "state": {
+            "status": "page-changed"
+          }
+        },
+        {
+          "reference": {
+            "contentDigest": "1da4fad9a808bffeb8fc54a19ff567d8cf1659780a816a7175403d68588754ed",
+            "location": {
+              "end": 13,
+              "start": 0
+            },
+            "url": "https://example.org/kettles"
+          },
+          "state": {
+            "status": "copy-with-run"
+          }
+        },
+        {
+          "reference": {
+            "url": "https://example.org/kettles"
+          },
+          "state": {
+            "status": "not-checked"
+          }
+        }
+      ],
+      "passagesFor": [
+        {
+          "reference": {
+            "contentDigest": "1da4fad9a808bffeb8fc54a19ff567d8cf1659780a816a7175403d68588754ed",
+            "location": {
+              "end": 13,
+              "start": 0
+            },
+            "page": "Copper Kettle"
+          },
+          "state": {
+            "status": "shown",
+            "text": "Kettles heat."
+          }
+        },
+        {
+          "reference": {
+            "contentDigest": "1da4fad9a808bffeb8fc54a19ff567d8cf1659780a816a7175403d68588754ed",
+            "location": {
+              "end": 13,
+              "start": 0
+            },
+            "page": "Rewritten Notes"
+          },
+          "state": {
+            "status": "page-changed"
+          }
+        },
+        {
+          "reference": {
+            "contentDigest": "1da4fad9a808bffeb8fc54a19ff567d8cf1659780a816a7175403d68588754ed",
+            "location": {
+              "end": 13,
+              "start": 0
+            },
+            "url": "https://example.org/kettles"
+          },
+          "state": {
+            "status": "copy-with-run"
+          }
+        },
+        {
+          "reference": {
+            "url": "https://example.org/kettles"
+          },
+          "state": {
+            "status": "not-checked"
+          }
+        }
+      ],
+      "paths": [
+        [
+          {
+            "from": "Copper Kettle",
+            "relation": "part-of",
+            "to": "Moss Teapot"
+          }
+        ]
+      ],
+      "question": {
+        "kind": "open-chain",
+        "pages": [
+          "Copper Kettle",
+          "Iron Stove",
+          "Moss Teapot"
+        ],
+        "relation": {
+          "name": "unstated",
+          "symmetric": true
+        }
+      },
+      "synthetic": true,
+      "view": "blind",
+      "wording": "chain-unstated"
     }
   ],
   "conflicts": {
@@ -832,6 +1887,151 @@
           },
           "synthetic": false,
           "wording": "conflict-on-text"
+        },
+        {
+          "id": "urn:visionclaw:candidate:sha256-12-000000000005",
+          "pages": [
+            {
+              "page": "Copper Kettle",
+              "title": "The Copper Kettle"
+            },
+            {
+              "page": "Iron Stove",
+              "title": "The Iron Stove"
+            },
+            {
+              "page": "Moss Teapot",
+              "title": "The Moss Teapot"
+            }
+          ],
+          "question": {
+            "kind": "missing-step",
+            "pages": [
+              "Copper Kettle",
+              "Iron Stove",
+              "Moss Teapot"
+            ],
+            "relation": {
+              "name": "requires",
+              "symmetric": false
+            }
+          },
+          "synthetic": true,
+          "wording": "step-proposed"
+        },
+        {
+          "id": "urn:visionclaw:candidate:sha256-12-000000000006",
+          "pages": [
+            {
+              "page": "Copper Kettle",
+              "title": "The Copper Kettle"
+            },
+            {
+              "page": "Moss Teapot",
+              "title": "The Moss Teapot"
+            }
+          ],
+          "question": {
+            "kind": "missing-step",
+            "pages": [
+              "Copper Kettle",
+              "Moss Teapot"
+            ],
+            "relation": {
+              "name": "requires",
+              "symmetric": false
+            }
+          },
+          "synthetic": true,
+          "wording": "step-unknown"
+        },
+        {
+          "id": "urn:visionclaw:candidate:sha256-12-000000000007",
+          "pages": [
+            {
+              "page": "Copper Kettle",
+              "title": "The Copper Kettle"
+            },
+            {
+              "page": "Moss Teapot",
+              "title": "The Moss Teapot"
+            }
+          ],
+          "question": {
+            "kind": "unexpected-link",
+            "pages": [
+              "Copper Kettle",
+              "Moss Teapot"
+            ],
+            "relation": {
+              "name": "requires",
+              "symmetric": false
+            }
+          },
+          "synthetic": true,
+          "wording": "recorded-link"
+        },
+        {
+          "id": "urn:visionclaw:candidate:sha256-12-000000000008",
+          "pages": [
+            {
+              "page": "Copper Kettle",
+              "title": "The Copper Kettle"
+            },
+            {
+              "page": "Iron Stove",
+              "title": "The Iron Stove"
+            },
+            {
+              "page": "Moss Teapot",
+              "title": "The Moss Teapot"
+            }
+          ],
+          "question": {
+            "kind": "open-chain",
+            "pages": [
+              "Copper Kettle",
+              "Iron Stove",
+              "Moss Teapot"
+            ],
+            "relation": {
+              "name": "requires",
+              "symmetric": false
+            }
+          },
+          "synthetic": true,
+          "wording": "chain-named"
+        },
+        {
+          "id": "urn:visionclaw:candidate:sha256-12-000000000009",
+          "pages": [
+            {
+              "page": "Copper Kettle",
+              "title": "The Copper Kettle"
+            },
+            {
+              "page": "Iron Stove",
+              "title": "The Iron Stove"
+            },
+            {
+              "page": "Moss Teapot",
+              "title": "The Moss Teapot"
+            }
+          ],
+          "question": {
+            "kind": "open-chain",
+            "pages": [
+              "Copper Kettle",
+              "Iron Stove",
+              "Moss Teapot"
+            ],
+            "relation": {
+              "name": "unstated",
+              "symmetric": true
+            }
+          },
+          "synthetic": true,
+          "wording": "chain-unstated"
         }
       ],
       "more": true
