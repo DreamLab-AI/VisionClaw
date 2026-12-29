@@ -427,6 +427,23 @@ impl Roster {
     }
 }
 
+/// `now` with what is pointed at and the head's place from `pointing`. The question shown stays.
+pub fn pointing_at(now: &ParticipantState, pointing: ParticipantState) -> ParticipantState {
+    ParticipantState {
+        candidate: now.candidate.clone(),
+        ..pointing.checked()
+    }
+}
+
+/// `now` with the question `id` shown to the room, or none if that is no identifier.
+pub fn showing(now: &ParticipantState, id: &str) -> ParticipantState {
+    ParticipantState {
+        candidate: Some(id.to_owned()),
+        ..now.clone()
+    }
+    .checked()
+}
+
 #[cfg(not(test))]
 use crate::pose_pacer::{PoseClock, PosePacer};
 #[cfg(not(test))]
@@ -491,7 +508,7 @@ impl PresenceClientNode {
     fn presence_kicked(code: i64, reason: GString);
 
     /// Everybody else in the room, at desks and in headsets, and what each points at: a JSON list of
-    /// `{did, name, surface, selected?, held?}`. It replaces the last one. A server that does not
+    /// `{did, name, surface, selected?, held?, candidate?}`. It replaces the last one. A server that does not
     /// seat people at desks never sends one.
     #[signal]
     fn participants_changed(participants: GString);
@@ -553,6 +570,7 @@ impl PresenceClientNode {
         self.inbox = Arc::new(Mutex::new(VecDeque::new()));
         self.roster.clear();
         self.joined = false;
+        self.say(|now| showing(now, ""));
     }
 
     /// What this user has selected (`-1` for nothing) and holds, as ids of the knowledge graph, and
@@ -566,7 +584,7 @@ impl PresenceClientNode {
         head: Vector3,
         has_head: bool,
     ) {
-        let next = ParticipantState {
+        let pointing = ParticipantState {
             selected: u32::try_from(selected).ok(),
             held: held
                 .as_slice()
@@ -574,13 +592,18 @@ impl PresenceClientNode {
                 .filter_map(|id| u32::try_from(*id).ok())
                 .collect(),
             head: has_head.then_some([head.x, head.y, head.z]),
-        }
-        .checked();
-        self.state.send_if_modified(|now| {
-            let changed = *now != next;
-            *now = next;
-            changed
-        });
+            candidate: None,
+        };
+        self.say(|now| pointing_at(now, pointing));
+    }
+
+    /// The co-analysis question this user shows the room, by its identifier; "" for none. Nothing
+    /// but the identifier is told, and the room names it only to those who may see the question
+    /// (ADR-2282, point 7). It ends with the session.
+    #[func]
+    fn set_open_question(&mut self, id: GString) {
+        let id = id.to_string();
+        self.say(|now| showing(now, &id));
     }
 
     /// Offer the present pose of head and hands, in the room frame (`docs/XR-client.md`). Call it
@@ -631,6 +654,16 @@ impl PresenceClientNode {
 
 #[cfg(not(test))]
 impl PresenceClientNode {
+    /// Tells the room `next` of what it was told last, if that is anything new.
+    fn say(&self, next: impl FnOnce(&ParticipantState) -> ParticipantState) {
+        self.state.send_if_modified(|now| {
+            let next = next(now);
+            let changed = *now != next;
+            *now = next;
+            changed
+        });
+    }
+
     fn dispatch(&mut self, ev: PresenceInbound) {
         match ev {
             PresenceInbound::Connected => {

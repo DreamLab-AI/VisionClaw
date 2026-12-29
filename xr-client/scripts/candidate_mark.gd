@@ -1,9 +1,9 @@
 extends MultiMeshInstance3D
 ## Used via `const CandidateMark := preload("res://scripts/candidate_mark.gd")`.
 ##
-## Marks the nodes of the open question (ADR-2282, point 5): a ring at each page, a row of dots with
-## a gap and a "?" where something may be missing, a "?" beside a recorded link in question. One
-## draw call. It is no node and no link: nothing can point at it, count it or send it.
+## Marks the nodes of the open question, or else of one that somebody shows the room (ADR-2282, points
+## 5 and 7): a ring at each page, a row of dots with a gap and a "?" on a dark disc where something may
+## be missing, such a "?" beside a recorded link in question. One draw call. It is no node and no link: nothing can point at it, count it or send it.
 ##
 ## Without an open question it does not run at all. With one it asks Rust once a frame, for all
 ## volumes together, whether a marked node moved (mark.rs), and takes the new buffer only then.
@@ -12,8 +12,11 @@ const ConnectionVolumeSource := preload("res://scripts/connection_volume_source.
 const VolumePicker := preload("res://scripts/volume_picker.gd")
 ## The pages are VisionClaw's; Codescape's files are none.
 const CONN := &"visionclaw"
-## Under the texts (text_batch.gd PRIORITY), so that a title stays readable over a ring.
-const PRIORITY: int = 1
+## Over the nodes' texts, also where a memory route has raised those (text_batch.gd PRIORITY_OVER_ROUTE,
+## 11): under them the marks were lost in a graph full of titles. Under what is held and the panel.
+## The desktop dims the rest of its view too. Here that would be a blend over both eyes' whole picture
+## in every frame, so it is left out; the dark rims and the disc do that work where it is needed.
+const PRIORITY: int = 12
 
 ## The desktop's green (questionMarkMaterial.ts), in which no link is drawn, with a dark rim. The shapes
 ## alone tell it from one: separate dots, a "?", and a ring in four pieces, as the room's are whole.
@@ -29,11 +32,16 @@ render_mode unshaded, blend_mix, depth_test_disabled, depth_draw_never, cull_dis
 uniform vec3 ink;
 uniform vec3 rim;
 // Half the thickness of the stroke and the width of the rim round it, as shares of the glyph.
-const float STROKE = 0.07;
+const float STROKE = 0.09;
 const float BOLD = 0.12;
-const float EDGE = 0.07;
-// Half the width of each of the ring's four breaks.
-const float BREAK = 0.14;
+const float EDGE = 0.10;
+// Half the width of each of the ring's four breaks: with a rim on both sides something is left of it.
+const float BREAK = 0.22;
+// The size of a dot without its rim, and of the "?" on its disc.
+const float DOT = 0.68;
+const float SIGN = 0.66;
+// Half the thickness of the line round the disc.
+const float LINE = 0.035;
 
 varying flat int shape;
 
@@ -58,17 +66,21 @@ float ask(vec2 p) {
 }
 
 void fragment() {
-	float d;
+	float d = 1.0;
 	if (shape == 0) {
 		d = max(abs(length(UV) - (1.0 - STROKE - EDGE)) - STROKE, BREAK - min(abs(UV.x - UV.y), abs(UV.x + UV.y)) * 0.7071);
 	} else if (shape == 1) {
-		d = length(UV) - 0.75;
-	} else {
-		d = ask(UV);
+		d = length(UV) - DOT;
+	}
+	float outline = d;
+	if (shape == 2) {
+		float line = 1.0 - EDGE - LINE;
+		d = min(ask(UV / SIGN) * SIGN, abs(length(UV) - line) - LINE);
+		outline = length(UV) - line - LINE;
 	}
 	float soft = max(fwidth(d), 0.001);
 	ALBEDO = source_colour(mix(ink, rim, smoothstep(-soft, soft, d)), OUTPUT_IS_SRGB);
-	ALPHA = 1.0 - smoothstep(EDGE, EDGE + soft, d);
+	ALPHA = 1.0 - smoothstep(EDGE - soft, EDGE, outline);
 }
 """
 

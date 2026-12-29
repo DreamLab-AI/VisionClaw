@@ -1,5 +1,6 @@
-//! The mark of the open question (ADR-2282, point 5): a ring at each of its pages, dots with a gap
-//! and a "?" where something may be missing, and a "?" beside a recorded link that is in question.
+//! The mark of the open question, or of one that somebody shows the room (ADR-2282, points 5 and
+//! 7): a ring at each of its pages, dots with a gap and a "?" where something may be missing, and a
+//! "?" beside a recorded link that is in question.
 //!
 //! It reads the nodes the render stores draw already and adds nothing to them. Per frame it costs
 //! nothing without an open question. With one, [`Mark::update`] looks up where the question's few
@@ -15,20 +16,21 @@ type V3 = [f32; 3];
 /// A ring is this much wider than its node. The shells round nodes that people of the room hold,
 /// and the one of the open menu, end at 1.5 (room_marks.gd), so the two never touch.
 pub const RING_OVER_NODE: f32 = 2.0;
-/// The least radius of a ring, in metres: 1.3 degrees at one metre, so a small node has one too.
-pub const RING_LEAST_M: f32 = 0.022;
-/// Radius of a dot: 0.4 degrees across at two and a half metres, from where a whole box is seen.
-/// At 0.005 it looked like one of the stars there.
-pub const DOT_M: f32 = 0.008;
+/// The least radius of a ring, in metres: 2 degrees at one metre, so a small node has one too. At
+/// 0.022 it was lost in a graph of 2,000 nodes with their labels, as the desk's smaller ring was.
+pub const RING_LEAST_M: f32 = 0.034;
+/// Radius of a dot with its rim: 0.55 degrees across at two and a half metres, from where a whole
+/// box is seen. At 0.005 it looked like one of the stars there.
+pub const DOT_M: f32 = 0.012;
 /// From dot to dot. The space is wider than the dot, so that a row never runs into a line.
-pub const PITCH_M: f32 = 0.026;
+pub const PITCH_M: f32 = 0.034;
 /// Dots on each side of the gap. Between nodes far apart they stand further from each other.
 pub const DOTS_MOST: usize = 12;
-/// Half the height of a "?": 1.5 degrees in all at two and a half metres, where the panel's smallest
-/// text has 1.4.
-pub const ASK_M: f32 = 0.033;
+/// Radius of the dark disc with the "?" on it. The sign takes two thirds of it (`candidate_mark.gd`):
+/// 1.5 degrees at two and a half metres, where the panel's smallest text has 1.4.
+pub const ASK_M: f32 = 0.05;
 /// The gap on each side of the "?", from its middle.
-pub const GAP_M: f32 = 0.06;
+pub const GAP_M: f32 = 0.075;
 /// A row is bowed by this share of its length. Links are straight, so it never lies on one.
 pub const BOW: f32 = 0.12;
 /// Floats of one glyph in the MultiMesh buffer: a 3×4 transform and four of custom data.

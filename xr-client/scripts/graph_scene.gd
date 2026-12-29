@@ -1686,6 +1686,9 @@ func _ready() -> void:
 	_tune_standalone()
 	_build_room()
 	CandidateMark.attach(self, hud.candidates.client)
+	if _presence_client != null and _presence_client.has_method("set_open_question"):
+		hud.candidates.client.changed.connect(func() -> void:
+			_presence_client.set_open_question(hud.candidates.client.shown_question()))
 	_guide = ConnectionGuide.new()
 	_guide.name = "ConnectionGuide"
 	add_child(_guide)
@@ -3819,6 +3822,7 @@ func _connect_presence() -> void:
 		return
 	# Another session, perhaps of another room: nobody from the last one is known to be here.
 	_clear_avatars()
+	_set_question_room("")
 	_show_participants([])
 	_start.interrupted()
 	if _presence_client.has_method("close"):
@@ -6204,6 +6208,7 @@ func _on_presence_connection_changed(connected: bool) -> void:
 	else:
 		# Who is in the room is not known while it cannot be heard.
 		_clear_avatars()
+		_set_question_room("")
 		_show_participants([])
 		_start.interrupted()
 		if not _presence_replaced and not _room_waits:
@@ -6347,6 +6352,14 @@ func _show_participants(people: Array, known: bool = false) -> void:
 	_marks().show_people(people)
 	if hud != null and hud.has_method("set_people"):
 		hud.set_people(RoomMarks.names_here(people, _own_did()), known)
+	if hud != null and hud.get("candidates") != null:
+		hud.candidates.set_people(people)
+
+
+# The room that a verdict on a question is given in, and that a question can be shown to.
+func _set_question_room(room_urn: String) -> void:
+	if hud != null and hud.get("candidates") != null:
+		hud.candidates.set_room(room_urn)
 
 
 func _own_did() -> String:
@@ -6420,6 +6433,7 @@ var _rig_home: Transform3D = Transform3D.IDENTITY
 
 # Everybody who was in the room before this headset has been listed.
 func _on_roster_complete() -> void:
+	_set_question_room(_room_urn)
 	_start.begin(_avatars.keys())
 
 

@@ -5,13 +5,14 @@
 #![allow(clippy::result_large_err)]
 
 use godot::classes::http_client::Method;
-use godot::classes::{HttpRequest, INode};
+use godot::classes::{HttpRequest, INode, Timer};
 use godot::prelude::*;
-use visionclaw_candidate::Verdict;
+use visionclaw_candidate::{CandidateId, RoomCode, Token, Verdict};
 
 use super::mark::{Mark, Volume};
-use super::state::{Machine, Request};
-use super::wording::{self, view};
+use super::room::{InRoom, Theirs};
+use super::state::{Machine, Request, State};
+use super::wording::{self, room_view, view};
 use crate::binary_protocol::BinaryProtocolClient;
 use crate::link_packer::rows12;
 use crate::signer::NostrAuth;
@@ -21,21 +22,29 @@ const TIMEOUT_SEC: f64 = 10.0;
 /// The most of an answer that is read. Twenty questions, or one with its passages, are some tens
 /// of kilobytes.
 const ANSWER_MAX_BYTES: i32 = 1 << 20;
+/// The room has to leave a question open this long before it is asked for, so that somebody who
+/// opens and closes many does not use up the requests this wearer may make in a minute.
+const STANDS_STILL_SEC: f64 = 0.4;
 
 /// Asks the server for questions, holds the state, and works out the mark. Add it to the tree,
 /// `configure` it and tell it of the connection; read `view()` and `question_open()` at `changed`.
 ///
-/// Its child "Http" sends the requests. The scene gives that the server's certificate, as it does
-/// every `HTTPRequest` in it (connection_guide.gd).
+/// Its children "Http" and "RoomHttp" send the requests: the wearer's, and those for a question that
+/// somebody shows the room, which must not take the place of one of theirs. The scene gives them the
+/// server's certificate, as it does every `HTTPRequest` in it (connection_guide.gd).
 #[derive(GodotClass)]
 #[class(base = Node)]
 pub struct CandidateClient {
     base: Base<Node>,
     http: Gd<HttpRequest>,
+    room_http: Gd<HttpRequest>,
+    /// Runs while the room has to stand still.
+    settling: Gd<Timer>,
     origin: String,
     auth: Option<Gd<NostrAuth>>,
     connected: bool,
     machine: Machine,
+    room: InRoom,
     mark: Mark,
 }
 
@@ -45,10 +54,13 @@ impl INode for CandidateClient {
         Self {
             base,
             http: HttpRequest::new_alloc(),
+            room_http: HttpRequest::new_alloc(),
+            settling: Timer::new_alloc(),
             origin: String::new(),
             auth: None,
             connected: false,
             machine: Machine::default(),
+            room: InRoom::default(),
             mark: Mark::default(),
         }
     }
@@ -57,23 +69,43 @@ impl INode for CandidateClient {
         if self.http.get_parent().is_some() {
             return;
         }
-        let mut http = self.http.clone();
-        http.set_name("Http");
-        http.set_timeout(TIMEOUT_SEC);
-        http.set_body_size_limit(ANSWER_MAX_BYTES);
-        // A signature is for one address, so it is not taken to another.
-        http.set_max_redirects(0);
-        http.connect("request_completed", &self.base().callable("_answered"));
-        self.base_mut().add_child(&http);
+        for (mut http, name, answered) in [
+            (self.http.clone(), "Http", "_answered"),
+            (self.room_http.clone(), "RoomHttp", "_room_answered"),
+        ] {
+            http.set_name(name);
+            http.set_timeout(TIMEOUT_SEC);
+            http.set_body_size_limit(ANSWER_MAX_BYTES);
+            // A signature is for one address, so it is not taken to another.
+            http.set_max_redirects(0);
+            http.connect("request_completed", &self.base().callable(answered));
+            self.base_mut().add_child(&http);
+        }
+        let mut settling = self.settling.clone();
+        settling.set_name("Settling");
+        settling.set_one_shot(true);
+        settling.set_wait_time(STANDS_STILL_SEC);
+        settling.connect("timeout", &self.base().callable("_ask_for_theirs"));
+        self.base_mut().add_child(&settling);
+    }
+}
+
+/// Frees a child that never came into the tree. One that did goes with its parent, and is not even
+/// to be cloned after that.
+fn free_unparented<T: GodotClass + Inherits<Node>>(child: &Gd<T>) {
+    if child.is_instance_valid() {
+        let child: Gd<Node> = child.clone().upcast();
+        if child.get_parent().is_none() {
+            child.free();
+        }
     }
 }
 
 impl Drop for CandidateClient {
     fn drop(&mut self) {
-        // In the tree it goes with its parent.
-        if self.http.is_instance_valid() && self.http.get_parent().is_none() {
-            self.http.clone().free();
-        }
+        free_unparented(&self.http);
+        free_unparented(&self.room_http);
+        free_unparented(&self.settling);
     }
 }
 
@@ -112,6 +144,7 @@ impl CandidateClient {
     #[func]
     fn view(&self) -> Dictionary {
         let view = view(&self.machine);
+        let room = room_view(&self.machine, &self.room);
         let (mut headings, mut texts) = (PackedStringArray::new(), PackedStringArray::new());
         for leaf in &view.leaves {
             headings.push(&leaf.heading);
@@ -133,6 +166,10 @@ impl CandidateClient {
             "can_previous": view.can_previous,
             "can_next": view.can_next,
             "can_ask_again": view.can_ask_again,
+            "room_button": room.button,
+            "room_hint": room.hint,
+            "room_shown": room.shown,
+            "room_note": room.note,
         }
     }
 
@@ -182,10 +219,111 @@ impl CandidateClient {
         let Ok(verdict) = verdict.to_string().parse() else {
             return false;
         };
-        let request = self.machine.give(verdict);
+        let request = self.machine.give(verdict, self.room.room());
         let sent = request.is_some();
         self.after(request);
         sent
+    }
+
+    // --- the shared room ---------------------------------------------------------------
+
+    /// The shared room the wearer is in now, by its id; "" for none.
+    #[func]
+    fn set_room(&mut self, room: GString) {
+        if self.room.set_room(Token::new(room.to_string()).ok()) {
+            self.room_http.cancel_request();
+            self.settling.stop();
+            self.after_room();
+        }
+    }
+
+    /// What the others in the room show: the identifier of each question, and who shows it. Anything
+    /// that is no identifier is left out.
+    #[func]
+    fn room_shows(&mut self, ids: PackedStringArray, names: PackedStringArray) {
+        let shows = ids.as_slice().iter().zip(names.as_slice());
+        let theirs = shows.filter_map(|(id, who)| {
+            let id = CandidateId::new(id.to_string()).ok()?;
+            let who = who.to_string();
+            Some(Theirs { id, who })
+        });
+        if self.room.heard(theirs.collect()) {
+            self.settling.stop();
+            self.after_room();
+        }
+    }
+
+    /// The room's button: shows it the open question, takes that back, or opens the question that
+    /// somebody else shows.
+    #[func]
+    fn press_room(&mut self) {
+        let open = self.machine.open().map(|open| open.id.clone());
+        if open.is_some() || self.room.shown().is_some() {
+            self.room.toggle(open.as_ref());
+            self.after_room();
+        } else if let Some(id) = self.room.theirs().map(|t| t.id.clone()) {
+            if let Some(request) = self.machine.open_from_room(&id) {
+                self.after(Some(request));
+            }
+        }
+    }
+
+    /// The words of the room's button while it opens somebody else's.
+    #[func]
+    fn open_theirs_words() -> GString {
+        GString::from(RoomCode::OpenTheirs.wording())
+    }
+
+    /// The question that the room is to be told is open here; "" for none.
+    #[func]
+    fn shown_question(&self) -> GString {
+        GString::from(self.room.shown().map_or("", |id| id.as_str()))
+    }
+
+    /// Said beside the verdicts in a room; "" outside one.
+    #[func]
+    fn recorded_words(&self) -> GString {
+        let words = self.room.room().map(|_| RoomCode::Recorded.wording());
+        GString::from(words.unwrap_or_default())
+    }
+
+    #[func]
+    fn _ask_for_theirs(&mut self) {
+        while let Some(request) = self.room.ask() {
+            if self.send(self.room_http.clone(), &request) {
+                return;
+            }
+            self.room.answered(0, "");
+        }
+        self.after_room();
+    }
+
+    #[func]
+    fn _room_answered(
+        &mut self,
+        result: i64,
+        status: i64,
+        _headers: PackedStringArray,
+        body: PackedByteArray,
+    ) {
+        let (status, text) = whole(result, status, &body);
+        self.room.answered(status, &text);
+        self.after_room();
+    }
+
+    /// Something about the room has changed: marks what is open, asks for what is not known yet and
+    /// tells the page.
+    fn after_room(&mut self) {
+        // Where there is no such feature nothing is asked for, whatever the room says.
+        let there = *self.machine.state() != State::Absent;
+        let wanted = there && self.room.wants_to_ask();
+        if wanted && self.settling.is_inside_tree() && self.settling.is_stopped() {
+            self.settling.start();
+        }
+        let own = self.machine.open_question();
+        let theirs = self.room.question().filter(|_| there);
+        self.mark.set_question(own.or(theirs));
+        self.base_mut().emit_signal("changed", &[]);
     }
 
     // --- the mark --------------------------------------------------------------------
@@ -278,10 +416,7 @@ impl CandidateClient {
         _headers: PackedStringArray,
         body: PackedByteArray,
     ) {
-        // Anything but a whole answer is none: the status of half of one says nothing.
-        let whole = result == i64::from(godot::classes::http_request::Result::SUCCESS.ord());
-        let status = if whole { status } else { 0 };
-        let text = String::from_utf8_lossy(body.as_slice()).into_owned();
+        let (status, text) = whole(result, status, &body);
         let request = self.machine.answered(status, &text);
         self.after(request);
     }
@@ -305,17 +440,17 @@ impl CandidateClient {
         }
         let mut next = request;
         while let Some(request) = next {
-            next = if self.send(&request) {
+            next = if self.send(self.http.clone(), &request) {
                 None
             } else {
                 self.machine.answered(0, "")
             };
         }
-        self.mark.set_question(self.machine.open_question());
-        self.base_mut().emit_signal("changed", &[]);
+        self.room.tidy(self.machine.opened());
+        self.after_room();
     }
 
-    fn send(&mut self, request: &Request) -> bool {
+    fn send(&self, mut http: Gd<HttpRequest>, request: &Request) -> bool {
         let Some(auth) = &self.auth else {
             return false;
         };
@@ -332,8 +467,7 @@ impl CandidateClient {
             headers.push("Content-Type: application/json");
             Method::POST
         };
-        let sent = self
-            .http
+        let sent = http
             .request_ex(&url)
             .custom_headers(&headers)
             .method(method)
@@ -341,4 +475,12 @@ impl CandidateClient {
             .done();
         sent == godot::global::Error::OK
     }
+}
+
+/// Status and text of an answer. Anything but a whole one is none: the status of half of one says
+/// nothing.
+fn whole(result: i64, status: i64, body: &PackedByteArray) -> (i64, String) {
+    let whole = result == i64::from(godot::classes::http_request::Result::SUCCESS.ord());
+    let text = String::from_utf8_lossy(body.as_slice()).into_owned();
+    (if whole { status } else { 0 }, text)
 }

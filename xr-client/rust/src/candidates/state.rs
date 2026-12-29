@@ -5,8 +5,8 @@
 
 use visionclaw_candidate::{
     CandidateBlind, CandidateId, CandidateList, CandidateListItem, CandidateReply,
-    CandidateRevealed, ConflictCode, Question, Refusal, RefusalCode, Verdict, VerdictConflict,
-    VerdictRequest,
+    CandidateRevealed, ConflictCode, Question, Refusal, RefusalCode, Token, Verdict,
+    VerdictConflict, VerdictRequest,
 };
 
 /// Where the routes are, under the server's origin.
@@ -124,6 +124,9 @@ pub struct Machine {
     items: Vec<CandidateListItem>,
     more: bool,
     at: usize,
+    /// A question opened from the room that is not in the list as far as it was read. The wearer
+    /// keeps their place in the list meanwhile.
+    visiting: Option<CandidateId>,
     awaited: Option<Awaited>,
     said: Option<Said>,
 }
@@ -135,6 +138,7 @@ impl Default for Machine {
             items: Vec::new(),
             more: false,
             at: 0,
+            visiting: None,
             awaited: None,
             said: None,
         }
@@ -172,12 +176,33 @@ impl Machine {
         self.may_move() && (self.at + 1 < self.items.len() || (self.more && self.item().is_some()))
     }
 
+    /// Whether what is shown is not the question of the list that the wearer is at.
+    pub fn is_visiting(&self) -> bool {
+        self.visiting.is_some()
+    }
+
+    /// The question that the wearer has opened: also while it is asked for, cannot be shown, or a
+    /// verdict on it is on its way.
+    pub fn opened(&self) -> Option<&CandidateId> {
+        if let Some(open) = self.open() {
+            return Some(&open.id);
+        }
+        match (&self.awaited, &self.state) {
+            (Some(Awaited::Question(id)), _) => Some(id),
+            (_, State::Unavailable(_)) => {
+                let listed = self.item().map(|item| &item.id);
+                self.visiting.as_ref().or(listed)
+            }
+            _ => None,
+        }
+    }
+
     /// The question that is open, and so marked on its nodes.
     pub fn open_question(&self) -> Option<&Question> {
         self.open().map(|open| &open.question)
     }
 
-    fn open(&self) -> Option<&CandidateBlind> {
+    pub fn open(&self) -> Option<&CandidateBlind> {
         match &self.state {
             State::Absent | State::Unavailable(_) | State::List => None,
             State::Blind(blind) | State::Conflict(blind) => Some(blind),
@@ -194,7 +219,7 @@ impl Machine {
     fn may_move(&self) -> bool {
         match self.state {
             State::Absent | State::Pending { .. } => false,
-            State::Unavailable(_) => !self.items.is_empty(),
+            State::Unavailable(_) => !self.items.is_empty() || self.is_visiting(),
             _ => true,
         }
     }
@@ -231,6 +256,7 @@ impl Machine {
         }
         self.at = if forward { self.at + 1 } else { self.at - 1 };
         self.state = State::List;
+        self.visiting = None;
         self.awaited = None;
         if opened {
             self.open_item()
@@ -249,10 +275,27 @@ impl Machine {
         Some(self.ask_question(id))
     }
 
+    /// Opens the question `id`, which somebody shows the room. Not from a question that is open,
+    /// nor while the list is on its way.
+    pub fn open_from_room(&mut self, id: &CandidateId) -> Option<Request> {
+        let free = matches!(self.state, State::List | State::Unavailable(_));
+        if !free || self.awaited.is_some() {
+            return None;
+        }
+        self.state = State::List;
+        self.said = None;
+        match self.items.iter().position(|item| item.id == *id) {
+            Some(at) => (self.at, self.visiting) = (at, None),
+            None => self.visiting = Some(id.clone()),
+        }
+        Some(self.ask_question(id.clone()))
+    }
+
     /// Back to the list. Not while a verdict is on its way.
     pub fn close(&mut self) {
         if self.may_move() {
             self.state = State::List;
+            self.visiting = None;
             self.awaited = None;
             self.said = None;
         }
@@ -271,11 +314,9 @@ impl Machine {
         if self.state == State::List {
             self.said = None;
         }
-        Some(match self.item() {
-            Some(item) => {
-                let id = item.id.clone();
-                self.ask_question(id)
-            }
+        let listed = self.item().map(|item| item.id.clone());
+        Some(match self.visiting.clone().or(listed) {
+            Some(id) => self.ask_question(id),
             None => self.ask_list(),
         })
     }
@@ -291,7 +332,8 @@ impl Machine {
     }
 
     /// Sends the wearer's verdict on the open question: the first, or a revision after it.
-    pub fn give(&mut self, verdict: Verdict) -> Option<Request> {
+    /// `room`: the shared room the wearer is in, which the server checks.
+    pub fn give(&mut self, verdict: Verdict, room: Option<&Token>) -> Option<Request> {
         let revision = !self.first_verdict()?;
         let (on, open) = match std::mem::replace(&mut self.state, State::List) {
             State::Blind(blind) | State::Conflict(blind) => (Judged::First(blind.clone()), blind),
@@ -308,8 +350,7 @@ impl Machine {
             verdict,
             basis: open.basis,
             revision,
-            // Not told: which question is open is not shared with a room yet (ADR-2282, point 7).
-            room: None,
+            room: room.cloned(),
         };
         self.state = State::Pending { on, verdict };
         self.said = None;
@@ -461,6 +502,7 @@ impl Machine {
             self.at = i.min(self.items.len().saturating_sub(1));
         }
         self.state = State::List;
+        self.visiting = None;
         self.said = Some(Said::Gone);
     }
 }
@@ -491,6 +533,15 @@ fn shown(id: &CandidateId, text: &str) -> Option<State> {
         }
     };
     (about == *id).then_some(state)
+}
+
+/// What a reply about `id` asks, and nothing else of it; `None` if it is not one.
+pub fn asked_in(id: &CandidateId, text: &str) -> Option<Question> {
+    match shown(id, text)? {
+        State::Blind(blind) => Some(blind.question),
+        State::Revealed(revealed) => Some(revealed.0.candidate.question),
+        _ => None,
+    }
 }
 
 fn is_a_list(text: &str) -> bool {

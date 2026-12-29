@@ -125,6 +125,51 @@ func test_it_goes_with_the_connection() -> void:
 	await _free(_scene)
 
 
+# What the room is told and what it says, through the scene (ADR-2282, point 7).
+func test_the_room_is_told_through_the_scene_and_its_questions_are_marked() -> void:
+	await _start()
+	var urn: String = _scene._room_urn
+	_scene._on_roster_complete()
+	_ask()
+	_frame()
+	var page: Node = _scene.hud.candidates
+	assert_eq(page.room.text, "Show in the room", urn)
+	page.room.pressed.emit()
+	assert_ne(_client.shown_question(), "")
+	_scene._on_presence_connection_changed(false)
+	assert_eq(_client.shown_question(), "", "a lost connection takes it back")
+	assert_false(page.room.visible)
+	_client.close()
+	assert_false(_mark.visible)
+
+	_scene._on_roster_complete()
+	var replies: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(
+			ProjectSettings.globalize_path("res://").path_join("../tests/candidate-replies.json")))
+	var theirs: Dictionary = replies["blind"][0]
+	_scene._on_participants_changed(JSON.stringify([{"did": "did:nostr:" + "b".repeat(64),
+			"name": "Ben", "surface": "desk", "candidate": theirs["id"]}]))
+	_client._ask_for_theirs()
+	var text: String = JSON.stringify(theirs).replace(".0,", ",").replace(".0}", "}")
+	_client._room_answered(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), text.to_utf8_buffer())
+	_frame()
+	assert_true(_mark.visible, "somebody else's is marked while none is open here")
+	assert_eq(_glyphs(2).size(), 1)
+	_scene._on_participants_changed("[]")
+	assert_false(_mark.visible)
+	assert_false(_mark.is_physics_processing())
+	await _free(_scene)
+
+
+func test_it_is_drawn_over_the_titles_and_under_what_is_held() -> void:
+	const TextBatch := preload("res://scripts/text_batch.gd")
+	await _start()
+	var order: int = (_mark.material_override as Material).render_priority
+	assert_gt(order, TextBatch.PRIORITY)
+	assert_gt(order, TextBatch.PRIORITY_OVER_ROUTE)
+	assert_lt(order, _scene.HELD_RENDER_PRIORITY)
+	await _free(_scene)
+
+
 # --- the page, by a ray and by a bare hand (ADR-2242) ---------------------------------------
 
 # Rest, then a press on `c`, then rest.
