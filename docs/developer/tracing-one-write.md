@@ -4,7 +4,7 @@ This is the debug playbook for the question "my agent's write did not show up; w
 
 Read at: VisionClaw `main` HEAD `93f38c6`. All `file:line` references were resolved from `git show HEAD:<path>`. Nothing here was executed against a running stack: commands are given as I would run them and each is marked **verified in code** (the string, route or flag exists at the cited line) or **UNVERIFIED** (I could not confirm it from the code or docs). A log line quoted below is the exact source string; whether your log level prints it is for you to check.
 
-Environment notes: the container is `visionclaw_container` (dev profile, port 4000) or `visionclaw_prod_container` (prod profile, port 3001) per `docker-compose.unified.yml:49,228,215,304`. From inside the agentbox workspace container `docker exec` may be refused (read-only Docker proxy under role isolation); use `docker logs` there and run `docker exec` from the host shell.
+Environment notes: the container is `visionclaw_container` (dev profile, port 4000) or `visionclaw_prod_container` (prod profile, port 3001) per `docker-compose.unified.yml:49,228,215,304`. Run the `docker` commands from the host shell: a Stratum workspace has no Docker socket.
 
 ## Which write
 
@@ -14,23 +14,21 @@ Environment notes: the container is `visionclaw_container` (dev profile, port 40
 
 | Door | Entry | What it carries | Where it ends in VisionClaw |
 |------|-------|-----------------|-----------------------------|
-| A. Roster poll (live) | VisionClaw polls the MCP hub on `MCP_HOST:9500` every 2 s | Agent list (id, type, status, load) | `GraphStateActor.bots_graph_data` |
+| A. Roster poll (off unless `MCP_HOST` is set) | VisionClaw polls the MCP hub on `MCP_HOST:9500` every 2 s | Agent list (id, type, status, load) | `GraphStateActor.bots_graph_data` |
 | B. REST | `POST /api/bots/update` (also `POST /api/bots/data`) | Agent nodes in JSON | **A process-static `BOTS_GRAPH` only, never the actor tree** (see layer 4) |
-| C. Agent-action stream | agentbox pushes `notifications/agent_action` to `/wss/agent-events` | One action per frame | In-process hub, then `AgentBeamActor`, then a `0x23` binary frame to clients |
+| C. Agent-action stream | An external agent runtime (or the [dev driver](../how-to/operations/agent-beams-dev-driver.md)) pushes `notifications/agent_action` to `/wss/agent-events` | One action per frame | In-process hub, then `AgentBeamActor`, then a `0x23` binary frame to clients |
 
 Layers 5 (CUDA `SimParams`) and 6 (binary position frame) are on the path of any change that reaches the physics graph. I could not verify that a roster write (door A or B) ever reaches the GPU graph; see the note in layer 5.
 
 ---
 
-## Layer 1. Nix and compose
+## Layer 1. Processes and compose
 
 Question answered: are the processes that should be running actually up and healthy?
 
-The agentbox side (MCP hub, management API) is built from a Nix flake into the agentbox image and supervised there; VisionClaw is a compose service. Per the workspace notes:
+VisionClaw is a compose service. The MCP hub and the Management API are external: this playbook was written when Agentbox ran them, Agentbox was retired on 19 December 2026, and Stratum provides neither. Doors A and C therefore carry nothing unless you run a service that speaks these contracts; check that service with its own tools.
 
 ```
-supervisorctl status          # agentbox services (run inside the agentbox container)
-claude-flow doctor            # agentbox diagnostics
 ./scripts/launch.sh status    # VisionClaw container status (host shell; launch.sh:1433 -> show_status)
 ./scripts/launch.sh logs      # follows VisionClaw logs (launch.sh:1399 -> show_logs)
 docker ps --format '{{.Names}}\t{{.Status}}' | grep -E 'visionclaw|agent'
@@ -43,8 +41,6 @@ curl -fsS http://localhost:3001/readyz            # prod; healthcheck at docker-
 - Dev start period is 300 s (`docker-compose.unified.yml:219`); a container marked `starting` for that long is not a failure.
 
 Failure signature: container `unhealthy` or restarting; `/api/health` connection refused; `MCP_HOST` unresolvable from the VisionClaw network (compare with `docker network inspect visionclaw_network`). A wrong `MCP_HOST` shows up at layer 2, not here, so this layer only tells you the processes exist.
-
-UNVERIFIED: the Nix derivation names and the agentbox supervisord program names. I did not read `flake.nix`; treat `supervisorctl status` output as the authority.
 
 ## Layer 2. MCP hub
 

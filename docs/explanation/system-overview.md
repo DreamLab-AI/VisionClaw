@@ -217,8 +217,8 @@ tiers; the cryptographic primitive is the coordination primitive.
 - **Nostr relay** — the event transport. Governance events (the Agent Control
   Surface, kinds 31400–31405) and session/project digests (kinds 30840/30841)
   flow across it.
-- **Agent runtime** — external to VisionClaw. Agentbox was retired on
-  19 December 2026; Stratum is the current runtime.
+- **Agent runtime** — external to VisionClaw.
+  [Stratum](https://github.com/DreamLab-AI/stratum) is the current one.
 - **DreamLab forum** — the human governance surface where agents publish control
   panels and humans approve or reject signed actions.
 

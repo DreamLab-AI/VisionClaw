@@ -1,8 +1,8 @@
 # VisionClaw — Coordination Engineering at Scale
 
-> Agentbox was retired on 19 December 2026. **Stratum is the current agent runtime.** Where this page names Agentbox, read it as the former runtime. `urn:agentbox:*` stays as a historical wire grammar, which the code still parses.
+> **Updated 2026-12-29.** [Stratum](https://github.com/DreamLab-AI/stratum) is the agent runtime. It replaced Agentbox, which was retired on 19 December 2026. Stratum and VisionClaw are not yet paired node to node ([Subsystems](subsystems.md#the-agent-runtime)); where the coordination below needs that link, it is a design and not a running service.
 
-VisionClaw is the distributed coordination platform that emerges when VisionClaw, Agentbox, the Nostr+Solid protocol layer, and the DreamLab forum mesh together. No single repository *is* VisionClaw — it is the coordination layer binding five independent systems into a platform for solving hard problems with distributed human and AI intelligence.
+VisionClaw is the distributed coordination platform that emerges when VisionClaw, Stratum, the Nostr+Solid protocol layer, and the DreamLab forum mesh together. No single repository *is* VisionClaw — it is the coordination layer binding five independent systems into a platform for solving hard problems with distributed human and AI intelligence.
 
 ## The Problem
 
@@ -36,11 +36,11 @@ flowchart TB
         MCP_VC["7 MCP Ontology Tools"]
     end
 
-    subgraph AB["Agentbox — Harness Engineering"]
-        AGENTS["88 Agent Skills\n(manifest-driven)"]
-        NIX["Reproducible Runtime\n(Nix flakes)"]
-        TOOLS["180+ MCP Tools\n(browser, 3D, media, data)"]
-        PRIV["Privacy Filter\n(PII redaction)"]
+    subgraph AB["Stratum — Agent Runtime"]
+        AGENTS["Agent Workspaces\n(claude, codex, agy, opencode)"]
+        NIX["Isolated Jobs\n(rootless, no network)"]
+        TOOLS["Skills and MCP Hub\n(credentials stay on the host)"]
+        PRIV["Member Pods and Keys\n(node signer)"]
     end
 
     subgraph PROTO["Protocol Infrastructure"]
@@ -60,7 +60,7 @@ flowchart TB
     PROTO <--> VF
     EDGE <--> VF
 
-    VC <-.->|"Broker Bridge\ngraph-state ingress\ngit enrichment"| AB
+    VC -.-|"authoring in workspaces\n(pairing not built yet)"| AB
     PROTO -->|"kit crates"| EDGE
     SPR -->|"dep"| NRF
     SPR -->|"dep"| AB
@@ -95,15 +95,15 @@ The shared semantic substrate where humans and agents reason together. VisionCla
 - **Judgment Broker** — the human-in-the-loop governance surface. Agents publish control panels (kind 31400); humans approve/reject via signed Nostr events (kind 31403).
 - **W3C PROV-O provenance** — every reasoning chain reified as queryable RDF in an append-only graph. Agents can SPARQL-query "who asserted this, when, with what evidence."
 
-### Agentbox — Harness Engineering
+### Stratum — Agent Runtime
 
-The reproducible, hardened runtime for sovereign AI agents. Agentbox provides the container, the tools, the identity, and the privacy guarantees. Its unique contribution:
+A self-hosted, multi-tenant node for people and their agents. Its [capabilities](https://github.com/DreamLab-AI/stratum/blob/main/docs/capabilities.md) are listed in its own repository, and its [status ledger](https://github.com/DreamLab-AI/stratum/blob/main/docs/status.md) says how far each has been run. Its contribution:
 
-- **Manifest-driven reproducibility** — one `agentbox.toml`, one Nix flake, byte-for-byte identical containers. No `npm install` at runtime.
-- **Sovereign data stack** — every agent action is stamped with a `did:nostr` identity and stored in an embedded Solid pod. The agent owns its data cryptographically.
-- **Five-slot adapter architecture** — swap between standalone (SQLite, local JSONL) and federated (PostgreSQL pgvector, VisionClaw beads) by editing TOML. No recompilation.
-- **Privacy filter** — every persistent write passes through a 1.5B-parameter MoE model that redacts PII before it reaches storage.
-- **180+ tools** — browser automation, 3D modelling, geospatial analysis, media processing, data science — all delivered as Nix packages, gated by manifest flags.
+- **A private workspace per member** — a persistent terminal session in its own container, with a read-only root and no network interface, and four coding harnesses ready to use.
+- **One profile, every harness** — a single TOML document declares the MCP servers, hooks, settings and instructions a workspace gets.
+- **Data under the member's key** — each member has a Solid pod, and an application reads or writes only the folders that member's signed grant names.
+- **Isolated jobs** — approved images run on a separate rootless daemon with no network and reach a pod only through a socket opened for that run.
+- **Models on a budget** — a gateway keeps API keys on the host, asks consent for remote routes and meters use per member. It does not inspect or redact what a request contains.
 
 ### Protocol Infrastructure — Identity and Provenance
 
@@ -119,6 +119,8 @@ The user-facing surface: React marketing site, Leptos WASM forum, and five Cloud
 
 ## Coordination Topology
 
+This diagram records the topology as it ran with Agentbox until 19 December 2026. The edge and VisionClaw boxes are still current; the agent container, its tunnel and the edges to them are gone and have no one-to-one replacement. Stratum's own topology is in [its documentation](https://github.com/DreamLab-AI/stratum/blob/main/docs/diagrams/README.md).
+
 ```mermaid
 flowchart LR
     subgraph SITE["dreamlab-ai.com (Cloudflare Edge)"]
@@ -133,14 +135,14 @@ flowchart LR
         PHYSICS["ForceComputeActor\n(60Hz CUDA)"]
     end
 
-    subgraph AB_HOST["Agentbox (Agent Container)"]
+    subgraph AB_HOST["Agentbox (retired 19 December 2026)"]
         NB["Nostr Bridge\n(relay subscriber)"]
         SP["Solid Pod Server\n(:8484, alpha.15)"]
         MA["Management API\n(:9090, 88 skills)"]
     end
 
-    subgraph TUNNEL["Cloudflare Tunnel"]
-        CFT["cloudflared-pod\n→ agentbox:8484"]
+    subgraph TUNNEL["Cloudflare Tunnel (retired with it)"]
+        CFT["cloudflared-pod\n→ pod server"]
     end
 
     RW <-->|"NIP-42 AUTH\ngovernance kinds\n31400-31405"| SNA
@@ -165,17 +167,17 @@ flowchart LR
 | 30001 | VisionClaw | Provenance beads (content-addressed) |
 | 30910-30916 | Forum admins | Moderation (ban, mute, warning, report) |
 | 31400-31405 | Registered agents | Agent Control Surface (panel, state, action, response) |
-| 38000-38099 | Agentbox agents | Agent intent, job estimates, settlements |
-| 38410-38415 | Agentbox colloquy | Knowledge units, confirmations, flags, supersessions, graduations, tooling-gap signals (ADR-2085; moved from 38100-38105 by agentbox ADR-2105, graduation 38104 to 38414). Agentbox and the forum only — deliberately not federated to VisionClaw, and declared `not-federated` in `schema/federation-kinds.json` so the refusal is recorded rather than absent. |
+| 38000-38099 | Registered agents and the forum | Agent intent, job estimates, settlements |
+| 38410-38415 | Colloquy | Knowledge units, confirmations, flags, supersessions, graduations, tooling-gap signals. The producer ran in Agentbox and was retired with it. Deliberately not federated to VisionClaw, and declared `not-federated` in [`federation-kinds.json`](../../src/uri/federation-kinds.json) so the refusal is recorded rather than absent. |
 
 ### Two-Tier Pod Architecture
 
 | Tier | Host | Storage | Git | Provisioning | Identity |
 |---|---|---|---|---|---|
 | **CF Workers** | Cloudflare edge | R2 + KV | No (runtime limitation) | Auto at registration | Same `did:nostr` |
-| **Native (Agentbox)** | Docker + CF Tunnel | Host filesystem | Yes (`/_git/<pk>/`) | Admin PSK via auth-worker | Same `did:nostr` |
+| **Native (Stratum)** | A pod server behind the node's gate | Host volume | Not established here | On admission of an invited member | Same `did:nostr` |
 
-Both tiers verify NIP-98 independently. Same passkey-derived keypair authenticates to both. No shared session store, no token exchange. The identity is portable because the cryptographic primitive is portable.
+Both tiers verify NIP-98 independently. One `did:nostr` keypair can authenticate to both. No shared session store, no token exchange. The identity is portable because the cryptographic primitive is portable.
 
 ## Scaling Model
 
@@ -183,31 +185,31 @@ VisionClaw scales along three axes simultaneously:
 
 ### Token Efficiency (Single Operator)
 
-One agentbox in standalone mode. Local SQLite beads, local Solid pod, local JSONL events. 88 skills available, 180+ tools, privacy filter active. A single operator solving tasks with AI agents — token-efficient because the agent has sovereign tools, persistent memory, and doesn't need to rediscover context each session.
+One Stratum node with a single member. A single operator solving tasks with AI agents — token-efficient because the agent keeps its tools, a persistent session and its own memory, and doesn't need to rediscover context each session.
 
-**Cost profile:** One API key. One container. Minutes to deploy.
+**Cost profile:** One Linux host and the model accounts you choose.
 
 ### Governed Collaboration (Team)
 
-VisionClaw + forum + agentbox on a shared relay mesh. The ontology provides shared vocabulary. The Judgment Broker provides human oversight. Agents publish control panels; humans approve actions. Every mutation passes through a GitHub PR. Every agent decision traces back through provenance beads.
+VisionClaw + forum + a Stratum node. The ontology provides shared vocabulary. The Judgment Broker provides human oversight. Agents publish control panels; humans approve actions. Every mutation passes through a GitHub PR. Every agent decision traces back through provenance beads.
 
-**Cost profile:** One GPU host (VisionClaw), one agent container (agentbox), Cloudflare Workers (forum). 50-person team validated at DreamLab.
+**Cost profile:** One GPU host (VisionClaw), one agent node (Stratum), Cloudflare Workers (forum). Drawn for a team of about 50; no measurement at that size is recorded in this repository.
 
 ### Federated Intelligence (Enterprise / Cross-Organisation)
 
-Multiple agentbox instances federated via the Nostr relay mesh. Governance event kinds (31400-31405) propagate across substrates. Each node is independently hardened (Nix reproducible, read-only filesystem, capability-dropped, seccomp-profiled). Nodes trust each other via `did:nostr` identity verification, not network topology.
+Several Stratum nodes that exchange gift-wrapped Nostr messages through a relay. A node accepts messages only from peers its administrator introduced, and trust can be withdrawn. Governance event kinds (31400-31405) travel through the forum relay. Nodes trust each other via `did:nostr` identity verification, not network topology.
 
 **Cost profile:** Horizontal. Add nodes. Each node is sovereign — it owns its data, controls its agents, sets its trust thresholds. The mesh coordinates; no node controls.
 
 ```mermaid
 flowchart TB
     subgraph SINGLE["Single Operator"]
-        AB1["Agentbox\n(standalone)"]
+        AB1["Stratum node\n(one member)"]
     end
 
     subgraph TEAM["Team (50 people)"]
         VC1["VisionClaw\n(shared ontology)"]
-        AB2["Agentbox\n(agent pool)"]
+        AB2["Stratum node\n(members)"]
         FORUM1["Forum\n(governance UI)"]
         VC1 <--> AB2
         VC1 <--> FORUM1
@@ -216,14 +218,14 @@ flowchart TB
     subgraph ENTERPRISE["Federated Enterprise"]
         subgraph ORG_A["Organisation A"]
             VC_A["VisionClaw"]
-            AB_A["Agentbox ×N"]
+            AB_A["Stratum ×N"]
         end
         subgraph ORG_B["Organisation B"]
             VC_B["VisionClaw"]
-            AB_B["Agentbox ×N"]
+            AB_B["Stratum ×N"]
         end
         subgraph ORG_C["Organisation C"]
-            AB_C["Agentbox ×N"]
+            AB_C["Stratum ×N"]
         end
         ORG_A <-->|"relay mesh\ndid:nostr trust"| ORG_B
         ORG_B <-->|"relay mesh\ndid:nostr trust"| ORG_C
@@ -242,7 +244,7 @@ flowchart TB
 
 ### Platform Agnostic
 
-solid-pod-rs compiles to both native Rust (Tokio) and WASM (Cloudflare Workers). The same crate powers edge pods on R2 and native pods on host filesystems. Agents run in Nix containers on any Linux host. The forum runs on CF Workers. VisionClaw runs on any CUDA-capable machine. No vendor lock-in at any layer.
+solid-pod-rs compiles to both native Rust (Tokio) and WASM (Cloudflare Workers). The same crate powers edge pods on R2 and native pods on host filesystems. Agents run in Stratum workspaces on a Linux host. The forum runs on CF Workers. VisionClaw runs on any CUDA-capable machine. No vendor lock-in at any layer.
 
 ### Self-Sovereign Data
 
@@ -261,7 +263,7 @@ The Judgment Broker isn't a bottleneck — it's a filter that lets everything el
 | Repository | Role | Key Technology |
 |---|---|---|
 | [VisionClaw](https://github.com/DreamLab-AI/VisionClaw) | Knowledge engineering substrate | OWL 2 EL, 92 CUDA kernels, multi-user XR, 7 MCP tools |
-| Agentbox (a private repository since 19 December 2026; its public successor is [Stratum](https://github.com/DreamLab-AI/stratum)) | Harness engineering runtime | Nix flakes, 88 skills, 180+ tools, sovereign Solid pods |
+| [Stratum](https://github.com/DreamLab-AI/stratum) | Agent runtime | Rust, Docker, member Solid pods, isolated jobs, coding workspaces |
 | [solid-pod-rs](https://github.com/DreamLab-AI/solid-pod-rs) | Cryptographic foundation | JSS Rust port, DID:Nostr, WAC, Web Ledgers, HTTP 402 |
 | [nostr-rust-forum](https://github.com/DreamLab-AI/nostr-rust-forum) | Forum kit | 11 crates, passkey auth, governance event routing |
 | [dreamlab-ai-website](https://github.com/DreamLab-AI/dreamlab-ai-website) | Branded deployment | React SPA, WASM forum, operator overlay |
@@ -275,7 +277,7 @@ The following Wardley map positions VisionClaw's components along the value chai
 Key observations:
 
 - **Identity and provenance** sit in the custom-built zone — `did:nostr` and content-addressed beads are novel protocol primitives, not yet commoditised.
-- **Agent runtime** (Agentbox) occupies the product space — reproducible containers and tool orchestration are maturing but not yet commodity.
+- **Agent runtime** (Agentbox when the map was drawn, Stratum now) occupies the product space — reproducible containers and tool orchestration are maturing but not yet commodity.
 - **GPU compute and relay infrastructure** are approaching commodity — CUDA kernels and WebSocket relays are well-understood engineering, differentiated only by domain-specific application.
 - **The coordination layer** (VisionClaw itself) is genesis — no existing platform combines formal reasoning, sovereign identity, and agent governance at this architectural level.
 

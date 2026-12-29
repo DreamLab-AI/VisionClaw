@@ -18,6 +18,8 @@ lineage: DATA-authority-erasure "No estate-wide erasure design" and "deleteAgent
 
 # ADR-2102 — Orchestrate subject erasure across all five stores, and give the append-only provenance graph a redaction mechanism
 
+> **Current state, 2026-12-29.** **Do not wait for "agentbox ADR-2060 landing its RuVector-side tombstone" (a review trigger above).** Agentbox was retired on 19 December 2026, so that paired record cannot land. The memory store's side of erasure is an open row in Stratum's [D13 table](https://github.com/DreamLab-AI/stratum/blob/main/docs/design/ADR.md). The other triggers stand, and nothing here changes the decision.
+
 ## Context
 
 Diagram **VC-22.10** (`22-data-authority-provenance-erasure.md:422`) records that no

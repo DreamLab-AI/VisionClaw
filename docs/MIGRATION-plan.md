@@ -3,6 +3,7 @@
 **Cut date:** 2026-08-31
 **Scope:** two repos — this repo (`/home/devuser/workspace/project`) and the vendored `agentbox/` tree.
 **Status:** EXECUTED 2026-08-31 (ADR-2001). §2 is kept as the historical record of the cut; the §4 redirect table remains the authority for repointing legacy citations.
+**Note, 2026-12-29:** the `agentbox/` tree is no longer in this repository. It was removed when that runtime was retired in December 2026, so the "Repo B" commands and paths below cannot be run or followed, and the rollback in §6 applies to this repository only.
 
 ## 1. Rationale
 

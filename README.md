@@ -136,7 +136,7 @@ Provenance records and their query endpoints make attribution inspectable on imp
 
 ## Stratum is the agent runtime
 
-[Stratum](https://github.com/DreamLab-AI/stratum) runs the agent workspaces this project uses. This repository pins it as the `stratum-node/` submodule, at release `v0.1.0-alpha.30`, for reference and for checks that read its shipped profiles (`STRATUM_SDK=stratum-node`). Nothing in the build reads it, so a plain clone builds without it. It replaced the `agentbox/` submodule on 23 December 2026; Agentbox is now a private repository.
+[Stratum](https://github.com/DreamLab-AI/stratum) runs the agent workspaces this project uses. This repository pins it as the `stratum-node/` submodule, at release `v0.1.0-alpha.30`, for reference and for checks that read its shipped profiles (`STRATUM_SDK=stratum-node`). Nothing in the build reads it, so a plain clone builds without it. It replaced the submodule of the former runtime, Agentbox, which is retired.
 
 ```sh
 git submodule update --init stratum-node
@@ -189,7 +189,7 @@ The [work register](docs/TODO-unified.md), [known issues](docs/KNOWN_ISSUES.md) 
 | Sibling | Relationship |
 |---|---|
 | [VisionFlow](https://github.com/DreamLab-AI/VisionFlow) | Ecosystem canon, compatibility matrix and cross-repo diagrams |
-| [Stratum](https://github.com/DreamLab-AI/stratum) (`0.1.0-alpha.31`, submodule pinned at `alpha.30`) | Sovereign multi-tenant agent runtime and coding workspaces (replaced private `agentbox` in December 2026) |
+| [Stratum](https://github.com/DreamLab-AI/stratum) (`0.1.0-alpha.31`, submodule pinned at `alpha.30`) | Sovereign multi-tenant agent runtime and coding workspaces |
 | [Ontomark](https://github.com/DreamLab-AI/ontomark) (`0.17.2`) | Shared Markdown-to-RDF compiler, reasoner and `rdfs-certificate` crate |
 | [Codescape](https://github.com/DreamLab-AI/codescape) | Separate 3D code-graph sibling mounted as the `codescape/` submodule, sharing `visionclaw-wire` and CUDA PTX |
 | [nostr-rust-forum](https://github.com/DreamLab-AI/nostr-rust-forum) (`1.0.0-beta.29`) | Communication and signed governance event contract (`31400`–`31405`) |

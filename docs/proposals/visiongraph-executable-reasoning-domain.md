@@ -3,8 +3,8 @@
 **Date**: 2026-10-05
 **Status**: Proposed
 **Bounded Context**: Ontology Reasoning & Integrity — deciding, for one corpus generation, what is *entailed*, what is *contradicted* and what is merely *not asserted*, and refusing proposals that make the corpus unsatisfiable
-**Placement**: `docs/archive/ddd/` is the frozen pre-consolidation corpus and is not authority; the DDD series continues here beside its PRD (agentbox precedent: `agentbox/docs/proposals/sovereign-system-one-domain.md`). The compliance surface is [`docs/VAULT-corpus-format.md`](../VAULT-corpus-format.md); the decisions are ADR-2124–ADR-2128 and agentbox ADR-2129.
-**Cross-references**: [PRD-029](./visiongraph-executable-reasoning.md) (the product case), DDD-020 (Agentbox, private: `docs/archive/ddd/DDD-020-semantic-integrity-provenance-domain.md`) (agentbox archive; rationale, not authority) (integrity and provenance; its I07 "consistency ≠ integrity" is consumed here, not redefined), [`ddd-semantic-pipeline.md`](../explanation/ddd-semantic-pipeline.md) (ingest → parse → reason → store; this context refines its *reason* stage), ADR-2116 (proposals are forum ActionRequests), ADR-2113 (one corpus parser and build).
+**Placement**: `docs/archive/ddd/` is the frozen pre-consolidation corpus and is not authority; the DDD series continues here beside its PRD. The compliance surface is [`docs/VAULT-corpus-format.md`](../VAULT-corpus-format.md); the decisions are ADR-2124–ADR-2128. A further record, ADR-2129 of the former runtime Agentbox, lapsed when that was retired on 19 December 2026.
+**Cross-references**: [PRD-029](./visiongraph-executable-reasoning.md) (the product case), DDD-020 (from the retired Agentbox; rationale, not authority) (integrity and provenance; its I07 "consistency ≠ integrity" is consumed here, not redefined), [`ddd-semantic-pipeline.md`](../explanation/ddd-semantic-pipeline.md) (ingest → parse → reason → store; this context refines its *reason* stage), ADR-2116 (proposals are forum ActionRequests), ADR-2113 (one corpus parser and build).
 
 ---
 
@@ -73,7 +73,7 @@ consumes the validator; it never replaces it.
 
 - **Upstream, conformist:** Corpus Authoring (`vault-core::parse`, `vocabulary.yaml`). This context accepts the parser's model and adds no second parser (VAULT Invariant 2).
 - **Partnership:** Semantic Integrity (DDD-020). Conflict detection runs first; consistency second; ACSP governance third. None substitutes for another.
-- **Downstream, published language:** VisionClaw graph (inferred edges tagged `inferred`), agent ontology surface (GroundedAnswer), the Loom (version IRI), agentbox `ontology-augment` (silent / contradicted / degraded).
+- **Downstream, published language:** VisionClaw graph (inferred edges tagged `inferred`), agent ontology surface (GroundedAnswer), the Loom (version IRI), and an agent-side grounding skill (silent / contradicted / degraded).
 
 ## Invariants summary
 

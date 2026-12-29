@@ -431,7 +431,7 @@ override: VisionClaw ignores `VISIONCLAW_JEV_ALLOW_CLOUD`.
 
 With `STRATUM_DECISIONS=external` (the migration default), the shared Compose environment enables `VISIONCLAW_JEV=1` and merges the estate's
 common System One block (`x-system-one-environment`, the same settings every estate
-repo's dotenv carries): `AGENTBOX_SYSTEM_ONE_PROXY=1`, no endpoint (set `AGENTBOX_SYSTEM_ONE_ENDPOINT` to your own), model `jev-latest`, `AGENTBOX_SYSTEM_ONE_BACKEND_LOCAL=0`. With those
+repo's dotenv carries): `AGENTBOX_SYSTEM_ONE_PROXY=1`, no endpoint (set `AGENTBOX_SYSTEM_ONE_ENDPOINT` to your own), model `jev-latest`, `AGENTBOX_SYSTEM_ONE_BACKEND_LOCAL=0`. The `AGENTBOX_` prefix is a legacy name that the code still reads; it does not refer to a running service. With those
 defaults every VisionClaw item takes its non-judge fallback. To run them, set the
 endpoint of a backend on your own network and declare it local with
 `AGENTBOX_SYSTEM_ONE_BACKEND_LOCAL=1` or `VISIONCLAW_JEV_LOCAL=1`. Declare it only if
@@ -472,7 +472,7 @@ is independent of the review suggestion threshold.
 **Endpoint resolution** (first match wins):
 
 1. `VISIONCLAW_JEV_ENDPOINT` (base URL or full `/v1/systemone` URL), `VISIONCLAW_JEV_MODEL` (default `jev-latest`), and the key read from the environment variable *named* by `VISIONCLAW_JEV_KEY_ENV`. If that variable is named but unset, the endpoint is treated as unavailable (no unauthenticated request is sent). With no key variable named, none is sent;
-2. `AGENTBOX_SYSTEM_ONE_ENDPOINT` (or `AGENTBOX_SKILL_ROUTE_API`) + `AGENTBOX_SYSTEM_ONE_MODEL` (or `AGENTBOX_SKILL_ROUTE_MODEL`) when `AGENTBOX_SYSTEM_ONE_PROXY=1` (the agentbox loopback proxy holds the key; no `Authorization` header is sent);
+2. `AGENTBOX_SYSTEM_ONE_ENDPOINT` (or `AGENTBOX_SKILL_ROUTE_API`) + `AGENTBOX_SYSTEM_ONE_MODEL` (or `AGENTBOX_SKILL_ROUTE_MODEL`) when `AGENTBOX_SYSTEM_ONE_PROXY=1` (the proxy at that endpoint holds the key; no `Authorization` header is sent);
 3. otherwise Jev is unavailable and the path falls back.
 
 Every item needs its backend declared local: `VISIONCLAW_JEV_LOCAL=1` for step 1; that or `AGENTBOX_SYSTEM_ONE_BACKEND_LOCAL=1` for step 2. An endpoint on `typesafe.ai`, or one with no host, is refused.

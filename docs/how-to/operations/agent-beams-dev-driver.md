@@ -3,14 +3,14 @@ title: Embody a swarm and stream agent-action beams (dev driver)
 description: How to register agent nodes in VisionClaw and stream 0x23 AGENT_ACTION beams into every connected client (web and headset) from a script, and which auth realm each step needs.
 category: how-to
 tags: [agents, beams, agent-events, nip98, xr, dev]
-updated-date: 2026-12-22
+updated-date: 2026-12-29
 difficulty-level: intermediate
 ---
 
 # Embody a swarm and stream agent-action beams
 
 Use this when you want to *see* agent activity in the graph (web client or
-headset) without waiting for the agentbox hook pipeline: it registers a swarm
+headset) without a real agent runtime: it registers a swarm
 as agent nodes and streams `agent_action` notifications straight into
 VisionClaw's `/wss/agent-events` ingest. Every connected client receives the
 resulting `0x23 AGENT_ACTION` frames and renders them as beams from the agent
@@ -62,16 +62,11 @@ create, delete, link, transform. `params.message_type` is `35` (`0x23`) and
 - Server: `agent-events: ingest socket open (session_pubkey=…)` in the backend
   log; rejections would log as warnings from `agent_events::ingest`.
 
-## The production path (agentbox hooks)
+## The production path
 
-Real agents do not use this script. Their tool calls are recorded by
-`config/hooks/trajectory-recorder.cjs`, posted to agentbox's
-`POST /v1/agent-events/emit`, and forwarded by
-`management-api/utils/agent-event-ws-subscriber.js` to this same ingest.
-Two defects in that path were fixed on agentbox `main` (`d392bd4c2`) and take
-effect at the next image rebuild: the emit route rejected every numeric id
-(Fastify's type coercion made a `oneOf integer|string` match both branches),
-and the forwarder was never started by `server.js`. There is also no
-`agent_list` provider behind VisionClaw's bots relay, so agent *nodes* only
-exist when something posts them to `/api/bots/update`; the hook path should
-do that for each registered session.
+There is none today. The hooks that recorded real agents' tool calls and forwarded them to this ingest
+belonged to Agentbox, which was retired on 19 December 2026, and no Stratum service sends these
+frames. The ingest itself is unchanged: any program with an editor's key can send to it, in the way
+the table above describes. Agents exist on the roster only when something posts them to
+`/api/bots/update`, or when `MCP_HOST` or `MANAGEMENT_API_HOST` names a service that lists them
+([Subsystems](../../explanation/subsystems.md#the-agent-runtime-contracts)).

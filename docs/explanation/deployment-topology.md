@@ -8,8 +8,6 @@ updated-date: 2026-05-28
 
 # Deployment Topology
 
-> Agentbox was retired on 19 December 2026. **Stratum is the current agent runtime.** Where this page names Agentbox, read it as the former runtime. `urn:agentbox:*` stays as a historical wire grammar, which the code still parses.
-
 VisionClaw runs as a composed set of Docker containers whose arrangement is not accidental — each boundary exists to enforce a specific isolation contract. This document explains what the topology looks like, why the dependency graph is shaped the way it is, and how data moves between services once a request enters the stack. Understanding this structure is prerequisite knowledge for diagnosing startup failures, planning capacity, and reasoning about what breaks when any individual service is unavailable.
 
 The topology is intentionally layered: a reverse proxy sits at the perimeter, stateless compute services sit in the middle tier, and stateful data stores sit at the base. No browser client ever connects directly to a database. No database ever initiates a connection outward. This separation keeps the blast radius of any compromise small and makes TLS termination, auth enforcement, and rate limiting straightforward to apply at a single chokepoint.
@@ -38,7 +36,7 @@ The table below lists every service defined across the compose files. The `profi
 | Service | Port(s) | Role | Profile | depends_on |
 |---------|---------|------|---------|------------|
 | `nginx` | 3001 (HTTP) | Reverse proxy — routes `/api/*` to Actix-web, `/` to Vite; terminates TLS in prod | dev | visionclaw |
-| `visionclaw` | 4000 (HTTP + WS: `/wss`, `/ws/speech`) | Rust Actix-web backend (`visionclaw-server` binary, `visionclaw_container`) — graph API, physics orchestration, WebSocket binary stream. Embeds the Oxigraph RDF triple store in-process (ADR-2004) and SQLite settings; connects out to the agent container's MCP TCP server (:9500). No relational-database dependency | dev, prod | — |
+| `visionclaw` | 4000 (HTTP + WS: `/wss`, `/ws/speech`) | Rust Actix-web backend (`visionclaw-server` binary, `visionclaw_container`) — graph API, physics orchestration, WebSocket binary stream. Embeds the Oxigraph RDF triple store in-process (ADR-2004) and SQLite settings; polls an external MCP TCP server (:9500) only when `MCP_HOST` is set. No relational-database dependency | dev, prod | — |
 | `vite` | 5173 (HTTP), 24678 (WS HMR) | Vite dev server — Three.js/React frontend with Hot Module Replacement | dev | visionclaw |
 | `jss` | 3030 (HTTP), 9090 (Solid WS) | JavaScript Solid Server — Linked Data Platform for per-user RDF pods | all | visionclaw |
 | `solid-pod` | 9090 (HTTP) | Solid pod storage endpoint (separate from JSS in some deployments) | prod | jss |
@@ -80,7 +78,7 @@ graph TB
     end
 
     subgraph ExternalNetwork ["External (visionclaw_network network)"]
-        MA["agentic workstation /\nmulti-agent-container\nMCP TCP :9500 · management API :9090"]
+        MA["external agent runtime\n(none by default)\nMCP TCP :9500 · management API :9090"]
         RUV["ruvector-postgres\n:5432\n(agent memory — used by MCP agents,\nnot by the Rust backend directly)"]
     end
 
@@ -91,8 +89,8 @@ graph TB
     VC -.->|":7880"| LK
     VC -.->|":8000"| Whisper
     VC -.->|":8880"| Kokoro
-    VC -->|"MCP TCP :9500\nmanagement API :9090"| MA
-    MA -->|"$RUVECTOR_PG_CONNINFO"| RUV
+    VC -.->|"MCP TCP :9500\nmanagement API :9090"| MA
+    MA -.->|"$RUVECTOR_PG_CONNINFO"| RUV
 
     classDef compute fill:#e8f5e9,stroke:#2e7d32
     classDef voice fill:#e0f7fa,stroke:#006064

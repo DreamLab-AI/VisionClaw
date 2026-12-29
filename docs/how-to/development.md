@@ -37,7 +37,7 @@ updated-date: 2026-04-09
 | Git | 2.30+ | Version control |
 
 Optional:
-- Python 3.10+ (MCP tooling in `agentbox/`)
+- Python 3 (helper scripts under `scripts/`)
 - NVIDIA CUDA 12.4 drivers + Container Toolkit (GPU physics)
 
 ### Install Rust
@@ -165,7 +165,6 @@ VisionClaw/
 ├── src/                         # Rust backend source
 ├── client/                      # React + Three.js frontend
 ├── tests/                       # Backend integration tests
-├── multi-agent-docker/          # Multi-agent Docker infrastructure
 ├── scripts/                     # Build and utility scripts
 ├── docs/                        # Documentation (Diataxis structure)
 ├── schema/                      # Database and API schema definitions

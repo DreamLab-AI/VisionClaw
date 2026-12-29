@@ -18,6 +18,8 @@ lineage: legacy ADR-109 (SOPS + age, accepted 2026-05-09, never executed); DATA-
 
 # ADR-2104 — Execute the SOPS rollout or formally withdraw ADR-109's acceptance
 
+> **Current state, 2026-12-29.** **Do not wait for "agentbox ADR-2027 landing a custody mechanism" (a review trigger above).** Agentbox was retired on 19 December 2026, so it will not land there. Secret rotation and custodians are an open row in Stratum's [D13 table](https://github.com/DreamLab-AI/stratum/blob/main/docs/design/ADR.md). The choice between the two branches is still the owner's, and nothing here changes the decision.
+
 ## Context
 
 Diagram **VC-22.1** (`22-data-authority-provenance-erasure.md:65`) records that SOPS was

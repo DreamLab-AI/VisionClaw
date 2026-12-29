@@ -1,6 +1,6 @@
 # visionclaw-contracts
 
-Cross-boundary typed contracts for VisionClaw ⇄ agentbox ⇄ forum ⇄ XR client.
+Cross-boundary typed contracts for VisionClaw ⇄ agent runtime ⇄ forum ⇄ XR client.
 
 Single source of truth for every envelope that crosses a process boundary in
 the VisionClaw ecosystem. Rust consumers depend on this crate directly;

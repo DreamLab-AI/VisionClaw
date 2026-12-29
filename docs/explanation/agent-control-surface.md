@@ -18,8 +18,11 @@ human-side kind that comes back signed.
 
 This page explains the model, the kind vocabulary, and the decision loop. The
 exact wire schema (per-kind JSON, the `field_type` catalogue, dos and don'ts) is
-owned by the agentbox subsystem and is **not duplicated here** — see the
-agentbox producer reference (Agentbox, private: `docs/developer/agent-control-surface-panels.md`).
+owned by the forum kit and is **not duplicated here**: the content types are those
+of `nostr-bbs-core`'s `governance` module in
+[nostr-rust-forum](https://github.com/DreamLab-AI/nostr-rust-forum), and this
+repository keeps the golden examples in
+[`tests/fixtures/governance-contract-v1/`](../../tests/fixtures/governance-contract-v1/README.md).
 The governing decision is [ADR-110](../archive/adr/ADR-110-agentic-actors-acsp-control-surfaces.md).
 
 ## Why a protocol instead of an endpoint
@@ -81,14 +84,14 @@ attributed only if the signer is on `VISIONCLAW_DECISION_APPROVERS` and did not
 sign the request. A `custodial` entry is a key an agent holds, not a person.
 
 The kind constants are mirrored in `src/services/acsp/events.rs`
-(`KIND_PANEL_DEFINITION = 31400` … `KIND_PANEL_RETIRED = 31405`). The Rust
-structs (`PanelDefinition`, `ActionRequest`, `ActionResponse`, plus the
-`FieldDef`/`ActionDef`/`CaseSpec` vocabularies) are serde-exact mirrors of the
-consumer structs in nostr-rust-forum's `governance.rs`, with round-trip tests
-locking the wire shapes against the agentbox reference examples.
+(`KIND_PANEL_DEFINITION = 31400` … `KIND_PANEL_RETIRED = 31405`), each taken from
+`nostr-bbs-core`. The panel and response types (`PanelDefinition`, `FieldDef`,
+`ActionDef` and the rest of the vocabulary) are that crate's own, and the
+`governance_contract_golden` tests lock what VisionClaw emits against the golden
+examples of the governance contract.
 
 A few invariants matter at the architecture level, even though the byte-level
-detail belongs to the agentbox reference:
+detail belongs to the forum kit:
 
 - **Content keys are snake_case** (`field_type`, `refresh_secs`, `context_url`);
   **enum values are kebab-case** (`action-inbox`, `inbox-table`, `primary`).
@@ -246,9 +249,9 @@ key present, with each actor behind its own flag (`ELEVATION_ACTOR_ENABLED=1`).
 
 ## See also
 
-- agentbox: Agent Control Surface Panels (Agentbox, private: `docs/developer/agent-control-surface-panels.md`) — canonical wire schema (per-kind JSON, `field_type` catalogue, troubleshooting)
+- [Governance contract v1](../../tests/fixtures/governance-contract-v1/README.md) — golden JSON for each kind, shared with the forum kit
 - [Actor Hierarchy](actor-hierarchy.md) — where agentic actors sit among the Actix actors
 - [Ontology Pipeline](ontology-pipeline.md) — the elevation loop's corpus and OWL context
-- [Subsystems](subsystems.md) — VisionClaw and agentbox as composed subsystems
+- [Subsystems](subsystems.md) — the sibling repositories and the contracts between them
 - [Security Model](security-model.md) — identity, signing, and the registration gate in context
 - [ADR-110: Agentic Actors Project Control Surfaces into the Forum (ACSP)](../archive/adr/ADR-110-agentic-actors-acsp-control-surfaces.md) — the governing decision

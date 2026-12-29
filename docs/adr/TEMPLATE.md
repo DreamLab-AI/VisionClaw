@@ -11,7 +11,7 @@ verified_commit:                 # git sha at which implementation_status was ve
 verified_paths: []               # optional: repo-relative paths the verification inspected; CI fails if they change after verified_commit
 owner:                           # accountable person/handle
 review_trigger:                  # the event/date that forces a re-review of this ADR
-repo: visionclaw                 # visionclaw | agentbox
+repo: visionclaw
 evidence_class:                  # required when implementation_status becomes complete or activation_status becomes live (adr-ratchet, VisionFlow ADR-2007): source | test | ci | deployment | runtime (join with +)
 acceptance_boundary:             # required with evidence_class: what the evidence does and does not establish
 ---

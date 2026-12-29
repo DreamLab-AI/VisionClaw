@@ -229,7 +229,6 @@ Perplexity provides real-time web research with source citations. It is integrat
 
 | Layer | Location |
 |-------|----------|
-| MCP Skill | `multi-agent-docker/skills/perplexity/` |
 | Rust Service | `src/services/perplexity_service.rs` |
 | API Handler | `src/handlers/perplexity_handler.rs` |
 | Config (Rust service) | `AppFullSettings.perplexity` — `api_url`, `api_key`, `model` from settings, **not** env vars (`perplexity_service.rs:99-120`) |

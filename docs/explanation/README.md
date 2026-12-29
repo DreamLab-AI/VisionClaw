@@ -66,13 +66,13 @@ How notes become a reasoned, governed knowledge graph and how learnt insight flo
 
 ## Platform & Subsystems
 
-VisionClaw as a coordination platform, and how it composed with Agentbox, the former agent runtime (retired on 19 December 2026).
+VisionClaw as a coordination platform, and the contracts it offers an external agent runtime.
 
 | Page | What it explains |
 |------|------------------|
 | [VisionClaw Coordination Platform](visionflow-coordination-platform.md) | VisionClaw as a multi-agent coordination surface over the graph. |
 | [VisionClaw Wardley Map](visionflow-wardley-map.md) | A strategic Wardley map of the platform's value chain and evolution. |
-| [Subsystems](subsystems.md) | What each subsystem owns and where the seams sit, including the seam to the retired Agentbox (Agentbox, private: `docs/README.md`). |
+| [Subsystems](subsystems.md) | What each subsystem owns and where the seams sit, including the contracts an external agent runtime can use. |
 | [Agent Control Surface](agent-control-surface.md) | How agents are observed and steered through the live graph. |
 | [Ecosystem Convergence](ecosystem-convergence.md) | The convergence of the knowledge-graph, agent, and pod ecosystems. |
 | [Solid Sidecar Architecture](solid-sidecar-architecture.md) | The Solid pod sidecar (:8484) and the URN → Solid resource mapping. |
@@ -94,5 +94,5 @@ VisionClaw as a coordination platform, and how it composed with Agentbox, the fo
 
 - [Tutorials](../tutorials/README.md) · [How-To Guides](../how-to/README.md) · [Reference](../reference/README.md)
 - [DDD Documents](../archive/ddd/README.md) · [Product Requirement Documents](../archive/prd/README.md)
-- Agentbox documentation (Agentbox, private: `docs/README.md`) (retired runtime, kept for history)
+- [Stratum](https://github.com/DreamLab-AI/stratum) — the agent runtime this project uses, documented in its own repository
 - Governing ADRs: [ADR-090 — Hexagonal Crate Modularisation](../archive/adr/ADR-090-hexagonal-crate-modularisation.md) · [ADR-089 — CQRS Bus Removal](../archive/adr/ADR-089-cqrs-bus-removal.md) · [ADR-112 — Ontology Augmentation Retrieval Spine](../archive/adr/ADR-112-ontology-augmentation-retrieval-spine.md) · [ADR-011 — Auth Enforcement](../archive/adr/ADR-011-auth-enforcement.md)

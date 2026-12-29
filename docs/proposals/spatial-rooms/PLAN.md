@@ -4,6 +4,12 @@ Date: 2026-10-30 · Status: proposed plan · Owner: jjohare
 Research: [`research/`](research/) (five worker reports, swarm `swarm-1793348706856-n5upgb`, sources read at obelisk-app commits listed in §7).
 Decision records: forum ADR-2030, ADR-2031, ADR-2032 (`nostr-rust-forum/docs/adr`); VisionClaw ADR-2157, ADR-2158, ADR-2159, ADR-2160, ADR-2161 (`docs/adr`); agentbox ADR-2162 (`agentbox/docs/adr`).
 
+> **Current state, 2026-12-29.** Do not start the steps this plan gives to Agentbox (its ADR-2162: the
+> mesh service, the node federation key, pinned peers and the `dataspace` kind, step P7a). Agentbox was
+> retired on 19 December 2026 and no service has taken that work over; who holds the node key is the
+> owner's decision ([ADR-2161](../../adr/ADR-2161-a-node-publishes-data-spaces-that-peer-nodes-render-as-linked-volumes.md),
+> current-state note). The forum and presence steps do not depend on it. The plan below is as written on 2026-10-30.
+
 ## 1. Thesis and what changed on inspection
 
 The thesis comes from obelisk-sky (sky.obelisk.ar): **a NIP-29 group is a place.** You walk to a room, its chat and call are scoped to where you stand, and the relay is the world. Our estate already has the parts: the forum relay (`nostr-rust-forum`), multi-relay mesh (`nostr-bbs-mesh`), did:nostr identity, an authoritative XR presence crate (`visionclaw-xr-presence`, 0x43), and a Godot OpenXR client.

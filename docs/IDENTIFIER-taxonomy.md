@@ -1,10 +1,11 @@
 ---
 title: Identifier Taxonomy
 doc_id: VC-IDENTIFIERS
-version: 0.1.8
+version: 0.1.9
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.9 (2026-12-29): `agentbox` names are documented as legacy names that the code still uses; VisionClaw owns the digest format and the kind map since Agentbox was retired. No grammar changed."
   - "0.1.8 (2026-12-29): line citations of the `execution` and `candidate` rows refreshed. Other citations of `src/uri/mod.rs` here are older. No grammar changed."
   - "0.1.7 (2026-12-28): new kind `candidate` (ADR-2280, proposed; ADR-2021), an unscoped question about public pages, with its row and paragraph in section 1. No other grammar changed."
   - "0.1.6 (2026-12-24): `OntologyMutationService` is removed (ADR-2267), and with it its `execution:propose-*` mint. No grammar changed."
@@ -62,7 +63,7 @@ There is deliberately **no** `urn:visionclaw:agent` kind — an agent's identity
 generation or the method. The store keeps the full SHA-256 and refuses two questions under one id.
 
 Content addressing is `sha256-12-<12 lowercase hex>` — the first 6 bytes of a
-SHA-256 digest, byte-identical to the agentbox `sha12()` helper
+SHA-256 digest, as the `sha12()` helper of the retired Agentbox also produced
 (`content_address()` `:179`; verified against the hand-computed vector
 `sha256-12-b94d27b9934d` for `"hello world"`, `:582`). Owner scope is always the
 **64-char lowercase-hex BIP-340 x-only pubkey, never bech32 npub**
@@ -173,28 +174,33 @@ Their pins do not, and their saved places are lost once the running engine has s
 Every sync looks for this over the whole corpus, except for a page and its `working/` twin. The log gives the
 number of files, their names at debug level; the answer of the sync names those that are public (`pages_sharing_a_node`). Renaming a file cures it. Ids are not changed to avoid it, since pins, positions and links use them.
 
-### Cross-substrate mapping (agentbox → VisionClaw)
+### Cross-substrate mapping (legacy `urn:agentbox:*` → VisionClaw)
+
+**These are legacy names, still in force.** Agentbox, the runtime that minted `urn:agentbox:*`, was
+retired on 19 December 2026. The scheme, the function `cross_from_agentbox()` and the field
+`agentbox_urn` keep their names because stored provenance and the wire use them: VisionClaw still
+parses these URNs on `/wss/agent-events`, and still mints the `event` kind for assertion versions
+(`crates/visionclaw-adapters/src/provenance_writer.rs`) and the `decision` and `activity` kinds for
+recorded decisions (`src/services/decision_service.rs`).
 
 VisionClaw embeds [the version 1.1.0 contract](../src/uri/federation-kinds.json)
-from the URI source directory. The historical paths inside its description refer
-to the original build. The archived bridge revision is
-`2496889c00ec939f8c70f82e509304b38972f638`. Run
+from the URI source directory. The paths inside its description are those of the
+original build and no longer exist. Run
 `scripts/tests/test-federation-contract.sh` to check the pinned bytes and build
-inputs. Pass a reference checkout as the first argument to compare its bridge
-contract during migration. Preserve the fixture rows and run both translator
-suites before accepting a new version.
+inputs. There is no second translator to keep in step any more: this copy is the
+contract. Preserve the fixture rows when you change it.
 
 `cross_from_agentbox()` (`src/uri/mod.rs`) is the federation boundary
-translator — the counterpart of agentbox `bc20-provenance-bridge.js::toVisionclaw`.
+translator.
 Closed kind map:
 
-| agentbox source | VisionClaw target | Note |
+| Legacy source | VisionClaw target | Note |
 |-----------------|-------------------|------|
 | `did:nostr:<pk>` | `did:nostr:<pk>` | already converged, passes through (`:674-683`) |
 | `urn:agentbox:agent:<pk>:*` | `did:nostr:<pk>` | identity is the DID (`:692-695`) |
 | `urn:agentbox:activity:*` | `urn:visionclaw:execution:<sha256-12>` | unscoped (`:696`) |
 | `urn:agentbox:thing:<pk>:*` | `urn:visionclaw:kg:<pk>:<sha256-12>` | owner-scoped (`:697-700`) |
-| `urn:agentbox:bead:<pk>:<sha256-12>` | `urn:visionclaw:bead:<pk>:<sha256-12>` | structural crossing — both grammars are already `<pubkey>:<sha256-12>`, so the existing content address is preserved rather than re-hashed (`:701-712`, `bead_with_address()` `:284`). Added by ADR-2072; agentbox ADR-2061 holds the cross-repo parity test |
+| `urn:agentbox:bead:<pk>:<sha256-12>` | `urn:visionclaw:bead:<pk>:<sha256-12>` | structural crossing — both grammars are already `<pubkey>:<sha256-12>`, so the existing content address is preserved rather than re-hashed (`:701-712`, `bead_with_address()` `:284`). Added by ADR-2072 |
 | `urn:agentbox:memory:*` | *(none — returns `None`)* | needs `{domain,slug}` elevation absent on hot path (`:713`) |
 | any other kind | *(none)* | closed-map discipline (`:713`) |
 
@@ -218,8 +224,8 @@ surface must call `parse` (legacy ADR-105).
   (byte-identical hex before/after — `:142-144`). The **2019 shape**
   (`SchnorrSecp256k1VerificationKey2019` + `publicKeyHex`, `secp256k1-2019/v1` context,
   populated default `service`) is now **invalid** (`:64-69,170`). Emitter drift is open:
-  agentbox `s04-did.js` and forum `did-v1.jsonld` still emit the 2019 shape and must be
-  rewritten (`:197,204,247`). `solid-pod-rs` is at target.
+  forum `did-v1.jsonld` was recorded as still emitting the 2019 shape (`:197,204,247`; not
+  re-checked on 2026-12-29). `solid-pod-rs` is at target.
 - **`vc:{domain}/{slug}` is not independently minted.** Legacy ADR-100 describes it as
   a subject grammar; live code emits it only as an RDF predicate CURIE. The durable
   subject is `urn:visionclaw:concept`. Flag: reconcile ADR-100 prose to
@@ -233,7 +239,7 @@ surface must call `parse` (legacy ADR-105).
   string + unmapped marker rather than a synthetic ID. `bead` no longer falls into
   this arm — **Resolved — ADR-2072 (2026-09-05)** — it now crosses structurally
   (see the cross-substrate mapping table above).
-- **Invariant 7 (`parse` rejects `urn:ngm:*`, `parse_dual` accepts it) is deliberate, not drift — DELIBERATE (2026-09-05, agentbox ADR-2061).** It is a mint-vs-resolve split: `parse` refuses the retired namespace so no *new* durable ID can be minted under it, while `parse_dual` accepts it so IDs persisted before the ADR-105 cutover keep resolving. The two are meant to disagree, and collapsing them in either direction would either strand legacy IDs or re-open minting. Same review pass: agentbox ADR-2061 made the cross-substrate kind list a shared artefact `cross_from_agentbox` now derives from (`include_str!("../../agentbox/schema/federation-kinds.json")`), which shifted every `src/uri/mod.rs` citation in this document by roughly +125 lines — the mapping table above and the `:711-713` / `:650` references are stale by offset, not by content, pending a re-derivation pass by the owning lead.
+- **Invariant 7 (`parse` rejects `urn:ngm:*`, `parse_dual` accepts it) is deliberate, not drift — DELIBERATE (2026-09-05).** It is a mint-vs-resolve split: `parse` refuses the retired namespace so no *new* durable ID can be minted under it, while `parse_dual` accepts it so IDs persisted before the ADR-105 cutover keep resolving. The two are meant to disagree, and collapsing them in either direction would either strand legacy IDs or re-open minting. Same review pass: the cross-substrate kind list became an artefact that `cross_from_agentbox` derives from (`include_str!("federation-kinds.json")`, in `src/uri/` since December 2026), which shifted every `src/uri/mod.rs` citation in this document by roughly +125 lines — the mapping table above and the `:711-713` / `:650` references are stale by offset, not by content, pending a re-derivation pass by the owning lead.
 - **npub vs hex mixing risk.** `user_context` stores npub as the "primary user
   identifier" (`user_context.rs:16`) while the URN/DID layer is hex-canonical. No
   automatic conversion is enforced at that boundary — audit that npub never leaks into
@@ -258,6 +264,8 @@ Nothing below exists in code at `e74bcddc7`. The `room` row in §1 is still the 
 
 ### Data-space URN (ADR-2161, proposed)
 
+> **Current state, 2026-12-29.** Do not build this form as written: it gives the node key and the first change to the kind map to Agentbox, which was retired on 19 December 2026. Who holds the node key is the owner's decision (ADR-2161, current-state note). The text below is the proposal as it was made.
+
 | Form | Grammar | Mint | Notes |
 |------|---------|------|-------|
 | `dataspace` | `urn:visionclaw:dataspace:<node-key-hex>:<space-id>`; `<node-key-hex>` is 64 lowercase hex (the home's node federation key, agentbox ADR-2162), `<space-id>` is `[a-z0-9-]{1,48}` | one typed mint and parse in `src/uri/mod.rs` (ADR-2021) | a federation `dataspace` kind in `federation-kinds.json`, added by agentbox first (amends the ADR-2061 closed map). A remote URN is an opaque reference and is never dereferenced into local storage |
@@ -273,7 +281,7 @@ The URN is a closed `<content-ref>` form for the forum's `volume` refs (forum AD
 2. **Durable IDs are minted only through `src/uri/mod.rs` typed constructors.** No
    ad-hoc `format!()` for `urn:visionclaw:*` (`:33-35`).
 3. **Content address = `sha256-12-` + 12 lowercase hex** (6 bytes), byte-identical to
-   agentbox `sha12()`. Changing the truncation length breaks cross-substrate joins.
+   the legacy `sha12()` helper. Changing the truncation length breaks joins with stored identifiers.
 4. **`did:nostr` body is byte-stable** across DID-document format changes (I1).
 5. **No `urn:visionclaw:agent` kind** — identity is the DID.
 6. **Wire node-ID is 26-bit** (`NODE_ID_MASK`); bits 26–31 are reserved for type flags.
@@ -297,7 +305,7 @@ explicitly amend one here with rationale.
 
 ## Cross-repository acceptance qualification — 2026-09-04
 
-The shared local fixture confirms sha256-12 output for identical tested UTF-8 bytes, not arbitrary-object canonicalisation. Precomputed addresses must match `^sha256-12-[0-9a-f]{12}$` in full (`is_content_address`, since 2026-09-05; one definition in `crates/visionclaw-domain/src/uri.rs`, checked against agentbox's goldens since 2026-12-21). `bead` crosses in Rust as well (ADR-2072); which kinds cross is read from the shared artefact. ADR-2023/2025 retain their scoped decisions with these acceptance requirements. See the [estate identifier review](https://github.com/DreamLab-AI/VisionFlow/blob/main/docs/estate-review/federation-identifiers.md).
+The shared local fixture confirms sha256-12 output for identical tested UTF-8 bytes, not arbitrary-object canonicalisation. Precomputed addresses must match `^sha256-12-[0-9a-f]{12}$` in full (`is_content_address`, since 2026-09-05; one definition in `crates/visionclaw-domain/src/uri.rs`, checked since 2026-12-21 against golden values taken from the retired Agentbox). `bead` crosses in Rust as well (ADR-2072); which kinds cross is read from the shared artefact. ADR-2023/2025 retain their scoped decisions with these acceptance requirements. See the [estate identifier review](https://github.com/DreamLab-AI/VisionFlow/blob/main/docs/estate-review/federation-identifiers.md).
 
 ## Mint and identity closeout qualification — 2026-09-04
 
@@ -313,13 +321,12 @@ ADR-2024's release overflow warning belongs to the typed flag setters. **Resolve
   routes through `enforce_wire_id_bounds` and logs on overflow in all builds; `debug_assert!` is a
   development aid, not the bound. Also re-derives the `cross_from_agentbox` citation (`src/uri/mod.rs:650`).
 - **ADR-2072** — `cross_from_agentbox` maps `bead`, closing the cross-substrate asymmetry with the
-  agentbox BC20 bridge (agentbox ADR-2061 holds the cross-repo contract and its parity test).
+  bridge on the Agentbox side (since retired).
 
-- **ADR-2105** (proposed) — the agentbox authoring correlation id is a durable cross-repo
-  identifier: the proposal, approval, merge and served-corpus stages accept, persist and echo it,
+- **ADR-2105** (proposed then, rejected since) — the authoring correlation id that Agentbox minted
+  was to be a durable cross-repo identifier: the proposal, approval, merge and served-corpus stages accept, persist and echo it,
   and a request arriving without one is recorded `unlinked` rather than given a VisionClaw-side
-  synthetic mint. agentbox ADR-2022's own "Remaining" section is the ORIGIN of this gap and is
-  referenced (`see`), not superseded.
+  synthetic mint.
 - **Doc-correct (2026-09-05)** — §2 now carries a dated reconciliation paragraph stating that no
   row of the §1 kind table mints `vc:{domain}/{slug}` and none will: §2 is a rendering plane, and
   a `vc:` CURIE must never occupy a persisted subject, column, wire or join position. Raised by

@@ -1,9 +1,8 @@
 # ontology-mcp
 
 Standalone, portable stdio MCP server for the NarrativeGoldmine ontology.
-Extracted from the proven agentbox ontology machinery (`ontology-bridge.js`,
-`lib/ontology-retrieval.js`, `lib/ontology-budget.js`) into a single-file
-server with exactly one dependency (`@modelcontextprotocol/sdk`).
+Extracted from the ontology tools of Agentbox, a runtime since retired, into a
+single-file server with exactly one dependency (`@modelcontextprotocol/sdk`).
 
 Fail-open by design: every tool returns structured `{ "error": "...", "message": "..." }`
 strings on failure; the process never crashes on a bad fetch, bad file, or bad argument.

@@ -25,16 +25,20 @@ dependencies:
 
 ComfyUI container with SAM3D (Segment Anything 3D) nodes pre-configured for 3D object generation from images.
 
-**Location**: `agentbox/comfyui/` (migrated from legacy `multi-agent-docker/comfyui/`)
+> **Status, 2026-12-29: a record, not a working recipe.** The compose file and image this page
+> describes were in Agentbox, which was retired on 19 December 2026, and are not in this repository.
+> The commands below that name `docker-compose.comfyui.yml` have no file to run on. The build fixes
+> are kept because they apply to any image that combines SAM3D with ComfyUI.
 
 ## Quick Start
 
-```bash
-cd agentbox/comfyui
-docker compose -f docker-compose.comfyui.yml up -d
-```
+1. Run a ComfyUI server of your own that VisionClaw can reach.
+2. Set `COMFYUI_URL` for VisionClaw. Unset, it is `http://comfyui:8188`
+   (`src/handlers/image_gen_handler.rs`).
 
-**Web UI**: http://localhost:8188
+Where the operator's Stratum extensions are checked out at `stratum/`, which is not part of this
+repository, `./scripts/launch.sh up dev --sidecars=comfy` starts a private render session. Without them
+the launcher warns and the main stack starts as usual.
 
 ## Architecture
 
@@ -143,7 +147,7 @@ docker logs comfyui --tail 100
 
 - Joins `visionclaw_network` network
 - Aliases: `comfyui.ragflow`, `comfyui.local`
-- External access: `192.168.0.51:8188`
+- External access: `<comfyui-host>:8188`
 
 ---
 
@@ -165,8 +169,8 @@ Located at `skills/comfyui/mcp-server/` with config in `mcp-infrastructure/mcp.j
     "command": "node",
     "args": ["/home/devuser/.claude/skills/comfyui/mcp-server/server.js"],
     "env": {
-      "COMFYUI_URL": "http://192.168.0.51:8188",
-      "COMFYUI_WS_URL": "ws://192.168.0.51:8188/ws",
+      "COMFYUI_URL": "http://<comfyui-host>:8188",
+      "COMFYUI_WS_URL": "ws://<comfyui-host>:8188/ws",
       "ZAI_URL": "http://localhost:9600/chat"
     }
   }

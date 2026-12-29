@@ -220,7 +220,7 @@ The `OntologyActor` (`src/actors/ontology_actor.rs`) handles **validation and co
 
 ## 9. Agent runtimes
 
-VisionClaw ingests, reasons, validates and stores. Agent runtimes are separate. Agentbox, the former one, was retired on 19 December 2026; Stratum is the current runtime. The mapping between `urn:visionclaw:*` and `urn:agentbox:*` stays as a historical wire grammar, which the code still parses.
+VisionClaw ingests, reasons, validates and stores. Agent runtimes are separate: Stratum is the current one. `urn:agentbox:*`, named after the retired former runtime, stays as a legacy URN scheme that the code still parses and mints ([mapping](../IDENTIFIER-taxonomy.md#cross-substrate-mapping-legacy-urnagentbox--visionclaw)).
 
 ---
 
@@ -230,7 +230,6 @@ VisionClaw ingests, reasons, validates and stores. Agent runtimes are separate. 
 - [Physics & GPU Engine](physics-gpu-engine.md) — how asserted axioms become constraint forces
 - [Bounded Contexts](bounded-contexts.md) — where the ontology context sits in the system
 - [MCP Tools reference](../reference/mcp-tools.md) · [Graph Schema reference](../reference/graph-schema.md)
-- agentbox ecosystem (Agentbox, private: `docs/developer/ecosystem.md`) — the KG-elevation bridge subsystem
 - Governing decisions: [ADR-101 — Triple-Store Migration Framework (Oxigraph, the ADR-2004 persistence migration)](../archive/adr/ADR-101-triple-store-migration-framework.md), [ADR-099 — Whelk EL Reasoner Posture](../archive/adr/ADR-099-reasoner-posture-whelk-el-primary.md), [ADR-014 — Semantic Pipeline Unification](../archive/adr/ADR-014-semantic-pipeline-unification.md), [ADR-090 — Hexagonal Crate Modularisation](../archive/adr/ADR-090-hexagonal-crate-modularisation.md), [ADR-127 — Semantic Trust Layer](../archive/adr/ADR-127-semantic-trust-layer.md), [ADR-011 — Auth Enforcement (SPARQL SERVICE fence)](../archive/adr/ADR-011-auth-enforcement.md), [PRD-022 — Semantic Trust Layer](../archive/prd/PRD-022-semantic-trust-layer.md)
 </content>
 </invoke>
