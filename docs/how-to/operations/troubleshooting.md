@@ -1097,41 +1097,24 @@ wireshark capture.pcap
 
 **This deletes the stores.** `<env>` is `dev` or `prod`; use the same one in every step.
 
-1. Stop the stack. This removes the containers and keeps the volumes:
+1. Do all of [Copy a volume out](../store-backup-restore.md#copy-a-volume-out), **in this order**: it reads the names of
+   the volumes while the containers are there, then stops the stack, which keeps the volumes. No backup command
+   holds everything that the reset deletes. The container commands have not been run yet, so read what they answer.
 
-   ```bash
-   ./scripts/launch.sh down <env>
-   ```
+2. Go on only if it says `SAME` for the data and, in development, for the pods.
 
-2. Copy the data out, then back it up. No backup command holds everything that the reset deletes, so first
-   copy the volumes `visionclaw-data` and `visionclaw-solid` whole to a folder outside Docker, with every
-   server that uses them stopped. "With Docker volumes" at the end of
-   [this section of the guide](../store-backup-restore.md#the-server-refuses-to-start-sst-file-is-ahead-of-wals)
-   has a command for `visionclaw-data`; it does not copy `visionclaw-solid`, and nobody has run it yet.
-   If your settings rename the volumes, use your names: Docker makes an empty volume for a name it does not
-   know. Look into the copy before you go on, and keep it private: it holds keys in plain text.
+   Then [back up the copy with the tool](../store-backup-restore.md#back-up-the-copy-with-the-tool).
 
-   Then run `visionclaw-backup backup` as [the guide](../store-backup-restore.md#commands) says, with
-   `--data-dir` on a second copy of the data folder (the tool opens the store for writing) and `--dest` on a
-   new, empty folder outside Docker. Unset `VISIONCLAW_BACKUP_CHECKPOINT_DIR` and
-   `VISIONCLAW_BACKUP_OXIGRAPH_DIR` first, or it reads another store.
+   **That backup leaves these out; only your copy has them:** the Solid pods, the files of shared graphs, the payment
+   ledger, the journal of decision requests, the headset pairings, and every other file that is not Oxigraph or a
+   listed SQLite database. [The full list](../store-backup-restore.md#what-no-run-holds).
 
-   **That backup leaves these out; only your copy has them:**
+3. Check before you delete. If one of these fails, stop here:
 
-   - Solid pods: the volume `visionclaw-solid` in development, `solid/` in `visionclaw-data` in production
-   - the files of shared graphs: `shared/`. The backup has only their records, and a share without its file
-     does not open
-   - the payment and exchange ledger: `ledger/`, unless `PAY_LEDGER_DIR` names another place
-   - the journal of decision requests: `acsp-requests/`
-   - headset pairings: left out on purpose, because they hold keys; or pair each headset again
-   - everything else in `visionclaw-data` that is not Oxigraph or a listed SQLite database, such as
-     `metadata/`, `markdown/` and the saved layout
-
-3. Check that the new run is there and verifies. If this fails, stop here:
-
-   ```bash
-   visionclaw-backup verify --run <dest>/<UTC stamp>
-   ```
+   - the copy of each volume compared as `SAME`
+   - `"quads"` in the run's `manifest.json` is not 0, and close to the newest checkpoint's `"triples"`
+   - the run restores into an empty folder without an error
+   - the copy and the run are also on another machine or disk
 
 4. Delete everything. The command asks first, and goes on only if you type `yes`:
 
@@ -1146,7 +1129,12 @@ wireshark capture.pcap
    on the host share. The external volume with the corpus (`multi-agent-docker_workspace`) is not removed.
    It reports success even if a volume could not be removed, so look: `docker volume ls`.
 
-5. Start again. Missing images are built first:
+5. To have the old data back, [put it into an empty volume](../store-backup-restore.md#put-a-folder-back-into-an-empty-volume)
+   **now**, before the first start. The old name is free after the reset, so set `NEW` to the name that `docker inspect`
+   showed at `/app/data`, and leave out the `DATA_VOLUME_NAME` step. **If you had to take
+   another name, do that step:** otherwise the server starts on the half-filled volume. In development, put the pods back too.
+
+6. Start again. Missing images are built first:
 
    ```bash
    ./scripts/launch.sh up <env>
@@ -1158,11 +1146,16 @@ wireshark capture.pcap
 
 ### Data Recovery
 
-Restore a run with `visionclaw-backup restore`:
-[Store backup and restore](../store-backup-restore.md#commands).
-
-**Stop the server first, and restore only into an empty folder.** Files unpacked over a store that is in use,
-or over an old one, can mix two stores. The tool refuses a target that is not empty.
+1. Stop the server first.
+2. If you have a whole copy of the data, use that: nothing is missing from it. Otherwise restore a run into an
+   **empty** folder with [`visionclaw-backup restore`](../store-backup-restore.md#commands). The tool refuses a folder
+   that is not empty. Files unpacked over a store, old or in use, can mix two stores.
+3. A run does not hold everything: [what no run holds](../store-backup-restore.md#what-no-run-holds). Add those folders
+   from a copy, if you have one.
+4. With Docker, put the folder into a volume with a **new name** (`NEW`) and the right owner, compare, and point the
+   server at it with `DATA_VOLUME_NAME`:
+   [Put a folder back into an empty volume](../store-backup-restore.md#put-a-folder-back-into-an-empty-volume). The old
+   volume stays as it is until you have looked at the result.
 
 ---
 
