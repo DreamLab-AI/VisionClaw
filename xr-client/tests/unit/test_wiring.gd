@@ -194,3 +194,31 @@ func test_a_beam_is_not_culled_metres_outside_its_graph() -> void:
 		seen.append(scene.agent_multi.extra_cull_margin)
 	assert_gt(seen[1], seen[0] * 3.0, "and it follows the scale")
 	assert_eq(scene.agent_multi.custom_aabb, sorted_by, "the box it is sorted by is left alone")
+
+
+class Pinned extends RefCounted:
+	var asked: int = 0
+	func pin_thread_to_l3() -> PackedInt32Array:
+		asked += 1
+		return PackedInt32Array([2, 3])
+
+
+# A main thread left to wander between groups of cores drops frames with the graph at rest.
+func test_the_scene_keeps_its_main_thread_near_one_cache() -> void:
+	var scene: Node3D = NoRoom.new()
+	autofree(scene)
+	var client := Pinned.new()
+	scene._binary_client = client
+	scene._stay_near_the_cache()
+	assert_eq(client.asked, 1)
+	assert_eq(scene._own_cpus, PackedInt32Array([2, 3]))
+	scene._binary_client = null
+	scene._stay_near_the_cache()
+	assert_eq(scene._own_cpus, PackedInt32Array([2, 3]), "without a client nothing is asked")
+
+
+func test_the_scene_asks_for_it_as_it_starts() -> void:
+	var ready: String = FileAccess.get_file_as_string("res://scripts/graph_scene.gd").get_slice("func _ready() -> void:", 1).get_slice("\nfunc ", 0)
+	var built: int = ready.find("\t_build_connections()")
+	assert_gt(built, -1)
+	assert_gt(ready.find("\t_stay_near_the_cache()"), built, "after the client that does it is made")

@@ -975,7 +975,22 @@ that happens depends on host load. Quest is a single cluster, and the budget is
 for the pack itself. So the benchmark pins its main thread to the L3 domain it
 starts on: `BinaryProtocolClient.pin_thread_to_l3` → `thread_cpu.rs`
 `pin_current_thread_to_l3`, which intersects the domain with the existing cpuset
-and reports the result as `cpu_affinity`. The live client is not pinned.
+and reports the result as `cpu_affinity`.
+
+**The live client is pinned too (2026-12-29).** A headset session with 9,909
+nodes ran at 50 to 75 fps. One of the causes was this same migration, with
+another program busy on four cores. Measured in the real scene on HP (paced at
+90 Hz, graph at rest, 500 steps, node and edge build): over 3 ms 60 times as it
+was (p99 6.05 ms), once pinned (p99 1.54 ms), at the same 0.9 ms median. With
+the graphics card also shared with a layout that ran without end (Codescape
+ADR-0006), seen from inside the graph, p95 of the whole frame went from 13.5 to
+11.2 ms (11.1 is 90 Hz; one eye on a desktop, not the headset).
+`GraphScene._stay_near_the_cache` therefore pins the main thread as the scene
+starts, and says so in the log. Threads it starts later inherit the set: the
+network workers, splat sorting and loading. The group is the one the thread is
+on at that moment and is not chosen again. Off Linux nothing changes, nor where
+the group has fewer than four usable CPUs. Not established: the
+gain in frames a second in the headset.
 
 The 90-sample warm-up window used to be dropped silently, so nothing limited a
 real first-build hitch. Its worst sample is now gated:

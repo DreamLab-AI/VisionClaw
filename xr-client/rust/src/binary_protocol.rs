@@ -2217,9 +2217,9 @@ impl BinaryProtocolClient {
         crate::thread_cpu::thread_cpu_ns() as f64 / 1.0e6
     }
 
-    /// Benchmark only: pins the calling (main) thread to its L3 cache domain so
-    /// the CPU gate measures the pack, not cross-domain migrations. Returns the
-    /// CPUs pinned to; empty when unavailable (see `thread_cpu::pin_current_thread_to_l3`).
+    /// Keeps the calling (main) thread on the CPUs that share its L3 cache: the
+    /// scene as it starts, and the benchmark. Returns those CPUs; empty when
+    /// unavailable, as on Android (see `thread_cpu::pin_current_thread_to_l3`).
     #[func]
     fn pin_thread_to_l3(&self) -> PackedInt32Array {
         crate::thread_cpu::pin_current_thread_to_l3()
