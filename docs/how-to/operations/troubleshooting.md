@@ -1103,17 +1103,29 @@ wireshark capture.pcap
    ./scripts/launch.sh down <env>
    ```
 
-2. Back up the stopped stores with `visionclaw-backup backup`, as
-   [Store backup and restore](../store-backup-restore.md#commands) says. Its default data directory,
-   `./data`, is not the Compose volume: give `--data-dir` the folder that holds the contents of the volume
-   `visionclaw-data`, and `--dest` a folder that is not in a Docker volume.
+2. Copy the data out, then back it up. No backup command holds everything that the reset deletes, so first
+   copy the volumes `visionclaw-data` and `visionclaw-solid` whole to a folder outside Docker, with every
+   server that uses them stopped. "With Docker volumes" at the end of
+   [this section of the guide](../store-backup-restore.md#the-server-refuses-to-start-sst-file-is-ahead-of-wals)
+   has a command for `visionclaw-data`; it does not copy `visionclaw-solid`, and nobody has run it yet.
+   If your settings rename the volumes, use your names: Docker makes an empty volume for a name it does not
+   know. Look into the copy before you go on, and keep it private: it holds keys in plain text.
 
-   **The backup does not hold these, and the reset deletes them.** Copy what you need yourself, now:
+   Then run `visionclaw-backup backup` as [the guide](../store-backup-restore.md#commands) says, with
+   `--data-dir` on a second copy of the data folder (the tool opens the store for writing) and `--dest` on a
+   new, empty folder outside Docker. Unset `VISIONCLAW_BACKUP_CHECKPOINT_DIR` and
+   `VISIONCLAW_BACKUP_OXIGRAPH_DIR` first, or it reads another store.
+
+   **That backup leaves these out; only your copy has them:**
 
    - Solid pods: the volume `visionclaw-solid` in development, `solid/` in `visionclaw-data` in production
-   - the payment and exchange ledger: `ledger/` in `visionclaw-data`, unless `PAY_LEDGER_DIR` names another place
-   - headset pairings: left out on purpose, because they hold keys in plain text; pair each headset again
-   - `metadata/` and `markdown/` in `visionclaw-data`
+   - the files of shared graphs: `shared/`. The backup has only their records, and a share without its file
+     does not open
+   - the payment and exchange ledger: `ledger/`, unless `PAY_LEDGER_DIR` names another place
+   - the journal of decision requests: `acsp-requests/`
+   - headset pairings: left out on purpose, because they hold keys; or pair each headset again
+   - everything else in `visionclaw-data` that is not Oxigraph or a listed SQLite database, such as
+     `metadata/`, `markdown/` and the saved layout
 
 3. Check that the new run is there and verifies. If this fails, stop here:
 
