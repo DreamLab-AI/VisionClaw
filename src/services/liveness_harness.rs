@@ -131,7 +131,7 @@ pub const CANARY_REC11_TRACE: &str = "CANARY-VC-REC11-TRACE";
 
 /// The MR-targeting canary (M4, PRD-023 WP-9). Fires when a controller or
 /// head-gaze ray resolves a non-origin agent-node selection in the
-/// agentbox/xr-runtime Monado sidecar — observed over `POST
+/// xr-runtime Monado sidecar — observed over `POST
 /// /api/canary/observe/{id}` from the on-device session. One-shot (P2).
 pub const CANARY_M4_RAY: &str = "CANARY-VC-M4-RAY";
 

@@ -215,9 +215,12 @@ fn default_axis_compression_z() -> f32 {
 #[derive(Debug, Serialize, Deserialize, Clone, Default, Type, Validate)]
 #[serde(rename_all = "camelCase")]
 pub struct AutoPauseConfig {
+    /// Read by nothing, kept because stored documents have it: `pause_on_equilibrium` decides.
     #[serde(alias = "enabled")]
     pub enabled: bool,
     #[validate(range(min = 0.0, max = 10.0))]
+    /// No node may get away faster than this, measured over the frames below: trembling on the spot
+    /// does not count. The mean energy alone hides one node that is still on its way in a large graph.
     #[serde(alias = "equilibrium_velocity_threshold")]
     pub equilibrium_velocity_threshold: f32,
     #[validate(range(min = 1, max = 300))]
@@ -226,23 +229,28 @@ pub struct AutoPauseConfig {
     #[validate(range(min = 0.0, max = 1.0))]
     #[serde(alias = "equilibrium_energy_threshold")]
     pub equilibrium_energy_threshold: f32,
+    /// Stop calculating a layout that has settled, until something changes (both panels' "Rest when
+    /// settled").
     #[serde(alias = "pause_on_equilibrium")]
     pub pause_on_equilibrium: bool,
+    /// Read by nothing, kept because stored documents have it: taking hold of a node always starts
+    /// a resting layout.
     #[serde(alias = "resume_on_interaction")]
     pub resume_on_interaction: bool,
 }
 
 impl AutoPauseConfig {
-    /// The tuned auto-pause settings the physics engine ships with. Distinct
-    /// from the derived `Default` (all zero/false), which serde uses for an
-    /// absent field.
+    /// The settings the physics engine ships with, also for a stored document without any. The
+    /// derived `Default` (all zero/false) would be a layout that never counts as still.
     pub fn recommended() -> Self {
         Self {
             enabled: true,
-            equilibrium_velocity_threshold: 0.1,
+            // Measured with 5,000 notes: the graph as a whole still creeps at up to 0.8 after 27,000
+            // steps (ADR-2169 item 16).
+            equilibrium_velocity_threshold: 1.0,
             equilibrium_check_frames: 30,
             equilibrium_energy_threshold: 0.01,
-            pause_on_equilibrium: false,
+            pause_on_equilibrium: true,
             resume_on_interaction: true,
         }
     }
@@ -378,7 +386,7 @@ pub struct PhysicsSettings {
     #[serde(default, alias = "auto_balance_config")]
     #[validate(nested)]
     pub auto_balance_config: AutoBalanceConfig,
-    #[serde(default, alias = "auto_pause")]
+    #[serde(default = "AutoPauseConfig::recommended", alias = "auto_pause")]
     #[validate(nested)]
     pub auto_pause: AutoPauseConfig,
     #[serde(default = "default_bounds_size", alias = "bounds_size")]

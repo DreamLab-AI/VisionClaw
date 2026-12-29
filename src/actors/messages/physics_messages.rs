@@ -406,6 +406,16 @@ pub struct ForceResumePhysics {
     pub reason: String,
 }
 
+/// The GPU actor ended a hold whose holder had said nothing for too long. The orchestrator keeps
+/// its own list of holds and would otherwise take the node for held until the connection closes.
+#[derive(Message, Debug, Clone, Copy, PartialEq, Eq)]
+#[rtype(result = "()")]
+pub struct HoldExpired {
+    /// Its number now. The orchestrator may know the node by an older one.
+    pub node_id: u32,
+    pub holder: u64,
+}
+
 #[derive(Message, Debug, Clone, Serialize, Deserialize)]
 #[rtype(result = "Result<bool, VisionClawError>")]
 pub struct GetEquilibriumStatus;
@@ -495,6 +505,10 @@ pub struct SettlementSnapshot {
     /// The engine is there but stopped after failed steps or a layout that ran away.
     #[serde(default)]
     pub engine_failed: bool,
+    /// The user's switch (`physics.enabled`) is off. Without it a layout that does not run and is
+    /// settled rests by itself, and moves again when something changes.
+    #[serde(default)]
+    pub switched_off: bool,
 }
 
 /// The orchestrator asks the GPU actor for no more steps, because too many in a row failed or gave no
@@ -637,6 +651,14 @@ pub struct PhysicsStepCompleted {
     /// startup skips trip the consecutive-failure circuit breaker and latch a
     /// permanent DEGRADED halt before the first real step ever completes.
     pub skipped: bool,
+    /// Nothing asks for further steps: no changed force is still being worked in, no node is held
+    /// and none was just let go. Low energy alone does not say so, as a change can begin slowly.
+    /// Only then may the orchestrator pause a layout that has settled (ADR-2169).
+    pub may_rest: bool,
+    /// How fast the fastest node gets away from where it was, over the last
+    /// `autoPause.equilibriumCheckFrames` steps. The mean energy of a large graph hides a single one
+    /// that is still on its way, such as a node just let go.
+    pub fastest: f32,
 }
 
 /// Sent by PhysicsOrchestratorActor to ForceComputeActor to wire up the

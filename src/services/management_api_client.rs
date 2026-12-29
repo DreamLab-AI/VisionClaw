@@ -74,7 +74,7 @@ pub enum TaskState {
     Running,
     Completed,
     Failed,
-    /// Stopped on request (agentbox reports `"stopped"`). Terminal, not a failure.
+    /// Stopped on request (the Management API reports `"stopped"`). Terminal, not a failure.
     Stopped,
 }
 
@@ -328,7 +328,7 @@ impl ManagementApiClient {
             "provider": provider,
         });
 
-        // D2: additive snake_case join key, matching the agentbox create-task
+        // D2: additive snake_case join key, matching the Management API create-task
         // schema. Only present when the creator genuinely knew a claude-flow id.
         if let Some(cfa) = claude_flow_agent_id {
             request_body["claude_flow_agent_id"] = serde_json::json!(cfa);

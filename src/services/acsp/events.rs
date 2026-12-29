@@ -299,7 +299,7 @@ pub fn extract_tag<'a>(tags: &'a [Vec<String>], name: &str) -> Option<&'a str> {
 mod tests {
     use super::*;
 
-    /// The governance kinds are a wire contract with the forum and agentbox:
+    /// The governance kinds are a wire contract with the forum and the agent runtime:
     /// fail loudly if the re-exported values ever drift from 31400-31405.
     #[test]
     fn governance_kinds_are_31400_to_31405() {

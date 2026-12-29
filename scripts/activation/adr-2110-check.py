@@ -352,7 +352,7 @@ def probe_broker():
         ok = ok and good
         refusals.append(rec)
 
-    # Service route (agentbox bridge): same core, X-Agent-Key credential.
+    # Service route (service-to-service bridge): same core, X-Agent-Key credential.
     key = os.environ.get("VISIONCLAW_AGENT_KEY", "")
     if key:
         s, rb = http("POST", f"{NGINX}/api/enrichment-proposals/{case_id}/decide",

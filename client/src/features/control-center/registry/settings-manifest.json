@@ -1,7 +1,7 @@
 {
   "version": "2.0",
   "generatedFrom": "settingsRegistry.ts",
-  "count": 243,
+  "count": 244,
   "groups": [
     {
       "id": "layers",
@@ -29,7 +29,7 @@
       "label": "Layout",
       "testid": "group-layout",
       "hotkey": "4",
-      "fieldCount": 84
+      "fieldCount": 85
     },
     {
       "id": "look",
@@ -2134,6 +2134,19 @@
       "subgroup": "Simulation",
       "scope": "shared",
       "label": "Physics Enabled",
+      "clientOnly": false,
+      "server": "physics"
+    },
+    {
+      "key": "pauseOnEquilibrium",
+      "path": "visualisation.graphs.knowledge.physics.autoPause.pauseOnEquilibrium",
+      "testid": "setting-visualisation.graphs.knowledge.physics.autoPause.pauseOnEquilibrium",
+      "control": "toggle",
+      "group": "layout",
+      "sourceGroup": "motion",
+      "subgroup": "Simulation",
+      "scope": "shared",
+      "label": "Rest When Settled",
       "clientOnly": false,
       "server": "physics"
     },

@@ -453,6 +453,8 @@ func apply_physics_body(text: String) -> Dictionary:
 			_set_scene(PHYSICS_FIELDS[k], float(view[k]))
 	if view.has("dag_bias_k"):
 		_set_scene("_dag_bias_on", float(view["dag_bias_k"]) > 0.0)
+	if view.has("rest_when_settled"):
+		_set_scene("_rest_when_settled", float(view["rest_when_settled"]) > 0.0)
 	_read_forces(text)
 	if view.has("lin_log_mode"):
 		_set_scene("_lin_log", float(view["lin_log_mode"]) > 0.0)
@@ -701,6 +703,9 @@ static func describe_physics_state(text: String) -> String:
 	if is_same(body.get("engineFailed"), true):
 		return "stopped, the graphics engine had errors; changing a force tries again"
 	if body.get("physicsRunning", false) != true:
+		# At rest by itself, not switched off. An older server does not say which.
+		if is_same(body.get("switchedOff"), false) and (st as Dictionary).get("isSettled", false) == true:
+			return "settled, at rest until something changes"
 		return "paused"
 	if (st as Dictionary).get("isSettled", false) == true:
 		return "settled"

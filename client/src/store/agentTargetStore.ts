@@ -3,7 +3,7 @@
  *
  * Fed from the one 0x23 AGENT_ACTION dispatch (store/websocket/binaryProtocol.ts). Every wire id with live
  * evidence is an agent, whatever its range: the six demo roles, real swarm agents (0x8200_0000..), or an
- * agentbox id nothing else knows. Per agent it keeps its most recent work node (`targets`), when it was last
+ * agent id nothing else knows. Per agent it keeps its most recent work node (`targets`), when it was last
  * heard (`seenAt`, presence for node-less agents) and its lifecycle (`agents`: state and name).
  *
  * A *state frame* (payload `state`: working | done | retired) is presence plus lifecycle: it never makes a

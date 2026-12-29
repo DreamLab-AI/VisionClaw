@@ -89,8 +89,8 @@ pub struct Agent {
     pub created_at: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub age: Option<u64>,
-    /// Sovereign identity (`did:nostr:<hex>`), minted by agentbox at spawn and
-    /// carried — never minted — here (COM-14, ADR-125). `None` until agentbox
+    /// Sovereign identity (`did:nostr:<hex>`), minted by the agent runtime at spawn and
+    /// carried — never minted — here (COM-14, ADR-125). `None` until the agent runtime
     /// attaches it to the agent record; the trust key that supersedes `id`
     /// (`task_id`) once a Schnorr challenge verifies (WP-1, DDD invariant 1).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -262,7 +262,7 @@ mod tests {
         let round = serde_json::to_value(&a).unwrap();
         assert_eq!(round.get("did_nostr").and_then(|v| v.as_str()), Some(did));
 
-        // Absent: an agentbox record without the field stays backward-compatible —
+        // Absent: an agent record without the field stays backward-compatible —
         // it deserialises to `None` and does not re-emit the key.
         let without = json!({
             "id": "2", "name": "coder", "type": "coder", "status": "idle",

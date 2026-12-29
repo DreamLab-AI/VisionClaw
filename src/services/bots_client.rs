@@ -45,9 +45,9 @@ pub struct Agent {
     pub created_at: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub age: Option<u64>,
-    /// Sovereign identity (`did:nostr:<hex>`), minted by agentbox at spawn and
+    /// Sovereign identity (`did:nostr:<hex>`), minted by the agent runtime at spawn and
     /// carried here to every client surface (COM-14, ADR-125). `None` until
-    /// agentbox attaches it. Populated only after a `uri::did_nostr()` round-trip
+    /// the agent runtime attaches it. Populated only after a `uri::did_nostr()` round-trip
     /// (see [`validate_did_nostr`]); the trust key that supersedes `id`
     /// (`task_id`) once verified (WP-1, DDD invariant 1).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -120,7 +120,7 @@ impl From<MultiMcpAgentStatus> for Agent {
                 .and_then(|t| chrono::DateTime::from_timestamp(t, 0))
                 .map(|dt| dt.to_rfc3339()),
             age: mcp_agent.created_at.map(age_ms),
-            // Carry the agentbox-minted DID onto the trusted Agent form, gated on
+            // Carry the runtime-minted DID onto the trusted Agent form, gated on
             // a uri::did_nostr() round-trip (WP-1). Absent/malformed → None.
             did_nostr: mcp_agent.did_nostr.as_deref().and_then(validate_did_nostr),
         }

@@ -194,7 +194,7 @@ pub fn configure(
         .configure(handlers::configure_enrichment_proposals_routes)
         // (WS-9 derived ontology graphs registered earlier — before
         // api_handler::config — to avoid the /ontology scope shadowing it.)
-        // Broker inbox read surface (WS-12) — agentbox broker-bridge
+        // Broker inbox read surface (WS-12) — for the broker-bridge
         .configure(handlers::configure_broker_inbox_routes)
         // GOV-4: git-ingest write-back (`/api/ingest/writeback`) —
         // adapts the agentbox git-bridge WriteBackSaga POST onto the

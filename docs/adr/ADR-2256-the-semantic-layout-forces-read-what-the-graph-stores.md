@@ -48,7 +48,7 @@ maturity the force did not know (4,304 `established`, 2,108 `draft`).
    `deprecated` the third. The kernel keeps its three stages, and the numbers act as they are stored.
 3. A stored "DAG Layering: on" from before this change is turned off once, at the first start: nobody has
    chosen a layout that the switch did not make. The row as it was goes to `settings_archive`, the log says
-   so, and who switches it on afterwards keeps it on (`turn_off_once`, which ADR-2191 used first).
+   so, and who switches it on afterwards keeps it on (`change_once`, which ADR-2191 used first).
 4. `GET /api/semantic-forces/hierarchy-levels` derives the levels from the part of the graph its caller sees,
    for everybody in one way and without the GPU. `nodeLevels` is keyed by node id for all; who saw every page
    used to get a list by position. The message `GetHierarchyLevels` through three actors is gone.

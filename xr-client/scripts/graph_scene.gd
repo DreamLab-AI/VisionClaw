@@ -1212,6 +1212,7 @@ var _server_room_width: float = 0.0
 # gate as Spread). Seeded to the backend defaults: DAG rank-bias off, 60-unit shell
 # spacing, full 3D (axisCompressionZ 1.0). Committed only on a successful PUT dispatch.
 var _dag_bias_on: bool = false
+var _rest_when_settled: bool = true
 var _dag_level_distance: float = PhysicsFields.default_of("dagLevelDistance")
 var _z_compression: float = 1.0
 var _plane_bias_k := 0.0
@@ -3110,6 +3111,8 @@ func _on_hud_control(action: String) -> void:
 			_node_size_factor = clampf(_node_size_factor * 1.25, NODE_SIZE_FACTOR_MIN, NODE_SIZE_FACTOR_MAX)
 		"node_size_minus":
 			_node_size_factor = clampf(_node_size_factor * 0.8, NODE_SIZE_FACTOR_MIN, NODE_SIZE_FACTOR_MAX)
+		"rest_toggle":
+			_request_rest_toggle()
 		"hierarchy_toggle":
 			_request_hierarchy_toggle()
 		"shells_plus":
@@ -3221,6 +3224,8 @@ func _refresh_controls_status() -> void:
 	# Press-only, no per-frame cost.
 	if hud.has_method("set_control_states"):
 		hud.set_control_states(_dag_bias_on, _z_compression < Z_COMPRESSION_FULL_3D, not is_zero_approx(_plane_bias_k), _spheres_act() and not _dag_bias_on)
+	if hud.has_method("set_rest_state"):
+		hud.set_rest_state(_rest_when_settled)
 	if hud.has_method("set_layout_mode_label"):
 		var mode: String = PhysicsFields.layout_modes()[_layout_mode_idx]
 		hud.set_layout_mode_label(String(LAYOUT_MODE_LABELS.get(mode, mode)))
@@ -3398,6 +3403,16 @@ func _spheres_act() -> bool:
 # In such a mode a stored 0 stands for the mode's own pull, so they cannot be switched off.
 func _mode_has_spheres() -> bool:
 	return PhysicsFields.acting("dagBiasK", 0.0, PhysicsFields.layout_modes()[_layout_mode_idx]) > 0.0
+
+
+# Rest when settled: the server stops calculating a layout that has settled, until something changes.
+func _request_rest_toggle() -> void:
+	if _physics_pending:
+		push_warning("GraphScene: physics change already in flight; ignoring")
+		return
+	var want_on := not _rest_when_settled
+	if _put_physics_body({"autoPause": {"pauseOnEquilibrium": want_on}}):
+		_physics_staged = {"_rest_when_settled": want_on}
 
 
 # Hierarchy toggle: PUT dagBiasK (the table's "on" value / 0.0 off). Same one-in-flight gate and

@@ -29,6 +29,7 @@ const fields: RegistryField[] = [
   physicsSlider({ key: 'maxVelocity', subgroup: 'Core Forces', label: 'Max Velocity', description: 'Maximum node speed.' }),
   // Simulation
   { key: 'enabled', subgroup: 'Simulation', label: 'Physics Enabled', type: 'toggle', path: `${P}enabled`, description: 'Enable physics simulation' },
+  { key: 'pauseOnEquilibrium', subgroup: 'Simulation', label: 'Rest When Settled', type: 'toggle', path: `${P}autoPause.pauseOnEquilibrium`, description: 'Once the layout has settled the server stops calculating it, which saves power and heat. It starts again when a node is taken hold of, or the graph or a force changes. Off: it goes on calculating' },
   { key: 'resetLayout', subgroup: 'Simulation', label: 'Reset Layout', type: 'action-button', action: 'reset_layout', description: 'Re-randomize all positions and reset physics to safe defaults — use when the graph has exploded or become unresponsive', scope: 'shared' },
   { key: 'autoBalance', subgroup: 'Simulation', label: 'Auto Balance', type: 'toggle', path: `${P}autoBalance`, description: 'Adaptive force balancing' },
   physicsSlider({ key: 'dt', subgroup: 'Simulation', label: 'Time Step', description: 'Simulation time step.' }),

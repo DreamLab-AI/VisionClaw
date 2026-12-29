@@ -29,7 +29,7 @@ use super::schema::AgentActionEnvelope;
 /// SECURITY NOTE (audit truth): this is *structural attribution only*, not
 /// signature verification. The `agent_action` wire envelope carries a `pubkey`
 /// string but **no signature** — neither this repo's [`AgentActionEnvelope`]
-/// schema nor the agentbox publisher (`createMcpNotification`) attaches or
+/// schema nor the upstream publisher (`createMcpNotification`) attaches or
 /// verifies a Nostr signature. `Attributed` therefore means "a well-formed
 /// identity was asserted", NOT "a valid signature was checked". Real
 /// cryptographic verification needs a wire-contract change to carry `sig` + the
@@ -153,7 +153,7 @@ mod tests {
     }
 
     #[test]
-    fn records_foreign_agentbox_source_crossing() {
+    fn records_foreign_source_crossing() {
         let e = envelope(
             Some(PK),
             Some(&format!("urn:agentbox:thing:{PK}:proposal-1")),

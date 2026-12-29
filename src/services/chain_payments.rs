@@ -1,7 +1,7 @@
 //! Sidechain payments between agents, projected onto the agent graph (stream S5).
 //!
 //! This module is the single home of the contract VisionClaw reads from the
-//! agentbox management API and of the rules that turn it into graph state:
+//! Management API and of the rules that turn it into graph state:
 //!
 //! * `GET /v1/chain/payments` ([`CHAIN_PAYMENTS_PATH`]) returns a
 //!   [`ChainPaymentsResponse`] whose `schema` is [`PAYMENTS_SCHEMA`]. The shape is

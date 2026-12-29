@@ -48,7 +48,7 @@
 //! `AGENT_NODE_FLAG = 0x80000000` high bit on the id. **This actor sets that flag
 //! on `source_agent_id` immediately before encode** (see [`stamp_agent_flag`]),
 //! unconditionally and idempotently, so the wire frame is always
-//! client-resolvable regardless of whether the upstream agentbox envelope
+//! client-resolvable regardless of whether the upstream envelope
 //! pre-flagged the id. Rationale: the binary `0x23` frame is, by design, the
 //! identity-blind GPU projection (`schema.rs` docstring) and this actor is the
 //! single authoritative producer of that frame on the server; centralising the

@@ -27,6 +27,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### 2026-12-28: after the closing sprint
 
+- **A settled layout rests:** the server stops calculating a layout that has settled and starts again when somebody takes a
+  node, or the graph or a force changes. "Rest when settled" in the desktop's and the headset's Layout page turns it off for
+  everyone. New installations have it on; a server with stored settings keeps what it has until you turn it on (ADR-2169).
 - **Headset frame rate:** the box that puts the layers of a graph in order is taken from the drawing pass instead of looking up
   every node again in each frame. With 14,600 nodes the look-up had cost about a quarter of the frame rate.
 - **Quieter server log:** five messages that repeat for as long as the layout runs are now at `debug`. One of them, the check of

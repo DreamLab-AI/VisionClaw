@@ -17,7 +17,6 @@ if [[ -n $reference ]]; then
     [[ $(sha256sum < "$reference") == "$(sha256sum < "$contract")" ]] ||
         { echo "Bridge contract drift in $reference" >&2; exit 1; }
 fi
-grep -Fxq "agentbox/" .dockerignore
 grep -Fq 'include_str!("federation-kinds.json")' src/uri/mod.rs
 if grep -nE 'agentbox/schema|COPY .*agentbox/' Dockerfile.unified scripts/gpu-physics-gate.sh src/uri/mod.rs; then
     echo 'Build depends on a separate checkout' >&2

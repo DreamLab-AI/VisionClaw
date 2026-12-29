@@ -474,7 +474,7 @@ pub struct LoopTraceRow {
     pub category: Option<String>,
     /// Fine-grained proposal status (`pending` / `approved` / `rejected` / …).
     pub status: String,
-    /// The proposal body. Stage timestamps that agentbox/the discovery pipeline
+    /// The proposal body. Stage timestamps that the agent runtime or the discovery pipeline
     /// stamps on the `ontology_propose` event ride here (`proposed_at_ms` /
     /// `queued_at_ms`); the assembler falls back to `created_at` when absent.
     pub proposal_json: serde_json::Value,

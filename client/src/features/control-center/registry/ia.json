@@ -1169,6 +1169,13 @@
               "scope": "shared"
             },
             {
+              "key": "pauseOnEquilibrium",
+              "label": "Rest When Settled",
+              "path": "visualisation.graphs.knowledge.physics.autoPause.pauseOnEquilibrium",
+              "control": "toggle",
+              "scope": "shared"
+            },
+            {
               "key": "resetLayout",
               "label": "Reset Layout",
               "path": null,

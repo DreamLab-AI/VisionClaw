@@ -3,7 +3,7 @@
 //! agentbox `management-api/utils/agent-event-publisher.js` is the **canonical
 //! schema source** (ADR-059 Consequences). This module mirrors that one shape
 //! byte-for-field so the `/wss/agent-events` ingest (ADR-059 Phase 2)
-//! deserialises exactly what agentbox emits — including the ADR-013 identity
+//! deserialises exactly what that publisher emits — including the ADR-013 identity
 //! attribution (`source_urn` / `target_urn` / `pubkey`) that the deprecated
 //! MCP-TCP bridge used to drop at the federation boundary.
 //!
@@ -130,7 +130,7 @@ pub struct AgentActionEnvelope {
     /// and VisionClaw carries the affordance that cites it. PRD-023 does not
     /// carve D7 into a work package; this field is the minimal additive
     /// envelope-side affordance (mirrored by the desktop `AgentDetailPanel`
-    /// display). agentbox MAY populate `intent` at emit time; until it does the
+    /// display). The emitter MAY populate `intent` at emit time; until it does the
     /// field is `None` and the panel simply shows no "about to" line — honest,
     /// never fabricated.
     ///
@@ -275,7 +275,7 @@ mod tests {
     // NUMBER, `handoff_id` a correlation-URN STRING, `verification` an outcome
     // STRING. It carries every field the emitter renders, including the null
     // `source_urn`/`target_urn`/`pubkey`/`failure_mode` an existing caller emits.
-    fn agentbox_canonical_json_with_ctc() -> &'static str {
+    fn canonical_json_with_ctc() -> &'static str {
         r#"{
           "jsonrpc": "2.0",
           "method": "notifications/agent_action",
@@ -325,14 +325,14 @@ mod tests {
     }
 
     #[test]
-    fn ctc_deserialises_from_canonical_agentbox_names() {
+    fn ctc_deserialises_from_canonical_names() {
         // Falsification-closer (REC-3 gap-close): a REAL agentbox frame populates
         // the typed CTC fields ⇒ `has_ctc()`. Before the fix the canonical wire
         // names (`token_count`/`handoff_id`/`verification`) matched no Rust field,
         // so every frame deserialised to None and CANARY-VC-REC3-CTC could never
         // fire — and the string `handoff_id` would have errored a `u32` field.
         let n: AgentActionNotification =
-            serde_json::from_str(agentbox_canonical_json_with_ctc()).expect("parse");
+            serde_json::from_str(canonical_json_with_ctc()).expect("parse");
         let e = &n.params.event;
         // Full-width: 1234 fits, but the field is u64 so a DAG can burn > u32.
         assert_eq!(e.token_count, Some(1234));
@@ -342,7 +342,7 @@ mod tests {
             Some("urn:agentbox:activity:chain-7")
         );
         assert_eq!(e.verification.as_deref(), Some("pass"));
-        assert!(e.has_ctc(), "a canonical agentbox CTC frame ⇒ has_ctc()");
+        assert!(e.has_ctc(), "a canonical CTC frame ⇒ has_ctc()");
     }
 
     #[test]
@@ -381,9 +381,9 @@ mod tests {
     #[test]
     fn ctc_round_trips_through_serde() {
         let n: AgentActionNotification =
-            serde_json::from_str(agentbox_canonical_json_with_ctc()).expect("parse");
+            serde_json::from_str(canonical_json_with_ctc()).expect("parse");
         let s = serde_json::to_string(&n).expect("serialise");
-        // Serialisation emits the CANONICAL agentbox names (field name == wire
+        // Serialisation emits the CANONICAL names (field name == wire
         // name; the alias is deserialise-only) so the frame round-trips onward.
         assert!(s.contains(r#""token_count":1234"#));
         assert!(s.contains(r#""handoff_id":"urn:agentbox:activity:chain-7""#));

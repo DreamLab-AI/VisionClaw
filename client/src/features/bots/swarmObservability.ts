@@ -22,7 +22,7 @@ export interface SwarmObservabilityInput {
     totalTokens?: number;
   } | null;
   tokenCount?: number;
-  // MAST failure tags may ride the metrics blob once agentbox emits them
+  // MAST failure tags may ride the metrics blob once the agent runtime emits them
   // (this wave). Structural + optional: rendered only when present.
   mastFailureTags?: Record<string, number> | null;
 }
@@ -109,7 +109,7 @@ export function computeSwarmSummary(input: SwarmObservabilityInput | null | unde
 
 /**
  * Extract MAST (Multi-Agent System failure Taxonomy) failure-tag counts, sorted
- * most-frequent first, or `null` when no such fields are present. agentbox emits
+ * most-frequent first, or `null` when no such fields are present. The agent runtime emits
  * these this wave; the panel renders the row only when this returns a non-empty
  * result, and hides it otherwise (PRD-023 WP-3: "render if fields present, hide
  * otherwise").
@@ -127,7 +127,7 @@ export function extractMastFailureTags(
     }
   };
 
-  // Top-level blob, and a per-metrics blob if agentbox nests it there.
+  // Top-level blob, and a per-metrics blob if the agent runtime nests it there.
   merge(input?.mastFailureTags);
   merge((input?.multiAgentMetrics as Record<string, unknown> | undefined)?.mastFailureTags);
 

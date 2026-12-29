@@ -176,7 +176,7 @@ const GraphManager: React.FC<GraphManagerProps> = ({ onDragStateChange }) => {
   //
   // Agents are not graph nodes (ADR-2142 / ADR-2135). A beam's source is the agent's marker, the point the
   // marker pass wrote this frame (hover beside its target, plus drift, plus the finished-agent run), and
-  // nothing else: no node-first lookup, so an agentbox id that happens to equal a knowledge node id cannot
+  // nothing else: no node-first lookup, so an agent id that happens to equal a knowledge node id cannot
   // start a beam from that node. Returns false for an agent without a marker; the beam is then skipped.
   const resolveAgentPosition = agentMarkerPosition
 

@@ -15,6 +15,8 @@ export interface PhysicsState {
   /** false when the GPU actor did not answer: the numbers are run-state fallbacks. */
   telemetryLive: boolean;
   physicsRunning: boolean;
+  /** The Physics switch is off. Undefined from a server that does not say. */
+  switchedOff?: boolean;
   /** The server found no usable graphics card. A server from before this field says nothing: false. */
   engineMissing: boolean;
   /** The engine stopped after errors. Also false from an older server. */
@@ -33,7 +35,7 @@ const num = (v: unknown, fallback = 0): number => (typeof v === 'number' && Numb
 
 export function parsePhysicsState(raw: unknown): PhysicsState | null {
   const body = (raw as { data?: unknown } | null)?.data ?? raw;
-  const b = body as { settlementState?: Record<string, unknown>; telemetryLive?: unknown; physicsRunning?: unknown; engineMissing?: unknown; engineFailed?: unknown } | null;
+  const b = body as { switchedOff?: unknown; settlementState?: Record<string, unknown>; telemetryLive?: unknown; physicsRunning?: unknown; engineMissing?: unknown; engineFailed?: unknown } | null;
   const s = b?.settlementState;
   if (!s || typeof s !== 'object') return null;
   return {
@@ -42,6 +44,7 @@ export function parsePhysicsState(raw: unknown): PhysicsState | null {
     kineticEnergy: num(s.kineticEnergy),
     telemetryLive: b?.telemetryLive === true,
     physicsRunning: b?.physicsRunning === true,
+    switchedOff: typeof b?.switchedOff === 'boolean' ? b.switchedOff : undefined,
     engineMissing: b?.engineMissing === true,
     engineFailed: b?.engineFailed === true,
   };
@@ -57,6 +60,9 @@ export function describePhysicsState(p: PhysicsState | null): PhysicsDescription
   }
   if (p.engineFailed) {
     return { label: 'Layout stopped', detail: 'the graphics engine had errors; changing a force tries again', tone: 'unknown' };
+  }
+  if (!p.physicsRunning && p.isSettled && p.switchedOff === false) {
+    return { label: 'Settled', detail: 'at rest until a node, the graph or a force changes', tone: 'settled' };
   }
   if (!p.physicsRunning) return { label: 'Standing still', detail: 'no layout step is running', tone: 'paused' };
   if (p.isSettled) return { label: 'Settled', detail: `${p.stableFrameCount} stable frames`, tone: 'settled' };
