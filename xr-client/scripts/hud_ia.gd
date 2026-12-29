@@ -45,6 +45,7 @@ const PLACES: Array[Dictionary] = [
 		{"page": "find", "label": "By name", "sections": ["explore"]},
 		{"page": "memory", "label": "Memory", "sections": ["explore"]},
 		{"page": "query", "label": "Query", "sections": ["explore"]},
+		{"page": "questions", "label": "Questions", "sections": ["explore"]},  # only where the server has them
 	]},
 	{"id": "agents", "label": "Agents", "hint": "What the agents do, and which of them waits for you", "pages": [
 		{"page": "agents", "label": "Now", "sections": ["agents"]},
