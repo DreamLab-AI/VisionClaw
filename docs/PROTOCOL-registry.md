@@ -1,10 +1,11 @@
 ---
 title: Protocol Registry — Wire Frames, Endpoints & Version Policy
 doc_id: VC-PROTOCOL
-version: 0.1.58
+version: 0.1.59
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.59 (2026-12-29): a seat can begin to show a `candidate` once in 2 s; one sent sooner is passed on when the time is up, and only the newest. Taking it back is at once. No frame changes."
   - "0.1.58 (2026-12-29): optional `candidate` in `roomState`, `participant_state` and the participants of both lists, additive: the co-analysis question that somebody shows the room (ADR-2282, point 7, proposed; off by default). `room` in a verdict is taken only from somebody who is in that room now. The invariant about candidates names the one exception."
   - "0.1.57 (2026-12-29): `/api/candidates`: an administrator's erasure takes the key in its signed body (`POST …/verdicts/erase`) and not in the path; a headset's key neither erases nor administers; what a refused caller gets; 429. No frame changes."
   - "0.1.56 (2026-12-29): `/api/candidates`: which sync ends the 503 after a start, and the 401 of an unsigned write. No frame changes."
@@ -288,7 +289,9 @@ receiver is not told that anything was left out.
 `candidate` (ADR-2282, point 7, proposed) is the identifier of the question this person shows the room as open. It is
 sent on only to receivers with a stored Editor role who may see the question, and only if its holder is one too;
 otherwise it is left out without a sign, and causes no message. A question that no newest run finds is passed on to
-nobody, because only those who have judged it can open it. Anything that is not such an identifier is read as none.
+nobody, because only those who have judged it can open it. A seat can begin to show one once in 2 s (`SHOWN_SPACING`,
+`src/actors/room_roster.rs`): another that comes sooner is held back until then, the newest winning, and the sender gets no
+sign of it; leaving one out takes it back at once. Anything that is not such an identifier is read as none.
 Verdicts are never in a room message. Who may be told is `src/services/question_sight.rs`, answered by
 `candidate_handler.rs`; the cases both sides must read alike are in `tests/room-candidate-parity.json`.
 

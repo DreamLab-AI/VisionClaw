@@ -100,7 +100,10 @@ everyone it admits, and announces cases to all. An unknown key has the default r
 10. **No announcements.** Nothing about candidates goes over a socket or the broker events, with one exception: the identifier of
     a question that somebody shows their room (ADR-2282, point 7). The room passes it on only to those whom
     `GET /api/candidates/{id}` would answer without a verdict of theirs. A question that no newest run finds is there only for
-    those who have judged it, so passing it on would tell of a verdict; nobody is told of it. Clients ask again.
+    those who have judged it, so passing it on would tell of a verdict; nobody is told of it. The look for this uses the rule of
+    the routes and the same kept listing of the corpus (30 s, renewed from 15 s on while somebody asks), reads roles, roster
+    and the pages named anew each time, and does its work off the room's thread. A listing that takes longer than somebody
+    waits is finished and kept all the same. Clients ask again.
 11. **Draft proposal.** The reply has the page concerned, a hypothesis citing a random reference (32 hex digits, kept in
     the candidate's record, the same each time), and an empty change. The server posts nothing. `vault propose --dry-run` works out the
     digest, base and blockers. After an erasure the reference points to nothing.

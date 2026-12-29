@@ -78,7 +78,9 @@ change nothing, keep no text and must vanish with their pages. The share store (
    nothing. The file is `{"digest", "content"}`. The digest is over the text of `content` as it stands in the file, so
    the file is passed on byte for byte. One bundle holds one method. A run over several kinds has one name for all that
    took part, such as `KW+conflict-rule+step-rule+unexpected-rule`. A load replaces what the same name found before, so
-   a run over other kinds, which has another name, leaves those candidates in place.
+   a run over other kinds, which has another name, leaves those candidates in place. They stay until a run of that name is
+   loaded again or they are erased. The answer to a load is 204 and has no body that could say so. Therefore `coanalysis bundle`
+   prints the name it wrote and a warning that candidates under another name stay, and its help says it too.
 7. **Checked again on loading.** The server refuses a wrong digest, an unknown schema or kind, or free text. It leaves
    out a candidate that names, anywhere, something that is not a known public page: a page that is not public now, or a
    sentence in the place of a name. That is decided before the first write, and the Admin is told only that the load is

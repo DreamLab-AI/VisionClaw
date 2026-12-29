@@ -58,11 +58,14 @@ bridges and data-space links. A candidate drawn as one more line would soon be r
      and labels, and the "?" stands on a dark disc.
    - **At the desk**, while one's own question is open, everything but the mark is darkened to rather less than half. This is
      one still rectangle in the mark's own draw. A question that somebody else shows darkens nothing. The headset does not do
-     this: a layer over the whole view of both eyes costs fill in every frame, and nobody has measured it on one.
+     this: a layer over the whole view of both eyes costs fill in every frame, and nobody has measured it on one. A switch in
+     the panel, "Dim the rest of the graph", turns it off. It is remembered for each person in that browser, and begins as on,
+     except where the system asks for less transparency, more contrast or forced colours.
    - Nothing in the mark moves or fades, so there is nothing to change for people who want less motion.
-   - **At the desk** (`CandidateMark.tsx`) it is one draw. The graphics card reads where the nodes are, so nothing is
-     worked out per frame. **In the headset** (`candidate_mark.gd`, `candidates/mark.rs`) it is one draw too, with one small
-     pass per physics step, only while a question is open; the glyphs are placed anew only if a marked node moved.
+   - **At the desk** (`CandidateMark.tsx`) it is one draw, and nothing is worked out per frame, because the graphics card reads
+     where the nodes are. **That holds at the desk only.** In the headset (`candidate_mark.gd`, `candidates/mark.rs`) it is one
+     draw and one small pass per physics step for as long as a question is marked, the wearer's own or one that somebody
+     else shows the room; the glyphs are placed anew only if a marked node moved. While nothing is marked there is no pass.
 6. **Giving a verdict in the headset.** The buttons take the same ray press from a controller and a bare hand (ADR-2242).
    ADR-2263 asks for a second press where a change is for everybody and cannot be undone. A verdict changes no graph, but
    the first cannot be taken back and opens what was hidden, so it takes two presses (`second_press.gd`) and has the
@@ -71,15 +74,30 @@ bridges and data-space links. A candidate drawn as one more line would soon be r
 7. **In a shared room.** A person may show the room that a question is open, as their selection is shown (ADR-2260), but only by
    pressing "Show in the room".
    - **What travels:** one optional field of the room message, the candidate's id. The server passes it only to receivers with
-     a stored Editor role who may see the candidate, and otherwise drops it without saying so. They get the same messages, at the
-     same times, as if no question were open. Never relayed, before or after a verdict: verdicts, the fact that one was given,
+     a stored Editor role who may see the candidate, and otherwise drops it without saying so. Everybody else gets the same
+     bytes in the same rounds of the room as if no question were open. Never relayed, before or after a verdict: verdicts, the fact that one was given,
      method, scores, and an unsent choice.
    - **Taken back** by a press, by closing the question or opening another, by leaving the room and by a lost connection. A
      verdict does not take it back, nor does a failed one: the room could tell by that. Coming back to a room shows nothing
      until it is pressed again.
+   - **What it costs the room.** Who may be told is looked up about once a second, only while something is shown, and off the
+     thread that sends everybody's poses; there is at most one look at a time in a room, and its answer goes out with a later
+     ordinary round. What somebody without the role shows, or an identifier that is no question here, is refused after a
+     lookup by key. No line of the log appears only while a question is shown: the listing of the corpus that this and
+     the candidate routes make is not logged at all; that of the sync is, as before. With the server's own rule over 6,000 made-up pages,
+     the longest piece of work of the room's thread was 0.4 ms without a question, with one, and with a Viewer's identifier of
+     nothing (45 and 65 ms before this was changed), and the usual second's longest wait for a pose at a Viewer's socket was
+     the same to 0.2 ms. `tests/candidate_routes.rs` (`a_question_does_not_hold_up_the_room`) allows 4 ms more work and 6 ms
+     more wait. It is a test build on one computer: no release build, network, slow disk, corpus on GitHub or worn headset.
+     Answers of the candidate routes to the people who are told are work on the same threads, as every request is.
+   - **How often.** A seat can begin to show a question once in 2 s (`SHOWN_SPACING`, `src/actors/room_roster.rs`); one shown sooner
+     waits, only the newest counts, and nobody is told. Taking back is never held up.
    - **Whoever is told** fetches the question with their own key, so the page check and the blind rule are theirs alone. The
      clients say who has a question open, mark its pages, and offer to open it. They wait a moment first, so that somebody
-     who leafs through questions does not use up the others' requests. If the server does not give it, nothing is said.
+     who leafs through questions does not use up the others' requests. All sharers of a room together make a client fetch at
+     most 20 questions a minute (`ROOM_FETCHES`, in both clients), of the 120 requests a minute that a person has. An answer is kept for a minute
+     after the question was taken back. A question for which nothing is left is named as "shown in the room; open it yourself to
+     read it", and read when the minute is over if it is still shown. What a person does themself is neither counted nor held up. If the server does not give a question, nothing is said.
    - **A verdict given there** names the room, from both clients (ADR-2281, point 7).
 8. **No claims.** No text says that the feature, the graph view or the headset improves discovery (ADR-2277).
 

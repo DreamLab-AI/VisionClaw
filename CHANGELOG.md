@@ -30,10 +30,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Result of the registered run `coanalysis-1`:** three simple methods (shared neighbours, keyword search, text similarity) found
   recorded links again that had been hidden from them, which is recovery and not discovery.
 - **In a shared room:** whoever has a question open can show that to the room, and take it back. Only the question's identifier goes
-  out, and only to Editors who may see it; everybody else gets the same messages as if none were open. Verdicts never go to the room.
+  out, and only to Editors who may see it; everybody else gets the same messages as if none were open, and a question does not hold up
+  anybody's poses. A person can begin to show one every two seconds, and a room can make a client fetch at most 20 a minute, so
+  nobody can use up the requests of others. Verdicts never go to the room.
   A verdict from either client says that it was given in a room, and the server checks that its author is there.
 - **The mark can be found in a dense graph:** larger rings with a dark rim, a "?" on a dark disc, all drawn over the labels, and at the desk
-  everything else is darkened while your question is open.
+  everything else is darkened while your question is open, unless you switch off "Dim the rest of the graph". At the desk the mark costs
+  one draw and nothing per frame; the headset also does one small pass per physics step while a question is marked.
+- **Loading a run** replaces only what a run of the same method name found. `coanalysis bundle` prints that name and says that
+  candidates under another one stay.
 - **Not done:** blind review by people, and any measurement or trial in a headset.
 
 ### 2026-12-28: after the closing sprint
