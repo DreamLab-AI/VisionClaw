@@ -9,7 +9,7 @@ supersedes: []
 superseded_by: []
 amends: [ADR-2140]
 relates: [ADR-2028, ADR-2029, ADR-2143, ADR-2169, ADR-2173]
-verified_commit: 39ae4268ddf75e5c638c3b2c89e7b8c1ab234dcd
+verified_commit: 030697516fd8946b91d67e788f5d9d7ba3d6a8b7
 verified_paths: [src/adapters/sqlite_settings_repository.rs, src/handlers/api_handler/analytics/pathfinding.rs, scripts/gpu-physics-gate.sh, crates/visionclaw-gpu/tests/force_kernel_baseline/harness.rs, src/utils/unified_gpu_compute/buffers.rs, src/utils/unified_gpu_compute/construction.rs, src/utils/unified_gpu_compute/memory.rs, src/utils/unified_gpu_compute/sssp.rs, src/utils/unified_gpu_compute/community.rs, src/utils/unified_gpu_compute/execution.rs, src/utils/unified_gpu_compute/lifecycle_gpu_tests.rs, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu, crates/visionclaw-domain/src/types/physics_config.rs, src/handlers/api_handler/analytics/sssp_handlers.rs]
 owner: jjohare
 review_trigger: a new device buffer on UnifiedGPUCompute; stage S3 of the physics rework (separate path-length and stiffness buffers), which decides whether SSSP spring adjustment comes back on; any change to relaxation_step_kernel or the SSSP host loop
@@ -146,6 +146,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - **`22ba0b208`, the gate runs more tests (read on 2026-12-29).** `scripts/gpu-physics-gate.sh` also tests the candidate crate and four server test files on erasure and co-analysis; the steps on the card, their minimum counts and the refusal of a skip are the same. `sqlite_settings_repository.rs` makes the lock of a corpus sync public; the migration of `ssspEnabled` did not change. The clauses hold. The gate was not run for this reading.
 - **`b8a8bb866`, merge of main `a62c5a5bd` (read on 2026-12-29).** Both sets of changes read together. Both changed `sqlite_settings_repository.rs`, in different places: main the one-time changes at opening, ours only who may take `sync_turn`. `0003_sssp_spring_adjust_off` runs first, as before. Nothing new for the clauses. The gate was not run.
 - **`39ae4268d`, after the final review of co-analysis (read on 2026-12-29).** `scripts/gpu-physics-gate.sh` gains one step, the tests of the type generator, which need no card; the other steps, their minimum counts and the refusal of a skip are the same. The clauses hold. The gate was not run for this reading.
+- **`030697516`, the request-log test joins the gate (read on 2026-12-29).** `scripts/gpu-physics-gate.sh` runs one more test file, `candidate_request_log`, in the co-analysis step, which needs no card; the other steps, their minimum counts and the refusal of a skip are the same.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 
