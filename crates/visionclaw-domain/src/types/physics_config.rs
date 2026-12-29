@@ -219,8 +219,8 @@ pub struct AutoPauseConfig {
     #[serde(alias = "enabled")]
     pub enabled: bool,
     #[validate(range(min = 0.0, max = 10.0))]
-    /// The fastest node has to be slower than this. The mean energy alone hides one node that is
-    /// still on its way in a large graph.
+    /// No node may get away faster than this, measured over the frames below: trembling on the spot
+    /// does not count. The mean energy alone hides one node that is still on its way in a large graph.
     #[serde(alias = "equilibrium_velocity_threshold")]
     pub equilibrium_velocity_threshold: f32,
     #[validate(range(min = 1, max = 300))]

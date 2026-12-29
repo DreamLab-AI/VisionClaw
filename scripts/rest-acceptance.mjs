@@ -74,6 +74,7 @@ async function restsWithin(ms) {
   const begun = now();
   while (now() - begun < ms) {
     if ((await state()).rests) return (now() - begun) / 1000;
+    for (const person of people) person.log.length = 0; // minutes of frames of a large graph
     await sleep(200);
   }
   return null;

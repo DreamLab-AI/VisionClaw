@@ -372,7 +372,7 @@ steps of a settled layout until something changes it (ADR-2169 item 16).
 |---|---|---|
 | `autoPause.pauseOnEquilibrium` | **true** | the switch |
 | `autoPause.equilibriumEnergyThreshold` | **0.01** | mean kinetic energy below which a step counts as still |
-| `autoPause.equilibriumVelocityThreshold` | **0.1** | speed the fastest node has to stay below |
+| `autoPause.equilibriumVelocityThreshold` | **0.1** | no node may get away faster than this, by its distance over the steps below; trembling on the spot does not count |
 | `autoPause.equilibriumCheckFrames` | **30** | still steps in a row before it rests; 50 times as many for a graph without links |
 
 Steps are counted only while nothing is under way: no wake being worked in, no node held, no search for

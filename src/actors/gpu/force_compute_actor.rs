@@ -116,6 +116,53 @@ pub struct PhysicsStats {
     pub num_edges: u32,
 }
 
+/// How fast the fastest node really gets away, over windows of steps. A node in a large graph
+/// trembles on the spot for ever, at speeds as high as those of one that is slowly on its way home;
+/// where it is some steps later tells the two apart.
+struct Travel {
+    /// Where the nodes were when the window began.
+    from: Vec<(u32, Vec3)>,
+    steps: u32,
+    /// Distance over the last full window by its time, so in the unit of a velocity. Infinite until
+    /// there has been one.
+    fastest: f32,
+}
+
+impl Default for Travel {
+    fn default() -> Self {
+        Self {
+            from: Vec::new(),
+            steps: 0,
+            fastest: f32::INFINITY,
+        }
+    }
+}
+
+impl Travel {
+    fn step(&mut self, now: &[(u32, Vec3, Vec3)], window: u32, dt: f32) {
+        let same = self.from.len() == now.len()
+            && self.from.iter().zip(now).all(|(was, is)| was.0 == is.0);
+        if same {
+            self.steps += 1;
+            if self.steps < window {
+                return;
+            }
+            let furthest = self
+                .from
+                .iter()
+                .zip(now)
+                .map(|(was, is)| was.1.distance(is.1))
+                .fold(0.0, f32::max);
+            self.fastest = furthest / (self.steps as f32 * dt);
+        } else {
+            self.fastest = f32::INFINITY;
+        }
+        self.steps = 0;
+        self.from.clear();
+        self.from.extend(now.iter().map(|(id, at, _)| (*id, *at)));
+    }
+}
+
 pub struct ForceComputeActor {
     gpu_state: GPUState,
 
@@ -313,8 +360,8 @@ pub struct ForceComputeActor {
     /// from the physics tick loop. The live aggregate surfaced by settlement
     /// telemetry; 0.0 before the first tick.
     last_mean_kinetic_energy: f64,
-    /// Speed of the fastest node in the last good frame, see `PhysicsStepCompleted::fastest`.
-    fastest: f32,
+    /// How far the nodes get, see `PhysicsStepCompleted::fastest`.
+    travel: Travel,
 
     /// Set when the orchestrator signals the physics loop paused at convergence
     /// (energy plateau / auto-pause). While latched, telemetry reports settled
@@ -415,7 +462,7 @@ impl ForceComputeActor {
             params_received: false,
             settle_stable_frames: 0,
             last_mean_kinetic_energy: 0.0,
-            fastest: f32::INFINITY,
+            travel: Travel::default(),
             settle_paused: false,
             step_timing: StepTiming::default(),
         }
@@ -2545,7 +2592,7 @@ impl Handler<ComputeForces> for ForceComputeActor {
                         kinetic_energy: f64::MAX, // Unknown — don't trigger false convergence
                         skipped: true, // benign skip, NOT a GPU failure — must not trip the breaker
                         may_rest: false,
-fastest: f32::INFINITY,
+                        fastest: f32::INFINITY,
                     });
                 }
             };
@@ -2982,7 +3029,7 @@ fastest: f32::INFINITY,
                                 let frame_is_bad = nan_count > 0 || oob_count > 0 || ke_diverged;
 
                                 if frame_is_bad {
-                                    actor.fastest = f32::INFINITY;
+                                    actor.travel = Travel::default();
                                     actor.consecutive_bad_frames += 1;
                                     error!(
                                         "[ForceComputeActor] Divergent frame at iter {} \
@@ -3040,7 +3087,6 @@ fastest: f32::INFINITY,
                                 // Frame is good. Defensive clamp as a backstop (no-op for the
                                 // healthy ~±2400 range) so any value that slipped just past a
                                 // GPU-side clamp is corrected before it is stored/broadcast.
-                                let mut fastest = 0.0_f32;
                                 for (pos, vel) in actor.position_velocity_buffer.iter_mut() {
                                     pos.x = pos.x.clamp(-MAX_COORD, MAX_COORD);
                                     pos.y = pos.y.clamp(-MAX_COORD, MAX_COORD);
@@ -3049,9 +3095,7 @@ fastest: f32::INFINITY,
                                     if speed > MAX_VELOCITY_MAGNITUDE {
                                         *vel *= MAX_VELOCITY_MAGNITUDE / speed;
                                     }
-                                    fastest = fastest.max(speed);
                                 }
-                                actor.fastest = fastest;
 
                                 // Reset the divergence counter — we have a healthy frame.
                                 actor.consecutive_bad_frames = 0;
@@ -3069,6 +3113,9 @@ fastest: f32::INFINITY,
                                     let (pos, vel) = actor.position_velocity_buffer[idx];
                                     actor.last_good_positions.push((node_id, pos, vel));
                                 }
+                                let window = actor.simulation_params.auto_pause_config.equilibrium_check_frames;
+                                let dt = actor.simulation_params.dt;
+                                actor.travel.step(&actor.last_good_positions, window, dt);
 
                                 // Display-only projection (ADR-2135). The pristine physics
                                 // state is now safely captured in last_good_positions; rewrite
@@ -3160,7 +3207,7 @@ fastest: f32::INFINITY,
                                     kinetic_energy: mean_energy,
                                     skipped: false,
                                     may_rest: actor.may_rest(Instant::now()),
-fastest: actor.fastest,
+                                    fastest: actor.travel.fastest,
                                 });
                             }
 
@@ -3183,7 +3230,7 @@ fastest: actor.fastest,
                                     kinetic_energy: f64::MAX,
                                     skipped: false, // real GPU compute failure
                                     may_rest: false,
-fastest: f32::INFINITY,
+                                    fastest: f32::INFINITY,
                                 });
                             }
 
@@ -3207,7 +3254,7 @@ fastest: f32::INFINITY,
                             kinetic_energy: f64::MAX,
                             skipped: false, // real GPU access failure
                             may_rest: false,
-fastest: f32::INFINITY,
+                            fastest: f32::INFINITY,
                         });
                     }
 
@@ -8256,6 +8303,28 @@ mod wake_tests {
         assert_eq!(warmup(&a).await, 0, "the same again");
         a.send(set(1.5)).await.unwrap().unwrap();
         assert!(warmup(&a).await > 0);
+    }
+
+    #[test]
+    fn a_trembling_node_is_still_and_one_on_its_way_is_not() {
+        let dt = 0.016;
+        let at = |step: u32| {
+            let shake = if step % 2 == 0 { 0.005 } else { -0.005 };
+            let (tremble, home) = (Vec3::X * shake, Vec3::Y * step as f32 * 0.02);
+            // Both velocities are above the threshold of 0.1.
+            [(1, tremble, Vec3::X * 0.6), (2, home, Vec3::Y * 1.25)]
+        };
+        let mut both = Travel::default();
+        let mut trembling = Travel::default();
+        for step in 0..=30 {
+            assert_eq!(both.fastest, f32::INFINITY, "no window yet");
+            both.step(&at(step), 30, dt);
+            trembling.step(&at(step)[..1], 30, dt);
+        }
+        assert!((both.fastest - 1.25).abs() < 1e-3, "{}", both.fastest);
+        assert!(trembling.fastest < 0.03, "{}", trembling.fastest);
+        both.step(&at(31)[..1], 30, dt);
+        assert_eq!(both.fastest, f32::INFINITY, "another graph");
     }
 
     /// What `PhysicsStepCompleted::may_rest` says while a wake is worked off, while somebody holds
