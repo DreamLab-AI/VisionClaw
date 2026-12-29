@@ -126,6 +126,20 @@ func test_motion_shows_what_the_server_holds() -> void:
 	assert_eq(scene.hud.layout_pages.motion_value.text, "50%", "the damping sets the pace now")
 
 
+func test_rest_when_settled_shows_what_the_server_holds_and_asks_for_the_other() -> void:
+	var scene: Node3D = await _make_scene()
+	var button: Button = scene.hud.layout_pages.rest
+	assert_true(button.on, "on until the server says otherwise")
+	scene._parity.apply_physics_body('{"autoPause":{"enabled":true,"pauseOnEquilibrium":false}}')
+	assert_false(button.on)
+	scene._parity.apply_physics_body('{"repelK":100.0}')
+	assert_false(button.on, "an answer without it changes nothing")
+	var asked: Array[String] = []
+	scene.hud.control_pressed.connect(func(action: String) -> void: asked.append(action))
+	button.pressed.emit()
+	assert_eq(asked, ["rest_toggle"] as Array[String])
+
+
 func test_motions_buttons_ask_for_motion() -> void:
 	var scene: Node3D = await _make_scene()
 	var row: Node = scene.hud.find_child("MotionRow", true, false)

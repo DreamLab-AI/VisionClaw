@@ -20,7 +20,7 @@ const { resolve } = getBuiltin('path') as typeof import('path');
 
 /** Fields per SOURCE group (the files that declare them), after the ADR-2189 deletions. */
 const EXPECTED_GROUP_COUNTS: Record<string, number> = {
-  motion: 88, // + the four repulsion factors by domain (ADR-2272); + the two stored ontology-constraint keys (ADR-2192); - Iterations and the maturity spacing, which nothing reads (ADR-2272)
+  motion: 89, // + Rest When Settled (ADR-2169 item 16); + the four repulsion factors by domain (ADR-2272); + the two stored ontology-constraint keys (ADR-2192); - Iterations and the maturity spacing, which nothing reads (ADR-2272)
   look: 18, // + knowledge node size, Gem Glow and Gem Pulse; - five gem controls nothing drawn reads (ADR-2272, ADR-2273)
   labels: 5, // - Label Layout Cadence (nothing read it); Label Draw Distance retired (ADR-2186: no distance cull)
   quality: 36, // + Hull Outline (ADR-2272); // RuVector Integration removed (dead, settings audit 2026-11-06); + Max Nodes, Nodes Shown and the three Ontology Pipeline switches (ADR-2192)
@@ -37,7 +37,7 @@ const EXPECTED_SECTION_COUNTS: Record<string, number> = {
   layers: 17, // + Community Labels and Highlight Bridges (ADR-2206)
   explore: 30, // + Max Nodes and Nodes Shown (ADR-2192)
   encode: 18, // Label Draw Distance retired (ADR-2186); edge width, opacity and the three mode colours moved to Look › Edges
-  layout: 84, // + the four repulsion factors by domain (ADR-2272); + Reasoner Constraints and their strength (ADR-2192)
+  layout: 85, // + Rest When Settled (ADR-2169 item 16); + the four repulsion factors by domain (ADR-2272); + Reasoner Constraints and their strength (ADR-2192)
   look: 46, // + Room Size of the headset (ADR-2271); - Pulse Strength (ADR-2273)
   agents: 24,
   system: 24, // - Label Layout Cadence; + the three Ontology Pipeline switches in Services (ADR-2192)
@@ -208,13 +208,15 @@ const OWN_VALUE_PATHS: string[] = [
 /** Numbers that stood in the force kernels. */
 const KERNEL_FACTOR_PATHS = ['repulsionSameDomain', 'repulsionCrossDomain', 'repulsionOneWithoutDomain', 'repulsionBothWithoutDomain']
   .map((k) => `visualisation.graphs.knowledge.physics.${k}`);
+/** Whether a settled layout is still calculated (ADR-2169 item 16). */
+const REST_PATHS = ['visualisation.graphs.knowledge.physics.autoPause.pauseOnEquilibrium'];
 const ADR_2272_PATHS = [...NEW_UNIT_PATHS, ...OWN_VALUE_PATHS, ...KERNEL_FACTOR_PATHS];
 
 const LEGACY_KNOWLEDGE_PATHS = (legacyFixture as { paths: string[] }).paths
   .map((q) => q.replace('visualisation.graphs.logseq.', 'visualisation.graphs.knowledge.'));
 
 const TOTAL_FIELDS =
-  168 + ADR_2272_PATHS.length - RETIRED_UNIT_PATHS.filter((p) => LEGACY_KNOWLEDGE_PATHS.includes(p)).length - RETIRED_PATHS.length - LEGACY_REMOVED.length + EXPECTED_GROUP_COUNTS.agents + EXPECTED_GROUP_COUNTS.provenance
+  168 + REST_PATHS.length + ADR_2272_PATHS.length - RETIRED_UNIT_PATHS.filter((p) => LEGACY_KNOWLEDGE_PATHS.includes(p)).length - RETIRED_PATHS.length - LEGACY_REMOVED.length + EXPECTED_GROUP_COUNTS.agents + EXPECTED_GROUP_COUNTS.provenance
   + WAVE1_LAYOUT_PATHS.length + MEMORY_EXPLORER_PATHS.length + NETWORK_PATHS.length + SEMANTIC_PATHS.length + TWEENING_PATHS.length
   + LAYOUT_MODE_PATHS.length + GRAPH_VIEW_PATHS.length + 1 /* the headset's room size, ADR-2271 */ + ADR_2206_PATHS.length + NODE_FILTER_PATHS.length
   + ONTOLOGY_PHYSICS_PATHS.length + ONTOLOGY_PIPELINE_PATHS.length + READOUT_FIELDS.length;
@@ -406,7 +408,7 @@ describe('control-center settings registry', () => {
     // post-date WP5 and are asserted independently.
     const migratedPaths = ALL_PATHS.filter(
       (p) =>
-        !agentSet.has(p) && !wgSet.has(p) && !wave1Set.has(p) && !memorySet.has(p) && !networkSet.has(p) && !semanticSet.has(p) && !tweeningSet.has(p) && !layoutModeSet.has(p) && !graphViewSet.has(p) && !p.startsWith('visualisation.headset.') && !ADR_2206_PATHS.includes(p) && !NODE_FILTER_PATHS.includes(p) && !ONTOLOGY_PHYSICS_PATHS.includes(p) && !ONTOLOGY_PIPELINE_PATHS.includes(p) && !ADR_2272_PATHS.includes(p),
+        !agentSet.has(p) && !wgSet.has(p) && !wave1Set.has(p) && !memorySet.has(p) && !networkSet.has(p) && !semanticSet.has(p) && !tweeningSet.has(p) && !layoutModeSet.has(p) && !graphViewSet.has(p) && !p.startsWith('visualisation.headset.') && !ADR_2206_PATHS.includes(p) && !NODE_FILTER_PATHS.includes(p) && !ONTOLOGY_PHYSICS_PATHS.includes(p) && !ONTOLOGY_PIPELINE_PATHS.includes(p) && !ADR_2272_PATHS.includes(p) && !REST_PATHS.includes(p),
     );
     const migratedSet = new Set(migratedPaths);
 

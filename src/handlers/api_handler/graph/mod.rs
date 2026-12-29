@@ -208,6 +208,8 @@ pub struct PhysicsStateSummary {
     pub engine_missing: bool,
     /// The engine is there but stopped after errors. A changed force starts it again.
     pub engine_failed: bool,
+    /// The Physics switch is off. If not, a layout that does not run and is settled rests by itself.
+    pub switched_off: bool,
 }
 
 pub fn physics_state_summary(settlement: Option<&SettlementSnapshot>) -> PhysicsStateSummary {
@@ -218,6 +220,7 @@ pub fn physics_state_summary(settlement: Option<&SettlementSnapshot>) -> Physics
         physics_running,
         engine_missing: settlement.is_some_and(|s| s.engine_missing),
         engine_failed: settlement.is_some_and(|s| s.engine_failed),
+        switched_off: settlement.is_some_and(|s| s.switched_off),
     }
 }
 
@@ -2333,6 +2336,7 @@ mod physics_state_summary_tests {
             iterations: 0,
             engine_missing: false,
             engine_failed: false,
+            switched_off: false,
         };
         let s = physics_state_summary(Some(&snap));
         assert!(s.telemetry_live && s.physics_running);
@@ -2360,12 +2364,19 @@ mod physics_state_summary_tests {
             iterations: 0,
             engine_missing: false,
             engine_failed: false,
+            switched_off: false,
         };
         let paused = physics_state_summary(Some(&paused_snap));
         assert!(
             paused.telemetry_live && !paused.physics_running && paused.settlement_state.is_settled
         );
         assert!(!paused.engine_missing && !paused.engine_failed);
+        assert!(!paused.switched_off, "it rests by itself");
+        let off = SettlementSnapshot {
+            switched_off: true,
+            ..paused_snap.clone()
+        };
+        assert!(physics_state_summary(Some(&off)).switched_off);
         let broken = SettlementSnapshot {
             engine_failed: true,
             ..paused_snap.clone()

@@ -136,6 +136,6 @@ visualisation:
 
         autoPause:
           enabled: true
-          equilibriumVelocityThreshold: 0.05
+          equilibriumVelocityThreshold: 1.0
           equilibriumCheckFrames: 60
           equilibriumEnergyThreshold: 0.005

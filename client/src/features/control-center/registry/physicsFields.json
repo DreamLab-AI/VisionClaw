@@ -1,4 +1,7 @@
 {
+  "autoPause": {
+    "pauseOnEquilibrium": true
+  },
   "defaults": {
     "adaptiveSpeed": true,
     "alignmentStrength": 0.0,

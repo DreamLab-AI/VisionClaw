@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 49bc08afa33498cb4ab8ba1fb319e9638b679568
+verified_commit: d77d26b630e0cc6ebf998540bfe42b10d77c9a3b
 relates: [ADR-2169]
 verified_paths: [src/utils/unified_gpu_compute/constraint_index.rs, src/utils/unified_gpu_compute/memory.rs, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu, src/utils/unified_gpu_compute/execution.rs, src/actors/gpu/force_compute_actor.rs]
 owner: jjohare
@@ -124,6 +124,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - **`69b3c73b4`, GPU errors, contexts and reductions.** The greatest constraint force that the rest check sees is now taken over all blocks. The index, its loop, its upload on change and the parameters of both force kernels did not change; the read of the velocities in `memory.rs` makes the card's context current first. The clauses hold; the points under **Differs** and **Not shown** stand.
 - **`7e3f4b48e`, unused code removed (2026-12-28).** `memory.rs` and `execution.rs` lose the compute mask, which nothing set, and `force_compute_actor.rs` loses a handler that only returned an error (`GetConstraints`). The constraint index, `visionclaw_unified.cu`, the upload on change and the one writer did not change; the force kernels keep their parameter counts, the mask now passed as null. The clauses hold.
 - **`49bc08afa`, the box of a graph and quieter logs (read 2026-12-28).** `force_compute_actor.rs`, `execution.rs`: messages that repeat while the layout runs moved from `info` to `debug`; nothing else changed. The clauses hold as before.
+- **`d77d26b63`, a settled layout rests (read 2026-12-29).** `force_compute_actor.rs`: each finished step also says whether anything is under way and how fast the fastest node gets away; a node let go is followed until it is home, and the layout does not rest before; changed community settings wake the layout. Forces, ranks, constraints, the saved layout and the frozen layout are untouched. **Also no step runs** while a settled layout rests; a changed constraint set wakes it, so it acts from the next step. The other clauses hold as before.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

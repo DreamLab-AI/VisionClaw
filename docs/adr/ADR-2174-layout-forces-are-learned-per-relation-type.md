@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 49bc08afa33498cb4ab8ba1fb319e9638b679568
+verified_commit: d77d26b630e0cc6ebf998540bfe42b10d77c9a3b
 relates: [ADR-2028, ADR-2029, ADR-2035, ADR-2143]
 verified_paths: [crates/relational-field/PREREGISTRATION.md, crates/relational-field/results/h1/summary.json, crates/visionclaw-gpu/src/cuda_sources/visionclaw_unified.cu, crates/visionclaw-gpu/src/cuda_sources/semantic_forces.cu, crates/visionclaw-domain/src/types/physics_config.rs, src/utils/unified_gpu_compute/execution.rs]
 owner: jjohare
@@ -101,6 +101,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - **`69b3c73b4`, GPU errors, contexts and reductions.** `visionclaw_unified.cu` and `execution.rs` change reductions, the wait for a step and the condition of the centring correction. No learned stiffness, rest length or offset came with them. The clauses hold; the points under **Differs** stand.
 - **`7e3f4b48e`, two semantic kernels and unused code (`d65045a6e`; 2026-12-28).** `semantic_forces.cu` holds the weight of an attribute spring between 0 and 1 and makes a repelling link push whatever the sign of its stored strength; `execution.rs` passes a null compute mask and `physics_config.rs` lost an unused type. These are changes to existing hand-set forces, not an integration of learned ones: no learned stiffness, rest length, offset, `SimParams` field or wire frame came with them. The clauses hold; the line numbers cited under Context have moved a little.
 - **`49bc08afa`, the box of a graph and quieter logs (read 2026-12-28).** `execution.rs`: messages that repeat while the layout runs moved from `info` to `debug`; nothing else changed. The clauses hold as before.
+- **`d77d26b63`, a settled layout rests (read 2026-12-29).** `physics_config.rs`: "Rest when settled" is on by default, and a stored document without `autoPause` gets the shipped settings; the limit on how fast a node may still get away is 1.0; no force changed. The clauses hold as before.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

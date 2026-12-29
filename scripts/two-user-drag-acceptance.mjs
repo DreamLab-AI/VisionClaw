@@ -29,7 +29,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import { Client, firstLoad, now, sleep } from './lib/drag-client.mjs';
+import { Client, firstLoad, Hand, now, sleep } from './lib/drag-client.mjs';
 import { arrivals, delays, distance, longestGap, median } from './lib/shared-motion.mjs';
 
 const text = { type: 'string' };
@@ -50,57 +50,12 @@ const reach = Number(args.distance);
 const tolerance = Number(args.tolerance);
 const maxDelay = Number(args['max-delay-ms']);
 const maxGap = Number(args['max-gap-ms']);
-const PERIOD_MS = 1000 / 60;
 
 let failed = false;
 const check = (name, ok, detail) => {
   failed ||= !ok;
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}  (${detail})`);
 };
-
-/** A hand: it holds one node and goes on telling the server where it is, as the clients do. */
-class Hand {
-  constructor(client, node) {
-    this.client = client;
-    this.node = node;
-    this.from = [...client.pos.get(node)];
-    this.at = this.from;
-    this.sent = []; // {t, at}
-    this.tell('nodeDragStart');
-    this.goOn();
-  }
-
-  goOn() {
-    this.timer = setInterval(() => this.tell('nodeDragUpdate'), PERIOD_MS);
-  }
-
-  tell(type) {
-    const [x, y, z] = this.at;
-    this.client.send({ type, data: { nodeId: this.node, position: { x, y, z }, timestamp: Date.now() } });
-    this.sent.push({ t: now(), at: this.at });
-  }
-
-  /** Move by `by` in a straight line over `ms`, and arrive. */
-  async move(by, ms = 1500) {
-    const from = this.at;
-    const begun = now();
-    for (let share = 0; share < 1; await sleep(PERIOD_MS)) {
-      share = Math.min(1, (now() - begun) / ms);
-      this.at = from.map((v, i) => v + by[i] * share);
-    }
-    this.tell('nodeDragUpdate'); // where it arrived, also when the hand stops at once
-  }
-
-  /** Stop telling, without a word to the server: what a dropped connection does. */
-  stop() {
-    clearInterval(this.timer);
-  }
-
-  open() {
-    this.stop();
-    this.client.send({ type: 'nodeDragEnd', data: { nodeId: this.node } });
-  }
-}
 
 /** After `event` the node is in `hand` and stays there while the hand says nothing. */
 async function outlives(name, people, hand, event) {

@@ -57,6 +57,7 @@ pub use physics_messages::{
     GetPhysicsStats,
     // Settlement telemetry (honest convergence readout)
     GetSettlementState,
+    HoldExpired,
     HoldNodes,
     InitialLayout,
     InitializeGPU,

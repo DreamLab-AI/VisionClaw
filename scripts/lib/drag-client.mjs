@@ -3,6 +3,7 @@
 
 const NODE_ID_MASK = 0x03ffffff;
 const RECORD = 52;
+const PERIOD_MS = 1000 / 60;
 export const now = () => performance.now();
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -131,5 +132,49 @@ export async function firstLoad(clients, budgetMs = 20000) {
       last = count;
       quietSince = now();
     } else if (now() - quietSince > 1500) break;
+  }
+}
+
+/** A hand: it holds one node and goes on telling the server where it is, as the clients do. */
+export class Hand {
+  constructor(client, node) {
+    this.client = client;
+    this.node = node;
+    this.from = [...client.pos.get(node)];
+    this.at = this.from;
+    this.sent = []; // {t, at}
+    this.tell('nodeDragStart');
+    this.goOn();
+  }
+
+  goOn() {
+    this.timer = setInterval(() => this.tell('nodeDragUpdate'), PERIOD_MS);
+  }
+
+  tell(type) {
+    const [x, y, z] = this.at;
+    this.client.send({ type, data: { nodeId: this.node, position: { x, y, z }, timestamp: Date.now() } });
+    this.sent.push({ t: now(), at: this.at });
+  }
+
+  /** Move by `by` in a straight line over `ms`, and arrive. */
+  async move(by, ms = 1500) {
+    const from = this.at;
+    const begun = now();
+    for (let share = 0; share < 1; await sleep(PERIOD_MS)) {
+      share = Math.min(1, (now() - begun) / ms);
+      this.at = from.map((v, i) => v + by[i] * share);
+    }
+    this.tell('nodeDragUpdate'); // where it arrived, also when the hand stops at once
+  }
+
+  /** Stop telling, without a word to the server: what a dropped connection does. */
+  stop() {
+    clearInterval(this.timer);
+  }
+
+  open() {
+    this.stop();
+    this.client.send({ type: 'nodeDragEnd', data: { nodeId: this.node } });
   }
 }

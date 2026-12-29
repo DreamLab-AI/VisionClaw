@@ -146,6 +146,18 @@ func test_a_press_on_spheres_never_weakens_those_of_the_mode() -> void:
 	scene.free()
 
 
+func test_a_press_on_rest_when_settled_changes_that_one_switch() -> void:
+	var scene: SpreadScene = SpreadScene.new()
+	scene._on_hud_control("rest_toggle")
+	assert_eq(scene.sent, {"autoPause": {"pauseOnEquilibrium": false}})
+	assert_true(scene._rest_when_settled, "not before the server has taken it")
+	scene._on_physics_completed(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), PackedByteArray())
+	assert_false(scene._rest_when_settled)
+	scene._on_hud_control("rest_toggle")
+	assert_eq(scene.sent, {"autoPause": {"pauseOnEquilibrium": true}})
+	scene.free()
+
+
 ## The panel shows whole numbers; the buttons go on from the stored one.
 func test_a_press_starts_from_the_stored_number_not_the_shown_one() -> void:
 	var scene: SpreadScene = SpreadScene.new()

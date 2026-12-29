@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 7e3f4b48eb2754f1f1d01fb30622f603f84175a9
+verified_commit: d77d26b630e0cc6ebf998540bfe42b10d77c9a3b
 verified_paths: [client/src/features/control-center/registry/placement.ts, client/src/features/control-center/registry/manifest.ts, client/src/features/control-center/registry/ia.json, xr-client/data/ia.json, client/src/store/settings/retiredPaths.ts, client/src/features/control-center/state/settingWrites.ts, client/src/features/control-center/integrationSlots.ts, client/src/features/control-center/drawer/RightDrawer.tsx, client/src/features/control-center/hooks/useExclusiveSidePanels.ts, client/src/features/control-center/macros/MacroBar.tsx]
 relates: [ADR-2179, ADR-2180, ADR-2181, ADR-2182, ADR-2183, ADR-2184, ADR-2185, ADR-2186, ADR-2187, ADR-2188]
 owner: jjohare
@@ -451,6 +451,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 
 - **`d40acfde3`.** Both copies of `ia.json` gained the same four rows, for repulsion by domain, with shared scope; the two files are identical. The clauses hold, with the differences listed earlier.
 - **`7e3f4b48e`, controls retired, headset Motion, dial tooltips (read 2026-12-28).** Both copies of `ia.json` lose Show Gate Chips and the two speech controls, in step with `placement.ts`, `manifest.ts` and `retiredPaths.ts`; the amendment of 2026-12-28 covers them. `MacroBar.tsx` names the layout mode in the tooltip of a shared dial. The headset has a Motion dial, and its labels stepper is called "Overview labels". The seven sections, their order and the generator are unchanged. The clauses hold, with that amendment and the differences listed earlier.
+- **`d77d26b63`, a settled layout rests (read 2026-12-29).** `ia.json`: the new switch, in both copies; `ia.json`: the new switch, in both copies. The clauses hold as before.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 
