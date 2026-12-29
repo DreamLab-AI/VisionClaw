@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 7e3f4b48eb2754f1f1d01fb30622f603f84175a9
+verified_commit: 22ba0b208af528b1ee9eef0438cfbf71fca2e817
 verified_paths: [xr-client/scripts/hud_ia.gd, xr-client/scripts/hud.gd, xr-client/scripts/hud_widgets.gd, xr-client/scripts/hud_state_button.gd, xr-client/scripts/node_menu.gd, xr-client/scripts/radial_menu.gd, xr-client/scripts/back_history.gd, xr-client/scripts/voice_card.gd, xr-client/data/ia.json]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first person to use the panel in a headset; a section added to or taken from ia.json; a control that finds no place
@@ -97,6 +97,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 
 - **`d40acfde3`.** `hud.gd`, `radial_menu.gd` and `ia.json` changed without a new place or page, and the node menu's positions are the same. Clause 7 now names its one exception, a confirmed task, which puts a card on the forum's board (ADR-2262, decision 11). The other clauses hold, with the differences listed earlier.
 - **`7e3f4b48e`, the desktop's words, Motion and next steps (read 2026-12-28).** `hud.gd` and its pages rename controls, add the Motion stepper to Layout, say what to do after a failure and when a press came too soon. `radial_menu.gd` shows "too soon" on the button and keeps "for everyone"; its places are unchanged. `ia.json` drops three rows removed from the desktop and keeps all seven sections. The clauses hold, with the differences listed earlier.
+- **`22ba0b208`, the Questions page of co-analysis (read on 2026-12-29).** `hud.gd` gains the Questions page under Find, which is there only where the server offers it (ADR-2282, proposed). `hud_ia.gd` lists it as the fourth page of Find, in the section Explore; the six places are the same, and without the feature Find shows the three pages it had. The words of the verdicts are the desktop's, from one source. No spoken command opens the page or gives a verdict, which adds to the third difference listed earlier. The other clauses hold, with the differences listed earlier.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

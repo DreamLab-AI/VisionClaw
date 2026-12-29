@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 49bc08afa33498cb4ab8ba1fb319e9638b679568
+verified_commit: 22ba0b208af528b1ee9eef0438cfbf71fca2e817
 verified_paths: [src/layout/scc.rs, src/handlers/api_handler/analytics/cycles_handlers.rs, src/settings/api/settings_routes.rs, client/src/api/layoutApi.ts, client/src/features/graph/hooks/useCyclicNodeIds.ts, xr-client/rust/src/render_store.rs, xr-client/scripts/hud.gd, xr-client/scripts/hud_show_pages.gd]
 owner: jjohare
 review_trigger: "Activation (staged → live): the XR Shapes tab first run on a headset against a live graph. Review: before any cycle datum is added to the 52-byte position frame"
@@ -120,6 +120,7 @@ Amendment 2026-11-20, re-verified at b188b0397 (`git diff 2a93efd1d..b188b0397 -
 - **`ad200cbab`, a layout reset tells everything of the new physics before the nodes move (read 2026-12-28).** `settings_routes.rs` changed in `reset_layout` only. The accepted layout modes, the cycle analysis and its route are untouched. The clauses hold.
 - **`e6a2afc06`, a rendering save and a quality-gate update wait for a physics write (read 2026-12-28).** `settings_routes.rs`: the rendering route and the hand-over of the quality gates to the engine changed. The accepted layout modes, the cycle analysis and its route are untouched. The clauses hold.
 - **`49bc08afa`, the box of a graph and quieter logs (read 2026-12-28).** `render_store.rs`: the box that orders a graph's layers comes from the positions the last pack wrote (`drawn_aabb`), a held node included. What is drawn, decoded and sent is the same. The clauses hold as before.
+- **`22ba0b208`, page readers and a page under Find (read on 2026-12-29).** `render_store.rs` gains three readers, which say which nodes stand for a page and whether a node is itself drawn, and a counter that moves when names change. `hud.gd` gains the Questions page under Find, which is there only where the server offers it (ADR-2282, proposed). The cycle overlay, its analysis and route, and the pages that show it did not change. The clauses hold.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

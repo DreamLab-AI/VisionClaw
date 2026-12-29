@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: d1fc671fd1aecefbed5b110c0397f83950ad1d1c
+verified_commit: 22ba0b208af528b1ee9eef0438cfbf71fca2e817
 verified_paths: [codescape, docs/PROTOCOL-registry.md]
 owner: jjohare
 review_trigger: a graphicle rev bump; any change to the V3 record, the V5 envelope or 0x23; Codescape gaining a compose service, a published port or a new egress target; a proposal to merge the workspace into the root
@@ -445,6 +445,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - **`d40acfde3`.** Of what this record covers only `docs/PROTOCOL-registry.md` changed (0.1.44 to 0.1.46: task frames, routes for results, `voice_command` no longer sends). The `codescape` submodule and the position wire are unchanged. The clauses hold, with the differences listed earlier.
 - **`7e3f4b48e`, the protocol registry (read on 2026-12-28).** `docs/PROTOCOL-registry.md` alone changed among the cited files (0.1.48 to 0.1.51): the relay and multi-MCP sockets are withdrawn, `0x44` is listed as superseded, the unused settings codec is gone and the first holder of a node keeps it. The position frames Codescape produces are unchanged and the `codescape` submodule is at the same commit. The clauses hold, with the differences listed earlier.
 - **`d1fc671fd`, notes from an external review (read on 2026-12-28).** `docs/PROTOCOL-registry.md` alone changed among the cited files (0.1.51 to 0.1.52): two open items on VisionClaw's own routes (three that answer success and change nothing, three layout writes that rely on the gate alone), and the sentence on an unassigned signer now says Viewer. The Codescape section, the shared position wire and the `codescape` submodule are untouched. Only that diff was read, not every clause again.
+- **`22ba0b208`, the routes of co-analysis (read on 2026-12-29).** `docs/PROTOCOL-registry.md` alone changed among the cited files (0.1.52 to 0.1.55): the routes of `/api/candidates` on VisionClaw's side, and that nothing about candidates goes over a socket. No frame changed; the Codescape section and the `codescape` submodule are untouched. The headset asks VisionClaw's address for candidates, whichever box is in use. The clauses hold, with the differences listed earlier.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

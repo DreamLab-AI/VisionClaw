@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 9bb6e66ef3822ab460155f52a7acb919da2e7b21
+verified_commit: 22ba0b208af528b1ee9eef0438cfbf71fca2e817
 verified_paths: [crates/visionclaw-backup/src/run.rs, crates/visionclaw-backup/src/checkpoint.rs, crates/visionclaw-backup/tests/restore_roundtrip.rs, src/services/ontology_checkpoint.rs, src/services/data_reconciliation.rs, docs/how-to/store-backup-restore.md]
 owner: jjohare
 review_trigger: an Oxigraph/RocksDB data-loss incident, a restore drill, or any change to scripts/backup-sqlite.sh's membership contract
@@ -262,6 +262,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 
 - **`3adb41e66`, decisions and backups.** `crates/visionclaw-backup/src/run.rs` and its test changed. A manifest names the SQLite files that were there and are not in the run (`left_out`), and the pairing store of the headsets is left out on purpose (`EXCLUDED_SQLITE`). Read again: clause 1 (a consistent snapshot with a sha256 per artefact) and clause 3 (Oxigraph is required; a failed or missing one publishes nothing) rest on lines that did not change, and their tests pass. The manifest format stays 1: the field is optional, and older manifests read as before. Both clauses hold.
 - **`9bb6e66ef`, the candidate store in the backup (read on 2026-12-29).** `run.rs`: `candidates.sqlite3` is a second optional member, of which neither size nor row counts are written down, and an optional store that cannot be copied is named in the manifest while the run goes on: see the note of 2026-12-29 above. Clauses 1 and 3 on Oxigraph rest on lines that did not change: it is still required, with a SHA-256 for each artefact. The how-to guide changed in one phrase on sizes. The clauses hold.
+- **`22ba0b208`, the how-to names the candidate store (read on 2026-12-29).** `docs/how-to/store-backup-restore.md` now lists `candidates.sqlite3` and says what the note of 2026-12-29 says of an optional store that fails. No code changed since the line before this one.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

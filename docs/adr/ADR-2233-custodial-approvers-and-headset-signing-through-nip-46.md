@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 19027a6b46019addf48fe914c0a6079ede7779b9
+verified_commit: 22ba0b208af528b1ee9eef0438cfbf71fca2e817
 verified_paths: [src/services/acsp/forum_confirmation.rs, src/services/signed_decision.rs, src/services/headset_signer.rs, src/handlers/headset_signer_handler.rs, src/handlers/enrichment_proposals_handler.rs, src/adapters/sqlite_enrichment_repository.rs, migrations/sqlite/0008_decision_approver_label.sql, migrations/sqlite/0009_decision_supersessions.sql, migrations/sqlite/0010_case_lifecycle.sql, src/adapters/sqlite_enrichment_repository/lifecycle.rs, src/actors/case_application.rs, src/services/acsp/client.rs, src/actors/elevation_actor.rs, src/actors/decision_elevation_actor.rs, src/services/github_pr_service.rs, src/adapters/sqlite_enrichment_repository/lifecycle_properties.rs, src/adapters/sqlite_enrichment_repository/writer_scan.rs, src/config/security_profile.rs, xr-client/scripts/hud.gd, xr-client/scripts/hud_decisions.gd, client/src/features/control-center/governance/decisionHistory.ts, client/src/features/control-center/governance/AcspCaseQueue.tsx]
 owner: jjohare
 review_trigger: a change to VISIONCLAW_DECISION_APPROVERS labels or to the agent-only sign-off default; leaving development (see the checklist); a `nostr` or `nostr-sdk` version change (NIP-44 properties below); a headset that can hold a signer itself; a request to offer nostrconnect:// pairing
@@ -558,6 +558,15 @@ Verified at `3c649bac5`: `cargo test -p vault -p vault-core` (default features: 
 
 **Tests.** `an_omission_is_not_taken_for_not_held`, `a_change_is_not_written_over_an_overturned_one`. Nobody has run this against a live relay or forum.
 
+## Note — 2026-12-29: a paired headset speaks for its human in co-analysis, without the signer
+
+The threat note above says that the headset's device key authenticates intents only, each approved on the human's signer. With
+co-analysis on (ADR-2281, proposed; off by default, never in production) the pairing does more. On `/api/candidates` a request signed
+by a paired device key counts as the human's own (`src/handlers/candidate_caller.rs`): it reads the questions, gives and revises
+verdicts, and can erase that human's verdicts, and the signer is not asked. Where the human is an Admin it also has the Admin
+routes there. So a stolen paired headset can do this until the human unpairs it. A verdict is no signed decision and approves
+nothing; decisions still go through the signer as decided here. Whether this is acceptable is for the owner to say with ADR-2281.
+
 ## Last check
 
 **Checked clause by clause on 2026-12-26 at `2092e3cfe`.** **The code differs from this record in the points below.** 15 clauses hold, 2 differ, 0 cannot be shown from the source, 3 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
@@ -600,6 +609,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - **`4add2aef4`, a decision in the log without its reasoning.** `elevation_actor.rs` changes the reason stored for a request that is not sent again, and no longer logs the reasoning of a decision. This makes the note "an elevation applies exactly what was signed" true for such a request too. `decision_elevation_actor.rs` logged the reasoning until this revision; both actors now share one line without it (`log_decision` in `case_application.rs`). D2 holds: the line in the log still has the approver's label. How a decision is signed, admitted and applied did not change. A decision is printed without the words of its reasoning (`RecordedDecision`'s `Debug`).
 - **`7e3f4b48e`, two more profile checks and the notices of the card (read 2026-12-28).** `security_profile.rs` also reports drift on `APP_ENV` and on the namespaces left out of the memory cloud; what counts as production and the sign-off override are as they were. `hud_decisions.gd` says why nothing was sent where there is no key or a press came too soon, and gives a next step with a failure; the states of the signer and the custodial label are unchanged. `enrichment_proposals_handler.rs` changes how one IRI is built. The clauses hold, with the remaining difference listed earlier.
 - **`19027a6b4`, expiry, the base page and an unanswering repository (read on 2026-12-28).** Read against the amendments of this day. A decision dated after the `stale_after` of an older proposal is refused; no new proposal has one and no case is closed for its age. An elevation draft is never written over a page already on the base branch. While the corpus repository cannot be read, or does not take a write for a reason that can pass, the case waits as `approved` and is tried again (`hold_application`); it is `failed` only where what was sent is refused or the branch or pull request is not this case's. The claim, admission, confirmation and supersession rules are unchanged. `vault apply` moves a case to a re-posted request only where its signer is the vault's key, now under test. The difference recorded on 2026-12-26 is unaffected, and the other clauses hold.
+- **`22ba0b208`, a paired headset also judges candidates (read on 2026-12-29).** `hud.gd` gains the Questions page under Find, which is there only where the server offers it (ADR-2282, proposed). It gets the server's address and the headset's key together with the card. The card, the signer states, the second press and what is sent for a decision did not change. The threat note on a stolen headset is affected: see the note of 2026-12-29 above. The other clauses hold, with the remaining difference listed earlier.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

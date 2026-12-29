@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 49bc08afa33498cb4ab8ba1fb319e9638b679568
+verified_commit: 22ba0b208af528b1ee9eef0438cfbf71fca2e817
 verified_paths: [xr-client/scripts/agent_choreography.gd, xr-client/scripts/agent_effects.gd, xr-client/scripts/agent_role.gd, xr-client/scripts/graph_scene.gd, xr-client/scenes/GraphScene.tscn, xr-client/rust/src/render_store.rs, xr-client/rust/src/binary_protocol.rs, xr-client/scripts/spatial_volume.gd]
 owner: jjohare
 review_trigger: a DID↔wire-id bridge lands (ADR-140 §5), or a second embodiment consumer (Quest build) ships
@@ -136,6 +136,7 @@ Before the change both fail to compile (no state path: `ag-xr-fail-before.txt` i
 - **`d40acfde3`.** `graph_scene.gd` names the role a refused write needs, limits where a teleport lands, and gained two readers of the work agents on show. Where agents stand, their beams and who owns a pose are untouched. The clauses hold.
 - **`7e3f4b48e`, beam culling, agent picking, a colour (read 2026-12-28).** `graph_scene.gd` gives the beam layer (`AgentMulti`) the sort box of its graph with a cull margin, lets agent picking reach across the room, and builds the pick list only for a press or a stare. `agent_effects.gd` changes the done colour; `render_store.rs` changes only Codescape community hues. Where agents stand, the one pose writer, the beam anchors and the Agents switch are unchanged. The clauses hold.
 - **`49bc08afa`, the box of a graph and quieter logs (read 2026-12-28).** `binary_protocol.rs`, `render_store.rs`: the box that orders a graph's layers comes from the positions the last pack wrote (`drawn_aabb`), a held node included. What is drawn, decoded and sent is the same. The clauses hold as before.
+- **`22ba0b208`, marks and page readers (read on 2026-12-29).** `graph_scene.gd` attaches the marks of an open co-analysis question (`candidate_mark.gd`, ADR-2282, proposed), and nothing else. `render_store.rs` gains three readers, which say which nodes stand for a page and whether a node is itself drawn, and a counter that moves when names change. Neither writes a place, an agent's record or an anchor; the choreography is still the one owner of an agent's pose. The clauses hold.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 
