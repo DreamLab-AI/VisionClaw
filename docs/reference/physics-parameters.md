@@ -5,7 +5,7 @@ description: Exhaustive reference for every VisionClaw force-directed layout par
 
 # Physics Parameters Reference
 
-> [VisionClaw Docs](../README.md) · [Reference](README.md)
+> [VisionClaw Docs](../README.md) · [Visualisation System](../visualisation/README.md) · [Reference](README.md)
 
 This page documents every parameter that drives the GPU force-directed layout. The
 authoritative source of truth is the Rust `PhysicsSettings` struct
@@ -40,10 +40,10 @@ flowchart TD
   Force["ForceComputeActor<br/>SimParams + per-node buffers"]
   Kernel["visionclaw_unified.cu<br/>CUDA force kernel (60 Hz)"]
   Proj["Host-side projection<br/>(separation / flatten)"]
-  WS["WebSocket V4 delta binary"]
+  WS["WebSocket V5 acknowledged binary chunks"]
 
   Slider --> Store --> Put --> Phys --> Orch --> Force
-  Force -->|"SimParams (172 B)"| Kernel
+  Force -->|"SimParams (212 B)"| Kernel
   Kernel -->|"GPU readback"| Proj
   Proj -->|"positions"| WS
 ```
@@ -64,16 +64,16 @@ These are the dominant scale controls. `center_gravity_k` sets the equilibrium r
 `repel_k`; `spring_k` pulls connected nodes to `rest_length`; `repel_k` keeps everything else
 apart.
 
-| UI label | Settings key | Type | Range (slider) | Default | Effect |
+| UI label | Settings key | Type | Slider (Accepted) | Default | Effect |
 |---|---|---|---|---|---|
-| Spring Strength | `springK` | f32 | 0 – 500 | **12** | Edge spring (Hooke) constant. Pulls connected nodes toward `restLength`. 8–20 suits 2K+ node graphs; rigid above ~40 |
+| Spring Strength | `springK` | f32 | 0 – 100 (`0 – 500`) | **12** | Edge spring (Hooke) constant. Pulls connected nodes toward `restLength`. 8–20 suits 2K+ node graphs; rigid above ~40 |
 | Node Spacing | `restLength` | f32 | 1 – 400 | **50** | Spring rest length — the target edge length. Small = dense, large = spread. Scale to graph size (see tuning table) |
 | Repulsion | `repelK` | f32 | 0 – 500 | **120** | Coulomb-style node–node repulsion. Balanced against gravity; too high explodes the layout past the bounds |
-| Max Repulsion Dist | `maxRepulsionDist` | f32 | 10 – 5000 | **400** | Distance beyond which repulsion is ignored (maps to `SimParams.repulsion_cutoff`). Lower localises repulsion and preserves clusters |
-| Repulsion Softening | `repulsionSofteningEpsilon` | f32 | 0 – 0.01 | **0.0001** | Plummer-softening epsilon added to `r²` so coincident nodes do not produce infinite force |
+| Max Repulsion Dist | `maxRepulsionDist` | f32 | 10 – 800 (`10 – 5000`) | **400** | Distance beyond which repulsion is ignored (maps to `SimParams.repulsion_cutoff`). Lower localises repulsion and preserves clusters |
+| Repulsion Softening | `repulsionSofteningEpsilon` | f32 | 0 – 0.001 (`0 – 0.01`) | **0.0001** | Plummer-softening epsilon added to `r²` so coincident nodes do not produce infinite force |
 | Cluster Tightness | `centerGravityK` | f32 | 0 – 1 | **0.2** | Linear pull toward the origin. Dominant scale control: reins in disconnected nodes the springs cannot reach. Enables the `ENABLE_CENTERING` flag when > 0 |
-| Gravity | `gravity` | f32 | 0 – 5 | **0.002** | Constant weak pull toward origin, applied on top of `centerGravityK`. Keeps disconnected components from drifting away |
-| Separation Radius | `separationRadius` | f32 | 0 – 50 | **2.1155233** | Minimum enforced node–node separation (collision floor) |
+| Gravity | `gravity` | f32 | 0 – 0.01 (`0 – 5`) | **0.002** | Constant weak pull toward origin, applied on top of `centerGravityK`. Keeps disconnected components from drifting away |
+| Separation Radius | `separationRadius` | f32 | 0 – 20 (`>= 0`) | **2.1155233** | Minimum enforced node–node separation (collision floor) |
 | Cluster Strength | `clusterStrength` | f32 | 0 – 0.02 | **0** | Community-cohesion force. Opt-in: the Leiden/Louvain detector only runs in the force loop when this is above 0, so the default keeps a fresh graph open rather than collapsing each community to its centroid |
 
 > **No separate `attractionK`**: edge attraction is `spring_k`. Earlier UI builds exposed a
@@ -98,22 +98,23 @@ domains (`source_domain`) of the two (ADR-2272). A graph whose domains were not 
 
 ## Integration, damping and annealing
 
-| UI label | Settings key | Type | Range (slider) | Default | Effect |
+| UI label | Settings key | Type | Slider (Accepted) | Default | Effect |
 |---|---|---|---|---|---|
 | Time Step | `dt` | f32 | 0.001 – 0.1 | **0.016** | Integration step per iteration (~60 Hz). Larger = faster but less stable |
 | Damping | `damping` | f32 | 0.01 – 1 | **0.9** | Velocity damping. Lower = more energy/longer settle; higher = faster convergence, risk of premature freeze |
 | Boundary Damping | `boundaryDamping` | f32 | 0 – 1 | **0.95** | Extra damping applied as nodes approach the world bounds, preventing wall bounce |
-| Max Velocity | `maxVelocity` | f32 | 0.1 – 1000 | **100** | Per-step speed cap. Lower = smoother settling, fewer overshoots |
-| Max Force | `maxForce` | f32 | 0.1 – 5000 | **150** | Per-node force cap. Lower prevents explosion on high-degree hubs |
+| Max Velocity | `maxVelocity` | f32 | 1 – 500 (`0.1 – 1000`) | **100** | Per-step speed cap. Lower = smoother settling, fewer overshoots |
+| Max Force | `maxForce` | f32 | 1 – 2000 (`0.1 – 5000`) | **150** | Per-node force cap. Lower prevents explosion on high-degree hubs |
 | Temperature | `temperature` | f32 | 0 – 1 | **0** | Simulated-annealing energy injected per step. 0 = no random jitter (deterministic) |
-| Cooling Rate | `coolingRate` | f32 | 0 – 1 | **0.001** | Annealing decay rate, counted from the last change of temperature, cooling rate or graph, or the last reheat. Faster cooling = quicker, more stable layout; slower = more exploration |
+| Cooling Rate | `coolingRate` | f32 | 0 – 0.01 (`0 – 1`) | **0.001** | Annealing decay rate, counted from the last change of temperature, cooling rate or graph, or the last reheat. Faster cooling = quicker, more stable layout; slower = more exploration |
 | Iterations | `iterations` | u32 | 0 – 2000 | **50** | Stored only: nothing reads it, and no panel shows it (ADR-2272) |
 | Warmup Iterations | `warmupIterations` | u32 | 0 – 500 | **100** | Initial stabilisation steps before convergence is checked, so residual reheat energy does not trigger false early termination |
 
 The runtime also holds a **stability-warmup window** in `ForceComputeActor` independent of
-`warmupIterations`: 600 frames after a normal graph upload, 1,200 frames for edge-sparse
-graphs (0 edges → repulsion + gravity only, which reach equilibrium too fast), and 1,800
-frames (~30 s) after a parameter change during settle.
+`warmupIterations`: `WAKE_STEPS = 600` frames (~10 s) after a graph upload or force change, and
+`PARAMETER_WAKE_STEPS = 1800` frames (~30 s) after a full parameter or weighting change. For
+edge-free graphs, `equilibriumCheckFrames` is multiplied by `50` (`1,500` frames) before
+auto-pausing.
 
 ---
 
@@ -153,28 +154,43 @@ client. They live in the physics settings object, so they ride `PUT/GET /api/set
 physics settings and are pushed to the client coordinator on every physics PUT (and read by it at
 start), so they apply without a restart. Control Center: System › Network.
 
-| UI label | Settings key | Type | Range | Default | Effect |
+| UI label | Settings key | Type | Slider (Accepted) | Default | Effect |
 |---|---|---|---|---|---|
 | Stream Chunk Size (nodes) | `streamChunkNodes` | u32 | 100 – 20000 | **2500** | Most nodes in one chunk (~52 bytes each; 2500 ≈ 130 KB). A new client's initial sync is every node, in chunks of this size |
-| Stream Move Threshold | `streamMoveThreshold` | f32 | 0 – 100 | **0.05** | A node is sent again once it is this far (layout units) from what the client last acknowledged. 0 sends any change. Measured per-node update interval p50/p95 and bandwidth per client: 0.25 → 318/1017 ms, 1.1 MB/s (visible stepping); 0.05 → 81/204 ms, 4.7 MB/s; 0.01 → 69/80 ms, 7 MB/s. Slow drift accumulates against the acknowledged position, so nothing is lost |
-| Stream Ack Timeout (ms) | `streamAckTimeoutMs` | u32 | 20 – 10000 | **500** | How long a chunk may go unacknowledged before it is rebuilt and sent again. Each consecutive timeout doubles the wait, up to 8x; any acknowledgement resets it |
+| Stream Move Threshold | `streamMoveThreshold` | f32 | 0 – 1 (`0 – 100`) | **0.05** | A node is sent again once it is this far (layout units) from what the client last acknowledged. 0 sends any change. Measured per-node update interval p50/p95 and bandwidth per client: 0.25 → 318/1017 ms, 1.1 MB/s (visible stepping); 0.05 → 81/204 ms, 4.7 MB/s; 0.01 → 69/80 ms, 7 MB/s. Slow drift accumulates against the acknowledged position, so nothing is lost |
+| Stream Ack Timeout (ms) | `streamAckTimeoutMs` | u32 | 20 – 5000 (`20 – 10000`) | **500** | How long a chunk may go unacknowledged before it is rebuilt and sent again. Each consecutive timeout doubles the wait, up to 8x; any acknowledgement resets it |
 
 There is no broadcast rate: delivery follows each client's own acknowledgements and stops when every
 client is current. See [websocket-protocol.md](./websocket-protocol.md).
 
 ---
 
-## Dual-graph host-side projection
+## Three-body host-side projection
 
-These two controls are applied on the host position buffer after GPU readback, every broadcast
-frame, leaving the integrator free of layout bias. Knowledge nodes shift toward `-x`, Ontology
-toward `+x`, Agent nodes stay at the origin to bridge both. The Z axis is the disc normal shared
-by separation and flatten.
+These controls are applied on the host position buffer after GPU readback, every broadcast
+frame, leaving the integrator free of layout bias. Knowledge (`-60°`) and Ontology (`+60°`)
+sit on vertices of the always-on equilateral `TriangleFrame::separated()` (`SEPARATION = 190`,
+ADR-2135), the Memory cloud sits at `180°` client-side, and Agent nodes stay at the origin.
 
 | UI label | Settings key | Type | Range (slider) | Default | Effect |
 |---|---|---|---|---|---|
-| Axis Compression (Z) | `axisCompressionZ` | f32 | 0.05 – 1 | **1** | Z scale of the layout: 1 = fully 3D, 0.05 = nearly flat. Agent nodes keep full depth, so they bridge the discs |
+| Axis Compression (Z) | `axisCompressionZ` | f32 | 0.05 – 1 | **1** | Z scale of the layout: 1 = fully 3D, 0.05 = nearly flat. Agent nodes keep full depth |
+| Dual-Disc Rim Clamp | `enableDualDiscLayout` | bool | off / on | **off** | Clamps Knowledge/Ontology discs at `DISC_RIM_RADIUS = 2600` when enabled |
 | Flatten to Planes | `zDamping` | f32 | 0 – 0.1 | 0.0 | Legacy client-side Z squash (`0` = full 3D, `0.1` = flat). Superseded by `axisCompressionZ`; prefer the latter |
+| Initial Node Limit | `initialNodeLimit` | u32 | 0 – 50000 | **0** | Optional initial node load cap (`0` = no limit) |
+
+## Hierarchy, layering, clustering & relation weighting (`physics-fields.json`)
+
+Additional stored fields in `physics-fields.json` drive GPU hierarchy/plane bias, community detection, and declarative relation weighting (ADR-2204):
+
+| Settings key | Type | Default | Effect |
+|---|---|---|---|
+| `dagBiasK` / `dagLevelDistance` | f32 | **0** / **60** | Radial DAG shell strength and spacing (`dag_radial_bias`, resolved to `1.0` / `60` in `radial` mode when stored `<= 0`) |
+| `layerBiasK` / `layerSpacing` | f32 | **0** / **60** | Sugiyama Y-floor strength and spacing (`sugiyama_layer_bias`, resolved to `1.0` / `60` in `hierarchical`/`dagLeftRight` mode when stored `<= 0`) |
+| `planeBiasK` / `planeSpacing` | f32 | **0** / **60** | Stratified Z-plane strength and spacing (`stratified_plane_bias`) |
+| `clusteringAlgorithm` / `clusteringResolution` / `clusteringIterations` / `clusterCount` | enum / f32 / u32 / u32 | **`leiden`** / **1.0** / **50** / **5** | Host community detector defaults (`leiden` or `louvain`) and K-Means cluster count |
+| `weightingMode` / `hubDamping` / `weightMin` / `weightMax` | enum / f32 / f32 / f32 | **`legacy`** / **0** / **0.25** / **4.0** | Declarative relation weighting stage ([ADR-2204](../adr/ADR-2204-relations-have-one-declarative-schema-and-one-weighting-stage.md)) |
+| `alignmentStrength` / `autoBalance` / `autoBalanceIntervalMs` | f32 / bool / u32 | **0** / **false** / **500** | Stored alignment and auto-balance controls |
 
 ---
 
@@ -448,9 +464,11 @@ The slider maxima are conservative limits that prevent degenerate layouts:
 
 ## See also
 
+- [VisionClaw Visualisation System](../visualisation/README.md) · [Layouts, Forces, Layering & GPU DAG](../how-to/features/layout-forces-and-gpu-dag.md)
 - [Physics / GPU Engine](../explanation/physics-gpu-engine.md) — architecture of the simulation pipeline and CUDA kernels
+- [RenderStore & Force Channels](render-store-and-force-channels.md) — `ForceChannel` enum and three-state `HoldRegistry` mask
 - [REST API — `PUT /api/settings/physics`](rest-api.md) — request schema and auth
 - [Performance Benchmarks](performance-benchmarks.md) — measured figures and benchmark harnesses
-- Governing ADRs: [ADR-069 Force Preset System](../archive/adr/ADR-069-force-preset-system.md), [ADR-070 CUDA Integration Hardening](../archive/adr/ADR-070-cuda-integration-hardening.md), [ADR-108 Layout Mode System](../archive/adr/ADR-108-layout-mode-system.md)
+- **VisionFlow diagrams:** [VC-11 Physics Step](https://github.com/DreamLab-AI/VisionFlow/blob/main/docs/diagrams/visionclaw/11-physics-step-and-force-channels.md) · [VC-12 SimParams ABI](https://github.com/DreamLab-AI/VisionFlow/blob/main/docs/diagrams/visionclaw/12-simparams-abi-and-ptx.md) · [VC-54 Layout Mode & Settle](https://github.com/DreamLab-AI/VisionFlow/blob/main/docs/diagrams/visionclaw/54-layout-mode-step-cadence-and-settle.md) · [VC-71 Rest Limit, Persistence & DAG](https://github.com/DreamLab-AI/VisionFlow/blob/main/docs/diagrams/visionclaw/71-layout-rest-limit-persistence-and-dag.md)
 </content>
 </invoke>

@@ -15,7 +15,13 @@ difficulty-level: intermediate
 
 # Quick Integration Guide: Hierarchical Visualization
 
-> **Retired.** `HierarchyRenderer`, `SemanticZoomControls` and `useHierarchyData` are no longer in the client, so these steps cannot be followed. The class tree is in the control centre under Ontology › Browse.
+> [!WARNING]
+> **Retired.** `HierarchyRenderer`, `SemanticZoomControls`, and `useHierarchyData` are no longer in the client, so the code steps below cannot be followed.
+>
+> **Where hierarchy lives today:**
+> - **Class tree browser:** Press `2` → **Explore › Ontology › Open Ontology browser › Browse** ([ADR-2189](../../adr/ADR-2189-desktop-and-xr-menus-share-one-seven-section-information-architecture.md)).
+> - **3D hierarchy & GPU DAG layering:** Press `4` → **Layout › Mode** (`hierarchical`, `radial`, `dagLeftRight`) and **Layout › Hierarchy** (**Spheres**, **Floors**, **Levels**, with automatic conflict resolution). See [Layouts, Forces, Layering & GPU DAG](layout-forces-and-gpu-dag.md) and [VisionClaw Visualisation System](../../visualisation/README.md).
+> - **Ask box:** Ask `"how is <concept> organised?"` to inspect hierarchy structure.
 
 ## Quick Start (5 Minutes)
 
