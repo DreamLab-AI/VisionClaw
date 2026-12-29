@@ -359,3 +359,20 @@ func test_no_text_says_that_this_finds_more() -> void:
 	var said: String = "\n".join([str(_c._view), _c.label.text, _c.question.text, _c.heading.text, _c.leaf.text, _c.note.text]).to_lower()
 	for claim: String in ["discover", "improve", "better", "is false"]:
 		assert_false(said.contains(claim), claim)
+
+
+# A character that the font lacks comes from another font, for one more draw call.
+func test_its_words_are_all_in_the_font_of_the_panel() -> void:
+	var font: Font = (_hud.get_node("HudViewport/HudControl") as Control).get_theme_font("font", "Label")
+	await _open()
+	var texts: String = _all_text()
+	_judge("worth-pursuing")
+	await _answer(200, _replies["revealed"])
+	assert_eq(_c._view["state"], "revealed")
+	texts += _all_text()
+	var missing: Dictionary = {}
+	for i: int in texts.length():
+		var c: int = texts.unicode_at(i)
+		if c >= 32 and not font.has_char(c):
+			missing[texts[i]] = true
+	assert_eq(missing.keys(), [])

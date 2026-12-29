@@ -78,9 +78,9 @@ func build(w: Widgets) -> Dictionary:
 	question.custom_minimum_size.x = PAGE_W
 	page.add_child(question)
 	var ways := w.row("Ways")
-	previous = w.button("◀ Previous", client.previous, "The question before this one")
+	previous = w.button("Previous", client.previous, "The question before this one")
 	middle = w.button("", _press_middle, "")
-	next = w.button("Next ▶", client.next, "The next question")
+	next = w.button("Next", client.next, "The next question")
 	for b: Button in [previous, middle, next]:
 		ways.add_child(b)
 	page.add_child(ways)

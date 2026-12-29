@@ -34,7 +34,7 @@ git -C "$repo" cat-file -e "$sha:xr-client/rust/Cargo.lock" 2>/dev/null \
 # The crates xr-client/rust builds against, by path. Check the list against the
 # manifests at that commit (one level of transitive path deps), so a new path
 # dependency fails the export instead of failing the build on the HP.
-crates=(visionclaw-xr-presence visionclaw-tri-layout visionclaw-splat visionclaw-wire)
+crates=(visionclaw-xr-presence visionclaw-tri-layout visionclaw-splat visionclaw-candidate visionclaw-wire)
 paths=(xr-client)
 for c in "${crates[@]}"; do paths+=("crates/$c"); done
 manifests=(xr-client/rust/Cargo.toml)
