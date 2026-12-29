@@ -16,7 +16,7 @@ docs. It is kept only as a recoverable historical record; everything is also in 
 history. The canonical, maintained documentation now lives in:
 
 - VisionClaw — [`../docs/README.md`](../docs/README.md)
-- agentbox — [`../agentbox/docs/README.md`](../agentbox/docs/README.md)
+- agentbox — retired in December 2026; its repository is no longer public
 
 ## What was retired and why
 

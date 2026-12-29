@@ -4,6 +4,8 @@ This Wardley map positions VisionClaw's components along the evolution axis (Gen
 
 ## Strategic Map
 
+> The map was drawn when Agentbox was the agent runtime. Agentbox was retired on 19 December 2026 and Stratum has that role now; its position on the map has not been judged again.
+
 ![VisionClaw Strategic Wardley Map](visionflow-wardley-map.png)
 
 <details>
@@ -78,7 +80,7 @@ The bottom-right is consumed, not built:
 
 - **CUDA, Docker, PostgreSQL, Cloudflare Workers, secp256k1** — commodity infrastructure. VisionClaw builds on top of these; it doesn't reinvent them.
 - **Nostr Protocol, Solid Protocol, MCP Protocol** — open standards consumed as dependencies. VisionClaw implements them; it doesn't own them.
-- **Nix Flakes** — product-stage build system consumed by agentbox for reproducibility.
+- **Nix Flakes** — product-stage build system. The former agent runtime was built with it; Stratum uses it to stage the coding tools in its workspace image.
 
 ### Strategic Movements
 

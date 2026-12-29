@@ -1,6 +1,6 @@
 # VisionClaw — agent instructions
 
-> Canonical, tool-neutral instructions for every coding agent (Claude Code, Codex, others). Claude-only affordances live in `CLAUDE.md`, which imports this file. `agentbox/` is a separate repository with its own `AGENTS.md`.
+> Canonical, tool-neutral instructions for every coding agent (Claude Code, Codex, others). Claude-only affordances live in `CLAUDE.md`, which imports this file.
 
 ## Architecture ground truth
 
@@ -11,7 +11,7 @@ The ADR pack for any domain = its living governing document in `docs/` (BASELINE
 - **Rust backend**: `cargo test` (unit); workspace crates live in `crates/` (`visionclaw-*`, `vault`). GPU and ontology features are on by default.
 - **Client**: `cd client && npm install && npm run dev` (Vite); `npm test` runs Vitest; `npm run build` regenerates types first.
 - **Type generation**: `cargo run --bin generate_types` updates `client/src/types/` from Rust structs — run it after changing any API or data struct; never hand-edit generated types.
-- **Docker**: `./scripts/launch.sh up dev` (source-only) or `rebuild dev` (Dockerfile/deps) — never plain `docker compose`. To deploy code into a running dev container use `./scripts/launch.sh redeploy dev`, not a raw `supervisorctl restart rust-backend`: only redeploy republishes the root build files (`.dev-inputs/`, ADR-2008). From inside the agentbox container, launch it in the host shell (see the workspace environment notes), never directly.
+- **Docker**: `./scripts/launch.sh up dev` (source-only) or `rebuild dev` (Dockerfile/deps) — never plain `docker compose`. To deploy code into a running dev container use `./scripts/launch.sh redeploy dev`, not a raw `supervisorctl restart rust-backend`: only redeploy republishes the root build files (`.dev-inputs/`, ADR-2008). A Stratum workspace has no Docker socket, so run the launcher in the host shell, not in the workspace.
 - **Codescape** (ADR-2143): its own repository, mounted as the `codescape/` git submodule (DreamLab-AI/codescape, ADR-2143 A5). Build and test inside it, not here: `CARGO_TARGET_DIR` outside the root `target/`, `cargo test --workspace` from `codescape/`, and from `codescape/client` `vite build` and `vitest run`. Isolation rule: never list it in the root `members`, and never add a path dependency from the root workspace on it or from it on the root. Its one estate crate, `visionclaw-wire` (the frozen position wire, MIT OR Apache-2.0), reaches it from crates.io, never by path or git (I10); `visionclaw-protocol` re-exports the same crate. The CUDA PTX reaches Codescape as a runtime artefact (`CODESCAPE_PTX_DIR`), never as a crate dependency; `codescape/crates/codescape-server/tests/isolation.rs` enforces the build graph.
 - **Env**: `.env` is not committed; start from `env.development.template` or `env.example`.
 

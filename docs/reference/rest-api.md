@@ -1778,13 +1778,13 @@ the Agent Control Surface Protocol (ACSP, kinds 31400--31405) to the forum's
 
 | Method | Path | Auth | Purpose |
 |--------|------|------|---------|
-| GET | `/api/broker/inbox` | `power_user` (agentbox `X-Agent-Key`) | List broker cases (WS-12 read projection of the enrichment store) |
-| GET | `/api/broker/cases/:id` | `power_user` (agentbox `X-Agent-Key`) | Get a single case |
-| POST | `/api/broker/cases/:id/decide` | `power_user` (agentbox `X-Agent-Key`) | Control-centre operator decide path (REC-2 / D3, PRD-023 WP-4) — funnels through the same decision core as the row below |
-| GET | `/api/broker/decisions/unsigned-writes` | `power_user` (agentbox `X-Agent-Key`) | Changes to stored facts made without a signed decision, newest first, and corpus reloads under the surface `corpus-reload`. `limit` (default 100, at most 500) and `before`; the reply is `{records, next_before}`, and `next_before` is the `before` of the next page |
-| POST | `/api/enrichment-proposals/:id/decide` | `X-Agent-Key` | Record a broker decision (WS-9 decide; the durable + KG-writeback path) |
+| GET | `/api/broker/inbox` | `power_user` | List broker cases (WS-12 read projection of the enrichment store) |
+| GET | `/api/broker/cases/:id` | `power_user` | Get a single case |
+| POST | `/api/broker/cases/:id/decide` | `power_user` | Control-centre operator decide path (REC-2 / D3, PRD-023 WP-4) — funnels through the same decision core as the row below |
+| GET | `/api/broker/decisions/unsigned-writes` | `power_user` | Changes to stored facts made without a signed decision, newest first, and corpus reloads under the surface `corpus-reload`. `limit` (default 100, at most 500) and `before`; the reply is `{records, next_before}`, and `next_before` is the `before` of the next page |
+| POST | `/api/enrichment-proposals/:id/decide` | `X-Agent-Key` and an editor's signature | Record a broker decision (WS-9 decide; the durable + KG-writeback path) |
 
-`/api/broker` also serves `GET /cases/lifecycle`, `POST /cases/{id}/retry`, `GET /cases/{id}/history`, `GET /decisions/agent-only`, `GET /decisions/superseded` and the headset signer routes (`src/handlers/broker_inbox_handler.rs`, `configure_routes`). `GET /cases/lifecycle` says in `nothing_proposed` why the elevation panel opens no cases now, or `null`. Of a case whose text was not published, the lifecycle view and the history give a general reason, and `exact_reason` only to a caller who may see everything the text names. A decide request without a valid `signed_decision` is recorded unattributed and writes nothing back. There is no `GET /api/broker/cases` (list all) and no `POST /api/broker/cases` (create).
+`/api/broker` never reads `X-Agent-Key`. The enrichment decide route does, but in a release build the key alone is answered 401: the request must also carry an editor's signature ([open item](../IDENTITY-authority-chain.md)). `/api/broker` also serves `GET /cases/lifecycle`, `POST /cases/{id}/retry`, `GET /cases/{id}/history`, `GET /decisions/agent-only`, `GET /decisions/superseded` and the headset signer routes (`src/handlers/broker_inbox_handler.rs`, `configure_routes`). `GET /cases/lifecycle` says in `nothing_proposed` why the elevation panel opens no cases now, or `null`. Of a case whose text was not published, the lifecycle view and the history give a general reason, and `exact_reason` only to a caller who may see everything the text names. A decide request without a valid `signed_decision` is recorded unattributed and writes nothing back. There is no `GET /api/broker/cases` (list all) and no `POST /api/broker/cases` (create).
 
 The `broker:*` and `enrichment_decision` frames below reach only sessions this scope would admit (ADR-2136).
 
@@ -1818,8 +1818,8 @@ second transport:
 | `broker:case_decided` | `/wss` graph socket | `POST /api/enrichment-proposals/:id/decide` records a decision |
 
 The forum relay at `wss://dreamlab-nostr-relay...workers.dev` is the
-bidirectional ACSP transport. The agentbox relay-consumer bridges events between
-the embedded relay and the forum relay via `external_fanout = "bidirectional"`.
+bidirectional ACSP transport. VisionClaw connects to it directly, at the address in
+`FORUM_RELAY_URL`; no separate service bridges ACSP events in between.
 
 ---
 

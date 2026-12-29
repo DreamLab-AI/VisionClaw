@@ -17,6 +17,8 @@ domain: BASELINE-architecture
 
 # ADR-2111 — Re-sequence ADR-124/128 for the bridged-asset case only, delete FsPaymentStore and /pay/* in favour of a proxy to agentbox /v1/wallet, implement AnchorConfirmer against sidestr-node, delete the empty extraction/solid-pod-rs mirror, and disambiguate visionclaw-contracts
 
+> **Current state, 2026-12-29.** **Do not build the proxy to agentbox `/v1/wallet` (D1).** Agentbox was retired on 19 December 2026 and that service will not exist. Whether `FsPaymentStore` and `/pay/*` go, stay, or are pointed at another payment service is the owner's open choice (`VC-PAY-ROUTES-ADR-2111-EXPIRED` in [TODO-unified](../TODO-unified.md)). Nothing here changes the decision.
+
 ## External review note, 2026-12-28
 
 The [reconciliation](../reference/external-review-2026-12-28.md) records, from source at

@@ -1,6 +1,6 @@
 ---
 title: MCP Tools Reference
-description: The 7 native VisionClaw ontology tools (discover, read, query, traverse, validate, check, status), their input/output contracts, and a cross-reference to the 10 agentbox ontology-bridge tools.
+description: The 7 native VisionClaw ontology tools (discover, read, query, traverse, validate, check, status), their input/output contracts, and the outbound MCP TCP roster poll.
 ---
 
 # MCP Tools Reference
@@ -13,18 +13,13 @@ surfaces, and they must not be confused:
 
 1. **Native ontology MCP tools (7)** — the canonical, supported surface.
    Served as HTTP endpoints under `/ontology-agent/*` on the API server
-   (`:4000`) and invoked by agents through MCP tool routing. These are the tools
-   documented in full below.
-2. **agentbox ontology-bridge tools (10)** — a separate Node.js MCP server that
-   lives in the agentbox (Agentbox, private: `docs/developer/ecosystem.md`) subsystem
-   and *proxies* to VisionClaw's REST API. They are cross-referenced here, not
-   redocumented. **Agentbox was retired on 19 December 2026**; the section is
-   kept as history.
-3. **MCP TCP `:9500`** — the live outbound poll VisionClaw makes to agentbox's
-   MCP TCP server for agent-state snapshots (ADR-2088). See the final section.
+   (`:4000`). These are the tools documented in full below.
+2. **MCP TCP `:9500`** — an outbound poll VisionClaw makes to the MCP TCP server
+   you configure, for agent-state snapshots (ADR-2088). See the final section.
 
-The native tools are governed by
-ADR-023 — VisionClaw Ontology Bridge via MCP (Agentbox, private: `docs/archive/adr/ADR-023-ontology-bridge.md`).
+What the native tools may answer is governed by
+[ADR-2127](../adr/ADR-2127-ontology-agent-answers-distinguish-not-asserted-from-false.md), and
+proposals by [ADR-2116](../adr/ADR-2116-ontology-proposals-are-forum-action-requests-not-prs.md).
 
 ---
 
@@ -278,43 +273,32 @@ itself is the introspection endpoint and is not listed.
 
 ---
 
-## agentbox ontology-bridge tools (cross-reference)
+## Retired: the ontology bridge
 
-The agentbox subsystem ships a **separate** Node.js MCP server — the *ontology
-bridge* — that proxies to the VisionClaw REST API rather than touching Oxigraph
-directly (VisionClaw is the single writer). It exposes **ten** tools across
-three concerns. These belong to agentbox and are documented there; do not
-duplicate them here.
+A separate MCP server with ten tools of its own once proxied agents to this REST API. It belonged to
+Agentbox and was retired with it on 19 December 2026; nothing serves those tools now. What to use
+instead:
 
-| Concern | Tools |
-|---------|-------|
-| Ontology (TBox) | `ontology_class_get`, `ontology_class_list`, `ontology_axiom_add`, `ontology_validate` |
-| Knowledge graph (ABox) | `kg_node_search`, `kg_neighbors`, `kg_pathfind` |
-| Infrastructure | `ontology_search`, `ontology_graph_query`, `ontology_health` |
-
-`ontology_graph_query` accepts a read-only SPARQL `SELECT` with VisionClaw's
-standard prefix prologue injected; SPARQL `UPDATE` is never exposed. The bridge
-fails open — if VisionClaw is unreachable it returns
-`{ "error": "ontology_unavailable" }` per call and reports `degraded` health
-rather than blocking agentbox startup.
-
-Full documentation:
-agentbox · Ecosystem integration (Agentbox, private: `docs/developer/ecosystem.md`)
-and its governing
-ADR-023 — VisionClaw Ontology Bridge via MCP (Agentbox, private: `docs/archive/adr/ADR-023-ontology-bridge.md`).
+- **The live graph:** call the native endpoints above. They are plain HTTP, and this repository ships no
+  MCP server that wraps them.
+- **The authored vault or a published build:** the `ontology-augment` skill and its `stratum-ontology`
+  command, published in [Stratum](https://github.com/DreamLab-AI/stratum/blob/main/commands/ontology/README.md), read those
+  files directly and do not contact VisionClaw.
+- **Changing the ontology:** `vault propose`
+  ([ADR-2116](../adr/ADR-2116-ontology-proposals-are-forum-action-requests-not-prs.md)).
 
 ---
 
 ## MCP TCP `:9500`
 
-VisionClaw polls agentbox's MCP TCP server (`MCP_TCP_PORT`, default `9500`) every
+VisionClaw polls an external MCP TCP server (`MCP_HOST`, `MCP_TCP_PORT`, default port `9500`) every
 2 s for agent-state snapshots (`bots_client.rs`); it is the live, sole source of
 those snapshots, and it is off unless `MCP_HOST` is set
 ([ADR-2088](../adr/ADR-2088-bots-client-status-resolved-values.md)).
 The swarm-orchestration methods once carried over this transport (`swarm_init`,
 `agent_spawn`, `task_orchestrate`, `swarm_status`, `agent_terminate`) are legacy.
-The WebSocket cutover once planned relied on Agentbox, which is retired, and will
-not be built. There is no `ENABLE_MCP_BRIDGE`
+No server ships with this repository, and Stratum does not provide one. The WebSocket
+cutover once planned will not be built. There is no `ENABLE_MCP_BRIDGE`
 gate. New integrations must use the native ontology tools above and the
 REST/WebSocket surfaces — not the TCP transport.
 
@@ -326,5 +310,4 @@ REST/WebSocket surfaces — not the TCP transport.
 - [REST API reference](rest-api.md) — the underlying `/ontology-agent/*` endpoints
 - [Ontology pipeline](../explanation/ontology-pipeline.md) — Whelk, SHACL, and PROV-O concepts
 - [Agent control surface](../explanation/agent-control-surface.md) — how agents drive these tools
-- agentbox · Ecosystem integration (Agentbox, private: `docs/developer/ecosystem.md`) — the 10 bridge tools
-- Governing ADR: ADR-023 — VisionClaw Ontology Bridge via MCP (Agentbox, private: `docs/archive/adr/ADR-023-ontology-bridge.md`)
+- [Subsystems](../explanation/subsystems.md#the-agent-runtime-contracts) — what an external agent runtime can connect to

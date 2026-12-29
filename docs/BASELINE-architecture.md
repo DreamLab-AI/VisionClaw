@@ -1,7 +1,7 @@
 ---
 title: VisionClaw Current Architecture Baseline
 doc_id: VC-BASELINE
-version: 0.4.20
+version: 0.4.21
 status: draft-for-ratification
 verified_commit: 
 date: 2026-08-31
@@ -20,6 +20,7 @@ sources:
   - crates/visionclaw-protocol/src/lib.rs
   - src/utils/binary_protocol.rs
 changelog:
+  - "0.4.21 (2026-12-29): three statements that named Agentbox as present are corrected: the leftover Cargo exclude, the payment proxy that will not be built, and unsigned pod writes. No invariant changed."
   - "0.4.20 (2026-12-29): the co-analysis section says what is built and what is not, with the result of run `coanalysis-1` (ADR-2275 to ADR-2282, proposed). No invariant changed."
   - "0.4.19 (2026-12-28): `candidates.sqlite3` added to the stores and `visionclaw-candidate` to the crates (ADR-2280, proposed; off by default). No invariant changed."
   - "0.4.18 (2026-12-28): the co-analysis interface may be built and tested before a method passes, off by default and never on in production (ADR-2279 to ADR-2282, proposed). No invariant changed."
@@ -162,8 +163,8 @@ with `src/lib.rs` + `src/main.rs`. The workspace has 20 members
 `visionclaw-splat` (the Gaussian splat manifest, cache and SPZ codec, ADR-2170; a leaf), `visionclaw-candidate` (the types of a co-analysis candidate, ADR-2280; a leaf) and `visionclaw-backup` (the backup tool, ADR-2103). The original census (`ADR-2005`) was the root plus
 nine; `vault-migrate`, once the tenth, was replaced by `vault-core` + `vault`. The empty
 orphan dir `graph-cognition-extract` never was a member and has been removed.
-`xr-client/rust` (Godot gdext, Quest APK cdylib) and `agentbox/crates/headroom-napi`
-are workspace-**excluded** so a server build does not compile them.
+`xr-client/rust` (Godot gdext, Quest APK cdylib) is workspace-**excluded** so a server build does not
+compile it. The `exclude` list still names `agentbox/crates/headroom-napi`, a path that is no longer in the tree.
 
 **Layer direction is machine-checked** (ADR-2005, 2026-10-31):
 `crates/visionclaw-integration-tests/tests/layer_direction.rs` reads
@@ -456,8 +457,9 @@ read-only guard defaults off (`public_demo.rs:29-33`, `unwrap_or(false)`).
   only by test doubles (`src/web_contract/ritual.rs:182`; the captured-testnet4 double at
   `:527`). Since 2026-10-03 `verify` walks every trail link with solid-pod-rs's Blocktrails
   walker (ADR-2111, S4 amendment), but no confirmer answers from a node yet. ADR-2111 therefore
-  remains `proposed / partial / inactive`: the host still needs the authenticated agentbox proxy
-  and a real sidestr-backed confirmer. The master estate board tracks this as N-3.
+  remains `proposed / partial / inactive`. The authenticated proxy it asks for was to front a wallet
+  service of Agentbox, which is retired, so that part will not be built; a real sidestr-backed
+  confirmer is still missing. The master estate board tracks this as N-3.
   What the routes do today (read at `80f844877`,
   [external review of 2026-12-28](reference/external-review-2026-12-28.md)): with `PAY_ENABLED`
   unset, the default, every gated `/pay/*` route answers 403 (`pay_handler.rs:99-101`, `:541-545`).
@@ -474,8 +476,7 @@ read-only guard defaults off (`public_demo.rs:29-33`, `unwrap_or(false)`).
 - `?token=` on `/wss` is read only in debug or `dev-auth` builds (ADR-2058).
   `/wss/agent-events` still reads it for legacy sessions, which are off by default.
 - NIP-26 delegation not wired — `nostr_bridge.rs` re-signs under the bridge key;
-  fail-closed NIP-26 deferred (legacy Phase 5). Pod signing can fall back unsigned
-  (agentbox ADR-026).
+  fail-closed NIP-26 deferred (legacy Phase 5).
 - **Actor extraction incomplete**: 25 `src/actors/*.rs` vs 11 in
   `crates/visionclaw-actors`. Live tree runs from `src/`.
 - **BrokerActor never merged**; main uses a stateless ACSP producer + a

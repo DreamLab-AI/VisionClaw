@@ -302,7 +302,6 @@ docker-compose build --no-cache
 
 # Build specific service
 docker-compose build visionclaw
-docker-compose build multi-agent
 
 # Build with verbose output
 docker build -t debug . --progress=plain --no-cache
@@ -1022,7 +1021,6 @@ docker-compose logs
 
 # Follow specific service
 docker-compose logs -f visionclaw
-docker-compose logs -f multi-agent
 
 # Filter by time
 docker-compose logs --since 1h
@@ -1218,15 +1216,13 @@ docker exec -i postgres psql -U visionclaw visionclaw < backup-20251003.sql
 **Reset to defaults**:
 ```bash
 # Backup current configuration
-cp .env .env.backup-$(date +%Y%m%d)
-cp data/settings.yaml data/settings.yaml.backup-$(date +%Y%m%d)
+cp .env .env.backup-$(date +%Y%m%d-%H%M%S)
+cp data/settings.yaml data/settings.yaml.backup-$(date +%Y%m%d-%H%M%S)
 
-# Regenerate default .env
-rm .env
-./multi-agent-docker/multi-agent.sh build  # Creates default .env
+# Replace .env with the template
+cp env.example .env
 
-# Restore specific settings
-# Edit .env and settings.yaml manually
+# Restore your secrets and settings from the backups, by hand
 ```
 
 ---

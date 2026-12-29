@@ -13,6 +13,11 @@ repo: visionclaw
 
 # PRD-029: visionGraph executable reasoning
 
+> **Note, 2026-12-29.** The parts this scope gives to Agentbox (its ADR-2107 and ADR-2129, and its
+> `ontology-augment` skill) will not be done there: that runtime was retired on 19 December 2026. A skill
+> of the same name is published in [Stratum](https://github.com/DreamLab-AI/stratum/blob/main/skills/ontology/README.md); whether
+> it meets this scope has not been checked. The text below is as written on 2026-10-05.
+
 **On placement.** VisionClaw's `docs/archive/prd/` is a frozen corpus (cut 2026-08-31,
 `docs/MIGRATION-plan.md`) and is not authority. Following the agentbox precedent
 (`agentbox/docs/proposals/sovereign-system-one.md`), the PRD series continues here

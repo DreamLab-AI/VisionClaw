@@ -1,6 +1,6 @@
 ---
 title: Sibling Subsystems and Federation Seams
-description: The canonical map of the sibling repositories VisionClaw federates with — agentbox, solid-pod-rs, and nostr-rust-forum — and the exact seams that bind them over Nostr without a shared database
+description: The canonical map of the sibling repositories VisionClaw works with — solid-pod-rs, nostr-rust-forum and the external agent runtime — and the exact seams that bind them over Nostr without a shared database
 ---
 
 # Sibling Subsystems and Federation Seams
@@ -20,13 +20,13 @@ VisionClaw itself is a Cargo workspace of 19 members: the root package and 18 cr
 ```mermaid
 flowchart LR
     VC["VisionClaw<br/>(integration substrate)"]
-    AB["agentbox<br/>(sovereign agent container)"]
+    AB["External agent runtime<br/>(none connected by default)"]
     SP["solid-pod-rs<br/>(Solid LDP + WAC)"]
     FM["nostr-rust-forum<br/>(forum + governance relay)"]
     RELAY[("Nostr relay mesh<br/>NIP-42 AUTH-gated")]
 
-    VC -->|"/wss/agent-events (ADR-059)"| AB
-    AB -->|"REST status poll (:9090)"| VC
+    AB -->|"/wss/agent-events (ADR-059)"| VC
+    VC -->|"roster (:9500) and task (:9090) polls"| AB
     AB -->|"ACSP kinds 31400-31405"| RELAY
     VC -->|"ACSP producer (src/services/acsp)"| RELAY
     RELAY -->|"governance panels"| FM
@@ -39,39 +39,34 @@ flowchart LR
     class VC self
 ```
 
-Every arrow carries the same `did:nostr` identity primitive. No arrow carries a database connection. The four repositories share keys and message shapes, not schemas or storage.
+Every arrow except the two polls carries the same `did:nostr` identity primitive. No arrow carries a database connection. The four repositories share keys and message shapes, not schemas or storage.
 
 ---
 
-## agentbox — the agent container
+## The agent runtime
 
-**Repository:** `github.com/DreamLab-AI/agentbox`, private since 19 December 2026 (its public successor is [Stratum](https://github.com/DreamLab-AI/stratum)) · **In-tree as:** no longer in the tree. The `agentbox/` submodule was removed on 23 December 2026; the public Stratum node is pinned at `stratum-node/`
+**Repository:** [github.com/DreamLab-AI/stratum](https://github.com/DreamLab-AI/stratum) · **In-tree as:** the `stratum-node/` submodule, pinned for reference and for checks that read its shipped profiles; nothing in the build reads it
 
-> **Agentbox was retired on 19 December 2026. Stratum is the current agent runtime.** The rest of this section describes the seam as it was. VisionClaw still accepts these contracts, and still parses `urn:agentbox:*` as a historical wire grammar.
+[Stratum](https://github.com/DreamLab-AI/stratum) is the agent runtime this project uses. It is a self-hosted node: each member has a `did:nostr` key, a Solid pod and a private coding workspace. Its [status ledger](https://github.com/DreamLab-AI/stratum/blob/main/docs/status.md) says how far each part has been run. VisionClaw work happens inside those workspaces, and `./scripts/launch.sh workspace` attaches to one.
 
-Agentbox was the Nix-built container that ran `did:nostr`-keyed AI agents. Its repository carries its own documentation pack — **do not duplicate its internals here.** Read it at source:
+**The two nodes are not connected yet.** Pairing a Stratum node with VisionClaw is decided but not built ([Stratum D11](https://github.com/DreamLab-AI/stratum/blob/main/docs/design/ADR.md)). Stratum has no client for the contracts below, so they have no producer unless you run one.
 
-- agentbox docs README (Agentbox, private: `docs/README.md`) — the subsystem index
-- Developer · Architecture (Agentbox, private: `docs/developer/architecture.md`) — 5 adapter slots (beads, pods, memory, events, orchestrator), 18 `urn:agentbox:<kind>` URN kinds, 113 skills
-- Developer · Identity Mesh (Agentbox, private: `docs/developer/identity-mesh.md`) — per-agent `did:nostr` custody and NIP-26 delegation
-- Developer · Sovereign Mesh (Agentbox, private: `docs/developer/sovereign-mesh.md`) — the cross-substrate agent loop
-- User · Nostr Relay (Agentbox, private: `docs/user/nostr-relay.md`) — the embedded relay (loopback `:7777`)
+Agentbox, the runtime these contracts were first built for, was retired on 19 December 2026. Its name survives in identifiers that the code still uses, such as `urn:agentbox:*` and `cross_from_agentbox()` ([Identifier taxonomy](../IDENTIFIER-taxonomy.md#cross-substrate-mapping-legacy-urnagentbox--visionclaw)).
 
-### The VisionClaw-facing seam
+### The agent runtime contracts
 
-Three contracts bridge agentbox to VisionClaw. Everything else stays inside agentbox.
+VisionClaw offers these to any external runtime. Each is off, or simply idle, until something is configured to use it.
 
 | Seam | Direction | Contract |
 |------|-----------|----------|
-| **`/wss/agent-events`** | agentbox → VisionClaw | Authenticated WebSocket ingest. Inbound `agent_action` events carry the legacy numeric IDs **plus** optional `source_urn`, `target_urn`, and `pubkey` (agentbox URN grammar). They drive a transient beam against the existing GPU semantic-forces kernels (delivered); the gluon attractive-force effect is deferred pending a transient-edge GPU buffer (see the ADR-059 addendum). Outbound `focus`/`select`/`hover`/`drag` events push user attention back so agents can react. Governed by [ADR-059](../archive/adr/ADR-059-bidirectional-agent-channel-server.md). |
-| **ACSP kinds 31400–31405** | both → relay → forum | The Agent Control Surface Protocol. VisionClaw's producer (`src/services/acsp/`) publishes panel definitions (31400), panel state (31401/31404), broker cases (31402), and consumes signed case decisions (31403). agentbox agents publish operational state on the same kinds. The relay mesh AUTH-gates these to registry-listed agent pubkeys. |
-| **REST status poll `:9090`** | VisionClaw → agentbox | Legacy one-way path: `agent_monitor_actor` polls the agentbox management API for `AgentStatus` records. [ADR-059](../archive/adr/ADR-059-bidirectional-agent-channel-server.md) supersedes this with the bidirectional channel above; the poll remains until the `:9500` state-poll cutover lands. |
+| **`/wss/agent-events`** | runtime → VisionClaw | WebSocket ingest for a signed caller with the editor role. Inbound `agent_action` events carry the legacy numeric IDs **plus** optional `source_urn`, `target_urn`, and `pubkey` (legacy `urn:agentbox:*` grammar accepted). They drive a transient beam on every client; the gluon attractive-force effect is deferred pending a transient-edge GPU buffer (see the ADR-059 addendum). Governed by [ADR-059](../archive/adr/ADR-059-bidirectional-agent-channel-server.md). To try it, use the [dev driver](../how-to/operations/agent-beams-dev-driver.md). |
+| **ACSP kinds 31400–31405** | producer → relay → forum | The Agent Control Surface Protocol. VisionClaw's producer (`src/services/acsp/`) publishes panel definitions (31400), panel state (31401/31404), broker cases (31402), and consumes signed case decisions (31403). Any other agent can publish on the same kinds; the relay admits only registry-listed agent pubkeys. |
+| **Agent roster, MCP over TCP `:9500`** | VisionClaw → runtime | `bots_client.rs` polls for agent-state snapshots every 2 s. Off unless `MCP_HOST` (or its legacy name `CLAUDE_FLOW_HOST`) is set ([ADR-2088](../adr/ADR-2088-bots-client-status-resolved-values.md)). |
+| **Management API `:9090`** | VisionClaw → runtime | Task creation, status and cancellation (`src/services/management_api_client.rs`), and the task poll of `agent_monitor_actor`. Off unless `MANAGEMENT_API_HOST` is set. |
 
-The **BC20 anti-corruption layer** is the bounded-context boundary that translates between the two URN namespaces — `urn:visionclaw:<kind>:<hex>:<local>` and `urn:agentbox:<kind>:[<scope>:]<local>` — at the federation edge. Neither side leaks its internal aggregates into the other. See [Bounded Contexts](./bounded-contexts.md) for the full context map.
+The **BC20 anti-corruption layer** translates the legacy URN namespace, `urn:agentbox:<kind>:[<scope>:]<local>`, into `urn:visionclaw:<kind>:<hex>:<local>` at the ingest edge. See [Bounded Contexts](./bounded-contexts.md) for the full context map.
 
-A fourth, read-only seam runs the other way: agentbox's **ontology bridge** (agentbox ADR-023 (Agentbox, private: `docs/archive/adr/ADR-023-ontology-bridge.md`)) proxies agents into VisionClaw's 7 [MCP ontology tools](../reference/mcp-tools.md) (`discover`, `read`, `query`, `traverse`, `validate`, `check`, `status`) against the embedded Oxigraph SPARQL store. Agents ground their reasoning in the formal ontology without holding a database handle.
-
-Integration scope and acceptance criteria live in [PRD-004: Agentbox–VisionClaw Integration](../archive/prd/PRD-004-agentbox-visionclaw-integration.md).
+A fifth, read-only seam is the [ontology tools](../reference/mcp-tools.md) (`discover`, `read`, `query`, `traverse`, `validate`, `check`, `status`), plain HTTP endpoints over the embedded Oxigraph store. Agents ground their reasoning in the formal ontology without holding a database handle.
 
 ---
 
@@ -106,7 +101,7 @@ nostr-rust-forum is a separate repository of `nostr-bbs-*` Rust crates — a Clo
 | Seam | Contract |
 |------|----------|
 | **Governance page renders ACSP** | The forum's `/community/governance` page renders VisionClaw's ACSP panels (kinds 31400–31405) as interactive review surfaces. A VisionClaw agentic actor needing human sign-off opens a kind-31402 broker case; the forum renders it; a human decides; the signed kind-31403 `CaseDecision` returns to the owning actor. |
-| **Relay mesh membership** | The forum relay is one node in the NIP-42 AUTH-gated mesh alongside agentbox's embedded relay and VisionClaw's server-side Nostr publisher (`src/services/nostr_service.rs`; there is no `ServerNostrActor` on `main` — that actor lives only on the unmerged `crashbug` branch). Events are IS-Envelope-shaped and NIP-59 gift-wrapped across relay boundaries. |
+| **Relay mesh membership** | The forum relay is one node in the NIP-42 AUTH-gated mesh alongside VisionClaw's server-side Nostr publisher (`src/services/nostr_service.rs`; there is no `ServerNostrActor` on `main` — that actor lives only on the unmerged `crashbug` branch). Events are IS-Envelope-shaped and NIP-59 gift-wrapped across relay boundaries. |
 | **Optional messaging** | Enrichment feedback and human-to-agent chat can flow as forum threads, but the forum is an optional surface — VisionClaw functions without it. |
 
 The agent-facing detail of how panels are produced and consumed is in [Agent Control Surface](./agent-control-surface.md). The forum's own architecture (auth flow, relay Durable Objects, client crates) stays in its repository.
@@ -120,11 +115,11 @@ The cleanest way to read the federation is by what each repository owns and what
 | Repository | Owns | Never owns |
 |------------|------|------------|
 | **VisionClaw** | Knowledge graph, GPU physics, broker gating, write-back saga, binary position stream | Agent execution, pod storage, community UI |
-| **agentbox** | Agent runtime, adapters, skills, per-agent identity, embedded relay | Knowledge-graph schema, GPU layout, the broker decision record |
+| **Stratum** | Agent workspaces, isolated jobs, member pods and keys, model access | Knowledge-graph schema, GPU layout, the broker decision record |
 | **solid-pod-rs** | Pod storage, WAC, NIP-98/OIDC auth, git backend, DID resolution | Reasoning, physics, broker workflow |
 | **nostr-rust-forum** | Forum UI, governance rendering, edge relay, moderation | Knowledge mutation, pod writes, GPU compute |
 
-Because the boundaries are clean, each repository releases independently. A VisionClaw deploy pins agentbox at a submodule SHA, depends on a solid-pod-rs crate version, and federates with whichever forum relays its mesh configuration lists — without any of them sharing a build or a database. See [Deployment Topology](./deployment-topology.md) for how these run side by side, and [Security Model](./security-model.md) for how the relay mesh and WAC together enforce trust boundaries.
+Because the boundaries are clean, each repository releases independently. A VisionClaw deploy depends on a solid-pod-rs crate version, and federates with whichever forum relays its mesh configuration lists — without any of them sharing a build or a database. See [Deployment Topology](./deployment-topology.md) for how these run side by side, and [Security Model](./security-model.md) for how the relay mesh and WAC together enforce trust boundaries.
 
 ---
 
@@ -135,5 +130,5 @@ Because the boundaries are clean, each repository releases independently. A Visi
 - [Bounded Contexts](./bounded-contexts.md) — the BC20 anti-corruption layer and context map
 - [Agent Control Surface](./agent-control-surface.md) — ACSP kinds 31400–31405 in detail
 - [Solid Sidecar Architecture](./solid-sidecar-architecture.md) — the embedded pod
-- **Governing decisions:** [ADR-059: Bi-directional Agent Channel](../archive/adr/ADR-059-bidirectional-agent-channel-server.md) · [PRD-004: Agentbox–VisionClaw Integration](../archive/prd/PRD-004-agentbox-visionclaw-integration.md)
-- **Cross-pack (agentbox subsystem):** ADR-004: Upstream Sync (Agentbox, private: `docs/archive/adr/ADR-004-upstream-sync.md`) · ADR-023: Ontology Bridge (Agentbox, private: `docs/archive/adr/ADR-023-ontology-bridge.md`)
+- **Governing decisions:** [ADR-059: Bi-directional Agent Channel](../archive/adr/ADR-059-bidirectional-agent-channel-server.md)
+- **History:** [PRD-004](../archive/prd/PRD-004-agentbox-visionclaw-integration.md), the archived integration plan for the former runtime
