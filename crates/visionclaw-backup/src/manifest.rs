@@ -54,6 +54,24 @@ pub struct CheckpointRecord {
     pub triples: u64,
 }
 
+/// Where one part of a run was read from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Source {
+    /// The folder that was read, as the tool that made the run saw it.
+    pub path: String,
+    /// What named that folder: an option, a variable, or a default (see [`crate::SetBy`]).
+    pub set_by: String,
+}
+
+/// Where the two parts of a run were read from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Sources {
+    /// The folder of the SQLite databases.
+    pub sqlite: Source,
+    /// The Oxigraph store, or the folder of the server's checkpoints.
+    pub oxigraph: Source,
+}
+
 /// Everything a reader needs to check or restore a run.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Manifest {
@@ -77,9 +95,25 @@ pub struct Manifest {
     /// rather than directly from a store; absent in runs that predate it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub oxigraph_checkpoint: Option<CheckpointRecord>,
+    /// Where the run was read from; absent in runs that predate it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sources: Option<Sources>,
+    /// The run was made with [`crate::BackupRequest::allow_empty`]. Not written when false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub allow_empty: bool,
 }
 
 impl Manifest {
-    /// Current manifest schema version.
+    /// Current manifest schema version. The fields added since the first release are optional,
+    /// and a reader that does not know them passes over them, so the version is still 1.
     pub const FORMAT: u32 = 1;
+
+    /// Number of statements in the run's Oxigraph dump; `None` if it lists no dump.
+    #[must_use]
+    pub fn statements(&self) -> Option<u64> {
+        self.artefacts.iter().find_map(|a| match a.kind {
+            ArtefactKind::OxigraphNquads { quads } => Some(quads),
+            ArtefactKind::Sqlite { .. } => None,
+        })
+    }
 }

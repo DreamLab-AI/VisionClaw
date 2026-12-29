@@ -65,18 +65,22 @@ ADR-2069). `liveness` and `candidates` are optional: a missing one is recorded i
 A SQLite database that is there and is not copied is named in the output and in the manifest
 (`left_out`): the headset store, and any new one that nobody added to a list yet.
 An optional store that failed does not fail the command: it still exits 0, so read the output.
-The newest `VISIONCLAW_BACKUP_KEEP` complete runs are kept (default 14).
+The newest `VISIONCLAW_BACKUP_KEEP` runs that hold statements are kept (default 14). An empty run does not count, so it
+cannot push out a good one; it goes when it is older than all that are kept. A run whose manifest cannot be read does not
+count either, and is never removed: look at it, and delete it by hand. The same holds for a run dated later than the new one, as a wrong
+clock leaves behind, and for a run with a file that is missing or not of the size in its manifest.
 
 ## Settings
 
 | Setting | Flag | Default | Meaning |
 |---|---|---|---|
-| `VISIONCLAW_BACKUP_DEST` | `--dest` | none, **required** | Folder that receives the dated runs (`/mnt/dell`, an NFS mount). Refused if inside the data directory. |
+| `VISIONCLAW_BACKUP_DEST` | `--dest` | none, **required** | Folder that receives the dated runs (`/mnt/dell`, an NFS mount). Refused, and not made, if inside the data directory. |
 | `DATA_DIR` | `--data-dir` | `./data` | The server's data directory (same variable the server reads). With Docker, `./data` in the checkout is not the server's data. |
 | `VISIONCLAW_BACKUP_CHECKPOINT_DIR` | `--checkpoint-dir` | none | The server's `ONTOLOGY_CHECKPOINT_DIR`. When set, Oxigraph is dumped from the latest complete checkpoint there (the route for a running server). Conflicts with `--oxigraph-dir`. |
 | `VISIONCLAW_BACKUP_MAX_CHECKPOINT_AGE_SECS` | `--max-checkpoint-age-secs` | 86400 (24 h) | A checkpoint older than this is refused with an error naming it. |
 | `VISIONCLAW_BACKUP_OXIGRAPH_DIR` | `--oxigraph-dir` | `<DATA_DIR>/oxigraph` | A store (stopped, or a bare `Store::backup` directory) to dump directly. A store held by a server is refused. |
-| `VISIONCLAW_BACKUP_KEEP` | `--keep` | 14 | Complete runs to keep. |
+| `VISIONCLAW_BACKUP_KEEP` | `--keep` | 14 | Runs to keep. One without statements does not count. |
+| none | `--allow-empty` | off | Take an Oxigraph store without statements. Removes no old runs. |
 
 ## Commands
 
@@ -93,16 +97,18 @@ visionclaw-backup restore --run  /mnt/dell/visionclaw-backups --target /srv/rest
 
 Before you trust a run:
 
-- **Look at the number of statements.** `verify` compares files with the manifest; it passes a backup of an
-  empty store. `grep '"quads"' <run>/manifest.json` must not say 0, and should be close to `"triples"` in the
-  newest `checkpoint.json`.
-  A run of an empty store counts as complete when old runs are deleted, so enough of them push out every good one. Look
-  at the number regularly, not only when you need a restore.
+- **Look at the number of statements.** Every command prints it. It should be close to `"triples"` in the newest
+  `checkpoint.json`: `verify` compares files with the manifest, and cannot tell that a store had lost most of its content.
+  A store with **no** statements is refused, nothing is published and no old run is removed. If it is meant to be empty,
+  `--allow-empty` takes it; the manifest then says `"allow_empty": true`, and that command removes no old runs.
+- **Runs from before 2026-12-29 can be empty.** Older versions took an empty store without a word. `verify` and `restore`
+  still accept such a run, with the warning `holds NO statements`.
 - **Look at which run was read.** Given the folder of all runs, `verify` and `restore` take the newest one that
-  has a manifest, and skip one without. The first line of the output names it.
-- **Look at your environment.** `VISIONCLAW_BACKUP_CHECKPOINT_DIR` or `VISIONCLAW_BACKUP_OXIGRAPH_DIR` decides
-  where Oxigraph is read from, even beside `--data-dir`: the SQLite files then come from one place and
-  Oxigraph from another, without a warning (for a checkpoint, the output names it). Unset both to back up one folder.
+  has a manifest. The first line of the output names it, and a warning names each newer one that has none.
+- **Look at where it was read from.** The output and the manifest (`sources`) name both folders, and the option, variable or
+  default that chose each. `--data-dir` beside `VISIONCLAW_BACKUP_CHECKPOINT_DIR` or `VISIONCLAW_BACKUP_OXIGRAPH_DIR` is
+  refused, because the variable alone would decide where Oxigraph is read from: unset the variable, or type its option
+  as well (`--checkpoint-dir` or `--oxigraph-dir`). `DATA_DIR` as a variable goes with either, as in the example unit.
 - **Without `--checkpoint-dir`, give the tool a copy.** It opens the store for writing and leaves new files
   in it, owned by whoever ran it. A server that runs as another user can then not write its own store.
 
@@ -221,7 +227,8 @@ This gives a portable, checked run beside the raw copy.
    { echo "NOT DONE: put it right and set another TRY"; unset TRY; }
    ```
 
-   It stops if the store has no statements. Compare the number with `"triples"` in the newest `checkpoint.json`.
+   `env -u` leaves out the two variables that would decide where Oxigraph is read from; the tool refuses them here. It stops
+   if the store has no statements. Compare the number with `"triples"` in the newest `checkpoint.json`.
 2. Copy `safe` and the `runs` of this try to another machine or disk before you delete any volume.
 
 For regular backups beside a running server, use the one-shot or the unit under
@@ -438,7 +445,7 @@ The current build does not repair such a store by itself. Never run or go back t
    by the pages a running server shows:** a sync fills even an empty store with all pages, but not with
    what exists only in the store, such as the provenance records.
 5. If the count is right, move the original `$DATA_DIR/oxigraph` aside, copy `trial/oxigraph` into its place
-   and start the server. If the count fails or is too low, stop, and restore the checkpoint.
+   and start the server. If the count fails (a store with no statements is refused) or is too low, stop, and restore the checkpoint.
 
 If you must start a server on a trial copy, set `ONTOLOGY_CHECKPOINT_INTERVAL_SECS=0`, so that it writes
 and removes no checkpoints.

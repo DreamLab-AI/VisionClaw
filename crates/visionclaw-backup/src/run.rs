@@ -1,6 +1,8 @@
 //! The backup, verify and restore operations.
 
-use crate::manifest::{Artefact, ArtefactKind, CheckpointRecord, Manifest, MANIFEST_FILE};
+use crate::manifest::{
+    Artefact, ArtefactKind, CheckpointRecord, Manifest, Source, Sources, MANIFEST_FILE,
+};
 use crate::{checkpoint, oxigraph_dump, sqlite_snapshot};
 use anyhow::{anyhow, bail, Context, Result};
 use sha2::{Digest, Sha256};
@@ -58,6 +60,26 @@ pub enum OxigraphSource {
     },
 }
 
+/// What named each source of a run, for the output and the manifest: an option, a
+/// variable, or a default. It changes nothing in what is read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SetBy {
+    /// What named [`BackupRequest::data_dir`].
+    pub data_dir: String,
+    /// What named [`BackupRequest::oxigraph`].
+    pub oxigraph: String,
+}
+
+impl Default for SetBy {
+    /// For a caller that names the folders itself.
+    fn default() -> Self {
+        Self {
+            data_dir: "caller".to_owned(),
+            oxigraph: "caller".to_owned(),
+        }
+    }
+}
+
 /// What to back up and where to put it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BackupRequest {
@@ -67,8 +89,13 @@ pub struct BackupRequest {
     pub oxigraph: OxigraphSource,
     /// Folder that receives one dated sub-folder per run.
     pub dest_root: PathBuf,
-    /// Number of complete runs to keep; at least one.
+    /// Number of runs with statements to keep; at least one.
     pub keep: usize,
+    /// Accept an Oxigraph store without statements. The manifest says so, and the
+    /// run removes no older ones, whatever it holds.
+    pub allow_empty: bool,
+    /// What named the two sources.
+    pub set_by: SetBy,
 }
 
 /// A finished run.
@@ -104,19 +131,30 @@ fn sync_dir(dir: &Path) -> Result<()> {
         .with_context(|| format!("syncing {}", dir.display()))
 }
 
+/// `path` as it will be once its missing folders are made.
+fn resolve_ahead(path: &Path) -> Result<PathBuf> {
+    let path = std::path::absolute(path)?;
+    for ancestor in path.ancestors() {
+        if let (Ok(real), Ok(rest)) = (ancestor.canonicalize(), path.strip_prefix(ancestor)) {
+            return Ok(real.join(rest));
+        }
+    }
+    Ok(path)
+}
+
 /// Takes one backup run.
 ///
 /// Every store is attempted and every failure reported together. If any
 /// required store fails, the partial run is deleted and nothing is published.
 /// An optional one that fails is left out and named in the manifest.
 /// On success the run is renamed into place, then older runs beyond
-/// `request.keep` are removed.
+/// `request.keep` are removed; a run without statements is not counted.
 ///
 /// # Errors
 ///
 /// Fails when `keep` is zero, the destination lies inside the data directory,
-/// a required store is missing or cannot be backed up, or any file operation
-/// fails.
+/// a required store is missing or cannot be backed up, the Oxigraph store holds
+/// no statements and `allow_empty` is not set, or any file operation fails.
 pub fn backup(request: &BackupRequest) -> Result<BackupOutcome> {
     backup_at(request, chrono::Utc::now())
 }
@@ -143,20 +181,27 @@ pub fn backup_at(
         OxigraphSource::Store(dir) => dir.clone().unwrap_or_else(|| data_dir.join("oxigraph")),
         OxigraphSource::Checkpoint { dir, .. } => dir.clone(),
     };
+    let refuse_inside = |dest_root: &Path| -> Result<()> {
+        for source in [&data_dir, &oxigraph_guard] {
+            if let Ok(source) = source.canonicalize() {
+                if dest_root.starts_with(&source) {
+                    bail!(
+                        "destination {} is inside {}: a backup there shares a failure domain with its source",
+                        dest_root.display(),
+                        source.display()
+                    );
+                }
+            }
+        }
+        Ok(())
+    };
+    // Before the folder is made, so that a refusal leaves nothing in the source; and after, on
+    // the folder there really is.
+    refuse_inside(&resolve_ahead(&request.dest_root)?)?;
     fs::create_dir_all(&request.dest_root)
         .with_context(|| format!("creating {}", request.dest_root.display()))?;
     let dest_root = request.dest_root.canonicalize()?;
-    for source in [&data_dir, &oxigraph_guard] {
-        if let Ok(source) = source.canonicalize() {
-            if dest_root.starts_with(&source) {
-                bail!(
-                    "destination {} is inside {}: a backup there shares a failure domain with its source",
-                    dest_root.display(),
-                    source.display()
-                );
-            }
-        }
-    }
+    refuse_inside(&dest_root)?;
 
     let started = now;
     let stamp = started.format(STAMP_FORMAT).to_string();
@@ -167,7 +212,21 @@ pub fn backup_at(
     }
     fs::create_dir(&partial)?;
 
-    let result = write_run(&partial, &data_dir, &request.oxigraph, started);
+    let sources = Sources {
+        sqlite: Source {
+            path: data_dir.display().to_string(),
+            set_by: request.set_by.data_dir.clone(),
+        },
+        oxigraph: Source {
+            path: oxigraph_guard
+                .canonicalize()
+                .unwrap_or(oxigraph_guard)
+                .display()
+                .to_string(),
+            set_by: request.set_by.oxigraph.clone(),
+        },
+    };
+    let result = write_run(&partial, &data_dir, request, sources, started);
     let manifest = match result {
         Ok(manifest) => manifest,
         Err(err) => {
@@ -177,7 +236,16 @@ pub fn backup_at(
     };
     fs::rename(&partial, &run_dir).with_context(|| format!("publishing {}", run_dir.display()))?;
     sync_dir(&dest_root)?;
-    let pruned = prune(&dest_root, request.keep)?;
+    let pruned = if request.allow_empty {
+        Vec::new()
+    } else {
+        prune(&dest_root, &run_dir, request.keep).with_context(|| {
+            format!(
+                "the new backup is complete, in {}, but removing old runs failed",
+                run_dir.display()
+            )
+        })?
+    };
     Ok(BackupOutcome {
         run_dir,
         manifest,
@@ -188,7 +256,8 @@ pub fn backup_at(
 fn write_run(
     partial: &Path,
     data_dir: &Path,
-    source: &OxigraphSource,
+    request: &BackupRequest,
+    sources: Sources,
     started: chrono::DateTime<chrono::Utc>,
 ) -> Result<Manifest> {
     let mut artefacts = Vec::new();
@@ -197,7 +266,18 @@ fn write_run(
     let mut failures: Vec<String> = Vec::new();
 
     let mut oxigraph_checkpoint = None;
-    match dump_oxigraph(partial, data_dir, source, started) {
+    match dump_oxigraph(partial, data_dir, &request.oxigraph, started) {
+        Ok((artefact, _))
+            if !request.allow_empty
+                && matches!(artefact.kind, ArtefactKind::OxigraphNquads { quads: 0 }) =>
+        {
+            failures.push(format!(
+                "oxigraph: {} (set by {}) holds no statements, so this would be a backup of \
+                 nothing. Check that it is the right store; if it is meant to be empty, \
+                 use --allow-empty",
+                sources.oxigraph.path, sources.oxigraph.set_by
+            ));
+        }
         Ok((artefact, record)) => {
             artefacts.push(artefact);
             oxigraph_checkpoint = record;
@@ -272,6 +352,8 @@ fn write_run(
         failed_optional,
         left_out,
         oxigraph_checkpoint,
+        sources: Some(sources),
+        allow_empty: request.allow_empty,
     };
     let path = partial.join(MANIFEST_FILE);
     fs::write(&path, serde_json::to_vec_pretty(&manifest)?)?;
@@ -344,16 +426,15 @@ fn dump_oxigraph(
     Ok((artefact, record))
 }
 
-/// Complete runs under `root`, oldest first. `.partial` folders and folders
-/// without a manifest are not runs.
-fn list_runs(root: &Path) -> Result<Vec<PathBuf>> {
+/// Folders under `root` that are named like a run, oldest first.
+fn stamped_dirs(root: &Path) -> Result<Vec<PathBuf>> {
     let mut runs = Vec::new();
     for entry in fs::read_dir(root).with_context(|| format!("reading {}", root.display()))? {
         let entry = entry?;
         let name = entry.file_name().to_string_lossy().into_owned();
         let is_stamp = name.len() == STAMP_LEN
             && chrono::NaiveDateTime::parse_from_str(&name, STAMP_FORMAT).is_ok();
-        if is_stamp && entry.path().join(MANIFEST_FILE).is_file() {
+        if is_stamp && entry.path().is_dir() {
             runs.push(entry.path());
         }
     }
@@ -361,10 +442,80 @@ fn list_runs(root: &Path) -> Result<Vec<PathBuf>> {
     Ok(runs)
 }
 
-fn prune(root: &Path, keep: usize) -> Result<Vec<PathBuf>> {
-    let runs = list_runs(root)?;
-    let excess = runs.len().saturating_sub(keep);
-    let doomed: Vec<PathBuf> = runs.into_iter().take(excess).collect();
+/// Complete runs under `root`, oldest first. `.partial` folders and folders
+/// without a manifest are not runs.
+fn list_runs(root: &Path) -> Result<Vec<PathBuf>> {
+    let mut runs = stamped_dirs(root)?;
+    runs.retain(|run| run.join(MANIFEST_FILE).is_file());
+    Ok(runs)
+}
+
+/// Folders beside `run` that are named like a later run and have no manifest. A
+/// command that was given the folder of all runs passed over them.
+///
+/// # Errors
+///
+/// Fails when the folder that holds `run` cannot be read.
+pub fn newer_without_manifest(run: &Path) -> Result<Vec<PathBuf>> {
+    let mut newer = match run.parent() {
+        Some(root) => stamped_dirs(root)?,
+        None => Vec::new(),
+    };
+    newer.retain(|other| {
+        other.file_name() > run.file_name() && !other.join(MANIFEST_FILE).is_file()
+    });
+    Ok(newer)
+}
+
+/// Reads a run's manifest, of a version this tool knows.
+fn read_manifest(run: &Path) -> Result<Manifest> {
+    let manifest: Manifest = serde_json::from_slice(&fs::read(run.join(MANIFEST_FILE))?)
+        .with_context(|| format!("parsing manifest in {}", run.display()))?;
+    if manifest.format != Manifest::FORMAT {
+        bail!("unsupported manifest format {}", manifest.format);
+    }
+    Ok(manifest)
+}
+
+/// Whether every file that `manifest` lists is in `run`, with the size it gives.
+/// Where it gives none, the file only has to be there. No digest is computed:
+/// that is for [`verify`].
+fn has_its_files(run: &Path, manifest: &Manifest) -> bool {
+    manifest.artefacts.iter().all(|artefact| {
+        fs::metadata(run.join(&artefact.name)).is_ok_and(|file| {
+            file.is_file() && artefact.bytes.is_none_or(|bytes| bytes == file.len())
+        })
+    })
+}
+
+/// Removes the runs older than the newest `keep` that hold statements. A run
+/// without statements does not count towards `keep`, so it cannot push out one
+/// that has them. A run whose manifest cannot be read, or does not tell, does not
+/// count either and is never removed. The same holds for a run dated later than
+/// `made`, the one just published: after a clock that was wrong, such runs would
+/// push out the new one and the good ones before it. It also holds for a run with
+/// a file that is missing or not of its recorded size.
+fn prune(root: &Path, made: &Path, keep: usize) -> Result<Vec<PathBuf>> {
+    let mut with_statements = 0;
+    let mut doomed = Vec::new();
+    for run in list_runs(root)?.into_iter().rev() {
+        if run.as_path() > made {
+            continue;
+        }
+        let Some(statements) = read_manifest(&run)
+            .ok()
+            .filter(|manifest| has_its_files(&run, manifest))
+            .and_then(|manifest| manifest.statements())
+        else {
+            continue;
+        };
+        if with_statements >= keep {
+            doomed.push(run);
+        } else if statements > 0 {
+            with_statements += 1;
+        }
+    }
+    doomed.reverse();
     for run in &doomed {
         fs::remove_dir_all(run).with_context(|| format!("pruning {}", run.display()))?;
     }
@@ -411,11 +562,7 @@ fn artefact_path(run: &Path, artefact: &Artefact) -> Result<PathBuf> {
 /// unlisted file, or an unsupported manifest version.
 pub fn verify(run: &Path) -> Result<(PathBuf, Manifest)> {
     let run = resolve_run(run)?;
-    let manifest: Manifest = serde_json::from_slice(&fs::read(run.join(MANIFEST_FILE))?)
-        .with_context(|| format!("parsing manifest in {}", run.display()))?;
-    if manifest.format != Manifest::FORMAT {
-        bail!("unsupported manifest format {}", manifest.format);
-    }
+    let manifest = read_manifest(&run)?;
     let mut problems = Vec::new();
     for artefact in &manifest.artefacts {
         let path = artefact_path(&run, artefact)?;
