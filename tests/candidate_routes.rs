@@ -5,7 +5,7 @@
 //! one for the process, so every test makes new keys.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use actix::{Actor, ActorContext};
@@ -36,7 +36,9 @@ use visionclaw_server::handlers::presence_handler::{new_room_registry, PresenceR
 use visionclaw_server::middleware::SignedBody;
 use visionclaw_server::models::rbac::UserRole;
 use visionclaw_server::ports::knowledge_graph_repository::KnowledgeGraphRepository;
-use visionclaw_server::services::corpus_source::{CorpusSource, LocalDirectorySource};
+use visionclaw_server::services::corpus_source::{
+    CorpusPage, CorpusSource, GitHubSource, LocalDirectorySource, SourceDescriptor,
+};
 use visionclaw_server::services::headset_signer::HeadsetSigner;
 use visionclaw_server::services::nostr_service::NostrService;
 use visionclaw_server::services::question_sight::{QuestionLook, QuestionSight};
@@ -298,8 +300,87 @@ async fn read_reply<B: MessageBody>(reply: Result<ServiceResponse<B>, actix_web:
     }
 }
 
+/// Something that a test can hold up, and wait for somebody to come to.
+#[derive(Default)]
+struct Gate {
+    shut: tokio::sync::Mutex<()>,
+    came: AtomicUsize,
+}
+
+impl Gate {
+    async fn pass(&self) {
+        self.came.fetch_add(1, Ordering::SeqCst);
+        drop(self.shut.lock().await);
+    }
+
+    async fn somebody_comes(&self) {
+        while self.came.load(Ordering::SeqCst) == 0 {
+            actix_web::rt::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+    }
+}
+
+/// The corpus of a [`World`]: files, which a test can hold up or put out of reach.
+struct Vault {
+    files: LocalDirectorySource,
+    listing: Gate,
+    fetching: Gate,
+    /// The corpus cannot be listed.
+    away: AtomicBool,
+    /// With it every file is asked of GitHub too, before it is read here.
+    github: std::sync::OnceLock<GitHubSource>,
+}
+
+impl Vault {
+    fn new(dir: &std::path::Path) -> Arc<Self> {
+        let bases = vec!["knowledge".into(), "working".into()];
+        Arc::new(Self {
+            files: LocalDirectorySource::new(dir, bases),
+            listing: Gate::default(),
+            fetching: Gate::default(),
+            away: AtomicBool::new(false),
+            github: Default::default(),
+        })
+    }
+}
+
+#[async_trait::async_trait]
+impl CorpusSource for Vault {
+    fn describe(&self) -> SourceDescriptor {
+        self.files.describe()
+    }
+    fn base_paths(&self) -> &[String] {
+        self.files.base_paths()
+    }
+    async fn list_pages(&self) -> Result<Vec<CorpusPage>, String> {
+        self.listing.pass().await;
+        if self.away.load(Ordering::SeqCst) {
+            return Err("out of reach".into());
+        }
+        self.files.list_pages().await
+    }
+    async fn list_pages_under(&self, prefix: &str) -> Result<Vec<CorpusPage>, String> {
+        self.files.list_pages_under(prefix).await
+    }
+    async fn fetch_page(&self, page: &CorpusPage) -> Result<String, String> {
+        self.fetching.pass().await;
+        if let Some(github) = self.github.get() {
+            let there = github.page_at(&page.path).unwrap();
+            assert!(github.fetch_page(&there).await.is_err(), "a stand-in");
+        }
+        self.files.fetch_page(page).await
+    }
+    async fn vocabulary(&self) -> Result<Option<vault_core::vocabulary::Vocabulary>, String> {
+        self.files.vocabulary().await
+    }
+    async fn roster(&self) -> Result<Option<vault_core::roster::Roster>, String> {
+        self.files.roster().await
+    }
+}
+
 struct World {
     dir: tempfile::TempDir,
+    vault: Arc<Vault>,
     graph: actix::Addr<GraphServiceSupervisor>,
     pages: Arc<OxigraphGraphRepository>,
     export: web::Data<GraphExportHandler>,
@@ -328,8 +409,8 @@ impl World {
         let export = GraphExportHandler::new(dir.path().into(), Arc::new(shares.unwrap()));
         let server = someone(UserRole::Editor).await;
         let present = new_room_registry();
-        let (state, store, record) =
-            state(dir.path(), graph.clone(), &server, present.clone()).await;
+        let vault = Vault::new(dir.path());
+        let (state, store, record) = state(&vault, &dir, &graph, &server, &present).await;
         // As after the first sync.
         store.mark_checked();
         let world = Self {
@@ -345,6 +426,7 @@ impl World {
             editor: someone(UserRole::Editor).await,
             admin: someone(UserRole::Admin).await,
             dir,
+            vault,
         };
         let names: Vec<&str> = files.iter().map(|(name, _)| *name).collect();
         world.show_in_graph(&names).await;
@@ -600,31 +682,32 @@ impl Seat {
 
 /// The state of the routes over the files in `dir`.
 async fn state(
-    dir: &std::path::Path,
-    graph: actix::Addr<GraphServiceSupervisor>,
+    vault: &Arc<Vault>,
+    dir: &tempfile::TempDir,
+    graph: &actix::Addr<GraphServiceSupervisor>,
     server: &Keys,
-    present: PresenceRoomRegistry,
+    present: &PresenceRoomRegistry,
 ) -> (
     CoAnalysis,
     Arc<SqliteCandidateRepository>,
     Arc<SqliteSettingsRepository>,
 ) {
+    let dir = dir.path();
     let record = SqliteSettingsRepository::open(&dir.join("settings.sqlite3")).await;
     let store = SqliteCandidateRepository::open(&dir.join(CANDIDATES_DB)).await;
     let members = dir.join("members.json");
     std::fs::write(&members, json!({ PRIVATE_ROOM: [] }).to_string()).unwrap();
     let rooms = PresenceRoomSettings::from_values(None, Some(PRIVATE_ROOM), members.to_str());
-    let bases = vec!["knowledge".into(), "working".into()];
     let (store, record) = (Arc::new(store.unwrap()), Arc::new(record.unwrap()));
     let state = CoAnalysis::new(CoAnalysisParts {
         store: store.clone(),
-        graph,
+        graph: graph.clone(),
         record: record.clone(),
-        corpus: Arc::new(LocalDirectorySource::new(dir, bases)),
+        corpus: vault.clone(),
         roles: Some(roles().await),
         headsets: Some(Arc::new(HeadsetSigner::open(dir).await.unwrap())),
         rooms: ConfiguredRoomAdmission::new(rooms, Some(roles().await)),
-        present,
+        present: present.clone(),
         server_key: Some(hex(server)),
     });
     (state, store, record)
@@ -1113,6 +1196,54 @@ async fn a_room_may_tell_only_editors_of_only_what_anybody_may_be_asked() {
     assert_eq!(w.told_of(&id, &who).await, nobody);
 }
 
+/// Second look at pull request 228: what changed while a look waited for the corpus, to list it or
+/// to give a file, was told all the same.
+#[actix_web::test]
+async fn a_look_that_takes_long_goes_by_what_is_so_at_its_end() {
+    for (what, waits_for) in [("listing", 0), ("a file", 1)] {
+        let w = world().await;
+        let (id, candidate) = kettle();
+        w.load(&bundle("g1", true, vec![candidate.clone()])).await;
+        let ben = someone(UserRole::Editor).await;
+        let who = [&w.editor, &ben];
+        let gate = [&w.vault.listing, &w.vault.fetching][waits_for];
+
+        // Ben loses the role meanwhile.
+        let shut = gate.shut.lock().await;
+        let meanwhile = async {
+            gate.somebody_comes().await;
+            let store = roles().await;
+            store.set(&hex(&ben), UserRole::Viewer, None).await.unwrap();
+            drop(shut);
+        };
+        let (told, ()) = futures::join!(w.told_of(&id, &who), meanwhile);
+        assert_eq!(told, [true, false], "{what}");
+
+        // A newer run replaces the question meanwhile. The state is new, so nothing is listed yet.
+        let (state, store, _) = state(&w.vault, &w.dir, &w.graph, &w.server, &w.present).await;
+        store.mark_checked();
+        let w = World {
+            state: web::Data::new(state),
+            store,
+            ..w
+        };
+        let gate = [&w.vault.listing, &w.vault.fetching][waits_for];
+        gate.came.store(0, Ordering::SeqCst);
+        let shut = gate.shut.lock().await;
+        let meanwhile = async {
+            gate.somebody_comes().await;
+            let other = found(link("Tray", "Spoon"), Evidence::default());
+            w.load(&bundle("g2", true, vec![other])).await;
+            drop(shut);
+        };
+        let who = [&w.editor];
+        let (told, ()) = futures::join!(w.told_of(&id, &who), meanwhile);
+        assert_eq!(told, [false], "{what}");
+        let path = format!("/api/candidates/{id}");
+        assert_eq!(w.get(&path, &w.editor).await.status, 404);
+    }
+}
+
 /// T29: nothing of a verdict goes through a room, neither what it is nor that there is one.
 #[actix_web::test]
 async fn a_verdict_leaves_no_trace_in_the_room() {
@@ -1364,7 +1495,7 @@ async fn while_the_server_cannot_tell_it_says_nothing() {
         ctx.stop();
         GraphServiceSupervisor::new(pages, client.start())
     });
-    let (state, store, _) = state(w.dir.path(), stopped, &w.server, w.present.clone()).await;
+    let (state, store, _) = state(&w.vault, &w.dir, &stopped, &w.server, &w.present).await;
     store.mark_checked();
     w.state = web::Data::new(state);
     unavailable(&w, &id).await;
@@ -1377,8 +1508,7 @@ async fn before_the_first_sync_has_finished_every_route_says_it_cannot_tell() {
     let mut w = world().await;
     let (id, candidate) = kettle();
     w.load(&bundle("g1", true, vec![candidate])).await;
-    let (state, store, _) =
-        state(w.dir.path(), w.graph.clone(), &w.server, w.present.clone()).await;
+    let (state, store, _) = state(&w.vault, &w.dir, &w.graph, &w.server, &w.present).await;
     w.state = web::Data::new(state);
     let viewer = someone(UserRole::Viewer).await;
     for (method, path) in routes(&id) {
@@ -1602,7 +1732,7 @@ async fn whoever_has_lost_the_role_can_still_erase_their_own_verdicts() {
 
     // Nor does it wait for the first sync, as everything else does.
     w.read_and_judge(&id, &w.editor, "wrong", false).await;
-    let (state, _, _) = state(w.dir.path(), w.graph.clone(), &w.server, w.present.clone()).await;
+    let (state, _, _) = state(&w.vault, &w.dir, &w.graph, &w.server, &w.present).await;
     w.state = web::Data::new(state);
     w.get(&path, &w.editor).await.is(503, "unavailable");
     let reply = w.ask(true, mine, Sign::By(&w.editor), "").await;

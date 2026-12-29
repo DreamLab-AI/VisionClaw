@@ -107,14 +107,6 @@ impl PresentCorpus {
         }
     }
 
-    /// Wait until there is a listing to go by, for [`Self::public_pages_as_listed`].
-    ///
-    /// # Errors
-    /// [`CorpusUnreadable`] if the corpus cannot be listed.
-    pub async fn be_listed(&self) -> Result<(), CorpusUnreadable> {
-        self.listing(true).await.map(|_| ())
-    }
-
     /// Those of `names` that are pages of the corpus and public in it now. A name that is left
     /// out has no file, or at least one file that is not public or cannot be read. So one bad file
     /// hides what names it and nothing else, and is not told from a page that is not there.
@@ -143,6 +135,8 @@ impl PresentCorpus {
     /// The same for whoever looks again every second. A file that cannot be read hides its page
     /// here too, but the corpus is not listed anew for it each time: the next listing, which is at
     /// most [`LISTING_RENEWED`] away, says whether it is somewhere else now.
+    ///
+    /// This may take as long as a listing does.
     ///
     /// # Errors
     /// [`CorpusUnreadable`] if the corpus cannot be listed.
