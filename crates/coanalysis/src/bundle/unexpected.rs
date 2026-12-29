@@ -43,7 +43,7 @@ use crate::stats::Score;
 
 /// "The lowest part" is one in this many. Chosen on synthetic vaults alone, where
 /// words and links have little to do with each other: one in ten reported about 1
-/// in 100 links there, one in twenty about 1 in 400.
+/// in 100 links there, one in twenty 1 in 300 to 1 in 700.
 pub(super) const ONE_IN: usize = 20;
 
 const SHARED_NEIGHBOURS: usize = 1;
