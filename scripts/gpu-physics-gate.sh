@@ -98,7 +98,7 @@ cargo test --bin generate_types
 
 step "visionclaw-server: what a sync erases, and the co-analysis routes (ADR-2279 to ADR-2281)"
 cargo test --test candidate_erasure --test an_incomplete_listing_removes_nothing \
-  --test candidate_routes --test co_analysis_flag
+  --test candidate_routes --test co_analysis_flag --test candidate_request_log
 
 step "visionclaw-server: GPU buffer-lifecycle and SSSP tests under compute-sanitizer memcheck"
 lib_test=$(cargo test --lib --no-run --message-format=json 2>/dev/null \
