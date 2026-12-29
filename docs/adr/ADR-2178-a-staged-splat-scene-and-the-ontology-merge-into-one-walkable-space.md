@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 7e3f4b48eb2754f1f1d01fb30622f603f84175a9
+verified_commit: d77d26b630e0cc6ebf998540bfe42b10d77c9a3b
 verified_paths: [crates/visionclaw-splat/src/manifest.rs, xr-client/rust/src/splat_loader.rs, xr-client/scripts/space_portals.gd, xr-client/scripts/splat_volume.gd, xr-client/scripts/graph_scene.gd, xr-client/scripts/hud.gd, xr-client/scripts/hud_show_pages.gd, xr-client/scripts/xr_prefs.gd]
 owner: jjohare
 review_trigger: The first headset session in the merged space, a second staged asset, or any change to ADR-2170's placement or budget rules.
@@ -78,6 +78,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 
 - **`d40acfde3`.** A teleport now stays within the walls of an entered room (`within_walls` in `space_portals.gd`). In the merged space no room counts as entered, so nothing is limited there, as before. The clauses hold, with the difference listed earlier.
 - **`7e3f4b48e`, damaged cache and tier dim (read 2026-12-28).** `splat_loader.rs` and `splat_volume.gd` refuse a damaged cache file and dim before a smaller tier; the stage field and its checks are untouched. `graph_scene.gd`, `hud.gd` and `hud_show_pages.gd` change notices, the handling of a headset taken off and three control names, not the merge. `space_portals.gd` did not change. The clauses hold, with the difference listed earlier.
+- **`d77d26b63`, a settled layout rests (read 2026-12-29).** `graph_scene.gd`: one more switch on Layout › Arrange, written like the others there: Editor role, one request at a time, kept only when the server took it; `hud.gd`: shows the state of the new switch. The clauses hold as before.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

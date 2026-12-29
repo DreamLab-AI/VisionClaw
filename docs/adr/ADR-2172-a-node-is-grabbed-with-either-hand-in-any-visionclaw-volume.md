@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2158, ADR-2166]
-verified_commit: 49bc08afa33498cb4ab8ba1fb319e9638b679568
+verified_commit: d77d26b630e0cc6ebf998540bfe42b10d77c9a3b
 verified_paths: [xr-client/scripts/graph_scene.gd, xr-client/scripts/spatial_environment.gd, xr-client/scripts/backend_connection.gd, xr-client/scripts/connection_volume_source.gd, xr-client/rust/src/render_store.rs, xr-client/rust/src/binary_protocol.rs, xr-client/materials/edge_flow_common.gdshaderinc, xr-client/materials/edge_flow.tres]
 owner: jjohare
 review_trigger: the first headset session grabbing in the Ontology volume and inside an entered room (reach, depth feel, two-hand comfort); or the server's drag-release unpin (stream GS) merging
@@ -114,6 +114,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - **`d40acfde3`.** `graph_scene.gd` changed in teleporting, the words of refusals and the wiring for tasks, not in grabbing. The clauses hold, with the difference listed earlier.
 - **`7e3f4b48e`, a headset taken off, the sort box (read 2026-12-28).** `graph_scene.gd`: taking the headset off now releases the node in each hand (`_release_grab`), and no grab starts while it is off (`_grab_locked`); the difference listed earlier is settled. `connection_volume_source.gd` gives the layers of a graph one sort box, which takes in held nodes. Which volumes drag, one node per hand and the refit exclusion are as decided. The clauses hold.
 - **`49bc08afa`, the box of a graph and quieter logs (read 2026-12-28).** `binary_protocol.rs`, `render_store.rs`, `connection_volume_source.gd`: the box that orders a graph's layers comes from the positions the last pack wrote (`drawn_aabb`), a held node included. What is drawn, decoded and sent is the same. The clauses hold as before.
+- **`d77d26b63`, a settled layout rests (read 2026-12-29).** `graph_scene.gd`: one more switch on Layout › Arrange, written like the others there: Editor role, one request at a time, kept only when the server took it. The clauses hold as before.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

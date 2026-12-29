@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2033, ADR-2172]
-verified_commit: 7e3f4b48eb2754f1f1d01fb30622f603f84175a9
+verified_commit: d77d26b630e0cc6ebf998540bfe42b10d77c9a3b
 verified_paths: [xr-client/scripts/graph_scene.gd, xr-client/scripts/hud.gd, xr-client/scripts/hud_decisions.gd, xr-client/scripts/xr_theme.gd, xr-client/rust/src/interaction.rs, xr-client/scenes/HUD.tscn, xr-client/scenes/RadialMenu.tscn]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first headset session with two people in one room; a change to the drag protocol
@@ -80,6 +80,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 
 - **`d40acfde3`.** The second press moved to `second_press.gd`, used for every decision: it counts after three drawn frames and 0.6 s, lapses after 6 s, and an early press starts the wait again. The 0.8 s before a case can be decided and the reasons that block a decision are kept in `hud_decisions.gd`. The clauses hold, with the differences listed earlier.
 - **`7e3f4b48e`, taken off, too soon, and reach (read 2026-12-28).** `graph_scene.gd`: a headset that is not worn releases its holds, ends box and panel grips and takes nothing up (rule 4). `second_press.gd` reports an early press and the panel, the node menu, the card and the connection panel show it; the 0.6 s rule is unchanged (rules 5 and 7). `interaction.rs` passes the reach into the picker and leaves the rule for the node under the ray (rule 8). The clauses hold.
+- **`d77d26b63`, a settled layout rests (read 2026-12-29).** `graph_scene.gd`: one more switch on Layout › Arrange, written like the others there: Editor role, one request at a time, kept only when the server took it; `hud.gd`: shows the state of the new switch. It takes one press, as the other reversible switches for everyone do, and its hint says "for everyone". The other clauses hold as before.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

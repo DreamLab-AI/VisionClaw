@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 7e3f4b48eb2754f1f1d01fb30622f603f84175a9
+verified_commit: d77d26b630e0cc6ebf998540bfe42b10d77c9a3b
 verified_paths: [xr-client/scenes/GraphScene.tscn, xr-client/scenes/HUD.tscn, xr-client/scripts/spatial_environment.gd, xr-client/scripts/xr_theme.gd, xr-client/scripts/hud.gd, xr-client/scripts/radial_menu.gd, xr-client/scripts/dwell_reticle.gd, xr-client/scripts/agent_avatar.gd, xr-client/materials/spatial_floor.gdshader, xr-client/materials/edge_flow.gdshader, xr-client/tests/spatial_visual_fixture.gd, xr-client/tests/unit/test_xr_visual_accessibility.gd]
 owner: jjohare
 review_trigger: Headset acceptance, a renderer change, or a change to graph instance channels and world-radius compensation.
@@ -109,6 +109,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 
 - **`d40acfde3`.** `hud.gd` and `radial_menu.gd` take their second press from the shared `second_press.gd`, and a card for a spoken task can cover the panel, in the existing theme's colours. No scene, material or environment file changed. The clauses hold, with the difference listed earlier.
 - **`7e3f4b48e`, halos under low cost, status colours, draw order (read 2026-12-28).** `spatial_environment.gd` marks the halo template under low cost and `connection_volume_source.gd` hides the halos of each drawn volume by that mark, so low-cost quality now removes them as decided. `agent_avatar.gd` makes idle agents slate and gives done agents one colour. `radial_menu.gd` and `hud.gd` say in words that a second press came too soon. `GraphScene.tscn` adds a sorting offset to halos and beams. No screen-space effect, texture or renderer dependency is added. The clauses hold.
+- **`d77d26b63`, a settled layout rests (read 2026-12-29).** `hud.gd`: shows the state of the new switch. The clauses hold as before.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

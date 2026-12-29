@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2241]
-verified_commit: 49bc08afa33498cb4ab8ba1fb319e9638b679568
+verified_commit: d77d26b630e0cc6ebf998540bfe42b10d77c9a3b
 verified_paths: [src/actors/gpu/saved_layout.rs, src/actors/gpu/force_compute_actor.rs, src/actors/gpu/physics_supervisor.rs, src/services/github_sync_service.rs, src/actors/graph_state_actor.rs, src/services/node_analytics.rs, src/actors/node_numbers.rs]
 owner: jjohare
 review_trigger: a layout file above about 20 MB, more than one layout per server, or a move of the positions into the graph store
@@ -192,6 +192,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - **`69b3c73b4`, GPU errors, contexts and reductions.** `force_compute_actor.rs` changes how speed, energy and anomalies are read. What is saved, when, and what is taken back at a start did not change. The clauses hold.
 - **`7e3f4b48e`, inferred links, refused holds and test cards (2026-12-28).** `github_sync_service.rs` now removes outdated inferred links and reasons those between public pages over the anonymous view; flushing the store and adding corpus classes did not change. `force_compute_actor.rs` refuses a hold on a node in another hand and drops a flag nothing read at a divergence trip; a halted layout is still not saved, and saving, restoring, resetting and renumbering did not change. `physics_supervisor.rs` changed only a test. The clauses hold.
 - **`49bc08afa`, the box of a graph and quieter logs (read 2026-12-28).** `force_compute_actor.rs`: messages that repeat while the layout runs moved from `info` to `debug`; nothing else changed. The clauses hold as before.
+- **`d77d26b63`, a settled layout rests (read 2026-12-29).** `force_compute_actor.rs`: each finished step also says whether anything is under way and how fast the fastest node gets away; a node let go is followed until it is home, and the layout does not rest before; changed community settings wake the layout. Forces, ranks, constraints, the saved layout and the frozen layout are untouched. The layout is saved by a timer, which goes on while it rests. The other clauses hold as before.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 
