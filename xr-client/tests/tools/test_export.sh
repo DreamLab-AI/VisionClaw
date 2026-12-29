@@ -16,7 +16,8 @@ check "HEAD exports to vc-<sha9> and prints it" "$(if [ $rc = 0 ] && [ "$out" = 
 missing=0
 for f in xr-client/project.godot xr-client/rust/Cargo.toml xr-client/rust/Cargo.lock \
          crates/visionclaw-xr-presence/Cargo.toml crates/visionclaw-tri-layout/Cargo.toml \
-         crates/visionclaw-splat/Cargo.toml crates/visionclaw-wire/Cargo.toml; do
+         crates/visionclaw-splat/Cargo.toml crates/visionclaw-candidate/Cargo.toml \
+         crates/visionclaw-wire/Cargo.toml; do
   [ -f "$dest/$f" ] || { echo "     missing $f"; missing=1; }
 done
 check "the export carries xr-client, its lockfile and every path-dependency crate" "$missing"

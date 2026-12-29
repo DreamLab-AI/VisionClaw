@@ -1,0 +1,378 @@
+extends "res://addons/gut/test.gd"
+const HeldPress := preload("res://tests/unit/held_press.gd")
+
+# Find › Questions (ADR-2282): the panel's page, driven through its buttons, against a server on
+# this machine that gives the replies of tests/candidate-replies.json at the root of the repository.
+# Those are written by the types of the real server.
+
+const TABS := "HudViewport/HudControl/Root/Tabs"
+const BODY_END := "\r\n\r\n"
+const CANARY := "planted-canary"
+const LINK := "/api/candidates/urn:visionclaw:candidate:sha256-12-000000000001"
+const CHAIN := "/api/candidates/urn:visionclaw:candidate:sha256-12-000000000002"
+const ASKED := "“heats” is not recorded between The Copper Kettle and The Moss Teapot. Should it be?"
+const LIST := "/api/candidates?limit=20"
+
+var _server: TCPServer
+var _hud: Node3D
+var _c: Node
+var _replies: Dictionary
+
+
+func before_each() -> void:
+	var text: String = FileAccess.get_file_as_string(ProjectSettings.globalize_path("res://").path_join("../tests/candidate-replies.json"))
+	var all: Dictionary = JSON.parse_string(text.replace("made-up-method", CANARY))
+	_replies = {"list": all["list"][0], "blind": all["blind"][0], "revealed": all["revealed"][0], "changed": all["conflicts"]["basis-changed"]}
+	_replies["changed"]["candidate"]["basis"] = "0".repeat(64)
+	_server = TCPServer.new()
+	assert_eq(_server.listen(0, "127.0.0.1"), OK)
+	_hud = (load("res://scenes/HUD.tscn") as PackedScene).instantiate()
+	add_child_autofree(_hud)
+	await get_tree().process_frame
+	_c = _hud.candidates
+
+
+func after_each() -> void:
+	_server.stop()
+
+
+func _connect() -> void:
+	_hud.configure_intervention("http://127.0.0.1:%d" % _server.get_local_port(), NostrAuth.create("01".repeat(32)))
+	_hud._on_connection_status(true)
+
+
+# As JSON. Godot reads every number as a float, and the server writes whole ones without a point.
+func _written(reply: Variant) -> String:
+	return JSON.stringify(reply).replace(".0,", ",").replace(".0}", "}")
+
+
+# Answers the next request for questions and gives {line, auth, body}; {} if none comes within
+# `turns` frames. Other parts of the panel ask this server for things too, and get a 404.
+func _answer(status: int, reply: Variant, turns: int = 600) -> Dictionary:
+	var peer: StreamPeerTCP = null
+	var raw := PackedByteArray()
+	for i: int in turns:
+		await get_tree().process_frame
+		if peer == null:
+			if not _server.is_connection_available():
+				continue
+			peer = _server.take_connection()
+		peer.poll()
+		if peer.get_available_bytes() > 0:
+			raw.append_array(peer.get_data(peer.get_available_bytes())[1])
+		var end: int = raw.get_string_from_ascii().find(BODY_END)
+		if end < 0:
+			continue
+		var out := {"line": "", "auth": "", "length": 0}
+		for line: String in raw.slice(0, end).get_string_from_ascii().split("\r\n"):
+			if out["line"] == "":
+				out["line"] = line.trim_suffix(" HTTP/1.1")
+			elif line.to_lower().begins_with("authorization:"):
+				out["auth"] = line.get_slice(":", 1).strip_edges()
+			elif line.to_lower().begins_with("content-length:"):
+				out["length"] = int(line.get_slice(":", 1))
+		out["body"] = raw.slice(end + BODY_END.length()).get_string_from_utf8()
+		if (out["body"] as String).to_utf8_buffer().size() < int(out["length"]):
+			continue
+		if not (out["line"] as String).contains("/api/candidates"):
+			peer.put_data("HTTP/1.1 404 X\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_utf8_buffer())
+			peer = null
+			raw.clear()
+			continue
+		var text: PackedByteArray = (reply if reply is String else _written(reply)).to_utf8_buffer()
+		var read := [false]
+		_c.client.changed.connect(func() -> void: read[0] = true, CONNECT_ONE_SHOT)
+		peer.put_data(("HTTP/1.1 %d X\r\nContent-Length: %d\r\nConnection: close\r\n\r\n" % [status, text.size()]).to_utf8_buffer() + text)
+		for k: int in turns:
+			if read[0]:
+				break
+			await get_tree().process_frame
+		assert_true(read[0], "the answer was read")
+		return out
+	return {}
+
+
+func _open() -> void:
+	_connect()
+	await _answer(200, _replies["list"])
+	_hud.show_page("questions")
+	_c.middle.pressed.emit()
+	await _answer(200, _replies["blind"])
+	assert_eq(_c._view["state"], "blind")
+
+
+func _judge(verdict: String, presses: int = 2) -> void:
+	_c.shown_ms -= _c.SETTLE_MS
+	for i: int in presses:
+		_c.verdicts[verdict].pressed.emit()
+		if i + 1 < presses:
+			HeldPress.of(_c.second).seen()
+
+
+func _on_rail() -> Array:
+	var rail: Node = _hud.get_node(TABS + "/Rail")
+	var up: Array = rail.get_children().filter(func(b: Button) -> bool: return b.visible)
+	return up.map(func(b: Button) -> String: return b.text)
+
+
+# Every text the wearer could see on the panel, shown or not.
+func _all_text() -> String:
+	var out: PackedStringArray = [str(_c._view)]
+	for n: Node in _hud.find_children("*", "", true, false):
+		if n is Label or n is Button:
+			out.append(n.text + str(n.get_meta(&"hint", "")))
+	return "\n".join(out)
+
+
+func _shown_text() -> String:
+	var up: Array = _hud.find_children("*", "", true, false).filter(func(n: Node) -> bool:
+		return (n is Label or n is Button) and n.is_visible_in_tree())
+	return "\n".join(up.map(func(n: Node) -> String: return n.text))
+
+
+# --- there, or not there ------------------------------------------------------------------
+
+func test_a_server_without_the_feature_shows_nothing_and_is_asked_once() -> void:
+	_hud.show_page("find")
+	var before: Array = _on_rail()
+	_hud._on_connection_status(true)
+	for i: int in 3:
+		await get_tree().process_frame
+	var before_text: String = _shown_text()
+	_hud._on_connection_status(false)
+	_connect()
+	# The scene tells the panel of its server again and again.
+	_hud.configure_intervention("http://127.0.0.1:%d/" % _server.get_local_port(), _hud.decisions._nostr_auth)
+	var asked: Dictionary = await _answer(404, "")
+	assert_eq(asked["line"], "GET " + LIST)
+	assert_string_starts_with(asked["auth"], "Nostr ")
+	assert_eq(_on_rail(), before)
+	assert_does_not_have(before, "Questions")
+	assert_eq(_shown_text(), before_text, "not a word about it")
+	assert_eq(await _answer(404, "", 60), {}, "not asked again")
+	_hud._on_connection_status(false)
+	_hud._on_connection_status(true)
+	assert_eq((await _answer(404, ""))["line"], "GET " + LIST, "a new connection is a new question")
+
+
+func test_without_a_key_nothing_is_asked() -> void:
+	_hud.configure_intervention("http://127.0.0.1:%d" % _server.get_local_port(), null)
+	_hud._on_connection_status(true)
+	assert_eq(await _answer(200, _replies["list"], 60), {})
+	assert_false(_c.is_there())
+
+
+func test_the_page_comes_under_find_and_goes_with_the_connection() -> void:
+	_hud.show_page("find")
+	_connect()
+	await _answer(200, _replies["list"])
+	assert_eq(_on_rail(), ["By name", "Memory", "Query", "Questions"])
+	_hud.show_page("agents")
+	assert_does_not_have(_on_rail(), "Questions")
+	_hud.show_page("questions")
+	assert_eq(_c.question.text, ASKED)
+	_hud._on_connection_status(false)
+	assert_eq(_hud.active_page(), "find", "it does not leave the wearer on a page that is gone")
+	assert_eq(_on_rail(), ["By name", "Memory", "Query"])
+	assert_eq(_c.question.text, "", "nor keeps its words")
+	# It is not the page Find comes back to either.
+	_connect()
+	await _answer(200, _replies["list"])
+	_hud.show_page("questions")
+	_hud.show_page("agents")
+	_hud._on_connection_status(false)
+	_hud.show_place("find")
+	assert_eq(_hud.active_page(), "find")
+
+
+func test_a_server_that_is_not_ready_can_be_asked_again() -> void:
+	_connect()
+	await _answer(503, {"error": "unavailable"})
+	_hud.show_page("questions")
+	assert_eq(_c.middle.text, "Ask again")
+	assert_string_contains(_c.note.text, "cannot be answered now")
+	assert_true(_c.next.disabled and _c.previous.disabled)
+	assert_false(_c.verdict_row.visible)
+	_c.middle.pressed.emit()
+	assert_eq((await _answer(200, _replies["list"]))["line"], "GET " + LIST)
+	assert_eq(_c.middle.text, "Open")
+
+
+# --- a question ---------------------------------------------------------------------------
+
+func test_a_question_is_opened_read_and_left() -> void:
+	await _open()
+	assert_string_contains(_c.label.text, "Synthetic data")
+	assert_string_contains(_c.label.text, "No method has passed its test yet.")
+	assert_eq(_c.question.text, ASKED)
+	assert_true(_c.client.question_open())
+	assert_true(_c.leaf_row.visible and _c.verdict_row.visible)
+	var of: int = _c._view["headings"].size()
+	assert_eq(_c.heading.text, "1/%d  Passage for it, 1 of 4 · The Copper Kettle" % of)
+	assert_eq(_c.leaf.text, "Kettles heat.")
+	assert_true(_c.leaf_back.disabled)
+	for i: int in of + 2:
+		_c.leaf_on.pressed.emit()
+	assert_true(_c.leaf_on.disabled)
+	assert_string_starts_with(_c.heading.text, "%d/%d" % [of, of])
+	_c.next.pressed.emit()
+	assert_false(_c.client.question_open(), "the marks of the last one go at once")
+	assert_eq((await _answer(404, ""))["line"], "GET " + CHAIN)
+	assert_string_contains(_c.note.text, "no longer available")
+	_c.previous.pressed.emit()
+	_c.middle.pressed.emit()
+	assert_eq((await _answer(200, _replies["blind"]))["line"], "GET " + LINK)
+	_c.middle.pressed.emit()
+	assert_eq(_c._view["state"], "list")
+	assert_false(_c.client.question_open())
+
+
+func test_what_is_hidden_never_reaches_a_script_before_the_verdict() -> void:
+	var planted: Dictionary = _replies["blind"].duplicate(true)
+	for key: String in ["findings", "verdicts", "verdictRemoved"]:
+		planted[key] = _replies["revealed"][key]
+	planted["method"] = CANARY
+	planted["passagesFor"][0]["foundBy"] = CANARY
+	assert_string_contains(JSON.stringify(planted), CANARY)
+	_connect()
+	await _answer(200, _replies["list"])
+	_hud.show_page("questions")
+	_c.middle.pressed.emit()
+	await _answer(200, planted)
+	assert_eq(_c._view["state"], "blind")
+	assert_false(_all_text().contains(CANARY))
+	for m: Dictionary in _c.client.get_property_list():
+		assert_false(str(_c.client.get(m["name"])).contains(CANARY), m["name"])
+	_judge("wrong")
+	assert_false(_all_text().contains(CANARY), "nor while it is sent")
+	await _answer(200, _replies["revealed"])
+	assert_true(_all_text().contains(CANARY), "after it, it is shown")
+
+
+# --- the verdict --------------------------------------------------------------------------
+
+func test_the_first_verdict_takes_two_presses_and_a_revision_one() -> void:
+	await _open()
+	_c.verdicts["wrong"].pressed.emit()
+	assert_null(_c.second.what, "a press meant for what was there before does not count")
+	_judge("wrong", 1)
+	assert_eq(_c.verdicts["wrong"].text, "Press again")
+	assert_string_contains(_c.note.text, "cannot be taken back")
+	_c.verdicts["wrong"].pressed.emit()
+	assert_eq(_c._view["state"], "blind", "too soon to have been read")
+	_c.verdicts["cannot-tell"].pressed.emit()
+	assert_eq(_c._view["state"], "blind", "another verdict is a first press again")
+	assert_eq(_c.verdicts["wrong"].text, "Wrong")
+	HeldPress.of(_c.second).seen()
+	_c.verdicts["cannot-tell"].pressed.emit()
+	assert_eq(_c._view["state"], "pending")
+	assert_true(_c.verdicts["wrong"].disabled and _c.middle.disabled and _c.next.disabled)
+	var sent: Dictionary = await _answer(200, _replies["revealed"])
+	assert_eq(sent["line"], "POST %s/verdicts" % LINK)
+	assert_eq(JSON.parse_string(sent["body"]), {"verdict": "cannot-tell", "basis": _replies["blind"]["basis"], "revision": false})
+	assert_eq(_c._view["state"], "revealed")
+	assert_eq(_c.verdicts["worth-pursuing"].text, "● Worth pursuing", "what the server has of the wearer")
+	assert_string_contains(_c.heading.text, "Verdicts")
+
+	_c.verdicts["already-known"].pressed.emit()
+	assert_eq(_c._view["state"], "revealed", "the second press bounced")
+	_judge("already-known", 1)
+	assert_eq(_c._view["state"], "pending", "a revision takes one")
+	sent = await _answer(200, _replies["revealed"])
+	assert_true(JSON.parse_string(sent["body"])["revision"])
+
+
+func test_evidence_that_changed_is_read_again_before_it_is_judged() -> void:
+	await _open()
+	_judge("wrong")
+	await _answer(409, _replies["changed"])
+	assert_eq(_c._view["state"], "conflict")
+	assert_string_contains(_c.heading.text, "Your verdict was not stored")
+	assert_string_contains(_c.leaf.text, "Read it again")
+	_c.verdicts["wrong"].pressed.emit()
+	assert_null(_c.second.what, "it has to be before them for a while first")
+	_judge("wrong")
+	var sent: Dictionary = await _answer(409, {"error": "already-given"})
+	assert_eq(JSON.parse_string(sent["body"])["basis"], _replies["changed"]["candidate"]["basis"])
+	assert_eq((await _answer(200, _replies["revealed"]))["line"], "GET " + LINK)
+	assert_eq(_c._view["state"], "revealed")
+
+
+func test_a_verdict_waits_for_what_a_decision_waits_for() -> void:
+	await _open()
+	_hud.decision_blocked = func() -> String: return "Not now."
+	_judge("wrong")
+	assert_eq(_c._view["state"], "blind")
+	assert_null(_c.second.what)
+
+
+func test_leaving_the_page_forgets_a_first_press() -> void:
+	await _open()
+	_judge("wrong", 1)
+	assert_eq(_c.second.what, "wrong")
+	_hud.show_page("memory")
+	assert_null(_c.second.what)
+
+
+# --- it fits ------------------------------------------------------------------------------
+
+func test_the_longest_texts_fit_and_the_question_is_not_cut() -> void:
+	var host: Control = _hud.get_node(TABS)
+	for word: String in ["Ash lamp and moss ", "WWWWWWWW ", "MMMMmmmm", "illi ", "名前", "Щёлочь "]:
+		var asked: Dictionary = JSON.parse_string(JSON.stringify(_replies["blind"]).replace("The Copper Kettle", word.repeat(30)) \
+				.replace("The Moss Teapot", word.repeat(30)).replace("Kettles heat.", word.repeat(200)))
+		_connect()
+		await _answer(200, _replies["list"])
+		_hud.show_page("questions")
+		_c.middle.pressed.emit()
+		await _answer(200, asked)
+		await get_tree().process_frame
+		assert_eq(_c._view["state"], "blind", word)
+		assert_string_ends_with(_c.question.text, "?")
+		assert_lte(_c.question.get_line_count(), _c.QUESTION_LINES, word)
+		for i: int in _c._view["headings"].size():
+			assert_lte(_c.leaf.get_line_count(), _c.LEAF_LINES)
+			assert_lte(_c.leaf.get_combined_minimum_size().x, _c.leaf.size.x + 0.5, "%s: %s" % [word, _c.heading.text])
+			_c.leaf_on.pressed.emit()
+		for armed: bool in [false, true]:
+			if armed:
+				_judge("worth-pursuing", 1)
+			await get_tree().process_frame
+			assert_lte(_c.note.get_line_count(), _c.NOTE_LINES, _c.note.text)
+			var need: Vector2 = _c.page.get_combined_minimum_size()
+			assert_lte(need.y, host.size.y, "%s: height" % word)
+			assert_lte(need.x, host.size.x - _c.page.offset_left, "%s: width" % word)
+		_hud._on_connection_status(false)
+
+
+func test_its_buttons_can_be_touched_and_fire_at_the_press() -> void:
+	await _open()
+	for b: Button in _c.page.find_children("*", "Button", true, false):
+		assert_gte(b.get_combined_minimum_size().y, 54.0, b.text)
+		assert_eq(b.action_mode, BaseButton.ACTION_MODE_BUTTON_PRESS, b.text)
+
+
+func test_no_text_says_that_this_finds_more() -> void:
+	await _open()
+	_judge("wrong")
+	await _answer(200, _replies["revealed"])
+	var said: String = "\n".join([str(_c._view), _c.label.text, _c.question.text, _c.heading.text, _c.leaf.text, _c.note.text]).to_lower()
+	for claim: String in ["discover", "improve", "better", "is false"]:
+		assert_false(said.contains(claim), claim)
+
+
+# A character that the font lacks comes from another font, for one more draw call.
+func test_its_words_are_all_in_the_font_of_the_panel() -> void:
+	var font: Font = (_hud.get_node("HudViewport/HudControl") as Control).get_theme_font("font", "Label")
+	await _open()
+	var texts: String = _all_text()
+	_judge("worth-pursuing")
+	await _answer(200, _replies["revealed"])
+	assert_eq(_c._view["state"], "revealed")
+	texts += _all_text()
+	var missing: Dictionary = {}
+	for i: int in texts.length():
+		var c: int = texts.unicode_at(i)
+		if c >= 32 and not font.has_char(c):
+			missing[texts[i]] = true
+	assert_eq(missing.keys(), [])
