@@ -3,19 +3,19 @@ id: ADR-2275
 title: People and agents investigate possible discoveries outside the graph
 date: 2026-12-28
 decision_status: proposed
-implementation_status: none
+implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit:
-verified_paths: []
+verified_commit: 2cd120590da267363f5400a6cc187a56cedfca2c
+verified_paths: [crates/visionclaw-candidate/src/question.rs, src/handlers/candidate_handler.rs]
 relates: [ADR-2010, ADR-2021, ADR-2110, ADR-2113, ADR-2116, ADR-2127, ADR-2147, ADR-2204, ADR-2206, ADR-2234, ADR-2236, ADR-2260, ADR-2262, ADR-2276, ADR-2277, ADR-2278, ADR-2279, ADR-2280, ADR-2281, ADR-2282]
 owner: jjohare
 review_trigger: "The first discovery method passes the tests of ADR-2276, or none does and work stops."
 repo: visionclaw
 domain: BASELINE-architecture
-evidence_class:
-acceptance_boundary:
+evidence_class: source
+acceptance_boundary: "The code was read, not run, at verified_commit. No blind review, no candidate from the real corpus shown to anybody, no shared-room view and no headset evidence."
 ---
 
 # ADR-2275 — People and agents investigate possible discoveries outside the graph
@@ -92,5 +92,16 @@ It may be true and unrecorded, false, unknown, recorded elsewhere, too weak to s
   team co-analysis; and (ii) federation key custody if cross-node co-analysis is adopted.
 
 ## Verification
-Nothing is built. Counts are from the public pages of visionGraph `2ca362545`, taken on 28 December 2026 with a
-one-off script, not the vault's parser. The census of ADR-2276 replaces them.
+Counts are from the public pages of visionGraph `2ca362545`, taken on 28 December 2026 with a one-off script, not the
+vault's parser. The census of ADR-2276 (`crates/coanalysis/results/census.md`) replaces them; the text above was not
+rewritten from it.
+
+**As built, read at `2cd120590` on 29 December 2026.** The record, the store, the routes and both clients exist, off by
+default (ADR-2279 to ADR-2282). The offline command makes candidates of two kinds, (c) and (e)
+(`crates/coanalysis/src/bundle.rs`). Not built: opening a candidate together in a room (point 5), agents, and showing
+the consequences of a proposal beside the draft (point 7).
+
+**Run `coanalysis-1`, 29 December 2026.** Its report labels all three simple methods it could judge, shared neighbours,
+keyword search and text similarity, **recovers**: each found again links that had been hidden, better than the number of
+links did. That is recovery of links already recorded, not discovery. It allows blind review of missing links by people,
+under a registration of its own; it does not pass a method under ADR-2276, and the interface stays off.

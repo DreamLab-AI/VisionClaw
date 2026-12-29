@@ -3,19 +3,19 @@ id: ADR-2280
 title: Candidates have their own store, identifier and erasure
 date: 2026-12-28
 decision_status: proposed
-implementation_status: none
+implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit:
-verified_paths: []
+verified_commit: 2cd120590da267363f5400a6cc187a56cedfca2c
+verified_paths: [crates/visionclaw-candidate/src, src/adapters/sqlite_candidate_repository.rs, src/services/candidate_erasure.rs, src/services/candidate_sight.rs, src/services/candidate_passages.rs, src/services/github_sync_service.rs, scripts/backup-sqlite.sh]
 relates: [ADR-2021, ADR-2040, ADR-2069, ADR-2113, ADR-2114, ADR-2269, ADR-2275, ADR-2276, ADR-2279, ADR-2281]
 owner: jjohare
 review_trigger: "A new kind of candidate, a change to page identity, private or team pages entering a run, or a backup restored over a store with erasures."
 repo: visionclaw
 domain: DATA-authority-erasure
-evidence_class:
-acceptance_boundary:
+evidence_class: source
+acceptance_boundary: "The code and its tests were read, not run, at verified_commit. Only synthetic bundles can be loaded; no store with real candidates has been erased or restored."
 ---
 
 # ADR-2280 — Candidates have their own store, identifier and erasure
@@ -50,6 +50,12 @@ change nothing, keep no text and must vanish with their pages. The share store (
    object; or `text` and the 64 hex digits of the digest. A claim's symmetric relation has its ends sorted too. The
    words of a claim are put into NFC, then lower case, then single spaces, and not normalised again. Page names are not
    normalised. `unstated` is allowed only for (c) and (e); a plain wikilink is `explicit_link`.
+
+   **Which relations are symmetric is a judgement that awaits the owner's confirmation.** The corpus vocabulary marks none
+   (ADR-2126), so the shared crate keeps a list (`SYMMETRIC_RELATIONS`, `crates/visionclaw-candidate/src/question.rs`):
+   `same-as`, `disjoint-with`, `related-to` and `contrasts-with`. The first three rest on OWL and SKOS; the last has no
+   published semantics behind it. Neither a method nor a bundle can choose otherwise. Changing the list changes the id of
+   every question about that relation whose ends are not already in byte order.
 3. **Collisions.** 12 hex digits are 48 bits. The store also keeps the full SHA-256. A load in which one id stands for
    two different digests is refused.
 4. **Store.** `data/candidates.sqlite3`, opened once by the server, which is its only writer
@@ -66,19 +72,43 @@ change nothing, keep no text and must vanish with their pages. The share store (
    nothing. The file is `{"digest", "content"}`. The digest is over the text of `content` as it stands in the file, so
    the file is passed on byte for byte. One bundle holds one method.
 7. **Checked again on loading.** The server refuses a wrong digest, an unknown schema or kind, or free text. It leaves
-   out a candidate if one of its pages is not public now, and tells the Admin only that the load is done. Unknown
-   fields are ignored and never stored.
-8. **Later runs.** Verdicts carry over while every page and passage digest is the same. Otherwise they are marked `stale`,
-   and stay. A candidate that nobody judged and a new run no longer finds is deleted.
+   out a candidate that names, anywhere, something that is not a known public page: a page that is not public now, or a
+   sentence in the place of a name. That is decided before the first write, and the Admin is told only that the load is
+   done. Unknown fields are ignored and never stored. For now only synthetic bundles are taken (ADR-2279, point 7), and
+   none while a sync runs.
+
+   **Known limit.** A web address and the short machine names (generation, method, version) are checked for their form
+   only. An address may have 2,048 visible ASCII characters and a machine name 128 without a space, so either could still
+   carry encoded words. The Admin who signs the load answers for them.
+8. **Later runs.** A verdict keeps the digests it was given on: of each page the candidate named, and of each copied
+   passage of a web page. It is shown as `stale` once one of these has another digest where it was loaded last, by
+   whichever method, and stays. Other evidence chosen by another method does not make it stale. A candidate that nobody
+   judged and that the latest run of none of its methods finds is deleted. One that was judged is kept, and shown only to
+   those who judged it: to others its staying would tell that somebody had. Synthetic and real runs never replace, delete
+   or make stale one another's candidates.
 9. **Erasure, page.** When a sync finds that a page is withdrawn, private or gone, every candidate naming it is deleted
    with all that hangs on it, in one transaction, with no note, count or log line about it. This runs at the end of
-   the sync, beside `settle_withheld`. A page is "gone" only if the listing was complete; an empty graph erases
-   nothing. Until the sync has run, the check on every read (ADR-2281) hides the candidate.
+   the sync (`src/services/candidate_erasure.rs`). Until then the check on every read (ADR-2281) hides the candidate.
+   - **Gone** needs a complete listing in which every base path has a page. A file or folder that is there and cannot be
+     looked at makes a listing incomplete. An empty listing erases nothing.
+   - **Hidden, not erased:** a public page while a private note has the same name, and a page whose frontmatter cannot be
+     read. A typing error must not cost verdicts; only a page that says it is private erases them.
+   - Pages judged private are erased after an incomplete listing too, also those judged so by an earlier sync.
 10. **Erasure, person.** Their verdicts are deleted. "A verdict was removed" stays, without author or date.
-11. **On disk.** `secure_delete` is on and the write-ahead log is truncated after an erasure. A restored backup does not
-    bring a page back: the check on every read hides it, and the next complete sync erases it again.
+11. **On disk.** `secure_delete` is on. It misses copies that SQLite leaves in unused parts of the file, so an erasure
+    also writes the file anew (`VACUUM`) if it, or a load before it, deleted or replaced something, and then empties the
+    write-ahead log. A load empties the log at once and leaves the rewriting to the next erasure, at the latest the next
+    sync. If the log is in use the erasure reports an error without names and the next sync finishes it.
+    - **Backups** keep old rows until they are rotated out.
+    - **After a restore** nothing is shown until a sync since the start has seen the whole corpus and finished its
+      erasure; every route answers 503 (`is_checked`). That sync erases again what has turned private since the backup.
+    - **What this still reveals.** Rewriting takes longer the larger the store, and everybody who asks it waits meanwhile;
+      the file may be smaller afterwards. Whoever can time the answers or see the size of the file may conclude that
+      something was deleted, not what.
 12. **Backup.** The file is an optional member (ADR-2069): copied whenever it exists, and its absence is logged, since a
     server with the feature off has none. Whoever switches it on adds it to `REQUIRED_DBS`: verdicts cannot be rebuilt.
+    As an optional member it does not stop the backup of the others if it is damaged; the run names it as failed. Its size
+    and row counts are in no log or manifest, because two of them side by side would tell of an erasure.
 
 ## Consequences
 - A renamed page counts as gone: its candidates and their verdicts are erased. A different relation is a new question.
@@ -88,6 +118,10 @@ change nothing, keep no text and must vanish with their pages. The share store (
 - `IDENTIFIER-taxonomy.md` and `DATA-authority-erasure.md` change in the same pull request as the code.
 
 ## Verification
-Nothing is built. Read on branch `closing/candidate`: `crates/visionclaw-domain/src/uri.rs`, `src/uri/mod.rs`,
-`src/adapters/sqlite_share_repository.rs`, `src/services/github_sync_service.rs`, `scripts/backup-sqlite.sh`. The checks to
-come are rows T4 to T11 of the test matrix in `crates/coanalysis/WIRING-PLAN.md`.
+Read at `2cd120590` on 29 December 2026: the shared crate `crates/visionclaw-candidate`,
+`crates/visionclaw-domain/src/uri.rs` (`candidate`), `src/adapters/sqlite_candidate_repository.rs`,
+`src/services/candidate_sight.rs`, `candidate_erasure.rs` and `candidate_passages.rs`, the end of the sync in
+`src/services/github_sync_service.rs` (`erase_candidates`), `scripts/backup-sqlite.sh` and `crates/visionclaw-backup`. The
+tests are beside the store (`sqlite_candidate_repository/tests.rs`) and in `tests/candidate_erasure.rs`,
+`crates/visionclaw-integration-tests/tests/backup_posture.rs` and `crates/visionclaw-backup/tests/restore_roundtrip.rs`.
+They were read for this note, not run. Points 2, 7 to 9, 11 and 12 were brought into line with the code on that day.
