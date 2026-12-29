@@ -9,7 +9,10 @@
 //!   relation, so the relation is `unstated`.
 //! * `unexpected-link` (d) comes from the rule in `unexpected.rs`: a recorded
 //!   link that every simple method puts among the lowest.
-//! * No method is built for (a) and (b).
+//! * `missing-step` (b) comes from the rule in `step.rs`: a recorded link of a
+//!   relation that chains, with a page of which one half is recorded and the
+//!   other named in a text.
+//! * No method is built for (a).
 //!
 //! The candidate set and the rule of a kind that has one stand at the head of
 //! its file. No rule reads meaning, and none claims a discovery.
@@ -63,7 +66,9 @@
 //! one name, no candidate names either.
 
 mod statement;
+mod step;
 mod unexpected;
+mod walk;
 
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -125,6 +130,7 @@ fn is_built(kind: Kind) -> bool {
 /// kinds that a simple method selects.
 fn rule_of(kind: Kind) -> Option<&'static str> {
     match kind {
+        Kind::MissingStep => Some("step-rule"),
         Kind::UnexpectedLink => Some("unexpected-rule"),
         _ => None,
     }
@@ -926,6 +932,7 @@ fn build(snapshot: &Snapshot, request: &Request) -> Result<Made, MakeError> {
             (Kind::MissingLink | Kind::OpenChain, Some(method)) => {
                 unlinked(&work, kind, method, request)?
             }
+            (Kind::MissingStep, _) => step::find(&work, request)?,
             (Kind::UnexpectedLink, _) => unexpected::find(&work, request)?,
             _ => return Err(MakeError::NotBuilt(kind)),
         };

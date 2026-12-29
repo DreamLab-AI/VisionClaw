@@ -17,8 +17,11 @@ const VOCABULARY: &str = r#"
 version: 3
 namespace: "urn:ngm:class:"
 relations:
-  is-a: { owl: "rdfs:subClassOf" }
+  is-a: { owl: "rdfs:subClassOf", characteristics: [transitive] }
   uses: { owl: "vc:uses" }
+  contrasts-with: { owl: "vc:contrastsWith" }
+  disjoint-with: { owl: "owl:disjointWith" }
+  same-as: { owl: "skos:exactMatch", emitted: false }
 scalars:
   domain: { type: text }
 "#;

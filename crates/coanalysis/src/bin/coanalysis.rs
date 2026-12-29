@@ -37,7 +37,8 @@ usage: coanalysis <command>
          --k <K> --seed <n> --out <file> [--ranks <file>]
          (--synthetic | --i-know-this-is-the-real-corpus)
       Write the candidate bundle of one run, for the server to load, with at most
-      K candidates of each kind: missing-link, unexpected-link, open-chain.
+      K candidates of each kind: missing-step, missing-link,
+      unexpected-link, open-chain.
       --method selects missing links and open chains; the other kinds have a rule
       each. A real corpus is refused until the registered run is logged as complete.
 
