@@ -95,6 +95,8 @@ change nothing, keep no text and must vanish with their pages. The share store (
 9. **Erasure, page.** When a sync finds that a page is withdrawn, private or gone, every candidate naming it is deleted
    with all that hangs on it, in one transaction, with no note, count or log line about it. This runs at the end of
    the sync (`src/services/candidate_erasure.rs`). Until then the check on every read (ADR-2281) hides the candidate.
+   Nor is an address with its identifier in a log from before: requests to the candidate routes are not logged (ADR-2281,
+   point 9).
    - **Gone** needs a complete listing in which every base path has a page. A file or folder that is there and cannot be
      looked at makes a listing incomplete. An empty listing erases nothing.
    - **Hidden, not erased:** a public page while a private note has the same name, and a page whose frontmatter cannot be

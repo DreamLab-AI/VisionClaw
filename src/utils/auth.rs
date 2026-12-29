@@ -1,4 +1,5 @@
 use crate::services::nostr_service::NostrService;
+use crate::utils::log_path::for_log;
 use actix_web::{HttpMessage, HttpRequest, HttpResponse};
 use log::warn;
 use tracing::{debug, info};
@@ -410,7 +411,11 @@ pub async fn verify_access(
                     return Err(session_key_expired_response());
                 }
                 Err(e) => {
-                    warn!("[{}] NIP-98 validation failed: {}", request_id, e);
+                    warn!(
+                        "[{}] NIP-98 validation failed: {}",
+                        request_id,
+                        for_log(&e.to_string())
+                    );
                     return Err(
                         HttpResponse::Unauthorized().body(format!("NIP-98 auth failed: {}", e))
                     );

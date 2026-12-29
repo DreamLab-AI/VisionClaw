@@ -11,7 +11,7 @@
 //! | `POST /candidates/{id}/verdicts` | takes a [`VerdictRequest`], answers [`CandidateReply`] or a [`VerdictConflict`] |
 //! | `GET /candidates/{id}/proposal` | [`ProposalDraft`] |
 //! | `DELETE /candidates/verdicts/mine` | 204 |
-//! | `DELETE /candidates/verdicts/{pubkey}` | 204, administrators only |
+//! | `POST /candidates/verdicts/erase` | takes `{"person": <key>}`, answers 204, administrators only |
 //! | `POST /candidates/runs` | takes a bundle, answers 204, administrators only |
 //!
 //! **What is left out leaves no sign.** Every read asks [`CandidateSight::now`] and then the
@@ -25,7 +25,8 @@
 //! **The list is sorted by identifier**, a digest of the question alone. Neither score, method,
 //! time of loading nor verdict goes into it, so the order tells nothing about them.
 //!
-//! Nothing here writes to the graph, announces anything or logs anything.
+//! Nothing here writes to the graph, announces anything or logs anything, and no other log keeps an
+//! address of these routes ([`crate::utils::log_path`]). A person's key is never in one.
 
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
@@ -68,8 +69,9 @@ const LIST_DEFAULT: usize = 20;
 /// The most entries of a page. Every page that an entry names is read from the corpus, so a longer
 /// one would keep the caller waiting.
 const LIST_MAX: usize = 50;
-/// The most bytes of a verdict's body: several times a verdict, a digest and a room.
-const VERDICT_BYTES: usize = 4096;
+/// The most bytes of a verdict's body, or of a request to erase a person's: several times a
+/// verdict, a digest and a room.
+const SMALL_BODY: usize = 4096;
 
 /// What the routes work with.
 pub struct CoAnalysisParts {
@@ -377,7 +379,7 @@ pub(crate) fn configure(cfg: &mut web::ServiceConfig, state: State) {
             .service(resource("").route(web::get().to(list)))
             .service(resource("/runs").route(web::post().to(load)))
             .service(resource("/verdicts/mine").route(web::delete().to(erase_mine)))
-            .service(resource("/verdicts/{pubkey}").route(web::delete().to(erase_person)))
+            .service(resource("/verdicts/erase").route(web::post().to(erase_person)))
             .service(resource("/{id}").route(web::get().to(read)))
             .service(resource("/{id}/verdicts").route(web::post().to(judge)))
             .service(resource("/{id}/proposal").route(web::get().to(draft))),
@@ -508,7 +510,7 @@ async fn read(req: HttpRequest, state: State) -> Answer {
 
 async fn judge(req: HttpRequest, state: State, payload: web::Payload) -> Answer {
     let Caller { person, .. } = state.admit(&req).await?;
-    let body = signed_body(&req, payload, VERDICT_BYTES).await?;
+    let body = signed_body(&req, payload, SMALL_BODY).await?;
     let sight = state.sight().await?;
     // Before the body is looked at, so that an answer about it does not tell of a hidden one.
     let id = from_path(&req, "id").ok_or(Refused::NotFound)?;
@@ -564,11 +566,19 @@ async fn erase_mine(req: HttpRequest, state: State) -> Answer {
     Ok(HttpResponse::NoContent().finish())
 }
 
-async fn erase_person(req: HttpRequest, state: State) -> Answer {
+/// Whose verdicts an administrator erases. In the body, because addresses get into logs.
+#[derive(Deserialize)]
+struct ErasePerson {
+    person: PublicKey,
+}
+
+/// For one who cannot sign any more.
+async fn erase_person(req: HttpRequest, state: State, payload: web::Payload) -> Answer {
     needs_admin(&state.admit(&req).await?)?;
-    let person: Option<PublicKey> = from_path(&req, "pubkey");
-    let person = person.ok_or(Refused::Because(RefusalCode::NotUnderstood))?;
-    state.store.erase_person(&person).await?;
+    let body = signed_body(&req, payload, SMALL_BODY).await?;
+    let asked: ErasePerson =
+        serde_json::from_str(&body).map_err(|_| Refused::Because(RefusalCode::NotUnderstood))?;
+    state.store.erase_person(&asked.person).await?;
     Ok(HttpResponse::NoContent().finish())
 }
 

@@ -27,6 +27,7 @@ use futures_util::StreamExt;
 use log::warn;
 use sha2::{Digest, Sha256};
 
+use crate::utils::log_path::for_log;
 use crate::utils::nip98::claimed_payload_hash;
 
 /// The largest body read for the comparison: 2 MiB, the most any route accepts
@@ -103,7 +104,7 @@ where
                         warn!(
                             "{} {}: body differs from its signature",
                             req.method(),
-                            req.path()
+                            for_log(req.path())
                         );
                         Some(HttpResponse::Unauthorized().json(serde_json::json!({
                             "error": "The request body is not the one that was signed"

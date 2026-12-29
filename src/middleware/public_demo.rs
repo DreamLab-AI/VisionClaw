@@ -21,6 +21,8 @@ use futures::future::LocalBoxFuture;
 use log::warn;
 use std::future::{ready, Ready};
 
+use crate::utils::log_path::for_log;
+
 const PUBLIC_DEMO_ENV: &str = "PUBLIC_DEMO";
 
 /// The values that turn the guard on, in any letter case.
@@ -100,7 +102,7 @@ where
     fn call(&self, req: ServiceRequest) -> Self::Future {
         if self.enabled && !is_safe_method(req.method()) {
             let method = req.method().clone();
-            let path = req.path().to_string();
+            let path = for_log(req.path());
             warn!("PUBLIC_DEMO: rejected {} {} (read-only mode)", method, path);
             let (request, _payload) = req.into_parts();
             let response = HttpResponse::Forbidden()

@@ -55,6 +55,7 @@ use crate::config::security_profile::{
 use crate::handlers::socket_flow_handler::ws_upgrade::SOCKET_ROUTES;
 use crate::services::nostr_service::NostrService;
 use crate::utils::auth::{verify_access, AccessLevel};
+use crate::utils::log_path::for_log;
 
 /// Public path prefixes, expressed as whole-segment lists (matched against the
 /// full request path, which includes the `/api` scope prefix).
@@ -351,7 +352,7 @@ where
                         error!(
                             "RBAC_GATE[report] would DENY {} {} (needs {:?}) — allowed because auth is NOT enforced",
                             req.method(),
-                            req.path(),
+                            for_log(req.path()),
                             level
                         );
                         let resp = svc.call(req).await?;

@@ -36,7 +36,7 @@ headset signs with its own device key, not with its wearer's.
    | `POST /api/candidates/{id}/verdicts` | Editor | `{verdict, basis, revision?, room?}`; answers with the revealed view |
    | `GET /api/candidates/{id}/proposal` | Editor whose latest verdict is "worth pursuing" | A draft for `vault propose` |
    | `DELETE /api/candidates/verdicts/mine` | Editor | Erases the caller's own verdicts |
-   | `DELETE /api/candidates/verdicts/{pubkey}` | Admin | Erases a person's verdicts at their request |
+   | `POST /api/candidates/verdicts/erase` | Admin | `{person: <key>}`. Erases that person's verdicts at their request |
    | `POST /api/candidates/runs` | Admin | Loads a bundle |
 
 2. **Who is asking.** NIP-98, or a session key bound to a person (ADR-2205). A paired headset key counts as the human it
@@ -84,6 +84,10 @@ headset signs with its own device key, not with its wearer's.
    **Known tell.** While the flag is on, the general gate lets any signed caller through to `/api/candidates`, because a
    paired headset key has no role of its own. So a signed Viewer's write gets 404 on these paths and 403 on an unknown
    one, and can conclude that the feature is on. It learns nothing about any candidate.
+   **No log has an address of these routes.** An identifier in it would outlive the erasure of its question, and a key would
+   tell who has judged. The request log leaves them out, a line about a refused signature or a time-out has only
+   `/api/candidates`, whatever was asked (`src/utils/log_path.rs`), and the development proxy logs none; the production one
+   logs no request at all. The key of a person whose verdicts are erased is in the signed body, never in the address.
 10. **No announcements.** Nothing about candidates goes over `/wss` or the broker events. Clients ask again.
 11. **Draft proposal.** The reply has the page concerned, a hypothesis citing a random reference (32 hex digits, kept in
     the candidate's record, the same each time), and an empty change. The server posts nothing. `vault propose --dry-run` works out the

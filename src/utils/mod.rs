@@ -22,6 +22,7 @@ pub mod logging {
     pub use super::advanced_logging::is_debug_enabled;
 }
 pub mod log_filter;
+pub mod log_path;
 pub mod mcp_connection;
 pub mod mcp_tcp_client;
 pub mod memory_bounds;

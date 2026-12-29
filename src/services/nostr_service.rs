@@ -6,6 +6,7 @@ use crate::services::session_keys::{
 #[cfg(feature = "redis")]
 use crate::utils::json::from_json;
 use crate::utils::json::to_json;
+use crate::utils::log_path::for_log;
 use crate::utils::nip98::{
     parse_auth_header, validate_nip98_answer, validate_nip98_token, validate_nip98_token_bound,
     BodyBinding, Nip98ValidationResult,
@@ -881,7 +882,7 @@ impl NostrService {
         debug!(
             "NIP-98 token validated for pubkey: {}..., url: {}, method: {}",
             &validation.pubkey[..16.min(validation.pubkey.len())],
-            validation.url,
+            for_log(&validation.url),
             validation.method
         );
 

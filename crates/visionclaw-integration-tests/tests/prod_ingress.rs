@@ -618,3 +618,45 @@ fn both_proxies_answer_410_for_the_withdrawn_relay_socket() {
         assert!(!block.contains("proxy_pass"), "{name}: {block}");
     }
 }
+
+/// Final review of co-analysis, J1 (ADR-2280, point 9). What the proxy logs outlives an erasure, so
+/// neither configuration that passes the API on may log a request to the candidate routes.
+#[test]
+fn no_proxy_logs_a_request_to_the_candidate_routes() {
+    let conf = |name: &str| {
+        let conf = std::fs::read_to_string(repo_root().join(name)).unwrap();
+        let lines = conf
+            .lines()
+            .map(|line| line.split('#').next().unwrap().trim());
+        lines.collect::<Vec<_>>().join("\n")
+    };
+    let logs = |conf: &str| -> Vec<String> {
+        let logs = conf.lines().filter(|line| line.starts_with("access_log"));
+        logs.map(str::to_string).collect()
+    };
+    let production = logs(&conf("nginx.production.conf"));
+    assert!(!production.is_empty());
+    assert!(production.iter().all(|log| log == "access_log off;"));
+
+    let dev = conf("nginx.dev.conf");
+    let kept: Vec<_> = logs(&dev)
+        .into_iter()
+        .filter(|log| log != "access_log off;")
+        .collect();
+    assert_eq!(kept.len(), 1, "{kept:?}");
+    assert!(kept[0].ends_with(" if=$may_be_logged;"), "{kept:?}");
+    // Whether the pattern finds every way of writing the path is tested where the server's own
+    // log uses the same one (`utils::log_path`).
+    let map = dev
+        .split_once("map $uri $may_be_logged {")
+        .expect("its map")
+        .1;
+    let map = map.split_once('}').expect("its end").0;
+    let entries: Vec<Vec<&str>> = map
+        .split(';')
+        .map(|entry| entry.split_whitespace().collect())
+        .filter(|entry: &Vec<&str>| !entry.is_empty())
+        .collect();
+    let candidates = "\"~*^/+api/+candidates(/|%|$)\"";
+    assert_eq!(entries, [["default", "1"], [candidates, "0"]]);
+}

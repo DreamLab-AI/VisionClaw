@@ -418,18 +418,20 @@ fn kettle() -> (String, BundleCandidate) {
     (id_of(&question), found(question, evidence))
 }
 
-/// Every route, with an identifier or a key that could be one.
-fn routes(id: &str, key: &str) -> Vec<(&'static str, String)> {
+/// Every route, with an identifier that could be one.
+fn routes(id: &str) -> Vec<(&'static str, String)> {
     vec![
         ("GET", "/api/candidates".into()),
         ("GET", format!("/api/candidates/{id}")),
         ("POST", format!("/api/candidates/{id}/verdicts")),
         ("GET", format!("/api/candidates/{id}/proposal")),
         ("DELETE", "/api/candidates/verdicts/mine".into()),
-        ("DELETE", format!("/api/candidates/verdicts/{key}")),
+        ("POST", "/api/candidates/verdicts/erase".into()),
         ("POST", "/api/candidates/runs".into()),
     ]
 }
+
+const ERASE: (&str, &str) = ("POST", "/api/candidates/verdicts/erase");
 
 const METHODS: [&str; 6] = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"];
 
@@ -447,10 +449,7 @@ async fn with_the_experiment_off_every_path_is_an_unknown_route() {
         Sign::By(&w.editor),
         Sign::By(&w.admin),
     ];
-    let paths: BTreeSet<String> = routes(&id, &hex(&w.editor))
-        .into_iter()
-        .map(|(_, path)| path)
-        .collect();
+    let paths: BTreeSet<String> = routes(&id).into_iter().map(|(_, path)| path).collect();
     for path in &paths {
         let other = path.replacen("candidates", "candidatez", 1);
         for method in METHODS {
@@ -470,9 +469,13 @@ async fn with_it_on_another_method_or_path_is_still_an_unknown_route() {
     let unknown = w.get("/api/no-such-route", &w.admin).await;
     assert_eq!(unknown.status, 404);
     assert!(unknown.text.is_empty());
-    let known = routes("x", "y");
+    let known = routes("x");
     let paths = known.iter().map(|(_, path)| path.as_str());
-    for path in paths.chain(["/api/candidates/x/y/z", "/api/candidates/runs/1"]) {
+    for path in paths.chain([
+        "/api/candidates/x/y/z",
+        "/api/candidates/runs/1",
+        "/api/candidates/verdicts/y",
+    ]) {
         for method in METHODS {
             let is_route = |(m, p): &(&str, String)| *m == method && p == path;
             // `runs` and `verdicts` are also what an identifier could look like.
@@ -535,7 +538,7 @@ async fn only_a_person_who_is_an_editor_gets_in() {
         ("an organisation", &firm),
         ("the server itself", &w.server),
     ];
-    for (method, path) in routes(&id, &hex(&w.editor)) {
+    for (method, path) in routes(&id) {
         for (who, keys) in outside {
             for sign in [Sign::By(keys), Sign::WithoutBody(keys)] {
                 let reply = w.ask(true, (method, &path), sign, "{}").await;
@@ -590,10 +593,8 @@ async fn an_editor_does_not_load_runs_or_erase_others() {
     let load = ("POST", "/api/candidates/runs");
     let refused = w.ask(true, load, Sign::By(&w.editor), &run).await;
     refused.is(403, "admin-only");
-    let path = format!("/api/candidates/verdicts/{}", hex(&w.admin));
-    let refused = w
-        .ask(true, ("DELETE", &path), Sign::By(&w.editor), "")
-        .await;
+    let body = json!({ "person": hex(&w.admin) }).to_string();
+    let refused = w.ask(true, ERASE, Sign::By(&w.editor), &body).await;
     refused.is(403, "admin-only");
     assert_eq!(w.ids("", &w.editor).await, (vec![], false));
 }
@@ -1018,7 +1019,7 @@ async fn before_the_first_sync_has_finished_every_route_says_it_cannot_tell() {
     let (state, store, _) = state(w.dir.path(), w.graph.clone(), &w.server).await;
     w.state = web::Data::new(state);
     let viewer = someone(UserRole::Viewer).await;
-    for (method, path) in routes(&id, &hex(&w.editor)) {
+    for (method, path) in routes(&id) {
         let how = (method, path.as_str());
         let reply = w.ask(true, how, Sign::By(&w.admin), "").await;
         reply.is(503, "unavailable");
@@ -1067,13 +1068,23 @@ async fn whoever_erases_their_verdicts_is_blind_again() {
     assert!(!seen.text.contains(&hex(&w.editor)));
 
     // An administrator, for one who cannot sign any more.
-    let bad = ("DELETE", "/api/candidates/verdicts/ada");
-    let reply = w.ask(true, bad, Sign::By(&w.admin), "").await;
-    reply.is(422, "not-understood");
-    let of_other = format!("/api/candidates/verdicts/{}", hex(&other));
-    let how = ("DELETE", of_other.as_str());
-    let reply = w.ask(true, how, Sign::By(&w.admin), "").await;
-    assert_eq!(reply.status, 204);
+    for bad in ["", "{}", r#"{"person":"ada"}"#] {
+        let reply = w.ask(true, ERASE, Sign::By(&w.admin), bad).await;
+        assert!([401, 422].contains(&reply.status.as_u16()), "{bad}");
+        assert!(!reply.text.contains("ada"));
+    }
+    let body = json!({ "person": hex(&other) }).to_string();
+    let unsigned = w.ask(true, ERASE, Sign::WithoutBody(&w.admin), &body).await;
+    unsigned.is(401, "body-not-signed");
+    // The key in the address, where a log would keep it, is no route.
+    let in_path = format!("/api/candidates/verdicts/{}", hex(&other));
+    let reply = w
+        .ask(true, ("DELETE", &in_path), Sign::By(&w.admin), "")
+        .await;
+    assert_eq!((reply.status.as_u16(), reply.text.as_str()), (404, ""));
+    assert_eq!(w.get(&path, &other).await.json()["view"], "revealed");
+    let reply = w.ask(true, ERASE, Sign::By(&w.admin), &body).await;
+    assert_eq!(reply.status, 204, "{}", reply.text);
     assert_eq!(w.get(&path, &other).await.json()["view"], "blind");
 }
 
