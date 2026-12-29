@@ -25,8 +25,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Backup:** `candidates.sqlite3` is copied where it exists. If you switch the experiment on, add it to `REQUIRED_DBS`.
 - **Result of the registered run `coanalysis-1`:** three simple methods (shared neighbours, keyword search, text similarity) found
   recorded links again that had been hidden from them, which is recovery and not discovery.
-- **Not done:** blind review by people, any measurement or trial in a headset, and questions in shared rooms. A verdict given from
-  the headset in a shared room is not recorded as such.
+- **In a shared room:** whoever has a question open can show that to the room, and take it back. Only the question's identifier goes
+  out, and only to Editors who may see it; everybody else gets the same messages as if none were open. Verdicts never go to the room.
+  A verdict from either client says that it was given in a room, and the server checks that its author is there.
+- **The mark can be found in a dense graph:** larger rings with a dark rim, a "?" on a dark disc, all drawn over the labels, and at the desk
+  everything else is darkened while your question is open.
+- **Not done:** blind review by people, and any measurement or trial in a headset.
 
 ### 2026-12-28: after the closing sprint
 

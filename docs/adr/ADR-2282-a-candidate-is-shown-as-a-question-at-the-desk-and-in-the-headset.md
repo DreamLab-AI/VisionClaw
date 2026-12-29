@@ -15,7 +15,7 @@ review_trigger: "Anyone mistakes a candidate for a recorded link, or a headset s
 repo: visionclaw
 domain: XR-client
 evidence_class: source
-acceptance_boundary: "The code and its tests were read, not run, at verified_commit. Not worn: reading comfort, the mark in stereo and real presses are not confirmed. Point 7 is not built."
+acceptance_boundary: "The code and its tests were read, not run, at verified_commit. Not worn: reading comfort, the mark in stereo and real presses are not confirmed. The room was tried with two signed desks and a server, not with a headset."
 ---
 
 # ADR-2282 — A candidate is shown as a question, at the desk and in the headset
@@ -54,6 +54,12 @@ bridges and data-space links. A candidate drawn as one more line would soon be r
    - A recorded link that is in question keeps its own line, and gets the "?" beside it.
    - It has no arrow, cannot be picked, and is not in the edge data, so filters, paths, counts, layout and exports never
      meet it.
+   - It must be found among 2,000 nodes and their labels. The rings, dots and the "?" have a dark rim and are drawn over nodes
+     and labels, and the "?" stands on a dark disc.
+   - **At the desk**, while one's own question is open, everything but the mark is darkened to rather less than half. This is
+     one still rectangle in the mark's own draw. A question that somebody else shows darkens nothing. The headset does not do
+     this: a layer over the whole view of both eyes costs fill in every frame, and nobody has measured it on one.
+   - Nothing in the mark moves or fades, so there is nothing to change for people who want less motion.
    - **At the desk** (`CandidateMark.tsx`) it is one draw. The graphics card reads where the nodes are, so nothing is
      worked out per frame. **In the headset** (`candidate_mark.gd`, `candidates/mark.rs`) it is one draw too, with one small
      pass per physics step, only while a question is open; the glyphs are placed anew only if a marked node moved.
@@ -62,19 +68,27 @@ bridges and data-space links. A candidate drawn as one more line would soon be r
    the first cannot be taken back and opens what was hidden, so it takes two presses (`second_press.gd`) and has the
    0.8 s wait of the decisions card. A revision takes one, after the same wait. The desktop asks once more before the
    first one too, and has no wait.
-7. **In a shared room (not built, slice S10).** Until it is, the headset names no room in a verdict, so one given there in a
-   shared room is not recorded as given in a room. As planned: a person's open question may be shown to others, as their
-   selection is (ADR-2260). The room message gets one optional field, the candidate's id. The server passes it only to
-   receivers with a stored Editor role who may see the candidate, and otherwise drops it without saying so. Never relayed,
-   before or after a verdict: verdicts, the fact that one was given, method, scores, and an unsent choice. After their own
-   verdict each client asks the server.
+7. **In a shared room.** A person may show the room that a question is open, as their selection is shown (ADR-2260), but only by
+   pressing "Show in the room".
+   - **What travels:** one optional field of the room message, the candidate's id. The server passes it only to receivers with
+     a stored Editor role who may see the candidate, and otherwise drops it without saying so. They get the same messages, at the
+     same times, as if no question were open. Never relayed, before or after a verdict: verdicts, the fact that one was given,
+     method, scores, and an unsent choice.
+   - **Taken back** by a press, by closing the question or opening another, by leaving the room and by a lost connection. A
+     verdict does not take it back, nor does a failed one: the room could tell by that. Coming back to a room shows nothing
+     until it is pressed again.
+   - **Whoever is told** fetches the question with their own key, so the page check and the blind rule are theirs alone. The
+     clients say who has a question open, mark its pages, and offer to open it. They wait a moment first, so that somebody
+     who leafs through questions does not use up the others' requests. If the server does not give it, nothing is said.
+   - **A verdict given there** names the room, from both clients (ADR-2281, point 7).
 8. **No claims.** No text says that the feature, the graph view or the headset improves discovery (ADR-2277).
 
 ## Consequences
 - One wire definition for three programs, and one set of fixtures that all of them read.
 - The headset gains a page under Find. It must fit the 532 px, or `test_hud_ia.gd` fails.
-- "In a shared room" on a verdict is only as good as the client that sent it: its absence does not show that a verdict
-  from a headset was given alone.
+- "In a shared room" on a verdict means that the person was in that room. Its absence does not show that a verdict was given
+  alone: that is what the client said.
+- Whoever sees that a question is open knows that its holder is looking at it, and not whether they have judged it.
 - Older clients will ignore the new room field. Older servers will not send it.
 - Reading comfort, the mark in stereo, and both kinds of press on a real device can only be judged in a headset. Until
   then these points are built and not confirmed.

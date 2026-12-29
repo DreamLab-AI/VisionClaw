@@ -15,7 +15,7 @@ review_trigger: "The first discovery method passes the tests of ADR-2276, or non
 repo: visionclaw
 domain: BASELINE-architecture
 evidence_class: source
-acceptance_boundary: "The code was read, not run, at verified_commit. No blind review, no candidate from the real corpus shown to anybody, no shared-room view and no headset evidence."
+acceptance_boundary: "The code was read, not run, at verified_commit. No blind review, no candidate from the real corpus shown to anybody, no use of the shared room by people and no headset evidence."
 ---
 
 # ADR-2275 — People and agents investigate possible discoveries outside the graph
@@ -98,7 +98,7 @@ rewritten from it.
 
 **As built, read at `2cd120590` on 29 December 2026.** The record, the store, the routes and both clients exist, off by
 default (ADR-2279 to ADR-2282). The offline command makes candidates of two kinds, (c) and (e)
-(`crates/coanalysis/src/bundle.rs`). Not built: opening a candidate together in a room (point 5), agents, and showing
+(`crates/coanalysis/src/bundle.rs`). Not built then: opening a candidate together in a room (point 5, built later that day), agents, and showing
 the consequences of a proposal beside the draft (point 7).
 
 **Run `coanalysis-1`, 29 December 2026.** Its report labels all three simple methods it could judge, shared neighbours,

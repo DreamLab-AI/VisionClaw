@@ -1,10 +1,11 @@
 ---
 title: Protocol Registry — Wire Frames, Endpoints & Version Policy
 doc_id: VC-PROTOCOL
-version: 0.1.57
+version: 0.1.58
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.58 (2026-12-29): optional `candidate` in `roomState`, `participant_state` and the participants of both lists, additive: the co-analysis question that somebody shows the room (ADR-2282, point 7, proposed; off by default). `room` in a verdict is taken only from somebody who is in that room now. The invariant about candidates names the one exception."
   - "0.1.57 (2026-12-29): `/api/candidates`: an administrator's erasure takes the key in its signed body (`POST …/verdicts/erase`) and not in the path; a headset's key neither erases nor administers; what a refused caller gets; 429. No frame changes."
   - "0.1.56 (2026-12-29): `/api/candidates`: which sync ends the 503 after a start, and the 401 of an unsigned write. No frame changes."
   - "0.1.55 (2026-12-28): `/api/candidates` answers 503 until the first sync since the start has finished; a refused bundle says where it cannot be read; a removed verdict is a yes or no (`verdictRemoved`). No frame changes."
@@ -273,16 +274,23 @@ Every field is under `data`. Types: `crates/visionclaw-xr-presence/src/participa
 | `type` | Direction | Fields | Notes |
 |--------|-----------|--------|-------|
 | `roomJoin` | client → server | `room` (room URN), `name?` | needs a key proved at the upgrade; admission as for `/ws/presence` |
-| `roomState` | client → server | `selected?` (`u32`), `held?` (at most 2 `u32`) | the whole state each time; ignored outside a room; passed to the room at most ten times a second, the newest winning |
+| `roomState` | client → server | `selected?` (`u32`), `held?` (at most 2 `u32`), `candidate?` | the whole state each time; ignored outside a room; passed to the room at most ten times a second, the newest winning |
 | `roomLeave` | client → server | none | |
 | `roomJoined` | server → client | `room` | |
 | `roomRefused` | server → client | `reason`: `not_admitted`, `room_full`, `bad_room`, `too_soon`, `unavailable` | nothing about the room or who is in it; a seat the connection had is given up |
 | `roomLeft` | server → client | `reason`: `left`, `not_admitted`, `replaced`, `signed_out`, `unavailable` | |
-| `roomParticipants` | server → client | `participants[]`: `did`, `name`, `surface` (`desk` or `headset`), `selected?`, `held?` | everybody else in the room; replaces the last list; sent when it changes |
+| `roomParticipants` | server → client | `participants[]`: `did`, `name`, `surface` (`desk` or `headset`), `selected?`, `held?`, `candidate?` | everybody else in the room; replaces the last list; sent when it changes |
 | `roomHeads` | server → client | `heads[]`: `did`, `position` `[x,y,z]` in display space | headset users only; replaces the last |
 
 A node id is left out for a receiver who may not see that node, and for everybody if its holder may not. The
 receiver is not told that anything was left out.
+
+`candidate` (ADR-2282, point 7, proposed) is the identifier of the question this person shows the room as open. It is
+sent on only to receivers with a stored Editor role who may see the question, and only if its holder is one too;
+otherwise it is left out without a sign, and causes no message. A question that no newest run finds is passed on to
+nobody, because only those who have judged it can open it. Anything that is not such an identifier is read as none.
+Verdicts are never in a room message. Who may be told is `src/services/question_sight.rs`, answered by
+`candidate_handler.rs`; the cases both sides must read alike are in `tests/room-candidate-parity.json`.
 
 ### `/ws/speech` JSON text frames — held speech (ADR-2262, proposed)
 
@@ -398,7 +406,7 @@ Routes registered in `src/api_routes.rs:48-92` (`configure_root`):
 | `/api/analytics/communities/labels` | GET | public read inside the `/analytics` scope (`mutations_only`); `OptionalAuth`, computed over `caller_view` | `{generation, communities:[{communityId, stableId, size, coreSize, coreIds[], label, terms[], domainMix[{domain,share}], crossDomain, exemplars[{id,label}], hasHull}], lastRun?}`. Optional `lastRun` `{algorithm, resolution, modularity, accepted, communityCount, unassignedCount, computedAt, executionPath}` describes the detection run; it is absent from servers that do not record one, so a client must not require it. `communityId` is the wire `community_id` (offset 44) of the run the client holds; `generation` counts detection runs since start and `size` is the caller's own member count, so a client applies an entry only when `size` equals its local count for that id and ignores a response older than the one applied. `coreIds` are the members whose 15 nearest layout neighbours are >=50% the same community (topology fallback when positions are unusable); `hasHull` is `coreSize > 5`. Labels: c-TF-IDF over member label+definition (English plural stemming, uni+bigrams, top 3). 20 s per-(generation, caller) cache (ADR-2206) |
 | `/api/candidates[?after=<id>&limit=<n>]` | GET | signed by a person's own key, a session key bound to it or a headset paired with it; that person has a **stored** role of Editor or above (`candidate_caller.rs`), regardless of `RBAC_PUBLIC_READS` | ADR-2281, proposed. The questions, sorted by identifier; `limit` 20, at most 50; `more`, never a total. Every route here answers 503 until a sync since the start has seen a complete, non-empty corpus and finished its erasure (ADR-2280), and whenever what is public cannot be checked. Without `CO_ANALYSIS_EXPERIMENT`, and always in production, no route of `/api/candidates` is mounted. Whoever may not use them gets the answer of an unknown path: 404 for a read; for a write 401 unsigned, 403 from a key below the level of a writer, else 404. 429 after 120 requests of one person in a minute. No address under `/api/candidates` is in a log |
 | `/api/candidates/{id}` | GET | as above | `CandidateReply`: `blind` until the caller has given a verdict, then `revealed`. Unknown, erased and hidden are the same 404 |
-| `/api/candidates/{id}/verdicts` | POST | as above, `payload` tag required (else 401); a private room only if on its list (else 403) | `{verdict, basis, revision?, room?}`; answers the revealed form. 409 for a second blind verdict, a revision without one, or a `basis` that a newer run has replaced, the last with the candidate as it is now |
+| `/api/candidates/{id}/verdicts` | POST | as above, `payload` tag required (else 401); `room` only if this person is in that room now and it admits them (else 403 `not-in-room`) | `{verdict, basis, revision?, room?}`; answers the revealed form. 409 for a second blind verdict, a revision without one, or a `basis` that a newer run has replaced, the last with the candidate as it is now |
 | `/api/candidates/{id}/proposal` | GET | as above, and the caller's latest verdict is `worth-pursuing` (else 409) | `ProposalDraft`, input for `vault propose`. The server posts nothing |
 | `/api/candidates/verdicts/mine` | DELETE | the key the verdicts were given under, or a session key bound to it, whatever the role now; else as above. A headset's key gets 403 `own-key-only` | erases the caller's verdicts; 204 |
 | `/api/candidates/verdicts/erase` | POST | as above, stored role Admin or above (else 403), not by a headset's key (403), `payload` tag required | `{person: <64 hex>}`; erases that person's verdicts; 204 |
@@ -525,7 +533,7 @@ This registry did not previously tabulate the presence socket's text frames. Tod
 | `avatar_left` | server→client | current | `avatar_id`, `did` | live |
 | `agent_presence_expired` | server→client | superseded by ADR-2142; never sent, as nothing sends `0x44` | `local_id` | ADR-2020: an agent's `0x44` co-presence went stale (`presence_actor.rs:541`) |
 | `participants` | server→client | built (ADR-2260, proposed) | `participants[]`, as in `roomParticipants` on `/wss` | sent after `joined`, then when it changes, but not again until the client has answered with `participant_state` |
-| `participant_state` | client→server | built (ADR-2260, proposed) | `selected`, `held[]`, `head` (`[x,y,z]` in display space, or null) | the whole state; only after a `participants`, because an older server closes on any text (4400). Counts towards the frame rate limit |
+| `participant_state` | client→server | built (ADR-2260, proposed) | `selected`, `held[]`, `head` (`[x,y,z]` in display space, or null), `candidate?` as in `roomState` | the whole state; only after a `participants`, because an older server closes on any text (4400). Counts towards the frame rate limit |
 | `room_meta` | server→client | **proposed** | name, about, picture from the home relay's 39000 | sent after `joined` for a space-bound room and on change |
 | `room_kicked` | server→client | **proposed** | reason | sent on 9001 removal, ban or a stale snapshot; the server then closes the socket within D = 90 s of removal at the home (voice is bounded separately, D_voice = 150 s, ADR-2160) |
 
@@ -592,8 +600,8 @@ Current-state tables and Invariants are untouched.
   basis and scale as the snapshot it names (ADR-2136).
 - Namespaces in `MEMORY_CLOUD_EXCLUDE_NAMESPACES` (default `personal-context`) never appear in any
   memory-cloud response, and the private memory-cloud reads never drop below `PowerUser`.
-- Nothing about co-analysis candidates is sent on a socket or as a broker event (ADR-2280, ADR-2281). They are asked
-  for over HTTP, and each answer is checked against what is public at that moment.
+- Nothing about co-analysis candidates is sent on a socket or as a broker event (ADR-2280, ADR-2281), except the
+  optional `candidate` of a room participant, an identifier and nothing else (ADR-2282, point 7). They are asked for over HTTP, and each answer is checked against what is public at that moment.
 
 ## Change process
 

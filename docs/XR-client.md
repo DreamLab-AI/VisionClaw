@@ -1,10 +1,11 @@
 ---
 title: XR Client Architecture
 doc_id: VC-XR
-version: 0.1.75
+version: 0.1.76
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.76 (2026-12-29): Find > Questions in a shared room: showing the open question and taking that back, what others show, and `room` in a verdict; the mark is larger, dark-rimmed and drawn over the titles (ADR-2282, points 5 and 7). No invariant changed. Rust and headless GUT tests only, no headset."
   - "0.1.75 (2026-12-29): Find > Questions: the server takes erasing and loading from the person's own key only, and a verdict of somebody who has lost the role closes the question (ADR-2281). No invariant changed. Rust tests only, no headset."
   - "0.1.74 (2026-12-29): the page Find > Questions and the mark of the open question (ADR-2282, proposed; there only where the server offers it, off by default). No invariant changed. Rust and headless GUT tests only, no headset."
   - "0.1.73 (2026-12-28): Layout › Arrange gains \"Rest when settled\", for everyone, and the physics line tells a layout that rests by itself from one that is switched off (ADR-2169 item 16). No invariant changed."
@@ -1402,8 +1403,13 @@ of its own (`PLACES`), each page of which names the sections its controls belong
   presses, a revision one, and neither counts within 0.8 s of what it is about appearing. While a question is open its pages that are drawn
   carry a mark (`candidate_mark.gd`, one draw call): a ring broken in four places, a dotted row with a gap and a "?" where something may be
   missing, a "?" beside a recorded link in question. The mark is no link: it cannot be picked and is in no count, filter or path. Proposals,
-  erasing one's verdicts and loading runs stay at the desk; the server refuses the last two to a headset's key. Rooms are not built: a verdict given here in a shared room is not recorded as
-  such. No headset evidence yet.
+  erasing one's verdicts and loading runs stay at the desk; the server refuses the last two to a headset's key. The mark is drawn over the titles, its "?" on a dark
+  disc.
+  In a shared room a fourth button shows the room that the question is open, and takes that back; closing the question, another question,
+  leaving the room or losing the connection takes it back too, a verdict does not. Only its identifier goes out, and only to Editors who
+  may see it. A question that somebody else shows is fetched with this headset's own key once it has stood for a moment, is marked, and is
+  named with "Open the room's question"; if the server does not give it, nothing is said. A verdict given in a room names the room. No
+  headset evidence yet.
 
 ### Sizes
 

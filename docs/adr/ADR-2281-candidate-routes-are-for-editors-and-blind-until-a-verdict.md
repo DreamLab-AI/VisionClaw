@@ -15,7 +15,7 @@ review_trigger: "Agents get an identity delegated by a person, Editors can pair 
 repo: visionclaw
 domain: IDENTITY-authority-chain
 evidence_class: source
-acceptance_boundary: "The code and tests/candidate_routes.rs were read, not run, at verified_commit. No agent route, and no room relay (ADR-2282, point 7)."
+acceptance_boundary: "The code and tests/candidate_routes.rs were read, not run, at verified_commit. No agent route."
 ---
 
 # ADR-2281 — Candidate routes are for Editors, and blind until a verdict
@@ -61,8 +61,9 @@ everyone it admits, and announces cases to all. An unknown key has the default r
    changed. Later ones have `revision: true` and are added beside it. A second blind one gets 409. Each names the `basis`
    it was given on. If a newer run has replaced the evidence meanwhile, nothing is stored, and the 409 carries the
    candidate as it is now, always in the blind form.
-7. **In a room.** A verdict given in a room names it. If the room is private, the person must be on its list. Only "given
-   in a room" is stored. No verdict from these routes counts for ADR-2276.
+7. **In a room.** A verdict given in a room names it. The server takes that only from somebody who is in the room now, at a
+   desk or in their paired headset, with a key that the room admits; otherwise 403 `not-in-room`, and nothing is stored. Only
+   "given in a room" is stored. No verdict from these routes counts for ADR-2276.
 8. **What is left out leaves no sign.** A candidate is sent only if every page in it is public and in the graph now, and
    is not on the record of unpublished pages. The files themselves are read again for every answer, so a page that turned
    private since the last sync is noticed too. The list has no total, gap or placeholder, only `more`; a short page is
@@ -78,7 +79,7 @@ everyone it admits, and announces cases to all. An unknown key has the default r
    | Status | When |
    |---|---|
    | 401 | An unsigned write, and an unsigned read while public reads are off, from the general gate as on every path; an Editor's POST whose signature does not cover its body |
-   | 403 | A write by a key below the level of a writer that the routes do not let in, as on every path; an Editor on a route for Admins; a headset's key where the person's own is needed; not on the list of the private room that the verdict names |
+   | 403 | A write by a key below the level of a writer that the routes do not let in, as on every path; an Editor on a route for Admins; a headset's key where the person's own is needed; not in the room that the verdict names, or no longer on its list |
    | 404 | No person with a stored role of Editor or above; feature off; unknown, erased, hidden or unreadable candidate; other method or path |
    | 409 | Blind verdict already given; a revision without one; `basis` replaced; a draft without "worth pursuing" |
    | 413 | A verdict over 4 KiB, a bundle over 2 MiB |
@@ -96,7 +97,10 @@ everyone it admits, and announces cases to all. An unknown key has the default r
    tell who has judged. The request log leaves them out, a line about a refused signature or a time-out has only
    `/api/candidates`, whatever was asked (`src/utils/log_path.rs`), and the development proxy logs none; the production one
    logs no request at all. The key of a person whose verdicts are erased is in the signed body, never in the address.
-10. **No announcements.** Nothing about candidates goes over `/wss` or the broker events. Clients ask again.
+10. **No announcements.** Nothing about candidates goes over a socket or the broker events, with one exception: the identifier of
+    a question that somebody shows their room (ADR-2282, point 7). The room passes it on only to those whom
+    `GET /api/candidates/{id}` would answer without a verdict of theirs. A question that no newest run finds is there only for
+    those who have judged it, so passing it on would tell of a verdict; nobody is told of it. Clients ask again.
 11. **Draft proposal.** The reply has the page concerned, a hypothesis citing a random reference (32 hex digits, kept in
     the candidate's record, the same each time), and an empty change. The server posts nothing. `vault propose --dry-run` works out the
     digest, base and blockers. After an erasure the reference points to nothing.
