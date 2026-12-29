@@ -354,6 +354,7 @@ fn a_question_that_cannot_be_shown_can_be_asked_for_again_or_left() {
     let other = text(&CandidateReply::Blind(blind_with(CHAIN, chain(), "x")));
     for (status, body, why) in [
         (503, r#"{"error":"unavailable"}"#, Why::Busy),
+        (429, "Rate limit exceeded", Why::Busy),
         (0, "", Why::Lost),
         (500, "", Why::NotUnderstood),
         (200, "{", Why::NotUnderstood),
@@ -597,6 +598,7 @@ fn a_verdict_whose_fate_is_unknown_is_looked_up() {
     for (status, body, why) in [
         (0, "", Why::Lost),
         (503, r#"{"error":"unavailable"}"#, Why::Busy),
+        (429, "Rate limit exceeded", Why::Busy),
         (500, "", Why::NotUnderstood),
         (200, "", Why::NotUnderstood),
     ] {
@@ -608,10 +610,25 @@ fn a_verdict_whose_fate_is_unknown_is_looked_up() {
         m.answered(200, &revealed_reply(vec![own(Verdict::Wrong, false)]));
         assert_eq!(view(&m).state, "revealed");
     }
-    let mut m = opened();
-    m.give(Verdict::Wrong);
-    m.answered(404, "");
-    assert_eq!((m.state(), m.said()), (&State::List, Some(Said::Gone)));
+    // The second is what the server answers to a write by somebody who has no role any more.
+    for (status, body) in [
+        (404, ""),
+        (403, "Insufficient permissions for this operation"),
+    ] {
+        let mut m = opened();
+        m.give(Verdict::Wrong);
+        m.answered(status, body);
+        assert_eq!((m.state(), m.said()), (&State::List, Some(Said::Gone)));
+    }
+}
+
+/// ADR-2233: the key of a headset may neither erase nor load, so the headset has no way to ask.
+#[test]
+fn it_asks_only_for_what_the_key_of_a_headset_may_do() {
+    let source = concat!(include_str!("state.rs"), include_str!("client.rs"));
+    for path in ["verdicts/mine", "verdicts/erase", "/runs", "DELETE"] {
+        assert!(!source.contains(path), "{path}");
+    }
 }
 
 // --- the words ------------------------------------------------------------------------

@@ -25,7 +25,7 @@ import {
   VERDICT_STORED,
 } from './wording';
 
-/** A failure with something to say. A 404 has its own way: see `lost` and `absent`. */
+/** A failure with something to say. The answer of an unknown path has its own way: see `lost` and `absent`. */
 export type Trouble = Exclude<Failure, { kind: 'not-found' }>;
 
 export interface OpenQuestion {
@@ -107,7 +107,7 @@ export const useCandidateStore = create<CandidateState>((set, get) => {
   const onOpen = (change: Partial<OpenQuestion>): void =>
     set(({ open }) => ({ open: open && { ...open, ...change } }));
 
-  /** A 404 on one question: back to the list, which also tells whether it was the feature that went. */
+  /** One question is not found: back to the list, which also tells whether it was the feature that went. */
   const lost = async (): Promise<void> => {
     const mine = stay;
     turn += 1;
@@ -149,6 +149,8 @@ export const useCandidateStore = create<CandidateState>((set, get) => {
     } else if (get().feature === 'present' || answer.why.kind === 'unavailable') {
       // Only the candidate routes give this refusal, so the feature is there.
       set({ feature: 'present', busy: false, trouble: answer.why });
+    } else if (answer.why.kind === 'refused' && answer.why.byGate) {
+      absent();
     } else {
       set({ busy: false });
     }

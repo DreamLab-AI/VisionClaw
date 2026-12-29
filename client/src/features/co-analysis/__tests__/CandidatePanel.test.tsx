@@ -21,7 +21,7 @@ import { useRoomStore } from '../../room-presence/roomStore';
 import { CandidatePanel } from '../CandidatePanel';
 import { useCandidateStore } from '../candidateStore';
 import { useMarkStore } from '../markStore';
-import { ERASED, EXPERIMENT, GONE, NOT_AVAILABLE_YET } from '../wording';
+import { ERASED, EXPERIMENT, GONE, NOT_AVAILABLE_YET, TOO_OFTEN } from '../wording';
 import { ADA, BEN, blind, CANARY, FakeServer, idOf, SCORE, verdictOf } from './fakeServer';
 import { signIn } from './testAuth';
 
@@ -83,6 +83,22 @@ describe('where the feature is not there', () => {
     expect(server.asked()).toEqual(['GET /api/candidates']);
     expect(container.innerHTML).toBe('');
     for (const spy of spies) expect(spy).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['401', () => new Response('Authentication required', { status: 401 })],
+    ['403', () => new Response('Insufficient permissions for this operation', { status: 403 })],
+  ])('takes a %s to the first question for the same: draws nothing and asks once', async (_status, answer) => {
+    server.instead = answer;
+    signIn(ADA);
+    const { container } = render(<CandidatePanel />);
+    await waitFor(() => expect(server.asked()).toHaveLength(1));
+    await settle();
+    expect(useCandidateStore.getState().feature).toBe('absent');
+    act(() => signIn(ADA));
+    await settle();
+    expect(server.asked()).toHaveLength(1);
+    expect(container.innerHTML).toBe('');
   });
 
   it('is no error in the log of somebody who has switched logging on', async () => {
@@ -399,6 +415,25 @@ describe('answers that are none', () => {
     press('Try again');
     expect(await screen.findByRole('button', { name: /Kettle 1 / })).toBeInTheDocument();
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('goes away when a verdict is refused as on an unknown path, because the role went', async () => {
+    await openQuestion();
+    server.instead = () => new Response('Insufficient permissions for this operation', { status: 403 });
+    press(CANDIDATE_VERDICT_WORDING.wrong);
+    press('Give this verdict');
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Questions' })).toBeNull());
+    expect(useCandidateStore.getState().feature).toBe('absent');
+  });
+
+  it('says so when it was asked too often', async () => {
+    await openList();
+    server.instead = () => new Response('Rate limit exceeded', { status: 429 });
+    press(/Kettle 1 /);
+    expect(await screen.findByText(new RegExp(TOO_OFTEN))).toBeInTheDocument();
+    server.instead = null;
+    press('Try again');
+    await screen.findByRole('heading', { name: askOf(1) });
   });
 
   it('goes back to the list when a question is gone', async () => {

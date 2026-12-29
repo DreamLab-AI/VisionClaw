@@ -11,21 +11,27 @@ import {
   type CandidateVerdictRequest,
 } from '../../types/generated/candidates';
 import { readCandidate, readDraft, readFreshBlind, readList, readRefusal, type ListEntry } from './readReply';
-import { NOT_KNOWN_HERE, NOT_SIGNED, UNREACHABLE, bundleFault, unexplained } from './wording';
+import { NOT_KNOWN_HERE, NOT_SIGNED, TOO_OFTEN, UNREACHABLE, bundleFault, unexplained } from './wording';
 
 const ROUTE = '/candidates';
 const QUIET: RequestConfig = { retries: 0, quiet: true };
+const UNAUTHORISED = 401;
+const FORBIDDEN = 403;
 const NOT_FOUND = 404;
+const TOO_MANY = 429;
 
 /** Why there is no answer, with the sentence to show. */
 export type Failure =
-  /** The bare 404: not there, hidden, erased, no right to it, or no such feature. Nobody says which. */
+  /**
+   * The answer of a path that does not exist: a 404, or for a write by somebody without the role a 403
+   * without a code. Not there, hidden, erased, no right to it, or no such feature: nobody says which.
+   */
   | { kind: 'not-found' }
   /** The server cannot say yet. */
   | { kind: 'unavailable'; text: string }
   /** No answer, so it is not known whether a write was carried out. */
   | { kind: 'unreachable'; text: string }
-  | { kind: 'refused'; text: string };
+  | { kind: 'refused'; text: string; /** By the gate in front of every path, for want of a signature it takes. */ byGate?: true };
 
 export type Answer<T> = { ok: true; value: T } | { ok: false; why: Failure };
 
@@ -45,6 +51,9 @@ function failureOf(error: unknown): Failure {
     const text = refusal.at ? `${words} ${bundleFault(refusal.at.line, refusal.at.column)}` : words;
     return { kind: refusal.error === 'unavailable' ? 'unavailable' : 'refused', text };
   }
+  if (e.status === FORBIDDEN) return { kind: 'not-found' };
+  if (e.status === UNAUTHORISED) return { kind: 'refused', text: unexplained(e.status), byGate: true };
+  if (e.status === TOO_MANY) return { kind: 'unavailable', text: TOO_OFTEN };
   return e.status ? { kind: 'refused', text: unexplained(e.status) } : { kind: 'unreachable', text: UNREACHABLE };
 }
 

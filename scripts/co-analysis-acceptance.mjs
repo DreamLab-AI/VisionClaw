@@ -37,7 +37,7 @@ const LOCKED = path.join(VAULT, 'knowledge/locked');
 const LIST = '/api/candidates';
 const RUNS = `${LIST}/runs`;
 const MINE = `${LIST}/verdicts/mine`;
-const NO_SUCH = '/api/no-such-route';
+const ERASE = `${LIST}/verdicts/erase`;
 const UNKNOWN_ID = 'urn:visionclaw:candidate:sha256-12-0123456789ab';
 const IGNORED = 'CO_ANALYSIS_EXPERIMENT is set and ignored: co-analysis stays off in production (ADR-2279)';
 /** In a private page, in what is wrongly sent, and nowhere that anybody may see. */
@@ -128,8 +128,10 @@ const sql = (file, query) =>
 
 // --- What people do -------------------------------------------------------------------------------------
 
-const [owner, admin, ada, ben, cleo, viewer, agent, stranger] =
-  ['owner', 'admin', 'ada', 'ben', 'cleo', 'viewer', 'agent', 'stranger'].map((name) => person(name, keys));
+const [owner, admin, ada, ben, cleo, dana, viewer, agent, stranger] =
+  ['owner', 'admin', 'ada', 'ben', 'cleo', 'dana', 'viewer', 'agent', 'stranger'].map((name) => person(name, keys));
+const [adasHeadset, adminsHeadset, viewersHeadset] =
+  ['adas-headset', 'admins-headset', 'viewers-headset'].map((name) => person(name, keys));
 const door = await closedDoor();
 const server = new Server({
   bin: SERVER_BIN,
@@ -143,6 +145,8 @@ const server = new Server({
     MANAGEMENT_API_KEY: sha256(owner.secret),
     RBAC_OWNER_PUBKEY: owner.pubkey,
     RBAC_PUBLIC_READS: '0',
+    // With the request log on, as an operator may have it: part 7 looks for the feature in it.
+    RUST_LOG: 'info,actix_web=info',
     HTTP_PROXY: door.url,
     HTTPS_PROXY: door.url,
     NO_PROXY: '127.0.0.1',
@@ -182,28 +186,46 @@ async function graphCounts() {
   return { nodes: nodes.length, edges: edges.length };
 }
 
-/** Every candidate path with every method, as everybody. */
-const PATHS = [LIST, RUNS, MINE, at(UNKNOWN_ID), `${at(UNKNOWN_ID)}/verdicts`, `${at(UNKNOWN_ID)}/proposal`,
-  `${LIST}/verdicts/${ben.pubkey}`];
+/** Every candidate path; the last one is no route, and names a person. */
+const pathsOf = (id) => [LIST, RUNS, MINE, ERASE, at(id), `${at(id)}/verdicts`, `${at(id)}/proposal`, `${LIST}/verdicts/${ben.pubkey}`];
 const METHODS = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'];
+/** The routes there are. For whoever has the role they answer for themselves. */
+const isRoute = (id, method, where) => [
+  ['GET', LIST], ['GET', at(id)], ['POST', `${at(id)}/verdicts`], ['GET', `${at(id)}/proposal`],
+  ['DELETE', MINE], ['POST', ERASE], ['POST', RUNS],
+].some(([m, w]) => m === method && w === where);
+/** A path beside it that nothing is on, of the same length and without the feature's name. */
+const beside = (where) => where.replaceAll('candidate', 'candydate');
 
-async function allFaces() {
+/** Every candidate path with every method, as each of `callers`, beside a path that is unknown. */
+async function allFaces(callers, id = UNKNOWN_ID, leaveOut = () => false) {
   const faces = {};
   const unlike = [];
-  for (const where of PATHS) {
-    const other = where.replace('candidates', 'candidatez');
+  for (const where of pathsOf(id)) {
     for (const method of METHODS) {
-      for (const who of [null, stranger, viewer, ada, admin, owner]) {
+      if (leaveOut(id, method, where)) continue;
+      for (const who of callers) {
         const more = ['GET', 'HEAD', 'OPTIONS'].includes(method) ? {} : { body: '{}' };
         const here = await server.ask(who, method, where, more);
-        const there = await server.ask(who, method, other, more);
-        const as = `${method} ${where.replace(ben.pubkey, '{key}')} as ${who?.name ?? 'nobody'}`;
+        const there = await server.ask(who, method, beside(where), more);
+        const as = `${method} ${where.replace(ben.pubkey, '{key}').replace(id, '{id}')} as ${who?.name ?? 'nobody'}`;
         if (here.face() !== there.face() || here.status === 429) unlike.push(`${as}: ${here.face()} / ${there.face()}`);
         faces[as] = here.face();
       }
     }
   }
   return { faces, unlike };
+}
+const EVERYBODY = [null, stranger, viewer, ada, admin, owner];
+/** Which statuses each caller got for reads and for writes, for the record. */
+function noteStatuses(faces) {
+  const seen = {};
+  for (const [as, face] of Object.entries(faces)) {
+    const [method, , , name] = as.split(' ');
+    const kind = ['GET', 'HEAD', 'OPTIONS'].includes(method) ? 'reads' : 'writes';
+    ((seen[name] ??= {})[kind] ??= new Set()).add(JSON.parse(face)[0]);
+  }
+  for (const [name, { reads, writes }] of Object.entries(seen)) note(`${name}: reads ${[...reads]}, writes ${[...writes]}`);
 }
 
 /** The run's own directory has the word in its name. */
@@ -254,23 +276,25 @@ await step('1 flag off', async () => {
   await server.start();
   await server.firstSync();
   await until('the graph is loaded', async () => (await graphCounts()).nodes > 0);
-  for (const [who, role] of [[admin, 'admin'], [ada, 'editor'], [ben, 'editor'], [cleo, 'editor'], [agent, 'editor'], [viewer, 'viewer']]) {
+  for (const [who, role] of [[admin, 'admin'], [ada, 'editor'], [ben, 'editor'], [cleo, 'editor'], [dana, 'editor'], [agent, 'editor'], [viewer, 'viewer']]) {
     const reply = await server.ask(owner, 'PUT', `/api/admin/rbac/users/${who.pubkey}/role`, { body: { role } });
     if (reply.status !== 200) throw new Error(`role of ${who.name}: ${reply.status} ${reply.text}`);
   }
-  const { faces, unlike } = await allFaces();
+  const { faces, unlike } = await allFaces(EVERYBODY);
   facesOff = faces;
   check(`all ${Object.keys(faces).length} path, method and caller answers are those of an unknown path`, !unlike.length, unlike.slice(0, 3).join('\n'));
   same('an administrator gets the bare 404', JSON.parse(faces[`GET ${LIST} as admin`]).filter((_, i) => i !== 1), [404, '']);
   same('no candidates file is made', fs.readdirSync(DATA).filter((f) => f.startsWith('candidates')), []);
   same('the log says nothing of the feature', aboutFeature(server.log()), []);
+  noteStatuses(faces);
+  [[adasHeadset, ada], [adminsHeadset, admin], [viewersHeadset, viewer]].forEach(([device, human]) => pair(device, human));
   await server.stop();
 }, ['0 set-up']);
 
 await step('2 production, flag set', async () => {
   await server.start({ ...experiment, APP_ENV: 'production' });
   await server.firstSync();
-  const { faces, unlike } = await allFaces();
+  const { faces, unlike } = await allFaces(EVERYBODY);
   check('every answer is that of an unknown path', !unlike.length, unlike.slice(0, 3).join('\n'));
   const names = Object.keys(faces);
   same('and is the same as with the flag off', names.filter((n) => faces[n] !== facesOff[n]), []);
@@ -292,35 +316,29 @@ function leaks(text, run, candidate, others) {
   return words.filter((word) => text.includes(word));
 }
 
-/** Everybody who may not know of the feature gets the answer of an unknown path. */
+/** Everybody who may not know of the feature gets the answer of an unknown path, whatever they send. */
 async function outsiders(unsignedReads) {
-  const bare = (await server.ask(ada, 'GET', NO_SUCH)).face();
   const id = idOf(picked.main);
-  const wrong = [];
-  for (const who of [viewer, agent, stranger]) {
-    for (const [method, where, body] of [
-      ['GET', LIST], ['GET', at(id)], ['GET', `${at(id)}/proposal`], ['DELETE', MINE],
-      ['POST', `${at(id)}/verdicts`, { verdict: 'wrong', basis: runA.digest ?? '' }], ['POST', RUNS, runA.text],
-      ['DELETE', `${LIST}/verdicts/${ada.pubkey}`],
-    ]) {
-      const reply = await server.ask(who, method, where, { body });
-      if (reply.face() !== bare) wrong.push(`${method} ${where} as ${who.name}: ${reply.face()}`);
-    }
-  }
-  check('a viewer, an agent key with an Editor role and a stranger get the bare 404', !wrong.length, wrong.join('\n'));
-  same('that 404 has no body', (await server.ask(viewer, 'GET', LIST)).text, '');
-  const [known, unknown] = [await server.ask(viewer, 'POST', RUNS, { body: '{}' }), await server.ask(viewer, 'POST', NO_SUCH, { body: '{}' })];
-  if (known.status !== unknown.status) {
-    note(`a viewer's write is answered ${known.status} here and ${unknown.status} on an unknown path`);
-  }
-  const unsigned = [];
-  for (const [method, where] of [['GET', LIST], ['GET', at(id)], ['POST', RUNS], ['DELETE', MINE]]) {
-    const body = method === 'POST' ? '{}' : undefined;
-    const [here, there] = [await server.ask(null, method, where, { body }), await server.ask(null, method, NO_SUCH, { body })];
-    const wanted = method === 'GET' ? unsignedReads : 401;
-    if (here.face() !== there.face() || here.status !== wanted) unsigned.push(`${method} ${where}: ${here.face()}`);
-  }
-  check(`an unsigned caller gets ${unsignedReads} for a read and 401 for a write, as on an unknown path`, !unsigned.length, unsigned.join('\n'));
+  const outside = await allFaces([null, stranger, viewer, agent, viewersHeadset], id);
+  check(`all ${Object.keys(outside.faces).length} answers to nobody, a stranger, a viewer, an agent with an Editor role and a viewer's headset are those of an unknown path`,
+    !outside.unlike.length, outside.unlike.slice(0, 3).join('\n'));
+  noteStatuses(outside.faces);
+  const inside = await allFaces([ada, admin, owner, adasHeadset], id, isRoute);
+  check(`and so are all ${Object.keys(inside.faces).length} to an Editor, an Admin, the owner and an Editor's headset where there is no route`,
+    !inside.unlike.length, inside.unlike.slice(0, 3).join('\n'));
+  noteStatuses(inside.faces);
+  same('a viewer gets the bare 404 for a read', JSON.parse(outside.faces[`GET ${LIST} as viewer`]).filter((_, i) => i !== 1), [404, '']);
+  same('and the refusal of any write for a write', JSON.parse(outside.faces[`POST ${RUNS} as viewer`]).filter((_, i) => i !== 1),
+    [403, 'Insufficient permissions for this operation']);
+  same(`an unsigned caller gets ${unsignedReads} for a read and 401 for a write`,
+    [`GET ${LIST}`, `POST ${RUNS}`].map((what) => JSON.parse(outside.faces[`${what} as nobody`])[0]), [unsignedReads, 401]);
+}
+
+/** Pair a headset, as `/api/broker/headset-signer` would after the person has agreed in their signer. */
+function pair(device, human) {
+  execFileSync('sqlite3', [path.join(DATA, 'headset-signer.sqlite3'), `INSERT INTO headset_signer_pairings
+    (device_pubkey, human_pubkey, signer_pubkey, relays_json, client_secret_hex)
+    VALUES ('${device.pubkey}', '${human.pubkey}', '${human.pubkey}', '[]', '');`]);
 }
 
 await step('3 development, flag on', async () => {
@@ -442,6 +460,38 @@ await step('3 a second run', async () => {
   const other = (await read(ben, id)).json();
   same('others see that one was removed, and not whose', [other.verdictRemoved, other.verdicts.map((v) => v.author)], [true, [ben.pubkey]]);
   same('my key is not in the store any more', wordsIn(storeFiles(STORE), [ada.pubkey]), []);
+
+  // At their request, by an administrator. The key is in the signed body, so no log has it.
+  await readAndJudge(cleo, idOf(picked.main), 'wrong');
+  const erase = (who, body = { person: cleo.pubkey }, more = {}) => server.ask(who, 'POST', ERASE, { body, ...more });
+  same('an Editor may not erase another', [(await erase(ada)).status, (await read(cleo, idOf(picked.main))).json().view], [403, 'revealed']);
+  same('nor may an unsigned body', (await erase(admin, undefined, { payload: false })).json(), { error: 'body-not-signed' });
+  same('an Admin may', [(await erase(admin)).status, (await read(cleo, idOf(picked.main))).json().view], [204, 'blind']);
+  same('and their key is gone from the store', wordsIn(storeFiles(STORE), [cleo.pubkey]), []);
+}, ['3 development, flag on']);
+
+await step('3 a paired headset', async () => {
+  const id = idOf(picked.main);
+  const ownKeyOnly = [403, { error: 'own-key-only' }];
+  const said = (reply) => [reply.status, reply.json()];
+  const given = await readAndJudge(adasHeadset, id, 'wrong');
+  same("a verdict from it is its person's", [given.status, given.json().verdicts.filter((v) => v.own).map((v) => v.author)], [200, [ada.pubkey]]);
+  same('it may not erase them', said(await server.ask(adasHeadset, 'DELETE', MINE)), ownKeyOnly);
+  same("nor load a run as an Admin's", said(await server.ask(adminsHeadset, 'POST', RUNS, { body: latest.text })), ownKeyOnly);
+  same('nor erase another', said(await server.ask(adminsHeadset, 'POST', ERASE, { body: { person: ada.pubkey } })), ownKeyOnly);
+  same('the verdict is still there', (await read(ada, id)).json().view, 'revealed');
+  same("the person's own key erases it", [(await server.ask(ada, 'DELETE', MINE)).status, (await read(ada, id)).json().view], [204, 'blind']);
+}, ['3 a second run']);
+
+await step('3 somebody loses the role', async () => {
+  await readAndJudge(dana, idOf(picked.main), 'wrong');
+  const reply = await server.ask(owner, 'PUT', `/api/admin/rbac/users/${dana.pubkey}/role`, { body: { role: 'viewer' } });
+  if (reply.status !== 200) throw new Error(`role of dana: ${reply.status} ${reply.text}`);
+  const unknown = async (method, where) => (await server.ask(dana, method, beside(where))).face();
+  same('the questions are not there any more', (await server.ask(dana, 'GET', LIST)).face(), await unknown('GET', LIST));
+  same('their own verdicts can still be erased', (await server.ask(dana, 'DELETE', MINE)).status, 204);
+  same('and are', wordsIn(storeFiles(STORE), [dana.pubkey]), []);
+  same('and then there is nothing for them', (await server.ask(dana, 'DELETE', MINE)).face(), await unknown('DELETE', MINE));
 }, ['3 development, flag on']);
 
 // --- 6: before the erasures, while all questions are there ------------------------------------------------
@@ -686,6 +736,12 @@ await step('7 the logs', async () => {
   same('no page name is in them', wordsIn(files, names), []);
   same('nor one as an address has it', wordsIn(files, names.flatMap((n) => [n.toLowerCase().replaceAll(' ', '-'), encodeURIComponent(n)])), []);
   same('no passage is in them', wordsIn(files, texts), []);
+  // The request log is on, and has other paths. Addresses are searched as bytes, however written.
+  const logged = files.flatMap((f) => fs.readFileSync(f, 'utf8').split('\n'));
+  check('requests are in the log', logged.filter((l) => /"(GET|POST|PUT|DELETE) \/api\//.test(l)).length > 100);
+  check('so are those to the path beside a candidate', logged.some((l) => l.includes(beside(at(UNKNOWN_ID)))));
+  same('none to a candidate path is', logged.filter((l) => /api(\/|%2f)+candidates/i.test(l)), []);
+  same('and no identifier of a question', wordsIn(files, [UNKNOWN_ID, ...ids.values()]), []);
   same('no canary, and no secret key', wordsIn(files, [CANARY, ...people]), []);
   const panics = files.flatMap((f) => fs.readFileSync(f, 'utf8').split('\n').filter((l) => l.startsWith('PANIC')));
   same('the server never panicked', panics, []);

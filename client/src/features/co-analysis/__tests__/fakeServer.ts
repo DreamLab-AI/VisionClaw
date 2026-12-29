@@ -63,6 +63,8 @@ export class FakeServer {
   /** 503 to everything. */
   notYet = false;
   role = 'editor';
+  /** What every candidate route answers instead, as the gate or the rate limiter would. */
+  instead: (() => Response) | null = null;
   pageSize = 20;
   questions: CandidateBlind[] = [blind(1), blind(2)];
   verdicts = new Map<string, CandidateVerdictView[]>();
@@ -106,6 +108,7 @@ export class FakeServer {
     const notFound = () => new Response(null, { status: 404 });
     if (url.pathname === '/api/admin/rbac/whoami') return json(200, { pubkey: ADA, role: this.role });
     if (this.off) return notFound();
+    if (this.instead) return this.instead();
     if (this.notYet) return json(503, { error: 'unavailable' });
 
     const path = url.pathname.replace('/api/candidates', '').split('/').filter(Boolean).map(decodeURIComponent);

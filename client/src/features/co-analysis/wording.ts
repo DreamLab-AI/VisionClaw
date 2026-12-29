@@ -22,6 +22,7 @@ export const NOT_AVAILABLE_YET = 'Not available yet.';
 
 export const NOT_KNOWN_HERE = 'The server sent something that this version of the page cannot show. Reload the page.';
 export const NOT_SIGNED = 'The request was not signed, so the server did not take it. Approve it in your signer, then try again.';
+export const TOO_OFTEN = 'That was too many requests in a short time. Wait a minute, then try again.';
 export const UNREACHABLE = 'The server could not be reached.';
 export const unexplained = (status: number): string => `The server could not do that (status ${status}).`;
 export const bundleFault = (line: number, column: number): string => `Line ${line}, column ${column}.`;

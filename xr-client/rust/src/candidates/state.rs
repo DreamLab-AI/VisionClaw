@@ -21,6 +21,7 @@ const NOT_FOUND: i64 = 404;
 const CONFLICT: i64 = 409;
 const TOO_LARGE: i64 = 413;
 const NOT_PROCESSABLE: i64 = 422;
+const TOO_MANY: i64 = 429;
 const UNAVAILABLE: i64 = 503;
 
 /// A request to send, signed over its whole address and its body.
@@ -438,6 +439,8 @@ impl Machine {
                 return Some(self.ask_question(id));
             }
             (NOT_FOUND, _) => self.gone(&id),
+            // Without a code it is the server's answer to a write on any path: the role went.
+            (FORBIDDEN, _) if refusal(text).is_none() => self.gone(&id),
             (UNAUTHORISED | FORBIDDEN | TOO_LARGE | NOT_PROCESSABLE, _) => {
                 self.said = Some(refusal(text).map_or(Said::Refused, Said::RefusedAs));
                 self.state = match on {
@@ -465,7 +468,7 @@ impl Machine {
 fn why(status: i64) -> Why {
     match status {
         0 => Why::Lost,
-        UNAVAILABLE => Why::Busy,
+        UNAVAILABLE | TOO_MANY => Why::Busy,
         _ => Why::NotUnderstood,
     }
 }
