@@ -367,8 +367,13 @@ async fn a_sync_says_nothing_of_what_it_erased() {
         let lines = heard().0.lock().unwrap().clone();
         assert!(!h.on_disk("Page of the log test"));
         let here = std::thread::current().id();
-        let about = |l: &String| l.contains("candidate") || l.contains("co-analysis");
-        let about: Vec<_> = lines.iter().filter(|(_, line)| about(line)).collect();
+        // On any thread, because the store works on its own. The one sentence that the sync of
+        // another test says is not of this one; said by this one, it is on this thread.
+        let about = |(from, l): &&(_, String)| {
+            let of_another = *from != here && l.contains("something in it cannot be read");
+            !of_another && (l.contains("candidate") || l.contains("co-analysis"))
+        };
+        let about: Vec<_> = lines.iter().filter(about).collect();
         assert!(about.is_empty(), "{about:?}");
         let own = lines.into_iter().filter(|(from, _)| *from == here);
         let own: Vec<String> = own.map(|(_, line)| without_times(&line)).collect();
