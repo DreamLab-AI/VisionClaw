@@ -6,11 +6,14 @@
 //!
 //! ```sh
 //! cargo run --release --bin coanalysis -- synthetic-vault \
-//!     --row wording-only --size small --out /tmp/bundle-vault
+//!     --row wording-only --size small --plants 5 --out /tmp/bundle-vault
 //! cargo run --release --bin coanalysis -- bundle --snapshot /tmp/bundle-vault \
-//!     --synthetic --method KW --kind open-chain --k 8 --seed 1 \
+//!     --synthetic --method KW --k 4 --seed 1 \
+//!     --kind conflicting-evidence,missing-step,missing-link,unexpected-link,open-chain \
 //!     --out ../../tests/fixtures/candidate-bundle.json
 //! ```
+//!
+//! It has four candidates of each of the five kinds.
 //!
 //! Its `sourceDigest` names the code that made it, so it changes with every
 //! change to this crate or `vault-core`; the rest must not.
@@ -21,13 +24,12 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::PathBuf;
 
-use bundle_support::{
-    check_references, on_threads, page, request, ruled, synthetic_vault, vault, SN,
-};
+use bundle_support::{check_references, on_threads, page, planted, request, ruled, vault, KW, SN};
 use coanalysis::bundle::{make, MakeError, Request};
+use coanalysis::synth::{Size, Spec};
 use serde_json::Value;
 use visionclaw_candidate::{
-    Bundle, BundleError, CounterCode, Kind, Novelty, Sha256Digest, UnreadableClass,
+    Bundle, BundleCandidate, BundleError, CounterCode, Kind, Novelty, Sha256Digest, UnreadableClass,
 };
 use visionclaw_domain::vault::page_name_from_repo_path;
 
@@ -191,16 +193,32 @@ fn without_source(json: &str) -> Value {
 /// T6, first half; and the committed fixture is what its command makes.
 #[test]
 fn the_same_inputs_and_seed_give_the_same_bytes() {
-    let dir = synthetic_vault();
-    let asked = request(3, Kind::OpenChain, 8);
+    let (dir, _) = planted(Spec::wording_only(Size::Small), 5);
+    let asked = Request {
+        kinds: Kind::ALL.iter().copied().collect(),
+        ..request(KW, Kind::OpenChain, 4)
+    };
     let one = on_threads(1, dir.path(), &asked);
     assert_eq!(one, on_threads(5, dir.path(), &asked));
 
     let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../tests/fixtures/candidate-bundle.json");
     let fixture = fs::read_to_string(fixture).unwrap();
-    assert!(Bundle::from_json(&fixture).unwrap().run().synthetic);
     assert_eq!(without_source(&fixture), without_source(&one));
+    let read = Bundle::from_json(&fixture).unwrap();
+    assert!(read.run().synthetic);
+    assert_eq!(
+        read.run().method.name.as_str(),
+        "KW+conflict-rule+step-rule+unexpected-rule"
+    );
+    for kind in Kind::ALL {
+        let of_kind = |c: &&BundleCandidate| c.question.kind() == *kind;
+        assert_eq!(
+            read.candidates().iter().filter(of_kind).count(),
+            4,
+            "{kind}"
+        );
+    }
 
     // Every pair of the invented vault shares one neighbour, so there the seed
     // chooses.

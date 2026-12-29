@@ -8,8 +8,7 @@ use std::path::Path;
 
 use coanalysis::bundle::{make, Made, Request};
 use coanalysis::corpus::Snapshot;
-use coanalysis::run::synthetic;
-use coanalysis::synth::{Size, Spec};
+use coanalysis::synth::Spec;
 use coanalysis::text::split_units;
 use visionclaw_candidate::{Bundle, Kind, PassageRef, Sha256Digest};
 
@@ -27,6 +26,7 @@ scalars:
 "#;
 
 pub const SN: usize = 1;
+pub const KW: usize = 3;
 
 /// A request for kinds that have a rule.
 pub fn ruled(kinds: impl IntoIterator<Item = Kind>, limit: u32) -> Request {
@@ -78,12 +78,6 @@ pub fn page(root: &Path, path: &str, header: &str, body: &str) {
         format!("---\ntype: Class\n{public}{header}---\n{body}\n"),
     )
     .unwrap();
-}
-
-pub fn synthetic_vault() -> tempfile::TempDir {
-    let dir = tempfile::tempdir().unwrap();
-    synthetic::write(&Spec::wording_only(Size::Small), dir.path()).unwrap();
-    dir
 }
 
 pub fn on_threads(threads: usize, root: &Path, request: &Request) -> String {

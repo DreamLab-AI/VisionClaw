@@ -25,6 +25,11 @@ impl Reached {
         self.before.contains_key(&page)
     }
 
+    /// The number of steps to `page`, if it is reached.
+    pub(super) fn distance(&self, page: PageIx) -> Option<usize> {
+        self.before.get(&page).map(|&(_, length)| length)
+    }
+
     /// The pages reached, each with its distance, in no order.
     pub(super) fn pages(&self) -> impl Iterator<Item = (PageIx, usize)> + '_ {
         self.before
@@ -91,5 +96,10 @@ impl Along {
     /// Everything that `from` leads to.
     pub(super) fn forward(&self, from: PageIx) -> Reached {
         walk(&self.next, from)
+    }
+
+    /// Everything that leads to `to`; its paths run against the links.
+    pub(super) fn backward(&self, to: PageIx) -> Reached {
+        walk(&self.previous, to)
     }
 }

@@ -3,12 +3,14 @@
 
 mod bundle_support;
 
+use std::collections::BTreeSet;
+use std::fs;
 use std::path::Path;
 
 use bundle_support::{check_references, check_threads, page, planted, read, ruled, vault};
-use coanalysis::bundle::{make, Count, Made};
+use coanalysis::bundle::{make, Count, Made, MakeError};
 use coanalysis::synth::{PlantKind, Size, Spec};
-use visionclaw_candidate::{Kind, QuestionCode};
+use visionclaw_candidate::{BundleCandidate, Claim, Kind, QuestionCode, SimplestMethod, Subject};
 
 fn made(root: &Path, kind: Kind, limit: u32) -> (Made, Count) {
     let made = make(root, &ruled([kind], limit)).unwrap();
@@ -261,5 +263,227 @@ fn no_step_is_missing_where_it_is_recorded_ruled_out_or_not_indicated() {
         vec![PUG, ("Hound", "public: false\n", text), BEAST],
     ] {
         assert_eq!(steps(&pages), Vec::<Vec<String>>::new(), "{pages:?}");
+    }
+}
+
+// --- (a) conflicting evidence -------------------------------------------------
+
+#[test]
+fn planted_conflicts_are_found() {
+    for (spec, unplanted) in [
+        (Spec::planted(Size::Small), 0),
+        (Spec::no_signal(Size::Small), 0),
+    ] {
+        let (dir, cases) = planted(spec.clone(), PLANTS);
+        let (made, count) = made(dir.path(), Kind::ConflictingEvidence, 1000);
+        check_references(dir.path(), &made);
+        let claims: Vec<BTreeSet<&str>> = made
+            .bundle
+            .candidates()
+            .iter()
+            .map(|candidate| {
+                assert_eq!(candidate.question.code(), QuestionCode::ConflictOnRelation);
+                assert!(!candidate.evidence.passages_for.is_empty());
+                assert!(!candidate.evidence.passages_against.is_empty());
+                assert!(candidate.evidence.paths.len() >= 2);
+                assert_eq!(candidate.finding.novelty, None);
+                claim_of(candidate).0
+            })
+            .collect();
+        for pages in of_kind(&cases, PlantKind::Conflict) {
+            assert!(
+                claims.contains(&pages.iter().copied().collect()),
+                "{pages:?}"
+            );
+        }
+
+        let (dir, _) = planted(spec, 0);
+        let (_, without) = self::made(dir.path(), Kind::ConflictingEvidence, 1);
+        assert_eq!(without.found, unplanted);
+        assert_eq!(count.found, unplanted + PLANTS);
+    }
+}
+
+/// The pages of a claim, and its relation.
+fn claim_of(candidate: &BundleCandidate) -> (BTreeSet<&str>, &str) {
+    let Subject::Claim(Claim::Relation {
+        subject,
+        relation,
+        object,
+    }) = candidate.question.subject()
+    else {
+        panic!("a claim about a relation");
+    };
+    let ends = [subject.as_str(), object.as_str()].into();
+    (ends, relation.name())
+}
+
+#[test]
+fn a_conflict_does_not_depend_on_threads() {
+    let (dir, _) = planted(Spec::wording_only(Size::Small), PLANTS);
+    check_threads(dir.path(), &ruled([Kind::ConflictingEvidence], 20));
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct Shown {
+    /// The pages that record the claim.
+    holders: Vec<String>,
+    relation: String,
+    passages_for: Vec<String>,
+    passages_against: Vec<String>,
+    /// `vault conflicts` has it too.
+    known: bool,
+}
+
+/// The one conflict of a vault of these pages, `(name, header)`.
+fn conflict(pages: &[(&str, &str)]) -> Option<Shown> {
+    let dir = vault();
+    let root = dir.path();
+    for (name, header) in pages {
+        page(root, &format!("{name}.md"), header, "Invented.");
+    }
+    let (made, _) = made(root, Kind::ConflictingEvidence, 100);
+    check_references(root, &made);
+    let candidate = match made.bundle.candidates() {
+        [] => return None,
+        [one] => one,
+        more => panic!("{} conflicts", more.len()),
+    };
+    let holders = candidate.question.pages().iter().map(ToString::to_string);
+    Some(Shown {
+        holders: holders.collect(),
+        relation: claim_of(candidate).1.to_owned(),
+        passages_for: read(root, &candidate.evidence.passages_for),
+        passages_against: read(root, &candidate.evidence.passages_against),
+        known: matches!(candidate.finding.simplest, SimplestMethod::Found { .. }),
+    })
+}
+
+#[test]
+fn a_parent_cannot_be_contrasted_with() {
+    let header = "is-a: ['[[Dog]]']\ncontrasts-with: ['[[Dog]]']\n";
+    let found = conflict(&[("Cat", header), ("Dog", "")]).unwrap();
+    assert_eq!(found.holders, ["Cat"]);
+    assert_eq!(found.relation, "contrasts-with");
+    assert_eq!(found.passages_for, ["Cat: contrasts-with: ['[[Dog]]"]);
+    assert_eq!(found.passages_against, ["Cat: is-a: ['[[Dog]]"]);
+    assert!(found.known);
+}
+
+#[test]
+fn a_chain_of_parents_cannot_lead_to_what_is_disjoint() {
+    let found = conflict(&[
+        ("Cat", "is-a: ['[[Feline]]']\n"),
+        ("Feline", "is-a:\n- '[[Pet]]'\n- '[[Stone]]'\n"),
+        ("Pet", ""),
+        ("Stone", "disjoint-with: ['[[Cat]]']\n"),
+    ])
+    .unwrap();
+    assert_eq!(found.holders, ["Stone"]);
+    assert_eq!(
+        found.passages_against,
+        [
+            "Cat: is-a: ['[[Feline]]",
+            "Feline: is-a:\n- '[[Pet]]'\n- '[[Stone]]"
+        ]
+    );
+    // `vault conflicts` looks at direct parents and at contrasts only.
+    assert!(!found.known);
+}
+
+#[test]
+fn one_thing_cannot_be_disjoint_with_itself_nor_two_kinds_share_a_member() {
+    let same = "same-as: ['[[Dog]]']\n";
+    // Recorded on both pages, it is still one claim.
+    let found = conflict(&[
+        ("Cat", &format!("{same}disjoint-with: ['[[Dog]]']\n")),
+        ("Dog", "disjoint-with: ['[[Cat]]']\n"),
+    ])
+    .unwrap();
+    assert_eq!(found.holders, ["Cat", "Dog"]);
+    assert_eq!(
+        (found.passages_for.len(), found.passages_against.len()),
+        (2, 1)
+    );
+
+    let member = ("Chimera", "is-a: ['[[Cat]]', '[[Dog]]']\n");
+    let found = conflict(&[("Cat", "disjoint-with: ['[[Dog]]']\n"), ("Dog", ""), member]).unwrap();
+    assert_eq!(found.passages_against.len(), 2);
+    // Two things may be contrasted and have something in common.
+    let contrast = ("Cat", "contrasts-with: ['[[Dog]]']\n");
+    assert_eq!(conflict(&[contrast, ("Dog", ""), member]), None);
+}
+
+#[test]
+fn two_pages_cannot_be_each_others_parent() {
+    let found = conflict(&[
+        ("Dog", "is-a: ['[[Cat]]']\n"),
+        ("Cat", "is-a: ['[[Dog]]']\n"),
+    ])
+    .unwrap();
+    assert_eq!(
+        (&found.holders[..], &found.relation[..]),
+        (&["Cat".to_owned()][..], "is-a")
+    );
+    assert_eq!(found.passages_against, ["Dog: is-a: ['[[Cat]]"]);
+    assert!(found.known);
+}
+
+#[test]
+fn what_the_vocabulary_does_not_rule_out_is_no_conflict() {
+    for pages in [
+        // Nothing says that `uses` runs one way.
+        [
+            ("Cat", "uses: ['[[Dog]]']\n"),
+            ("Dog", "uses: ['[[Cat]]']\n"),
+        ],
+        [
+            ("Cat", "contrasts-with: ['[[Dog]]']\n"),
+            ("Dog", "uses: ['[[Cat]]']\n"),
+        ],
+        [
+            ("Cat", "is-a: ['[[Dog]]']\nsame-as: ['[[Dog]]']\n"),
+            ("Dog", ""),
+        ],
+    ] {
+        assert_eq!(conflict(&pages), None);
+    }
+    // The corpus's rule on contrasts is about a direct parent.
+    let grandparent = [
+        ("Cat", "is-a: ['[[Feline]]']\ncontrasts-with: ['[[Pet]]']\n"),
+        ("Feline", "is-a: ['[[Pet]]']\n"),
+        ("Pet", ""),
+    ];
+    assert_eq!(conflict(&grandparent), None);
+    // The other side goes through a page that is not public.
+    let hidden = [
+        ("Cat", "is-a: ['[[Secret]]']\ndisjoint-with: ['[[Dog]]']\n"),
+        ("Secret", "public: false\nis-a: ['[[Dog]]']\n"),
+        ("Dog", ""),
+    ];
+    assert_eq!(conflict(&hidden), None);
+}
+
+// --- all of them --------------------------------------------------------------
+
+#[test]
+fn a_vault_that_is_not_marked_synthetic_is_refused_for_every_rule() {
+    let (dir, _) = planted(Spec::no_signal(Size::Small), 1);
+    fs::remove_file(dir.path().join("SYNTHETIC")).unwrap();
+    for kind in [
+        Kind::ConflictingEvidence,
+        Kind::MissingStep,
+        Kind::UnexpectedLink,
+    ] {
+        let mut request = ruled([kind], 1);
+        assert!(matches!(
+            make(dir.path(), &request),
+            Err(MakeError::Refused(_))
+        ));
+        request.synthetic = false;
+        assert!(matches!(
+            make(dir.path(), &request),
+            Err(MakeError::Refused(_))
+        ));
     }
 }

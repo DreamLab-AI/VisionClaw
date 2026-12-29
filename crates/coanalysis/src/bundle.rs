@@ -12,7 +12,8 @@
 //! * `missing-step` (b) comes from the rule in `step.rs`: a recorded link of a
 //!   relation that chains, with a page of which one half is recorded and the
 //!   other named in a text.
-//! * No method is built for (a).
+//! * `conflicting-evidence` (a) comes from the rule in `conflict.rs`: two recorded
+//!   links that cannot both hold by the names of their relations.
 //!
 //! The candidate set and the rule of a kind that has one stand at the head of
 //! its file. No rule reads meaning, and none claims a discovery.
@@ -21,7 +22,7 @@
 //!
 //! A run may ask for several kinds, with at most `K` candidates of each. A bundle
 //! has one method (ADR-2280), so the header names all that took part, joined by
-//! `+`: `KW+unexpected-rule`. The server replaces what the same name found before
+//! `+`: `KW+conflict-rule+step-rule+unexpected-rule`. The server replaces what the same name found before
 //! and leaves the rest, so ask for the same kinds each time. A run of one kind
 //! under the same method deletes what a run of the other found: `KW` for
 //! `missing-link` and then `KW` for `open-chain`.
@@ -65,6 +66,7 @@
 //! [`page_name_from_repo_path`]. If two pages of the vault, public or not, get
 //! one name, no candidate names either.
 
+mod conflict;
 mod statement;
 mod step;
 mod unexpected;
@@ -122,17 +124,16 @@ pub struct Request {
     pub real_corpus: bool,
 }
 
-fn is_built(kind: Kind) -> bool {
-    rule_of(kind).is_some() || matches!(kind, Kind::MissingLink | Kind::OpenChain)
-}
+const NEEDS_METHOD: &str = "missing links and open chains need a method that selects them";
 
 /// The rule that finds a kind, as the run header names it, or `None` for the
 /// kinds that a simple method selects.
 fn rule_of(kind: Kind) -> Option<&'static str> {
     match kind {
+        Kind::ConflictingEvidence => Some("conflict-rule"),
         Kind::MissingStep => Some("step-rule"),
         Kind::UnexpectedLink => Some("unexpected-rule"),
-        _ => None,
+        Kind::MissingLink | Kind::OpenChain => None,
     }
 }
 
@@ -151,9 +152,7 @@ impl Request {
                 ));
             }
             None if selects => {
-                return Err(MakeError::Request(
-                    "missing links and open chains need a method that selects them",
-                ));
+                return Err(MakeError::Request(NEEDS_METHOD));
             }
             Some(simple) => simple.copied(),
             None => None,
@@ -207,8 +206,6 @@ pub enum MakeError {
     Refused(&'static str),
     /// The request cannot be met.
     Request(&'static str),
-    /// A kind without a method.
-    NotBuilt(Kind),
     /// The snapshot does not load.
     Load(String),
     /// A part of a candidate is not valid.
@@ -224,7 +221,6 @@ impl fmt::Display for MakeError {
         match self {
             Self::Refused(why) => write!(f, "refused: {why}"),
             Self::Request(why) => f.write_str(why),
-            Self::NotBuilt(kind) => write!(f, "no method is built for the kind {kind}"),
             Self::Load(e) => write!(f, "the snapshot does not load: {e}"),
             Self::Part(e) => e.fmt(f),
             Self::Bundle(e) => e.fmt(f),
@@ -309,9 +305,6 @@ fn guard(
 /// [`MakeError`].
 pub fn make(root: &FsPath, request: &Request) -> Result<Made, MakeError> {
     request.method_name()?;
-    if let Some(&kind) = request.kinds.iter().find(|&&k| !is_built(k)) {
-        return Err(MakeError::NotBuilt(kind));
-    }
     if request.limit == 0 {
         return Err(MakeError::Request("K must be at least 1"));
     }
@@ -709,6 +702,12 @@ impl<'s> Work<'s> {
         })
     }
 
+    /// Whether two pages rest on one source, each on no other.
+    fn share_only_source(&self, a: PageIx, c: PageIx) -> bool {
+        self.only_source(a)
+            .is_some_and(|source| self.only_source(c) == Some(source))
+    }
+
     /// A note about these pages.
     fn note(&self, code: CounterCode, pages: &[PageIx]) -> CounterNote {
         CounterNote {
@@ -726,10 +725,7 @@ impl<'s> Work<'s> {
             let hubs = &shared[..shared.len().min(MOST_SHOWN)];
             counter.push(self.note(CounterCode::JoinedByHubs, hubs));
         }
-        if self
-            .only_source(a)
-            .is_some_and(|source| self.only_source(c) == Some(source))
-        {
+        if self.share_only_source(a, c) {
             counter.push(self.note(CounterCode::OneSource, &[a, c]));
         }
         counter
@@ -928,13 +924,14 @@ fn build(snapshot: &Snapshot, request: &Request) -> Result<Made, MakeError> {
     let mut beside = Vec::new();
     let mut counts = Vec::new();
     for &kind in &request.kinds {
-        let found = match (kind, request.method) {
-            (Kind::MissingLink | Kind::OpenChain, Some(method)) => {
+        let found = match kind {
+            Kind::ConflictingEvidence => conflict::find(&work, request)?,
+            Kind::MissingStep => step::find(&work, request)?,
+            Kind::UnexpectedLink => unexpected::find(&work, request)?,
+            Kind::MissingLink | Kind::OpenChain => {
+                let method = request.method.ok_or(MakeError::Request(NEEDS_METHOD))?;
                 unlinked(&work, kind, method, request)?
             }
-            (Kind::MissingStep, _) => step::find(&work, request)?,
-            (Kind::UnexpectedLink, _) => unexpected::find(&work, request)?,
-            _ => return Err(MakeError::NotBuilt(kind)),
         };
         counts.push(Count {
             kind,
