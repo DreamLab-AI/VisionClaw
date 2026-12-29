@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: a0cebbd7d54d8ffbdb24b1f9bfc5103b4c40512c
+verified_commit: d7b69df4675fd783836ac7d2a767aa9304af250f
 verified_paths: [client/src/features/co-analysis, xr-client/rust/src/candidates, xr-client/scripts/hud_candidates.gd, xr-client/scripts/candidate_mark.gd]
 relates: [ADR-2110, ADR-2127, ADR-2242, ADR-2260, ADR-2263, ADR-2270, ADR-2275, ADR-2277, ADR-2279, ADR-2281]
 owner: jjohare
@@ -122,3 +122,7 @@ wording, and the client's co-analysis tests and the headset crate's candidate te
 Godot tests, which read the first list, were not run. The mark is as point 5 says. For a missing step it has a row on
 both sides of the proposed page, although the rule of ADR-2275 asks only where one of the two links is recorded already;
 which one is told by the evidence, not by the mark.
+
+Read again at `d7b69df46` on 29 December 2026, the merge of the two changes above: rooms changed the clients and the server, the five kinds
+changed only `candidateReplies.test.ts` and the shared replies file among the listed files. Read together; neither undoes the other. The
+Godot tests were run on this merged tree before the pull request; their result is given there.
