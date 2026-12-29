@@ -33,13 +33,18 @@ RuVector provides **150x faster HNSW vector search** with **2-32x memory compres
 - **GNN Layer**: Graph neural network enhancing topology-aware physics weights
 - **Cypher Support**: In-memory graph queries for hot/read cache pattern
 
-> **Current production state (April 2026)**
+> **What runs today (2026-12-29)**
 >
-> RuVector PostgreSQL (`ruvector-postgres:5432`) is the **active, sole production vector store**.
-> The `rvf-integration-prd.md` proposal to replace it with portable `.rvf` files is in **Draft**
-> status and has not been implemented. All agent memory operations go through MCP tools
-> (`mcp__claude-flow__memory_*`) backed by this Postgres instance. Raw SQL bypasses the
-> embedding pipeline — see `KNOWN_ISSUES.md` → AGENT-001.
+> Agent memory is in RuVector on PostgreSQL, outside this repository. Agents reach it through the
+> memory tools of their runtime; in Stratum that is
+> [each member's store, or one shared pool on a single-owner node](https://github.com/DreamLab-AI/stratum/blob/main/docs/diagrams/workspace/06-memory.md).
+> `mcp__claude-flow__memory_*` was the tools' name under Agentbox, which was retired on 19 December 2026.
+> Raw SQL bypasses the embedding pipeline.
+>
+> VisionClaw reads the store for the memory cloud, if `RUVECTOR_PG_CONNINFO` is set, in read-only
+> sessions (`src/services/memory_cloud_service.rs`). It writes only its class index, off by default
+> (`src/services/ontology_class_index.rs`). The `rvf-integration-prd.md` proposal to replace
+> PostgreSQL with portable `.rvf` files is a draft and is not implemented.
 
 ---
 

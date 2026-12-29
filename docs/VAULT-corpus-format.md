@@ -1,13 +1,13 @@
 ---
 title: VAULT — authored corpus format (Obsidian vault)
-version: 5.1.0
+version: 5.1.1
 status: living
 verified_commit: 6cca64519e23585ebe2c99adb4080f5ce9f19a9b
 verification_scope: ADR-2168 shared filesystem checks in V1; V10 (vocabulary 3 readers, ADR-2221) is verified by the vault-core and visionclaw-domain tests named there; other sections retain their existing evidence
 owner: jjohare
 domain: VAULT-corpus-format
 ledger: [ADR-2112, ADR-2113, ADR-2114, ADR-2115, ADR-2116, ADR-2117, ADR-2118, ADR-2124, ADR-2125, ADR-2128, ADR-2168, ADR-2221]
-agentbox_ledger: [ADR-2107, ADR-2108, ADR-2109, ADR-2129]
+agentbox_ledger: [ADR-2107, ADR-2108, ADR-2109, ADR-2129]  # history: records of the private ledger of Agentbox, retired 2026-12-19
 proposed: [ADR-2126, ADR-2127]
 ---
 
@@ -16,7 +16,7 @@ proposed: [ADR-2126, ADR-2127]
 This is the governing document for the **authored knowledge corpus**: the markdown
 files that VisionClaw ingests into the knowledge graph, that `vault build` turns
 into the Loom bundle and narrativegoldmine.com, that the governance loop writes
-back to, and that agentbox skills read and extend.
+back to, and that agent skills read and extend.
 
 **v2.0.0 is a format break, not an amendment.** The ontology no longer lives in
 two `json-ld` fences per page; it lives in typed Obsidian Properties. There is no
@@ -41,7 +41,7 @@ normative vocabulary) and `visionGraph/vault.toml` (the manifest).
    OKF-conformant space — and the type set each admits.
 3. Point every rule at the **versioned vocabulary** (`ontology/vocabulary.yaml`)
    rather than restating it here, so the format and the ontology cannot drift.
-4. Give every consumer (VisionClaw backend and client, Loom, agentbox skills,
+4. Give every consumer (VisionClaw backend and client, Loom, agent skills,
    Quartz) a single path authority and a single parser.
 5. State what the format **forbids**, so the check is mechanical.
 
@@ -108,11 +108,11 @@ call it; nothing else parses the corpus.
 | `CorpusSource::LocalDirectory` | VisionClaw ingest over the mounted named volume, via `vault-core` | ADR-2114 |
 | Loom | consumes the `vault build` bundle; generation `visionGraph@<sha>` | Loom ADR-141 |
 | Quartz v4 | renders narrativegoldmine.com from `knowledge/`, ExplicitPublish ⇐ `public` (the working half is staged by ontomark, which reads `visibility`) | PRD Q13 |
-| agentbox skills (`ontology-augment`, `podcast-knowledge-ingest`, `ontology-curator`) | read and write via the `vault` binary; **no MCP server** | ADR-2107 |
+| Agent skills in Stratum (`ontology-core`, `ontology-enrich`, `ontology-augment`) | read with `ontomark`, and change pages through its guarded edit and `create`; a graph application is optional. The Agentbox skills `podcast-knowledge-ingest` and `ontology-curator` were retired with it on 19 December 2026 and have no published successor | [Stratum's ontology module](https://github.com/DreamLab-AI/stratum/blob/main/skills/ontology/README.md) |
 
 Deleted by this change: `pipeline/*.py`, `publishing-tools/`,
-`crates/vault-migrate`, `agentbox/mcp/servers/ontology-bridge.js` and
-`ontology-propose.js`, `loom-mcp-stdio`, the ADR-2041 `serde(alias = "logseq")`.
+`crates/vault-migrate`, `ontology-bridge.js` and `ontology-propose.js` (MCP
+servers of the former Agentbox), `loom-mcp-stdio`, the ADR-2041 `serde(alias = "logseq")`.
 
 ## The vault contract
 
@@ -153,9 +153,13 @@ a publication rule, not an existence rule); its nodes are visible or private by
 furniture-named folder at any depth while the GitHub listings did not (ADR-2114
 amendment).
 
-- `vault.toml` is the single path authority. No consumer hard-codes a corpus path;
-  agentbox's manifest `[vault].root` supplies the root and every sub-path derives
-  from `vault.toml`.
+- `vault.toml` is the single path authority. No consumer hard-codes a corpus path.
+  The root comes from outside the vault: `VAULT_ROOT` for the VisionClaw server,
+  `--repo` or the nearest ancestor with `ontology/vocabulary.yaml` for `vault`.
+  **Not yet so in the code:** the server takes its ingest sub-paths from
+  `VAULT_BASE_PATHS` (default `knowledge,working`,
+  `src/services/corpus_source/local.rs`), not from `vault.toml`, which it reads only
+  to find the build (`crates/visionclaw-ontology/src/open_world.rs`).
 - **Shared filesystem checks (ADR-2168).** The default `vault/shared-layout`
   and server `shared-corpus-layout` crate features consume published
   `ontomark-compile` with its default features disabled. Configured roots are
@@ -293,13 +297,13 @@ not a safety control and must not be relied on as one.
 
 ### V5 — Writers emit frontmatter only
 
-`ontomark edit`, `vault build`, agentbox's `podcast-knowledge-ingest` and
-`web-summary`, VisionClaw's mutation and elevation paths: all emit frontmatter
-pages through `vault-core`'s one emitter, so YAML quoting of `"[[Page]]"` and
-`mv:Foo` is solved once. No writer emits a fence or a `key::` line. A writer that
-must touch a page it did not create still goes through `ontomark edit --expect`
-(ported from `vault edit`, ADR-OM-005), which refuses a mutation without a
-declared blast radius and names the missing guards.
+`ontomark edit`, `vault build` and VisionClaw's elevation path all emit
+frontmatter pages. `vault build` renders them with `vault-core`'s emitter and the
+elevation path with `visionclaw_domain::vault::render_page`; both leave the quoting
+of `"[[Page]]"` and `mv:Foo` to the YAML serialiser. No writer emits a fence or a
+`key::` line. A writer that must touch a page it did not create still goes through
+`ontomark edit --expect` (ported from `vault edit`, ADR-OM-005), which refuses a
+mutation without a declared blast radius and names the missing guards.
 
 ### V6 — Obsidian-only authoring (ADR-2117)
 
@@ -523,7 +527,7 @@ leading paragraph. `resource` was copied from the fence's `@id`, not recomputed.
 | EXP-V10 | high | `ontomark edit` (formerly `vault edit`) without `--expect` is refused and names the missing guards; with a wrong `--expect` it is refused and names the actual blast radius. | ontomark's edit-guard tests (ADR-OM-005) |
 | EXP-V11 | high | A `vault propose` on a test IRI posts a 31402; a human 31403 Approve writes `verified` + `status: stable` and a ledger entry with the same case id; Reject writes nothing; a Schema-level proposal is tiered High. | PRD acceptance 4 |
 | EXP-V12 | medium | Quartz builds narrativegoldmine.com from `knowledge/` locally, `static/api/search-index.json` and `static/data/ontology.ttl` are present, and only `public: true` pages are rendered. | PRD acceptance 6 |
-| EXP-V13 | medium | `grep -ri logseq` across loom, VisionClaw, agentbox, VisionFlow and visionGraph returns only ADR and history references. | PRD acceptance 7 |
+| EXP-V13 | medium | `grep -ri logseq` across loom, VisionClaw, VisionFlow and visionGraph returns only ADR and history references. | PRD acceptance 7 |
 
 ## Reasoning and integrity amendments (PRD-029; re-checked 2026-10-19)
 
@@ -553,7 +557,8 @@ runs the `Skip` reasoner mode) and exactly one page uses `disjoint-with`.
   emitted as `owl:equivalentClass`; `whelk::reason` uses the `Relevant` restriction mode
   when a definition exists and `Skip` otherwise, refuses a definition over a transitive
   property (`DEFINITION_OVER_TRANSITIVE`, backed by the `WHELK_RELEVANT_CAP` of 2,000).
-- **ADR-2127 / agentbox ADR-2129: answers distinguish silence from "no".**
+- **ADR-2127: answers distinguish silence from "no"** (its counterpart ADR-2129 was in
+  the ledger of the retired Agentbox).
   Agent-facing answers carry `basis`, a tri-valued truth and the generation; an empty
   result is "not asserted", never "false". (Accepted, partial, per its own record.)
 
@@ -574,6 +579,7 @@ decision (V7).
 
 | Version | Date | Change |
 |---|---|---|
+| 5.1.1 | 2026-12-29 | Agentbox was retired on 19 December 2026: its skills, its manifest and its writers are no longer named as readers, writers or the source of the root. V1 says where the root and the ingest paths come from in the code. No format change. |
 | 5.1.0 | 2026-12-28 | Owner decision "drop expiries for now": `PatchProposal.stale_after` is optional, left out of new proposals, and kept on those already signed with it. Page `stale_after` (OKF) is unchanged. |
 | 5.0.0 | 2026-12-28 | V4 rule 1 describes the graph-inclusion gate that runs today: published, or a valid `owl-class` marker. No code change. It replaces the statement that there is no `owl-class` bypass. Which gate is wanted is not decided: the ADR-2112 amendment is proposed, not accepted. |
 | 4.0.1 | 2026-12-24 | The corpus sync added to the readers of the decision stamp (ADR-2267, proposed). No format change. |

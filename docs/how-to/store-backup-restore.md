@@ -24,12 +24,12 @@ not part of the store-backup tool's coverage.
 
 | Store | Path under the data directory | Compose volume | Irreplaceable? |
 |---|---|---|---|
-| Oxigraph (RocksDB), all graphs | `oxigraph/` (`src/app_state.rs:407`) | `visionclaw-data` at `/app/data` | **Partly.** `:assert` is rebuilt from the corpus; the provenance graph is append-only and cannot be re-derived (ADR-2016). Treat the store as irreplaceable. |
-| `settings.sqlite3` (also the RBAC role store) | `app_state.rs:417` | same | **Yes**: authored configuration |
-| `enrichment.sqlite3` | `app_state.rs:430` | same | **Yes**: proposal and decision ledger |
-| `kpi.sqlite3` | `app_state.rs:475` | same | **Yes**: KPI lineage series |
-| `shares.sqlite3` | `app_state.rs:484` | same | **Yes**: shared graph records |
-| `liveness.sqlite3` | `app_state.rs:445` | same | No: canary telemetry, recreated on boot (optional member) |
+| Oxigraph (RocksDB), all graphs | `oxigraph/` (`src/app_state.rs:416`) | `visionclaw-data` at `/app/data` | **Partly.** `:assert` is rebuilt from the corpus; the provenance graph is append-only and cannot be re-derived (ADR-2016). Treat the store as irreplaceable. |
+| `settings.sqlite3` (also the RBAC role store) | `app_state.rs:442` | same | **Yes**: authored configuration |
+| `enrichment.sqlite3` | `app_state.rs:455` | same | **Yes**: proposal and decision ledger |
+| `kpi.sqlite3` | `app_state.rs:508` | same | **Yes**: KPI lineage series |
+| `shares.sqlite3` | `app_state.rs:517` | same | **Yes**: shared graph records |
+| `liveness.sqlite3` | `app_state.rs:481` | same | No: canary telemetry, recreated on boot (optional member) |
 | `candidates.sqlite3` | `src/adapters/sqlite_candidate_repository.rs` | same | **Verdicts, yes**; the rest comes from bundles that can be loaded again. There only where the co-analysis experiment has run (ADR-2280, proposed; optional member) |
 | `headset-signer.sqlite3` | `src/services/headset_signer.rs` | same | No, and **left out on purpose**: it holds the key of each paired headset in plain text. After a restore, pair the headset again (Decisions, on the desktop). |
 
@@ -79,8 +79,10 @@ visionclaw-backup restore --run  /mnt/dell/visionclaw-backups --target /srv/rest
 
 Every command exits non-zero on failure. `restore` verifies the run first,
 refuses a non-empty target, and checks each restored store against the manifest
-(quad count; SQLite integrity, row counts and content digest). Restored
-`oxigraph/` is a normal Oxigraph store (blank-node labels are re-minted on load, which RDF treats as the same graph; named graphs and every other term are preserved); the SQLite files drop in under their own names.
+(quad count; SQLite integrity, row counts and content digest) and the provenance graph
+against the dump, statement by statement. Restored `oxigraph/` is a normal Oxigraph store;
+named graphs, terms and blank-node labels are those of the dump. The SQLite files drop in
+under their own names.
 
 ## Oxigraph and a running server
 
@@ -126,12 +128,11 @@ Measured figures, their limits and what to restore for each graph are in
 ## Where the backups go: `/mnt/dell`
 
 The owner chose `/mnt/dell`; the default destination in the example unit and
-`env.example` is `/mnt/dell/visionclaw-backups`. That path is an NFS mount visible in
-the agentbox container. It must also be mounted on the host or container where
-`visionclaw-backup` runs (the example unit's `RequiresMountsFor` makes systemd wait for
-it), and the tool must be able to read the server's `ONTOLOGY_CHECKPOINT_DIR` and
-`DATA_DIR` there. The checkpoint directory should be a mounted volume of the server, or
-the host will not see it.
+`env.example` is `/mnt/dell/visionclaw-backups`. That path is an NFS mount. It
+must be mounted on the host or container where `visionclaw-backup` runs (the example
+unit's `RequiresMountsFor` makes systemd wait for it), and the tool must be able to read
+the server's `ONTOLOGY_CHECKPOINT_DIR` and `DATA_DIR` there. The checkpoint directory
+should be a mounted volume of the server, or the host will not see it.
 
 ## Schedule
 
@@ -146,9 +147,9 @@ the unit failed on a non-zero exit.
 For another installation, explicitly provision and verify each step:
 
 1. Build the server image from `main` at or after merge `4f02b817c` (2026-11-16), which
-   carries the checkpoint task in the server binary (`src/main.rs:750-759`). Compose
+   carries the checkpoint task in the server binary (`src/main.rs:720-724`). Compose
    already mounts the `visionclaw-checkpoints` volume at `/app/checkpoints` for both
-   profiles (`docker-compose.unified.yml:184,327`); a deployment outside that file needs
+   profiles (`docker-compose.unified.yml:179,314`); a deployment outside that file needs
    its own volume for the checkpoint directory.
 2. Set `ONTOLOGY_CHECKPOINT_DIR` for the server to that directory (outside `/app/data`).
    The interval needs no setting unless 6 hours is wrong.

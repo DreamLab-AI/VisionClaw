@@ -262,16 +262,11 @@ import { ActivityLogPanel } from '../components/ActivityLogPanel';
 #### Volume Mounting
 
 ```yaml
-# docker-compose.yml
+# docker-compose.unified.yml, as shipped
 services:
-  multi-agent:
+  visionclaw:
     volumes:
-      - ./logs:/app/logs  # Mount host directory for log persistence
-      - agent-logs:/app/logs  # Or use named volume
-
-volumes:
-  agent-logs:
-    driver: local
+      - visionclaw-logs:/app/logs
 ```
 
 #### Environment Variables
@@ -743,15 +738,13 @@ ls -la /app/logs/archived/
 
 ```bash
 # Via environment variable
-export RUST-LOG=debug
-export DEBUG-ENABLED=true
+export RUST_LOG=debug
+export DEBUG_ENABLED=true
 
-# Via Docker Compose
-services:
-  multi-agent:
-    environment:
-      - RUST-LOG=debug
-      - DEBUG-ENABLED=true
+# With Docker Compose: put the same two names in .env, which
+# docker-compose.unified.yml passes to the visionclaw service
+RUST_LOG=debug
+DEBUG_ENABLED=true
 ```
 
 #### Debug Output Analysis

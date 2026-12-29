@@ -10,7 +10,7 @@ updated-date: 2026-07-04
 
 ## Overview
 
-Agents run outside this repository. VisionClaw accepts their activity on `/wss/agent-events` and, if `MCP_HOST` or `MANAGEMENT_API_HOST` is set, polls them. Compose sets both hosts by default.
+Agents run outside this repository. VisionClaw accepts their activity on `/wss/agent-events` and, if `MCP_HOST` or `MANAGEMENT_API_HOST` is set, polls them. Both are empty by default, so nothing is polled until you name a host.
 
 VisionClaw gives agents:
 
@@ -296,8 +296,10 @@ RAGFlow provides document ingestion, vector storage, and semantic search for bui
 | Setting | Value |
 |---------|-------|
 | Docker network | `visionclaw_network` (external bridge) |
-| Hostname | `turbo-devpod.ragflow` |
-| Aliases | `turbo-devpod.ragflow`, `turbo-unified.local` |
+| Address | `RAGFLOW_API_BASE_URL`, `http://ragflow-server:9380` in `env.example` |
+| Also needed | `RAGFLOW_API_KEY`, `RAGFLOW_AGENT_ID` |
+
+RAGFlow is a service of your own; `docker-compose.unified.yml` does not start one.
 
 ### Rust Service Layer
 
@@ -319,7 +321,7 @@ RAGFlow provides document ingestion, vector storage, and semantic search for bui
 ```bash
 # Verify RAGFlow is reachable
 docker network inspect visionclaw_network
-docker exec visionclaw_container ping turbo-devpod.ragflow -c 3
+docker exec visionclaw_container curl -sS -o /dev/null -w '%{http_code}\n' http://ragflow-server:9380
 ```
 
 ---
@@ -492,11 +494,7 @@ echo $PERPLEXITY_API_KEY
 
 # RAGFlow: verify network
 docker network inspect visionclaw_network
-ping turbo-devpod.ragflow
-
-# Z.AI service
-curl http://localhost:9600/health
-sudo supervisorctl status claude-zai
+docker exec visionclaw_container curl -sS -o /dev/null -w '%{http_code}\n' http://ragflow-server:9380
 ```
 
 ### High CPU / Memory

@@ -447,13 +447,6 @@ docker stats --format "table {{.Name}}\t{{.CPUPerc}}\t{{.MemUsage}}\t{{.NetIO}}\
 # Check disk I/O
 docker exec visionclaw-container iostat -x 1
 
-# Optimise database
-docker exec postgres psql -U visionclaw -c "VACUUM ANALYZE;"
-docker exec postgres psql -U visionclaw -c "REINDEX DATABASE visionclaw;"
-
-# Clear Redis cache
-docker exec redis redis-cli FLUSHDB
-
 ```
 
 **Diagnostic Commands**:
@@ -471,9 +464,7 @@ docker exec visionclaw-container nethogs
 ```
 
 **Prevention**:
-- Regular database maintenance
 - Implement caching strategies
-- Use connection pooling
 - Monitor and set resource limits
 
 ---
@@ -1042,7 +1033,7 @@ docker-compose logs | grep -E "OOM|OutOfMemory|heap|memory leak"
 docker-compose logs | grep -E "timeout|refused|unreachable|disconnect|ECONNREFUSED"
 
 # Database issues
-docker-compose logs | grep -E "deadlock|constraint|connection pool|postgres"
+docker-compose logs | grep -iE "oxigraph|rocksdb|sqlite|database is locked"
 
 # GPU issues
 docker-compose logs | grep -E "cuda|gpu|nvidia|ptx"
@@ -1187,27 +1178,23 @@ docker-compose up -d
 
 ### Database Recovery
 
-**PostgreSQL recovery**:
-```bash
-# Backup current database
-docker exec postgres pg-dump -U visionclaw visionclaw > backup-$(date +%Y%m%d).sql
+The stack runs no database server, so there is no PostgreSQL or Redis container to repair. The graph
+and the ontology are in an embedded Oxigraph store, `${DATA_DIR}/oxigraph`; settings, decisions, KPIs
+and shares are in SQLite files beside it. With Compose, `DATA_DIR` is `/app/data` in the volume
+`visionclaw-data`.
 
-# Check database integrity
-docker exec postgres psql -U visionclaw -d visionclaw -c "
-  SELECT schemaname, tablename,
-         pg-size-pretty(pg-total-relation-size(schemaname||'.'||tablename)) AS size
-  FROM pg-tables
-  WHERE schemaname NOT IN ('pg-catalog', 'information-schema')
-  ORDER BY pg-total-relation-size(schemaname||'.'||tablename) DESC
-  LIMIT 10;"
+**Do not copy these files while the server runs**: the copy can be torn. Use the tools that take a
+consistent snapshot:
 
-# Repair corrupted tables
-docker exec postgres psql -U visionclaw -d visionclaw -c "REINDEX DATABASE visionclaw;"
-docker exec postgres psql -U visionclaw -d visionclaw -c "VACUUM FULL;"
+| To do | Read |
+|---|---|
+| Back up, verify or restore all stores | [Store backup and restore](../store-backup-restore.md#commands) |
+| Back up or restore one SQLite database | [SQLite backup and restore](../sqlite-backup-restore.md) |
+| The server refuses to start with "SST file is ahead of WALs" | [That error, step by step](../store-backup-restore.md#the-server-refuses-to-start-sst-file-is-ahead-of-wals) |
 
-# Restore from backup
-docker exec -i postgres psql -U visionclaw visionclaw < backup-20251003.sql
-```
+The one PostgreSQL that VisionClaw can use is an external RuVector store, named by
+`RUVECTOR_PG_CONNINFO`. The memory cloud only reads it, and without it answers 503. Back it up and repair
+it where it runs.
 
 ---
 
@@ -1237,24 +1224,21 @@ cp env.example .env
 
 echo "=== Weekly Maintenance ==="
 
-# 1. Backup data
+# 1. Back up the SQLite databases. Oxigraph needs visionclaw-backup:
+#    docs/how-to/store-backup-restore.md
 echo "Creating backup..."
-./backup.sh
+./scripts/backup-sqlite.sh
 
 # 2. Clean logs older than 30 days
 find ./logs -name "*.log" -mtime +30 -delete
 echo "✓ Old logs cleaned"
 
-# 3. Optimise database
-docker exec postgres vacuumdb -U visionclaw -d visionclaw -z -v
-echo "✓ Database optimised"
-
-# 4. Clean Docker resources
+# 3. Clean Docker resources
 docker system prune -f
 docker volume prune -f
 echo "✓ Docker cleaned"
 
-# 5. Check for updates
+# 4. Check for updates
 echo "Checking for updates..."
 git fetch origin
 UPDATES=$(git rev-list HEAD...origin/main --count)
@@ -1262,11 +1246,11 @@ if [ "$UPDATES" -gt 0 ]; then
   echo "⚠️  $UPDATES updates available. Run 'git pull' to update."
 fi
 
-# 6. Security audit (Rust)
+# 5. Security audit (Rust)
 docker exec visionclaw-container cargo audit
 echo "✓ Security audit complete"
 
-# 7. Generate health report
+# 6. Generate health report
 ./health-check.sh > maintenance-report-$(date +%Y%m%d).txt
 echo "✓ Health report saved"
 
