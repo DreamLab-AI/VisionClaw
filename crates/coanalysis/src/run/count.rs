@@ -77,12 +77,15 @@ pub(crate) fn that_add_up(counts: &[usize]) -> (Vec<Count>, bool) {
         // One `<5` is 1, or 4, if the others can make up the rest: each other `<5`
         // from 1 to 4, each one held back from 5 to the smallest still printed.
         let most = order.get(held).map_or(usize::MAX, |&i| counts[i]);
-        let most = 4 * (few - 1)
-            + if held == 0 {
-                0
-            } else {
-                held.saturating_mul(most)
-            };
+        // Saturating: with nothing left to print `most` is the largest number there
+        // is, and a plain sum overflowed (a panic in a debug build; in a release
+        // build it wrapped to a small number, which held back more than was needed
+        // and never less).
+        let most = (4 * (few - 1)).saturating_add(if held == 0 {
+            0
+        } else {
+            held.saturating_mul(most)
+        });
         if sum >= 4 + (few - 1) + SMALLEST * held && sum - 1 <= most {
             return (shown, true);
         }

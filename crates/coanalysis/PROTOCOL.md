@@ -729,3 +729,10 @@ with a paragraph of two or more prose lines; 30 bodies (30 names) that name anot
 166 (194) only across a cut within a line; 1 (1) only between a bullet and the line below; no title that the splitter
 cuts; 31 titles "X (Y)", of which 29 lack X, 30 lack Y and 28 lack both among the page's other names; in 10, Y is no
 abbreviation, and in 7 of these it is one word.
+
+**Note after the run (29 December 2026; not a deviation, the run and its report stand as published).** A fault was
+found in the code that holds back small counts (`src/run/count.rs`, D4 item 9): one sum could overflow. In the release
+build that made the run, an overflow wraps to a small number, and the rule then holds back every part but 0, and the
+total: more than was needed, never less. So the published report may say "held back" where a figure could have been
+printed, and gives no small count away. A debug build stopped with an error at the same place. The sum now saturates.
+The code digest of the freeze is of the code as it ran; this file and that source file have changed since.
