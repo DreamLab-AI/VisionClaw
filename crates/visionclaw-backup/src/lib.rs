@@ -5,7 +5,9 @@
 //! per database taken with SQLite's online backup API, and a `manifest.json`
 //! listing every artefact with its SHA-256 and, but for [`UNCOUNTED_SQLITE`],
 //! its size. A run is built under a dot-prefixed `.partial` name and renamed
-//! only once complete, so an interrupted run never looks like a backup.
+//! only once complete, so an interrupted run never looks like a backup. An
+//! Oxigraph store without a single statement is refused unless the caller asks
+//! for it, and a run without statements never counts as one to keep.
 //!
 //! # Oxigraph and a running server
 //!
@@ -25,7 +27,7 @@
 //!
 //! ```no_run
 //! use std::path::PathBuf;
-//! use visionclaw_backup::{backup, BackupRequest, OxigraphSource};
+//! use visionclaw_backup::{backup, BackupRequest, OxigraphSource, SetBy};
 //!
 //! # fn main() -> anyhow::Result<()> {
 //! let request = BackupRequest {
@@ -33,6 +35,8 @@
 //!     oxigraph: OxigraphSource::Store(None),
 //!     dest_root: PathBuf::from("/mnt/backups/visionclaw"),
 //!     keep: 14,
+//!     allow_empty: false,
+//!     set_by: SetBy::default(),
 //! };
 //! let outcome = backup(&request)?;
 //! println!("wrote {}", outcome.run_dir.display());
@@ -46,9 +50,12 @@ mod oxigraph_dump;
 mod run;
 mod sqlite_snapshot;
 
-pub use manifest::{Artefact, ArtefactKind, CheckpointRecord, Manifest, MANIFEST_FILE};
+pub use manifest::{
+    Artefact, ArtefactKind, CheckpointRecord, Manifest, Source, Sources, MANIFEST_FILE,
+};
 pub use run::{
-    backup, backup_at, latest_run, restore, verify, BackupOutcome, BackupRequest, OxigraphSource,
-    EXCLUDED_SQLITE, OPTIONAL_SQLITE, REQUIRED_SQLITE, UNCOUNTED_SQLITE,
+    backup, backup_at, latest_run, newer_without_manifest, restore, verify, BackupOutcome,
+    BackupRequest, OxigraphSource, SetBy, EXCLUDED_SQLITE, OPTIONAL_SQLITE, REQUIRED_SQLITE,
+    UNCOUNTED_SQLITE,
 };
 pub use sqlite_snapshot::sqlite_content_digest;

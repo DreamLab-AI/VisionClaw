@@ -14,7 +14,7 @@ use std::thread::sleep;
 use std::time::Duration;
 use visionclaw_backup::{
     backup, backup_at, checkpoint, restore, sqlite_content_digest, verify, BackupRequest,
-    OxigraphSource, EXCLUDED_SQLITE, MANIFEST_FILE, OPTIONAL_SQLITE, REQUIRED_SQLITE,
+    OxigraphSource, SetBy, EXCLUDED_SQLITE, MANIFEST_FILE, OPTIONAL_SQLITE, REQUIRED_SQLITE,
     UNCOUNTED_SQLITE,
 };
 
@@ -146,6 +146,8 @@ fn request(f: &Fixture, keep: usize) -> BackupRequest {
         oxigraph: OxigraphSource::Store(None),
         dest_root: f.dest.clone(),
         keep,
+        allow_empty: false,
+        set_by: SetBy::default(),
     }
 }
 

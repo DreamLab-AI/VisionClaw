@@ -28,7 +28,8 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use visionclaw_backup::{
-    backup, checkpoint, restore, BackupRequest, OxigraphSource, OPTIONAL_SQLITE, REQUIRED_SQLITE,
+    backup, checkpoint, restore, BackupRequest, OxigraphSource, SetBy, OPTIONAL_SQLITE,
+    REQUIRED_SQLITE,
 };
 
 /// Gap between two provenance records of the drill's writer.
@@ -197,6 +198,8 @@ fn drill(quads: u64) -> Drill {
                 },
                 dest_root: root.path().join("nas"),
                 keep: 14,
+                allow_empty: false,
+                set_by: SetBy::default(),
             });
             let published = Instant::now();
             // Stop the writer before unwrapping, so a failure cannot hang the scope.

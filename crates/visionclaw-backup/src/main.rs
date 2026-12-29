@@ -1,12 +1,14 @@
 //! Command line for `visionclaw-backup`: `backup`, `verify` and `restore`.
 
-use anyhow::Result;
-use clap::{Parser, Subcommand};
-use std::path::PathBuf;
+use anyhow::{bail, Result};
+use clap::parser::ValueSource;
+use clap::{ArgMatches, CommandFactory, FromArgMatches, Parser, Subcommand};
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
 use visionclaw_backup::{
-    backup, restore, verify, BackupRequest, Manifest, OxigraphSource, EXCLUDED_SQLITE,
+    backup, newer_without_manifest, restore, verify, BackupRequest, Manifest, OxigraphSource,
+    SetBy, EXCLUDED_SQLITE,
 };
 
 /// Back up, verify and restore the VisionClaw Oxigraph store and SQLite databases.
@@ -46,9 +48,12 @@ enum Command {
             default_value_t = 86_400
         )]
         max_checkpoint_age_secs: u64,
-        /// Complete runs to keep.
+        /// Runs to keep. One without statements does not count.
         #[arg(long, env = "VISIONCLAW_BACKUP_KEEP", default_value_t = 14)]
         keep: usize,
+        /// Accept an Oxigraph store without statements. Removes no old runs.
+        #[arg(long)]
+        allow_empty: bool,
     },
     /// Check a run against its manifest (sizes and SHA-256).
     Verify {
@@ -67,6 +72,62 @@ enum Command {
     },
 }
 
+/// What named the argument `id`, or `None` if it has its default.
+fn set_by(args: &ArgMatches, id: &str, option: &str, variable: &str) -> Option<String> {
+    match args.value_source(id) {
+        Some(ValueSource::CommandLine) => Some(option.to_owned()),
+        Some(ValueSource::EnvVariable) => Some(variable.to_owned()),
+        _ => None,
+    }
+}
+
+/// What named the two sources. Refuses a typed `--data-dir` beside an Oxigraph
+/// source that only the environment names: whoever types a folder means that
+/// folder, and the two halves of the run could come from different places.
+fn sources(args: &ArgMatches) -> Result<SetBy> {
+    const DATA_DIR: &str = "--data-dir";
+    let data_dir = set_by(args, "data_dir", DATA_DIR, "DATA_DIR");
+    let mut oxigraph = None;
+    for (id, option, variable) in [
+        (
+            "checkpoint_dir",
+            "--checkpoint-dir",
+            "VISIONCLAW_BACKUP_CHECKPOINT_DIR",
+        ),
+        (
+            "oxigraph_dir",
+            "--oxigraph-dir",
+            "VISIONCLAW_BACKUP_OXIGRAPH_DIR",
+        ),
+    ] {
+        let named = set_by(args, id, option, variable);
+        if data_dir.as_deref() == Some(DATA_DIR) && named.as_deref() == Some(variable) {
+            bail!(
+                "--data-dir is typed, but {variable} is set too, and it alone would decide where \
+                 Oxigraph is read from. Nothing was backed up. Either unset {variable}, to take \
+                 both from --data-dir, or type {option} as well"
+            );
+        }
+        oxigraph = oxigraph.or(named);
+    }
+    Ok(SetBy {
+        data_dir: data_dir.unwrap_or_else(|| "default".to_owned()),
+        oxigraph: oxigraph.unwrap_or_else(|| "default, in the data directory".to_owned()),
+    })
+}
+
+/// Names the later runs that were passed over because they have no manifest.
+fn warn_skipped(given: &Path, run: &Path) {
+    if given != run {
+        for skipped in newer_without_manifest(run).unwrap_or_default() {
+            eprintln!(
+                "WARNING: {} is newer, but it has no manifest and was passed over",
+                skipped.display()
+            );
+        }
+    }
+}
+
 fn summarise(verb: &str, run: &std::path::Path, manifest: &Manifest) {
     println!("{verb} {}", run.display());
     for artefact in &manifest.artefacts {
@@ -77,6 +138,26 @@ fn summarise(verb: &str, run: &std::path::Path, manifest: &Manifest) {
             "  {:<20} {size:>18}  sha256 {}",
             artefact.name, artefact.sha256
         );
+    }
+    if let Some(statements) = manifest.statements() {
+        println!("  oxigraph holds {statements} statements");
+        if statements == 0 {
+            eprintln!(
+                "WARNING: {} holds NO statements: its Oxigraph store was empty",
+                run.display()
+            );
+        }
+    }
+    if let Some(sources) = &manifest.sources {
+        for (what, source) in [
+            ("oxigraph", &sources.oxigraph),
+            ("databases", &sources.sqlite),
+        ] {
+            println!(
+                "  {what} read from {} (set by {})",
+                source.path, source.set_by
+            );
+        }
     }
     if let Some(cp) = &manifest.oxigraph_checkpoint {
         println!(
@@ -101,7 +182,7 @@ fn summarise(verb: &str, run: &std::path::Path, manifest: &Manifest) {
     }
 }
 
-fn run(cli: Cli) -> Result<()> {
+fn run(cli: Cli, args: &ArgMatches) -> Result<()> {
     match cli.command {
         Command::Backup {
             dest,
@@ -110,7 +191,9 @@ fn run(cli: Cli) -> Result<()> {
             checkpoint_dir,
             max_checkpoint_age_secs,
             keep,
+            allow_empty,
         } => {
+            let set_by = sources(args)?;
             let oxigraph = match checkpoint_dir {
                 Some(dir) => OxigraphSource::Checkpoint {
                     dir,
@@ -123,18 +206,25 @@ fn run(cli: Cli) -> Result<()> {
                 oxigraph,
                 dest_root: dest,
                 keep,
+                allow_empty,
+                set_by,
             })?;
             summarise("backed up to", &outcome.run_dir, &outcome.manifest);
             for old in &outcome.pruned {
                 println!("pruned {}", old.display());
             }
+            if allow_empty {
+                println!("no old run removed (--allow-empty)");
+            }
         }
         Command::Verify { run } => {
             let (dir, manifest) = verify(&run)?;
+            warn_skipped(&run, &dir);
             summarise("verified", &dir, &manifest);
         }
         Command::Restore { run, target } => {
             let (dir, manifest) = restore(&run, &target)?;
+            warn_skipped(&run, &dir);
             summarise("restored from", &dir, &manifest);
             println!("into {}", target.display());
         }
@@ -143,7 +233,10 @@ fn run(cli: Cli) -> Result<()> {
 }
 
 fn main() -> ExitCode {
-    match run(Cli::parse()) {
+    let matches = Cli::command().get_matches();
+    let cli = Cli::from_arg_matches(&matches).unwrap_or_else(|e| e.exit());
+    let args = matches.subcommand().map_or(&matches, |(_, args)| args);
+    match run(cli, args) {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
             eprintln!("visionclaw-backup: {err:#}");
