@@ -1,5 +1,9 @@
 //! `CandidateClient`: the questions as GDScript has them.
 
+// gdext's #[godot_api] expands to closures returning its own CallError
+// (176 bytes); that generated code is outside this crate's control.
+#![allow(clippy::result_large_err)]
+
 use godot::classes::http_client::Method;
 use godot::classes::{HttpRequest, INode};
 use godot::prelude::*;

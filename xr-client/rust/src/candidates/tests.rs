@@ -620,7 +620,7 @@ fn a_question_is_one_and_never_calls_a_link_false() {
     );
     assert_eq!(
         wording::question(&chain(), &[]),
-        "Ash Lamp is linked with Moon Clay and with Salt Moss. \u{201c}depends on\u{201d} is not \
+        "Ash Lamp is linked with Moon Clay and with Salt Moss. \u{201c}depends-on\u{201d} is not \
          recorded between Moon Clay and Salt Moss. Should it be?"
     );
     let claim = Claim::Relation {
@@ -711,12 +711,12 @@ fn the_evidence_is_paged_and_says_what_is_missing() {
             .unwrap()
             .text
     };
-    assert!(of("Passage for it, 2 of 2 · The Rewritten").contains("changed since"));
+    assert!(of("Passage for it, 2 of 2 · The Rewritten").contains("changed since the run"));
     assert!(of("Passage against it, 1 of 1 · a web source").contains("https://example.org/clay"));
     assert!(of("Also against it").contains("links to very many others: The Ash Lamp."));
     assert_eq!(
         of("Recorded links"),
-        "The Moon Clay · fired in · The Ash Lamp"
+        "The Moon Clay · fired-in · The Ash Lamp"
     );
     assert!(of("What is missing").contains("What would disprove it is not stated."));
     assert!(leaves.iter().all(|l| l.heading != "What would disprove it"));
@@ -822,12 +822,24 @@ fn each_kind_of_question_has_its_mark() {
     let s = three();
     let requires = || Relation::Directed(relation("requires"));
     let text = Claim::text_from_nfc("Moon clay cracks").unwrap();
+    let claim = Claim::Relation {
+        subject: page("Moon Clay"),
+        relation: requires(),
+        object: page("Salt Moss"),
+    };
     let (a, b, c) = (
         || page("Moon Clay"),
         || page("Ash Lamp"),
         || page("Salt Moss"),
     );
     for (question, rings, asks, dotted) in [
+        // The pages that only the claim names are marked too.
+        (
+            Question::conflicting_evidence([page("Tray"), b()], claim),
+            4,
+            0,
+            false,
+        ),
         (
             Question::conflicting_evidence([a(), b()], text),
             2,
@@ -874,6 +886,14 @@ fn only_nodes_that_are_shown_are_marked() {
     assert_eq!(shapes(&mark, Shape::Ring).len(), 2);
     assert!(shapes(&mark, Shape::Dot).is_empty() && shapes(&mark, Shape::Ask).is_empty());
     assert_eq!(mark.pages_marked(), (2, 3));
+    // A proposed step that is not drawn leaves one row, between the ends.
+    let requires = Relation::Directed(relation("requires"));
+    let step = Some(page("Tray Two"));
+    let asked = Question::missing_step(page("Moon Clay"), step, page("Ash Lamp"), requires);
+    let mut open = Mark::default();
+    open.set_question(Some(&asked.unwrap()));
+    open.update(&[volume(&s, KNOWLEDGE, HERE)]);
+    assert_eq!(shapes(&open, Shape::Ask).len(), 1);
     // Its volume is hidden.
     assert!(mark.update(&[]));
     assert!(mark.buffer().is_empty() && mark.bounds().is_none());

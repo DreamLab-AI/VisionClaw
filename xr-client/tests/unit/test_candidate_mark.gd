@@ -1,4 +1,6 @@
 extends "res://tests/unit/xr_rig.gd"
+const FakeHand := preload("res://tests/fixtures/fake_hand.gd")
+const HeldPress := preload("res://tests/unit/held_press.gd")
 
 # The mark of an open question (ADR-2282, point 5) in the real GraphScene: on the nodes that are
 # drawn, part of no graph, and at rest unless one of them moves.
@@ -120,3 +122,55 @@ func test_it_goes_with_the_connection() -> void:
 	assert_false(_mark.visible)
 	assert_false(_mark.is_physics_processing())
 	await _free(_scene)
+
+
+# --- the page, by a ray and by a bare hand (ADR-2242) ---------------------------------------
+
+# Rest, then a press on `c`, then rest.
+func _press_with(how: String, hand: RefCounted, c: Control) -> void:
+	if how == "controller":
+		_aim_hud(_scene, RIGHT, c)
+		_step(_scene, 2)
+		_trigger(RIGHT, 0.9)
+		_step(_scene, 2)
+		_trigger(RIGHT, 0.0)
+		_step(_scene, 2)
+		return
+	var head: Transform3D = (_scene.get_node("XROrigin3D/XRCamera3D") as Node3D).global_transform
+	for shape: String in ["open", "pinch", "open"]:
+		hand.point_at(shape, _hud_point(_scene, c), head)
+		_step(_scene, 40)
+
+
+func test_a_controller_and_a_bare_hand_give_the_same_two_presses() -> void:
+	for how: String in ["controller", "hand"]:
+		_scene = await _make_scene()
+		_scene._start.settle()
+		_client = _scene.hud.candidates.client
+		var cam: XRCamera3D = _scene.get_node("XROrigin3D/XRCamera3D")
+		cam.current = true
+		cam.position = Vector3(0.0, 1.6, 0.0)
+		var hand: RefCounted = null
+		if how == "hand":
+			for t: XRControllerTracker in _trackers:
+				XRServer.remove_tracker(t)
+			hand = FakeHand.new(RIGHT)
+		_ask()
+		_scene.summon_hud()
+		_scene.hud.show_page("questions")
+		_step(_scene, 40)
+		await get_tree().process_frame
+		await get_tree().process_frame
+		var page: Node = _scene.hud.candidates
+		page.shown_ms -= page.SETTLE_MS
+		_press_with(how, hand, page.verdicts["cannot-tell"])
+		assert_eq(page.second.what, "cannot-tell", "%s: the first press asks" % how)
+		assert_eq(_client.view()["state"], "blind", how)
+		HeldPress.of(page.second).seen()
+		_press_with(how, hand, page.verdicts["cannot-tell"])
+		assert_eq(_client.view()["state"], "pending", "%s: the second gives it" % how)
+		if hand != null:
+			hand.remove()
+			for t: XRControllerTracker in _trackers:
+				XRServer.add_tracker(t)
+		await _free(_scene)

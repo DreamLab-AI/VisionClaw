@@ -15,8 +15,9 @@ const CONN := &"visionclaw"
 ## Under the texts (text_batch.gd PRIORITY), so that a title stays readable over a ring.
 const PRIORITY: int = 1
 
-## Nearly white with a dark rim. No link has either; the shapes alone tell it from one.
-const INK := Color("f2f5fa")
+## The desktop's green (questionMarkMaterial.ts), in which no link is drawn, with a dark rim. The shapes
+## alone tell it from one: separate dots, a "?", and a ring in four pieces, as the room's are whole.
+const INK := Color("1dffa2")
 const RIM := Color("10141c")
 
 const SHADER := """
@@ -31,6 +32,8 @@ uniform vec3 rim;
 const float STROKE = 0.07;
 const float BOLD = 0.12;
 const float EDGE = 0.07;
+// Half the width of each of the ring's four breaks.
+const float BREAK = 0.14;
 
 varying flat int shape;
 
@@ -57,7 +60,7 @@ float ask(vec2 p) {
 void fragment() {
 	float d;
 	if (shape == 0) {
-		d = abs(length(UV) - (1.0 - STROKE - EDGE)) - STROKE;
+		d = max(abs(length(UV) - (1.0 - STROKE - EDGE)) - STROKE, BREAK - min(abs(UV.x - UV.y), abs(UV.x + UV.y)) * 0.7071);
 	} else if (shape == 1) {
 		d = length(UV) - 0.75;
 	} else {

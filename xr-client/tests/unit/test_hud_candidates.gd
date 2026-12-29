@@ -214,7 +214,7 @@ func test_a_question_is_opened_read_and_left() -> void:
 	_c.next.pressed.emit()
 	assert_false(_c.client.question_open(), "the marks of the last one go at once")
 	assert_eq((await _answer(404, ""))["line"], "GET " + CHAIN)
-	assert_string_contains(_c.note.text, "no longer there")
+	assert_string_contains(_c.note.text, "no longer available")
 	_c.middle.pressed.emit()
 	assert_eq((await _answer(200, _replies["blind"]))["line"], "GET " + LINK)
 	_c.middle.pressed.emit()

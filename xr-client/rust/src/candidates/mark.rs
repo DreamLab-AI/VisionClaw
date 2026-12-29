@@ -79,6 +79,7 @@ struct Found {
 
 #[derive(Debug, Default)]
 pub struct Mark {
+    /// The pages of the question in their order, then those only its claim names.
     asked: Option<(QuestionCode, Vec<String>)>,
     found: Vec<Found>,
     seen: Vec<Sight>,
@@ -94,8 +95,13 @@ impl Mark {
     /// The question to mark, or none.
     pub fn set_question(&mut self, question: Option<&Question>) {
         let asked = question.map(|q| {
-            let pages = q.pages().iter().map(|p| p.as_str().to_string());
-            (q.code(), pages.collect::<Vec<_>>())
+            let mut pages: Vec<String> = Vec::new();
+            for page in q.named_pages() {
+                if pages.iter().all(|had| had != page.as_str()) {
+                    pages.push(page.as_str().to_string());
+                }
+            }
+            (q.code(), pages)
         });
         if asked != self.asked {
             self.asked = asked;
@@ -222,8 +228,10 @@ pub fn glyphs(code: QuestionCode, pages: usize, seen: &[Sight]) -> Vec<Glyph> {
     let last = pages.saturating_sub(1);
     let rows: &[(usize, usize)] = match code {
         QuestionCode::ConflictOnRelation | QuestionCode::ConflictOnText => &[],
-        QuestionCode::StepProposed => &[(0, 1), (1, 2)],
-        QuestionCode::StepUnknown
+        // Without its step in the graph, what may be missing is still between the ends.
+        QuestionCode::StepProposed if seen.iter().any(|s| s.page == 1) => &[(0, 1), (1, 2)],
+        QuestionCode::StepProposed
+        | QuestionCode::StepUnknown
         | QuestionCode::LinkUnstated
         | QuestionCode::LinkNamed
         | QuestionCode::ChainUnstated

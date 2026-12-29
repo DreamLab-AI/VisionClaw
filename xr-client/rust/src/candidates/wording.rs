@@ -17,7 +17,7 @@ use super::state::{Judged, Machine, Revealed, Said, State, Why};
 /// The label of ADR-2279, point 6.
 pub const EXPERIMENT: &str = "Experiment. No method has passed its test yet.";
 /// ADR-2282, point 1.
-pub const SYNTHETIC: &str = "Synthetic data: made up for a test.";
+pub const SYNTHETIC: &str = "Synthetic data: made-up test data.";
 
 /// Lines the page keeps for the question, at its largest text (24 px over 976 px).
 pub const QUESTION_LINES: usize = 3;
@@ -183,7 +183,7 @@ pub fn marked(marked: usize, of: usize) -> String {
 
 fn said(said: Said) -> &'static str {
     match said {
-        Said::Gone => "That question is no longer there.",
+        Said::Gone => "That question is no longer available.",
         Said::AlreadyGiven => "You have already given a verdict on this question.",
         Said::NothingToRevise => "Your earlier verdict was erased, so there is none to revise.",
         Said::EvidenceChanged => {
@@ -243,7 +243,7 @@ fn worded(asked: &Question, titles: &[PageTitle], most: usize) -> String {
 }
 
 fn relation_words(relation: &Relation) -> String {
-    short(&relation.name().replace(['-', '_'], " "), RELATION_MOST)
+    short(relation.name(), RELATION_MOST)
 }
 
 /// Fills `{word}` in a wording. One pass, so a title with braces in it is left alone.
@@ -313,7 +313,7 @@ fn evidence(blind: &CandidateBlind) -> Vec<Leaf> {
     let paths = blind.paths.iter().map(|path| {
         let links = path.links().iter().map(|link| {
             let name = |page| short(title(page, titles), HEADING_TITLE);
-            let relation = link.relation.as_str().replace(['-', '_'], " ");
+            let relation = link.relation.as_str();
             format!("{} · {relation} · {}", name(&link.from), name(&link.to))
         });
         links.collect::<Vec<_>>().join("\n")
@@ -345,12 +345,15 @@ fn passage(view: &PassageView, titles: &[PageTitle]) -> (String, String) {
     let text = match &view.state {
         PassageState::Shown { text } => text.trim().to_string(),
         PassageState::PageChanged => {
-            "The page has changed since, so its passage cannot be shown.".to_string()
+            "This page has changed since the run, so the passage is not shown.".to_string()
         }
         PassageState::CopyWithRun => {
-            format!("A copy of this source is kept with the run.{address}")
+            format!(
+            "The run read a copy of this web page. The server has no copy, so the passage is not \
+             shown.{address}"
+        )
         }
-        PassageState::NotChecked => format!("Nobody has checked this source.{address}"),
+        PassageState::NotChecked => format!("This web address was not checked.{address}"),
     };
     (from, text)
 }
