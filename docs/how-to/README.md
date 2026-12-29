@@ -22,8 +22,8 @@ Day-to-day tasks for deploying, building, and driving the system.
 | [Agent Orchestration](agent-orchestration.md) | Deploy, configure, and coordinate the multi-agent AI system via the Docker multi-container setup, MCP tools, and the Control Center's agent status surface. |
 | [REST API Usage](rest-api-usage.md) | Integrate against the REST API — authentication, common workflows, error handling, pagination, and pairing with the WebSocket stream. |
 | [Performance Profiling](performance-profiling.md) | Identify and diagnose bottlenecks across GPU physics, WebSocket throughput, the render pipeline, and Oxigraph queries. |
-| [Quest 3 Setup](xr-quest3-setup.md) | Side-load the Godot 4 + OpenXR XR APK onto a Meta Quest 3, enable developer mode, pair LiveKit voice, and verify multi-user presence. |
-| [Navigation Guide](navigation-guide.md) | Drive the 3D interface — camera movement, controls, and spatial navigation. |
+| [Quest 3 & Desktop-VR Setup](xr-quest3-setup.md) | Install the Godot 4.8-beta2 + OpenXR XR client on Meta Quest 3 or desktop VR, pin TLS certificates, pair a NIP-46 remote signer, and enter a shared room. |
+| [Desktop Navigation Guide](navigation-guide.md) | Drive the 3D desktop interface — mouse controls, Fit scopes, three-body framing, exact keyboard shortcuts, dock dials, Ask box, and SpacePilot 6DOF input. |
 | [Use the Broker Inbox](use-broker-inbox.md) | Where decisions on proposed changes are made; the bridge-candidate inbox is not in the source. |
 | [ComfyUI SAM3D Setup](comfyui-sam3d-setup.md) | Stand up the ComfyUI SAM3D Docker service for 3D asset generation. |
 
@@ -31,23 +31,27 @@ Day-to-day tasks for deploying, building, and driving the system.
 
 ## Features
 
-How to use specific client and graph capabilities.
+How to use specific client and graph capabilities. For the unified map across desktop and XR, start at [VisionClaw Visualisation System](../visualisation/README.md).
 
 | Guide | Task |
 |-------|------|
+| [Layouts, Forces, Layering & GPU DAG](features/layout-forces-and-gpu-dag.md) | Choose layout modes, tune GPU physics and domain repulsion, shape hierarchy/DAG layers, and manage Rest When Settled and persistence. |
+| [Visual Encoding, Colour & Clustering](features/visual-encoding-colour-and-clustering.md) | Colour and size nodes from the columnar node table, inspect community core hulls and bridges, and compute client-side hop distances. |
+| [Explore, Filtering & Sorting](features/filtering-nodes.md) | Filter, sort, and crossfilter via the highlight mask, Explore drawer widgets, CSV export, interactive Legend, and relation dimming. |
+| [Interaction, Pinning, Views & Collaboration](features/interaction-pinning-and-collaboration.md) | Use single and dual-node drag-holds vs explicit pins, multiple views and volumes over the same spatial data, Solid views, and desktop + headset shared rooms. |
+| [Immersive XR Controls](features/immersive-controls.md) | Drive the Godot 4.8-beta2 OpenXR client with controllers or Quest bare hands, spatial volumes and portals, gesture guards, Hold-to-Talk, and the Six Places HUD. |
 | [Auth & User Settings](features/auth-user-settings.md) | Configure server-side authentication middleware and per-user settings lookup. |
-| [Command Palette](features/command-palette.md) | Use and extend the command palette — fuzzy search, keyboard navigation, and custom command registration. |
-| [Discovery & Similarity Search](features/discovery-search.md) | Find semantically similar concepts, detect ontology gaps, and explore related nodes via content and structural analysis. |
-| [Filtering Nodes](features/filtering-nodes.md) | Filter visible graph nodes by quality and authority scores held in node metadata. |
-| [Hierarchy Integration](features/hierarchy-integration.md) | Wire the class-hierarchy tree visualisation into the graph canvas. |
-| [Intelligent Pathfinding](features/intelligent-pathfinding.md) | Run semantic pathfinding that weights traversal by query relevance and graph semantics, not just hop count. |
+| [Command Palette](features/command-palette.md) | Use and extend `Ctrl/Cmd+K` fuzzy search across ~244 settings, splat scenes, and custom commands. |
+| [Discovery, Search & Insight Intents](features/discovery-search.md) | Search in Explore, run deterministic Ask-box insight intents, explore RuVector memory, and call ontology discovery. |
+| [Hierarchy Integration (Retired)](features/hierarchy-integration.md) | Retirement pointer to current Ontology browser and `Layout › Hierarchy` controls. |
+| [Pathfinding & Hop Distance](features/intelligent-pathfinding.md) | Run local BFS hop distances and shortest paths on desktop, or call GPU SSSP and backend semantic traversal routes. |
 | [Local File Sync Strategy](features/local-file-sync-strategy.md) | Apply the two-pass parser, visibility classification, and Pod-first graph-commit saga. |
-| [Natural Language Queries](features/natural-language-queries.md) | Translate plain-English questions into graph queries via LLM-powered semantic understanding. |
+| [Building Graph Queries](features/natural-language-queries.md) | Build visual triple-pattern queries in XR, expand relations or run SPARQL on desktop, or translate drafts via legacy `/api/nl-query/*`. |
 | [Nostr Authentication](features/nostr-auth.md) | Enforce NIP-07/NIP-98 browser-extension authentication before application access. |
-| [Onboarding](features/onboarding.md) | Start, skip, and restart the welcome tour, and understand how tour state persists. |
+| [Onboarding](features/onboarding.md) | Understand the welcome tour status (disabled) and programmatic hooks. |
 | [Ontology Parser](features/ontology-parser.md) | Configure OWL 2 parsing and the vault Markdown conventions it reads. |
 | [Voice Integration](features/voice-integration.md) | Configure the STT/TTS voice pipeline. |
-| [Voice Routing](features/voice-routing.md) | Route multi-user voice through the LiveKit SFU with push-to-talk and spatial audio for agents. |
+| [Voice Routing](features/voice-routing.md) | Route voice capture and push-to-talk configuration. |
 
 ---
 

@@ -6,7 +6,7 @@
 
 **Rust knowledge services, formal ontology checks, CUDA graph layout and desktop/XR clients.**
 
-[Start](#quick-start) · [Architecture](#how-it-works) · [Knowledge workflow](#from-a-corpus-to-a-reviewed-change) · [Codescape](#codescape-is-a-separate-product) · [Status](#working-status) · [Docs](docs/README.md)
+[Start](#quick-start) · [Architecture](#how-it-works) · [Visualisation](docs/visualisation/README.md) · [Knowledge workflow](#from-a-corpus-to-a-reviewed-change) · [Codescape](#codescape-is-a-separate-product) · [Status](#working-status) · [Docs](docs/README.md)
 
 </div>
 
@@ -198,6 +198,6 @@ The [work register](docs/TODO-unified.md), [known issues](docs/KNOWN_ISSUES.md) 
 
 ## Documentation, contribution and licence
 
-[Docs hub](docs/README.md) · [System overview](docs/explanation/system-overview.md) · [Vault contract](docs/VAULT-corpus-format.md) · [API](docs/reference/rest-api.md) · [Deployment](docs/how-to/deployment.md) · [Decision ledger](docs/adr/README.md)
+[Docs hub](docs/README.md) · [Visualisation system](docs/visualisation/README.md) · [System overview](docs/explanation/system-overview.md) · [Vault contract](docs/VAULT-corpus-format.md) · [API](docs/reference/rest-api.md) · [Deployment](docs/how-to/deployment.md) · [Decision ledger](docs/adr/README.md) · [VisionFlow diagrams](https://github.com/DreamLab-AI/VisionFlow/blob/main/docs/diagrams/estate-today/18-visionclaw-visualisation.md)
 
 Read [CONTRIBUTING](docs/CONTRIBUTING.md) and the relevant governing document before changing authority, storage or the frozen wire. Root application code is **AGPL-3.0-only** ([LICENSE](LICENSE)); extracted crates and submodules have their own terms. The in-tree MPL proposal is not the operative root licence. [MAINTAINERS.md](MAINTAINERS.md) records maintainers and upstream credit, including Melvin Carvalho's Solid/JSS lineage.

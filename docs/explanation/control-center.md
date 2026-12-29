@@ -5,11 +5,12 @@ description: Why the VisionClaw settings UI is a glass DOM overlay with progress
 
 # Control Center
 
-> [VisionClaw Docs](../README.md) · [Explanation](README.md)
+> [VisionClaw Docs](../README.md) · [Visualisation System](../visualisation/README.md) · [Explanation](README.md)
 
 The VisionClaw client used to dock a 360px tabbed panel (`IntegratedControlPanel`,
 nine tabs: graph, physics, effects, analytics, quality, system, xr, ai, developer)
-permanently against the graph canvas. It carried all 168 settings fields plus the
+permanently against the graph canvas. It carried 168 settings fields (grown to
+**244 fields** in the current `registry/settings-manifest.json`) plus the
 Solid Pod and Ontology panels, but gave every field equal visual weight regardless
 of how often it was touched, and its `buttonKey` tab-shortcut badges were dead —
 nothing bound the keys they displayed.
@@ -27,7 +28,7 @@ React desktop Control Center below (the bulk of the page); the **desktop graph-
 interaction trio** — click-to-focus/fit, the node page-card panel, and additive
 predicate expansion — that turns the canvas itself into a control surface
 ([§Desktop graph-interaction trio](#the-desktop-graph-interaction-trio)); and the
-**XR HUD control centre**, the headset's own tabbed, wand-operated equivalent
+**XR HUD control centre**, the headset's own Six Places world-anchored equivalent
 ([§XR HUD control centre](#the-xr-hud-control-centre)). The desktop trio and the XR
 HUD both descend from the Graph2VR-class interaction programme
 ([ADR-139](../archive/adr/ADR-139-immersive-interaction-adoption-programme.md)) and the XR
@@ -38,8 +39,9 @@ agent-swarm work ([ADR-140](../archive/adr/ADR-140-xr-agent-swarm-visualisation.
 Three commitments shape every part of the rebuild:
 
 - **The canvas is hero.** At rest, nothing but the graph is visible except a
-  bottom-center dock and its flanking badge cluster (Agents, KPIs, and the
-  system-status surface) — no permanent side panel claims screen width.
+  bottom-center dock and its flanking badge chips (**Agents**, **Governance / ACSP**,
+  **Headset Signer**, and **People and roles** on the left; **Room**, **KPIs**, and
+  **StatusSurface** on the right) — no permanent side panel claims screen width.
   Everything else is summoned and dismissed.
 - **Glass DOM, not canvas UI.** Every control is a real HTML element (native
   `<input type="range">`, Radix `Switch`/`Select`) styled with a translucent
@@ -82,7 +84,8 @@ block raises every tier's tint toward opaque so occlusion still holds where the
 filter is unsupported or defeated by a filtered/transformed ancestor — only the
 frosted-depth cue is lost, never the legibility. Surfaces outside the `cc-glass`
 system are left alone: `CommandPalette` already draws a full-screen `backdrop-blur`
-scrim, and `NodeDetailPanel` is near-opaque (`rgba(10,10,30,0.92)`) by construction.
+scrim; on desktop `NodeDetailPanel` renders embedded inside the right-hand
+`RightDrawer` using `.cc-glass`.
 
 ## The frozen registry — single source of truth
 
@@ -160,7 +163,7 @@ file list; the load-bearing seams are:
 
 | Path | Role |
 |---|---|
-| `ControlCenter.tsx` | Root overlay. Mounts the dock and the slide-out panel; wires hotkeys and reveal. Owns only the camera-control handoff (a SpacePilot connect/disconnect toggles the orbit controls) — the status/SpacePilot UI moved out to `StatusSurface`. |
+| `ControlCenter.tsx` | Root overlay. Mounts the dock, the slide-out panel, and the right drawer/legend layout offsets; wires hotkeys and palette reveal. *(SpacePilot orbit handoff belongs to `SpacePilotSimpleIntegration` inside the canvas, and status/SpacePilot UI lives in `StatusSurface`.)* |
 | `primitives/GlassDock.tsx`, `GlassPanel.tsx`, `MacroDial.tsx` | The three genuinely new primitives — a translucent dock shell, a translucent panel shell, and a radial dial control. Every other control composes existing design-system Radix primitives. |
 | `macros/MacroBar.tsx`, `useMacro.ts`, `registry/macros.ts` | The L1 dock row: five dials, the physics switch, Reset layout, Fit, Legend, Explore, and the seven section launchers (it maps `REGISTRY`). When it does not fit, the dials fold into one menu. |
 | `panels/SettingsPanel.tsx` | The L2 slide-out: a left rail of the seven sections and a body that renders a `GroupSection` or a bespoke panel, with a search over every section by label, key, description, path or subsection. |
@@ -177,7 +180,7 @@ a new path:
 | Dial | Drives | At `t=1` | Whom it changes |
 |---|---|---|---|
 | Spread | what the layout mode reads: repulsion and spacing, or repulsion ratio and centre gravity (`registry/spread.ts`) | Looser, more spread-out layout | The layout, for everyone |
-| Motion | `…physics.globalSpeed` (0.05→2.0), inverse damping, temperature | Faster, livelier simulation | The layout, for everyone |
+| Motion | `registry/motion.ts` (`motionWrites`): moves `globalSpeed` when Adaptive Speed is on, or `damping` when Adaptive Speed is off | Faster, livelier simulation | The layout, for everyone |
 | Glow | `visualisation.glow.intensity` (0→1.5), the gems' own glow and pulse, ambient light | Brighter scene; what glows is Look › Emphasis glow | The picture, saved on the server for every viewer |
 | Labels | `visualisation.graphView.labels.budget` (0→120) | More of the most important nodes carry a label | The picture, saved on the server for every viewer |
 | Atmosphere | `…sceneEffects.particleOpacity` and wisps (0→0.8), fog (0→0.12) | Denser particles, wisps, fog | The picture, saved on the server for every viewer |
@@ -185,9 +188,11 @@ a new path:
 ## Interaction model
 
 At rest, only the **GlassDock** (bottom-center: five dials, physics switch, reset,
-Fit, Legend, Explore, seven section launchers, and an "Ask" button opening the
-ported `CommandInput`) and its flanking badges (**Agents**, **KPIs**, and the
-**StatusSurface** system-status chip) are visible.
+Fit, Legend, Explore, seven section launchers, an "Ask" button opening `CommandInput`,
+and a **More** menu linking **Codescape** and **Keyboard shortcuts**) and its
+flanking corner chips (**Agents**, **Governance / ACSP**, **Headset Signer**,
+**People and roles** on the left; **Room**, **KPIs**, and **StatusSurface** on
+the right) are visible.
 
 | Key | Action |
 |---|---|
@@ -231,7 +236,7 @@ sent to the backend — a UI preference, not a settings path.
 ## Hydration model
 
 `coreSlice.ensureLoaded()` existed before the rebuild but nothing called it, so
-any of the ~140 fields outside the ~30 `ESSENTIAL_PATHS` read `undefined` on a
+most of the 244 manifest fields outside `ESSENTIAL_PATHS` read `undefined` on a
 cold `localStorage`. The rebuild wires it at every entry point instead of
 fetching everything at boot:
 
@@ -297,10 +302,11 @@ widgets — four sections:
   (`SpaceDriver.scan`), and the WebHID-unsupported / insecure-context guidance
   that used to live in the standalone `SpaceMouseStatus` banner (folded in here,
   so that banner is gone).
-- **Layout motion** — an *honest* morphing / settled readout. The server's
-  `settlementState` is unreliable (`kineticEnergy` reports `0.0` and `isSettled`
-  `true` even during visible motion), so the readout is derived from real inbound
-  position-frame throughput sampled from the WebSocket store, not from that field.
+- **Physics settlement & layout motion** — `StatusFlyout` (`physicsState.ts`) polls
+  `GET /api/graph/settlement` to show the server's authoritative **Physics**
+  settlement status (`running`, `settled`, `standing still`, `engineMissing`,
+  `engineFailed`) alongside the client-inferred **Layout** motion readout derived
+  from real inbound position-frame throughput.
 
 The heavy hooks (`useConstraintStats` polling, inferred-edges refresh, the
 motion sampler) live in `StatusFlyout` and mount only on expand, so nothing
@@ -366,58 +372,34 @@ shapes:
   predicate/direction and **additively merges** the returned nodes/edges into the
   live graph — no reload, no re-layout thrash. The typed client wrapper is
   `client/src/api/graphExpandApi.ts`. The same routes back the XR client's radial
-  expansion ([XR Architecture §5](xr-architecture.md)), so desktop and headset grow
+  expansion ([XR Architecture §4](xr-architecture.md)), so desktop and headset grow
   the graph through one contract.
 
-The visual **query builder** is the fourth canvas-level surface: node marks assemble
-triple patterns that `POST` to `/api/graph/query/pattern` (max 16 triples / 8
-variables); see [Client Architecture](client-architecture.md) and
-[reference/rest-api.md](../reference/rest-api.md).
+*(Note: the interactive visual triple-pattern **query builder** calling `POST /api/graph/query/pattern` and the **Fold ladder** calling `GET /api/graph/fold` are XR-only surfaces today — see [Building Graph Queries](../how-to/features/natural-language-queries.md) and [XR Architecture](xr-architecture.md).)*
 
 ## The XR HUD control centre
 
-The headset has its own control centre — not a port of the React overlay but a
-world-anchored, wand-operated equivalent rebuilt on the same "one control surface"
-thesis ([ADR-137](../archive/adr/ADR-137-xr-render-offload-and-runtime-quality-dials.md)
-discipline: zero per-frame GDScript). `xr-client/scripts/hud.gd` draws a single
-wand-grabbable quad whose SubViewport hosts a tabbed `Control` tree; a wand ray hit-
-tests the viewport exactly as it does the radial menu. It replaces a pre-redesign
-single-VBox that stacked 34 controls past the 640 px fold. The tab order
-(`hud.gd:155`) is **Graph / Query / Pins / Swarm / Session / Help**:
+The headset has its own world-anchored control centre (`xr-client/scripts/hud.gd` + `hud_ia.gd`, [ADR-2270](../adr/ADR-2270-the-headset-shows-six-places-mapped-to-the-shared-sections.md)), driven from the same desktop-generated `ia.json` manifest ([ADR-2189](../adr/ADR-2189-desktop-and-xr-menus-share-one-seven-section-information-architecture.md)) with zero per-frame GDScript. It organises controls into **six top-level places** (`Show · Find · Agents · Room · Layout · Settings`), each with a two-level rail (`<= 532 px` tall per page, buttons firing on press per [ADR-2033](../adr/ADR-2033-hud-buttons-fire-on-press.md)) and persistent top/bottom bars (**Back**, **Fit view**, **Mute**, **Legend**):
 
-| Tab | Role |
-|---|---|
-| **Graph** | Physics/layout controls and the six layout modes + node-type show/hide filters ([ADR-141](../archive/adr/ADR-141-constrained-layout-engine-programme.md)) |
-| **Query** | The in-graph visual query builder (triple-pattern marks → `/api/graph/query/pattern`) |
-| **Pins** | Pinned-node roster and pin/unpin controls |
-| **Swarm** | Agent-swarm roster with tap-to-teleport and the four status→dot colours (idle slate / working green / blocked amber-red / done cyan-white, `hud.gd:161`) — the HUD half of [ADR-140](../archive/adr/ADR-140-xr-agent-swarm-visualisation.md)'s embodied-swarm work |
-| **Session** | Room picker, mute, presence status |
-| **Help** | The "Vive Wand — Controls" controller cheat-sheet |
+| XR Place | Sub-pages | Desktop equivalent | Role |
+|---|---|---|---|
+| **Show** | `In view` · `Boxes` · `Colours` · `Labels & size` · `Legend` | Layers, Encode, Look | Populations, spatial volumes/splat merge, colour schemes, cluster hulls, quality filter, cycles, label budget |
+| **Find** | `By name` · `Memory` · `Query` | Explore | Name search, Memory cloud explorer, XR visual triple-pattern query builder (`POST /api/graph/query/pattern`) |
+| **Agents** | `Now` · `Options` | Agents & Governance | Embodied agent roster, blocked-agent badges, NIP-46 remote-signed governance decisions, server Agent Demo |
+| **Room** | *(single page)* | System (Room) | NIP-98 signed room status and desk/headset colleagues list |
+| **Layout** | `Arrange` · `Shape` · `Forces` | Layout | All 8 layout modes, Spread/Motion, **Rest when settled**, Fold L0–L3, Spheres/Planes/Radial rings, 8 semantic force groups (with shared-scope banner) |
+| **Settings** | `Comfort` · `Voice & beat` · `Server` · `Help` · `About` | System, Look | Comfort tunnel & reduced motion, Hold-to-Talk voice & beat sync, TLS TOFU cert pinning, live control cheat-sheet |
 
-Every control carries a minimum 56 px wand hit-target height (`BTN_H`). The Agents
-section of the *desktop* Control Center (`6`, above) and this XR Swarm tab are
-siblings: the desktop section owns agent look-and-feel *settings*
-(`visualisation.rendering.agentColors.*` / `graphTypeVisuals.agent.*`, including the
-action-beam radius/opacity fed to `TransientBeamsLayer` for the `0x23 AGENT_ACTION`
-beams), while the XR Swarm tab is a live *roster and teleport* surface. Full XR
-detail — embodiment, work beams, the RenderStore offload — is in
-[XR Architecture](xr-architecture.md).
+Full XR detail — spatial volumes, portals, dual-node grabs, bare hands, and the Rust `RenderStore` offload — lives in [XR Architecture](xr-architecture.md) and [Immersive XR Controls](../how-to/features/immersive-controls.md).
 
 ## See also
 
-- [XR Architecture](xr-architecture.md) — the immersive client, its tabbed HUD, and
-  the embodied agent-swarm work the Swarm tab surfaces.
-- [Client Architecture](client-architecture.md) — the renderer, WASM bridge, and
-  binary position pipeline this UI sits on top of; unchanged by this rebuild.
-- [Physics & GPU Engine](physics-gpu-engine.md) — what the Layout section's
-  fields actually drive on the GPU.
-- [Agent Control Surface](agent-control-surface.md) — the ACSP governance-panel
-  protocol, a separate concern from the client-side agent status/spawner surface
-  described here.
-- [ADR-129: Control Center Re-imagination](../archive/adr/ADR-129-control-center-reimagination.md)
-  — the governing decision for the desktop overlay.
-- [ADR-139: Immersive interaction adoption programme](../archive/adr/ADR-139-immersive-interaction-adoption-programme.md)
-  and [ADR-140: XR agent-swarm visualisation](../archive/adr/ADR-140-xr-agent-swarm-visualisation.md)
+- [VisionClaw Visualisation System](../visualisation/README.md) — unified desktop & XR feature hub.
+- [XR Architecture](xr-architecture.md) — the immersive client, its Six Places HUD, and embodied agent choreography.
+- [Client Architecture](client-architecture.md) — the overview-first renderer, columnar Explore layer, and V5 binary position pipeline.
+- [Physics & GPU Engine](physics-gpu-engine.md) — what the Layout section's fields actually drive on the GPU.
+- [Agent Control Surface](agent-control-surface.md) — the ACSP governance-panel protocol, a separate concern from the client-side agent status/spawner surface described here.
+- [ADR-2189: Seven-section shared IA](../adr/ADR-2189-desktop-and-xr-menus-share-one-seven-section-information-architecture.md) and [ADR-2270: Six XR places](../adr/ADR-2270-the-headset-shows-six-places-mapped-to-the-shared-sections.md)
   — the desktop trio and the XR HUD control centre (including the Swarm tab).
 - [ADR-141: Constrained-layout engine programme](../archive/adr/ADR-141-constrained-layout-engine-programme.md)
   — the layout modes the HUD Graph tab and the Layout section both drive.

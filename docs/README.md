@@ -35,10 +35,10 @@ The graph store is the embedded Oxigraph triple store backed by SQLite ([ADR-200
 | Layer | Facts |
 |-------|-------|
 | Backend | 428 Rust files (~178K LOC); 27 Actix actors (14 service + 13 GPU; +12 WebSocket session); 44 hexser handlers (19 directive + 25 query), no CQRS bus (ADR-089); 7 ports, 10 adapters; 19 workspace members (the root package and 18 crates) |
-| GPU physics | 82 CUDA `__global__` kernels across 9 `.cu` files (5,854 LOC); 17,147 nodes laid out live |
-| Client | 465 TypeScript/TSX files (422 non-test, ~103K LOC); 16 feature modules |
+| GPU physics | 56 CUDA `__global__` kernels across 6 `.cu` files (3,845 LOC); mandatory GPU compute (no CPU physics fallback); 212 B `SimParams` + 5 `__device__` globals |
+| Client | Desktop: 953 TypeScript/TSX files (574 non-test), 15 feature modules, Three.js `WebGPURenderer` (WebGL2 fallback); XR: Godot 4.8-beta2 + `godot-rust` + OpenXR (`gl_compatibility`, no bloom) |
 | Ontology | Whelk-rs OWL 2 EL + SHACL-lite + JSON-LD validation + PROV-O provenance (PRD-022); 7 read-only ontology tools |
-| Wire protocol | Full-snapshot V3 (52 B/node) / V5 (V3 body + 8-byte broadcast seq) — **delta encoding prohibited by design** (BROADCAST-001); clients tween to server targets |
+| Wire protocol | Full-snapshot V5 (`0x05`, 8-byte broadcast seq + 52 B V3 records) streamed in per-client acknowledged chunks ([ADR-2141](adr/ADR-2141-positions-are-streamed-per-client-until-acknowledged.md)) — **V4 delta encoding is retired** |
 | Decision record | 99 living ADR-2xxx records in [adr/](adr/README.md); the frozen legacy corpus under [archive/](archive/) holds 120 ADRs, 26 PRDs and 15 DDD context maps |
 
 ## Documentation map
@@ -47,15 +47,18 @@ Documentation follows the [Diátaxis](https://diataxis.fr/) framework — each q
 
 | Category | Purpose | Start here |
 |----------|---------|-----------|
+| **Visualisation System** | Unified hub for Desktop & Immersive XR — layouts, forces, GPU DAG, layering, clustering, colouring, filtering, sorting, single/dual-node interaction, pinning, multiple views, and shared rooms | [visualisation/](visualisation/README.md) |
 | Tutorials | Learning-oriented lessons that teach VisionClaw by doing | [tutorials/](tutorials/README.md) |
 | How-to | Task recipes for deployment, development, operations, and features | [how-to/](how-to/README.md) |
 | Explanation | Concepts and rationale — architecture, physics, ontology, security | [explanation/](explanation/system-overview.md) |
 | Reference | Exhaustive specifications — REST, WebSocket, binary protocol, schema, config | [reference/](reference/README.md) |
 | Decisions | Architecture Decision Records governing every major design choice | [adr/](adr/) |
+| Diagrams as code | Topical pointer to the citation-verified VisionFlow Mermaid corpus (`ET-18`, `VC-01`–`VC-72`) | [diagrams/](diagrams/README.md) |
 | Formal record (frozen) | Legacy Product Requirements and Domain-Driven Design context maps — rationale only, never authority | [archive/prd/](archive/prd/) · [archive/ddd/](archive/ddd/) |
 
 ### Entry points by audience
 
+- **Exploring the 3D & XR visualisation** — Start at the [Visualisation System Hub](visualisation/README.md), then explore [Desktop Navigation](how-to/navigation-guide.md), [Explore, Filtering & Sorting](how-to/features/filtering-nodes.md), [Visual Encoding, Colour & Clustering](how-to/features/visual-encoding-colour-and-clustering.md), [Layouts, Forces, Layering & GPU DAG](how-to/features/layout-forces-and-gpu-dag.md), [Interaction, Pinning, Views & Collaboration](how-to/features/interaction-pinning-and-collaboration.md), and [Immersive XR Controls](how-to/features/immersive-controls.md).
 - **New user** — Start with [What is VisionClaw?](tutorials/what-is-visionclaw.md), then [Installation](tutorials/installation.md), [Your first graph](tutorials/first-graph.md), and the [navigation guide](how-to/navigation-guide.md).
 - **Developer** — Building against the API: [REST API](reference/rest-api.md), [WebSocket protocol](reference/websocket-protocol.md), [Binary protocol](reference/binary-protocol.md). Understanding the internals: [System overview](explanation/system-overview.md), [Backend architecture](explanation/backend-architecture.md), [Client architecture](explanation/client-architecture.md), and [Physics & GPU engine](explanation/physics-gpu-engine.md). Contributing: [CONTRIBUTING](CONTRIBUTING.md) and the [development guide](how-to/development.md).
 - **Debugging and architecture audits** — [Tracing one agent write across seven layers](developer/tracing-one-write.md) (the command at each hop to find which layer dropped a request) and the [actor bypass inventory](developer/actor-bypass-inventory.md) (per-site recommendations for X-2; recommendations only, nothing deleted).

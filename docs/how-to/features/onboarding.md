@@ -10,7 +10,7 @@ updated-date: 2026-04-18
 
 This guide covers starting and restarting onboarding tours, understanding how step positioning and element highlighting work, and clearing persisted tour state.
 
-> **Status**: The onboarding overlay is currently disabled in production (`OnboardingEventHandler` and `OnboardingOverlay` are commented out in `OnboardingProvider.tsx`). The context and hooks are active — `startFlow()` can be called programmatically — but the automatic tour does not launch on first visit.
+> **Status**: The onboarding overlay is currently disabled in production (`OnboardingEventHandler` and `OnboardingOverlay` are commented out in `OnboardingProvider.tsx`). The context and hooks remain active — `startFlow()` can be called programmatically — but the automatic tour does not launch on first visit. Note also that the archived step definitions in `defaultFlows.ts` predate the seven-section Control Centre rail (for example referencing `.setting-control`, `[role="tablist"]`, and non-existent `Ctrl+Z` undo buttons) and would need refreshing before re-enabling.
 
 ---
 
@@ -140,8 +140,8 @@ When `target` is absent or the selector matches nothing, the tooltip centres on 
 
 | Key | Action |
 |-----|--------|
-| Shift+? | Open keyboard shortcuts reference (from `help-system` step and `help.keyboard` command) |
-| Ctrl+K / Cmd+K | Open command palette (demonstrated in `command-palette` step) |
+| `?` | Open keyboard shortcuts reference (`help.keyboard` command) |
+| `Ctrl+K` / `Cmd+K` | Open command palette (demonstrated in `command-palette` step) |
 
 ---
 
@@ -174,5 +174,6 @@ Both blocks are wrapped in a single `{/* Onboarding disabled - uncomment to re-e
 
 ## See Also
 
-- [Command Palette](command-palette.md) — Ctrl+K usage
-- [Navigation Guide](../navigation-guide.md) — graph interaction basics
+- [Command Palette](command-palette.md) — `Ctrl/Cmd+K` usage
+- [Desktop Navigation Guide](../navigation-guide.md) — current mouse, SpacePilot, and keyboard bindings
+- [VisionClaw Visualisation System](../../visualisation/README.md) — complete visualisation overview

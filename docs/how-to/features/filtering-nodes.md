@@ -1,340 +1,116 @@
 ---
-title: Client-Side Filtering Implementation
-description: The client-side filtering feature allows authenticated clients to filter which graph nodes are visible based on quality and authority scores stored in node metadata.
+title: Explore, Filtering, Sorting & Crossfiltering
+description: How to filter, sort, search, and crossfilter VisionClaw graphs using the client-side highlight mask, Explore drawer widgets, interactive Legend, relation dimming, and optional removal gates.
 category: how-to
-tags:
-  - tutorial
-  - api
-  - database
-  - backend
-updated-date: 2025-12-18
-difficulty-level: advanced
 ---
 
+# Explore, Filtering, Sorting & Crossfiltering
 
-# Client-Side Filtering Implementation
+> [VisionClaw Docs](../../README.md) · [Visualisation System](../../visualisation/README.md) · [How-To Guides](../README.md) · Features
 
-## Overview
+VisionClaw's desktop exploration layer follows an **overview-first, grey-out-by-default** contract ([ADR-2183](../../adr/ADR-2183-interactive-filters-grey-out-through-a-highlight-mask.md), [ADR-2185](../../adr/ADR-2185-linked-timeline-histogram-and-search-widgets-write-the-highlight-mask.md)). Interactive filters keep the whole graph in place for spatial context and dim non-matching nodes through a per-node **highlight mask**, rather than popping nodes out of the layout or interrupting colleagues.
 
-The client-side filtering feature allows authenticated clients to filter which graph nodes are visible based on quality and authority scores stored in node metadata.
+- **Desktop path:** Press `/` (or click **Explore** in the bottom dock) to open the right-hand **Explore** drawer; press `2` for **Explore › Filters** settings; click **Legend** in the dock for legend click-to-filter and relation dimming.
+- **XR path:** Open **Show › Colours** for the quality filter (`< 0.4` greyed via Rust `HighlightMask`), **Show › In view** for population toggles, and **Find** (`By name`, `Memory`, `Query`) for search and pattern queries.
 
-## Architecture
+---
 
-### Components
-
-1. **ClientFilter** (`src/actors/client_coordinator_actor.rs`)
-   - Per-client filter configuration
-   - Stores threshold settings and filtered node IDs
-   - Persisted to the SQLite settings store for authenticated users (ADR-2004)
-
-2. **Filter Logic** (`src/actors/client_filter.rs`)
-   - `recompute_filtered_nodes()` - Main filtering function
-   - `node_passes_filter()` - Helper for individual node checks
-
-3. **Integration Points**
-   - Client authentication: Load saved filter
-   - Filter updates: Recompute when client changes settings
-   - Position broadcasts: Apply filter before sending to client
-
-## Data Flow
+## How crossfiltering and the highlight mask work
 
 ```mermaid
-flowchart TD
-    A["Client Auth"] -->|Load filter from settings store| B["Recompute Filtered Nodes"]
-    B -->|Fetch GraphData with metadata| C["ClientFilter.filtered_node_ids\n(HashSet&lt;u32&gt;)"]
-    C --> D["Position Broadcast"]
-    D -->|Only send nodes in filtered_node_ids| E["Client"]
+flowchart LR
+    subgraph SOURCES["Filter & Emphasis Sources"]
+        S1["Explore Search (200 ms debounce)"]
+        S2["Timeline Brush (36 bins: last_commit / last_modified)"]
+        S3["Histogram Brush (20 bins: any numeric column)"]
+        S4["Category Multi-Select (domain, community, type, ...)"]
+        S5["GraphLegend Click / Shift-Click & Relation Dimming"]
+        S6["nodeFilter Settings (quality, authority, minConnections, minMaturity)"]
+        S7["Canvas Selection (node + neighbours)"]
+    end
+
+    SOURCES --> MASK["Per-Node highlightMask<br/>SELECTED · HOVERED · SEARCH_HIT · FILTERED_OUT<br/>FOCUS_NEIGHBOUR · PATH · RECEDED"]
+    MASK -->|"Default (hideFiltered = false)"| GREY["Grey Out Non-Matching Nodes<br/>greyoutOpacity 0.1, greyoutMix 0.65<br/>Kept as sprites, sink in depth, no labels"]
+    MASK -->|"Opt-in (hideFiltered = true)"| HIDE["Hide Filtered Nodes Locally<br/>Explore > Filters > Hide filtered nodes"]
+    MASK --> TABLE["Sortable ResultsTable (5 columns)<br/>Virtualised grid + RFC 4180 CSV export"]
+    S7 -.->|"Bidirectional crossfilter"| S2
+    S7 -.->|"Scopes bar charts (not ResultsTable)"| S3
+    S7 -.-> S4
 ```
-
-## Filter Criteria
-
-### Metadata Fields
-
-Nodes store quality metrics in metadata:
-```rust
-pub struct Metadata {
-    pub quality_score: Option<f64>,    // 0.0-1.0
-    pub authority_score: Option<f64>,  // 0.0-1.0
-    // ... other fields
-}
-```
-
-### Filter Configuration
-
-```rust
-pub struct ClientFilter {
-    pub enabled: bool,
-    pub quality_threshold: f64,        // Default: 0.7
-    pub authority_threshold: f64,      // Default: 0.5
-    pub filter_by_quality: bool,       // Default: true
-    pub filter_by_authority: bool,     // Default: false
-    pub filter_mode: FilterMode,       // And/Or
-    pub max_nodes: Option<usize>,      // Default: Some(10000)
-    pub filtered_node_ids: HashSet<u32>, // Computed
-}
-```
-
-### Filter Modes
-
-- **And Mode**: Node must pass BOTH quality AND authority thresholds
-- **Or Mode**: Node must pass EITHER quality OR authority threshold
-
-## Implementation
-
-### Filtering Algorithm
-
-```rust
-pub fn recompute_filtered_nodes(
-    filter: &mut ClientFilter,
-    graph_data: &GraphData
-) {
-    filter.filtered_node_ids.clear();
-
-    if !filter.enabled {
-        // All nodes visible
-        for node in &graph_data.nodes {
-            filter.filtered_node_ids.insert(node.id);
-        }
-        return;
-    }
-
-    let mut candidates = Vec::new();
-
-    for node in &graph_data.nodes {
-        let metadata = graph_data.metadata.get(&node.metadata_id);
-
-        let quality = metadata
-            .and_then(|m| m.quality_score)
-            .unwrap_or(0.5);
-
-        let authority = metadata
-            .and_then(|m| m.authority_score)
-            .unwrap_or(0.5);
-
-        let passes_quality = !filter.filter_by_quality
-            || quality >= filter.quality_threshold;
-        let passes_authority = !filter.filter_by_authority
-            || authority >= filter.authority_threshold;
-
-        let passes = match filter.filter_mode {
-            FilterMode::And => passes_quality && passes_authority,
-            FilterMode::Or => passes_quality || passes_authority,
-        };
-
-        if passes {
-            candidates.push((node.id, quality, authority));
-        }
-    }
-
-    // Apply max_nodes limit
-    if let Some(max) = filter.max_nodes {
-        if candidates.len() > max {
-            // Sort by combined score (quality * authority) DESC
-            candidates.sort_by(|a, b| {
-                let score_a = a.1 * a.2;
-                let score_b = b.1 * b.2;
-                score_b.partial_cmp(&score_a)
-                    .unwrap_or(std::cmp::Ordering::Equal)
-            });
-            candidates.truncate(max);
-        }
-    }
-
-    for (node_id, _, _) in candidates {
-        filter.filtered_node_ids.insert(node_id);
-    }
-}
-```
-
-## WebSocket Protocol
-
-### Client Authentication
-
-```json
-{
-  "type": "authenticate",
-  "token": "session_token",
-  "pubkey": "nostr_pubkey"
-}
-```
-
-Response:
-```json
-{
-  "type": "authenticate_success",
-  "pubkey": "nostr_pubkey",
-  "is_power_user": false
-}
-```
-
-### Filter Update
-
-```json
-{
-  "type": "filter_update",
-  "filter": {
-    "enabled": true,
-    "quality_threshold": 0.8,
-    "authority_threshold": 0.7,
-    "filter_by_quality": true,
-    "filter_by_authority": true,
-    "filter_mode": "and",
-    "max_nodes": 5000
-  }
-}
-```
-
-Response:
-```json
-{
-  "type": "filter_update_success",
-  "enabled": true,
-  "timestamp": 1234567890
-}
-```
-
-## Call Points
-
-### 1. Client Authentication Handler
-
-When a client authenticates:
-```rust
-impl Handler<AuthenticateClient> for ClientCoordinatorActor {
-    fn handle(&mut self, msg: AuthenticateClient, ctx: &mut Self::Context) {
-        // ... set client.pubkey, client.is_power_user
-
-        // Load saved filter from the settings store (SqliteSettingsRepository)
-
-        // Recompute if filter enabled
-        if client.filter.enabled {
-            // Fetch graph data and recompute
-        }
-    }
-}
-```
-
-### 2. Filter Update Handler
-
-When a client updates their filter:
-```rust
-impl Handler<UpdateClientFilter> for ClientCoordinatorActor {
-    fn handle(&mut self, msg: UpdateClientFilter, ctx: &mut Self::Context) {
-        // Update filter settings
-        client.filter.enabled = msg.enabled;
-        client.filter.quality_threshold = msg.quality_threshold;
-        // ... etc
-
-        // Recompute filtered nodes with new settings
-        recompute_filtered_nodes(&mut client.filter, &graph_data);
-
-        // Save to the settings store (SqliteSettingsRepository)
-    }
-}
-```
-
-### 3. Position Broadcasting
-
-When broadcasting positions:
-```rust
-pub fn broadcast_with_filter(&self, positions: &[BinaryNodeDataClient]) {
-    for (_, client_state) in &self.clients {
-        let filtered_positions = if client_state.filter.enabled {
-            positions.iter()
-                .filter(|pos| client_state.filter
-                    .filtered_node_ids.contains(&pos.node_id))
-                .copied()
-                .collect::<Vec<_>>()
-        } else {
-            positions.to_vec()
-        };
-
-        if !filtered_positions.is_empty() {
-            let binary_data = self.serialize_positions(&filtered_positions);
-            client_state.addr.do_send(SendToClientBinary(binary_data));
-        }
-    }
-}
-```
-
-## Default Values
-
-Nodes without metadata receive default scores:
-- **quality_score**: `0.5`
-- **authority_score**: `0.5`
-
-This ensures nodes without explicit scores are treated neutrally.
-
-## Testing
-
-Tests are located in `src/actors/client_filter.rs`:
-
-- `test_filter_disabled_shows_all` - Filter off shows all nodes
-- `test_filter_by_quality_only` - Quality-only filtering
-- `test_filter_by_authority_only` - Authority-only filtering
-- `test_filter_and_mode` - AND mode requires both thresholds
-- `test_filter_or_mode` - OR mode requires either threshold
-- `test_max_nodes_limit` - Truncation by max_nodes
-- `test_default_values_for_missing_metadata` - Default score handling
-
-Run tests:
-```bash
-cargo test --lib client_filter
-```
-
-## Example Usage
-
-### Power User Filtering High-Quality Content
-
-```json
-{
-  "enabled": true,
-  "quality_threshold": 0.9,
-  "authority_threshold": 0.8,
-  "filter_by_quality": true,
-  "filter_by_authority": true,
-  "filter_mode": "and",
-  "max_nodes": 1000
-}
-```
-
-Result: Shows top 1000 nodes with quality ≥ 0.9 AND authority ≥ 0.8
-
-### Basic User Filtering by Quality
-
-```json
-{
-  "enabled": true,
-  "quality_threshold": 0.7,
-  "filter_by_quality": true,
-  "filter_by_authority": false,
-  "filter_mode": "or",
-  "max_nodes": 10000
-}
-```
-
-Result: Shows up to 10,000 nodes with quality ≥ 0.7
-
-## Performance Considerations
-
-- Recomputation is O(n) where n = total nodes
-- Triggered only on filter changes and authentication
-- Uses HashSet for O(1) lookup during broadcasts
-- Max_nodes sorting is O(n log n) but only on filtered candidates
 
 ---
 
-## Related Documentation
+## Using the Explore drawer (`/` hotkey)
 
-- [Per-User Settings Implementation](auth-user-settings.md)
+Press `/` to open the right-hand **Explore** tab and jump directly into the search input. The header shows **`lit of eligible`** matching nodes and a **Clear filters (N)** button whenever any filter is active.
 
-- [Nostr Authentication Implementation](nostr-auth.md)
-- [XR Architecture](../../explanation/xr-architecture.md)
-- [Multi-Agent Docker Environment - Complete Documentation](../deployment.md)
+### 1. Text search and sortable Results table
 
-## Future Enhancements
+- **Search:** Matches across `label`, `tags`, and `definition` (200 ms debounce). Press `ArrowDown` to move focus straight into the results table; press `Esc` to clear.
+- **Sortable `ResultsTable`:** A virtualised, keyboard-navigable grid (`↑`/`↓`, `PageUp`/`PageDown`, `Home`/`End`, `Enter` to fly to and select). Click column headers to sort ascending or descending by:
+  - **Name** (`label`)
+  - **Type** (`type`)
+  - **Domain** (`domain`)
+  - **Maturity** (`maturity`)
+  - **Links** (`degree`, **default descending** so hubs appear at the top)
+- **Export CSV:** Downloads the currently filtered rows as an RFC 4180 UTF-8 BOM CSV (`id, label, type, domain, community, links, maturity, quality_score`) with spreadsheet formula-injection neutralisation.
+- **Returning from a node:** Clicking a result opens the **Node** tab; click **Back to results** at the top of the drawer to return to your filtered list.
 
-1. **Incremental Updates**: Only recompute when graph data changes
-2. **Filter Presets**: Power users can create named filter presets
-3. **Additional Metrics**: Filter by recency, connectivity, domain
-4. **Client-Side Caching**: Send filter rules to client for local filtering
-5. **Analytics**: Track which filters are most commonly used
+### 2. Linked crossfilter widgets
+
+Every widget below reads the same 25-column (+ derived `degree`) client node table and writes its own clause into `highlightMask`:
+
+- **Timeline widget:** 36-bin brushable bar chart over `last_commit` (or `last_modified`, displaying an explicit *"No time data"* notice if absent). Click, drag, Shift-click, or use keyboard arrows to brush a contiguous time range; press `Esc` or click the single selected bin to clear.
+- **Histogram widget:** 20-bin brushable bar chart with a column picker covering every populated numeric column (`centrality`, `anomaly`, `quality_score`, `wikilink_count`, `file_size`, `change_count`, `degree`).
+- **Category widget:** Horizontal bar chart over categorical and boolean columns (defaults to `domain`; shows grounded server community names when set to `community`). Click rows to toggle multi-select; starts at 12 rows with **+N more** (+50) and **Show fewer**.
+- **Bidirectional canvas selection:** Selecting a node on the 3D canvas scopes the Timeline, Histogram, and Category bars to that node and its neighbours (with a banner in the Explore header), while leaving `ResultsTable` unfiltered by selection so you can keep stepping through matches.
+
+---
+
+## Filtering from the interactive Legend
+
+Click **Legend** in the bottom dock (`GraphLegend`, bottom-right — automatically shifts clear of the right drawer and corner chips):
+
+- **Hover / focus a categorical swatch:** Previews matching nodes on the canvas (`HIGHLIGHT_SEARCH_HIT`).
+- **Click a row:** Isolates that category via grey-out (`filter:explore:legend`).
+- **Shift-click additional rows:** Multi-selects several categories at once. Lists fold past 5 swatches while keeping active picks pinned and displaying a colour strip.
+- **Relations section:** Lists edge types present in the graph (folds past 3). Click any relation type to dim or restore its overview edges (`relationVisibility`) without hiding nodes.
+
+---
+
+## Quality, authority, maturity & connectivity filters (`Explore › Filters`)
+
+Open Settings section `2` (**Explore › Filters**) to configure structured `nodeFilter` rules:
+
+| Setting | Default | Behaviour |
+|---|---|---|
+| `nodeFilter.enabled` | `false` | Master switch for structured filter predicates |
+| `nodeFilter.filterByQuality` / `qualityThreshold` | `true` / `0.4` | Keeps nodes with `quality_score >= threshold` |
+| `nodeFilter.filterByAuthority` / `authorityThreshold` | `false` / `0.5` | Keeps nodes with `authority_score >= threshold` |
+| `nodeFilter.filterMode` | `'or'` | `'or'` or `'and'` — **only enabled predicates combine** |
+| `nodeFilter.minConnections` | `0` | Minimum node degree (links) |
+| `nodeFilter.minMaturity` | `'off'` | Minimum maturity stage |
+| `nodeFilter.includeLinkedPages` | `false` | When `false`, excludes unauthored `linked_page` stubs (mirrors server scope) |
+
+> [!IMPORTANT]
+> **Unscored nodes are neutral:** Nodes without a stored quality or authority score pass the corresponding predicate cleanly — they are **not** assigned a synthetic `0.5` score.
+
+### Grey-out versus removal
+
+Interactive filters grey out non-matching nodes (`greyoutOpacity: 0.1`, `greyoutMix: 0.65`) and drop their labels while keeping spatial structure visible. Two explicit opt-ins remove filtered nodes instead:
+
+1. **Client-side removal (`Explore › Filters › Hide filtered nodes`, `visualisation.graphView.explore.hideFiltered`, default `false`):** Hides any node currently greyed out by any Explore, Legend, or `nodeFilter` rule.
+2. **Server-side removal (`nodeFilter.serverRemove`, default `false`, plus `nodeFilter.maxNodes`, default `0` = no cap):** Opts the desktop client into server-side thinning (`src/actors/client_filter.rs`), keeping the highest-quality authored pages first (unscored last), then highest degree.
+
+### Colleague filter safety (`sharedFilterOffer`)
+
+If a colleague updates shared `nodeFilter` settings, VisionClaw does **not** alter your canvas behind your back. A 30-second toast appears (*"A colleague changed the shared filter — Your view has not changed"*) with an **Apply** button if you choose to adopt it.
+
+---
+
+## See also
+
+- **Next guides:** [Visual Encoding, Colour & Clustering](visual-encoding-colour-and-clustering.md) · [Desktop Navigation Guide](../navigation-guide.md) · [Layouts, Forces, Layering & GPU DAG](layout-forces-and-gpu-dag.md)
+- **Deep dives:** [Client Architecture](../../explanation/client-architecture.md) · [Control Centre](../../explanation/control-center.md)
+- **Visualisation Hub:** [VisionClaw Visualisation System](../../visualisation/README.md)
+- **VisionFlow diagrams:** [VC-56 Client Explore Layer](https://github.com/DreamLab-AI/VisionFlow/blob/main/docs/diagrams/visionclaw/56-client-explore-layer.md) · [VC-61 Reasoner & Node Thinning Switches](https://github.com/DreamLab-AI/VisionFlow/blob/main/docs/diagrams/visionclaw/61-reasoner-and-node-thinning-switches.md) · [VC-70 Overview Adaptation, Hulls & Hops](https://github.com/DreamLab-AI/VisionFlow/blob/main/docs/diagrams/visionclaw/70-overview-adaptation-hulls-and-hops.md)
