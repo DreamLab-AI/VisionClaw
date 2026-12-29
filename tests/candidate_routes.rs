@@ -2136,10 +2136,17 @@ impl std::io::Write for Lines {
     }
 }
 
+/// What the server logs when the corpus of the questions cannot be listed.
+const NOT_LISTED: &str = "Co-analysis: the corpus could not be listed";
+
 impl Lines {
-    fn take(&self) -> BTreeSet<String> {
+    fn text(&self) -> String {
         let text = std::mem::take(&mut *self.0.lock().unwrap());
-        let text = String::from_utf8(text).unwrap();
+        String::from_utf8(text).unwrap()
+    }
+
+    fn take(&self) -> BTreeSet<String> {
+        let text = self.text();
         let by_itself = |line: &&str| OF_THE_GRAPH.iter().any(|said| line.contains(said));
         let lines = text.lines().filter(|line| !by_itself(line));
         lines.map(str::to_string).collect()
@@ -2211,7 +2218,7 @@ async fn the_log_does_not_tell_that_a_question_is_shown() {
     let (github, asked_of_github) = github_out_of_reach().await;
     assert!(w.vault.github.set(github).is_ok());
     let (id, candidate) = kettle();
-    w.load(&bundle("g1", true, vec![candidate])).await;
+    w.load(&bundle("g1", true, vec![candidate.clone()])).await;
     let shower = w.enter(OPEN_ROOM, &w.editor).await;
     let told = w.enter(OPEN_ROOM, &w.admin).await;
     let viewer = w.enter(OPEN_ROOM, &someone(UserRole::Viewer).await).await;
@@ -2250,4 +2257,28 @@ async fn the_log_does_not_tell_that_a_question_is_shown() {
         control.iter().any(|line| line.contains("Kettle.md")),
         "{control:?}"
     );
+
+    // A corpus that cannot be listed is logged once, in the same words whether somebody reads a
+    // question or shows one.
+    let mut said = Vec::new();
+    for shows in [false, true] {
+        let w = world().await;
+        w.load(&bundle("g1", true, vec![candidate.clone()])).await;
+        w.vault.away.store(true, Ordering::SeqCst);
+        lines.text();
+        for _ in 0..3 {
+            if shows {
+                assert_eq!(w.told_of(&id, &[&w.editor]).await, [false]);
+            } else {
+                let reply = w.get(&format!("/api/candidates/{id}"), &w.editor).await;
+                reply.is(503, "unavailable");
+            }
+        }
+        let text = lines.text();
+        let of_it = text.lines().filter(|line| line.contains(NOT_LISTED));
+        said.push(of_it.map(str::to_string).collect::<Vec<_>>());
+    }
+    assert_eq!(said[0].len(), 1, "{said:?}");
+    assert!(said[0][0].contains("WARN"), "{said:?}");
+    assert_eq!(said[0], said[1]);
 }
