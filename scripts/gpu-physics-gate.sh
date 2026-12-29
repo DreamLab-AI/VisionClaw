@@ -5,7 +5,8 @@
 #   1. cargo fmt --all --check
 #   2. the CPU-only crates exactly as .github/workflows/ci.yml runs them (build, clippy, test,
 #      and the hermetic integration-test targets)
-#   3. visionclaw-server: the full lib test suite, the buffer-registry tests, and the GPU
+#   3. visionclaw-server: the full lib test suite, the erasure and co-analysis tests, the
+#      buffer-registry tests, and the GPU
 #      buffer-lifecycle / SSSP tests under compute-sanitizer memcheck (0 errors required)
 #   4. the first engine of a process, and the force-kernel golden harness (crates/visionclaw-gpu/tests/force_kernel_baseline)
 #   5. clippy on visionclaw-server, failing if the warning count rises above main's
@@ -38,6 +39,7 @@ CPU_CRATES=(
   -p visionclaw-contracts -p visionclaw-domain -p visionclaw-protocol -p visionclaw-adapters
   -p visionclaw-ontology -p visionclaw-actors -p visionclaw-xr-presence
   -p visionclaw-analytics-oracle -p vault-core -p vault -p visionclaw-backup
+  -p visionclaw-candidate
 )
 
 # Minimum tests each GPU step must actually execute. Every one must print its device line
@@ -90,6 +92,10 @@ cargo test -p visionclaw-integration-tests \
 
 step "visionclaw-server: lib tests (includes the CPU-only buffer-registry tests)"
 cargo test --lib -- --test-threads=8
+
+step "visionclaw-server: what a sync erases, and the co-analysis routes (ADR-2279 to ADR-2281)"
+cargo test --test candidate_erasure --test an_incomplete_listing_removes_nothing \
+  --test candidate_routes --test co_analysis_flag
 
 step "visionclaw-server: GPU buffer-lifecycle and SSSP tests under compute-sanitizer memcheck"
 lib_test=$(cargo test --lib --no-run --message-format=json 2>/dev/null \
