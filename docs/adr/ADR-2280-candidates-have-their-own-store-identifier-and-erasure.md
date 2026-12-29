@@ -76,7 +76,9 @@ change nothing, keep no text and must vanish with their pages. The share store (
    Admin loads it through ADR-2281. That request's NIP-98 signature covers the body, so it is signed by the person who
    loads it and no signature format of our own is needed. Loading is all or nothing, and loading it twice changes
    nothing. The file is `{"digest", "content"}`. The digest is over the text of `content` as it stands in the file, so
-   the file is passed on byte for byte. One bundle holds one method.
+   the file is passed on byte for byte. One bundle holds one method. A run over several kinds has one name for all that
+   took part, such as `KW+conflict-rule+step-rule+unexpected-rule`. A load replaces what the same name found before, so
+   a run over other kinds, which has another name, leaves those candidates in place.
 7. **Checked again on loading.** The server refuses a wrong digest, an unknown schema or kind, or free text. It leaves
    out a candidate that names, anywhere, something that is not a known public page: a page that is not public now, or a
    sentence in the place of a name. That is decided before the first write, and the Admin is told only that the load is
@@ -145,3 +147,9 @@ shared crate, the store, `candidate_passages.rs`, the end of the sync and `scrip
 were changed with the code. The tests named above were run, with new ones for a page or row that cannot be read, a
 changed list of symmetric relations and the tables of the restore check; `tests/candidate_request_log.rs` is for the
 logs.
+
+**All five kinds, 29 December 2026.** `coanalysis bundle` takes several kinds in one run and makes all five: missing
+links and open chains by a simple method, and conflicting evidence, missing steps and unexpected links by a rule each
+(ADR-2275, Verification). Point 6 says how such a run is named. No shared type, table or reply changed.
+`tests/fixtures/candidate-bundle.json` holds four candidates of each kind, and the store's test loads it and reads each
+question back.
