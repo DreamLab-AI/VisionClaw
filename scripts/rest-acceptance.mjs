@@ -19,6 +19,8 @@
 //   --pubkey P          for a session that needs it
 //   --settle-s S        how long the layout may take to come to rest (default 600: a reset begins
 //                       from random places)
+//   --speed-limit V     autoPause.equilibriumVelocityThreshold for this run; 10 is as good as none, which
+//                       is the control for the dropped node in a graph of some thousand nodes
 //   --ws-module PATH    path to the `ws` package (default: client/node_modules/ws)
 //
 // Exit code 0 = every check passed, 1 = a check failed, 2 = could not run.
@@ -32,7 +34,7 @@ import { distance } from './lib/shared-motion.mjs';
 
 const text = { type: 'string' };
 const { values: args } = parseArgs({
-  options: { url: text, token: text, pubkey: text, 'ws-module': text, 'settle-s': { ...text, default: '600' } },
+  options: { url: text, token: text, pubkey: text, 'ws-module': text, 'speed-limit': text, 'settle-s': { ...text, default: '600' } },
 });
 if (!args.url || !args.token) {
   console.error('usage: rest-acceptance.mjs --url http://HOST:PORT --token T [options]  (see the header)');
@@ -119,6 +121,9 @@ try {
 
   // 1 and 2.
   const A = await join('first');
+  if (args['speed-limit']) {
+    await call('PUT', '/api/settings/physics', { autoPause: { equilibriumVelocityThreshold: Number(args['speed-limit']) } });
+  }
   await rest(true);
   await comesToRest('at first');
   const B = await join('second');
@@ -174,8 +179,11 @@ try {
   await sleep(1000);
   check('a pin starts it', !(await state()).rests, 'running a second later');
   await comesToRest('after a pin was set and taken off');
-  const further = distance(A.pos.get(leaf), places.get(leaf));
-  check('the dropped node had come home before it rested', further < 3, `it went ${further.toFixed(2)} further, ${distance(places.get(leaf), a.at).toFixed(1)} from where it was dropped`);
+  // A large graph creeps on as a whole for long after it has settled, so it is held against the others.
+  const went = (id) => distance(A.pos.get(id), places.get(id));
+  const furthest = Math.max(...shared.filter((id) => id !== leaf).map(went));
+  check('the dropped node had come home before it rested', went(leaf) <= Math.max(1, furthest),
+    `it went ${went(leaf).toFixed(2)} further, any other at most ${furthest.toFixed(2)}; ${distance(places.get(leaf), a.at).toFixed(1)} from where it was dropped`);
 
   // 5. Both at once, and one connection drops.
   a = new Hand(A, hub);

@@ -135,7 +135,7 @@ visualisation:
           numericalInstabilityThreshold: 0.001
         autoPause:
           enabled: false
-          equilibriumVelocityThreshold: 0.1
+          equilibriumVelocityThreshold: 1.0
           equilibriumCheckFrames: 30
           equilibriumEnergyThreshold: 0.01
           pauseOnEquilibrium: true
@@ -267,7 +267,7 @@ visualisation:
           numericalInstabilityThreshold: 0.001
         autoPause:
           enabled: false
-          equilibriumVelocityThreshold: 0.05
+          equilibriumVelocityThreshold: 1.0
           equilibriumCheckFrames: 60
           equilibriumEnergyThreshold: 0.005
           pauseOnEquilibrium: true

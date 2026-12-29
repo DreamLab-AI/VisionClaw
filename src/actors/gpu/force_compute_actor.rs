@@ -8311,8 +8311,8 @@ mod wake_tests {
         let at = |step: u32| {
             let shake = if step % 2 == 0 { 0.005 } else { -0.005 };
             let (tremble, home) = (Vec3::X * shake, Vec3::Y * step as f32 * 0.02);
-            // Both velocities are above the threshold of 0.1.
-            [(1, tremble, Vec3::X * 0.6), (2, home, Vec3::Y * 1.25)]
+            // Their speeds do not differ.
+            [(1, tremble, Vec3::X * 1.25), (2, home, Vec3::Y * 1.25)]
         };
         let mut both = Travel::default();
         let mut trembling = Travel::default();
