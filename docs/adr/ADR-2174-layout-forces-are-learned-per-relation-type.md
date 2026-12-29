@@ -102,6 +102,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - **`7e3f4b48e`, two semantic kernels and unused code (`d65045a6e`; 2026-12-28).** `semantic_forces.cu` holds the weight of an attribute spring between 0 and 1 and makes a repelling link push whatever the sign of its stored strength; `execution.rs` passes a null compute mask and `physics_config.rs` lost an unused type. These are changes to existing hand-set forces, not an integration of learned ones: no learned stiffness, rest length, offset, `SimParams` field or wire frame came with them. The clauses hold; the line numbers cited under Context have moved a little.
 - **`49bc08afa`, the box of a graph and quieter logs (read 2026-12-28).** `execution.rs`: messages that repeat while the layout runs moved from `info` to `debug`; nothing else changed. The clauses hold as before.
 - **`d77d26b63`, a settled layout rests (read 2026-12-29).** `physics_config.rs`: "Rest when settled" is on by default, and a stored document without `autoPause` gets the shipped settings; the limit on how fast a node may still get away is 1.0; no force changed. The clauses hold as before.
+- **Count corrected (read on 2026-12-29).** The registry has 44 entries, not the 46 of the 2026-11-20 amendment (see ADR-2176). Nothing here rests on the number.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 
