@@ -26,9 +26,10 @@ use crate::services::corpus_source::{CorpusPage, CorpusSource};
 /// is public is read from the file every time.
 const LISTING_KEPT: Duration = Duration::from_secs(30);
 
-/// How old a listing may be before whoever uses it has the next one made meanwhile. So while
-/// somebody goes on asking, as a room does that is shown a question, nobody waits for a listing that
-/// takes less than the rest of [`LISTING_KEPT`]. None is used for longer than that all the same.
+/// How old a listing may be before a room that is shown a question has the next one made meanwhile.
+/// So while it goes on asking, it does not wait for a listing that takes less than the rest of
+/// [`LISTING_KEPT`]. None is used for longer than that all the same. A request does not do this: its
+/// answer would be there before the listing ends, and a page moved just after it would be missed.
 const LISTING_RENEWED: Duration = Duration::from_secs(15);
 
 /// How many files are fetched at the same time, as many as a sync does.
@@ -106,12 +107,12 @@ impl PresentCorpus {
         }
     }
 
-    /// Wait until there is a listing to go by.
+    /// Wait until there is a listing to go by, for [`Self::public_pages_as_listed`].
     ///
     /// # Errors
     /// [`CorpusUnreadable`] if the corpus cannot be listed.
     pub async fn be_listed(&self) -> Result<(), CorpusUnreadable> {
-        self.listing().await.map(|_| ())
+        self.listing(true).await.map(|_| ())
     }
 
     /// Those of `names` that are pages of the corpus and public in it now. A name that is left
@@ -128,14 +129,14 @@ impl PresentCorpus {
         if names.is_empty() {
             return Ok(HashMap::new());
         }
-        let (listing, kept) = self.listing().await?;
+        let (listing, kept) = self.listing(false).await?;
         let (public, all_read) = self.read_all(names, &listing).await;
         if all_read || !kept {
             return Ok(public);
         }
         // A listing kept from before may have a file that is gone, or a corpus that is out of reach.
         held(&self.listings).kept = None;
-        let (listing, _) = self.listing().await?;
+        let (listing, _) = self.listing(false).await?;
         Ok(self.read_all(names, &listing).await.0)
     }
 
@@ -149,7 +150,7 @@ impl PresentCorpus {
         &self,
         names: &BTreeSet<PageName>,
     ) -> Result<HashMap<PageName, PresentPage>, CorpusUnreadable> {
-        let (listing, _) = self.listing().await?;
+        let (listing, _) = self.listing(true).await?;
         Ok(self.read_all(names, &listing).await.0)
     }
 
@@ -216,15 +217,16 @@ impl PresentCorpus {
     /// The listing, and whether it is one from before.
     ///
     /// One listing is made at a time, and it is finished and kept also if nobody waits any more:
-    /// a corpus that takes long to list would otherwise never have been listed.
-    async fn listing(&self) -> Result<(Arc<Listing>, bool), CorpusUnreadable> {
+    /// a corpus that takes long to list would otherwise never have been listed. To `renew` is to have
+    /// the next one made while the kept one serves, from [`LISTING_RENEWED`] on.
+    async fn listing(&self, renew: bool) -> Result<(Arc<Listing>, bool), CorpusUnreadable> {
         let making = {
             let mut listings = held(&self.listings);
             let kept = listings.kept.as_ref();
             let kept = kept.filter(|(at, _)| at.elapsed() < LISTING_KEPT);
             let kept = kept.map(|(at, listing)| (at.elapsed(), listing.clone()));
             let making = match (&kept, &listings.making) {
-                (Some((age, _)), None) if *age < LISTING_RENEWED => None,
+                (Some((age, _)), _) if !renew || *age < LISTING_RENEWED => None,
                 // One that has ended in a panic still stands there.
                 (_, Some(making)) if making.peek().is_none() => Some(making.clone()),
                 _ => {
@@ -441,6 +443,10 @@ mod tests {
             kept.0 = Instant::now().checked_sub(by).unwrap();
         };
         aged(LISTING_RENEWED);
+        // Not for a request, whose answer would be there before the listing ends: what is moved
+        // just then would be missed for as long as the listing is kept.
+        assert_eq!(corpus.public_pages(&asked).await.unwrap().len(), 1);
+        assert!(held(&corpus.listings).making.is_none());
         for _ in 0..3 {
             let found = short().await.expect("the older one serves").unwrap();
             assert_eq!(found.len(), 1);

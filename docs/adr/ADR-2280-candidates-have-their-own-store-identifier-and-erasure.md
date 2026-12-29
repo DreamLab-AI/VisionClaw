@@ -162,7 +162,7 @@ links and open chains by a simple method, and conflicting evidence, missing step
 question back.
 
 Read again at `6990f052c` on 29 December 2026, after the review of rooms: `candidate_passages.rs` makes one listing at a time for everybody
-who waits, finishes and keeps it also when nobody waits any more, renews it from 15 s on, still uses none for longer than 30 s, and logs
+who waits, finishes and keeps it also when nobody waits any more, renews it from 15 s on for a room that asks, still uses none for longer than 30 s, and logs
 nothing of it; `candidate_sight.rs` can answer for some pages only, with the same rule; `codes.rs` has one more sentence for a room.
 Point 6 says what the bundle command prints now. The store, the identifier and the erasure did not change. The unit tests of these
 files, `tests/candidate_routes.rs` and `crates/coanalysis/tests/bundle_command.rs` were run.

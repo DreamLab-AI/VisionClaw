@@ -101,7 +101,7 @@ everyone it admits, and announces cases to all. An unknown key has the default r
     a question that somebody shows their room (ADR-2282, point 7). The room passes it on only to those whom
     `GET /api/candidates/{id}` would answer without a verdict of theirs. A question that no newest run finds is there only for
     those who have judged it, so passing it on would tell of a verdict; nobody is told of it. The look for this uses the rule of
-    the routes and the same kept listing of the corpus (30 s, renewed from 15 s on while somebody asks), reads roles, roster
+    the routes and the same kept listing of the corpus (30 s; a room that asks has it renewed from 15 s on, a request does not), reads roles, roster
     and the pages named anew each time, and does its work off the room's thread. A listing that takes longer than somebody
     waits is finished and kept all the same. Clients ask again.
 11. **Draft proposal.** The reply has the page concerned, a hypothesis citing a random reference (32 hex digits, kept in
