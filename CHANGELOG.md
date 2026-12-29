@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Each person gives a first verdict before they see how a question was found or what others said. The desktop has a **Questions**
   panel, the headset a page **Find > Questions**, and both mark the pages of the open question. A verdict changes nothing in the
   graph; `vault propose` and a signed decision stay the only way in (ADR-2275, ADR-2279 to ADR-2282, all proposed).
+- **Five kinds of question:** missing links and open chains come from a simple method; conflicting evidence, missing steps and
+  unexpected recorded links from an exact rule each. A conflict is two recorded links that cannot both hold, such as a parent that
+  is also marked as contrasting; disagreement in the words of two pages is not looked for. A missing step always proposes a page.
+  The rules have been tried on made-up vaults only (ADR-2275).
 - **Off by default, never on in production.** Only `CO_ANALYSIS_EXPERIMENT=1` (or `true`) switches it on, and a production server
   ignores that and logs it. While it is off there are no routes and nothing to see in either client. Only made-up test data can be loaded.
 - **What erasure deletes:** when a page is made private, withdrawn or deleted, the next sync deletes every question that names it,

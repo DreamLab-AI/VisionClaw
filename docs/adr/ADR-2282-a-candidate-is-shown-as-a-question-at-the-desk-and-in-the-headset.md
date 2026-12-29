@@ -115,3 +115,10 @@ larger mark was looked at in software rendering: at the desk over 2,000 made-up 
 shader over 2,000 dots and 45 names in a scene made for that, not in a headset; each beside a picture of the one before. Three
 things were decided while building: a verdict does not take a shown question back, only one's own question darkens the view,
 and the headset does not darken it.
+
+Read again at `d43fa6001` on 29 December 2026, after the offline command learned all five kinds (ADR-2275): only
+`candidateReplies.test.ts` and the shared `tests/candidate-replies.json` changed. The file now has every kind and every
+wording, and the client's co-analysis tests and the headset crate's candidate tests, which were run, read them all. The
+Godot tests, which read the first list, were not run. The mark is as point 5 says. For a missing step it has a row on
+both sides of the proposed page, although the rule of ADR-2275 asks only where one of the two links is recorded already;
+which one is told by the evidence, not by the mark.

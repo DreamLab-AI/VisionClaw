@@ -78,6 +78,25 @@ fn conflict_on_text() -> Question {
     Question::conflicting_evidence([page("Kiln Notes")], claim).unwrap()
 }
 
+/// A missing step with a page and without one, a recorded link in question, and a
+/// chain with and without a relation: with the four above, every way to ask.
+fn other_kinds() -> [Question; 5] {
+    let (a, b, c) = (
+        page("Copper Kettle"),
+        page("Iron Stove"),
+        page("Moss Teapot"),
+    );
+    let requires = || Relation::Directed(relation("requires"));
+    [
+        Question::missing_step(a.clone(), Some(b.clone()), c.clone(), requires()),
+        Question::missing_step(a.clone(), None, c.clone(), requires()),
+        Question::unexpected_link(a.clone(), c.clone(), requires()),
+        Question::open_chain(a.clone(), b.clone(), c.clone(), requires()),
+        Question::open_chain(a, b, c, Relation::Unstated),
+    ]
+    .map(Result::unwrap)
+}
+
 /// A passage in each state: shown, changed since, a web page that the run held a
 /// copy of, and a web address that nobody checked.
 fn passages() -> Vec<PassageRef> {
@@ -224,6 +243,7 @@ struct Replies {
 fn replies() -> Replies {
     let asked = || blind(1, true, link(), evidence());
     let bare = || blind(2, false, unstated(), Evidence::default());
+    let others = || (5..).zip(other_kinds());
     let unreadable = Unreadable {
         class: UnreadableClass::Data,
         line: 1,
@@ -237,7 +257,10 @@ fn replies() -> Replies {
                     item(2, false, unstated()),
                     item(3, true, conflict_on_relation()),
                     item(4, false, conflict_on_text()),
-                ],
+                ]
+                .into_iter()
+                .chain(others().map(|(n, question)| item(n, true, question)))
+                .collect(),
                 more: true,
             },
             CandidateList {
@@ -251,8 +274,10 @@ fn replies() -> Replies {
             blind(3, true, conflict_on_relation(), evidence()),
             blind(4, false, conflict_on_text(), Evidence::default()),
         ]
+        .into_iter()
+        .chain(others().map(|(n, question)| blind(n, true, question, evidence())))
         .map(CandidateReply::Blind)
-        .into(),
+        .collect(),
         revealed: [revealed(asked()), revealed(bare())]
             .map(CandidateReply::Revealed)
             .into(),
@@ -358,6 +383,21 @@ fn the_types_read_the_file() {
             .contains(r#"unknown kind of candidate "same-shape""#),
         "{error}"
     );
+}
+
+/// Every kind, and every way to word one, is in the lists and in the replies.
+#[test]
+fn every_way_to_ask_is_in_the_file() {
+    let replies = replies();
+    let listed = replies.lists.iter().flat_map(|list| &list.items);
+    let listed: BTreeSet<QuestionCode> = listed.map(|item| item.wording).collect();
+    let blind = replies.blind.iter().map(|reply| match reply {
+        CandidateReply::Blind(blind) => blind.question.code(),
+        CandidateReply::Revealed(_) => panic!("blind"),
+    });
+    let all: BTreeSet<QuestionCode> = QuestionCode::ALL.iter().copied().collect();
+    assert_eq!(listed, all);
+    assert_eq!(blind.collect::<BTreeSet<_>>(), all);
 }
 
 /// The codes that the wording tables are keyed by are those that the types write.

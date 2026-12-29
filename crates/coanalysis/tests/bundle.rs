@@ -6,84 +6,32 @@
 //!
 //! ```sh
 //! cargo run --release --bin coanalysis -- synthetic-vault \
-//!     --row wording-only --size small --out /tmp/bundle-vault
+//!     --row wording-only --size small --plants 5 --out /tmp/bundle-vault
 //! cargo run --release --bin coanalysis -- bundle --snapshot /tmp/bundle-vault \
-//!     --synthetic --method KW --kind open-chain --k 8 --seed 1 \
+//!     --synthetic --method KW --k 4 --seed 1 \
+//!     --kind conflicting-evidence,missing-step,missing-link,unexpected-link,open-chain \
 //!     --out ../../tests/fixtures/candidate-bundle.json
 //! ```
+//!
+//! It has four candidates of each of the five kinds.
 //!
 //! Its `sourceDigest` names the code that made it, so it changes with every
 //! change to this crate or `vault-core`; the rest must not.
 
+mod bundle_support;
+
 use std::collections::BTreeSet;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
+use bundle_support::{check_references, on_threads, page, planted, request, ruled, vault, KW, SN};
 use coanalysis::bundle::{make, MakeError, Request};
-use coanalysis::corpus::Snapshot;
-use coanalysis::run::synthetic;
 use coanalysis::synth::{Size, Spec};
-use coanalysis::text::split_units;
 use serde_json::Value;
 use visionclaw_candidate::{
-    Bundle, BundleError, CounterCode, Kind, Novelty, PassageRef, Sha256Digest, UnreadableClass,
+    Bundle, BundleCandidate, BundleError, CounterCode, Kind, Novelty, Sha256Digest, UnreadableClass,
 };
 use visionclaw_domain::vault::page_name_from_repo_path;
-
-const VOCABULARY: &str = r#"
-version: 3
-namespace: "urn:ngm:class:"
-relations:
-  is-a: { owl: "rdfs:subClassOf" }
-  uses: { owl: "vc:uses" }
-scalars:
-  domain: { type: text }
-"#;
-
-const SN: usize = 1;
-
-fn request(method: usize, kind: Kind, limit: u32) -> Request {
-    Request {
-        method,
-        kind,
-        limit,
-        seed: 1,
-        synthetic: true,
-        real_corpus: false,
-    }
-}
-
-/// An empty marked vault.
-fn vault() -> tempfile::TempDir {
-    let dir = tempfile::tempdir().unwrap();
-    let root = dir.path();
-    fs::create_dir_all(root.join("knowledge")).unwrap();
-    fs::create_dir_all(root.join("ontology")).unwrap();
-    fs::write(root.join("SYNTHETIC"), "").unwrap();
-    for (file, text) in [
-        ("vocabulary.yaml", VOCABULARY),
-        ("collision-allowlist.yaml", "allow: []\n"),
-        ("collision-decisions.yaml", "decisions: []\n"),
-    ] {
-        fs::write(root.join("ontology").join(file), text).unwrap();
-    }
-    dir
-}
-
-fn page(root: &Path, path: &str, header: &str, body: &str) {
-    let file = root.join("knowledge").join(path);
-    fs::create_dir_all(file.parent().unwrap()).unwrap();
-    let public = if header.contains("public:") {
-        ""
-    } else {
-        "public: true\n"
-    };
-    fs::write(
-        file,
-        format!("---\ntype: Class\n{public}{header}---\n{body}\n"),
-    )
-    .unwrap();
-}
 
 fn pages_of(bundle: &Bundle) -> BTreeSet<&str> {
     bundle.pages().iter().map(|p| p.page.as_str()).collect()
@@ -184,11 +132,7 @@ fn candidates_are_unlinked_public_pairs_with_references_and_no_text() {
         let json = bundle.to_json().unwrap();
         assert!(!json.contains("Secret Jar"));
         assert!(!json.to_lowercase().contains("sentinel"));
-        for record in Snapshot::load(dir.path()).unwrap().corpus.pages {
-            for unit in split_units(&record.body) {
-                assert!(!json.contains(&record.body[unit.range]));
-            }
-        }
+        check_references(dir.path(), &made);
         for candidate in bundle.candidates() {
             let question = &candidate.question;
             assert_eq!(question.kind(), kind);
@@ -201,15 +145,6 @@ fn candidates_are_unlinked_public_pairs_with_references_and_no_text() {
                 ["Copper Ladle", "Violet Spoon"],
             ] {
                 assert_ne!(ends, linked);
-            }
-            for passage in &candidate.evidence.passages_for {
-                let PassageRef::Page { page, excerpt } = passage else {
-                    panic!("no address is made");
-                };
-                let file = fs::read(dir.path().join(format!("knowledge/{page}.md"))).unwrap();
-                assert!(excerpt.read(&file).is_some(), "{page}");
-                let digest = bundle.pages().iter().find(|p| p.page == *page).unwrap();
-                assert_eq!(digest.digest, Sha256Digest::of(&file));
             }
         }
     }
@@ -248,20 +183,6 @@ fn a_link_that_follows_by_logic_is_marked() {
     assert_eq!(candidate.finding.novelty, Some(Novelty::D2));
 }
 
-fn synthetic_vault() -> tempfile::TempDir {
-    let dir = tempfile::tempdir().unwrap();
-    synthetic::write(&Spec::wording_only(Size::Small), dir.path()).unwrap();
-    dir
-}
-
-fn on_threads(threads: usize, root: &Path, request: &Request) -> String {
-    let pool = rayon::ThreadPoolBuilder::new()
-        .num_threads(threads)
-        .build()
-        .unwrap();
-    pool.install(|| make(root, request).unwrap().bundle.to_json().unwrap())
-}
-
 /// The fixture's content without the digest of the code that made it.
 fn without_source(json: &str) -> Value {
     let mut content = serde_json::from_str::<Value>(json).unwrap()["content"].take();
@@ -272,16 +193,32 @@ fn without_source(json: &str) -> Value {
 /// T6, first half; and the committed fixture is what its command makes.
 #[test]
 fn the_same_inputs_and_seed_give_the_same_bytes() {
-    let dir = synthetic_vault();
-    let asked = request(3, Kind::OpenChain, 8);
+    let (dir, _) = planted(Spec::wording_only(Size::Small), 5);
+    let asked = Request {
+        kinds: Kind::ALL.iter().copied().collect(),
+        ..request(KW, Kind::OpenChain, 4)
+    };
     let one = on_threads(1, dir.path(), &asked);
     assert_eq!(one, on_threads(5, dir.path(), &asked));
 
     let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../tests/fixtures/candidate-bundle.json");
     let fixture = fs::read_to_string(fixture).unwrap();
-    assert!(Bundle::from_json(&fixture).unwrap().run().synthetic);
     assert_eq!(without_source(&fixture), without_source(&one));
+    let read = Bundle::from_json(&fixture).unwrap();
+    assert!(read.run().synthetic);
+    assert_eq!(
+        read.run().method.name.as_str(),
+        "KW+conflict-rule+step-rule+unexpected-rule"
+    );
+    for kind in Kind::ALL {
+        let of_kind = |c: &&BundleCandidate| c.question.kind() == *kind;
+        assert_eq!(
+            read.candidates().iter().filter(of_kind).count(),
+            4,
+            "{kind}"
+        );
+    }
 
     // Every pair of the invented vault shares one neighbour, so there the seed
     // chooses.
@@ -388,16 +325,22 @@ fn what_is_not_marked_synthetic_is_refused() {
 }
 
 #[test]
-fn a_kind_that_is_not_built_is_refused() {
+fn a_method_goes_with_the_kinds_that_need_one() {
     let dir = invented();
-    for kind in [
-        Kind::ConflictingEvidence,
-        Kind::MissingStep,
-        Kind::UnexpectedLink,
-    ] {
-        assert!(matches!(
-            make(dir.path(), &request(SN, kind, 1)),
-            Err(MakeError::Request(_))
-        ));
-    }
+    let refused = |request: &Request| {
+        let error = make(dir.path(), request).unwrap_err();
+        assert!(matches!(error, MakeError::Request(_)), "{error}");
+    };
+    refused(&ruled([], 1));
+    refused(&ruled([Kind::MissingLink], 1));
+    refused(&request(SN, Kind::UnexpectedLink, 1));
+    refused(&request(9, Kind::MissingLink, 1));
+    refused(&request(SN, Kind::MissingLink, 0));
+
+    let mut both = request(SN, Kind::MissingLink, 5);
+    both.kinds.insert(Kind::UnexpectedLink);
+    let made = make(dir.path(), &both).unwrap();
+    assert_eq!(made.bundle.run().method.name.as_str(), "SN+unexpected-rule");
+    let kinds: Vec<Kind> = made.counts.iter().map(|count| count.kind).collect();
+    assert_eq!(kinds, [Kind::MissingLink, Kind::UnexpectedLink]);
 }

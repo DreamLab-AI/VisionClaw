@@ -115,3 +115,20 @@ Read again at `a0cebbd7d` on 29 December 2026, with rooms built: in `candidate_h
 a question is open, and a verdict that names a room is taken only from somebody who is in it. A question can now be opened
 together in a room, as point 5 says, though no people have done so yet. Agents, and showing the consequences of a proposal,
 are still not built. Nothing goes into the graph by any of this.
+
+**All five kinds, read at `d43fa6001` on 29 December 2026.** The offline command now makes candidates of every kind of point 3; the sentence
+on two kinds above is of an earlier state. (c) and (e) still come from a simple method. The other three have an exact
+rule each, stated in full at the head of its file in `crates/coanalysis/src/bundle/`:
+- **(a)** `conflict.rs`: a recorded `disjoint-with` or `contrasts-with` between two pages that are also `same-as`, or of
+  which one is the other's parent (for `disjoint-with` also through a chain of `is-a`, or by a common descendant); and
+  `is-a` recorded both ways. This is less than point 3 asks for. Passages are not compared with each other or with
+  external sources, since no exact rule reads what a text says. Other relations recorded both ways are not reported,
+  since the vocabulary cannot declare a relation asymmetric (ADR-2126).
+- **(b)** `step.rs`: A–C is recorded with a relation that the vocabulary declares transitive, one half of A–B–C is too,
+  and the text of the first page of the other half names its last, with nothing recorded between them. A step for which
+  no page can be proposed is never asked about: no exact rule says that one is missing.
+- **(d)** `unexpected.rs`: a recorded link that each of the five simple methods puts among the lowest one in twenty of
+  the recorded links, whose ends share no neighbour, do not name each other and do not follow from other links. One in
+  twenty was chosen on made-up vaults and says nothing about how many such links of the real corpus are wrong.
+
+The rules were tried on made-up vaults only. Nothing is known of how useful their questions are.

@@ -17,6 +17,10 @@
 //! | Tool trace, text | [`Spec::tool_trace_text`] | links by tool, one template per tool |
 //! | Ordinary-word abbreviation | [`Spec::ordinary_abbreviation`] | nothing planted |
 //!
+//! Beside the rows, [`Spec::plants`] plants cases for the kinds of candidate that
+//! a rule finds (ADR-2275 (a), (b) and (d)). No row has any, and a vault without
+//! them has the bytes it had before there was the option.
+//!
 //! # Model
 //!
 //! * **Degrees.** Each page has a popularity drawn log-normally (median 11,
@@ -43,6 +47,7 @@
 mod body;
 mod graph;
 mod lexicon;
+mod plant;
 
 use std::fs;
 use std::io::{self, Write as _};
@@ -251,6 +256,9 @@ pub struct Spec {
     pub community_size: usize,
     /// Pages in a topic, within one domain.
     pub topic_size: usize,
+    /// Cases planted of each [`PlantKind`] once the vault is drawn; 0 in every
+    /// row.
+    pub plants: usize,
 }
 
 impl Spec {
@@ -282,6 +290,7 @@ impl Spec {
             },
             community_size: 20,
             topic_size: 50,
+            plants: 0,
         }
     }
 
@@ -386,6 +395,13 @@ impl Spec {
         self
     }
 
+    /// The same vault with `plants` cases of each [`PlantKind`].
+    #[must_use]
+    pub fn with_plants(mut self, plants: usize) -> Self {
+        self.plants = plants;
+        self
+    }
+
     /// The seed purpose of this vault, under the `test/` prefix of section 12.
     #[must_use]
     pub fn purpose(&self) -> String {
@@ -438,6 +454,34 @@ pub enum Cause {
     Domain,
     /// Popularity alone.
     Degree,
+    /// Part of a planted case ([`Spec::plants`]).
+    Plant,
+}
+
+/// What a planted case is for: one of the kinds of candidate that a rule finds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum PlantKind {
+    /// Two recorded statements that cannot both hold. The cases take turns: a
+    /// parent that is contrasted with; a grandparent that is disjoint; one page
+    /// that is the same and disjoint; two pages that are each other's parent; and
+    /// two disjoint pages with a common child.
+    Conflict,
+    /// `A requires C`, one half of `A requires B requires C`, and the first page of
+    /// the other half names its last.
+    Step,
+    /// A link between two domains whose pages have few other links, share no
+    /// neighbour and have no word in common.
+    Unexpected,
+}
+
+/// One planted case.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Plant {
+    /// What it is for.
+    pub kind: PlantKind,
+    /// The pages a question about it names: the two pages of the claim in dispute
+    /// or of the link, or both ends with the step in the middle.
+    pub pages: Vec<usize>,
 }
 
 /// How a body names a page (rows "Wording only" and "Wording with follow-on").
@@ -523,9 +567,17 @@ pub struct Truth {
     pub links: Vec<LinkTruth>,
     /// Planted namings, sorted by `(from, to)`.
     pub mentions: Vec<Mention>,
+    /// Planted cases, in the order they were planted.
+    pub plants: Vec<Plant>,
 }
 
-fn vocabulary(roots: &[String]) -> String {
+/// `disjoint-with` is declared only where a plant uses it.
+fn vocabulary(roots: &[String], disjoint: bool) -> String {
+    let disjoint = if disjoint {
+        "  disjoint-with: { owl: \"owl:disjointWith\" }\n"
+    } else {
+        ""
+    };
     format!(
         r#"version: 3
 namespace: "urn:ngm:class:"
@@ -544,7 +596,7 @@ relations:
   enabled-by: {{ owl: "vc:enabledBy", inverse: enables }}
   supported-by: {{ owl: "vc:supportedBy", inverse: supports }}
   same-as: {{ owl: "skos:exactMatch", emitted: false }}
-scalars:
+{disjoint}scalars:
   domain: {{ type: text, required: true, roots: [{}] }}
 "#,
         roots.join(", ")
@@ -572,7 +624,8 @@ scalars:
 /// ```
 ///
 /// # Errors
-/// [`io::ErrorKind::InvalidInput`] when a share of `spec` is out of range,
+/// [`io::ErrorKind::InvalidInput`] when a share of `spec` is out of range or the
+/// vault has no room for its plants,
 /// [`io::ErrorKind::AlreadyExists`] when `dir/knowledge` already holds
 /// anything, and any error of writing the files.
 pub fn write(spec: &Spec, dir: &Path, seeds: &Seeds) -> io::Result<Truth> {
@@ -589,18 +642,28 @@ pub fn write(spec: &Spec, dir: &Path, seeds: &Seeds) -> io::Result<Truth> {
         ));
     }
     let purpose = spec.purpose();
-    let plan = graph::plan(spec, seeds, &purpose);
-    let mentions = body::mentions(spec, &plan, seeds, &purpose);
+    let mut plan = graph::plan(spec, seeds, &purpose);
+    let mut mentions = body::mentions(spec, &plan, seeds, &purpose);
+    let plants = if spec.plants == 0 {
+        Vec::new()
+    } else {
+        let rng = &mut seeds.indexed(&purpose, graph::stream::PLANTS);
+        plant::plant(spec.plants, rng, &mut plan, &mut mentions)
+            .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?
+    };
 
     fs::write(
         dir.join("vault.toml"),
         "[vault]\nname = \"synthetic\"\n\n[vocabulary]\npath = \"ontology/vocabulary.yaml\"\n",
     )?;
-    fs::write(ontology.join("vocabulary.yaml"), vocabulary(&plan.domains))?;
+    fs::write(
+        ontology.join("vocabulary.yaml"),
+        vocabulary(&plan.domains, spec.plants > 0),
+    )?;
     fs::write(ontology.join("collision-allowlist.yaml"), "allow: []\n")?;
     fs::write(ontology.join("collision-decisions.yaml"), "decisions: []\n")?;
     body::pages(spec, &plan, &mentions, seeds, &purpose, |title, text| {
         fs::File::create(knowledge.join(format!("{title}.md")))?.write_all(text.as_bytes())
     })?;
-    Ok(plan.truth(mentions))
+    Ok(plan.truth(mentions, plants))
 }

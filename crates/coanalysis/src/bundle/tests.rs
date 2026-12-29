@@ -6,8 +6,8 @@ use crate::view::{Level, Views};
 
 fn request() -> Request {
     Request {
-        method: 1,
-        kind: Kind::MissingLink,
+        method: Some(1),
+        kinds: [Kind::MissingLink].into(),
         limit: 10,
         seed: 1,
         synthetic: true,
@@ -38,7 +38,7 @@ fn the_real_corpus_waits_for_the_registered_run() {
     };
     let unsaid = Request {
         real_corpus: false,
-        ..real
+        ..real.clone()
     };
     let log = complete(REGISTERED_SNAPSHOT);
     for digest in [REGISTERED_SNAPSHOT, "another"] {
@@ -59,7 +59,7 @@ fn the_real_corpus_waits_for_the_registered_run() {
     assert!(why(guard(REGISTERED_SNAPSHOT, true, &made_up, Some(&log))).contains("registered"));
     let both = Request {
         real_corpus: true,
-        ..made_up
+        ..made_up.clone()
     };
     assert!(why(guard(REGISTERED_SNAPSHOT, true, &both, Some(&log))).contains("not both"));
     assert!(why(guard("another", false, &made_up, None)).contains("SYNTHETIC"));
@@ -80,13 +80,7 @@ fn a_pair_scores_as_in_the_unedited_view() {
     let snapshot = Snapshot::load(dir.path()).unwrap();
     let texts = Texts::new(&snapshot.corpus);
     let ground = Ground::new(&snapshot, &texts);
-    let work = Work {
-        snapshot: &snapshot,
-        texts: &texts,
-        ground: &ground,
-        named: named(&snapshot),
-    };
-    let counts = Counts::new(&snapshot, &texts, &ground);
+    let work = Work::new(&snapshot, &texts, &ground);
     let views = Views::new(&snapshot.corpus, &texts, ground.graph());
     let pairs = work.pairs(Kind::MissingLink);
     assert!(pairs.len() > 1_000);
@@ -112,7 +106,7 @@ fn a_pair_scores_as_in_the_unedited_view() {
         let view = views.view(&item, Level::L0);
         let registered = methods::score_all(&view, a as u32, b as u32).unwrap();
         let ours = PairView {
-            counts: &counts,
+            counts: &work.counts,
             texts: &texts,
             pair,
         };
