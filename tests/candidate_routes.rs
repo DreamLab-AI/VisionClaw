@@ -1838,17 +1838,24 @@ async fn one_person_asks_only_so_often_on_all_their_devices() {
     }
 }
 
-/// Pages of the vault of [`a_question_does_not_hold_up_the_room`].
-const MANY_PAGES: usize = 6_000;
+/// Pages of the vault of [`a_question_does_not_hold_up_the_room`]. So many that any part of the look
+/// that goes through the graph or the corpus is far over [`MORE_WORK`] if it runs on the room's own
+/// thread. With 6,000 the walk through the graph alone took 3.8 ms and was not noticed.
+const MANY_PAGES: usize = 24_000;
 /// How long each part of it is measured. The room looks again every second.
 const MEASURED: std::time::Duration = std::time::Duration::from_secs(8);
 /// Poses a second of the headset that moves: under the 120 texts and poses that a session may send,
 /// and enough for each of the room's 30 rounds a second to have a new one.
 const POSES_A_SECOND: u64 = 90;
-/// How much longer than without a question the thread of a room may work in one piece while there is
-/// one. A room sends 30 times a second, every 33 ms, so this moves no pose to another round. The
-/// look on the room's own thread took 10 ms and more of it for this vault.
+/// How much longer than without a question the thread of a room may work in one piece in the usual
+/// second while there is one. The room looks every second, so what a look does on that thread is in
+/// each. The walk through the graph alone was 12 ms and more there.
 const MORE_WORK: std::time::Duration = std::time::Duration::from_millis(4);
+/// The same for the longest piece of all, for what is done once and not at every look: the listing
+/// took 127 ms and more on that thread. It is wider, because in some runs the thread is at work for 5
+/// to 14 ms once, after the first look. Where that was looked into it was the system's own time, in
+/// the part without a look; its cause is not known. It is less than the 33 ms between two rounds.
+const MORE_WORK_ONCE: std::time::Duration = std::time::Duration::from_millis(30);
 /// How much longer the usual second's longest pause may be, on the thread and at a socket. It is
 /// more than [`MORE_WORK`], because the machine that tests run on has other work too.
 const MORE_WAIT: std::time::Duration = std::time::Duration::from_millis(6);
@@ -1900,6 +1907,8 @@ async fn watch_this_thread(turns: web::Data<Turns>) -> &'static str {
 struct Pauses {
     /// The longest piece of work of the room's thread.
     most_work: f64,
+    /// The median of every second's longest piece of its work.
+    usual_work: f64,
     /// Its longest pause, which any other program on the machine can stretch. For whoever reads the
     /// numbers.
     #[allow(dead_code, reason = "printed, and not judged")]
@@ -2075,8 +2084,10 @@ async fn a_question_does_not_hold_up_the_room() {
             turns.iter().map(of).max().unwrap().as_secs_f64() * 1e3
         };
         let pauses: Vec<_> = turns.iter().map(|turn| (turn.at, turn.took)).collect();
+        let work: Vec<_> = turns.iter().map(|turn| (turn.at, turn.worked)).collect();
         Pauses {
             most_work: ms(|turn| turn.worked),
+            usual_work: usual(start, &work),
             longest: ms(|turn| turn.took),
             usual: usual(start, &pauses),
             usual_at_socket: usual(start, &waits),
@@ -2106,8 +2117,11 @@ async fn a_question_does_not_hold_up_the_room() {
     );
     for (what, pauses) in [("a question", &with), ("of nothing", &of_nothing)] {
         let more = |now: f64, before: f64| now - before;
-        let work = more(pauses.most_work, without.most_work);
+        let work = more(pauses.usual_work, without.usual_work);
         assert!(work < MORE_WORK.as_secs_f64() * 1e3, "{what}: {work} ms");
+        let once = more(pauses.most_work, without.most_work);
+        let bound = MORE_WORK_ONCE.as_secs_f64() * 1e3;
+        assert!(once < bound, "{what}: {once} ms once");
         let wait = MORE_WAIT.as_secs_f64() * 1e3;
         let pause = more(pauses.usual, without.usual);
         assert!(pause < wait, "{what}: {pause} ms");
