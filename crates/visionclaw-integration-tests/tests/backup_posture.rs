@@ -87,6 +87,7 @@ const CANDIDATE_TABLES: &[&str] = &[
     "passages",
     "findings",
     "verdicts",
+    "verdict_sources",
     "removed_verdicts",
     "proposal_refs",
     "schema_migrations",
@@ -306,6 +307,41 @@ fn the_candidates_file_is_copied_if_it_is_there() {
     assert!(!log.contains("rows=3"), "{log}");
     // Nor its size, by which two logs would tell of an erasure too.
     assert!(log.contains("backed up candidates.sqlite3 (size not logged)"));
+}
+
+/// Final review, m6. The restore check knows every table that the store makes.
+#[test]
+fn the_restore_check_names_every_table_of_the_candidate_store() {
+    let read = |path: &str| std::fs::read_to_string(repo_root().join(path)).expect(path);
+    let store = read("src/adapters/sqlite_candidate_repository.rs");
+    let mut made: Vec<&str> = store
+        .split("CREATE TABLE ")
+        .skip(1)
+        .map(|rest| rest.trim_start_matches("IF NOT EXISTS "))
+        .filter_map(|rest| {
+            rest.split(|c: char| !c.is_alphanumeric() && c != '_')
+                .next()
+        })
+        .filter(|name| !name.is_empty())
+        .collect();
+    made.push("schema_migrations");
+    made.sort_unstable();
+    made.dedup();
+    let script = read("scripts/backup-sqlite.sh");
+    let listed = script
+        .split_once("candidates.sqlite3) echo \"")
+        .expect("its line")
+        .1;
+    let listed = listed.split_once('"').expect("the end of the line").0;
+    let mut listed: Vec<&str> = listed
+        .split(|c: char| c.is_whitespace() || c == '\\')
+        .filter(|name| !name.is_empty())
+        .collect();
+    listed.sort_unstable();
+    assert_eq!(listed, made);
+    let mut seeded = CANDIDATE_TABLES.to_vec();
+    seeded.sort_unstable();
+    assert_eq!(seeded, made, "the copy that these tests make");
 }
 
 /// Review of S2, minor 9. A damaged candidates file costs no other store its backup.

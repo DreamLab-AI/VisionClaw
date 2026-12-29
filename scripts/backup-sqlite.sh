@@ -128,7 +128,7 @@ expected_tables_for() {
     shares.sqlite3)     echo "shared_graphs schema_migrations" ;;
     liveness.sqlite3)   echo "liveness_canaries canary_fires schema_migrations" ;;
     candidates.sqlite3) echo "runs candidates candidate_pages passages findings verdicts \
-removed_verdicts proposal_refs schema_migrations" ;;
+verdict_sources removed_verdicts proposal_refs schema_migrations" ;;
     *)                  echo "" ;;
   esac
 }
