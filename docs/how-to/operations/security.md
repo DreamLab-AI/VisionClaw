@@ -187,18 +187,18 @@ CORS-ALLOWED-ORIGINS=http://localhost:3000,https://yourdomain.com
 
 ### Docker Security
 ```yaml
-# docker-compose.yml security settings
+# An example to adapt; docker-compose.unified.yml does not set these
 services:
-  multi-agent:
-    security-opt:
+  your-service:
+    security_opt:
       - no-new-privileges:true
-    read-only: true
+    read_only: true
     tmpfs:
       - /tmp
-    cap-drop:
+    cap_drop:
       - ALL
-    cap-add:
-      - DAC-OVERRIDE
+    cap_add:
+      - DAC_OVERRIDE
 ```
 
 ### Network Security

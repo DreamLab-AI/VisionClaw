@@ -1,10 +1,11 @@
 ---
 title: Data Authority & Erasure
 doc_id: VC-DATA
-version: 0.3.3
+version: 0.3.4
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.3.4 (2026-12-29): agent memory is described without Agentbox, which was retired on 19 December 2026: who writes RuVector now, and that the paired erasure record cannot land. No owner, store or invariant changed."
   - "0.3.3 (2026-12-29): co-analysis: whoever has given verdicts may erase them without a role, no log has an address of the candidate routes, and what is done with a row that cannot be read (ADR-2280, ADR-2281). No invariant changed."
   - "0.3.2 (2026-12-29): co-analysis: which sync ends the wait after a start, and how an erasure leaves no copy in the file (ADR-2280). No invariant changed."
   - "0.3.1 (2026-12-28): co-analysis: which pages count as gone or held back for the erasure and which do not, nothing is shown before a sync has finished, and the backup of the other stores goes on without a damaged candidates file (review of ADR-2280's store). No invariant changed."
@@ -67,7 +68,7 @@ running code reads back as truth, regardless of what legacy ADR prose claims.
 | Graph shares (a snapshot of the creator's view, ADR-060) | SQLite share store + the share file | `data/shares.sqlite3` (`src/adapters/sqlite_share_repository.rs`), file under `data/shared/` | SQLite commit; the file is written first and removed if the row is not |
 | Co-analysis candidates and verdicts (ADR-2280; off by default) | The server; an offline run owns nothing once it is loaded | `data/candidates.sqlite3`, `sqlite_candidate_repository.rs`; page names, byte ranges and digests, no text | SQLite transaction commit |
 | Graph layout (node positions) | The GPU engine; a cache on disk (ADR-2252) | `data/saved-layout.json` (`src/actors/gpu/saved_layout.rs`), by `metadata_id`, private pages included; not backed up, not served | Rename of the finished file. A page that leaves the graph of a running engine leaves the file at the next save; without a GPU, after a tripped breaker, or if removed while the server is stopped, it stays named until a later save or until the file is deleted (ADR-2252) |
-| Vector / agent memory | RuVector (external Postgres) | `mcp__claude-flow__memory_*` → `ruvector-postgres:5432` | Embedding-pipeline insert |
+| Vector / agent memory | RuVector (external Postgres, not part of this stack) | Written by the agent runtime's memory tools: in Stratum [each member's store, or one shared pool on a single-owner node](https://github.com/DreamLab-AI/stratum/blob/main/docs/diagrams/workspace/06-memory.md). `mcp__claude-flow__memory_*` was their name under Agentbox, retired on 19 December 2026. The server itself writes only its class index, off by default (`src/services/ontology_class_index.rs`), and reads the store for the memory cloud (`RUVECTOR_PG_CONNINFO`) | Embedding-pipeline insert |
 | Event journal / provenance | Oxigraph append-only | `GRAPH_PROVENANCE` (PROV-O reification), `oxigraph_ontology_repository.rs:55,641,2568` | Append-only in operation (no runtime delete path; exceptions: a recorded contract refit, ADR-2102 erasure; ADR-2016). Since VisionFlow ADR-2022 it also holds corpus history: each full sync appends assertion-versions for public class typing and class relations, and closes a version that left the corpus by appending a closure record, never an end on the version (`crates/visionclaw-adapters/src/corpus_history.rs`, ADR-2219) |
 | Audit evidence (RBAC/auth) | SQLite role store | `src/services/role_store.rs` | Role-store write |
 | Credentials | `.env` plaintext | filesystem | N/A — see divergences (SOPS never executed) |
@@ -285,8 +286,11 @@ distributed transaction and no compensating-action framework in code.
   previously inert. NIP-98 single-use replay cache added (`src/utils/nip98.rs`).
   These are reflected as current state above.
 - **Identifier grammars unreconciled.** `vc:{domain}/{slug}` (legacy ADR-100),
-  `urn:visionclaw:*` (105), `visionclaw:owner:{npub}/kg/...` (050), agentbox
-  hex-canonical/npub-display (053) and minted-URNs-may-return-null (063) coexist.
+  `urn:visionclaw:*` (105), `visionclaw:owner:{npub}/kg/...` (050), and two rules shared
+  with the retired Agentbox, hex-canonical/npub-display (053) and
+  minted-URNs-may-return-null (063), coexist. The last still governs how the code maps
+  the legacy `urn:agentbox:*` names
+  ([mapping](IDENTIFIER-taxonomy.md#cross-substrate-mapping-legacy-urnagentbox--visionclaw)).
   Code mints `urn:ngm:*` IRIs (`oxigraph_ontology_repository.rs:20-24`). A single
   identifier grammar is not yet agreed — cross-class joins rely on convention.
 
@@ -393,8 +397,9 @@ of immutable history or off-volume durability must be read with these limits.
   Oxigraph, SQLite, RuVector and the append-only provenance graph: one durable erasure record,
   five acknowledgements, partial erasure recorded and retryable. Forces the open
   `GRAPH_PROVENANCE` question — crypto-shredding the per-subject key, or provenance declared out
-  of erasure scope — as an explicit choice. agentbox ADR-2060 is the RuVector-side half and is
-  referenced (`see`), not superseded.
+  of erasure scope — as an explicit choice. The RuVector-side half was to be Agentbox's own
+  ADR-2060; Agentbox was retired on 19 December 2026, so it cannot land. Erasure from the
+  memory store is an open row in Stratum's [D13 table](https://github.com/DreamLab-AI/stratum/blob/main/docs/design/ADR.md).
 - **ADR-2103** (proposed) — Oxigraph point-in-time backup with a declared RPO (schedule) and RTO
   (measured restore drill), as a **required** backup member under ADR-2069 semantics. Extends
   ADR-2017's backup posture; `GRAPH_PROVENANCE` is restore-only because it cannot be re-derived.

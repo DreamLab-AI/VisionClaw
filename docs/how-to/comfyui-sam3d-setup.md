@@ -8,10 +8,6 @@ tags:
   - api
   - http
   - docker
-related-docs:
-  - multi-agent-docker/ANTIGRAVITY.md
-  - multi-agent-docker/SKILLS.md
-  - multi-agent-docker/TERMINAL_GRID.md
 updated-date: 2025-12-18
 difficulty-level: advanced
 dependencies:

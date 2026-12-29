@@ -19,6 +19,8 @@ Each user authenticates via Nostr (npub), and their agent memories should be:
 ## Architecture Overview
 
 > **Status:** aspirational design — not implemented as of 2026-06-12 (NIP-26 delegation verification is deferred to Phase 5 of the agent-events schema; `AgentPodClient` exists only as test pseudocode in `client/src/__tests__/agent-pod/`).
+>
+> **2026-12-29.** Two parts it builds on are gone. The shared agent container (`multi-agent-docker`, later Agentbox) was retired on 19 December 2026; [Stratum](subsystems.md#the-agent-runtime), the current runtime, gives each member a workspace and a pod of their own. The separate JavaScript Solid server was replaced by `solid-pod-rs` inside the VisionClaw server ([ADR-2098](../adr/ADR-2098-solid-pod-url-names-the-in-process-endpoint.md)). Read the diagrams and the file tree below as the design of that time.
 
 ```mermaid
 graph TD
@@ -414,11 +416,11 @@ project/
 │   └── src/
 │       └── services/
 │           └── AgentDelegationService.ts  # Frontend delegation creation
-├── JavaScriptSolidServer/
+├── JavaScriptSolidServer/             # replaced by solid-pod-rs; not in this repository
 │   └── src/
 │       └── auth/
 │           └── nostr-delegation.js    # Delegated NIP-98 validation
-├── multi-agent-docker/
+├── multi-agent-docker/                # the former agent container; not in this repository
 │   └── hooks/
 │       └── agent-pod-context.js       # Hook to inject pod client
 └── tests/
