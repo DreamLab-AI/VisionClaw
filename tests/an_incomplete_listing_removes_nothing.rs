@@ -7,13 +7,21 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
+use visionclaw_candidate::{
+    Bundle, BundleCandidate, CandidateId, Evidence, Finding, MethodRef, PageName, PublicKey,
+    Question, Relation, RunHeader, Sha256Digest, SimplestMethod, Token,
+};
 use visionclaw_domain::models::edge::{Edge, EdgeProvenance};
 use visionclaw_domain::models::node::Node;
 use visionclaw_domain::ports::ontology_repository::{AxiomType, OntologyRepository, OwlAxiom};
+use visionclaw_server::adapters::sqlite_candidate_repository::CANDIDATES_DB;
 use visionclaw_server::adapters::sqlite_settings_repository::SqliteSettingsRepository;
 use visionclaw_server::adapters::whelk_inference_engine::WhelkInferenceEngine;
-use visionclaw_server::adapters::{OxigraphGraphRepository, OxigraphOntologyRepository};
+use visionclaw_server::adapters::{
+    OxigraphGraphRepository, OxigraphOntologyRepository, SqliteCandidateRepository,
+};
 use visionclaw_server::ports::knowledge_graph_repository::KnowledgeGraphRepository;
+use visionclaw_server::services::candidate_sight::CandidateSight;
 use visionclaw_server::services::corpus_source::{CorpusPage, CorpusSource, SourceDescriptor};
 use visionclaw_server::services::github_sync_service::{GitHubSyncService, SyncStatistics};
 use visionclaw_server::services::withheld_pages::Reach;
@@ -111,6 +119,13 @@ struct Harness {
     graph: Arc<OxigraphGraphRepository>,
     onto: Arc<OxigraphOntologyRepository>,
     settings: Arc<SqliteSettingsRepository>,
+    candidates: Arc<SqliteCandidateRepository>,
+}
+
+/// A co-analysis question between the page `Stays` and this one.
+fn question(name: &str) -> Question {
+    let page = |name| PageName::new(name).unwrap();
+    Question::missing_link(page("Stays"), page(name), Relation::Unstated).unwrap()
 }
 
 impl Harness {
@@ -126,13 +141,16 @@ impl Harness {
             bases: vec!["knowledge".into(), "working".into()],
             ..Default::default()
         });
+        let candidates = SqliteCandidateRepository::open(&dir.path().join(CANDIDATES_DB)).await;
+        let candidates = Arc::new(candidates.unwrap());
         let service = GitHubSyncService::new(
             source.clone(),
             graph.clone() as Arc<dyn KnowledgeGraphRepository>,
             onto.clone(),
             settings.clone(),
             Arc::new(tokio::sync::RwLock::new(WhelkInferenceEngine::new())),
-        );
+        )
+        .with_candidates(Some(candidates.clone()));
         let h = Self {
             _dir: dir,
             source,
@@ -140,6 +158,7 @@ impl Harness {
             graph,
             onto,
             settings,
+            candidates,
         };
         h.write("knowledge/Stays.md", &public("Stays."));
         h.write("working/Stays Too.md", &public("Stays too."));
@@ -168,6 +187,45 @@ impl Harness {
     async fn sync_without(&self, left_out: &[&str], full: bool) -> SyncStatistics {
         *self.source.left_out.lock().unwrap() = left_out.iter().map(|p| p.to_string()).collect();
         self.service.sync_graphs_with(full).await.unwrap()
+    }
+
+    /// Load a question about each of these pages.
+    async fn ask_about(&self, names: &[&str]) {
+        let of = names.iter().map(|name| BundleCandidate {
+            question: question(name),
+            evidence: Evidence::default(),
+            finding: Finding {
+                score: 0.5,
+                simplest: SimplestMethod::NotChecked,
+                comparison: None,
+                novelty: None,
+            },
+        });
+        let named = names.iter().chain(&["Stays"]);
+        let digests = named.map(|name| (PageName::new(*name).unwrap(), Sha256Digest::of(b"page")));
+        let token = |text: &str| Token::new(text).unwrap();
+        let run = RunHeader {
+            generation: token("g1"),
+            synthetic: true,
+            method: MethodRef {
+                name: token("made-up"),
+                version: token("1"),
+            },
+            seed: 1,
+            source_digest: Sha256Digest::of(b"code"),
+        };
+        let bundle = Bundle::new(run, of.collect(), &digests.collect()).unwrap();
+        let graph = self.graph.load_graph().await.unwrap();
+        let sight = CandidateSight::of(&graph, &[]).unwrap();
+        self.candidates.load(&bundle, &sight).await.unwrap();
+    }
+
+    async fn has_question(&self, name: &str) -> bool {
+        let id = visionclaw_domain::uri::candidate(question(name).canonical_bytes());
+        let caller = PublicKey::new("a".repeat(64)).unwrap();
+        let id = CandidateId::new(id).unwrap();
+        let read = self.candidates.blind(&id, &caller).await;
+        read.unwrap().is_some()
     }
 
     async fn node(&self, label: &str) -> Option<Node> {
@@ -213,6 +271,7 @@ async fn a_page_that_is_merely_not_listed_stays() {
     assert!(h.is_linked("Linker", "Alpha").await, "the link");
     assert!(h.has_class().await, "the class");
     let marker = h.marker("knowledge/Alpha.md").await;
+    h.ask_about(&["Alpha", "Beta", "Hidden", "Stays Too"]).await;
 
     // Alpha and Beta are left out; Hidden is listed and private now.
     h.write("knowledge/Hidden.md", PRIVATE);
@@ -225,6 +284,8 @@ async fn a_page_that_is_merely_not_listed_stays() {
     assert!(h.is_linked("New", "Alpha").await, "a new link to it");
     assert_eq!(h.marker("knowledge/Alpha.md").await, marker, "its record");
     assert!(h.node("Hidden").await.is_none(), "listed and withdrawn");
+    assert!(h.has_question("Alpha").await && h.has_question("Beta").await);
+    assert!(!h.has_question("Hidden").await);
     let said: Vec<_> = stats
         .errors
         .iter()
@@ -240,6 +301,8 @@ async fn a_page_that_is_merely_not_listed_stays() {
     assert!(h.node("Alpha").await.is_none() && h.node("Beta").await.is_none());
     assert!(!h.has_class().await);
     assert_eq!(h.marker("knowledge/Alpha.md").await, None);
+    assert!(!h.has_question("Alpha").await && !h.has_question("Beta").await);
+    assert!(h.has_question("Stays Too").await);
 }
 
 #[actix_rt::test]

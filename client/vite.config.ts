@@ -4,6 +4,21 @@ import wasm from 'vite-plugin-wasm';
 import topLevelAwait from 'vite-plugin-top-level-await';
 import path from 'path';
 
+/**
+ * An address for a log line. One of a candidate route names a question about two pages, and a log is
+ * not reached when both are erased (ADR-2281, point 9), so it is cut down. Percent-escapes are decoded
+ * for the test, as the server decodes them before it looks for the route.
+ */
+const forLog = (url = ''): string => {
+  let read = url;
+  try {
+    read = decodeURIComponent(url);
+  } catch {
+    // Not a valid escape, so no route of the server either.
+  }
+  return /^\/+api\/+candidates(?![\w-])/i.test(read) ? '/api/candidates' : url;
+};
+
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, path.resolve(__dirname, '.'), 'VITE_');
   return {
@@ -114,13 +129,13 @@ export default defineConfig(({ mode }) => {
         secure: false,
         configure: (proxy, _options) => {
           proxy.on('error', (err, req, _res) => {
-            console.error(`[SETTINGS-DIAG] Proxy error for ${req.method} ${req.url}:`, err.message);
+            console.error(`[SETTINGS-DIAG] Proxy error for ${req.method} ${forLog(req.url)}:`, err.message);
           });
           proxy.on('proxyReq', (proxyReq, req, _res) => {
-            console.log(`[SETTINGS-DIAG] Proxy: ${req.method} ${req.url} → backend`);
+            console.log(`[SETTINGS-DIAG] Proxy: ${req.method} ${forLog(req.url)} → backend`);
           });
           proxy.on('proxyRes', (proxyRes, req, _res) => {
-            console.log(`[SETTINGS-DIAG] Proxy response: ${req.method} ${req.url} → ${proxyRes.statusCode}`);
+            console.log(`[SETTINGS-DIAG] Proxy response: ${req.method} ${forLog(req.url)} → ${proxyRes.statusCode}`);
           });
         }
       },

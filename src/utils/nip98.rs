@@ -16,6 +16,8 @@ use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use thiserror::Error;
 
+use crate::utils::log_path::for_log;
+
 /// NIP-98 HTTP Auth event kind (references RFC 7235)
 const HTTP_AUTH_KIND: u16 = 27235;
 
@@ -126,7 +128,7 @@ pub fn generate_nip98_token(keys: &Keys, config: &Nip98Config) -> Result<String,
     debug!(
         "Generated NIP-98 token for {} {} (pubkey: {}...)",
         config.method,
-        config.url,
+        for_log(&config.url),
         &nip98_event.pubkey[..16]
     );
 
@@ -670,7 +672,7 @@ fn validate_nip98_token_at(
     debug!(
         "Validated NIP-98 token for {} {} (pubkey: {}...)",
         method,
-        url,
+        for_log(&url),
         &pubkey[..16]
     );
 

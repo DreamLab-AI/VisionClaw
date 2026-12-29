@@ -3,19 +3,19 @@ id: ADR-2276
 title: A discovery method must beat the simplest method that could have found the same thing
 date: 2026-12-28
 decision_status: proposed
-implementation_status: none
+implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit:
-verified_paths: []
-relates: [ADR-2147, ADR-2113, ADR-2174, ADR-2204, ADR-2206, ADR-2275, ADR-2277, ADR-2278]
+verified_commit: 2cd120590da267363f5400a6cc187a56cedfca2c
+verified_paths: [crates/coanalysis/PROTOCOL.md, crates/coanalysis/results/coanalysis-1/report.md]
+relates: [ADR-2147, ADR-2113, ADR-2174, ADR-2204, ADR-2206, ADR-2275, ADR-2277, ADR-2278, ADR-2279]
 owner: jjohare
 review_trigger: "The census is published, the first scored run ends, or the corpus gains links from a new bulk import."
 repo: visionclaw
 domain: BASELINE-architecture
-evidence_class:
-acceptance_boundary:
+evidence_class: source
+acceptance_boundary: "The published report was read; the run was not repeated. It covers the recovery test of point 6 for the simple methods only, on one snapshot."
 ---
 
 # ADR-2276 — A discovery method must beat the simplest method that could have found the same thing
@@ -44,8 +44,8 @@ against 3% for similar unlinked pairs. "Finding" such a link again may only repe
    useful gain. Intervals use a paired page-cluster bootstrap (resampling pages, not pairs, with induced-pair
    weights defined without self-pairs), widened by Bonferroni's correction for the methods registered within the
    kind. That interval decides. One corrected for all kinds together is reported beside it, and a method that
-   passes only the first is provisional: it may be run again on a new snapshot, but opens no way to an
-   interface. If the simple method does as well, it is used.
+   passes only the first is provisional: it may be run again on a new snapshot, but does not allow the
+   interface of ADR-2279 to be switched on for users. If the simple method does as well, it is used.
 4. **Chance is measured** where links are the evidence. Inverse and repeated links are merged into one record per
    pair, and pairs are shuffled with their relations, keeping each page's number of neighbours. Further shuffles
    keep the pair of domains, or of stamped tools. The report shows what each shuffle kept. An effect that vanishes
@@ -93,11 +93,19 @@ against 3% for similar unlinked pairs. "Finding" such a link again may only repe
 - Page dates mostly record a migration, so tests over time need git history or outside literature.
 
 ## Verification
-Nothing is built. Corpus figures are from visionGraph `2ca362545`, public pages, by one-off scripts that leave
-some link names unresolved; the census replaces them. An independent review reproduced them. Sources: link counts alone
+Corpus figures are from visionGraph `2ca362545`, public pages, by one-off scripts that leave
+some link names unresolved; the census (`crates/coanalysis/results/census.md`) replaces them. An independent review reproduced them. Sources: link counts alone
 predict links ([Zietz et al. 2024](https://pmc.ncbi.nlm.nih.gov/articles/PMC10848215/)); the choice of shuffle
 matters ([Fosdick et al.](https://arxiv.org/abs/1608.00607)); inverse links inflate tests
 ([Akrami et al. 2020](https://doi.org/10.1145/3318464.3380599)); tests against literature after a cut-off date
 ([Yetisgen-Yildiz and Pratt 2009](https://doi.org/10.1016/j.jbi.2008.12.001)); agreement when few items are
 valid ([Gwet 2008](https://doi.org/10.1348/000711006X126600)); language models are unstable judges of novelty
 ([2026 preprint](https://arxiv.org/abs/2610.02022)).
+
+**Run `coanalysis-1`, 29 December 2026** (`crates/coanalysis/results/coanalysis-1/report.md`, rules in
+`crates/coanalysis/PROTOCOL.md`). The report labels shared neighbours, keyword search and text similarity **recovers**,
+with no marks: the lower ends of their gains over the number of links and over chance were above the registered 0.05. One
+page naming the other has no recovery result, because hiding a link removes the name. By the stop rule, work may go on to
+blind review under its own registration. Nothing has passed point 3: no list was reviewed by people, these are the simple
+methods that another one would have to beat, and finding recorded links again is not discovery. The interface of ADR-2279
+stays off.

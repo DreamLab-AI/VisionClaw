@@ -276,6 +276,11 @@ impl NostrAuth {
     fn pubkey_hex(&self) -> GString {
         GString::from(self.signer.pubkey_hex())
     }
+
+    /// For the classes of this crate that send requests of their own.
+    pub(crate) fn signer(&self) -> &NostrSigner {
+        &self.signer
+    }
 }
 
 #[cfg(test)]

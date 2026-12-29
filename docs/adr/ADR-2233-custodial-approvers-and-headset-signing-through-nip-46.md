@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: d77d26b630e0cc6ebf998540bfe42b10d77c9a3b
+verified_commit: b8a8bb8667bb569994451942dae20699e2bc1ba7
 verified_paths: [src/services/acsp/forum_confirmation.rs, src/services/signed_decision.rs, src/services/headset_signer.rs, src/handlers/headset_signer_handler.rs, src/handlers/enrichment_proposals_handler.rs, src/adapters/sqlite_enrichment_repository.rs, migrations/sqlite/0008_decision_approver_label.sql, migrations/sqlite/0009_decision_supersessions.sql, migrations/sqlite/0010_case_lifecycle.sql, src/adapters/sqlite_enrichment_repository/lifecycle.rs, src/actors/case_application.rs, src/services/acsp/client.rs, src/actors/elevation_actor.rs, src/actors/decision_elevation_actor.rs, src/services/github_pr_service.rs, src/adapters/sqlite_enrichment_repository/lifecycle_properties.rs, src/adapters/sqlite_enrichment_repository/writer_scan.rs, src/config/security_profile.rs, xr-client/scripts/hud.gd, xr-client/scripts/hud_decisions.gd, client/src/features/control-center/governance/decisionHistory.ts, client/src/features/control-center/governance/AcspCaseQueue.tsx]
 owner: jjohare
 review_trigger: a change to VISIONCLAW_DECISION_APPROVERS labels or to the agent-only sign-off default; leaving development (see the checklist); a `nostr` or `nostr-sdk` version change (NIP-44 properties below); a headset that can hold a signer itself; a request to offer nostrconnect:// pairing
@@ -558,6 +558,17 @@ Verified at `3c649bac5`: `cargo test -p vault -p vault-core` (default features: 
 
 **Tests.** `an_omission_is_not_taken_for_not_held`, `a_change_is_not_written_over_an_overturned_one`. Nobody has run this against a live relay or forum.
 
+## Note — 2026-12-29: a paired headset speaks for its human in co-analysis, without the signer
+
+The threat note above says that the headset's device key authenticates intents only, each approved on the human's signer. With
+co-analysis on (ADR-2281, proposed; off by default, never in production) the pairing does more. On `/api/candidates` a request signed
+by a paired device key counts as the human's own (`src/handlers/candidate_caller.rs`): it reads the questions, gives and revises
+verdicts, and the signer is not asked. It does nothing else: erasing that human's verdicts, loading a run and erasing another
+person's are refused to a device key (403 `own-key-only`) and need the human's own key or a session key bound to it. So a stolen
+paired headset can read and judge until the human unpairs it, and can destroy nothing. A verdict is no signed decision and approves
+nothing; decisions still go through the signer as decided here. Whether this is acceptable is for the owner to say with ADR-2281.
+(Changed later on the same day: at first the device key could erase as well and had an Admin's routes.)
+
 ## Last check
 
 **Checked clause by clause on 2026-12-26 at `2092e3cfe`.** **The code differs from this record in the points below.** 15 clauses hold, 2 differ, 0 cannot be shown from the source, 3 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
@@ -602,6 +613,8 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - **`19027a6b4`, expiry, the base page and an unanswering repository (read on 2026-12-28).** Read against the amendments of this day. A decision dated after the `stale_after` of an older proposal is refused; no new proposal has one and no case is closed for its age. An elevation draft is never written over a page already on the base branch. While the corpus repository cannot be read, or does not take a write for a reason that can pass, the case waits as `approved` and is tried again (`hold_application`); it is `failed` only where what was sent is refused or the branch or pull request is not this case's. The claim, admission, confirmation and supersession rules are unchanged. `vault apply` moves a case to a re-posted request only where its signer is the vault's key, now under test. The difference recorded on 2026-12-26 is unaffected, and the other clauses hold.
 - **`e1739aa67`, a comment no longer names Agentbox (read on 2026-12-28).** In `src/adapters/sqlite_enrichment_repository.rs` one doc comment on the proposal body changed. No code changed. The clauses hold; the points under **Differs** stand.
 - **`d77d26b63`, a settled layout rests (read 2026-12-29).** `hud.gd`: shows the state of the new switch. The clauses hold as before.
+- **`22ba0b208`, a paired headset also judges candidates (read on 2026-12-29).** `hud.gd` gains the Questions page under Find, which is there only where the server offers it (ADR-2282, proposed). It gets the server's address and the headset's key together with the card. The card, the signer states, the second press and what is sent for a decision did not change. The threat note on a stolen headset is affected: see the note of 2026-12-29 above. The other clauses hold, with the remaining difference listed earlier.
+- **`b8a8bb866`, merge of main `a62c5a5bd` (read on 2026-12-29).** Both sets of changes read together. In `hud.gd` main adds `set_rest_state`, which shows a switch on Layout › Arrange; ours builds a page under Find, configures it with the card and hides its tab where the server has none. Main's other change is a comment. The note of 2026-12-29 on a paired headset stands. Nothing new for the clauses.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

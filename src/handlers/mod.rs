@@ -3,6 +3,9 @@ pub mod admin_sync_handler;
 pub mod api_handler;
 pub mod bots_handler;
 pub mod bots_visualization_handler;
+// ADR-2281: the co-analysis candidates, mounted only while the experiment is on.
+mod candidate_caller;
+pub mod candidate_handler;
 pub mod client_log_handler;
 pub mod client_messages_handler;
 pub mod consolidated_health_handler;

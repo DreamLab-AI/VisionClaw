@@ -30,6 +30,7 @@ not part of the store-backup tool's coverage.
 | `kpi.sqlite3` | `app_state.rs:475` | same | **Yes**: KPI lineage series |
 | `shares.sqlite3` | `app_state.rs:484` | same | **Yes**: shared graph records |
 | `liveness.sqlite3` | `app_state.rs:445` | same | No: canary telemetry, recreated on boot (optional member) |
+| `candidates.sqlite3` | `src/adapters/sqlite_candidate_repository.rs` | same | **Verdicts, yes**; the rest comes from bundles that can be loaded again. There only where the co-analysis experiment has run (ADR-2280, proposed; optional member) |
 | `headset-signer.sqlite3` | `src/services/headset_signer.rs` | same | No, and **left out on purpose**: it holds the key of each paired headset in plain text. After a restore, pair the headset again (Decisions, on the desktop). |
 
 Not covered by this tool (listed so the gap is visible): the payment and
@@ -43,12 +44,14 @@ Solid migration archive; that does not close recurring backup coverage.
 
 `<destination>/<UTC stamp>/` holds `oxigraph.nq` (N-Quads, every named graph),
 one snapshot per SQLite database (SQLite online backup API, integrity-checked,
-single file) and `manifest.json` (per artefact: size, SHA-256, quad count or
+single file) and `manifest.json` (per artefact: size but for `candidates.sqlite3`, SHA-256, quad count or
 per-table row counts and a content digest). The run is built as
 `.<stamp>.partial` and renamed only when complete; a failed run is deleted.
 Required members are Oxigraph and `settings`, `enrichment`, `kpi`, `shares`; a
 missing one fails the whole run (same contract as `scripts/backup-sqlite.sh`,
-ADR-2069). A missing `liveness` is recorded in the manifest and skipped.
+ADR-2069). `liveness` and `candidates` are optional: a missing one is recorded in the manifest
+(`absent_optional`) and skipped. One that is there and cannot be copied is left out and named in the output and in
+`failed_optional`, and the rest of the run is kept.
 A SQLite database that is there and is not copied is named in the output and in the manifest
 (`left_out`): the headset store, and any new one that nobody added to a list yet.
 The newest `VISIONCLAW_BACKUP_KEEP` complete runs are kept (default 14).

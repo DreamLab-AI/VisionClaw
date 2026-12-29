@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 19027a6b46019addf48fe914c0a6079ede7779b9
+verified_commit: 39ae4268ddf75e5c638c3b2c89e7b8c1ab234dcd
 verified_paths: [src/middleware/rbac_gate.rs, src/main.rs, src/services/role_store.rs]
 owner: jjohare
 review_trigger: any new security-relevant env flag, or a request to soften the release boot-abort to a warning
@@ -124,6 +124,8 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - **`530709ae7`, the class of a case leaves the log.** `main.rs` gives the log's writer one more step (`log_filter::without_case_names`), which replaces the class in the id of an elevation case. The check of the release environment still runs before it and writes to stderr. No flag, default or exit code changed.
 - **`7e3f4b48e`, the profile's pins are checked (read on 2026-12-28).** `main.rs` asserts the profile just after the data directory is claimed, before any store is opened. A release build under a declared profile now refuses to start unless `APP_ENV` is `production` (`c5d919dbf`), and one with no profile was already refused, so the `APP_ENV` half of the difference of 2026-12-26 is settled for release builds. Its other half, signed proposals, was settled at `9ec74c381`: signatures are required unless the setting says no (`proposal_spine.rs`, ADR-2274). The defaults of the flags, the refusal of a store without an owner and the release environment check did not change. The clauses hold.
 - **`19027a6b4`, the retired proposal route (read on 2026-12-28).** `rbac_gate.rs` gains one exception: `POST /api/ontology-agent/propose`, that method and path alone, needs no sign-in, because it only answers 410 (`26f1ba536`). No flag, default, role fallback or start-up check changed. The clauses hold.
+- **`9bb6e66ef`, the co-analysis routes (read on 2026-12-29).** `rbac_gate.rs` can now be told that `/api/candidates` is mounted. Only then, and on those paths alone, any signed caller passes the gate, reads and writes alike; the routes' own check asks for a person with a stored Editor role (`candidate_caller.rs`). `main.rs` hands the candidate store to the sync, builds the candidate routes' state only if `CO_ANALYSIS_EXPERIMENT` is on, and passes it to `api_routes::mount`; nothing else in it changed. The new flag follows this record's first rule: absent or unknown means off, and production ignores it. No existing default, role fallback or start-up check changed. The clauses hold.
+- **`39ae4268d`, after the final review of co-analysis (read on 2026-12-29).** `rbac_gate.rs`: while the co-analysis routes are mounted, an answer in which they have let nobody in is replaced by the 403 that the same request gets on any other path, so a Viewer's write there is a 403 again. `main.rs`: the request log is made by `log_path::request_log`, which has the format of before and leaves out the candidate routes. No default, role fallback or start-up check changed. The clauses hold.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

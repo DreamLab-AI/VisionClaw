@@ -7,6 +7,7 @@ import { AcspCaseQueue } from '../features/control-center/governance/AcspCaseQue
 import { HeadsetSignerPairing } from '../features/control-center/governance/HeadsetSignerPairing';
 import { KpiPanel } from '../features/control-center/kpi/KpiPanel';
 import { PeopleAndRoles } from '../features/people-and-roles/PeopleAndRoles';
+import { CandidatePanel } from '../features/co-analysis/CandidatePanel';
 import { RoomStrip } from '../features/room-presence/RoomStrip';
 
 /**
@@ -64,6 +65,9 @@ const MainLayout: React.FC = () => {
 
         {/* Owners and admins only: who has a role, and so who may enter shared rooms. */}
         <PeopleAndRoles />
+
+        {/* Editors only, and only where the server runs the co-analysis experiment (ADR-2282). */}
+        <CandidatePanel />
       </div>
 
       {/* Right: who shares the room, then KPIs, then status (outermost). In the order

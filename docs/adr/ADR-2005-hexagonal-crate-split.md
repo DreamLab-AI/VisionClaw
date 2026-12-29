@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: d77d26b630e0cc6ebf998540bfe42b10d77c9a3b
+verified_commit: b8a8bb8667bb569994451942dae20699e2bc1ba7
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -180,6 +180,8 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - **`49bc08afa`, the box of a graph and quieter logs (read 2026-12-28).** `force_compute_actor.rs`, `physics_orchestrator_actor.rs`: messages that repeat while the layout runs moved from `info` to `debug`; nothing else changed. The clauses hold as before.
 - **`e1739aa67`, comments no longer name Agentbox (read on 2026-12-28).** Under `src/actors` only comments changed, in `agent_beam_actor.rs`, `agent_monitor_actor.rs` and `agent_roster_feed.rs`: they say "the Management API" or drop the name where they said "agentbox". No code and no manifest changed, so no crate dependency or allowed direction did; `Cargo.toml:26` still excludes `agentbox/crates/headroom-napi`, a path that is no longer in the tree. The clauses hold; the points under **Differs** stand.
 - **`d77d26b63`, a settled layout rests (read 2026-12-29).** `force_compute_actor.rs`: each finished step also says whether anything is under way and how fast the fastest node gets away; a node let go is followed until it is home, and the layout does not rest before; changed community settings wake the layout. Forces, ranks, constraints, the saved layout and the frozen layout are untouched; `hold_registry.rs`: a hold that ran out names its holder too, and the old number of a holder can be looked up; `mod.rs`: one message exported; `physics_messages.rs`: fields added to the step result and the settlement answer, and one message for a hold that ran out; `physics_orchestrator_actor.rs`: a settled layout is paused on the finished step instead of before the next one. The clauses hold as before.
+- **`9bb6e66ef`, the co-analysis crate and server code (read on 2026-12-29).** `Cargo.toml` makes `visionclaw-candidate`, a workspace member already, a dependency of the root package. `layer_direction.rs` lists the crate as a leaf and `ci.yml` tests it; no other allowed direction changed (the layer test was not run). The types lie in that crate, but the store, the services and the routes are new in the root crate (`src/adapters/sqlite_candidate_repository.rs`, `src/services/candidate_*.rs`, `src/handlers/candidate_*.rs`), which adds to the points under **Differs**. The other clauses hold.
+- **`b8a8bb866`, merge of main `a62c5a5bd` (read on 2026-12-29).** Both sets of changes read together. They touch different listed files: main those under `src/actors`, ours `Cargo.toml`, `ci.yml` and the layer test. No actor uses the candidate crate, and no file under `src/actors` is ours. Nothing new for the clauses.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 860f6c5038eb804b649ab3d7e2e63c4b477371b4
+verified_commit: 39ae4268ddf75e5c638c3b2c89e7b8c1ab234dcd
 verified_paths: [xr-client/rust/src/render_store.rs, xr-client/rust/src/binary_protocol.rs, src/actors/agent_roster_feed.rs]
 owner: jjohare
 review_trigger: a producer that sends an agent's state less than once a minute; the first session on a headset
@@ -82,12 +82,15 @@ Unit tests in `xr-client/rust/src/render_store.rs` (`an_agent_nothing_names_any_
 - Consequence: the headset polls sourceSilent every 10 s while agents are listed; nothing in the scene marks it (`xr-client/scripts/graph_parity.gd:114-117`)
 - Consequence: the desktop also waits 60 s, and shows silent and blocked agents as not at work, blocked first (`client/src/features/bots/virtualAgents.ts:17`, `agentState.ts:13`)
 
-**Read since, on 2026-12-28.** Only what had changed in the cited files was read, not every clause again. What a line says of a commit holds for that commit.
+**Read since, on 2026-12-28 unless a line says otherwise.** Only what had changed in the cited files was read, not every clause again. What a line says of a commit holds for that commit.
 
 - **`7e3f4b48e`, Codescape colours only (read 2026-12-28).** `render_store.rs` takes the Codescape community hue from the shared palette. Agents' ageing, keep-alives and states are unchanged. The clauses hold.
 - **`49bc08afa`, the box of a graph and quieter logs (read 2026-12-28).** `binary_protocol.rs`, `render_store.rs`: the box that orders a graph's layers comes from the positions the last pack wrote (`drawn_aabb`), a held node included. What is drawn, decoded and sent is the same. The clauses hold as before.
 - **`e1739aa67`, comments no longer name Agentbox (read on 2026-12-28).** In `src/actors/agent_roster_feed.rs` two comments say "The live Management API lists only running tasks" where they said "agentbox". No code or line number changed. The clauses hold.
 - **`860f6c503`, one group of cores (read 2026-12-29).** `binary_protocol.rs`: one comment, on the function that keeps the main thread to a group of cores; no code changed. The clauses hold as before.
+- **`22ba0b208`, page readers (read on 2026-12-29).** `render_store.rs` gains three readers, which say which nodes stand for a page and whether a node is itself drawn, and a counter that moves when names change. Agents' ageing, keep-alives and states did not change. The clauses hold.
+- **`b8a8bb866`, merge of main `a62c5a5bd` (read on 2026-12-29).** Both sets of changes read together. They touch different listed files: main comments in `agent_roster_feed.rs`, ours `render_store.rs`. Nothing new for the clauses.
+- **`39ae4268d`, merge of main `6a262f1b4` (read on 2026-12-29).** Both sets of changes read together. In `binary_protocol.rs` main changed one comment; ours changed none of the listed files since the line above. Nothing new for the clauses.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

@@ -1,10 +1,14 @@
 ---
 title: Data Authority & Erasure
 doc_id: VC-DATA
-version: 0.2.19
+version: 0.3.3
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.3.3 (2026-12-29): co-analysis: whoever has given verdicts may erase them without a role, no log has an address of the candidate routes, and what is done with a row that cannot be read (ADR-2280, ADR-2281). No invariant changed."
+  - "0.3.2 (2026-12-29): co-analysis: which sync ends the wait after a start, and how an erasure leaves no copy in the file (ADR-2280). No invariant changed."
+  - "0.3.1 (2026-12-28): co-analysis: which pages count as gone or held back for the erasure and which do not, nothing is shown before a sync has finished, and the backup of the other stores goes on without a damaged candidates file (review of ADR-2280's store). No invariant changed."
+  - "0.3.0 (2026-12-28): co-analysis candidates and verdicts: their owner and store, their erasure at the end of a sync and at a person's request, and their optional backup (ADR-2280, proposed; off by default). Invariant 7 added."
   - "0.2.19 (2026-12-28): expired shares are removed at start and every hour, not only at the next start; a share restored without its file answers 500 (external review of 2026-12-28). No invariant changed."
   - "0.2.18 (2026-12-28): a restore compares the provenance graph with the dump, statement by statement (ADR-2103)."
   - "0.2.17 (2026-12-25): the words of a recording reach no agent, voice loop or Jev (ADR-2262, decision 15, proposed). No invariant changed."
@@ -61,6 +65,7 @@ running code reads back as truth, regardless of what legacy ADR prose claims.
 | Ontology (asserted + inferred) | Oxigraph | `GRAPH_ONTOLOGY` / `GRAPH_ONTOLOGY_INFERRED` | Oxigraph transaction commit; inferred is derived, never primary. A sync removes the class of an erased page together with its IRI in the record of classes given (`urn:ngm:graph:migrations`, ADR-2252) |
 | Operational state | SQLite (WAL) | `data/{kpi,enrichment,settings,liveness}.sqlite3` | SQLite commit |
 | Graph shares (a snapshot of the creator's view, ADR-060) | SQLite share store + the share file | `data/shares.sqlite3` (`src/adapters/sqlite_share_repository.rs`), file under `data/shared/` | SQLite commit; the file is written first and removed if the row is not |
+| Co-analysis candidates and verdicts (ADR-2280; off by default) | The server; an offline run owns nothing once it is loaded | `data/candidates.sqlite3`, `sqlite_candidate_repository.rs`; page names, byte ranges and digests, no text | SQLite transaction commit |
 | Graph layout (node positions) | The GPU engine; a cache on disk (ADR-2252) | `data/saved-layout.json` (`src/actors/gpu/saved_layout.rs`), by `metadata_id`, private pages included; not backed up, not served | Rename of the finished file. A page that leaves the graph of a running engine leaves the file at the next save; without a GPU, after a tripped breaker, or if removed while the server is stopped, it stays named until a later save or until the file is deleted (ADR-2252) |
 | Vector / agent memory | RuVector (external Postgres) | `mcp__claude-flow__memory_*` → `ruvector-postgres:5432` | Embedding-pipeline insert |
 | Event journal / provenance | Oxigraph append-only | `GRAPH_PROVENANCE` (PROV-O reification), `oxigraph_ontology_repository.rs:55,641,2568` | Append-only in operation (no runtime delete path; exceptions: a recorded contract refit, ADR-2102 erasure; ADR-2016). Since VisionFlow ADR-2022 it also holds corpus history: each full sync appends assertion-versions for public class typing and class relations, and closes a version that left the corpus by appending a closure record, never an end on the version (`crates/visionclaw-adapters/src/corpus_history.rs`, ADR-2219) |
@@ -162,6 +167,22 @@ Text or facts of the page can remain elsewhere, and no sync removes them:
 | Provenance graph | class typing and relations of public pages, no text | kept by design (ADR-2016) |
 | Enrichment proposals (`data/enrichment.sqlite3`) | what a proposal quoted | kept as the decision's record |
 | Checkpoints and backups | everything above and the graph store | their rotation |
+| Bundle files of offline co-analysis runs | page names, passage places and digests, no text; kept outside the server and the repository | whoever made the file deletes it |
+
+**Candidates (ADR-2280).** At the end of a sync every candidate that names a page that is private, withdrawn or gone is
+deleted with its verdicts, passages and proposal references, without a note, count or log line. Until then the check on
+every read hides it. A page is taken for gone only after a complete listing in which every base path has a page, the rule
+by which the graph drops nodes: a vault without a page may just not be mounted. So if the last page of a vault is deleted,
+its candidates stay, and stay visible as the page itself does in the graph, until the vault has a page again. Two kinds of
+page are hidden and not erased: one with frontmatter that cannot be read, until somebody says it is private, and a public
+page while a private note has its name. The server shows nothing of the store until a sync since its start has seen a
+complete, non-empty corpus and finished this erasure, because the file may be an old copy that was put back
+(`sqlite_candidate_repository.rs`, `is_checked`). An erasure that deleted something, or that follows a load, also writes
+the file anew and empties its write-ahead log; what its duration and the file's size still tell is in ADR-2280, point 11. A person's verdicts are deleted on request: their own with their
+key alone, whatever their role is now, and another's by an administrator. The note that a verdict was removed says neither whose nor how
+many. No log has an address of the candidate routes, which would name a question after its erasure (`src/utils/log_path.rs`). A
+stored candidate that cannot be read is shown to nobody and stays until its page, its person or a newer run takes it. Backups keep both until they are rotated out; after a restore, repeat the persons' erasures. No log or manifest of
+a backup has the size or the row counts of this file.
 
 ### Linearisation of dual-writes
 
@@ -192,8 +213,10 @@ distributed transaction and no compensating-action framework in code.
   snapshots of the SQLite DBs via the SQLite backup API; its default destination is
   `./backups/sqlite`, outside `./data`. Membership is a contract (ADR-2069): a missing
   member of `REQUIRED_DBS` (`settings`, `enrichment`, `kpi`, `shares`) aborts the run and
-  publishes no manifest, while a missing `OPTIONAL_DBS` member (`liveness`) is logged and
-  skipped. **Oxigraph (corrected 2026-11-23):** the `visionclaw-backup` tool
+  publishes no manifest, while a missing `OPTIONAL_DBS` member (`liveness`; `candidates` is optional too, because
+  a server with co-analysis off has none. Where it is on, name it in `REQUIRED_DBS`: verdicts
+  cannot be rebuilt) is logged and skipped. An optional member that is there and cannot be copied
+  is named as an error and in the manifest (`failed_optional`), and the others are backed up. **Oxigraph (corrected 2026-11-23):** the `visionclaw-backup` tool
   (`crates/visionclaw-backup`, workspace member at `Cargo.toml:21`, ADR-2103) is on `main`
   since merge `4f02b817c` (2026-11-16). `backup` dumps the whole store as N-Quads alongside
   SQLite snapshots under a SHA-256 manifest; `verify` and `restore` (into an empty
@@ -327,6 +350,8 @@ These must not silently change:
 6. **Secondary-store fan-out is best-effort but must be observable.** A dropped
    secondary write (e.g. RuVector tombstone) must be logged, not swallowed —
    the current silent gap is a defect, not the invariant.
+7. **A co-analysis candidate is never written to Oxigraph and is sent only while
+   every page in it is public.**
 
 ## Change process
 

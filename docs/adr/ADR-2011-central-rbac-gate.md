@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []                   # legacy ADR-011/ADR-142 distilled — not in this tree; see lineage
 superseded_by: []
-verified_commit: 19027a6b46019addf48fe914c0a6079ede7779b9
+verified_commit: 39ae4268ddf75e5c638c3b2c89e7b8c1ab234dcd
 verified_paths: [src/middleware/rbac_gate.rs, src/utils/auth.rs]
 owner: jjohare
 review_trigger: addition of an /api sub-scope with a distinct auth requirement, or any change to the public-prefix allowlist
@@ -105,6 +105,16 @@ Amendment 2026-11-20, re-verified at b188b0397 (`git diff 493148a3c..b188b0397 -
 
 `api_routes::mount` now places one more layer in front of the whole route table, outside the gate: an upgrade to a route that is not a listed socket is answered 400 (`src/middleware/listed_sockets.rs`). No level changes. The decision holds.
 
+## Note — 2026-12-29: candidate routes are checked by their handler while they are mounted
+
+ADR-2281 (proposed) needs an exception to "mutations require `WriteGraph`". While `CO_ANALYSIS_EXPERIMENT` is on, the gate
+asks only for a signed caller on `/api/candidates` and below, for writes too (`RbacGate::serving_candidates`). The gate knows
+the key that signed, and a paired headset's own key has no role. `candidate_caller.rs` therefore finds the person first and asks
+for their stored Editor role; loading a run and erasing another person's verdicts need Admin. So on these paths the handler, not
+the gate, enforces the level, which the decision otherwise forecloses. No route there changes the graph. Where the handler lets
+nobody in, the gate gives the refusal that its own rule gives on any other path, so that a Viewer's write is a 403 here too.
+Unsigned callers are treated as everywhere else. With the experiment off, the default, and always in production, nothing is excepted.
+
 ## Last check
 
 **Checked clause by clause on 2026-12-26 at `2092e3cfe`.** **Every clause in force holds in the source.** 13 clauses hold, 0 differ, 0 cannot be shown from the source, 1 were replaced by later amendments. One reader looked each up in the code and a second tried to refute it. No test was run and no server started for this.
@@ -125,10 +135,12 @@ Amendment 2026-11-20, re-verified at b188b0397 (`git diff 493148a3c..b188b0397 -
 - A bound browser session key is refused 403 on key binding, API-key management and non-GET /api/admin/rbac, whatever its level (2026-11-20) (`auth.rs:223-229`)
 - Report mode forwards denials only when acknowledged, and cannot be reached in a production artefact (2026-09-05) (`rbac_gate.rs:97-132`, `security_profile.rs:635-641`)
 
-**Read since, on 2026-12-28.** Only what had changed in the cited files was read, not every clause again. What a line says of a commit holds for that commit.
+**Read since, on 2026-12-28 unless a line says otherwise.** Only what had changed in the cited files was read, not every clause again. What a line says of a commit holds for that commit.
 
 - **`7e3f4b48e`, two sockets withdrawn (read on 2026-12-28).** `src/utils/auth.rs` changes one string in a proxy test, to the location nginx now lists. An upgrade to `/ws/mcp-relay` or `/api/multi-mcp/ws` now passes the listed-sockets filter and is answered 410 (ADR-2238, `src/middleware/listed_sockets.rs`); no upgrade is made, and any other unlisted route is still answered 400. The gate is unchanged. The decision holds.
 - **`19027a6b4`, the retired proposal route (read on 2026-12-28).** `rbac_gate.rs` gains one exception: `POST /api/ontology-agent/propose`, that method and path alone, needs no sign-in, because it only answers 410 (`26f1ba536`). The route changes nothing, so no mutation is admitted below `WriteGraph` and no other write or admin path changed level. It is a public method and path outside the whole-segment prefix list, as the socket routes are. The decision holds.
+- **`9bb6e66ef`, the co-analysis routes (read on 2026-12-29).** `rbac_gate.rs` can now be told that `/api/candidates` is mounted. Only then, and on those paths alone, any signed caller passes the gate, reads and writes alike; the routes' own check asks for a person with a stored Editor role (`candidate_caller.rs`). That is a second kind of exception to the write rule, and one where the handler decides: see the note of 2026-12-29 above. With the experiment off the gate behaves as before. The other clauses hold.
+- **`39ae4268d`, after the final review of co-analysis (read on 2026-12-29).** `rbac_gate.rs`: while the co-analysis routes are mounted, an answer in which they have let nobody in is replaced by the 403 that the same request gets on any other path, so a Viewer's write there is a 403 again; in report mode nothing is replaced, as nothing is refused. The note of 2026-12-29 above says so now. `auth.rs`: the 403 is made in one function, and log lines cut the address of a candidate route down (`src/utils/log_path.rs`). With the experiment off the gate behaves as before. The other clauses hold.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

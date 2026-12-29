@@ -17,6 +17,7 @@ const Widgets := preload("res://scripts/hud_widgets.gd")
 const StateButton := preload("res://scripts/hud_state_button.gd")
 const Decisions := preload("res://scripts/hud_decisions.gd")
 const TaskCard := preload("res://scripts/hud_task.gd")
+const Candidates := preload("res://scripts/hud_candidates.gd")
 const Document := preload("res://scripts/hud_document.gd")
 const ShowPages := preload("res://scripts/hud_show_pages.gd")
 const FindPages := preload("res://scripts/hud_find_pages.gd")
@@ -72,6 +73,7 @@ signal reconnect_pressed()
 
 var widgets := Widgets.new()
 var decisions := Decisions.new()
+var candidates := Candidates.new()
 var document := Document.new()
 var task := TaskCard.new()
 var show_pages := ShowPages.new()
@@ -143,6 +145,8 @@ func _ready() -> void:
 	widgets.emit = func(action: String) -> void: control_pressed.emit(action)
 	widgets.second_press = _shared_press.press_button
 	_shared_press.too_soon.connect(flash_notice.bind(SecondPress.TOO_SOON, 4.0))
+	add_child(candidates)
+	candidates.setup(self)
 	_build()
 	add_child(decisions)
 	decisions.setup(self, intervention_panel, $DecideHttp)
@@ -252,6 +256,7 @@ func _build_pages() -> void:
 	var built: Dictionary = {}
 	for more: Dictionary in [show_pages.build(widgets),
 			find_pages.build(widgets, query_execute_pressed.emit, query_clear_pressed.emit),
+			candidates.build(widgets),
 			agents_pages.build(widgets, open_case, company),
 			room_pages.build(widgets, join_requested.emit),
 			layout_pages.build(widgets, shared_scope_text()),
@@ -326,7 +331,7 @@ func show_page(id: String) -> void:
 	var on_rail: Array = HudIa.place(place)["pages"]
 	for pid: String in _rail_buttons:
 		var b: Button = _rail_buttons[pid]
-		b.visible = on_rail.size() > 1 and HudIa.place_of(pid) == place
+		b.visible = on_rail.size() > 1 and HudIa.place_of(pid) == place and (pid != Candidates.PAGE or candidates.is_there())
 		XRTheme.apply_tab(b, pid == id)
 	_stats_next_ms = 0
 	if id == "find":
@@ -393,6 +398,7 @@ func hide_document() -> void:
 
 func configure_intervention(http_base: String, nostr_auth: RefCounted) -> void:
 	decisions.configure(http_base, nostr_auth)
+	candidates.configure(http_base, nostr_auth)
 
 
 func show_case(case_id: String, summary: String) -> void:
@@ -557,6 +563,7 @@ func _on_connection_status(connected: bool) -> void:
 	_refresh_connection()
 	room_pages.set_connected(connected)
 	decisions.results.set_connected(connected)
+	candidates.set_connected(connected)
 	_refresh_room_line()
 
 

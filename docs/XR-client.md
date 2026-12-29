@@ -1,10 +1,12 @@
 ---
 title: XR Client Architecture
 doc_id: VC-XR
-version: 0.1.73
+version: 0.1.75
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.75 (2026-12-29): Find > Questions: the server takes erasing and loading from the person's own key only, and a verdict of somebody who has lost the role closes the question (ADR-2281). No invariant changed. Rust tests only, no headset."
+  - "0.1.74 (2026-12-29): the page Find > Questions and the mark of the open question (ADR-2282, proposed; there only where the server offers it, off by default). No invariant changed. Rust and headless GUT tests only, no headset."
   - "0.1.73 (2026-12-28): Layout › Arrange gains \"Rest when settled\", for everyone, and the physics line tells a layout that rests by itself from one that is switched off (ADR-2169 item 16). No invariant changed."
   - "0.1.72 (2026-12-28): the Godot 4.8 cutover paragraph no longer promises a return to 4.6.1 (ADR-2165). No invariant changed."
   - "0.1.71 (2026-12-28): the hierarchy-label row of the 2026-09-04 closeout says what the code has done since the ADR-2035 amendment. No rule changed."
@@ -1361,7 +1363,7 @@ of its own (`PLACES`), each page of which names the sections its controls belong
   | Place | Pages | Desktop section |
   |---|---|---|
   | Show | In view · Boxes · Colours · Labels & size · Legend | Layers, Encode, Look |
-  | Find | By name · Memory · Query | Explore |
+  | Find | By name · Memory · Query · Questions (only where the server offers them) | Explore |
   | Agents | Now · Options | Agents & Governance |
   | Room | (one page) | System |
   | Layout | Arrange · Shape · Forces | Layout |
@@ -1395,6 +1397,13 @@ of its own (`PLACES`), each page of which names the sections its controls belong
   Relations and the best-connected nodes are lists of whole names, six at a time.
 - **Pins** are for everyone. The headset asks, shows "asking…" and believes the server's answer; after eight seconds without one it says so. It
   knows only the pins it set itself since it connected, because the server does not send it any others.
+- **Find > Questions** (ADR-2282, proposed; `hud_candidates.gd`, `rust/src/candidates.rs`) is there only while the server offers it. It shows
+  one possible gap in the graph at a time, worded as a question, blind until the wearer has given a verdict. The first verdict takes two
+  presses, a revision one, and neither counts within 0.8 s of what it is about appearing. While a question is open its pages that are drawn
+  carry a mark (`candidate_mark.gd`, one draw call): a ring broken in four places, a dotted row with a gap and a "?" where something may be
+  missing, a "?" beside a recorded link in question. The mark is no link: it cannot be picked and is in no count, filter or path. Proposals,
+  erasing one's verdicts and loading runs stay at the desk; the server refuses the last two to a headset's key. Rooms are not built: a verdict given here in a shared room is not recorded as
+  such. No headset evidence yet.
 
 ### Sizes
 

@@ -19,13 +19,20 @@ pub const REQUIRED_SQLITE: [&str; 4] = [
     "shares.sqlite3",
 ];
 
-/// SQLite databases the server recreates on boot; absence is recorded, not fatal.
-pub const OPTIONAL_SQLITE: [&str; 1] = ["liveness.sqlite3"];
+/// SQLite databases whose absence is recorded and not fatal: the server recreates
+/// `liveness` on boot, and `candidates` (co-analysis verdicts, ADR-2280) is only there
+/// where that feature is or was on. Mirrors `OPTIONAL_DBS` in `scripts/backup-sqlite.sh`.
+pub const OPTIONAL_SQLITE: [&str; 2] = ["liveness.sqlite3", "candidates.sqlite3"];
 
 /// SQLite databases a run leaves out on purpose and says so. The store of paired
 /// headsets holds each pairing's key in plain text; a backup would spread them.
 /// After a restore a headset is paired again.
 pub const EXCLUDED_SQLITE: [&str; 1] = ["headset-signer.sqlite3"];
+
+/// SQLite databases of which no size and no row count is written down. Two manifests or logs side
+/// by side would tell that a candidate was erased (ADR-2280, point 9). The digests check such a
+/// file as well as they check the others.
+pub const UNCOUNTED_SQLITE: [&str; 1] = ["candidates.sqlite3"];
 
 /// Name of the Oxigraph dump inside a run folder.
 const OXIGRAPH_ARTEFACT: &str = "oxigraph.nq";
@@ -101,6 +108,7 @@ fn sync_dir(dir: &Path) -> Result<()> {
 ///
 /// Every store is attempted and every failure reported together. If any
 /// required store fails, the partial run is deleted and nothing is published.
+/// An optional one that fails is left out and named in the manifest.
 /// On success the run is renamed into place, then older runs beyond
 /// `request.keep` are removed.
 ///
@@ -185,6 +193,7 @@ fn write_run(
 ) -> Result<Manifest> {
     let mut artefacts = Vec::new();
     let mut absent_optional = Vec::new();
+    let mut failed_optional = Vec::new();
     let mut failures: Vec<String> = Vec::new();
 
     let mut oxigraph_checkpoint = None;
@@ -215,22 +224,36 @@ fn write_run(
             continue;
         }
         let target = partial.join(name);
+        let counted = !UNCOUNTED_SQLITE.contains(&name);
         let outcome = sqlite_snapshot::snapshot(&source, &target).and_then(|facts| {
             let (bytes, sha256) = sha256_file(&target)?;
             Ok(Artefact {
                 name: name.to_owned(),
-                bytes,
+                bytes: counted.then_some(bytes),
                 sha256,
                 required,
                 kind: ArtefactKind::Sqlite {
-                    tables: facts.tables,
+                    tables: counted.then_some(facts.tables),
                     content_sha256: facts.content_sha256,
                 },
             })
         });
         match outcome {
             Ok(artefact) => artefacts.push(artefact),
-            Err(err) => failures.push(format!("{name}: {err:#}")),
+            Err(err) if required => failures.push(format!("{name}: {err:#}")),
+            // The other stores are worth a run without it. What was written of it goes.
+            Err(_) => {
+                for part in ["", "-journal", "-wal", "-shm"] {
+                    let part = partial.join(format!("{name}{part}"));
+                    match fs::remove_file(&part) {
+                        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                            failures.push(format!("{}: {e}", part.display()));
+                        }
+                        _ => {}
+                    }
+                }
+                failed_optional.push(name.to_owned());
+            }
         }
     }
 
@@ -246,6 +269,7 @@ fn write_run(
         created_utc: started.to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
         artefacts,
         absent_optional,
+        failed_optional,
         left_out,
         oxigraph_checkpoint,
     };
@@ -312,7 +336,7 @@ fn dump_oxigraph(
     };
     let artefact = Artefact {
         name: OXIGRAPH_ARTEFACT.to_owned(),
-        bytes: facts.bytes,
+        bytes: Some(facts.bytes),
         sha256: facts.sha256,
         required: true,
         kind: ArtefactKind::OxigraphNquads { quads: facts.quads },
@@ -397,10 +421,13 @@ pub fn verify(run: &Path) -> Result<(PathBuf, Manifest)> {
         let path = artefact_path(&run, artefact)?;
         match sha256_file(&path) {
             Err(_) => problems.push(format!("{}: missing", artefact.name)),
-            Ok((bytes, _)) if bytes != artefact.bytes => problems.push(format!(
-                "{}: {bytes} bytes, manifest says {}",
-                artefact.name, artefact.bytes
-            )),
+            Ok((bytes, _)) if artefact.bytes.is_some_and(|b| b != bytes) => {
+                problems.push(format!(
+                    "{}: {bytes} bytes, manifest says {}",
+                    artefact.name,
+                    artefact.bytes.unwrap_or_default()
+                ));
+            }
             Ok((_, sha)) if sha != artefact.sha256 => {
                 problems.push(format!(
                     "{}: SHA-256 differs from the manifest",
@@ -480,7 +507,7 @@ fn restore_into(run: &Path, manifest: &Manifest, target: &Path) -> Result<()> {
             } => {
                 let restored = target.join(&artefact.name);
                 fs::copy(&source, &restored)?;
-                sqlite_snapshot::check_restored(&restored, tables, content_sha256)?;
+                sqlite_snapshot::check_restored(&restored, tables.as_ref(), content_sha256)?;
             }
         }
     }

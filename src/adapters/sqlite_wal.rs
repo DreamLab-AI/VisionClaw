@@ -5,7 +5,7 @@ use rusqlite::{Connection, ErrorCode, Result, TransactionBehavior};
 use std::time::{Duration, Instant};
 
 /// How long a store waits for another connection to its file, when it opens and at every write.
-const WAIT: Duration = Duration::from_secs(10);
+pub(crate) const WAIT: Duration = Duration::from_secs(10);
 
 /// Wait for other connections from here on, and switch the file to the write-ahead log. Every
 /// store calls this first when it opens.

@@ -422,7 +422,7 @@ pub struct SqliteSettingsRepository {
     conn: Arc<Connection>,
     /// Held by the corpus sync that records its outcome here. The server has two
     /// sync services over one database, so the turn belongs to the database.
-    pub(crate) sync_turn: tokio::sync::Mutex<()>,
+    pub sync_turn: tokio::sync::Mutex<()>,
 }
 
 impl SqliteSettingsRepository {

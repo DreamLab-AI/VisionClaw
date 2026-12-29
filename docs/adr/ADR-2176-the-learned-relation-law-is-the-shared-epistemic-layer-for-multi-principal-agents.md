@@ -7,7 +7,7 @@ implementation_status: none
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: d77d26b630e0cc6ebf998540bfe42b10d77c9a3b
+verified_commit: 39ae4268ddf75e5c638c3b2c89e7b8c1ab234dcd
 relates: [ADR-2174, ADR-2139, ADR-2157, ADR-2160, ADR-2170, ADR-2022, ADR-2115]
 verified_paths: [crates/relational-field/src/lib.rs, crates/relational-field/src/bin/h1.rs, crates/relational-field/results/h1/summary.json, crates/relational-field/Cargo.toml, crates/relational-field/PREREGISTRATION.md, crates/relational-field/PREREGISTRATION-D2.md, src/services/semantic_type_registry.rs, crates/visionclaw-domain/src/utils/visibility_filter.rs, src/handlers/api_handler/graph/mod.rs, docs/DATA-authority-erasure.md]
 owner: jjohare
@@ -115,5 +115,8 @@ Since that check `docs/DATA-authority-erasure.md` alone changed among the cited 
 - **`19027a6b4`, what becomes of a spoken task (read on 2026-12-28).** `docs/DATA-authority-erasure.md` says that no turns of a voice session are kept, how long the words of a spoken task stay in memory, and that a confirmed one goes to the forum. No data class, owner or visibility rule changed, and no clause of this proposed record rests on that section.
 - **`d1fc671fd`, notes from an external review (read on 2026-12-28).** `docs/DATA-authority-erasure.md` alone changed among the cited files (0.2.18 to 0.2.19): expired shares are removed at start and every hour, and a share restored without its file answers 500. No data class, owner or visibility rule changed, and no clause of this record rests on shares. Only that diff was read, not every clause again.
 - **`d77d26b63`, a settled layout rests (read 2026-12-29).** `mod.rs`: the settlement answer gains `switchedOff`. The clauses hold as before.
+- **`22ba0b208`, co-analysis candidates (read on 2026-12-29).** `docs/DATA-authority-erasure.md` alone changed among the cited files (0.2.19 to 0.3.2): owner, store, erasure and backup of co-analysis candidates and verdicts, and an invariant for them (ADR-2280, proposed). They are a data class of their own. No verdict reaches the learner, so M4 is no nearer. No clause of this proposed record rests on that section; I5 holds and the rest still cannot be shown from the source.
+- **`b8a8bb866`, merge of main `a62c5a5bd` (read on 2026-12-29).** Both sets of changes read together. They touch different listed files: main `graph/mod.rs`, ours `docs/DATA-authority-erasure.md`. The settlement answer says nothing of candidates. Nothing new for this record.
+- **`39ae4268d`, after the final review of co-analysis (read on 2026-12-29).** `docs/DATA-authority-erasure.md` alone changed among the cited files (0.3.3): whoever has given verdicts may erase them without a role, no log has an address of the candidate routes, and what is done with a row that cannot be read. No verdict reaches the learner. Nothing new for this record.
 
 **Earlier wording.** This entry replaced 61 sections on 2026-12-26; 41 of them said that they were not checked clause by clause or against the decision. Their full text, with test counts and moved line numbers, is in `git show 82fceb5d2:docs/adr/ADR-2176-the-learned-relation-law-is-the-shared-epistemic-layer-for-multi-principal-agents.md`; a pointer elsewhere in this record to a re-verification means that text.

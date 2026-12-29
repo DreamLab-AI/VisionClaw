@@ -17,8 +17,10 @@ pub enum ArtefactKind {
     },
     /// A SQLite online-backup snapshot.
     Sqlite {
-        /// Row count per user table at snapshot time.
-        tables: BTreeMap<String, u64>,
+        /// Row count per user table at snapshot time. `None` for a store of
+        /// [`crate::UNCOUNTED_SQLITE`].
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tables: Option<BTreeMap<String, u64>>,
         /// Digest over every row of every table (see [`crate::sqlite_content_digest`]).
         content_sha256: String,
     },
@@ -29,8 +31,9 @@ pub enum ArtefactKind {
 pub struct Artefact {
     /// File name inside the run folder.
     pub name: String,
-    /// Size in bytes.
-    pub bytes: u64,
+    /// Size in bytes. `None` for a store of [`crate::UNCOUNTED_SQLITE`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bytes: Option<u64>,
     /// Lower-case hex SHA-256 of the file.
     pub sha256: String,
     /// Whether a missing store of this name fails the run.
@@ -62,6 +65,10 @@ pub struct Manifest {
     pub artefacts: Vec<Artefact>,
     /// Optional stores that were not present and so were skipped.
     pub absent_optional: Vec<String>,
+    /// Optional stores that were there and could not be copied, or whose copy is damaged. The run
+    /// has the other stores and not these.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub failed_optional: Vec<String>,
     /// SQLite databases that were there and are not in the run: left out on purpose
     /// ([`crate::EXCLUDED_SQLITE`]) or unknown to it. Empty in runs that predate it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

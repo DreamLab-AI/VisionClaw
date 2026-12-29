@@ -26,6 +26,8 @@ visionclaw-tri-layout = { path = "../../crates/visionclaw-tri-layout" }
 # same crate the server serves from. Its flate2 uses the pure-Rust backend, so the
 # Android build needs no C zlib.
 visionclaw-splat = { path = "../../crates/visionclaw-splat" }
+# ADR-2282: the questions of co-analysis, in the types the server writes its replies with.
+visionclaw-candidate = { path = "../../crates/visionclaw-candidate" }
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "sync", "macros", "time"] }
 tokio-tungstenite = "0.21"
 bytes = "1.10"

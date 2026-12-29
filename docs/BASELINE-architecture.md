@@ -1,7 +1,7 @@
 ---
 title: VisionClaw Current Architecture Baseline
 doc_id: VC-BASELINE
-version: 0.4.17
+version: 0.4.20
 status: draft-for-ratification
 verified_commit: 
 date: 2026-08-31
@@ -20,6 +20,9 @@ sources:
   - crates/visionclaw-protocol/src/lib.rs
   - src/utils/binary_protocol.rs
 changelog:
+  - "0.4.20 (2026-12-29): the co-analysis section says what is built and what is not, with the result of run `coanalysis-1` (ADR-2275 to ADR-2282, proposed). No invariant changed."
+  - "0.4.19 (2026-12-28): `candidates.sqlite3` added to the stores and `visionclaw-candidate` to the crates (ADR-2280, proposed; off by default). No invariant changed."
+  - "0.4.18 (2026-12-28): the co-analysis interface may be built and tested before a method passes, off by default and never on in production (ADR-2279 to ADR-2282, proposed). No invariant changed."
   - "0.4.17 (2026-12-28): what watches readiness after a graph actor stops, and what `GET /pay/{resource}` does when payments are on (external review of 2026-12-28). The two healthcheck citations are refreshed, ADR-2111 is cited as `partial` (it said `none`), and the Codescape section says what `VISIONCLAW_BIND` publishes. No invariant changed."
   - "0.4.16 (2026-12-28): typed decisions never go to the cloud vendor; every item needs a backend declared local (ADR-2148 amendment)."
   - "0.4.15 (2026-12-28): the citation of the V5 envelope points at the server encoder; the settings codec it named is deleted (ADR-2238)."
@@ -91,6 +94,9 @@ Persistence is embedded, not networked. Neo4j is fully removed — no `neo4rs` o
   - `shares.sqlite3` — graph shares (`/api/graph-export/share`), one store for every
     actix worker, `src/app_state.rs:542-548`; the handler is built once before
     `HttpServer::new` (`src/main.rs:943-948`).
+  - `candidates.sqlite3` — co-analysis candidates and verdicts (ADR-2280, proposed). Only there
+    where that feature is or was on; the server opens one it finds and makes none
+    (`src/app_state.rs`, `candidate_repository`).
 - **Storage root**: `DATA_DIR` (default `./data`), mounted from the Docker named
   volume `visionclaw-data:/app/data` (`docker-compose.unified.yml:95,190,303`);
   `DATA_ROOT=/app/data` in production, `docker-compose.unified.yml:172`.
@@ -144,8 +150,8 @@ entrypoint (`CODESCAPE_PTX_DIR`). Status: P0, P1 and the shared-port access of A
 
 The monolith split (legacy ADR-090) is **real but incomplete**. The root binary
 is renamed `visionclaw-server` (`Cargo.toml` `[package] name = "visionclaw-server"`)
-with `src/lib.rs` + `src/main.rs`. The workspace has 19 members
-(`Cargo.toml`, `[workspace].members`): the root package and 18 crates:
+with `src/lib.rs` + `src/main.rs`. The workspace has 20 members
+(`Cargo.toml`, `[workspace].members`): the root package and 19 crates:
 
 `visionclaw-contracts`, `visionclaw-domain`, `visionclaw-protocol`,
 `visionclaw-wire` (the frozen position wire, ADR-2143 A5), `visionclaw-adapters`,
@@ -153,7 +159,7 @@ with `src/lib.rs` + `src/main.rs`. The workspace has 19 members
 `visionclaw-xr-presence`, `visionclaw-analytics-oracle`, `vault-core`, `vault`,
 `visionclaw-integration-tests`, `visionclaw-memory-cloud` (ADR-2133) and
 `visionclaw-tri-layout` (ADR-2135) and `visionclaw-jev` (the opt-in System One typed-decision client, ADR-2148) and
-`visionclaw-splat` (the Gaussian splat manifest, cache and SPZ codec, ADR-2170; a leaf) and `visionclaw-backup` (the backup tool, ADR-2103). The original census (`ADR-2005`) was the root plus
+`visionclaw-splat` (the Gaussian splat manifest, cache and SPZ codec, ADR-2170; a leaf), `visionclaw-candidate` (the types of a co-analysis candidate, ADR-2280; a leaf) and `visionclaw-backup` (the backup tool, ADR-2103). The original census (`ADR-2005`) was the root plus
 nine; `vault-migrate`, once the tenth, was replaced by `vault-core` + `vault`. The empty
 orphan dir `graph-cognition-extract` never was a member and has been removed.
 `xr-client/rust` (Godot gdext, Quest APK cdylib) and `agentbox/crates/headroom-napi`
@@ -505,16 +511,26 @@ Nothing below has been changed on an assumption; an answer names the record that
 | Is the "Cross-Domain Links" switch corrected? | It does not turn its force on or off. A correction shifts every layout, so it was left alone (ADR-2256). | VC-CROSS-DOMAIN-LINKS-SWITCH |
 | Is the graph in levels what the owner wants to see? | Built, never seen on the real graph. It needs the update of the development trial and "Levels" at 1.0 in the panel (ADR-2256). | VC-LEVELS-ON-REAL-GRAPH |
 
-## Proposed (not built): co-analysis and lexical hygiene (ADR-2275 to ADR-2278)
+## Proposed: co-analysis and lexical hygiene (ADR-2275 to ADR-2282)
 
-Nothing below exists in code, and no invariant above changes.
+Built, off by default and never on in production: the offline runs (`crates/coanalysis`, a workspace of its own), the
+store, the routes and both clients (ADR-2279 to ADR-2282). Not built: agents and shared rooms in co-analysis, the study of
+ADR-2277 and the table of names of ADR-2278. No invariant changes.
 
 - **Candidates stay outside the graph** ([ADR-2275](adr/ADR-2275-possible-discoveries-are-investigated-outside-the-graph.md)): offline runs over public pages produce typed candidate records investigated by people and agents in shared rooms (verdicts only from people an administrator has made `Editor` or above, each blind at first, with passages that can be checked); `vault propose` and a human-signed decision remain the only write path into the graph.
 - **Discovery methods must beat simple baselines** ([ADR-2276](adr/ADR-2276-a-discovery-method-must-beat-the-simplest-one.md)): corpus census first, a gain over the best simple method with Bonferroni-corrected intervals, shuffles that keep link counts, domains or tool stamps, hidden links that do not leak, and blind review by at least two people.
 - **Layout value is tested against a meaningless decoy** ([ADR-2277](adr/ADR-2277-whether-the-picture-helps-is-tested-against-a-meaningless-layout.md)): desk study comparing search/tables, normal layout and the same picture with positions swapped, on valid and false finds per hour, with bounds set beforehand, followed by headset and nominal-pair collaboration studies only if prior stages justify them.
 - **Lexical variants and homonyms are separated from concepts** ([ADR-2278](adr/ADR-2278-lexical-variants-and-homonyms-are-separated-from-concepts.md)): visionGraph's own check already refuses unreviewed title collisions; if the census shows that names still cost enough, one table and one rule for "same name" separate names from OWL classes before candidates are generated.
 
-No product interface is built before a method passes ADR-2276; store ownership, URN registration, multi-principal ownership and any cross-node federation key custody remain gated follow-on records.
+The interface is built and tested before a method passes ADR-2276, by the owner's decision of 28 December 2026
+([ADR-2279](adr/ADR-2279-the-co-analysis-interface-is-built-before-a-method-passes-and-stays-off.md)). It is off by
+default and always off in production. Store, identifier and erasure are in ADR-2280, routes and the blind rule in
+ADR-2281, both clients in ADR-2282. Delegated agent identity, private or team pages and key custody between nodes stay
+gated follow-on records.
+
+Run `coanalysis-1` (29 December 2026, `crates/coanalysis/results/coanalysis-1/report.md`) labels three simple methods
+"recovers": they found hidden recorded links again. That is not discovery, no list has been reviewed by people, and no
+method has passed ADR-2276.
 
 ## Invariants (must not silently change)
 

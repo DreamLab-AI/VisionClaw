@@ -15,6 +15,7 @@ use std::time::Duration;
 use visionclaw_backup::{
     backup, backup_at, checkpoint, restore, sqlite_content_digest, verify, BackupRequest,
     OxigraphSource, EXCLUDED_SQLITE, MANIFEST_FILE, OPTIONAL_SQLITE, REQUIRED_SQLITE,
+    UNCOUNTED_SQLITE,
 };
 
 const PROVENANCE: &str = "urn:graph:provenance";
@@ -232,7 +233,7 @@ fn backup_then_restore_reproduces_every_store() {
     let outcome = backup(&request(&f, 14)).expect("backup");
     assert_eq!(
         outcome.manifest.artefacts.len(),
-        1 + REQUIRED_SQLITE.len() + 1
+        1 + REQUIRED_SQLITE.len() + OPTIONAL_SQLITE.len()
     );
     assert!(outcome.manifest.absent_optional.is_empty());
     verify(&outcome.run_dir).expect("verify");
@@ -269,8 +270,49 @@ fn missing_optional_store_is_recorded_and_does_not_fail() {
     let outcome = backup(&request(&f, 14)).expect("backup");
     assert_eq!(
         outcome.manifest.absent_optional,
-        vec!["liveness.sqlite3".to_owned()]
+        OPTIONAL_SQLITE.map(str::to_owned)
     );
+}
+
+/// Review of S2, minor 9. The store with verdicts is damaged: the others are backed up without it,
+/// and it is told. A required one still fails the run.
+#[test]
+fn a_damaged_optional_store_does_not_keep_the_others_from_their_backup() {
+    let f = fixture(true, None);
+    let name = "candidates.sqlite3";
+    for part in ["", "-wal", "-shm"] {
+        let _ = fs::remove_file(f.data.join(format!("{name}{part}")));
+    }
+    fs::write(f.data.join(name), "no database at all, ".repeat(400)).expect("damage");
+    let run = backup(&request(&f, 14)).expect("backup");
+    assert_eq!(run.manifest.failed_optional, [name]);
+    assert!(run.manifest.absent_optional.is_empty() && run.manifest.left_out.is_empty());
+    assert!(run.manifest.artefacts.iter().all(|a| a.name != name));
+    verify(&run.run_dir).expect("nothing of it is left in the run");
+    restore(&run.run_dir, &f.dest.join("restored")).expect("the others restore");
+}
+
+/// Review of S2, minor 8. Two manifests side by side do not tell that something was erased.
+#[test]
+fn no_size_and_no_count_of_the_verdicts_is_written_down() {
+    let f = fixture(true, None);
+    let run = backup(&request(&f, 14)).expect("backup");
+    let text = fs::read_to_string(run.run_dir.join(MANIFEST_FILE)).expect("manifest");
+    let manifest: serde_json::Value = serde_json::from_str(&text).expect("JSON");
+    for artefact in manifest["artefacts"].as_array().expect("a list") {
+        let name = artefact["name"].as_str().expect("a name");
+        let counted = !UNCOUNTED_SQLITE.contains(&name);
+        assert_eq!(artefact.get("bytes").is_some(), counted, "{name}");
+        if name.ends_with(".sqlite3") {
+            assert_eq!(artefact.get("tables").is_some(), counted, "{name}");
+        }
+    }
+    // A changed file is still noticed, of the same size or not.
+    let copy = run.run_dir.join(UNCOUNTED_SQLITE[0]);
+    let mut bytes = fs::read(&copy).expect("copy");
+    bytes.push(0);
+    fs::write(&copy, bytes).expect("change");
+    verify(&run.run_dir).expect_err("must differ");
 }
 
 #[test]
@@ -333,7 +375,7 @@ fn a_checkpoint_directory_can_be_backed_up_while_the_store_stays_open() {
     let outcome = backup(&req).expect("backup of checkpoint beside a live store");
     assert_eq!(
         outcome.manifest.artefacts.len(),
-        1 + REQUIRED_SQLITE.len() + 1
+        1 + REQUIRED_SQLITE.len() + OPTIONAL_SQLITE.len()
     );
 }
 

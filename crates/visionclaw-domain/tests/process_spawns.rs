@@ -43,12 +43,24 @@ const SPAWNS: &[(&str, usize, &str)] = &[
         1,
         "the converter the operator names with --tool",
     ),
+    (
+        "crates/coanalysis/src/run/ledger.rs",
+        1,
+        "git over the checkout that `coanalysis run`, `freeze`, `crashed` and `publish` log to, \
+         run by the person making the registered run; fixed subcommands, and the file names are \
+         the runner's own. The server does not link this crate",
+    ),
     // Builds.
     ("build.rs", 1, "git revision stamped into the binary"),
     (
         "crates/visionclaw-gpu/build.rs",
         4,
         "nvidia-smi, nvcc and ar to compile the kernels",
+    ),
+    (
+        "crates/coanalysis/build.rs",
+        1,
+        "rustc -vV, the compiler cargo names in RUSTC, for the toolchain line of the freeze",
     ),
     // Test code inside a source file.
     (

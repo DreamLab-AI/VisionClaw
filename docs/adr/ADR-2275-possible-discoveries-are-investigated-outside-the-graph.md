@@ -3,19 +3,19 @@ id: ADR-2275
 title: People and agents investigate possible discoveries outside the graph
 date: 2026-12-28
 decision_status: proposed
-implementation_status: none
+implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit:
-verified_paths: []
-relates: [ADR-2010, ADR-2021, ADR-2110, ADR-2113, ADR-2116, ADR-2127, ADR-2147, ADR-2204, ADR-2206, ADR-2234, ADR-2236, ADR-2260, ADR-2262, ADR-2276, ADR-2277, ADR-2278]
+verified_commit: 39ae4268ddf75e5c638c3b2c89e7b8c1ab234dcd
+verified_paths: [crates/visionclaw-candidate/src/question.rs, src/handlers/candidate_handler.rs]
+relates: [ADR-2010, ADR-2021, ADR-2110, ADR-2113, ADR-2116, ADR-2127, ADR-2147, ADR-2204, ADR-2206, ADR-2234, ADR-2236, ADR-2260, ADR-2262, ADR-2276, ADR-2277, ADR-2278, ADR-2279, ADR-2280, ADR-2281, ADR-2282]
 owner: jjohare
 review_trigger: "The first discovery method passes the tests of ADR-2276, or none does and work stops."
 repo: visionclaw
 domain: BASELINE-architecture
-evidence_class:
-acceptance_boundary:
+evidence_class: source
+acceptance_boundary: "The code was read, not run, at verified_commit. No blind review, no candidate from the real corpus shown to anybody, no shared-room view and no headset evidence."
 ---
 
 # ADR-2275 — People and agents investigate possible discoveries outside the graph
@@ -59,10 +59,10 @@ It may be true and unrecorded, false, unknown, recorded elsewhere, too weak to s
      page is withdrawn or made private, every candidate naming it is erased with no trace, so that its absence
      says nothing. The id could be matched to a page by guessing, so it stays in the store and its replies to
      those who may see the candidate.
-   - The store, its owner, retention and backups enter `DATA-authority-erasure.md` before the first run.
+   - The store, its owner, retention and backups enter `DATA-authority-erasure.md` before the first candidate is stored.
 5. **Investigating together.** A candidate opens in the shared room (ADR-2260), at a desk or in a headset, drawn
-   so that it cannot be taken for a recorded link. An agent may gather passages for and against, each backed by
-   a verifiable `(page_id or URL, location, content_digest)` reference rather than an ungrounded summary. Only a
+   so that it cannot be taken for a recorded link. In a later version, under its own record, an agent may gather
+   passages for and against, each backed by a verifiable `(page_id or URL, location, content_digest)` reference rather than an ungrounded summary. Only a
    signed-in person whom an administrator has given a role of `Editor` or above gives a verdict; in a private
    room they must also be on its list. The default role, `PRESENCE_ADMIT_ANY_KEY` and a place on a list do not
    count by themselves (ADR-2010, ADR-2236). The verdicts are: worth pursuing, already known, wrong, or cannot
@@ -84,13 +84,29 @@ It may be true and unrecorded, false, unknown, recorded elsewhere, too weak to s
   one panel. The routes enter `PROTOCOL-registry.md` when they are built. Existing GPU results are reused where a
   CPU reference confirms them; Python is allowed for one-off analysis, not in the product.
 - Only 2,783 of 9,900 public pages list a source. Most candidates will need reading outside the corpus.
-- No product interface is built before a method passes ADR-2276; a provisional pass is not enough. If none does,
-  this record is rejected.
-- If a method passes ADR-2276, follow-on ADRs (not drafted before that gate) settle: (i) the candidate store,
-  URN grammar, erasure path and mounted proposal-handoff UI; (ii) per-node ownership, session scoping and
-  delegated agent identity for private/team co-analysis; and (iii) federation key custody if cross-node
-  co-analysis is adopted.
+- The interface may be built and tested before a method passes ADR-2276, but stays off by default and is never on in
+  production until one does (owner decision of 28 December 2026, ADR-2279). A provisional pass is not enough. If none
+  passes, this record is rejected and the interface is deleted.
+- The store, identifier, erasure, routes and interface are settled in ADR-2280 to ADR-2282. If a method passes
+  ADR-2276, follow-on ADRs settle: (i) per-node ownership, session scoping and delegated agent identity for private or
+  team co-analysis; and (ii) federation key custody if cross-node co-analysis is adopted.
 
 ## Verification
-Nothing is built. Counts are from the public pages of visionGraph `2ca362545`, taken on 28 December 2026 with a
-one-off script, not the vault's parser. The census of ADR-2276 replaces them.
+Counts are from the public pages of visionGraph `2ca362545`, taken on 28 December 2026 with a one-off script, not the
+vault's parser. The census of ADR-2276 (`crates/coanalysis/results/census.md`) replaces them; the text above was not
+rewritten from it.
+
+**As built, read at `2cd120590` on 29 December 2026.** The record, the store, the routes and both clients exist, off by
+default (ADR-2279 to ADR-2282). The offline command makes candidates of two kinds, (c) and (e)
+(`crates/coanalysis/src/bundle.rs`). Not built: opening a candidate together in a room (point 5), agents, and showing
+the consequences of a proposal beside the draft (point 7).
+
+**Run `coanalysis-1`, 29 December 2026.** Its report labels all three simple methods it could judge, shared neighbours,
+keyword search and text similarity, **recovers**: each found again links that had been hidden, better than the number of
+links did. That is recovery of links already recorded, not discovery. It allows blind review of missing links by people,
+under a registration of its own; it does not pass a method under ADR-2276, and the interface stays off.
+
+Read again at `39ae4268d` on 29 December 2026, after the final review: in `question.rs` a stored question is read as it
+was written, also when its relation has since been put on the list of symmetric ones or taken from it; that list decides
+for new questions only. In `candidate_handler.rs` the erasure for another person takes the key in the body, a refused
+caller gets the answer of an unknown path, and requests are limited. Nothing goes into the graph by either.

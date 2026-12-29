@@ -17,6 +17,9 @@
 //!     owner-scoped, content-addressed.
 //!   * `urn:visionclaw:execution:<sha256-12>`
 //!     content-addressed, **unscoped** — owner travels in `owner_did`.
+//!   * `urn:visionclaw:candidate:<sha256-12>`
+//!     content-addressed, unscoped — a co-analysis question about public pages,
+//!     never a graph node (ADR-2280).
 //!   * `urn:visionclaw:group:<team>#members`
 //!     team-scoped.
 //!   * `urn:visionclaw:room:<sha256-12>`
@@ -57,6 +60,9 @@ pub enum Kind {
     Bead,
     /// `execution:<sha256-12>` — content-addressed, unscoped.
     Execution,
+    /// `candidate:<sha256-12>` — content-addressed, unscoped question about
+    /// public pages; not a graph node (ADR-2280).
+    Candidate,
     /// `group:<team>#members` — team-scoped.
     Group,
     /// `room:<sha256-12>` — content-addressed, unscoped XR presence room.
@@ -73,6 +79,7 @@ impl Kind {
             Kind::Kg => "kg",
             Kind::Bead => "bead",
             Kind::Execution => "execution",
+            Kind::Candidate => "candidate",
             Kind::Group => "group",
             Kind::Room => "room",
             Kind::Avatar => "avatar",
@@ -85,6 +92,7 @@ impl Kind {
             "kg" => Kind::Kg,
             "bead" => Kind::Bead,
             "execution" => Kind::Execution,
+            "candidate" => Kind::Candidate,
             "group" => Kind::Group,
             "room" => Kind::Room,
             "avatar" => Kind::Avatar,
@@ -247,6 +255,11 @@ pub fn bead_with_address(owner_pubkey: &str, content_addr: &str) -> Result<Strin
 /// defined in `visionclaw-domain` so the adapters crate mints the same bytes.
 pub use visionclaw_domain::uri::execution;
 
+/// Mint `urn:visionclaw:candidate:<sha256-12>` (unscoped) from the canonical
+/// bytes of a question (ADR-2280); defined in `visionclaw-domain` beside
+/// [`execution`].
+pub use visionclaw_domain::uri::candidate;
+
 /// Mint `urn:visionclaw:group:<team>#members` (team-scoped membership ref).
 pub fn group_members(team: &str) -> Result<String, UriError> {
     let t = slugify(team);
@@ -405,6 +418,8 @@ pub enum ParsedUri {
     Bead { pubkey: String, address: String },
     /// `execution:<sha256-12>` (unscoped).
     Execution { address: String },
+    /// `candidate:<sha256-12>` (unscoped question, not a graph node).
+    Candidate { address: String },
     /// `group:<team>#members`.
     Group { team: String },
     /// `room:<sha256-12>` (unscoped XR presence room).
@@ -429,6 +444,7 @@ impl ParsedUri {
             ParsedUri::Kg { .. } => Kind::Kg,
             ParsedUri::Bead { .. } => Kind::Bead,
             ParsedUri::Execution { .. } => Kind::Execution,
+            ParsedUri::Candidate { .. } => Kind::Candidate,
             ParsedUri::Group { .. } => Kind::Group,
             ParsedUri::Room { .. } => Kind::Room,
             ParsedUri::Avatar { .. } => Kind::Avatar,
@@ -458,6 +474,7 @@ impl ParsedUri {
                 format!("{NS}:{}:{pubkey}:{address}", Kind::Bead)
             }
             ParsedUri::Execution { address } => format!("{NS}:{}:{address}", Kind::Execution),
+            ParsedUri::Candidate { address } => format!("{NS}:{}:{address}", Kind::Candidate),
             ParsedUri::Group { team } => format!("{NS}:{}:{team}#members", Kind::Group),
             ParsedUri::Room { address } => format!("{NS}:{}:{address}", Kind::Room),
             ParsedUri::Avatar { pubkey } => format!("{NS}:{}:{pubkey}", Kind::Avatar),
@@ -543,6 +560,14 @@ pub fn parse(input: &str) -> Result<ParsedUri, UriError> {
                 return Err(UriError::Malformed(input.to_string()));
             }
             Ok(ParsedUri::Execution {
+                address: tail.to_string(),
+            })
+        }
+        Kind::Candidate => {
+            if !is_content_address(tail) {
+                return Err(UriError::Malformed(input.to_string()));
+            }
+            Ok(ParsedUri::Candidate {
                 address: tail.to_string(),
             })
         }
@@ -948,6 +973,19 @@ mod tests {
     }
 
     #[test]
+    fn candidate_shape_and_roundtrip() {
+        let id = candidate(b"visionclaw-candidate-v1");
+        assert!(id.starts_with("urn:visionclaw:candidate:sha256-12-"));
+        // unscoped — no pubkey segment.
+        let p = parse(&id).unwrap();
+        assert_eq!(p.kind(), Some(Kind::Candidate));
+        assert_eq!(p.owner_pubkey(), None);
+        assert_eq!(p.to_uri(), id);
+        // a stray segment must be rejected.
+        assert!(parse("urn:visionclaw:candidate:sha256-12-deadbeef0011:extra").is_err());
+    }
+
+    #[test]
     fn group_shape_and_roundtrip() {
         let id = group_members("Dream Lab").unwrap();
         assert_eq!(id, "urn:visionclaw:group:dream-lab#members");
@@ -1202,10 +1240,10 @@ mod tests {
         }
     }
 
-    /// Execution and room addresses obey the same grammar.
+    /// Execution, candidate and room addresses obey the same grammar.
     #[test]
-    fn parser_rejects_malformed_execution_and_room_addresses() {
-        for kind in ["execution", "room"] {
+    fn parser_rejects_malformed_unscoped_addresses() {
+        for kind in ["execution", "candidate", "room"] {
             for body in ["", "abc", "ABCDEF012345", "abcdef0123456"] {
                 let urn = format!("{NS}:{kind}:{CONTENT_ADDR_PREFIX}{body}");
                 assert!(

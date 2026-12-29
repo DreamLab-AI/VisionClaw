@@ -6559,6 +6559,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "visionclaw-candidate"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "visionclaw-contracts"
 version = "0.1.0"
 dependencies = [
@@ -6770,6 +6780,7 @@ dependencies = [
  "visionclaw-adapters",
  "visionclaw-analytics-oracle",
  "visionclaw-backup",
+ "visionclaw-candidate",
  "visionclaw-domain",
  "visionclaw-gpu",
  "visionclaw-jev",

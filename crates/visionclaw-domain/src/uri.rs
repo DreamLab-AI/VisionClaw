@@ -49,6 +49,18 @@ pub fn execution(content: impl AsRef<[u8]>) -> String {
     format!("{NS}:execution:{}", content_address(content))
 }
 
+/// Mint `urn:visionclaw:candidate:<sha256-12>` (unscoped): a question about
+/// public pages, which is never a graph node (ADR-2280).
+///
+/// `content` is `Question::canonical_bytes()` of the `visionclaw-candidate`
+/// crate and nothing else: kind, pages and subject, never the generation or the
+/// method. Only the server mints, when it loads a run. 12 hex digits are 48
+/// bits, so the store also keeps the full SHA-256 and refuses two questions
+/// under one identifier.
+pub fn candidate(content: impl AsRef<[u8]>) -> String {
+    format!("{NS}:candidate:{}", content_address(content))
+}
+
 /// The agent identifier the Whelk reasoner records its activities under. A
 /// recorded exception to the grammar `parse` reads (it has no agent kind); the
 /// bytes are stored in provenance, so they do not change.
@@ -158,7 +170,7 @@ pub mod ngm {
 
 #[cfg(test)]
 mod tests {
-    use super::{content_address, is_content_address, ngm};
+    use super::{candidate, content_address, is_content_address, ngm};
 
     /// The five `sha12` golden vectors of the cross-repo identifier contract,
     /// ported from agentbox `tests/fixtures/federation-identity.v1.json`
@@ -216,6 +228,30 @@ mod tests {
             let address = content_address(input);
             assert!(grammar.is_match(&address), "{name}: {address}");
             assert!(is_content_address(&address), "{name}: {address}");
+        }
+    }
+
+    /// T4: the fixed identifiers of `tests/candidate-vectors.json`, minted from
+    /// their hashed bytes. `visionclaw-candidate` makes the same bytes from the
+    /// questions. If this test changes, every stored candidate is orphaned.
+    #[test]
+    fn candidate_reproduces_the_fixed_vectors() {
+        let file: serde_json::Value =
+            serde_json::from_str(include_str!("../../../tests/candidate-vectors.json"))
+                .expect("vectors");
+        let vectors = file["vectors"].as_array().expect("a list");
+        assert!(!vectors.is_empty());
+        for vector in vectors {
+            let text = |key: &str| vector[key].as_str().expect("text");
+            let bytes = hex::decode(text("canonicalHex")).expect("hex");
+            let id = candidate(bytes);
+            assert_eq!(id, text("id"), "{}", text("name"));
+            let address = id
+                .strip_prefix("urn:visionclaw:candidate:")
+                .expect("the candidate prefix");
+            assert!(is_content_address(address), "{address}");
+            assert!(address.ends_with(text("short")), "{address}");
+            assert!(text("sha256").starts_with(text("short")));
         }
     }
 

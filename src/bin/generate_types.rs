@@ -2,6 +2,10 @@ use chrono::Utc;
 use regex::Regex;
 use std::fs;
 use std::path::Path;
+use visionclaw_candidate::{
+    ConflictCode, CounterCode, DisproofCode, Kind, MissingCode, Novelty, PassageNotShown,
+    QuestionCode, RefusalCode, SimplestUnnamed, Verdict, SYNTHETIC_LABEL,
+};
 use visionclaw_ontology::types::ontology_tools::{
     Closure, Entailment, FactBasis, RelationConstraint,
 };
@@ -55,6 +59,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     write_ontology_agent_types()?;
+    write_candidate_types()?;
 
     println!("📦 Type generation complete! Run `npm run build` in client to use new types.");
 
@@ -799,6 +804,269 @@ fn write_ontology_agent_types() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+/// A union type of a closed list, and its wordings as a constant.
+fn code_list<T: serde::Serialize>(
+    name: &str,
+    table: &str,
+    all: &[T],
+    words: impl Fn(&T) -> &'static str,
+) -> String {
+    let rows: String = all
+        .iter()
+        .map(|code| format!("  {}: {},\n", wire(code), wire(&words(code))))
+        .collect();
+    format!(
+        "export type {name} = {};\n\nexport const {table}: Readonly<Record<{name}, string>> = {{\n{rows}}};\n\n",
+        union_of(all)
+    )
+}
+
+/// The interfaces of `candidates.ts`, below the lists of codes.
+const CANDIDATE_INTERFACES: &str = r#"/** `unstated` if the method proposes two pages and no relation. */
+export interface CandidateRelation {
+  name: string;
+  symmetric: boolean;
+}
+
+/** A claim that a passage states, or a text of which only the digest is known. */
+export type CandidateClaim = CandidateRelationClaim | CandidateTextClaim;
+
+export interface CandidateRelationClaim {
+  form: "relation";
+  subject: string;
+  relation: CandidateRelation;
+  object: string;
+}
+
+export interface CandidateTextClaim {
+  form: "text";
+  digest: string;
+}
+
+/** Has either `relation` or `claim`. */
+export interface CandidateQuestion {
+  kind: CandidateKind;
+  pages: string[];
+  relation?: CandidateRelation;
+  claim?: CandidateClaim;
+}
+
+export interface CandidatePageTitle {
+  page: string;
+  title: string;
+}
+
+/** Bytes of the file, not characters. */
+export interface CandidateByteRange {
+  start: number;
+  end: number;
+}
+
+/** Has either `page` or `url`. */
+export interface CandidatePassageRef {
+  page?: string;
+  url?: string;
+  location?: CandidateByteRange;
+  contentDigest?: string;
+}
+
+export type CandidatePassageState =
+  | { status: "shown"; text: string }
+  | { status: "page-changed" }
+  | { status: "copy-with-run" }
+  | { status: "not-checked" };
+
+export interface CandidatePassageView {
+  reference: CandidatePassageRef;
+  state: CandidatePassageState;
+}
+
+export interface CandidateRecordedLink {
+  from: string;
+  relation: string;
+  to: string;
+}
+
+export interface CandidateCounterNote {
+  code: CandidateCounterCode;
+  pages: string[];
+}
+
+export interface CandidateDisproofNote {
+  code: CandidateDisproofCode;
+  pages: string[];
+}
+
+/** What is shown before the caller's own verdict. Send `basis` back with the verdict. */
+export interface CandidateBlind {
+  id: string;
+  basis: string;
+  synthetic: boolean;
+  question: CandidateQuestion;
+  wording: CandidateQuestionCode;
+  pages: CandidatePageTitle[];
+  paths: CandidateRecordedLink[][];
+  passagesFor: CandidatePassageView[];
+  passagesAgainst: CandidatePassageView[];
+  counter: CandidateCounterNote[];
+  disproof: CandidateDisproofNote[];
+  missing: CandidateMissingCode[];
+}
+
+export interface CandidateMethodRef {
+  name: string;
+  version: string;
+}
+
+export type CandidateSimplestMethod =
+  | { status: "not-checked" }
+  | { status: "none-finds-it" }
+  | { status: "found"; method: CandidateMethodRef };
+
+export interface CandidateComparison {
+  against: CandidateMethodRef;
+  reviewed: number;
+  gain: number;
+  low: number;
+  high: number;
+}
+
+export interface CandidateFinding {
+  score: number;
+  simplest: CandidateSimplestMethod;
+  comparison: CandidateComparison | null;
+  novelty: CandidateNovelty | null;
+}
+
+export interface CandidateFindingView {
+  method: CandidateMethodRef;
+  generation: string;
+  finding: CandidateFinding;
+}
+
+/** `givenAt` is in seconds since 1970 (UTC). */
+export interface CandidateVerdictView {
+  author: string;
+  own: boolean;
+  verdict: CandidateVerdict;
+  revision: boolean;
+  inRoom: boolean;
+  stale: boolean;
+  generation: string;
+  givenAt: number;
+}
+
+/** What is shown after the caller's own verdict. */
+export interface CandidateRevealed extends CandidateBlind {
+  findings: CandidateFindingView[];
+  verdicts: CandidateVerdictView[];
+  verdictRemoved: boolean;
+}
+
+/** GET /api/candidates/{id}, and the answer to a verdict. */
+export type CandidateReply =
+  | ({ view: "blind" } & CandidateBlind)
+  | ({ view: "revealed" } & CandidateRevealed);
+
+export interface CandidateListItem {
+  id: string;
+  synthetic: boolean;
+  question: CandidateQuestion;
+  wording: CandidateQuestionCode;
+  pages: CandidatePageTitle[];
+}
+
+/** GET /api/candidates. To go on, send the last `id` as `after`. */
+export interface CandidateList {
+  items: CandidateListItem[];
+  more: boolean;
+}
+
+/** The body of POST /api/candidates/{id}/verdicts. */
+export interface CandidateVerdictRequest {
+  verdict: CandidateVerdict;
+  basis: string;
+  revision?: boolean;
+  room?: string;
+}
+
+/** Status 409 to a verdict. */
+export type CandidateVerdictConflict =
+  | { error: "basis-changed"; candidate: CandidateBlind }
+  | { error: "already-given" }
+  | { error: "nothing-to-revise" };
+
+/** Where a bundle cannot be read. Lines count from the start of its `content` for a fault there. */
+export interface CandidateUnreadable {
+  class: "syntax" | "data" | "eof" | "io";
+  line: number;
+  column: number;
+}
+
+/** Every other refusal with a body. A 404 has none. */
+export interface CandidateRefusal {
+  error: CandidateRefusalCode;
+  at?: CandidateUnreadable;
+}
+
+/** GET /api/candidates/{id}/proposal: input for `vault propose`. `change` is empty. */
+export interface CandidateProposalDraft {
+  reference: string;
+  page: string;
+  level: string;
+  hypothesis: string;
+  change: string;
+}
+"#;
+
+/// TypeScript for the replies about co-analysis candidates (ADR-2281). The names in the crate are
+/// short, so each gets `Candidate` in front.
+fn generate_candidate_types() -> String {
+    let mut ts = String::from(
+        "// Auto-generated by `cargo run --bin generate_types` -- do not edit.\n\
+         // Source: crates/visionclaw-candidate (ADR-2281).\n\
+         // Committed, unlike the files beside it: the client uses the tables below at run time, and is\n\
+         // tested and built without Rust. `cargo test --bin generate_types` fails if it is out of date.\n\
+         // Words in braces in a wording, such as {first}, are for the reader to fill in.\n\n",
+    );
+    macro_rules! lists {
+        ($($code:ident, $name:literal, $table:literal;)+) => {
+            $(ts += &code_list($name, $table, $code::ALL, |code| code.wording());)+
+        };
+    }
+    lists! {
+        Kind, "CandidateKind", "CANDIDATE_KIND_WORDING";
+        QuestionCode, "CandidateQuestionCode", "CANDIDATE_QUESTION_WORDING";
+        CounterCode, "CandidateCounterCode", "CANDIDATE_COUNTER_WORDING";
+        DisproofCode, "CandidateDisproofCode", "CANDIDATE_DISPROOF_WORDING";
+        MissingCode, "CandidateMissingCode", "CANDIDATE_MISSING_WORDING";
+        Novelty, "CandidateNovelty", "CANDIDATE_NOVELTY_WORDING";
+        Verdict, "CandidateVerdict", "CANDIDATE_VERDICT_WORDING";
+        RefusalCode, "CandidateRefusalCode", "CANDIDATE_REFUSAL_WORDING";
+        PassageNotShown, "CandidatePassageNotShown", "CANDIDATE_PASSAGE_WORDING";
+        SimplestUnnamed, "CandidateSimplestUnnamed", "CANDIDATE_SIMPLEST_WORDING";
+        ConflictCode, "CandidateConflictCode", "CANDIDATE_CONFLICT_WORDING";
+    }
+    ts += &format!(
+        "/** Beside everything from a made-up corpus. */\nexport const CANDIDATE_SYNTHETIC_LABEL = {};\n\n",
+        wire(&SYNTHETIC_LABEL)
+    );
+    ts + CANDIDATE_INTERFACES
+}
+
+/// Where the client has them. This file is committed.
+const CANDIDATE_TYPES: &str = "client/src/types/generated/candidates.ts";
+
+fn write_candidate_types() -> Result<(), Box<dyn std::error::Error>> {
+    let path = Path::new(CANDIDATE_TYPES);
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir)?;
+    }
+    fs::write(path, generate_candidate_types())?;
+    println!("Generated candidate types at: {}", path.display());
+    Ok(())
+}
+
 fn convert_to_camel_case(typescript_code: String) -> String {
     let field_regex =
         Regex::new(r"(\s+)([a-z][a-z0-9_]*[a-z0-9])(\s*:\s*)").expect("Invalid regex pattern");
@@ -1104,5 +1372,233 @@ export interface TestInterface {
         let ts = generate_ontology_agent_types();
         assert!(ts.contains("declared_class: string;"));
         assert!(ts.contains("row_count: number;"));
+    }
+
+    /// Every key that serde writes is a field of the interface, and the other way round.
+    #[test]
+    fn candidate_interfaces_match_serde_keys() {
+        use visionclaw_candidate::*;
+        let ts = generate_candidate_types();
+        let matches = |name: &str, samples: &[serde_json::Value]| {
+            let fields: std::collections::BTreeSet<String> = ts_fields(&ts, name)
+                .into_iter()
+                .map(|field| field.trim_end_matches('?').to_string())
+                .collect();
+            let keys = samples.iter().flat_map(json_keys).collect();
+            assert_eq!(fields, keys, "{name}");
+        };
+        fn json<T: serde::Serialize>(v: &T) -> serde_json::Value {
+            serde_json::to_value(v).expect("serialise")
+        }
+
+        let page = |name: &str| PageName::new(name).unwrap();
+        let token = |text: &str| Token::new(text).unwrap();
+        let requires = RelationName::new("requires").unwrap();
+        let digest = Sha256Digest::of(b"x");
+        let excerpt = Excerpt::of(b"Tea.", ByteRange::new(0, 3).unwrap()).unwrap();
+        let claim = Claim::Relation {
+            subject: page("Kettle"),
+            relation: Relation::Directed(requires.clone()),
+            object: page("Teapot"),
+        };
+        let text = Claim::text_from_nfc("Tea is old").unwrap();
+        let link =
+            Question::missing_link(page("Kettle"), page("Teapot"), Relation::Unstated).unwrap();
+        let conflict = Question::conflicting_evidence([page("Kettle")], claim.clone()).unwrap();
+        let method = MethodRef {
+            name: token("m"),
+            version: token("1"),
+        };
+        let evidence = Evidence {
+            paths: vec![Path::new(vec![RecordedLink {
+                from: page("Kettle"),
+                relation: requires,
+                to: page("Teapot"),
+            }])
+            .unwrap()],
+            passages_for: vec![PassageRef::Page {
+                page: page("Kettle"),
+                excerpt,
+            }],
+            passages_against: vec![PassageRef::Url {
+                url: WebUrl::new("https://example.org/tea").unwrap(),
+                excerpt: None,
+            }],
+            counter: vec![CounterNote {
+                code: CounterCode::ALL[0],
+                pages: vec![],
+            }],
+            disproof: vec![DisproofNote {
+                code: DisproofCode::ALL[0],
+                pages: vec![],
+            }],
+        };
+        let id = CandidateId::new("urn:visionclaw:candidate:sha256-12-0123456789ab").unwrap();
+        let blind = CandidateBlind::new(
+            id.clone(),
+            digest,
+            true,
+            link.clone(),
+            evidence.clone(),
+            |page| page.to_string(),
+            |_, _| None,
+        );
+        let comparison = Comparison {
+            against: method.clone(),
+            reviewed: 1,
+            gain: 0.0,
+            low: 0.0,
+            high: 0.0,
+        };
+        let finding = Finding {
+            score: 0.5,
+            simplest: SimplestMethod::Found {
+                method: method.clone(),
+            },
+            comparison: Some(comparison.clone()),
+            novelty: None,
+        };
+        let finding_view = FindingView {
+            method: method.clone(),
+            generation: token("g"),
+            finding: finding.clone(),
+        };
+        let verdict = VerdictView {
+            author: PublicKey::new("a".repeat(64)).unwrap(),
+            own: true,
+            verdict: Verdict::Wrong,
+            revision: false,
+            in_room: false,
+            stale: false,
+            generation: token("g"),
+            given_at: 0,
+        };
+        let item = CandidateListItem {
+            id,
+            synthetic: true,
+            wording: link.code(),
+            pages: vec![],
+            question: link.clone(),
+        };
+
+        matches("CandidateRelation", &[json(&Relation::Unstated)]);
+        matches("CandidateRelationClaim", &[json(&claim)]);
+        matches("CandidateTextClaim", &[json(&text)]);
+        matches("CandidateQuestion", &[json(&link), json(&conflict)]);
+        matches("CandidatePageTitle", &[json(&blind.pages[0])]);
+        matches("CandidateByteRange", &[json(&excerpt.location)]);
+        matches(
+            "CandidatePassageRef",
+            &[
+                json(&evidence.passages_for[0]),
+                json(&evidence.passages_against[0]),
+            ],
+        );
+        matches("CandidatePassageView", &[json(&blind.passages_for[0])]);
+        matches(
+            "CandidateRecordedLink",
+            &[json(&evidence.paths[0].links()[0])],
+        );
+        matches("CandidateCounterNote", &[json(&evidence.counter[0])]);
+        matches("CandidateDisproofNote", &[json(&evidence.disproof[0])]);
+        matches("CandidateBlind", &[json(&blind)]);
+        matches("CandidateMethodRef", &[json(&method)]);
+        matches("CandidateComparison", &[json(&comparison)]);
+        matches("CandidateFinding", &[json(&finding)]);
+        matches("CandidateFindingView", &[json(&finding_view)]);
+        matches("CandidateVerdictView", &[json(&verdict)]);
+        matches("CandidateListItem", &[json(&item)]);
+        matches(
+            "CandidateList",
+            &[json(&CandidateList {
+                items: vec![],
+                more: false,
+            })],
+        );
+        matches(
+            "CandidateVerdictRequest",
+            &[json(&VerdictRequest {
+                verdict: Verdict::Wrong,
+                basis: digest,
+                revision: false,
+                room: Some(token("r")),
+            })],
+        );
+        let at = Unreadable {
+            class: UnreadableClass::Eof,
+            line: 1,
+            column: 2,
+        };
+        let refusal = Refusal {
+            error: RefusalCode::BundleUnreadable,
+            at: Some(at),
+        };
+        matches("CandidateUnreadable", &[json(&at)]);
+        matches("CandidateRefusal", &[json(&refusal)]);
+        for class in ["syntax", "data", "eof", "io"] {
+            let read = serde_json::from_value::<UnreadableClass>(class.into());
+            assert_eq!(json(&read.unwrap()), class);
+        }
+        matches(
+            "CandidateProposalDraft",
+            &[json(&ProposalDraft::new(&link, "r"))],
+        );
+        let head = "export interface CandidateRevealed extends CandidateBlind {\n";
+        for key in REVEALED_ONLY_KEYS {
+            let body = ts.split(head).nth(1).unwrap().split('}').next().unwrap();
+            assert!(body.contains(&format!("  {key}: ")), "{key}");
+        }
+
+        // The unions with a tag.
+        let changed = VerdictConflict::BasisChanged {
+            candidate: Box::new(blind.clone()),
+        };
+        for (tag, value) in [
+            ("error", json(&changed)),
+            ("error", json(&VerdictConflict::AlreadyGiven)),
+            ("error", json(&VerdictConflict::NothingToRevise)),
+            ("status", json(&PassageState::Shown { text: "t".into() })),
+            ("status", json(&PassageState::PageChanged)),
+            ("status", json(&PassageState::CopyWithRun)),
+            ("status", json(&PassageState::NotChecked)),
+            ("status", json(&SimplestMethod::NotChecked)),
+            ("status", json(&SimplestMethod::NoneFindsIt)),
+            ("status", json(&finding.simplest)),
+            ("view", json(&CandidateReply::Blind(blind))),
+        ] {
+            let variant = format!("{{ {tag}: {}", value[tag]);
+            assert!(ts.contains(&variant), "{variant}");
+        }
+    }
+
+    /// The client's tests and the production image use the committed file and generate nothing.
+    #[test]
+    fn the_committed_candidate_types_are_what_is_generated_now() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(CANDIDATE_TYPES);
+        let committed = fs::read_to_string(&path).unwrap_or_default();
+        assert!(
+            committed == generate_candidate_types(),
+            "{CANDIDATE_TYPES} is out of date: run `cargo run --bin generate_types` and commit it"
+        );
+    }
+
+    #[test]
+    fn candidate_codes_are_those_of_the_crate_with_their_wording() {
+        let ts = generate_candidate_types();
+        for verdict in Verdict::ALL {
+            let row = format!("  \"{verdict}\": {},", wire(&verdict.wording()));
+            assert!(ts.contains(&row), "{row}");
+        }
+        assert!(ts.contains("export type CandidateRefusalCode = \"body-not-signed\" | "));
+        for conflict in ConflictCode::ALL {
+            let row = format!("  \"{conflict}\": {},", wire(&conflict.wording()));
+            assert!(ts.contains(&row), "{row}");
+        }
+        for table in ["PASSAGE", "SIMPLEST", "CONFLICT"] {
+            let head = format!("export const CANDIDATE_{table}_WORDING: ");
+            assert!(ts.contains(&head), "{head}");
+        }
+        let label = format!("CANDIDATE_SYNTHETIC_LABEL = {};", wire(&SYNTHETIC_LABEL));
+        assert!(ts.contains(&label), "{label}");
     }
 }

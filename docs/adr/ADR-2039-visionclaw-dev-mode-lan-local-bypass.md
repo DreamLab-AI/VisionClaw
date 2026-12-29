@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: [ADR-2108]
 superseded_by: []
-verified_commit: e1739aa674237ee2adb8f60a18712523c3b6e8bd
+verified_commit: 39ae4268ddf75e5c638c3b2c89e7b8c1ab234dcd
 verified_paths: [src/utils/auth.rs, src/settings/auth_extractor.rs, src/handlers/socket_flow_handler/filter_auth.rs, src/main.rs, docker-compose.unified.yml, env.example, env.development.template]
 owner: jjohare
 review_trigger: any change to verify_access, the dev-auth feature gates, enforce_release_env_hygiene, the WS authenticate handler, or the dev compose environment block
@@ -182,6 +182,9 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - **`24ceabf03`, the vault's owner in the example (read on 2026-12-27).** `env.example` gives `DreamLab-AI` as `GITHUB_OWNER` and names the new address in the comment on the token. Nothing on `VISIONCLAW_DEV_MODE` changed, there or in the other governed files.
 - **`7e3f4b48e`, one name for the development token (read on 2026-12-28).** `filter_auth.rs` now signs the development token in as `dev-user`; the full bypass's own branches did not change. Compose still defaults `VISIONCLAW_DEV_MODE` to 0 and binds the development ports to loopback, the two env files keep the two opt-in lines, and the boot banner and both release refusals are unchanged. `auth.rs` changes one string in a test. The clauses hold.
 - **`e1739aa67`, comments no longer name Agentbox (read on 2026-12-28).** `docker-compose.unified.yml`, `env.example` and `env.development.template` changed in comments only: the System One notes, the sidecar's owner, the backup mount and who builds the local ontology release. The lines of both templates that are not comments are identical, and a YAML parser reads the same Compose document. Nothing on `VISIONCLAW_DEV_MODE` changed. The clauses hold; the points under **Differs** stand.
+- **`9bb6e66ef`, the co-analysis routes (read on 2026-12-29).** `main.rs` hands the candidate store to the sync, builds the candidate routes' state only if `CO_ANALYSIS_EXPERIMENT` is on, and passes it to `api_routes::mount`; nothing else in it changed. The bypass, its banner and both release refusals did not change. The candidate routes do not count its principal as a person, so the bypass does not open them. The clauses hold as recorded.
+- **`b8a8bb866`, merge of main `a62c5a5bd` (read on 2026-12-29).** Both sets of changes read together. They touch different listed files: main comments in the Compose file and both templates, ours `main.rs`. Nothing new for the clauses.
+- **`39ae4268d`, after the final review of co-analysis (read on 2026-12-29).** `main.rs`: the request log is made by `log_path::request_log`, which has the format of before and leaves out the candidate routes. `auth.rs`: the 403 is made in one function, and log lines cut the address of a candidate route down (`src/utils/log_path.rs`). The bypass, its banner and both release refusals did not change, and its principal still opens no candidate route. The clauses hold as recorded.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 860f6c5038eb804b649ab3d7e2e63c4b477371b4
+verified_commit: 39ae4268ddf75e5c638c3b2c89e7b8c1ab234dcd
 verified_paths: [crates/visionclaw-splat/src/manifest.rs, xr-client/rust/src/splat_loader.rs, xr-client/scripts/space_portals.gd, xr-client/scripts/splat_volume.gd, xr-client/scripts/graph_scene.gd, xr-client/scripts/hud.gd, xr-client/scripts/hud_show_pages.gd, xr-client/scripts/xr_prefs.gd]
 owner: jjohare
 review_trigger: The first headset session in the merged space, a second staged asset, or any change to ADR-2170's placement or budget rules.
@@ -80,6 +80,9 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - **`7e3f4b48e`, damaged cache and tier dim (read 2026-12-28).** `splat_loader.rs` and `splat_volume.gd` refuse a damaged cache file and dim before a smaller tier; the stage field and its checks are untouched. `graph_scene.gd`, `hud.gd` and `hud_show_pages.gd` change notices, the handling of a headset taken off and three control names, not the merge. `space_portals.gd` did not change. The clauses hold, with the difference listed earlier.
 - **`d77d26b63`, a settled layout rests (read 2026-12-29).** `graph_scene.gd`: one more switch on Layout › Arrange, written like the others there: Editor role, one request at a time, kept only when the server took it; `hud.gd`: shows the state of the new switch. The clauses hold as before.
 - **`860f6c503`, one group of cores (read 2026-12-29).** `graph_scene.gd`: the scene keeps its main thread to one group of processor cores as it starts, and logs it (docs/XR-client.md, CPU gate); nothing else changed. The clauses hold as before.
+- **`22ba0b208`, marks and a page under Find (read on 2026-12-29).** `graph_scene.gd` attaches the marks of an open co-analysis question (`candidate_mark.gd`, ADR-2282, proposed), and nothing else. `hud.gd` gains the Questions page under Find, which is there only where the server offers it (ADR-2282, proposed). Stage, merge, guest and viewer scale did not change. The clauses hold, with the difference listed earlier.
+- **`b8a8bb866`, merge of main `a62c5a5bd` (read on 2026-12-29).** Both sets of changes read together. In `graph_scene.gd` main adds the switch "Rest when settled" and its request; ours attaches the marks once, at the start. In `hud.gd` main adds `set_rest_state`, which shows a switch on Layout › Arrange; ours builds a page under Find, configures it with the card and hides its tab where the server has none. Neither touches stage, merge or guest. Nothing new for the clauses.
+- **`39ae4268d`, merge of main `6a262f1b4` (read on 2026-12-29).** Both sets of changes read together. In `graph_scene.gd` main keeps the main thread to one group of processor cores as the scene starts; ours attaches the marks once, at the start, and has not changed since the line above. Neither touches stage, merge or guest. Nothing new for the clauses.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

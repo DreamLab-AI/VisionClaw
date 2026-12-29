@@ -1,0 +1,388 @@
+{
+  "about": "Fixed identifiers of co-analysis candidates (ADR-2280, point 2). All names are invented. `printf` was written by hand from the layout and hashed with `sha256sum`, not with this repository's code; crates/visionclaw-candidate/README.md tells how to repeat it. A change here breaks every stored candidate: it needs a new version of the prefix.",
+  "vectors": [
+    {
+      "name": "conflict-relation",
+      "why": "(a) with a directed claim; pages given out of order and twice",
+      "given": {
+        "kind": "conflicting-evidence",
+        "pages": [
+          "Kiln Red",
+          "Kiln Blue",
+          "Kiln Red"
+        ],
+        "claim": {
+          "form": "relation",
+          "subject": "Moon Clay",
+          "relation": {
+            "name": "requires",
+            "symmetric": false
+          },
+          "object": "Salt Moss"
+        }
+      },
+      "printf": "visionclaw-candidate-v1\\0\\0\\0\\024conflicting-evidence\\0\\0\\0\\0012\\0\\0\\0\\011Kiln Blue\\0\\0\\0\\010Kiln Red\\0\\0\\0\\010relation\\0\\0\\0\\011Moon Clay\\0\\0\\0\\010requires\\0\\0\\0\\011Salt Moss",
+      "canonicalHex": "766973696f6e636c61772d63616e6469646174652d763100000014636f6e666c696374696e672d65766964656e63650000000132000000094b696c6e20426c7565000000084b696c6e205265640000000872656c6174696f6e000000094d6f6f6e20436c61790000000872657175697265730000000953616c74204d6f7373",
+      "sha256": "73883027f9eac03435b1ba053a1584671dc3942d3947795fdab7fb79a25ad07a",
+      "short": "73883027f9ea",
+      "id": "urn:visionclaw:candidate:sha256-12-73883027f9ea"
+    },
+    {
+      "name": "conflict-text",
+      "why": "(a) with a claim in words, hashed as its digest",
+      "given": {
+        "kind": "conflicting-evidence",
+        "pages": [
+          "Kiln Blue"
+        ],
+        "claim": {
+          "form": "text",
+          "digest": "badb74c099f090bcff7cd3f636b33de43ca27e617ce37ff17dd98ccea13411fb"
+        }
+      },
+      "printf": "visionclaw-candidate-v1\\0\\0\\0\\024conflicting-evidence\\0\\0\\0\\0011\\0\\0\\0\\011Kiln Blue\\0\\0\\0\\004text\\0\\0\\0\\100badb74c099f090bcff7cd3f636b33de43ca27e617ce37ff17dd98ccea13411fb",
+      "canonicalHex": "766973696f6e636c61772d63616e6469646174652d763100000014636f6e666c696374696e672d65766964656e63650000000131000000094b696c6e20426c756500000004746578740000004062616462373463303939663039306263666637636433663633366233336465343363613237653631376365333766663137646439386363656131333431316662",
+      "sha256": "6ecf29536253614b286b5a0caf362006dcba179eafaf0b5b735d032ec8b430c3",
+      "short": "6ecf29536253",
+      "id": "urn:visionclaw:candidate:sha256-12-6ecf29536253"
+    },
+    {
+      "name": "conflict-symmetric",
+      "why": "(a) with a symmetric claim given the other way round",
+      "given": {
+        "kind": "conflicting-evidence",
+        "pages": [
+          "Kiln Blue"
+        ],
+        "claim": {
+          "form": "relation",
+          "subject": "Salt Moss",
+          "relation": {
+            "name": "related-to",
+            "symmetric": true
+          },
+          "object": "Moon Clay"
+        }
+      },
+      "printf": "visionclaw-candidate-v1\\0\\0\\0\\024conflicting-evidence\\0\\0\\0\\0011\\0\\0\\0\\011Kiln Blue\\0\\0\\0\\010relation\\0\\0\\0\\011Moon Clay\\0\\0\\0\\012related-to\\0\\0\\0\\011Salt Moss",
+      "canonicalHex": "766973696f6e636c61772d63616e6469646174652d763100000014636f6e666c696374696e672d65766964656e63650000000131000000094b696c6e20426c75650000000872656c6174696f6e000000094d6f6f6e20436c61790000000a72656c617465642d746f0000000953616c74204d6f7373",
+      "sha256": "14e6c2cb1f74255f0350e074a4f56023d98155b8e8bc0f1267be572182c69c9a",
+      "short": "14e6c2cb1f74",
+      "id": "urn:visionclaw:candidate:sha256-12-14e6c2cb1f74"
+    },
+    {
+      "name": "step-unknown",
+      "why": "(b) without a proposed step; the direction is kept",
+      "given": {
+        "kind": "missing-step",
+        "pages": [
+          "Salt Moss",
+          "Moon Clay"
+        ],
+        "relation": {
+          "name": "requires",
+          "symmetric": false
+        }
+      },
+      "printf": "visionclaw-candidate-v1\\0\\0\\0\\014missing-step\\0\\0\\0\\0012\\0\\0\\0\\011Salt Moss\\0\\0\\0\\011Moon Clay\\0\\0\\0\\010requires",
+      "canonicalHex": "766973696f6e636c61772d63616e6469646174652d76310000000c6d697373696e672d7374657000000001320000000953616c74204d6f7373000000094d6f6f6e20436c6179000000087265717569726573",
+      "sha256": "8618f42ce53e27ec631cf8050c5deeccaa8033161d447633ab8593ffa60b6e30",
+      "short": "8618f42ce53e",
+      "id": "urn:visionclaw:candidate:sha256-12-8618f42ce53e"
+    },
+    {
+      "name": "step-proposed",
+      "why": "(b) with a proposed step in the middle",
+      "given": {
+        "kind": "missing-step",
+        "pages": [
+          "Salt Moss",
+          "Ash Lamp",
+          "Moon Clay"
+        ],
+        "relation": {
+          "name": "requires",
+          "symmetric": false
+        }
+      },
+      "printf": "visionclaw-candidate-v1\\0\\0\\0\\014missing-step\\0\\0\\0\\0013\\0\\0\\0\\011Salt Moss\\0\\0\\0\\010Ash Lamp\\0\\0\\0\\011Moon Clay\\0\\0\\0\\010requires",
+      "canonicalHex": "766973696f6e636c61772d63616e6469646174652d76310000000c6d697373696e672d7374657000000001330000000953616c74204d6f737300000008417368204c616d70000000094d6f6f6e20436c6179000000087265717569726573",
+      "sha256": "7817111c826814c43d8df2d6e1a5837d02a30d9089c70564da1656c3601f511a",
+      "short": "7817111c8268",
+      "id": "urn:visionclaw:candidate:sha256-12-7817111c8268"
+    },
+    {
+      "name": "link-unstated",
+      "why": "(c) without a relation; ends given out of order",
+      "given": {
+        "kind": "missing-link",
+        "pages": [
+          "Salt Moss",
+          "Moon Clay"
+        ],
+        "relation": {
+          "name": "unstated",
+          "symmetric": true
+        }
+      },
+      "printf": "visionclaw-candidate-v1\\0\\0\\0\\014missing-link\\0\\0\\0\\0012\\0\\0\\0\\011Moon Clay\\0\\0\\0\\011Salt Moss\\0\\0\\0\\010unstated",
+      "canonicalHex": "766973696f6e636c61772d63616e6469646174652d76310000000c6d697373696e672d6c696e6b0000000132000000094d6f6f6e20436c61790000000953616c74204d6f737300000008756e737461746564",
+      "sha256": "57206656c9874b56145c598868662a97b4308113c2b4fbf3d17921951d4d7a4a",
+      "short": "57206656c987",
+      "id": "urn:visionclaw:candidate:sha256-12-57206656c987"
+    },
+    {
+      "name": "link-directed",
+      "why": "(c) with a directed relation; ends not sorted",
+      "given": {
+        "kind": "missing-link",
+        "pages": [
+          "Salt Moss",
+          "Moon Clay"
+        ],
+        "relation": {
+          "name": "requires",
+          "symmetric": false
+        }
+      },
+      "printf": "visionclaw-candidate-v1\\0\\0\\0\\014missing-link\\0\\0\\0\\0012\\0\\0\\0\\011Salt Moss\\0\\0\\0\\011Moon Clay\\0\\0\\0\\010requires",
+      "canonicalHex": "766973696f6e636c61772d63616e6469646174652d76310000000c6d697373696e672d6c696e6b00000001320000000953616c74204d6f7373000000094d6f6f6e20436c6179000000087265717569726573",
+      "sha256": "386dd2b9f196fb61aaf7a84c0ad0e1709d8223a81d545eddd9b3144228ac6e6e",
+      "short": "386dd2b9f196",
+      "id": "urn:visionclaw:candidate:sha256-12-386dd2b9f196"
+    },
+    {
+      "name": "link-directed-back",
+      "why": "(c) the other direction is another question",
+      "given": {
+        "kind": "missing-link",
+        "pages": [
+          "Moon Clay",
+          "Salt Moss"
+        ],
+        "relation": {
+          "name": "requires",
+          "symmetric": false
+        }
+      },
+      "printf": "visionclaw-candidate-v1\\0\\0\\0\\014missing-link\\0\\0\\0\\0012\\0\\0\\0\\011Moon Clay\\0\\0\\0\\011Salt Moss\\0\\0\\0\\010requires",
+      "canonicalHex": "766973696f6e636c61772d63616e6469646174652d76310000000c6d697373696e672d6c696e6b0000000132000000094d6f6f6e20436c61790000000953616c74204d6f7373000000087265717569726573",
+      "sha256": "beb9d6af05c5fe6c81985bdb8b667f44776be64109de701f8646167ec700dbbc",
+      "short": "beb9d6af05c5",
+      "id": "urn:visionclaw:candidate:sha256-12-beb9d6af05c5"
+    },
+    {
+      "name": "link-symmetric",
+      "why": "(c) with a symmetric relation; ends given out of order",
+      "given": {
+        "kind": "missing-link",
+        "pages": [
+          "Salt Moss",
+          "Moon Clay"
+        ],
+        "relation": {
+          "name": "related-to",
+          "symmetric": true
+        }
+      },
+      "printf": "visionclaw-candidate-v1\\0\\0\\0\\014missing-link\\0\\0\\0\\0012\\0\\0\\0\\011Moon Clay\\0\\0\\0\\011Salt Moss\\0\\0\\0\\012related-to",
+      "canonicalHex": "766973696f6e636c61772d63616e6469646174652d76310000000c6d697373696e672d6c696e6b0000000132000000094d6f6f6e20436c61790000000953616c74204d6f73730000000a72656c617465642d746f",
+      "sha256": "4cd3e35a29c690eaa30a981c90a307963dde6eeeb3d26bf1b9e27a03e3e402f6",
+      "short": "4cd3e35a29c6",
+      "id": "urn:visionclaw:candidate:sha256-12-4cd3e35a29c6"
+    },
+    {
+      "name": "unexpected",
+      "why": "(d)",
+      "given": {
+        "kind": "unexpected-link",
+        "pages": [
+          "Moon Clay",
+          "Salt Moss"
+        ],
+        "relation": {
+          "name": "explicit_link",
+          "symmetric": false
+        }
+      },
+      "printf": "visionclaw-candidate-v1\\0\\0\\0\\017unexpected-link\\0\\0\\0\\0012\\0\\0\\0\\011Moon Clay\\0\\0\\0\\011Salt Moss\\0\\0\\0\\015explicit_link",
+      "canonicalHex": "766973696f6e636c61772d63616e6469646174652d76310000000f756e65787065637465642d6c696e6b0000000132000000094d6f6f6e20436c61790000000953616c74204d6f73730000000d6578706c696369745f6c696e6b",
+      "sha256": "adb1e5f7ab413a2c7bc8c9d02e5f10a7f3433e6105f5efd8df98f12684f4b6e6",
+      "short": "adb1e5f7ab41",
+      "id": "urn:visionclaw:candidate:sha256-12-adb1e5f7ab41"
+    },
+    {
+      "name": "chain-unstated",
+      "why": "(e) without a relation; ends swapped, middle kept",
+      "given": {
+        "kind": "open-chain",
+        "pages": [
+          "Moon Clay",
+          "Salt Moss",
+          "Ash Lamp"
+        ],
+        "relation": {
+          "name": "unstated",
+          "symmetric": true
+        }
+      },
+      "printf": "visionclaw-candidate-v1\\0\\0\\0\\012open-chain\\0\\0\\0\\0013\\0\\0\\0\\010Ash Lamp\\0\\0\\0\\011Salt Moss\\0\\0\\0\\011Moon Clay\\0\\0\\0\\010unstated",
+      "canonicalHex": "766973696f6e636c61772d63616e6469646174652d76310000000a6f70656e2d636861696e000000013300000008417368204c616d700000000953616c74204d6f7373000000094d6f6f6e20436c617900000008756e737461746564",
+      "sha256": "0ff7b07773e4a9d080a79e4c1149a566698143a06d26b0470fbcae74a44c92d1",
+      "short": "0ff7b07773e4",
+      "id": "urn:visionclaw:candidate:sha256-12-0ff7b07773e4"
+    },
+    {
+      "name": "chain-directed",
+      "why": "(e) with a directed relation; nothing moves",
+      "given": {
+        "kind": "open-chain",
+        "pages": [
+          "Moon Clay",
+          "Salt Moss",
+          "Ash Lamp"
+        ],
+        "relation": {
+          "name": "requires",
+          "symmetric": false
+        }
+      },
+      "printf": "visionclaw-candidate-v1\\0\\0\\0\\012open-chain\\0\\0\\0\\0013\\0\\0\\0\\011Moon Clay\\0\\0\\0\\011Salt Moss\\0\\0\\0\\010Ash Lamp\\0\\0\\0\\010requires",
+      "canonicalHex": "766973696f6e636c61772d63616e6469646174652d76310000000a6f70656e2d636861696e0000000133000000094d6f6f6e20436c61790000000953616c74204d6f737300000008417368204c616d70000000087265717569726573",
+      "sha256": "63d0c7fc7ddb29c41f8e2d6e412e822660123a36449b5ee28952054b6d8c5eb5",
+      "short": "63d0c7fc7ddb",
+      "id": "urn:visionclaw:candidate:sha256-12-63d0c7fc7ddb"
+    },
+    {
+      "name": "split-ab-c",
+      "why": "the lengths keep ab + c ...",
+      "given": {
+        "kind": "missing-link",
+        "pages": [
+          "ab",
+          "c"
+        ],
+        "relation": {
+          "name": "requires",
+          "symmetric": false
+        }
+      },
+      "printf": "visionclaw-candidate-v1\\0\\0\\0\\014missing-link\\0\\0\\0\\0012\\0\\0\\0\\002ab\\0\\0\\0\\001c\\0\\0\\0\\010requires",
+      "canonicalHex": "766973696f6e636c61772d63616e6469646174652d76310000000c6d697373696e672d6c696e6b00000001320000000261620000000163000000087265717569726573",
+      "sha256": "78088431ef2d731a80bc3925f77c0ef6eec9e781fe127b7fac4881f10fe06a25",
+      "short": "78088431ef2d",
+      "id": "urn:visionclaw:candidate:sha256-12-78088431ef2d"
+    },
+    {
+      "name": "split-a-bc",
+      "why": "... apart from a + bc",
+      "given": {
+        "kind": "missing-link",
+        "pages": [
+          "a",
+          "bc"
+        ],
+        "relation": {
+          "name": "requires",
+          "symmetric": false
+        }
+      },
+      "printf": "visionclaw-candidate-v1\\0\\0\\0\\014missing-link\\0\\0\\0\\0012\\0\\0\\0\\001a\\0\\0\\0\\002bc\\0\\0\\0\\010requires",
+      "canonicalHex": "766973696f6e636c61772d63616e6469646174652d76310000000c6d697373696e672d6c696e6b00000001320000000161000000026263000000087265717569726573",
+      "sha256": "c184aa194dc998e14dc174e6f28ae4791b1f0b0d5dd41aa62d9897ef962f59e0",
+      "short": "c184aa194dc9",
+      "id": "urn:visionclaw:candidate:sha256-12-c184aa194dc9"
+    },
+    {
+      "name": "unicode-nfc",
+      "why": "a composed letter; Z sorts before it by bytes",
+      "given": {
+        "kind": "missing-link",
+        "pages": [
+          "café",
+          "Zinc"
+        ],
+        "relation": {
+          "name": "unstated",
+          "symmetric": true
+        }
+      },
+      "printf": "visionclaw-candidate-v1\\0\\0\\0\\014missing-link\\0\\0\\0\\0012\\0\\0\\0\\004Zinc\\0\\0\\0\\005caf\\303\\251\\0\\0\\0\\010unstated",
+      "canonicalHex": "766973696f6e636c61772d63616e6469646174652d76310000000c6d697373696e672d6c696e6b0000000132000000045a696e6300000005636166c3a900000008756e737461746564",
+      "sha256": "6a9b8fe94be301cfc6fffcf0d2a0ebc045315cd442539ea2fa89af0df0800e05",
+      "short": "6a9b8fe94be3",
+      "id": "urn:visionclaw:candidate:sha256-12-6a9b8fe94be3"
+    },
+    {
+      "name": "unicode-nfd",
+      "why": "the same word decomposed is another name",
+      "given": {
+        "kind": "missing-link",
+        "pages": [
+          "café",
+          "Zinc"
+        ],
+        "relation": {
+          "name": "unstated",
+          "symmetric": true
+        }
+      },
+      "printf": "visionclaw-candidate-v1\\0\\0\\0\\014missing-link\\0\\0\\0\\0012\\0\\0\\0\\004Zinc\\0\\0\\0\\006cafe\\314\\201\\0\\0\\0\\010unstated",
+      "canonicalHex": "766973696f6e636c61772d63616e6469646174652d76310000000c6d697373696e672d6c696e6b0000000132000000045a696e630000000663616665cc8100000008756e737461746564",
+      "sha256": "e84296f1578f14a30f902ad67a39c903f67c73bec39fd8963e59fdc44be63daa",
+      "short": "e84296f1578f",
+      "id": "urn:visionclaw:candidate:sha256-12-e84296f1578f"
+    },
+    {
+      "name": "unicode-wide",
+      "why": "characters of three and four bytes, and a slash",
+      "given": {
+        "kind": "missing-link",
+        "pages": [
+          "🍵",
+          "Tea/茶葉"
+        ],
+        "relation": {
+          "name": "unstated",
+          "symmetric": true
+        }
+      },
+      "printf": "visionclaw-candidate-v1\\0\\0\\0\\014missing-link\\0\\0\\0\\0012\\0\\0\\0\\012Tea/\\350\\214\\266\\350\\221\\211\\0\\0\\0\\004\\360\\237\\215\\265\\0\\0\\0\\010unstated",
+      "canonicalHex": "766973696f6e636c61772d63616e6469646174652d76310000000c6d697373696e672d6c696e6b00000001320000000a5465612fe88cb6e8918900000004f09f8db500000008756e737461746564",
+      "sha256": "ad7899e9fc7912e2f33701aed79351f34b719367c850ecd6d7daf72cdffb32b8",
+      "short": "ad7899e9fc79",
+      "id": "urn:visionclaw:candidate:sha256-12-ad7899e9fc79"
+    }
+  ],
+  "orderPairs": [
+    { "relation": "contrasts-with", "pages": ["Moon Clay", "Salt Moss"], "ids": ["urn:visionclaw:candidate:sha256-12-6b44bf8a0761", "urn:visionclaw:candidate:sha256-12-6b44bf8a0761"] },
+    { "relation": "disjoint-with", "pages": ["Moon Clay", "Salt Moss"], "ids": ["urn:visionclaw:candidate:sha256-12-d634e1bbf755", "urn:visionclaw:candidate:sha256-12-d634e1bbf755"] },
+    { "relation": "related-to", "pages": ["Moon Clay", "Salt Moss"], "ids": ["urn:visionclaw:candidate:sha256-12-4cd3e35a29c6", "urn:visionclaw:candidate:sha256-12-4cd3e35a29c6"] },
+    { "relation": "same-as", "pages": ["Moon Clay", "Salt Moss"], "ids": ["urn:visionclaw:candidate:sha256-12-e694c8b29b86", "urn:visionclaw:candidate:sha256-12-e694c8b29b86"] },
+    { "relation": "requires", "pages": ["Moon Clay", "Salt Moss"], "ids": ["urn:visionclaw:candidate:sha256-12-beb9d6af05c5", "urn:visionclaw:candidate:sha256-12-386dd2b9f196"] }
+  ],
+  "textClaims": [
+    {
+      "why": "lower case, one space, none at the ends",
+      "nfcText": "  Moon Clay\tcracks\n in  CafÉ smoke ",
+      "normalised": "moon clay cracks in café smoke",
+      "sha256": "badb74c099f090bcff7cd3f636b33de43ca27e617ce37ff17dd98ccea13411fb"
+    }
+  ],
+  "runs": [
+    {
+      "generation": "invented-1",
+      "method": {
+        "name": "shared-neighbours",
+        "version": "1"
+      }
+    },
+    {
+      "generation": "invented-2",
+      "method": {
+        "name": "text-similarity",
+        "version": "2"
+      }
+    }
+  ]
+}

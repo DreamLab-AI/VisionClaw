@@ -31,6 +31,8 @@ export interface RequestConfig extends RequestInit {
   retryDelay?: number;
   skipAuth?: boolean;
   skipInterceptors?: boolean;
+  /** Do not log a failure: the caller expects some, and shows or uses them itself. */
+  quiet?: boolean;
   /** Internal: the signed-in person's signature could not be had, so the request goes out without one. */
   unsigned?: boolean;
   /** Internal: set on the single retry that follows a session-key re-bind. */
@@ -419,7 +421,7 @@ export class UnifiedApiClient {
       return await this.executeWithRetry<T>(url, requestConfig);
     } catch (error) {
       const apiError = error as ApiError;
-      logger.error(`${method.toUpperCase()} request to ${url} failed:`, createErrorMetadata(apiError));
+      if (!config.quiet) logger.error(`${method.toUpperCase()} request to ${url} failed:`, createErrorMetadata(apiError));
       throw apiError;
     }
   }

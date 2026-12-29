@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 19027a6b46019addf48fe914c0a6079ede7779b9
+verified_commit: 9bb6e66ef3822ab460155f52a7acb919da2e7b21
 verified_paths: [src/services/file_service.rs, src/services/corpus_source/mod.rs, src/services/corpus_source/local.rs, src/handlers/admin_sync_handler.rs, crates/vault-core/src/apply.rs, src/services/proposal_spine.rs, client/src/features/graph/components/NodeDetailPanel.tsx]
 owner: jjohare
 review_trigger: a second way to build the graph from the corpus, or a proposal that a sync refuse or hide pages by their approval state
@@ -133,5 +133,6 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - **`4f0f2d92a`, merged with the small repairs.** The tests of the small repairs and the check of a diff's reviews met in a merge of `apply.rs`. Neither touches the approval states or the ingest path. The clauses hold.
 - **`7e3f4b48e`, page names out of the higher log levels (read 2026-12-28).** `file_service.rs` logs page names and paths at debug only. What the mirror fetches and writes is unchanged, and nothing builds the graph from it. The clauses hold.
 - **`19027a6b4`, proposals carry no expiry (read on 2026-12-28).** `crates/vault-core/src/apply.rs` changes only the proposals that its example and tests build. The approval states and the one ingest path are unchanged. The clauses hold.
+- **`9bb6e66ef`, unreadable files in a listing (read on 2026-12-29).** `local.rs` reports a listing as incomplete when something is there and cannot be looked at. The sync is still the one way into the graph, the roster is read as before, and the approval states did not change. The clauses hold.
 
 **Earlier wording.** This entry replaced 10 sections on 2026-12-26; 4 of them said that they were not checked clause by clause or against the decision. Their full text, with test counts and moved line numbers, is in `git show 82fceb5d2:docs/adr/ADR-2267-one-ingest-path-and-approval-states-reported.md`; a pointer elsewhere in this record to a re-verification means that text.

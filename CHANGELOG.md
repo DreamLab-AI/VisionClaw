@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 2026-12-29: co-analysis, an experiment that is off by default
+
+- **What it adds:** questions about what the graph may be missing, for people with a stored role of Editor or above. An offline
+  command (`crates/coanalysis`) makes them from public pages, an administrator loads them, and they are kept outside the graph.
+  Each person gives a first verdict before they see how a question was found or what others said. The desktop has a **Questions**
+  panel, the headset a page **Find > Questions**, and both mark the pages of the open question. A verdict changes nothing in the
+  graph; `vault propose` and a signed decision stay the only way in (ADR-2275, ADR-2279 to ADR-2282, all proposed).
+- **Off by default, never on in production.** Only `CO_ANALYSIS_EXPERIMENT=1` (or `true`) switches it on, and a production server
+  ignores that and logs it. While it is off there are no routes and nothing to see in either client. Only made-up test data can be loaded.
+- **What erasure deletes:** when a page is made private, withdrawn or deleted, the next sync deletes every question that names it,
+  with its verdicts, passages and proposal reference. A person can erase their own verdicts, also after losing the role, and an
+  administrator can do it for them; a note that a verdict was removed stays and names nobody. Requests about questions are kept out
+  of the server's and the development proxy's logs. Backups keep old rows until they are rotated out.
+- **What a paired headset may do:** read questions, and give and revise verdicts as its person. Erasing verdicts and loading runs
+  need the person's own key.
+- **Backup:** `candidates.sqlite3` is copied where it exists. If you switch the experiment on, add it to `REQUIRED_DBS`.
+- **Result of the registered run `coanalysis-1`:** three simple methods (shared neighbours, keyword search, text similarity) found
+  recorded links again that had been hidden from them, which is recovery and not discovery.
+- **Not done:** blind review by people, any measurement or trial in a headset, and questions in shared rooms. A verdict given from
+  the headset in a shared room is not recorded as such.
+
 ### 2026-12-28: after the closing sprint
 
 - **A settled layout rests:** the server stops calculating a layout that has settled and starts again when somebody takes a

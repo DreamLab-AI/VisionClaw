@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: d40acfde3d141ee112a87db48bd6075e6cb61342
+verified_commit: 9bb6e66ef3822ab460155f52a7acb919da2e7b21
 verified_paths: [Cargo.toml, crates/oxigraph/src/storage/rocksdb_wrapper.rs, crates/visionclaw-adapters/tests/store_reopens.rs]
 owner: jjohare
 review_trigger: Any change of the Oxigraph version
@@ -107,5 +107,7 @@ No run lost a quad. All 52 refusing stores opened, complete, with the older log 
 
 - **`868a4db1a`, the estate's libraries.** `Cargo.toml` moves two of the estate's own libraries, `nostr-bbs-core` to 1.0.0-beta.27 and `solid-pod-rs` to 0.5.0-alpha.30. Nothing else in the file changed. The clauses hold.
 - **`d40acfde3`.** `Cargo.toml` and `Cargo.lock` add `unicode-security` with `unicode-script`, and `uuid` gains its `v7` feature. The Oxigraph version, the patch entry and `crates/oxigraph` are the same. The two points that the source cannot show (the runs with unpatched versions, and that old builds are not run again) were not judged. The other clauses hold.
+- **`fe28a1783`, the candidate crate and identifier (read on 2026-12-28).** `Cargo.toml` adds the workspace member `crates/visionclaw-candidate`, which does not depend on Oxigraph. The version, the patch entry, `crates/oxigraph` and `store_reopens.rs` are unchanged. The clauses hold.
+- **`9bb6e66ef`, one dependency of the root package (read on 2026-12-29).** `Cargo.toml` makes `visionclaw-candidate`, a workspace member already, a dependency of the root package. The Oxigraph version, the patch entry, `crates/oxigraph` and `store_reopens.rs` are unchanged. The clauses hold as recorded.
 
 **Earlier wording.** This entry replaced 8 sections on 2026-12-26; 5 of them said that they were not checked clause by clause or against the decision. Their full text, with test counts and moved line numbers, is in `git show 82fceb5d2:docs/adr/ADR-2253-the-graph-store-does-not-reuse-its-logs.md`; a pointer elsewhere in this record to a re-verification means that text.

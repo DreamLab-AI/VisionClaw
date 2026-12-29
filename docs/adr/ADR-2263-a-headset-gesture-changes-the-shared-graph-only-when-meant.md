@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2033, ADR-2172]
-verified_commit: 860f6c5038eb804b649ab3d7e2e63c4b477371b4
+verified_commit: 39ae4268ddf75e5c638c3b2c89e7b8c1ab234dcd
 verified_paths: [xr-client/scripts/graph_scene.gd, xr-client/scripts/hud.gd, xr-client/scripts/hud_decisions.gd, xr-client/scripts/xr_theme.gd, xr-client/rust/src/interaction.rs, xr-client/scenes/HUD.tscn, xr-client/scenes/RadialMenu.tscn]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first headset session with two people in one room; a change to the drag protocol
@@ -82,6 +82,9 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - **`7e3f4b48e`, taken off, too soon, and reach (read 2026-12-28).** `graph_scene.gd`: a headset that is not worn releases its holds, ends box and panel grips and takes nothing up (rule 4). `second_press.gd` reports an early press and the panel, the node menu, the card and the connection panel show it; the 0.6 s rule is unchanged (rules 5 and 7). `interaction.rs` passes the reach into the picker and leaves the rule for the node under the ray (rule 8). The clauses hold.
 - **`d77d26b63`, a settled layout rests (read 2026-12-29).** `graph_scene.gd`: one more switch on Layout › Arrange, written like the others there: Editor role, one request at a time, kept only when the server took it; `hud.gd`: shows the state of the new switch. It takes one press, as the other reversible switches for everyone do, and its hint says "for everyone". The other clauses hold as before.
 - **`860f6c503`, one group of cores (read 2026-12-29).** `graph_scene.gd`: the scene keeps its main thread to one group of processor cores as it starts, and logs it (docs/XR-client.md, CPU gate); nothing else changed. The clauses hold as before.
+- **`22ba0b208`, the Questions page of co-analysis (read on 2026-12-29).** `graph_scene.gd` attaches the marks of an open co-analysis question (`candidate_mark.gd`, ADR-2282, proposed), and nothing else. `hud.gd` gains the Questions page under Find, which is there only where the server offers it (ADR-2282, proposed). A verdict changes nothing in the shared graph, so rule 5 does not ask two presses of it; the first one takes them all the same, because it cannot be taken back, and a revision takes one. It also waits the 0.8 s and heeds the reasons that hold up a decision (rule 7). The marks are drawn before the panel and hide none of it (rule 6), and nothing can point at them. The clauses hold.
+- **`b8a8bb866`, merge of main `a62c5a5bd` (read on 2026-12-29).** Both sets of changes read together. In `graph_scene.gd` main adds the switch "Rest when settled" and its request; ours attaches the marks once, at the start. In `hud.gd` main adds `set_rest_state`, which shows a switch on Layout › Arrange; ours builds a page under Find, configures it with the card and hides its tab where the server has none. The switch takes one press and a first verdict two, each by its own rule as said above. Nothing new for the clauses.
+- **`39ae4268d`, merge of main `6a262f1b4` (read on 2026-12-29).** Both sets of changes read together. In `graph_scene.gd` main keeps the main thread to one group of processor cores as the scene starts; ours attaches the marks once, at the start, and has not changed since the line above. A first verdict still takes two presses. Nothing new for the clauses.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

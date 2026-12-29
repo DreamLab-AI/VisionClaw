@@ -19,8 +19,9 @@
 
 use crate::adapters::oxigraph_ontology_repository::{OxigraphOntologyRepository, GRAPH_ONTOLOGY};
 use crate::adapters::whelk_inference_engine::WhelkInferenceEngine;
-use crate::adapters::SqliteSettingsRepository;
+use crate::adapters::{SqliteCandidateRepository, SqliteSettingsRepository};
 use crate::ports::knowledge_graph_repository::KnowledgeGraphRepository;
+use crate::services::candidate_erasure;
 use crate::services::corpus_source::{CorpusPage, CorpusSource};
 use crate::services::decision_elevation::{decision_page_quads_logged, DECISIONS_DIR};
 use crate::services::inferred_edge_materialiser as mat;
@@ -425,6 +426,8 @@ pub struct GitHubSyncService {
     onto_repo: Arc<OxigraphOntologyRepository>,
     inference_engine: Arc<RwLock<WhelkInferenceEngine>>,
     sync_db: Arc<SqliteSettingsRepository>,
+    /// The co-analysis store, if there is one: each sync erases from it (ADR-2280).
+    candidates: Option<Arc<SqliteCandidateRepository>>,
     /// GPUManagerActor address for pushing post-sync semantic constraints to the
     /// live kernel (PRD-018 WS-3 / ADR-098). Set after the GPU actors spin up via
     /// `set_gpu_manager_addr`; `OnceLock` because the service is shared behind
@@ -457,21 +460,25 @@ impl GitHubSyncService {
             onto_repo,
             inference_engine,
             sync_db,
+            candidates: None,
             gpu_manager_addr: OnceLock::new(),
         }
     }
 
     /// The sync service of the server: its mirror is the one the corpus of this
-    /// process fills, if any.
+    /// process fills, if any. `candidates` is a parameter, so that no service of the server can
+    /// be built without saying where the co-analysis store is.
     pub fn for_server(
         source: Arc<dyn CorpusSource>,
         kg_repo: Arc<dyn KnowledgeGraphRepository>,
         onto_repo: Arc<OxigraphOntologyRepository>,
         sync_db: Arc<SqliteSettingsRepository>,
         inference_engine: Arc<RwLock<WhelkInferenceEngine>>,
+        candidates: Option<Arc<SqliteCandidateRepository>>,
     ) -> Self {
         Self::new(source, kg_repo, onto_repo, sync_db, inference_engine)
             .with_mirror(MirrorPaths::from_env())
+            .with_candidates(candidates)
             .serving_views()
     }
 
@@ -485,6 +492,12 @@ impl GitHubSyncService {
     /// Bring `mirror` up to the corpus after each sync.
     pub fn with_mirror(mut self, mirror: Option<MirrorPaths>) -> Self {
         self.mirror = mirror;
+        self
+    }
+
+    /// Erase from this co-analysis store after each sync, if there is one.
+    pub fn with_candidates(mut self, store: Option<Arc<SqliteCandidateRepository>>) -> Self {
+        self.candidates = store;
         self
     }
 
@@ -1353,6 +1366,26 @@ impl GitHubSyncService {
             }
         } else if self.mirror.is_some() {
             warn!("The markdown mirror was not updated: withdrawing pages from the graph failed");
+        }
+
+        // Also after a failed withdrawal: a page judged private must not wait for the next sync.
+        // The names are only collected if there is a store.
+        if let Some(store) = self.candidates.as_deref() {
+            // The same rule by which the graph drops nodes: a base path without a page may not be
+            // mounted. The nodes come back with it, the verdicts would not.
+            let tells = listing_complete && every_base_lists(&listed_pages, &base_paths);
+            let still_there = tells.then(|| {
+                let listed = listed_pages.iter().map(|f| f.path.as_str());
+                candidate_erasure::names_still_there(listed, &base_paths)
+            });
+            let before = (&recorded, vanished.as_slice());
+            let erased = self
+                .erase_candidates(store, scope, before, still_there, &mut stats)
+                .await;
+            // A sync that could not see the corpus has found nothing out.
+            if erased && listing_complete && !listed_pages.is_empty() {
+                store.mark_checked();
+            }
         }
 
         // ADR-114 seed leg (deliverable 2 — the trigger). When the ontology
@@ -2527,7 +2560,8 @@ impl GitHubSyncService {
                 let rules = visionclaw_domain::vault::Rules::for_path(path, gate.vocabulary);
                 let admitted = gate.admits(&content, path);
                 let names = withheld_pages::judge(path, &content, rules, gate.base_paths, admitted);
-                (gate.standing(&content, path), Some(names))
+                let standing = gate.standing(&content, path);
+                (standing, Some(standing.of_names(names)))
             }
             Err(e) => {
                 warn!("A file that shares its node could not be fetched");
@@ -2692,6 +2726,7 @@ impl GitHubSyncService {
                                 scope.vault.base_paths(),
                                 admitted,
                             );
+                            let names = gate.standing(&content, &file.path).of_names(names);
                             let mut judged = scope.judged.lock().unwrap_or_else(|e| e.into_inner());
                             judged.insert(file.path.clone(), names);
                             drop(judged);
@@ -3479,6 +3514,49 @@ impl GitHubSyncService {
             .await
             .map_err(|e| e.to_string())?;
         self.load_withheld_names().await
+    }
+
+    /// Take the candidates that name a page which is not public or not there any more out of the
+    /// co-analysis store (ADR-2280, point 9). Only a failure is reported, in words that do not
+    /// depend on what is in the store. `recorded` and `vanished` are as for
+    /// [`candidate_erasure::names_held_back`]. Returns whether all of it was done.
+    async fn erase_candidates(
+        &self,
+        store: &SqliteCandidateRepository,
+        scope: SyncScope<'_>,
+        (recorded, vanished): (&std::collections::HashMap<String, String>, &[String]),
+        still_there: Option<std::collections::BTreeSet<String>>,
+        stats: &mut SyncStatistics,
+    ) -> bool {
+        let record = self.sync_db.withheld_pages().await;
+        let record_read = record.is_ok();
+        let held_back = {
+            let judged = scope.judged.lock().unwrap_or_else(|e| e.into_inner());
+            // Without the record, what this sync judged itself still goes.
+            candidate_erasure::names_held_back(
+                &judged,
+                &record.unwrap_or_default(),
+                recorded,
+                vanished,
+                scope.vault.base_paths(),
+            )
+        };
+        let erased = candidate_erasure::erase_after_sync(Some(store), held_back, still_there).await;
+        if erased.is_err() || !record_read {
+            const NOTE: &str = "co-analysis store: the check after the sync did not finish; the \
+                                next sync repeats it";
+            warn!("Corpus sync: {NOTE}");
+            stats.errors.push(NOTE.to_string());
+            return false;
+        }
+        // It is left for an administrator: only they can say whether a verdict on it matters.
+        if store.has_unreadable().await == Ok(true) {
+            const NOTE: &str = "co-analysis store: something in it cannot be read and is shown to \
+                                nobody; it stays there";
+            warn!("Corpus sync: {NOTE}");
+            stats.errors.push(NOTE.to_string());
+        }
+        true
     }
 
     async fn get_existing_file_metadata(

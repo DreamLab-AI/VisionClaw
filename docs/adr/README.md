@@ -54,7 +54,7 @@ The [estate status/evidence contract](../../../VisionFlow/docs/architecture/adr-
 **Looking for a feature that is gone?** [ADR-2238](ADR-2238-retired-code-is-deleted-and-indexed-by-commit.md)
 lists retired code by feature, for every domain, with what replaced it and the commit to mine.
 
-_198 record(s). Regenerate with_ `node scripts/adr-index-gen.js docs/adr`.
+_202 record(s). Regenerate with_ `node scripts/adr-index-gen.js docs/adr`.
 
 | ID | Title | Domain | Date | Decision | Impl | Activation | Supersedes | Superseded by | Owner | Repo |
 |----|-------|--------|------|----------|------|------------|------------|---------------|-------|------|
@@ -252,7 +252,11 @@ _198 record(s). Regenerate with_ `node scripts/adr-index-gen.js docs/adr`.
 | [ADR-2272](ADR-2272-one-value-per-setting.md) | A setting is one stored value, applied as stored, with its range stated once | — | 2026-12-25 | proposed | partial | inactive | — | — | jjohare | visionclaw |
 | [ADR-2273](ADR-2273-nodes-shine-in-their-own-colour.md) | Page and ontology nodes shine in their own colour | BASELINE-architecture | 2026-12-25 | accepted | complete | inactive | — | — | jjohare | visionclaw |
 | [ADR-2274](ADR-2274-owners-answers-of-26-december-2026.md) | Signatures by default, ports kept by the proxy, and no controls that cannot delete | SECURITY-profiles | 2026-12-26 | accepted | complete | inactive | — | — | jjohare | visionclaw |
-| [ADR-2275](ADR-2275-possible-discoveries-are-investigated-outside-the-graph.md) | People and agents investigate possible discoveries outside the graph | BASELINE-architecture | 2026-12-28 | proposed | none | inactive | — | — | jjohare | visionclaw |
-| [ADR-2276](ADR-2276-a-discovery-method-must-beat-the-simplest-one.md) | A discovery method must beat the simplest method that could have found the same thing | BASELINE-architecture | 2026-12-28 | proposed | none | inactive | — | — | jjohare | visionclaw |
+| [ADR-2275](ADR-2275-possible-discoveries-are-investigated-outside-the-graph.md) | People and agents investigate possible discoveries outside the graph | BASELINE-architecture | 2026-12-28 | proposed | partial | inactive | — | — | jjohare | visionclaw |
+| [ADR-2276](ADR-2276-a-discovery-method-must-beat-the-simplest-one.md) | A discovery method must beat the simplest method that could have found the same thing | BASELINE-architecture | 2026-12-28 | proposed | partial | inactive | — | — | jjohare | visionclaw |
 | [ADR-2277](ADR-2277-whether-the-picture-helps-is-tested-against-a-meaningless-layout.md) | Whether the picture helps people discover is tested against a meaningless layout | BASELINE-architecture | 2026-12-28 | proposed | none | inactive | — | — | jjohare | visionclaw |
 | [ADR-2278](ADR-2278-lexical-variants-and-homonyms-are-separated-from-concepts.md) | Lexical variants and homonyms are separated from concepts before analysis | BASELINE-architecture | 2026-12-28 | proposed | none | inactive | — | — | jjohare | visionclaw |
+| [ADR-2279](ADR-2279-the-co-analysis-interface-is-built-before-a-method-passes-and-stays-off.md) | The co-analysis interface is built and tested before a method passes, and stays off | BASELINE-architecture | 2026-12-28 | proposed | partial | inactive | — | — | jjohare | visionclaw |
+| [ADR-2280](ADR-2280-candidates-have-their-own-store-identifier-and-erasure.md) | Candidates have their own store, identifier and erasure | DATA-authority-erasure | 2026-12-28 | proposed | partial | inactive | — | — | jjohare | visionclaw |
+| [ADR-2281](ADR-2281-candidate-routes-are-for-editors-and-blind-until-a-verdict.md) | Candidate routes are for Editors, and blind until a verdict | IDENTITY-authority-chain | 2026-12-28 | proposed | partial | inactive | — | — | jjohare | visionclaw |
+| [ADR-2282](ADR-2282-a-candidate-is-shown-as-a-question-at-the-desk-and-in-the-headset.md) | A candidate is shown as a question, at the desk and in the headset | XR-client | 2026-12-28 | proposed | partial | inactive | — | — | jjohare | visionclaw |

@@ -14,6 +14,8 @@ use std::time::Duration;
 
 use std::collections::HashMap;
 
+use crate::utils::log_path::for_log;
+
 /// Configuration for per-endpoint timeout overrides
 #[derive(Clone)]
 pub struct TimeoutConfig {
@@ -113,7 +115,7 @@ where
                 Err(_) => {
                     error!(
                         "Request to {} timed out after {:?}ms - request exceeded maximum processing time",
-                        path,
+                        for_log(&path),
                         timeout_duration.as_millis()
                     );
 

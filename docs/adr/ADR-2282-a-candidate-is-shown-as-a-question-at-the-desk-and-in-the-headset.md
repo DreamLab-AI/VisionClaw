@@ -1,0 +1,94 @@
+---
+id: ADR-2282
+title: A candidate is shown as a question, at the desk and in the headset
+date: 2026-12-28
+decision_status: proposed
+implementation_status: partial
+activation_status: inactive
+supersedes: []
+superseded_by: []
+verified_commit: 39ae4268ddf75e5c638c3b2c89e7b8c1ab234dcd
+verified_paths: [client/src/features/co-analysis, xr-client/rust/src/candidates, xr-client/scripts/hud_candidates.gd, xr-client/scripts/candidate_mark.gd]
+relates: [ADR-2110, ADR-2127, ADR-2242, ADR-2260, ADR-2263, ADR-2270, ADR-2275, ADR-2277, ADR-2279, ADR-2281]
+owner: jjohare
+review_trigger: "Anyone mistakes a candidate for a recorded link, or a headset session shows that the page or the mark cannot be read."
+repo: visionclaw
+domain: XR-client
+evidence_class: source
+acceptance_boundary: "The code and its tests were read, not run, at verified_commit. Not worn: reading comfort, the mark in stereo and real presses are not confirmed. Point 7 is not built."
+---
+
+# ADR-2282 — A candidate is shown as a question, at the desk and in the headset
+
+## Context
+Both clients already have the pattern: a list, a card, a decision (`AcspCaseQueue.tsx`; `hud_decisions.gd`). Both also draw
+many kinds of line. At the desk, amber dashes mean inferred links. In the headset one MultiMesh draws annotations,
+bridges and data-space links. A candidate drawn as one more line would soon be read as one more link.
+
+## Decision
+1. **Same words in both.** The feature is called "Questions". Each is worded as a question, with "not recorded" for a
+   missing link and never "false" (ADR-2127). Every code is worded by one table in the shared crate
+   (`crates/visionclaw-candidate/src/codes.rs`), which the desktop reads as generated constants. Both show the label of
+   ADR-2279, and "Synthetic data: made-up test data" where it applies.
+2. **Desktop.** `client/src/features/co-analysis/`: a chip and a `CornerPanel`, mounted in `MainLayout.tsx` as the
+   approvals are. It lists questions, opens one, shows the passages for and against side by side, and has the four verdicts.
+   After a verdict it shows what was hidden. In a shared room a verdict is sent with the room, and the panel says so. An
+   Editor can add a revision, erase their own verdicts and copy the draft
+   proposal; an Admin can load a run.
+3. **Types come from Rust.** `src/bin/generate_types.rs` writes `client/src/types/generated/candidates.ts` from the
+   shared crate `crates/visionclaw-candidate`. The headset links the same crate. The server uses it for its replies.
+   This generated file is committed, unlike the others, because the client imports tables from it and not only types, and
+   its tests and the production image are built without Rust. A test of the generator fails if it is out of date.
+4. **Headset.** A page **Find > Questions**. Requests, parsing, state, wording and the geometry of the mark are in the
+   gdext crate (`xr-client/rust/src/candidates.rs`, with `client.rs`, `state.rs`, `wording.rs` and `mark.rs` under
+   `candidates/`). Its class `CandidateClient` signs and sends the requests itself through Godot's `HTTPRequest`, so no
+   script sees a reply; `hud_candidates.gd` lays out the page and passes presses on. The list is asked for once at each
+   connection. The page is there only if the answer is a list or the server's own "not now" (503). The headset can read,
+   judge and revise. It drafts no proposal, erases nothing and loads no run: those stay at the desk, and the server takes
+   the last two only from the person's own key (ADR-2281, point 2).
+5. **The mark.** It is drawn only for the question that is open, and only between nodes that are shown.
+   - Each page has a ring broken in four places. The room's marks are whole.
+   - A missing link, step or chain end is a row of separate dots with a wide gap in the middle and a "?" in it, in a colour
+     used for no link (a green, `#1dffa2`, in both clients). Shape alone must tell it from a link, for people who do not
+     see the colour. Conflicting evidence has rings only.
+   - A recorded link that is in question keeps its own line, and gets the "?" beside it.
+   - It has no arrow, cannot be picked, and is not in the edge data, so filters, paths, counts, layout and exports never
+     meet it.
+   - **At the desk** (`CandidateMark.tsx`) it is one draw. The graphics card reads where the nodes are, so nothing is
+     worked out per frame. **In the headset** (`candidate_mark.gd`, `candidates/mark.rs`) it is one draw too, with one small
+     pass per physics step, only while a question is open; the glyphs are placed anew only if a marked node moved.
+6. **Giving a verdict in the headset.** The buttons take the same ray press from a controller and a bare hand (ADR-2242).
+   ADR-2263 asks for a second press where a change is for everybody and cannot be undone. A verdict changes no graph, but
+   the first cannot be taken back and opens what was hidden, so it takes two presses (`second_press.gd`) and has the
+   0.8 s wait of the decisions card. A revision takes one, after the same wait. The desktop asks once more before the
+   first one too, and has no wait.
+7. **In a shared room (not built, slice S10).** Until it is, the headset names no room in a verdict, so one given there in a
+   shared room is not recorded as given in a room. As planned: a person's open question may be shown to others, as their
+   selection is (ADR-2260). The room message gets one optional field, the candidate's id. The server passes it only to
+   receivers with a stored Editor role who may see the candidate, and otherwise drops it without saying so. Never relayed,
+   before or after a verdict: verdicts, the fact that one was given, method, scores, and an unsent choice. After their own
+   verdict each client asks the server.
+8. **No claims.** No text says that the feature, the graph view or the headset improves discovery (ADR-2277).
+
+## Consequences
+- One wire definition for three programs, and one set of fixtures that all of them read.
+- The headset gains a page under Find. It must fit the 532 px, or `test_hud_ia.gd` fails.
+- "In a shared room" on a verdict is only as good as the client that sent it: its absence does not show that a verdict
+  from a headset was given alone.
+- Older clients will ignore the new room field. Older servers will not send it.
+- Reading comfort, the mark in stereo, and both kinds of press on a real device can only be judged in a headset. Until
+  then these points are built and not confirmed.
+- `XR-client.md` changes in the same pull request as the headset page.
+
+## Verification
+Read at `2cd120590` on 29 December 2026: `client/src/features/co-analysis/`, `xr-client/rust/src/candidates*`,
+`xr-client/scripts/hud_candidates.gd`, `candidate_mark.gd` and `hud_ia.gd`. The tests are in
+`client/src/features/co-analysis/__tests__/`, `xr-client/rust/src/candidates/tests.rs`,
+`xr-client/tests/unit/test_hud_candidates.gd` and `test_candidate_mark.gd`; one file of replies, `tests/candidate-replies.json`,
+is read by all three programs. `scripts/co-analysis-acceptance.sh` drives the desktop's own code against a real server,
+not the headset. None of these was run for this note. Points 1 to 7 were brought into line with the code on that day; rows
+T29 and T30 of the plan's test matrix wait for point 7.
+
+Read again at `39ae4268d` on 29 December 2026, after the final review: both clients take a 401 or 403 of the gate on the
+first list as no such feature, and say in words when they have asked too often. Points 3 and 4 were changed with the
+code. The client's tests and those of the headset crate were run, not a headset.

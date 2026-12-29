@@ -31,14 +31,19 @@
 #                    non-zero and writes no manifest, because a backup set that
 #                    silently omits the settings database is worse than no
 #                    backup at all (it looks restorable and is not).
-#     OPTIONAL_DBS — state that a running server rebuilds from scratch. A
-#                    missing optional member is logged and skipped; the run
-#                    still succeeds and the manifest records it as absent.
+#     OPTIONAL_DBS — state that a running server rebuilds from scratch, or that
+#                    not every server has. A missing optional member is logged
+#                    and skipped; the run still succeeds and the manifest
+#                    records it as absent. One that is there and cannot be
+#                    copied is named as an error and in the manifest
+#                    (failed_optional=); the others are still backed up.
 #
 #   settings/enrichment/kpi hold authored configuration, the enrichment
 #   proposal-and-decision ledger and the KPI lineage series — none of which can
 #   be regenerated. liveness holds canary telemetry that the runtime watchdog
-#   recreates on boot, so it is optional.
+#   recreates on boot, so it is optional. candidates holds the co-analysis
+#   verdicts (ADR-2280) and is only there where that feature is or was on. Where
+#   it is on, name it in REQUIRED_DBS: verdicts cannot be rebuilt.
 #
 #   A database that is there and is in neither list is not copied, and the log
 #   and the manifest say so (left_out=). headset-signer.sqlite3 is left out on
@@ -79,7 +84,7 @@ KEEP="${KEEP:-14}"                             # rotation depth
 # ADR-2017 membership: required members fail the run when absent.
 given_required="${REQUIRED_DBS:-}"
 REQUIRED_DBS="${REQUIRED_DBS:-settings.sqlite3 enrichment.sqlite3 kpi.sqlite3 shares.sqlite3}"
-OPTIONAL_DBS="${OPTIONAL_DBS:-liveness.sqlite3}"
+OPTIONAL_DBS="${OPTIONAL_DBS:-liveness.sqlite3 candidates.sqlite3}"
 # DBS stays overridable for ad-hoc runs. It adds to what is required and takes
 # nothing away: a narrower set needs REQUIRED_DBS to be given.
 if [[ -z "$given_required" ]]; then
@@ -99,6 +104,12 @@ ALLOW_BACKUP_INSIDE_DATA="${ALLOW_BACKUP_INSIDE_DATA:-0}"
 log() { printf '%s [backup-sqlite] %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*" >&2; }
 die() { log "ERROR: $*"; exit 1; }
 
+# ADR-2280: what may be told of the copy of $1. Two logs side by side must not
+# tell that a candidate was erased, and a check of the file can quote numbers.
+is_uncounted() { [[ "$1" == candidates.sqlite3 ]]; }
+size_of() { is_uncounted "$1" && echo "size not logged" || du -h "$DEST/$1" | cut -f1; }
+check_text() { is_uncounted "$1" && echo "result not logged" || echo "$2"; }
+
 # Is $db declared required?
 is_required() {
   local db="$1" r
@@ -116,6 +127,8 @@ expected_tables_for() {
     kpi.sqlite3)        echo "kpi_snapshots kpi_lineage schema_migrations" ;;
     shares.sqlite3)     echo "shared_graphs schema_migrations" ;;
     liveness.sqlite3)   echo "liveness_canaries canary_fires schema_migrations" ;;
+    candidates.sqlite3) echo "runs candidates candidate_pages passages findings verdicts \
+verdict_sources removed_verdicts proposal_refs schema_migrations" ;;
     *)                  echo "" ;;
   esac
 }
@@ -132,15 +145,17 @@ verify_restore() {
   local scratch restored
   scratch="$(mktemp -d)"
   restored="$scratch/$db"
-  cp "$snapshot" "$restored" || { rm -rf "$scratch"; die "restore-check $db: copy failed"; }
+  cp "$snapshot" "$restored" \
+    || { rm -rf "$scratch"; log "ERROR: restore-check $db: copy failed"; return 1; }
 
   local table rows rc=0
   for table in $expected; do
     if ! rows="$(sqlite3 "$restored" "SELECT count(*) FROM \"$table\";" 2>&1)"; then
-      log "restore-check $db: table '$table' is not queryable: $rows"
+      log "restore-check $db: table '$table' is not queryable: $(check_text "$db" "$rows")"
       rc=1
       break
     fi
+    is_uncounted "$db" && rows="not logged"
     log "restore-check $db: $table rows=$rows"
   done
   rm -rf "$scratch"
@@ -195,15 +210,20 @@ backup_one_docker() {
   fi
   local tmp="/tmp/backup-${db}.${STAMP}"
   # .backup is the online backup API — safe against concurrent writers.
-  docker exec "$CONTAINER" sqlite3 "$src" ".backup '$tmp'" \
-    || die "sqlite3 .backup failed for $db in container"
   # Integrity-check the snapshot before we trust it.
-  local chk
-  chk="$(docker exec "$CONTAINER" sqlite3 "$tmp" 'PRAGMA integrity_check;' 2>&1)"
-  [[ "$chk" == "ok" ]] || die "integrity_check failed for $db snapshot: $chk"
-  docker cp "$CONTAINER:$tmp" "$DEST/$db" || die "docker cp failed for $db"
-  docker exec "$CONTAINER" rm -f "$tmp" || true
-  log "backed up $db ($(du -h "$DEST/$db" | cut -f1)) integrity=ok"
+  local chk="" failed=""
+  if ! docker exec "$CONTAINER" sqlite3 "$src" ".backup '$tmp'"; then
+    failed="sqlite3 .backup failed for $db in container"
+  elif chk="$(docker exec "$CONTAINER" sqlite3 "$tmp" 'PRAGMA integrity_check;' 2>&1)"; \
+       [[ "$chk" != "ok" ]]; then
+    failed="integrity_check failed for $db snapshot: $(check_text "$db" "$chk")"
+  elif ! docker cp "$CONTAINER:$tmp" "$DEST/$db"; then
+    failed="docker cp failed for $db"
+  fi
+  # In any case: a copy that stays in the container outlives every erasure.
+  docker exec "$CONTAINER" rm -f "$tmp" "$tmp-journal" || true
+  [[ -z "$failed" ]] || { log "ERROR: $failed"; return 1; }
+  log "backed up $db ($(size_of "$db")) integrity=ok"
 }
 
 backup_one_host() {
@@ -214,17 +234,22 @@ backup_one_host() {
     return 2
   fi
   command -v sqlite3 >/dev/null 2>&1 || die "host mode needs sqlite3 on PATH"
-  sqlite3 "$src" ".backup '$DEST/$db'" || die "sqlite3 .backup failed for $db"
+  sqlite3 "$src" ".backup '$DEST/$db'" \
+    || { log "ERROR: sqlite3 .backup failed for $db"; return 1; }
   local chk
-  chk="$(sqlite3 "$DEST/$db" 'PRAGMA integrity_check;' 2>&1)"
-  [[ "$chk" == "ok" ]] || die "integrity_check failed for $db snapshot: $chk"
-  log "backed up $db ($(du -h "$DEST/$db" | cut -f1)) integrity=ok"
+  chk="$(sqlite3 "$DEST/$db" 'PRAGMA integrity_check;' 2>&1)" || true
+  [[ "$chk" == "ok" ]] || {
+    log "ERROR: integrity_check failed for $db snapshot: $(check_text "$db" "$chk")"
+    return 1
+  }
+  log "backed up $db ($(size_of "$db")) integrity=ok"
 }
 
 # ----- run ------------------------------------------------------------------
 count=0
 missing_required=""
 missing_optional=""
+failed_optional=""
 for db in $DBS; do
   rc=0
   case "$MODE" in
@@ -242,15 +267,23 @@ for db in $DBS; do
     fi
     continue
   fi
-  (( rc == 0 )) || die "backup of $db failed (rc=$rc)"
-
-  [[ -f "$DEST/$db" ]] || die "backup of $db reported success but produced no file"
-
+  failed=""
+  if (( rc != 0 )); then
+    failed="backup of $db failed (rc=$rc)"
+  elif [[ ! -f "$DEST/$db" ]]; then
+    failed="backup of $db reported success but produced no file"
   # ADR-2017: prove the snapshot is application-restorable, not merely
   # page-consistent, before it is counted as a captured database.
-  if [[ "$VERIFY_RESTORE" == "1" ]]; then
-    verify_restore "$db" "$DEST/$db" \
-      || die "restore check failed for $db — snapshot is not application-restorable"
+  elif [[ "$VERIFY_RESTORE" == "1" ]] && ! verify_restore "$db" "$DEST/$db"; then
+    failed="restore check failed for $db — snapshot is not application-restorable"
+  fi
+  if [[ -n "$failed" ]]; then
+    is_required "$db" && die "$failed"
+    # A damaged optional member does not cost the others their backup.
+    log "ERROR: $failed — optional, going on without it"
+    rm -f "$DEST/$db" "$DEST/$db-journal" "$DEST/$db-wal" "$DEST/$db-shm"
+    failed_optional="${failed_optional}${failed_optional:+ }$db"
+    continue
   fi
   count=$((count + 1))
 done
@@ -287,6 +320,7 @@ done < <(sort <<<"$present")
   echo "required_dbs=$REQUIRED_DBS"
   echo "optional_dbs=$OPTIONAL_DBS"
   echo "missing_optional=$missing_optional"
+  echo "failed_optional=$failed_optional"
   echo "left_out=$left_out"
   echo "restore_check=$([[ "$VERIFY_RESTORE" == "1" ]] && echo application-level || echo skipped)"
   for db in $DBS; do
@@ -308,5 +342,6 @@ else
   log "rotation: ${#all[@]} backups present, under keep=$KEEP, nothing to prune"
 fi
 
+[[ -n "$failed_optional" ]] && log "ERROR: there and NOT backed up: $failed_optional"
 log "DONE — $count databases in $DEST"
 echo "$DEST"

@@ -45,6 +45,7 @@ const ALLOWED: &[(&str, &[&str])] = &[
     ("visionclaw-xr-presence", &[]),
     ("visionclaw-jev", &[]),
     ("visionclaw-splat", &[]),
+    ("visionclaw-candidate", &[]),
     ("visionclaw-backup", &[]),
     ("vault-core", &[]),
     ("visionclaw-integration-tests", &[]),

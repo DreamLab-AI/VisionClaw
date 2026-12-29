@@ -1,10 +1,13 @@
 ---
 title: Identity & Authority Chain
 doc_id: VC-IDENTITY
-version: 0.1.16
+version: 0.1.19
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.19 (2026-12-29): the candidate routes after their final review (ADR-2281, points 2, 3 and 9): a refused caller gets exactly the answer of an unknown path, a headset's key reads and judges only, and erasing one's own verdicts asks for no role. No invariant changed."
+  - "0.1.18 (2026-12-29): what a refused caller of the candidate routes is told, with the known tell (ADR-2281, point 9). No rule changed."
+  - "0.1.17 (2026-12-28): who may judge a co-analysis candidate, and what a verdict is not (ADR-2281, proposed; off by default). `RbacGate` lets any signed caller through to `/api/candidates` while it is mounted; the routes ask for the role themselves."
   - "0.1.16 (2026-12-28): two open items from the external review of 2026-12-28: the agent key alone does not pass the `/api` gate, and a signer without a role cannot write to its own pod. No rule changed."
   - "0.1.15 (2026-12-28): the sockets `/ws/mcp-relay` and `/api/multi-mcp/ws` are withdrawn (ADR-2238)."
   - "0.1.14 (2026-12-28): the development token section says that the two sockets take the key the message names; only REST signs in as `dev-user`. No rule changed."
@@ -173,6 +176,17 @@ for through a route, leaves a record that power users read at
 (`src/middleware/unsigned_write_audit.rs`). No socket message and no voice
 command changes a stored fact.
 
+**Verdicts on candidates (ADR-2281, proposed; off by default).** The person is the principal of the request; a paired
+device key counts as the human it is paired with, before the role and the blind rule are looked at. Only a role
+**stored** for that person counts, Editor or above. The default role, the power-user list, `PRESENCE_ADMIT_ANY_KEY`, a
+place on a room's list and development identities do not. This server's own key, and a key that the corpus roster has as
+an organisation or an instrument, are refused whatever their role; an agent's key that the roster does not know and
+that was given an Editor role cannot be told from a person's, so do not give it one. Whoever is refused gets the answer of an
+unknown path: 404 for a read, and for a write what the gate below says on any path. The device key reads and judges as its
+human and does nothing else: erasing verdicts and the routes of administrators need the person's own key or a session key
+bound to it (ADR-2233). Whoever has given verdicts may erase them with the key they were given under, whatever their role is
+now. A verdict is not a signed decision and has no authority over shared facts.
+
 ### The gate: RbacGate middleware
 
 `src/middleware/rbac_gate.rs` applies `required_level` (`:133`) centrally across
@@ -187,6 +201,9 @@ so `/api/administrator` does not inherit `/api/admin`. Policy:
 - Safe methods (GET/HEAD/OPTIONS) → public when `RBAC_PUBLIC_READS` on, else
   `ReadOnly` (`:151`).
 - Mutations → `WriteSettings` under `/api/settings`, else `WriteGraph` (`:164`).
+- `/api/candidates`, only while it is mounted → any signed caller, because a paired device key has no role of its own.
+  `src/handlers/candidate_caller.rs` asks for the person's stored role. An answer in which it has let nobody in is
+  replaced by the refusal of the rule above it, where there is one.
 
 On a gated route the middleware pulls `NostrService` from app data and calls
 `verify_access` (`rbac_gate.rs:286` → `auth.rs:191`), then injects the

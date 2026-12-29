@@ -1,0 +1,21 @@
+[package]
+name = "visionclaw-candidate"
+version = "0.1.0"
+edition = "2021"
+description = "Co-analysis candidates for VisionClaw (ADR-2280, ADR-2281): the question and the bytes that identify it, the offline bundle, and the blind and revealed replies, shared by the server, the offline runs and the Quest XR client."
+authors = ["jjohare <github@thedreamlab.uk>"]
+# MIT, not the server's AGPL: the Quest XR client (MIT) links this crate.
+license = "MIT"
+repository = "https://github.com/DreamLab-AI/VisionClaw"
+readme = "README.md"
+# Project-specific contract (ADR-2280), not a reusable format.
+publish = false
+
+[dependencies]
+serde = { version = "1.0", features = ["derive"] }
+# `raw_value`: a bundle's digest is over the text as written. Digesting parsed
+# and rewritten JSON would depend on `preserve_order`, which the server's build
+# switches on and other builds do not.
+serde_json = { version = "1.0", features = ["raw_value"] }
+sha2 = "0.10"
+thiserror = "2"

@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 19027a6b46019addf48fe914c0a6079ede7779b9
+verified_commit: 9bb6e66ef3822ab460155f52a7acb919da2e7b21
 verified_paths: [Cargo.toml, Cargo.lock, crates/vault/Cargo.toml, crates/vault/src/main.rs, crates/vault/tests/shared_layout.rs, src/services/corpus_source/local.rs]
 owner: jjohare
 review_trigger: a layout or discovery change, Ontomark dependency upgrade, or producer cutover
@@ -107,6 +107,8 @@ Re-verified 2026-11-20 at 1f9e79db7: `git diff b188b0397..1f9e79db7 -- Cargo.loc
 - **`d40acfde3`.** `Cargo.toml` and `Cargo.lock` add `unicode-security` with `unicode-script`, and `uuid` gains its `v7` feature. `ontomark-compile` stays at 0.6.3 without its default features, both layout features are still on by default, and the code of the layout checks did not change. The clauses hold.
 - **`7e3f4b48e`, lock file only (read 2026-12-28).** `Cargo.lock` drops `base64`, `byteorder` and `flate2` from `visionclaw-protocol`. The `ontomark-compile` entry is the same, and neither the layout features, the vault code nor the local corpus source changed. The clauses hold.
 - **`19027a6b4`, `vault-core` 0.2.0 (read on 2026-12-28).** `Cargo.lock` changes the version of `vault-core` only. The `ontomark-compile` entry, both layout features and the refusal with exit code 2 are unchanged. The clauses hold.
+- **`fe28a1783`, the candidate crate and identifier (read on 2026-12-28).** `Cargo.toml` adds the workspace member `crates/visionclaw-candidate`; `Cargo.lock` gains its entry only, on `serde`, `serde_json`, `sha2` and `thiserror`. The `ontomark-compile` entry, both layout features, the vault code and the local corpus source are unchanged. The clauses hold.
+- **`9bb6e66ef`, unreadable files in a listing (read on 2026-12-29).** `local.rs` now counts a file, folder or base path that is there and cannot be looked at, and reports the listing as incomplete (`incomplete_listings`). An absent half is still skipped, and so are links as before; the checks of the roots, of prefixes and of fetched files did not change. `Cargo.toml` makes `visionclaw-candidate`, a workspace member already, a dependency of the root package. `Cargo.lock` gains that edge only, and the `ontomark-compile` entry is the same. The clauses hold.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

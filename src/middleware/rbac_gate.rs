@@ -54,7 +54,10 @@ use crate::config::security_profile::{
 };
 use crate::handlers::socket_flow_handler::ws_upgrade::SOCKET_ROUTES;
 use crate::services::nostr_service::NostrService;
-use crate::utils::auth::{verify_access, AccessLevel};
+use crate::utils::auth::{
+    effective_access_level, insufficient_permissions, verify_access, AccessLevel,
+};
+use crate::utils::log_path::for_log;
 
 /// Public path prefixes, expressed as whole-segment lists (matched against the
 /// full request path, which includes the `/api` scope prefix).
@@ -221,10 +224,14 @@ pub(crate) fn required_level(
     }
 }
 
+/// In the extensions of a response: a candidate route has let its caller in and answers for itself.
+pub(crate) struct LetIn;
+
 /// Actix `Transform` enforcing [`required_level`] across the wrapped scope.
 pub struct RbacGate {
     mode: GateMode,
     public_reads: bool,
+    serves_candidates: bool,
 }
 
 impl RbacGate {
@@ -244,7 +251,23 @@ impl RbacGate {
         } else {
             debug!("RbacGate: anonymous reads DISABLED (default) — every /api read requires auth");
         }
-        Self { mode, public_reads }
+        Self {
+            mode,
+            public_reads,
+            serves_candidates: false,
+        }
+    }
+
+    /// Let any signed caller through to `/api/candidates`, which is mounted (ADR-2281). Its own
+    /// check asks for a stored role of the *person*: this gate knows only the key that signed,
+    /// and a paired headset's own key has no role. Unsigned callers are treated as everywhere else.
+    ///
+    /// Whom that check does not let in must not find out that something is mounted. So an answer
+    /// without the mark [`LetIn`] is replaced by the refusal that the same request gets on a path
+    /// where nothing is, if it gets one there.
+    pub fn serving_candidates(mut self) -> Self {
+        self.serves_candidates = true;
+        self
     }
 }
 
@@ -265,6 +288,7 @@ where
             service: Rc::new(service),
             mode: self.mode,
             public_reads: self.public_reads,
+            serves_candidates: self.serves_candidates,
         }))
     }
 }
@@ -273,6 +297,7 @@ pub struct RbacGateMiddleware<S> {
     service: Rc<S>,
     mode: GateMode,
     public_reads: bool,
+    serves_candidates: bool,
 }
 
 impl<S, B> Service<ServiceRequest> for RbacGateMiddleware<S>
@@ -291,7 +316,14 @@ where
         let svc = self.service.clone();
         let mode = self.mode;
 
-        let required = required_level(req.method(), routed_path(&req), self.public_reads);
+        let path = routed_path(&req);
+        let mut required = required_level(req.method(), path, self.public_reads);
+        // What the path would need if nothing were on it, where any signature is let through.
+        let mut elsewhere = None;
+        if self.serves_candidates && has_segment_prefix(&segments(path), &["api", "candidates"]) {
+            elsewhere = required.clone();
+            required = required.map(|_| AccessLevel::ReadOnly);
+        }
 
         let Some(level) = required else {
             // Public route — pass straight through.
@@ -317,10 +349,21 @@ where
 
             match verify_access(req.request(), &nostr_service, level.clone()).await {
                 Ok(pubkey) => {
+                    let refused_elsewhere = match elsewhere {
+                        Some(needed) if mode == GateMode::Enforce => {
+                            let level = effective_access_level(&pubkey, &nostr_service).await;
+                            !level.has_permission(&needed)
+                        }
+                        _ => false,
+                    };
                     // Expose the authenticated pubkey to downstream handlers.
                     req.extensions_mut()
                         .insert(crate::middleware::auth::AuthenticatedUser { pubkey });
                     let resp = svc.call(req).await?;
+                    let let_in = resp.response().extensions().get::<LetIn>().is_some();
+                    if refused_elsewhere && !let_in {
+                        return Ok(resp.into_response(insufficient_permissions()));
+                    }
                     Ok(resp.map_into_boxed_body())
                 }
                 Err(deny_response) => {
@@ -331,7 +374,7 @@ where
                         error!(
                             "RBAC_GATE[report] would DENY {} {} (needs {:?}) — allowed because auth is NOT enforced",
                             req.method(),
-                            req.path(),
+                            for_log(req.path()),
                             level
                         );
                         let resp = svc.call(req).await?;
