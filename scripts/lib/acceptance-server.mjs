@@ -160,6 +160,36 @@ export class Server {
     return new Reply(reply, await reply.text());
   }
 
+  /** `who` at a desk in the shared room `room`, over the graph socket as the desktop client does it. */
+  async enterRoom(who, room) {
+    const socket = new WebSocket(`${this.origin.replace('http', 'ws')}/wss`, {
+      // The server takes a socket only from a page of its own origin, or one it was told of.
+      headers: { Origin: this.origin, Authorization: nip98(who, `${this.origin}/wss`, 'GET') },
+    });
+    const heard = [];
+    socket.addEventListener('message', ({ data }) => {
+      // Positions are binary, and what is said of the graph is not about the room.
+      if (typeof data === 'string' && /"type":"room/.test(data)) heard.push(data);
+    });
+    await new Promise((done, failed) => {
+      socket.addEventListener('open', done, { once: true });
+      socket.addEventListener('error', () => failed(new Error(`${who.name} cannot open the graph socket`)), { once: true });
+    });
+    const say = (type, data) => socket.send(JSON.stringify({ type, data }));
+    say('roomJoin', { room, name: who.name });
+    await until(`${who.name} is in the room`, () => heard.some((text) => text.includes('"roomJoined"')), 20_000, 50);
+    return {
+      /** Every text about the room, as it came. */
+      heard,
+      say,
+      leave: async () => {
+        const closed = new Promise((done) => socket.addEventListener('close', done, { once: true }));
+        socket.close();
+        await closed;
+      },
+    };
+  }
+
   /** Read the corpus again, as the owner, and wait for it. */
   async sync(owner) {
     const reply = await this.ask(owner, 'POST', '/api/admin/sync');
