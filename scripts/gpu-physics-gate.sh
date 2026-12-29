@@ -93,6 +93,9 @@ cargo test -p visionclaw-integration-tests \
 step "visionclaw-server: lib tests (includes the CPU-only buffer-registry tests)"
 cargo test --lib -- --test-threads=8
 
+step "generate_types: the committed types of the client are those of the crates"
+cargo test --bin generate_types
+
 step "visionclaw-server: what a sync erases, and the co-analysis routes (ADR-2279 to ADR-2281)"
 cargo test --test candidate_erasure --test an_incomplete_listing_removes_nothing \
   --test candidate_routes --test co_analysis_flag

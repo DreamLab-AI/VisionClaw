@@ -149,6 +149,11 @@ speed-measure-plugin*.json
 
 # Generated files
 generated
+# The one generated file that the client needs at run time, not only for its types: a checkout without
+# Rust must have it (`npm run test` in CI, `vite build` in Dockerfile.production).
+!client/src/types/generated/
+client/src/types/generated/*
+!client/src/types/generated/candidates.ts
 optimized-output.gif
 
 # Docker
