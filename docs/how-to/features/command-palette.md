@@ -8,7 +8,9 @@ updated-date: 2026-04-18
 
 # Command Palette
 
-The command palette provides keyboard-first access to all registered commands. Open it from anywhere in the application.
+> [VisionClaw Docs](../../README.md) · [Visualisation System](../../visualisation/README.md) · [How-To Guides](../README.md) · Features
+
+The command palette (`Ctrl+K` / `Cmd+K`) provides keyboard-first fuzzy search over core actions, all **~244 registered settings** (jumping straight to the setting row and flashing it), **Gaussian splat scene commands**, **People and roles** (for owners and admins), and a semantic **Suggested** commands section.
 
 ---
 
@@ -103,7 +105,7 @@ Categories are ordered by priority (lower number = higher priority):
 
 | Command ID | Title | Shortcut |
 |-----------|-------|---------|
-| `help.keyboard` | Show Keyboard Shortcuts | Shift+? |
+| `help.keyboard` | Show Keyboard Shortcuts | `?` |
 
 ### System (priority 5)
 
@@ -111,6 +113,15 @@ Categories are ordered by priority (lower number = higher priority):
 |-----------|-------|---------|
 | `system.reload` | Reload Application | — |
 | `system.save` | Save All Changes | — |
+
+### Dynamic & Feature Categories
+
+In addition to the static defaults above, feature modules register commands dynamically at runtime:
+
+- **Settings reveal (`paletteCommands.ts`):** Registers every field in the Control Centre manifest (~244 settings) searchable by label or dot-path; executing opens the matching Settings section (`1`–`7`) and flashes the target row.
+- **Splats (priority 6, `splats/commands.ts`):** `Open splat scene: <title>`, `Enter splat scene`, `Leave splat scene`, `Close splat scene`, and `Refresh splat list` ([ADR-2170](../../adr/ADR-2170-gaussian-splat-scenes-are-their-own-volume-on-both-clients.md)).
+- **People and roles (`people.roles`):** Opens the role-management drawer for owners and administrators.
+- **Suggested commands:** Context-aware semantic suggestions surfaced inside the palette (`CommandPalette.tsx`).
 
 ---
 
@@ -186,6 +197,7 @@ interface CommandRegistryOptions {
 
 ## See Also
 
-- [Onboarding](onboarding.md) — the tour, which is switched off
-- [Keyboard Shortcuts](../../reference/glossary.md) — full shortcut reference (Shift+? in-app)
-- [Navigation Guide](../navigation-guide.md) — mouse and keyboard graph controls
+- [Desktop Navigation Guide](../navigation-guide.md) — complete mouse, SpacePilot, and keyboard shortcut reference (`?` in-app)
+- [VisionClaw Visualisation System](../../visualisation/README.md) — unified desktop & XR visualisation map
+- [Control Centre](../../explanation/control-center.md) — settings registry, Ask box, and palette reveal flow
+- [Onboarding](onboarding.md) — the welcome tour (currently switched off)

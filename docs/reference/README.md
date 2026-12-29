@@ -33,7 +33,8 @@ Each page is self-contained and back-links to its governing ADR(s) in [../adr/](
 
 | Reference | Covers |
 |-----------|--------|
-| [Physics Parameters](physics-parameters.md) | Every force-directed layout parameter — type, range, default, and effect — plus the authoritative tuning table for large knowledge graphs. |
+| [Physics Parameters](physics-parameters.md) | Every force-directed, hierarchy, clustering, auto-pause, and semantic force parameter — slider vs accepted bounds, defaults, and large-graph tuning. |
+| [RenderStore & Force Channels](render-store-and-force-channels.md) | Developer reference for the XR Rust `RenderStore`, the 10-channel force registry over 212 B `SimParams`, and the three-state `HoldRegistry` mask. |
 | [Performance Benchmarks](performance-benchmarks.md) | Measured figures with receipts (live graph scale, XR presence wire baseline), the harnesses that produce new ones, and operating targets. |
 
 ## Operations

@@ -1,47 +1,35 @@
 ---
 title: Quest 3 & Desktop-VR Setup
-description: Install and connect the VisionClaw Godot XR client — side-load the native APK onto a Meta Quest 3 or run the same project on a desktop-tethered VIVE-style headset, verify the backend, and get into an immersive graph session.
+description: Install and connect the VisionClaw Godot 4.8-beta2 OpenXR client — side-load the native APK onto a Meta Quest 3 or run on a desktop-tethered OpenXR headset, pin TLS certificates, pair a NIP-46 signer, and enter a shared room.
 category: how-to
-difficulty-level: beginner
-updated-date: 2026-08-31
-related:
-  - docs/how-to/features/immersive-controls.md
-  - docs/explanation/xr-architecture.md
-  - docs/prd/PRD-008-xr-godot-replacement.md
-  - docs/adr/ADR-071-godot-rust-xr-replacement.md
 ---
 
 # Quest 3 & Desktop-VR Setup
 
-The VisionClaw XR client is a **Godot 4.3 + OpenXR** project under
-`xr-client/` (`xr-client/project.godot`, `config/features` pins `"4.3"` and
-`"Forward Mobile"`). It ships to two surfaces from the *same* project:
+> [VisionClaw Docs](../README.md) · [Visualisation System](../visualisation/README.md) · [How-To Guides](README.md)
 
-- **Standalone Quest 3** — a side-loaded native APK
-  (`package/unique_name="uk.xrsystems.visionclaw.xr"`, `xr-client/export_presets.cfg`).
-- **Desktop-tethered VIVE-style headset** — run the project from Godot on a
-  workstation with an OpenXR runtime (SteamVR / Monado); the wands drive the
-  same scene.
+The VisionClaw XR client is a **Godot 4.8-beta2 + `godot-rust` + OpenXR** project under `xr-client/` (`xr-client/project.godot`, pinned to `gl_compatibility` on both desktop and mobile per [ADR-2032](../adr/ADR-2032-godot-native-compatibility-renderer.md) and [ADR-2165](../adr/ADR-2165-the-xr-client-targets-godot-4-8-beta.md)). It ships to two surfaces from the same project:
 
-The browser-hosted WebXR path no longer exists. Getting *in* is covered here;
-once you are in, the controls live in
-[Immersive Controls](features/immersive-controls.md).
+- **Standalone Meta Quest 3** — a side-loaded native APK (`package/unique_name="uk.xrsystems.visionclaw.xr"`, `xr-client/export_presets.cfg`), supporting both controllers and bare-hand tracking ([ADR-2242](../adr/ADR-2242-bare-hands-drive-the-controller-path-on-the-quest.md)).
+- **Desktop-tethered OpenXR headset** — run from Godot 4.8-beta2 or an exported binary on Linux/workstation with SteamVR or Monado (for example VIVE Pro).
+
+The legacy browser WebXR path is retired ([ADR-2081](../adr/ADR-2081-remove-dead-browser-xr-surface.md)). Once you are connected, see [Immersive XR Controls](features/immersive-controls.md) for every controller, bare-hand, volume, and HUD binding.
 
 ---
 
-## What you connect to
+## Endpoints & concurrent backends
 
-The client opens two WebSockets and issues REST calls against the same backend
-(`xr-client/scripts/graph_scene.gd:67`–`69`):
+The client connects to VisionClaw over WebSockets and REST, and can optionally attach a second concurrent read-only connection to **Codescape** ([ADR-2159](../adr/ADR-2159-the-xr-client-holds-one-backend-connection-per-content-source.md)):
 
-| Purpose | Path | Default base |
+| Purpose | Path | Environment / default |
 |---|---|---|
-| Graph stream | `/wss` | `ws://localhost:4000` (`DEFAULT_BACKEND_WS`) |
-| Presence stream | `/ws/presence` | same base |
-| REST (fold, layout, expand, query) | `/api/…` | derived HTTP base |
+| Graph stream (V5 binary + control) | `/wss` | `XR_BACKEND_WS` (default `ws://localhost:4000`) |
+| Presence stream (`0x43` poses, NIP-98 room sign-in) | `/ws/presence` | same base as `XR_BACKEND_WS` |
+| REST (fold, layout, expand, pattern query, signer decisions) | `/api/…` | derived HTTP/HTTPS base |
+| Optional Codescape code-graph stream | `/codescape/wss` | `XR_CODESCAPE_WS` (read-only volume + cross-volume links) |
+| Optional Gaussian splat scenes | `/api/splats/…` | `XR_SPLATS=1` or **Show › Boxes › Scanned scene** |
 
-`4000` is the direct backend port; a deployment behind nginx typically fronts
-it on `3001`. Point the client at whichever your deployment exposes.
+All WebSockets go through `rustls` (`xr-client/rust/src/secure.rs`, [ADR-2246](../adr/ADR-2246-the-headset-encrypts-every-connection-and-pins-a-self-signed-server.md)). Public-CA HTTPS/WSS certificates work automatically; for self-signed local servers, the headset prompts you once to verify and pin the SHA-256 fingerprint (stored in `user://headset.cfg`). Plain `ws://` is allowed on local LANs with a visible *"Not encrypted"* warning, and sensitive actions (voice task submission, remote signing) require encryption.
 
 ---
 
@@ -49,81 +37,59 @@ it on `3001`. Point the client at whichever your deployment exposes.
 
 | Requirement | Notes |
 |---|---|
-| A VisionClaw backend reachable from the client | Must serve `/wss`, `/ws/presence` and `/api/*` |
-| **Quest path:** Meta Quest 3 (Horizon OS ≥ 71), developer mode enabled | Quest 2 works at reduced refresh |
+| VisionClaw backend reachable from the headset | Must serve `/wss`, `/ws/presence`, and `/api/*` |
+| **Quest path:** Meta Quest 3 (Horizon OS ≥ 71) with Developer Mode enabled | Supports controllers and bare-hand tracking |
 | **Quest path:** `adb` on your workstation | `apt install android-tools-adb` / `brew install android-platform-tools` |
-| **Desktop-VR path:** VIVE/Index-class headset + OpenXR runtime | SteamVR or Monado |
-| **Build-from-source:** Godot 4.3 stable + Android export templates | Only if you are not handed a pre-built APK |
+| **Desktop-VR path:** OpenXR headset + runtime | SteamVR or Monado |
+| **Build from source:** Godot **4.8-beta2** + Android export templates + Rust toolchain | Only needed when building locally instead of installing a release APK |
 
 ---
 
-## Step 1 — Verify the backend
+## Step 1 — Verify the backend and public origins
 
-Both sockets must answer before the client will show a graph.
+Verify that both sockets upgrade cleanly before putting on the headset:
 
 ```bash
-# Graph stream
 curl -k -i -H "Connection: Upgrade" -H "Upgrade: websocket" \
   -H "Sec-WebSocket-Version: 13" \
   -H "Sec-WebSocket-Key: $(openssl rand -base64 16)" \
   http://your-host:4000/wss
-# Expected: HTTP/1.1 101 Switching Protocols (or 401 if auth required)
 
-# Presence stream
 curl -k -i -H "Connection: Upgrade" -H "Upgrade: websocket" \
   -H "Sec-WebSocket-Version: 13" \
   -H "Sec-WebSocket-Key: $(openssl rand -base64 16)" \
   http://your-host:4000/ws/presence
-# Expected: HTTP/1.1 101 (or 401)
 ```
 
-If `/ws/presence` returns 404 the server is missing
-`src/handlers/presence_handler.rs` — rebuild the backend container.
+### Tell the server which address headsets dial ([ADR-2264](../adr/ADR-2264-a-room-sign-in-names-its-server-and-room.md))
 
----
+Headsets sign a NIP-98 event naming the exact address they dialled, the room URN, and the server's challenge nonce. Set `VISIONCLAW_PUBLIC_ORIGINS` in the server's `.env` and restart:
 
-### Tell the server which address headsets use
-
-A headset signs the address it dialled, and the server takes the signature only for an address of its own
-(ADR-2264). Set this in the server's environment file and restart it:
-
-| Where the headset is | Setting | Headset's `XR_BACKEND_WS` |
+| Where the headset is | `VISIONCLAW_PUBLIC_ORIGINS` | Headset's `XR_BACKEND_WS` |
 |---|---|---|
-| Another machine on the network | `VISIONCLAW_PUBLIC_ORIGINS=http://192.168.1.20:3001` (your server's address) | `ws://192.168.1.20:3001` |
-| The server's machine, server run directly | nothing | `ws://localhost:4000` |
-| The server's machine, through its own nginx | `VISIONCLAW_PUBLIC_ORIGINS=http://localhost:3001` | `ws://localhost:3001` |
-| The server's machine, server in Docker | as for another machine: the container cannot tell that `localhost` is you | the machine's own address |
+| Another machine on the network | `https://192.168.1.20:3001` (or `http://…`) | `wss://192.168.1.20:3001` (or `ws://…`) |
+| Same machine, direct backend | *(not needed)* | `ws://localhost:4000` |
+| Same machine, through nginx | `http://localhost:3001` | `ws://localhost:3001` |
+| Same machine, backend in Docker | Host LAN address (container cannot verify `localhost`) | Host LAN address |
 
-List every address in use, separated by commas. The development compose profile publishes on the machine
-itself only, so for the first and last rows set `VISIONCLAW_BIND` to the machine's address on the network too.
-The repository's nginx serves plain `http`; `https` needs a proxy with a certificate in front, listed as
-`https://…`.
+List multiple addresses separated by commas. The headset holds only a device key (`XR_NOSTR_SECRET` or an Android-generated key stored on device); your key must hold an assigned role on the server to enter a presence room ([ADR-2236](../adr/ADR-2236-presence-rooms-admit-only-keys-with-a-role.md)).
 
 ---
 
-## Step 2 — Desktop-VR path (fastest to try)
+## Step 2 — Desktop-VR path
 
-1. Start your OpenXR runtime (SteamVR / Monado) and put the headset on.
-2. Open `xr-client/` in Godot 4.3 and press **Play**, or export a desktop
-   build. The boot scene (`xr-client/scripts/xr_boot.gd`) initialises the
-   OpenXR session.
-3. Point the client at your backend (default `ws://localhost:4000`; override
-   for a remote host).
+1. Start SteamVR or Monado and wear the headset.
+2. Build the Rust extension (`xr-client/rust/`) and launch `xr-client/` in **Godot 4.8-beta2** (or use `xr-client/tools/live.sh` for the workstation workflow).
+3. Configure `XR_BACKEND_WS` (and optionally `XR_CODESCAPE_WS`) or enter the server address inside **Settings › Server**.
 
-This path needs no APK and no `adb`, and is the quickest way to exercise the
-controls. Jump to [Step 5 — First session](#step-5--first-session).
+Jump to [Step 5 — First session](#step-5--first-session).
 
 ---
 
-## Step 3 — Build the Quest APK (skip if handed a release APK)
-
-If you are pulling a release APK from CI, skip to Step 4.
+## Step 3 — Build the Quest APK (skip if using a pre-built APK)
 
 ```bash
-# Install Godot 4.3 stable and the Android export templates
-godot --headless --download-export-templates
-
-# Headless export using the committed preset
+# Install Godot 4.8-beta2 and matching Android export templates
 mkdir -p xr-client/export
 godot --headless --path xr-client \
   --export-release "Quest 3 arm64" export/visionclaw-xr.apk
@@ -131,71 +97,53 @@ godot --headless --path xr-client \
 ls -lh xr-client/export/visionclaw-xr.apk
 ```
 
-The export preset (`xr-client/export_presets.cfg`) already pins the package name
-`uk.xrsystems.visionclaw.xr`. Building the native code and export templates is
-detailed in the XR architecture reference below; the command above is the
-end-to-end shape.
+*(See `xr-client/tools/export.sh` and [XR Client Spec](../XR-client.md) for cross-compiling the `arm64-v8a` `godot-rust` shared library.)*
 
 ---
 
-## Step 4 — Side-load onto the Quest
+## Step 4 — Side-load onto Meta Quest 3
 
-1. Enable **Developer Mode** on the Quest via the Meta Quest mobile app, then
-   connect over USB-C and approve **Allow USB debugging?** in the headset.
-2. Install:
+1. Enable **Developer Mode** in the Meta Horizon mobile app, connect via USB-C, and accept **Allow USB debugging?** inside the headset.
+2. Install the APK:
 
 ```bash
-adb devices                                   # confirm the headset shows as 'device'
+adb devices
 adb install -r xr-client/export/visionclaw-xr.apk
 ```
 
-`-r` reinstalls over an existing copy, preserving user data. If you hit
-`INSTALL_FAILED_UPDATE_INCOMPATIBLE`, the existing install has a different
-signing key — `adb uninstall uk.xrsystems.visionclaw.xr` then install fresh.
-
-Launch from the **Apps** drawer, filtering by **Unknown Sources**.
+Launch **VisionClaw XR** from the Quest app library under **Unknown Sources**.
 
 ---
 
 ## Step 5 — First session
 
-On boot (`xr_boot.gd`) the client probes OpenXR, connects `/wss` and
-`/ws/presence`, and renders the first graph frame. When you see the graph and
-the HUD panel, you are in.
+On boot (`xr_boot.gd`), the client probes OpenXR capabilities defensively ([ADR-2036](../adr/ADR-2036-defensive-openxr-boot.md)), opens `/wss` and `/ws/presence`, pins any self-signed local certificate you approve, and places the `Knowledge` and `Ontology` spatial volumes on a ring in front of you.
 
-- The **HUD panel** is the wand-facing control surface with tabs
-  **Graph · Query · Pins · Swarm · Session · Help** (`hud.gd:155`).
-- The **Help** tab shows the wand cheat-sheet — the same bindings documented in
-  [Immersive Controls](features/immersive-controls.md).
+- **Six Places HUD ([ADR-2270](../adr/ADR-2270-the-headset-shows-six-places-mapped-to-the-shared-sections.md)):** Hold the **Menu** button for `0.6 s` (or hold an open bare palm facing your face for `0.6 s` on Quest) to summon the world-anchored HUD with six places: **Show · Find · Agents · Room · Layout · Settings**. Open **Settings › Help** for the live control cheat-sheet.
+- **Try the basics:**
+  - Click a node with **Trigger** to select; hold and move **Trigger** (past `0.3 s` / `5 cm`) to drag a node in live physics — releasing **returns it to the simulation** (it does not pin). Use both triggers to hold two distinct nodes simultaneously.
+  - Open the **node wheel menu** to **Pin / Unpin for everyone**.
+  - Squeeze **both Grips** (with no node held) to move, rotate, and scale the boxes or entered room.
 
-Confirm the basics: point-and-pull the trigger to grab a node, release to pin
-it, and squeeze both grips to seize and scale the whole graph.
+### Multi-user presence (desktop + headsets)
 
-### Multi-user presence
+Colleagues joining the same room from either another headset or a desktop browser (`RoomStrip`, [ADR-2260](../adr/ADR-2260-people-at-a-desk-and-in-headsets-share-a-room.md)) appear in the **Room** place (`in a headset` or `at a desk`). Headset peers appear as deterministic visor-and-hand avatars on the shared metric floor (`PeersRoot`), starting at least `0.9 m` apart (`StartSpot`). Both desk and headset selections/holds appear as glowing shells (`RoomMarks`) on the nodes you are also authorised to see.
 
-A second headset joining the same session appears as an avatar via the
-`/ws/presence` stream. If presence never populates, re-check Step 1 — a red
-presence indicator almost always means `/ws/presence` is 401/404.
+### Pairing a NIP-46 remote signer ([ADR-2233](../adr/ADR-2233-custodial-approvers-and-headset-signing-through-nip-46.md))
 
-### Voice
+The headset never holds your personal governance signing key. To approve or deny governance cases or submit voice-proposed agent tasks from XR:
 
-Hold to talk moves you around the graph by name (ADR-2262, proposed; not yet tried on a headset).
+1. In the desktop Control Centre, open the bottom-left **Headset Signer** chip (`HeadsetSignerPairing`).
+2. Pair your Nostr `bunker://` remote signer with the headset's one-time 8-character device code.
+3. On the headset, press **Approve** or **Deny** twice (two-press guard) under **Agents**; your remote signer prompts you to sign the kind-31403 event.
 
-1. The operator sets `VISIONCLAW_ASR_URL` on the server and restarts it. Your key needs the Editor role, and
-   the headset must reach the server over https.
-2. On the headset, open System › Headset and turn **Voice** on. Allow the microphone when asked.
-3. Hold the right stick click, or the **Hold to talk** button, say "help", and let go.
+### Hold-to-Talk voice ([ADR-2262](../adr/ADR-2262-hold-to-talk-moves-the-wearer-and-nothing-else.md))
 
-To hear what a command did, the operator also sets `VISIONCLAW_TTS_URL` and `VISIONCLAW_TTS_VOICE`. **Spoken
-replies** on the same page turns that off; it is silent while muted, and stops when you hold to talk.
+1. Ensure the server has `VISIONCLAW_ASR_URL` (and optionally `VISIONCLAW_TTS_URL` / `VISIONCLAW_TTS_VOICE`) configured and the headset connects over HTTPS/WSS.
+2. Open **Settings › Voice & beat** and turn **Voice** on (it resets to off at every app start). Grant microphone permission when prompted.
+3. Hold the right stick click (or **Hold to talk** button) for `>= 0.3 s`, speak a command such as `"help"` or `"fit view"`, and release.
 
-To give agents tasks by voice, the operator names a forum board in `VISIONCLAW_TASK_BOARD`, and you pair your
-signer with the headset in the web control centre. Say "ask Mira to …", read the card on the panel, then press
-**Send** or hold to talk and say "send it" (on an encrypted connection only). Your signer asks you twice. No agent takes such tasks yet.
-If you are an admin of the forum, agents' results on that board wait under **Agents**: open one, read it, and press
-**Approve** or **Deny** twice. Your signer asks you once.
-
-Voice is off again each time the app starts. Calls between people are not built.
+*(Multi-user LiveKit voice calls between people are deferred under [ADR-2160](../adr/ADR-2160-a-space-call-is-a-livekit-room-admitted-by-the-presence-handshake.md).)*
 
 ---
 
@@ -203,34 +151,25 @@ Voice is off again each time the app starts. Calls between people are not built.
 
 | Symptom | Likely cause | Fix |
 |---|---|---|
-| `adb install` → `INSTALL_FAILED_VERIFICATION_FAILURE` | Verify-apps-over-USB blocking a dev-signed APK | `adb shell settings put global verifier_verify_adb_installs 0`, retry |
-| `INSTALL_FAILED_UPDATE_INCOMPATIBLE` | Existing install signed with a different key | `adb uninstall uk.xrsystems.visionclaw.xr`, reinstall |
-| No graph appears | `/wss` unreachable or auth failing | Re-run Step 1; check the backend base URL |
-| "Sign-in to the room refused", about `localhost` | A client that dials `localhost` is not on the server's machine (or the server is in Docker), or the port is not listed | See "Tell the server which address headsets use" |
-| "Sign-in to the room refused", for another address | The server does not list the address the headset dials | Add it, with scheme and port, to `VISIONCLAW_PUBLIC_ORIGINS` and restart the server |
-| "Sign-in to the room refused", about clocks | The clocks of headset and server are over a minute apart | Set both by the network |
-| "Server too old", or a server log that says a headset is too old | Only one of the two has the room sign-in of ADR-2264 | Update both |
-| Red presence indicator | `/ws/presence` returning 401/404 | Verify `presence_handler.rs` is mounted (Step 1) |
-| Nothing happens on trigger/grip | Controllers not bound to the OpenXR profile | Restart the runtime; confirm the headset is tracking controllers |
-| Desktop-VR: black view | OpenXR runtime not running before launch | Start SteamVR/Monado, then Play in Godot |
-
-### Useful logcat filters (Quest)
+| `adb install` → `INSTALL_FAILED_VERIFICATION_FAILURE` | Verify-apps-over-USB blocking a dev-signed APK | `adb shell settings put global verifier_verify_adb_installs 0`, then retry |
+| `INSTALL_FAILED_UPDATE_INCOMPATIBLE` | Existing install signed with a different key | `adb uninstall uk.xrsystems.visionclaw.xr`, then reinstall |
+| "Sign-in to the room refused" (`localhost` or host mismatch) | Address dialled by headset is missing from `VISIONCLAW_PUBLIC_ORIGINS` | Add the exact `scheme://host:port` to `VISIONCLAW_PUBLIC_ORIGINS` and restart the server |
+| "Sign-in to the room refused" (clocks) | Headset and server clocks differ by > 60 s | Sync both clocks via NTP |
+| "Server too old" | Server lacks ADR-2264 NIP-98 room sign-in | Update and redeploy the backend |
+| Close code `4403` on `/ws/presence` | Device key has no role assigned on the server | Assign a role in desktop **People and roles** or server role store |
+| Close code `4410` on `/ws/presence` | Another session with the same key replaced this one | Expected; client does not auto-reconnect |
+| Desktop-VR: black view | OpenXR runtime not started before Godot | Start SteamVR or Monado first, then launch the client |
 
 ```bash
-adb logcat -s visionclaw-xr                       # all client events
-adb logcat -s visionclaw-xr | grep -E 'ws|auth'   # network + auth
+adb logcat -s visionclaw-xr                       # all Quest XR logs
+adb logcat -s visionclaw-xr | grep -E 'ws|auth'   # network & auth logs
 ```
 
 ---
 
 ## See also
 
-- [Immersive Controls](features/immersive-controls.md) — the full wand and
-  desktop binding reference.
-- [Building Graph Queries](features/natural-language-queries.md) — the visual
-  query builder.
-- [XR Architecture](../explanation/xr-architecture.md) — Godot + OpenXR design,
-  boot sequence, frame loop.
-- [PRD-008 — XR Client Replacement](../archive/prd/PRD-008-xr-godot-replacement.md).
-- [ADR-071 — Godot 4 + godot-rust + OpenXR](../archive/adr/ADR-071-godot-rust-xr-replacement.md).
-</content>
+- [Immersive XR Controls](features/immersive-controls.md) · [Interaction, Pinning, Views & Collaboration](features/interaction-pinning-and-collaboration.md)
+- [XR Architecture](../explanation/xr-architecture.md) · [XR Client Spec](../XR-client.md)
+- [VisionClaw Visualisation System](../visualisation/README.md)
+- **VisionFlow diagrams:** [VC-36 Godot XR Client](https://github.com/DreamLab-AI/VisionFlow/blob/main/docs/diagrams/visionclaw/36-godot-xr-client.md) · [VC-49 Room Admission](https://github.com/DreamLab-AI/VisionFlow/blob/main/docs/diagrams/visionclaw/49-room-admission.md) · [VC-72 Bare Hands, Six Places & Shared Rooms](https://github.com/DreamLab-AI/VisionFlow/blob/main/docs/diagrams/visionclaw/72-xr-bare-hands-six-places-collaboration-and-splats.md)

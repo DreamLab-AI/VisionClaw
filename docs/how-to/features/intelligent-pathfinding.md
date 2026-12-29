@@ -1,165 +1,60 @@
 ---
-title: Intelligent Pathfinding Guide
-description: Semantic pathfinding finds paths that are not just shortest, but most relevant to your query and graph semantics.
+title: Pathfinding & Hop Distance Guide
+description: How to colour nodes by client-side hop distance, find shortest paths interactively on desktop, and call backend GPU SSSP and semantic pathfinding endpoints.
 category: how-to
-tags:
-  - tutorial
-  - documentation
-  - reference
-  - visionclaw
-updated-date: 2025-12-18
-difficulty-level: intermediate
 ---
 
+# Pathfinding & Hop Distance Guide
 
-# Intelligent Pathfinding Guide
+> [VisionClaw Docs](../../README.md) · [Visualisation System](../../visualisation/README.md) · [How-To Guides](../README.md) · Features
 
-## Overview
-
-Semantic pathfinding finds paths that are not just shortest, but most relevant to your query and graph semantics.
-
-## Algorithms
-
-### 1. Semantic Path (Enhanced A*)
-
-Finds shortest path weighted by:
-- Edge weights
-- Node type compatibility
-- Query relevance
-
-```bash
-POST /api/pathfinding/semantic-path
-Content-Type: application/json
-
-{
-  "startId": 123,
-  "endId": 456,
-  "query": "machine learning projects"
-}
-```
-
-Response:
-```json
-{
-  "path": [123, 234, 345, 456],
-  "cost": 3.2,
-  "relevance": 0.87,
-  "explanation": "Found path with 3 hops"
-}
-```
-
-### 2. Query-Guided Traversal
-
-Explores graph prioritizing nodes matching your query:
-
-```bash
-POST /api/pathfinding/query-traversal
-Content-Type: application/json
-
-{
-  "startId": 123,
-  "query": "artificial intelligence",
-  "maxNodes": 50
-}
-```
-
-Returns most relevant nodes, sorted by query match.
-
-### 3. Chunk Traversal
-
-Explores local neighborhood without query context:
-
-```bash
-POST /api/pathfinding/chunk-traversal
-Content-Type: application/json
-
-{
-  "startId": 123,
-  "maxNodes": 50
-}
-```
-
-Finds similar nodes based on:
-- Node type similarity
-- Local structure
-- Attribute similarity
-
-## Configuration
-
-### Pathfinding Parameters
-
-```json
-{
-  "maxLength": 10,
-  "maxExplored": 1000,
-  "edgeWeightFactor": 0.4,
-  "semanticWeightFactor": 0.4,
-  "typeWeightFactor": 0.2
-}
-```
-
-- `edgeWeightFactor`: How much edge weights matter (0.0-1.0)
-- `semanticWeightFactor`: How much query relevance matters
-- `typeWeightFactor`: How much type compatibility matters
-
-## Use Cases
-
-### Research Navigation
-
-Find research papers related to query:
-```
-query: "neural networks"
-→ Traverses to ML papers, AI researchers, related projects
-```
-
-### Dependency Analysis
-
-Find critical dependencies:
-```
-query: "authentication security"
-→ Paths weighted by security relevance
-```
-
-### Knowledge Discovery
-
-Explore related concepts:
-```
-query: "quantum computing"
-→ Discovers related papers, researchers, applications
-```
-
-## Performance
-
-- **Semantic Path**: O(V log V) with semantic weighting
-- **Query Traversal**: O(V + E) with relevance pruning
-- **Chunk Traversal**: O(k * degree) for k nodes
-
-Typical performance:
-- 10K nodes: <100ms
-- 100K nodes: <1s
-- 1M nodes: <5s (with limits)
-
-## Best Practices
-
-1. **Set appropriate limits**: maxLength and maxExplored prevent long searches
-2. **Use query context**: More specific queries = better results
-3. **Choose right algorithm**:
-   - Semantic Path: When you know start and end
-   - Query Traversal: When exploring by topic
-   - Chunk Traversal: When exploring local structure
-4. **Combine with filters**: Use schema to filter node types first
-5. **Cache results**: Common paths can be cached
+VisionClaw provides **interactive client-side hop distance and shortest-path tools** directly in the desktop UI ([ADR-2240](../../adr/ADR-2240-node-distance-is-counted-in-links-by-the-viewers-own-client.md)), alongside **server-side GPU SSSP** and **semantic pathfinding REST APIs** for programmatic callers.
 
 ---
 
-## Related Documentation
+## Interactive desktop hop distances & shortest paths ([ADR-2240](../../adr/ADR-2240-node-distance-is-counted-in-links-by-the-viewers-own-client.md))
 
-- [Natural Language Queries Tutorial](natural-language-queries.md)
-- [Physics & GPU Engine](../../explanation/physics-gpu-engine.md)
-- [VisionClaw Guides](../index.md)
-- Goalie Integration - Goal-Oriented AI Research
-- [Troubleshooting Guide](../operations/troubleshooting.md)
+Select any node on the desktop canvas and expand **Distance, paths and pins** inside the right-hand **Node** tab (`NodeDetailPanel`):
 
-## Examples
+1. **Colour by distance from here:**
+   - Runs an instant local undirected BFS over your viewer's loaded graph (ignoring edge weights and counting links across all graph nodes, including greyed nodes).
+   - Paints the selected node cyan, reachable nodes along a viridis ramp (bright near, dark far), and unreachable nodes `#666666`.
+   - Lists the hop-count breakdown in the panel.
+2. **Find a path from here:**
+   - Prompts you to pick a second node (on the 3D canvas or inside the **Explore** results table).
+   - Computes the shortest undirected path, breaking ties in favour of lower-degree intermediate nodes (`log(degree)`) and named/asserted links rather than generic hub shortcuts.
+   - Draws a glowing 3D `PathLine` between the two nodes and renders a clickable step-by-step path with relation labels and direction arrows.
 
-See API documentation for complete examples and frontend integration.
+Both controls are **strictly local** — nothing is sent to the server or changed for colleagues.
+
+---
+
+## Server-side GPU shortest-path API (`/api/analytics/pathfinding/*`)
+
+For programmatic analysis on the CUDA GPU (`ShortestPathActor`):
+
+- **`POST /api/analytics/pathfinding/sssp`** — GPU single-source shortest path (plain or delta-stepping, up to 64 delta buckets; rejects negative weights and verifies output against CPU Dijkstra per [ADR-2191](../../adr/ADR-2191-graph-sized-gpu-buffers-are-declared-once-and-sssp-spring-adjust-is-off-by-default.md)).
+- **`POST /api/analytics/pathfinding/path`** — Reconstructs a shortest path between two nodes.
+- **`POST /api/analytics/pathfinding/connected-components`** — GPU label-propagation connected components.
+- **`POST /api/analytics/pathfinding/apsp`** — Intentionally refused (fails closed under NFR-7; O(n²) APSP matrices are forbidden).
+
+*(Note: `physics.ssspEnabled` — using SSSP distances to adjust Hooke spring rest lengths — defaults to `false` under [ADR-2191](../../adr/ADR-2191-graph-sized-gpu-buffers-are-declared-once-and-sssp-spring-adjust-is-off-by-default.md).)*
+
+---
+
+## Backend semantic pathfinding API (`/api/pathfinding/*`)
+
+The backend also mounts weighted semantic traversal endpoints (`src/handlers/semantic_pathfinding_handler.rs`) for API integrations. **The desktop client does not wire UI controls to these endpoints** — use the interactive client-side tools above for visual exploration.
+
+- **`POST /api/pathfinding/semantic-path`** — Enhanced A* weighted by edge weights (`edgeWeightFactor`), query relevance (`semanticWeightFactor`), and node type compatibility (`typeWeightFactor`).
+- **`POST /api/pathfinding/query-traversal`** — Explores up to `maxNodes` prioritising nodes relevant to `query`.
+- **`POST /api/pathfinding/chunk-traversal`** — Explores a local neighbourhood around `startId` by type, structure, and attribute similarity.
+
+---
+
+## See also
+
+- [Visual Encoding, Colour & Clustering](visual-encoding-colour-and-clustering.md) · [Explore, Filtering & Sorting](filtering-nodes.md)
+- [Physics & GPU Engine](../../explanation/physics-gpu-engine.md) · [REST API Reference](../../reference/rest-api.md)
+- [VisionClaw Visualisation System](../../visualisation/README.md)
+- **VisionFlow diagrams:** [VC-15 GPU Analytics](https://github.com/DreamLab-AI/VisionFlow/blob/main/docs/diagrams/visionclaw/15-gpu-analytics.md) · [VC-70 Overview Adaptation, Hulls & Hops](https://github.com/DreamLab-AI/VisionFlow/blob/main/docs/diagrams/visionclaw/70-overview-adaptation-hulls-and-hops.md)

@@ -1,257 +1,93 @@
 ---
-title: Build Your First VisionClaw Graph
-description: Step-by-step tutorial to create, populate, and explore your first 3D knowledge graph in VisionClaw — from Docker startup to navigating nodes in the browser
+title: Build and Explore Your First Graph
+description: Start the VisionClaw stack with launch.sh, inspect your corpus in the overview-first 3D canvas, navigate, filter, colour, cluster, and interact with live GPU physics.
 category: tutorial
-tags: [tutorial, getting-started, knowledge-graph, oxigraph, visualization]
-updated-date: 2026-04-09
 difficulty-level: beginner
 ---
 
-# Build Your First VisionClaw Graph
+# Build and Explore Your First Graph
 
-This tutorial takes you from a fresh installation to a live 3D knowledge graph with AI agents running.
+> [VisionClaw Docs](../README.md) · [Tutorials](README.md) · [Visualisation System](../visualisation/README.md)
 
-## Choose Your Path
-
-**Quick path (15 min)** — Commands first, explanations minimal. Jump to each section and follow the code blocks.
-
-**Deep path (45 min)** — Read the explanations in each section to understand what is happening under the hood before you move on.
-
-Both paths cover the same steps. The deep path annotations are marked with a **Deep path** callout.
+This tutorial walks you from starting the local VisionClaw stack to exploring a live 3D knowledge graph in your browser — navigating the overview-first canvas, filtering and sorting in the Explore drawer, switching colour encodings, inspecting community hulls, and interacting with GPU physics.
 
 ---
 
-## 1. Prerequisites
+## Prerequisites
 
-| Requirement | Minimum | Recommended |
-|-------------|---------|-------------|
-| Docker + Compose | v20.10+ | v24+ |
-| RAM | 8 GB | 16 GB |
-| Browser | Chrome 90+, Firefox 88+, Safari 14+ | Chrome latest with WebGL 2 |
-| GPU (optional) | — | NVIDIA with CUDA 11.8+ |
-
-Ports that must be free:
-
-| Port | Service |
-|------|---------|
-| 3001 | Nginx proxy (main entry point) |
-| 4000 | Rust backend API |
-
-> The graph store is an **embedded Oxigraph** triple store running in-process inside
-> the Rust backend (ADR-2004). There is no separate database container, browser UI, or
-> network port to expose — its RocksDB dataset lives at `${DATA_DIR}/oxigraph/`.
-
-Complete the [Installation Guide](installation.md) before continuing. Confirm readiness:
-
-```bash
-docker compose ps
-# All services should show "Up"
-```
+- Docker Engine with the Compose plugin and an NVIDIA GPU with CUDA (live physics requires CUDA; there is no CPU physics fallback)
+- A configured `.env` pointing at a local Markdown-ontology corpus (see [Installation](installation.md) and [Vault Corpus Format](../VAULT-corpus-format.md))
+- A modern Chromium, Firefox, or Safari browser (WebGPU preferred, automatic WebGL2 fallback)
 
 ---
 
-## 2. Start the Stack
+## Step 1 — Launch the stack
+
+Always start VisionClaw with the canonical launcher (`./scripts/launch.sh`), never plain `docker compose`:
 
 ```bash
 cd VisionClaw
-docker compose --profile dev up -d
+cp env.example .env   # edit corpus path and access settings
+./scripts/launch.sh up dev
 ```
 
-Wait ~30 seconds for the Rust backend (which opens the embedded Oxigraph store) to initialise, then verify:
-
-```bash
-curl http://localhost:4000/api/health
-# Expected: {"status":"ok"}
-```
-
-**Troubleshooting:**
-
-```bash
-# View all service logs
-docker compose logs -f
-
-# Check a specific service
-docker compose logs -f visionclaw-container
-```
-
-```mermaid
-sequenceDiagram
-    participant U as You
-    participant N as Nginx :3001
-    participant R as Rust Backend :4000
-    participant G as Oxigraph (embedded, in-process)
-    participant V as Vite Frontend :5173
-
-    U->>N: docker compose --profile dev up -d
-    N-->>U: proxy ready
-    R->>G: open RocksDB dataset + load graph
-    G-->>R: ready
-    R-->>N: /api/health → {"status":"ok"}
-    V-->>N: Vite asset bundle ready
-    U->>N: open http://localhost:3001
-    N->>V: proxy /assets/*
-    N->>R: proxy /api/*
-    V-->>U: 3D viewport loads
-```
-
-> **Deep path** — The Nginx proxy at port 3001 routes `/api/*` to the Rust Actix-Web backend and all other paths to the Vite dev server on port 5173. The Rust backend uses a hexagonal architecture: HTTP handlers call domain services, which speak to the embedded Oxigraph store through the `GraphRepository` port (W3C SPARQL 1.1, no network hop). GPU physics runs as a CUDA actor that streams position updates back to all WebSocket clients at up to 60 FPS.
+Once the services are healthy, open the desktop client at **`http://localhost:3001`** (the backend API and WebSockets run on `http://localhost:4000`).
 
 ---
 
-## 3. Access VisionClaw
+## Step 2 — Read the overview-first canvas
 
-Open **http://localhost:3001** in your browser.
+When the graph loads, VisionClaw arranges your corpus automatically:
 
-You should see:
-
-- A dark 3D viewport filling the whole screen — the graph canvas is the hero view; there are no permanent side panels.
-- A bottom-center glass dock with five dials (Spread, Motion, Glow, Labels, Atmosphere), a physics switch, Reset layout, Fit, Legend, Explore, the seven settings sections, and an "Ask" button.
-- A status chip at the bottom right — click it for connection, agents, SpacePilot and layout motion.
-- Press `1`–`7` or `Ctrl/Cmd+K` to reach any of the settings, `/` to search the graph, and `?` for the shortcuts — see the [Control Center](../explanation/control-center.md).
-
-**If the viewport is blank after 60 seconds:**
-
-```bash
-# Check browser console for WebGL errors first, then:
-docker compose logs -f visionclaw-container | grep -i error
-```
+- **Three-body triangle ([ADR-2135](../adr/ADR-2135-graph-separation-opens-a-three-body-triangle-with-agents-at-the-centre.md)):** **Knowledge** pages sit front-left (`-60°`), **Ontology** classes sit front-right (`+60°`), the **Memory cloud** (when enabled) sits behind (`180°`), and **Agents** drift as markers at the centre `(0, 0, 0)`.
+- **Overview-first framing ([ADR-2179](../adr/ADR-2179-the-desktop-knowledge-view-is-overview-first.md), [ADR-2180](../adr/ADR-2180-the-default-fit-frames-the-knowledge-body.md)):** The camera fits the **Knowledge** body by default (falling back to Ontology if Knowledge is `< 10%` of the graph). At overview distance, the largest population renders as crisp 2D coloured sprites (`4 px`) with density-scaled screen-space edges and priority-ranked labels.
+- **Auto-grouping & rest-when-settled:** Eight seconds after GPU upload, the server runs **Leiden** community detection automatically ([ADR-2244](../adr/ADR-2244-a-loaded-graph-is-grouped-once-without-asking.md)) and draws translucent community core hulls with grounded labels ([ADR-2206](../adr/ADR-2206-community-hulls-show-cores-bridges-and-grounded-labels.md)). Once node displacement falls below the rest limit (`1.0`), GPU physics pauses automatically to save power and keep the view steady.
 
 ---
 
-## 4. Connect a Data Source
+## Step 3 — Move around and inspect nodes
 
-Choose one option to populate your graph.
+| Control | What it does |
+|---|---|
+| **Left-drag empty space** | Orbit around the graph |
+| **Right-drag empty space** | Pan the camera |
+| **Scroll wheel** | Zoom in — within `90` units, up to `4,096` nearest sprites upgrade to faceted 3D icosahedron gems shining in their own colour ([ADR-2273](../adr/ADR-2273-nodes-shine-in-their-own-colour.md)) |
+| **Hover a node** | Upgrades it to a gem with a focal halo ring and displays its inline label + metadata |
+| **Left-click a node** | Selects the node, flies the camera to frame it and its neighbours, dims unrelated nodes, and opens the right-hand **Node** tab |
+| **Double-click a node** | Opens the node's public page URL in a new tab (or toggles hierarchy expansion if it has children) |
+| **Right-click a node** | Opens the context menu to **Pin / Unpin** or **Expand relations** additively |
 
-### Option A: Connect a GitHub repository (recommended)
-
-VisionClaw can parse an Obsidian vault or plain-markdown repository and build a graph from `[[wikilinks]]`.
-
-1. Click **"Connect to GitHub"** in the left control panel.
-2. Authorise VisionClaw to read your repository.
-3. Select the repository and the folder containing your markdown files.
-4. VisionClaw parses links, creates nodes for each page whose frontmatter has `public: true`, and builds edges from wikilinks.
-
-> **Deep path** — Only pages whose frontmatter carries `public: true` (or a non-empty `owl-class`) become graph nodes; legacy `public:: true` property lines are tolerated per ADR-2040. Files without that tag are still scanned for ontology blocks (`### OntologyBlock` sections), which become `owl_*` nodes. Wikilink targets that do not have a corresponding file become `linked_page` nodes. The sync flow is: `GitHubSyncService::sync_graphs()` → `KnowledgeGraphParser::parse()` → embedded Oxigraph store. Set `FORCE_FULL_SYNC=1` in `.env` to reprocess all files, bypassing SHA1 incremental filtering.
-
-### Option B: Import a JSON graph
-
-If you have graph data in JSON format:
-
-1. Click **"Import Graph"** in the left control panel.
-2. Select your JSON file.
-
-Expected format:
-
-```json
-{
-  "nodes": [
-    { "id": "1", "label": "Machine Learning", "type": "knowledge" },
-    { "id": "2", "label": "Neural Networks",  "type": "knowledge" }
-  ],
-  "edges": [
-    { "source": "1", "target": "2", "type": "USES" }
-  ]
-}
-```
-
-### Option C: Build manually
-
-1. Click **"New Graph"**, then **"Add Node"** and enter a label (e.g. `Machine Learning`).
-2. Add more nodes: `Neural Networks`, `Training Data`, `Backpropagation`, `Loss Function`.
-3. Select two nodes (click one, Shift-click the other) and click **"Add Edge"**. Choose a relationship type such as `USES`.
-
-Example relationships to add:
-
-| Source | Relationship | Target |
-|--------|-------------|--------|
-| Neural Networks | REQUIRES | Training Data |
-| Neural Networks | APPLIES | Backpropagation |
-| Backpropagation | MINIMISES | Loss Function |
-| Machine Learning | EVALUATES | Loss Function |
-
-Verify the data reached the graph store via the REST API:
-
-```bash
-curl http://localhost:4000/api/graph/data | jq '.nodes | length'
-# Expected: a non-zero node count once the sync completes
-```
+Use the **Fit** button in the bottom dock at any time to re-frame **Fit knowledge**, **Fit both graphs**, **Fit everything**, or **Fit matches**. Press **`?`** to view the complete keyboard shortcuts sheet.
 
 ---
 
-## 5. Explore the Graph
+## Step 4 — Filter, sort & colour your view
 
-Once nodes appear in the viewport, use these controls:
+Your filtering and colour choices are **local** — they never disturb colleagues viewing the same server.
 
-**Mouse:**
-
-| Action | Effect |
-|--------|--------|
-| Left-click + drag | Rotate camera |
-| Right-click + drag | Pan camera |
-| Scroll wheel | Zoom in / out |
-| Double-click a node | Centre camera on that node |
-| Hover over a node | Show metadata tooltip |
-| Click a node | Select and highlight connections |
-
-**Keyboard:**
-
-| Key | Effect |
-|-----|--------|
-| `Space` | Pause / resume physics |
-| `R` | Reset camera |
-| `F` | Toggle fullscreen |
-| `G` | Toggle grid |
-| `H` | Show help overlay |
-| `Ctrl+K` | Open command palette |
-
-**Filtering:** Use the **Edge Filter** controls in the left sidebar to show or hide specific relationship types (e.g. show only `USES` edges).
-
-> **Deep path** — Node types are encoded in flag bits of the 32-bit node ID. Bit 31 = agent node (green), bit 30 = knowledge node (blue gems), bits 26-28 = ontology subtype. The Gem geometry (knowledge) is an Icosahedron of radius 0.5, CrystalOrb (ontology) is a Sphere of radius 0.5, AgentCapsule is a Capsule of radius 0.3 height 0.6. The camera is a Three.js `PerspectiveCamera` orbiting via `OrbitControls`.
+1. Press **`/`** to open the right-hand **Explore** drawer and focus the search box.
+2. Type a concept name. Matching nodes stay bright while non-matching nodes **grey out** in place ([ADR-2183](../adr/ADR-2183-interactive-filters-grey-out-through-a-highlight-mask.md)).
+3. Click any column header in the **Results table** (**Name**, **Type**, **Domain**, **Maturity**, **Links**) to sort, or click **Export CSV** to download the filtered subset.
+4. Brush the **Timeline** or **Histogram**, or click bars in **Category** to crossfilter dynamically.
+5. Click **Legend** in the bottom dock: click a category row to isolate it (Shift-click to multi-select), or click a relation type under **Relations** to dim or restore those edges.
+6. Press **`3`** (**Encode › Colour & size**) to switch **Colour Scheme** (`community`, `domain`, `centrality`, `cycles`, etc.) or pick any columnar **Colour By** / **Size By** metric ([ADR-2184](../adr/ADR-2184-a-client-side-columnar-node-table-drives-visual-encoding.md)).
+7. With a node selected, expand **Distance, paths and pins** in the **Node** tab and click **Colour by distance from here** or **Find a path from here** ([ADR-2240](../adr/ADR-2240-node-distance-is-counted-in-links-by-the-viewers-own-client.md)).
 
 ---
 
-## 6. Enable Physics
+## Step 5 — Interact with live GPU physics
 
-The GPU physics engine uses CUDA spring-repulsion simulation to arrange nodes spatially.
-
-1. Open the **Physics** panel in the right sidebar.
-2. Click **"Start Simulation"** (or press `Space` if already paused).
-
-Key parameters:
-
-| Parameter | Effect | Range |
-|-----------|--------|-------|
-| Spring Strength | Attraction between connected nodes | 0.0 – 1.0 |
-| Repulsion Force | Push between all unconnected nodes | 0 – 1000 |
-| Damping | Reduces oscillation | 0.0 – 1.0 |
-| Central Force | Pulls all nodes towards graph centre | 0.0 – 1.0 |
-| Gravity | Downward bias | -1.0 – 1.0 |
-
-**Typical starting values:** Spring 0.3, Repulsion 150, Damping 0.85, Central 0.1.
-
-> **Deep path** — The CUDA force compute actor streams `UpdateNodePositions` messages to a broadcast optimizer. When the graph converges (all velocities below threshold), a periodic full-broadcast fires every 300 iterations so late-connecting clients still receive positions. If you change physics parameters after convergence, `reheat_factor` is applied for ~10 frames to propagate the new energy through dense subgraphs before damping settles again.
-
-**No NVIDIA GPU?** The simulation falls back to CPU. Performance is lower but functional for graphs under ~500 nodes.
+1. **Drag a node (left-drag > 5 px):** The server acquires a transient hold (`HoldNodes`) and pulls neighbours elastically. When you release, the node rejoins physics and settles smoothly — it does **not** pin ([ADR-2169](../adr/ADR-2169-a-drag-is-a-hold-the-released-node-rejoins-the-simulation-and-the-graph-settles.md)).
+2. **Pin a node explicitly:** Right-click the node and select **Pin** (requires Editor + power-user role; pins persist across reloads by page identity).
+3. **Explore layouts & forces:** Press **`4`** (**Layout**) to try `Force directed`, `Hierarchical`, `Radial`, `Spectral`, or `Temporal`, inspect **Layout › Hierarchy** (`Spheres`, `Floors`, `Levels`), or toggle **Physics** and **Rest When Settled** in the dock or **Layout › Simulation**. Remember that Layout controls are **shared** for everyone connected to the server.
 
 ---
 
-## 7. Agents
+## Where to go next
 
-Agents run outside this repository. VisionClaw accepts their activity on `/wss/agent-events` and, if `MCP_HOST` or `MANAGEMENT_API_HOST` is set, polls them; they then appear as nodes beside your knowledge nodes. See [Agent Orchestration](../how-to/agent-orchestration.md).
-
----
-
-## 8. Next Steps
-
-| Guide | What you will learn |
-|-------|---------------------|
-| [Deployment Guide](../how-to/deployment.md) | Run VisionClaw in production with TLS and persistent volumes |
-| [Development Guide](../how-to/development.md) | Contribute to the codebase; frontend, Rust backend, CUDA kernel |
-| [Agent Orchestration](../how-to/agent-orchestration.md) | How external agents connect, and the ontology tools they use |
-| [Graph Schema](../reference/graph-schema.md) | Full node and relationship schema (Oxigraph/RDF logical model, ADR-2004) |
-
----
-
-**Document Version**: 2.0
-**Last Updated**: 2026-04-09
-**Supersedes**: `creating-first-graph.md` (v1, 2025-12-18), `first-graph.md` (v1, 2026-02-12)
+- [VisionClaw Visualisation System](../visualisation/README.md) — full feature map across desktop and XR
+- [Desktop Navigation Guide](../how-to/navigation-guide.md) — complete mouse, SpacePilot, and keyboard reference
+- [Explore, Filtering & Sorting](../how-to/features/filtering-nodes.md) — crossfiltering, legend isolates, and CSV export
+- [Visual Encoding, Colour & Clustering](../how-to/features/visual-encoding-colour-and-clustering.md) — columnar encoding, hulls, and client hop paths
+- [Layouts, Forces, Layering & GPU DAG](../how-to/features/layout-forces-and-gpu-dag.md) — physics tuning, hierarchy shapes, and rest limits
+- [Interaction, Pinning, Views & Collaboration](../how-to/features/interaction-pinning-and-collaboration.md) — dual-node XR grabs, multiple views, and shared rooms

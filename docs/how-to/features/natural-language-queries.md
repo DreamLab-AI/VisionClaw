@@ -13,21 +13,27 @@ difficulty-level: intermediate
 
 # Building Graph Queries
 
+> [VisionClaw Docs](../../README.md) · [Visualisation System](../../visualisation/README.md) · [How-To Guides](../README.md) · Features
+
 ## What this covers
 
 VisionClaw's graph store is [Oxigraph/SPARQL](../../archive/adr/ADR-132-neo4j-removal-oxigraph-adoption.md),
 not Neo4j — the old "type a sentence, get Cypher back" flow was removed by
-ADR-132. Two query surfaces exist today:
+ADR-132. Three query surfaces exist today:
 
-1. **The visual query builder** (flagship, XR + desktop). You *mark* nodes on
-   the live graph as variables, the visible edges between them become a
-   **triple pattern**, and the pattern runs server-side against
-   `POST /api/graph/query/pattern`. This is the recommended way to query and
-   what the rest of this guide is about.
-2. **The legacy `/api/nl-query/*` routes**, which still exist but only
-   *translate* natural language into a query string using an LLM — they do not
-   execute anything. See [The legacy nl-query routes](#the-legacy-nl-query-routes)
-   at the end.
+1. **The visual triple-pattern query builder (XR client + REST API).** In the
+   Godot XR headset (**Find › Query**), you *mark* nodes on the live graph as
+   variables, visible edges between them become a **triple pattern**, and the
+   pattern runs server-side against `POST /api/graph/query/pattern`.
+2. **Desktop exploration, SPARQL & Ask box.** On desktop, use the **Explore**
+   drawer (`/`), **Explore (`2`) › Ontology › Open Ontology browser › Query**
+   for direct SPARQL queries, or the **Ask** box for deterministic insight
+   intents. *(The visual pattern query builder is XR-only today; desktop right-click
+   menus offer Pin/Unpin and additive relation expansion via `/relations` and
+   `/expand`.)*
+3. **The legacy `/api/nl-query/*` routes**, which still exist as a translation
+   aid only — they call an LLM to draft SPARQL without executing it. See
+   [The legacy nl-query routes](#the-legacy-nl-query-routes) below.
 
 For the raw request/response schema, always defer to
 [REST API Reference §POST /api/graph/query/pattern](../../reference/rest-api.md#post-apigraphquerypattern).
@@ -52,9 +58,8 @@ a *binding*. Limits (verified in `src/handlers/api_handler/graph/mod.rs`,
 
 ## Building a pattern in XR
 
-The query builder is the "Query" tab of the wand HUD
-(`xr-client/scripts/hud.gd`, tab order at `hud.gd:155`), backed by the pure
-state object `xr-client/scripts/query_builder.gd`.
+The visual query builder lives under **Find › Query** in the Six Places HUD
+(`xr-client/scripts/hud_find_pages.gd`), backed by `xr-client/scripts/query_builder.gd`.
 
 1. **Mark nodes as variables.** Point the wand at a node and press the **Menu
    button (or A/X)** to open its node menu, then choose **Mark as ?vN**. The
@@ -79,13 +84,15 @@ see [Immersive Controls](immersive-controls.md) for the full wand cheat-sheet.
 
 ---
 
-## Building a pattern on desktop
+## Desktop graph querying & additive expansion
 
-The desktop client mirrors the same two-step model over the same endpoints
-(`client/src/api/graphExpandApi.ts`). You mark nodes as variables from the node
-context menu, the client previews the count, and Execute posts the pattern. The
-wire shape is identical to XR because both talk to
-`POST /api/graph/query/pattern`.
+The interactive triple-pattern variable marker is **XR-only** today — the desktop
+client does not call `POST /api/graph/query/pattern`. On desktop, use:
+
+- **Right-click → Expand relations** (`client/src/api/graphExpandApi.ts` → `GET /relations` + `POST /expand`, up to 25 relations merged without reload).
+- **Explore (`/`):** Linked Search, Timeline, Histogram, Category, and sortable `ResultsTable` ([Explore, Filtering & Sorting](filtering-nodes.md)).
+- **Ontology SPARQL Query:** Press `2` → **Explore › Ontology › Open Ontology browser › Query**.
+- **Ask box:** Deterministic insight intents (`main themes`, `bridges`, `hierarchy`, `gaps`, `outliers`, `hubs`).
 
 ---
 

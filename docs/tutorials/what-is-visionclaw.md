@@ -1,18 +1,17 @@
 ---
 title: What is VisionClaw?
-description: A friendly tour of VisionClaw — what it does, how the pieces fit together, and where your notes go on their way to becoming a living 3D knowledge graph.
+description: A friendly tour of VisionClaw — what it does, how the pieces fit together, and where your notes go on their way to becoming a live 3D knowledge graph across desktop and XR.
 category: tutorial
-tags: [tutorial, getting-started, overview, knowledge-graph, oxigraph, gpu, xr]
 difficulty-level: beginner
 ---
 
 # What is VisionClaw?
 
-> [VisionClaw Docs](../README.md) · [Tutorials](README.md)
+> [VisionClaw Docs](../README.md) · [Tutorials](README.md) · [Visualisation System](../visualisation/README.md)
 
-VisionClaw turns a pile of notes into a knowledge graph you can walk around in. You point it at your Markdown (an Obsidian vault, GitHub repositories, documentation), it works out how the ideas connect, and it lays everything out as a 3D graph that you explore in a browser or on a Meta Quest 3 headset. Teams of specialist AI agents read and enrich the same graph alongside you.
+VisionClaw turns an authored Markdown-ontology corpus into a spatial knowledge graph you can explore together. You point it at a local Obsidian vault (or an optional configured GitHub source), it reasons over the ontology, lays the graph out on a CUDA GPU, and streams live positions to both desktop browsers and Meta Quest 3 / OpenXR headsets. Teams of specialist AI agents can read the graph, show live activity, and propose governed changes alongside you.
 
-This page is a tour. You will not type any commands here. By the end you will understand what each part does and where your data goes, so the [installation](installation.md) and [first graph](first-graph.md) tutorials make sense.
+This page is a conceptual tour with no commands. By the end you will understand what each part does and where your data flows before stepping into [Installation](installation.md) and [Build and Explore Your First Graph](first-graph.md).
 
 ---
 
@@ -20,114 +19,82 @@ This page is a tour. You will not type any commands here. By the end you will un
 
 VisionClaw is one stack with four jobs:
 
-1. **Ingest.** It reads your notes and turns the links between them into a graph of nodes and edges.
-2. **Reason.** An OWL ontology gives the graph meaning, and a reasoner infers connections you never wrote down.
-3. **Lay out.** A GPU physics engine arranges the graph in 3D so related things sit near each other.
-4. **Explore.** You navigate the result in a browser, in XR, or by talking to AI agents that share the same graph.
+1. **Ingest.** It compiles your authored Markdown vault (`public: true` / `visibility: public` frontmatter) into nodes and typed relations.
+2. **Reason.** An OWL 2 EL ontology gives the graph formal meaning, and Whelk-rs checks consistency and materialises inferred relationships.
+3. **Lay out.** A CUDA GPU physics engine arranges the graph in 3D, clusters related themes automatically, and rests once the layout settles.
+4. **Explore & collaborate.** You inspect, filter, colour, sort, and walk through the graph in a browser or an immersive XR headset — sharing one room with colleagues while keeping your own camera and visual lenses independent.
 
-Everything runs on your own infrastructure. There is no external database and no third-party cloud in the loop. The graph lives in an embedded triple store inside the backend process.
+Everything runs on your own infrastructure with an embedded Oxigraph RDF triple store and domain-scoped SQLite files. There is no external graph database.
 
 ---
 
 ## Following a note through the system
 
-Here is the journey a single note takes, from a vault page on disk to a glowing node you can grab in VR.
-
 ```mermaid
 flowchart LR
-  Notes["Vault pages<br/>(public: true)"]
-  Sync["GitHub sync"]
+  Notes["Authored Vault<br/>(Markdown + YAML frontmatter)"]
+  Ingest["CorpusSource<br/>(local vault default)"]
   Store["Oxigraph<br/>RDF triple store"]
   Onto["Whelk-rs<br/>OWL 2 EL reasoner"]
-  GPU["CUDA layout<br/>(82 kernels)"]
-  Wire["Binary WebSocket<br/>(V4 delta)"]
-  Client["React + Three.js<br/>3D graph"]
-  XR["Meta Quest 3<br/>(Godot APK)"]
-  Agents["Specialist agents<br/>(MCP)"]
+  GPU["CUDA GPU Engine<br/>(56 kernels, 6 .cu files)"]
+  Wire["Binary WebSocket V5<br/>(52 B V3 records, ack chunks)"]
+  Client["Desktop Browser<br/>(React + Three.js WebGPU/WebGL2)"]
+  XR["Immersive XR<br/>(Godot 4.8-beta2 + OpenXR)"]
+  Agents["AI Agents<br/>(MCP + 0x23 activity)"]
 
-  Notes --> Sync --> Store
+  Notes --> Ingest --> Store
   Store --> Onto
   Onto -->|"inferred edges"| Store
   Store --> GPU
-  GPU -->|"node positions"| Wire
+  GPU -->|"positions + analytics"| Wire
   Wire --> Client
-  Client --> XR
-  Agents -->|"read and propose"| Store
+  Wire --> XR
+  Agents -->|"read & propose"| Store
 ```
 
 Walk it left to right:
 
-- A page tagged `public:: true` is synced from GitHub. Its `[[wikilinks]]` become edges to other pages.
-- The page lands in **Oxigraph**, an in-process RDF triple store that speaks W3C SPARQL 1.1. This is the single source of truth. Settings live in a small SQLite file next to it.
-- The **Whelk-rs** reasoner applies your OWL 2 EL ontology and writes inferred relationships back into the store, so the graph knows that, say, a `Method` is a kind of `Technique` even if no note said so.
-- The **GPU** takes the node-and-edge structure and solves a force-directed layout, pushing unrelated nodes apart and pulling connected ones together.
-- New positions stream to your browser over a compact **binary WebSocket** protocol, far smaller than sending JSON.
-- The **client** renders the graph with React Three Fiber. From there you can step into the same scene on a **Quest 3**.
-- Meanwhile **AI agents** read the graph over MCP and can propose enrichments, which go through review before they touch the store.
+- **Ingest:** A vault page whose frontmatter marks it public is compiled via the shared Ontomark toolchain (`CorpusSource`, local vault by default; GitHub sync is optional and off under [ADR-2115](../adr/ADR-2115-github-sync-is-optional-and-off.md)).
+- **Store & reason:** Pages and links land in the embedded **Oxigraph** RDF triple store (W3C SPARQL 1.1). **Whelk-rs** classifies the OWL 2 EL ontology and writes inferred edges with provenance. SQLite holds settings, proposals, and operational state.
+- **Lay out & cluster:** The **CUDA GPU** solves force-directed, hierarchical, radial, and semantic DAG layouts, automatically runs **Leiden** community detection 8 seconds after load ([ADR-2244](../adr/ADR-2244-a-loaded-graph-is-grouped-once-without-asking.md)), saves the settled layout across restarts ([ADR-2252](../adr/ADR-2252-the-layout-survives-a-restart.md)), and pauses automatically when settled.
+- **Stream & render:** Both the **desktop browser** and the **Godot OpenXR headset client** connect directly to the backend over the frozen **V5 binary stream** (52-byte V3 records delivered in per-client acknowledged chunks, [ADR-2141](../adr/ADR-2141-positions-are-streamed-per-client-until-acknowledged.md)). *(On desktop, the Memory Explorer can also relay beat-clock and route events to your own headset session under [ADR-2134](../adr/ADR-2134-relay-the-memory-explorer-beat-clock-and-route-to-the-same-users-sessions.md).)*
 
 ---
 
 ## What you actually see
 
-Open the UI at `http://localhost:3001` and you get a dark 3D space full of floating nodes:
+Open the desktop client at `http://localhost:3001` (or put on an XR headset) and you see an **overview-first** spatial workspace:
 
-- **Knowledge pages** render as faceted gems. Edges between them are the `[[wikilinks]]` from your notes.
-- **Ontology classes** render as crystal orbs. These are the formal concepts the reasoner works with.
-- **Agents** render as capsules. When a team is running, you watch them move and attach to the parts of the graph they are working on.
-
-Nothing is static. The physics keeps settling, so when you change a setting or add a note, you see the layout reorganise in real time rather than redrawing from scratch. You drag nodes, fly the camera, click to inspect, and the graph responds at interactive frame rates.
-
----
-
-## What it is good at
-
-VisionClaw earns its keep when the *connections* between things matter more than any single document:
-
-- **Research libraries.** Cluster hundreds of papers by topic and method, and surface the citation paths and gaps between schools of thought.
-- **Engineering knowledge.** Sync a codebase and its architecture decision records, and keep a living map of which services depend on which, updated as the code changes.
-- **Domain modelling.** Grow a formal ontology of your field one note at a time, with a reasoner checking it stays logically consistent as it grows.
-- **Strategy and analysis.** Connect signals from many sources and let the spatial layout reveal correlations that a list of search results would hide.
-
-If you only ever need full-text search over flat documents, VisionClaw is more machinery than you need. Its value is the graph, the reasoning, and the shared 3D space.
+- **Three-body triangle ([ADR-2135](../adr/ADR-2135-graph-separation-opens-a-three-body-triangle-with-agents-at-the-centre.md)):** **Knowledge** pages sit front-left (`-60°`), **Ontology** classes sit front-right (`+60°`), the **Memory cloud** (when enabled) sits behind (`180°`), and **Agents** drift as activity markers at the centre `(0, 0, 0)`. In XR, these become enterable **Spatial Volumes** and live portals alongside an optional **Codescape** code-graph volume and Gaussian splat scenes.
+- **Overview sprites to close-zoom gems ([ADR-2182](../adr/ADR-2182-overview-nodes-are-sized-sprites-and-gems-are-close-zoom-lod.md), [ADR-2273](../adr/ADR-2273-nodes-shine-in-their-own-colour.md)):** At overview distance, the largest population renders as crisp 2D coloured sprites (`4 px` on desktop, `3 px` impostors in XR) with density-scaled screen-space edges and community core hulls. Zoom in and nearby nodes upgrade smoothly to faceted 3D icosahedron gems shining in their own colour.
+- **Steady when settled, responsive to your hand:** Physics runs until net displacement falls below the rest limit, then pauses cleanly. Dragging a node (or grabbing two nodes at once with both hands in XR) wakes the simulation so neighbours respond elastically, then settles again once you let go ([ADR-2169](../adr/ADR-2169-a-drag-is-a-hold-the-released-node-rejoins-the-simulation-and-the-graph-settles.md)).
 
 ---
 
 ## Under the hood
 
-You do not need any of this to use VisionClaw, but it helps to know the shape of what you are running. Every number below is current.
-
 | Layer | What it is |
 |---|---|
-| Backend | Rust + Actix. A hexagonal (hexser) design with 44 command and query handlers, 7 ports and 10 adapters, organised across 8 workspace crates. No message bus — handlers dispatch directly (ADR-089). |
-| Live system | 27 Actix actors run the stack (14 service + 13 GPU), plus a per-connection WebSocket session actor for each client. |
-| Graph store | Embedded **Oxigraph** RDF triple store (W3C SPARQL 1.1), in-process. SQLite holds settings. No Neo4j, no external database, no separate DB browser. |
-| Ontology | **Whelk-rs** OWL 2 EL reasoner with SHACL-lite and JSON-LD validation, and PROV-O provenance on every inferred fact (PRD-022). Exposed to agents through 7 MCP tools (discover, read, query, traverse, validate, check, status). |
-| GPU physics | 82 CUDA kernels across 9 source files. The full graph (17,147 nodes captured live) lays out interactively on the GPU; the CPU path stays usable to roughly 10K nodes. |
-| Client | React + Three.js / React Three Fiber, organised into 16 feature modules. Renders the live graph smoothly while positions stream in. |
-| Wire protocol | Binary WebSocket. The default V4 format sends only deltas; the fixed frame formats are 36 bytes per node (V2) and 52 bytes (V3). All far smaller than JSON. |
-| XR | Native Meta Quest 3 support via a Godot 4 + godot-rust APK, with OpenXR hand tracking and passthrough, and multi-user spatial presence. |
+| **Backend** | Rust + Actix hexagonal core with 44 hexser handlers (19 directive + 25 query), 7 ports, 10 adapters, and embedded Oxigraph + domain-scoped SQLite. |
+| **Ontology** | Whelk-rs OWL 2 EL reasoning, SHACL-lite / JSON-LD validation, PROV-O provenance, `rdfs-certificate` derivation checks, and 7 read-only ontology agent tools (`discover`, `read`, `query`, `traverse`, `validate`, `check`, `status`). |
+| **GPU physics & analytics** | 56 CUDA `__global__` kernels across 6 `.cu` files (3,845 LOC). GPU compute is mandatory for live physics (no CPU physics fallback); Leiden/Louvain communities and Tarjan directed cycles run on the host CPU. |
+| **Desktop client** | React + Three.js `WebGPURenderer` (with WebGL2 fallback), 15 feature modules, columnar node table, Explore crossfiltering, 7-section Control Centre, and `RoomMarks` collaboration. |
+| **Immersive XR client** | Native Godot 4.8-beta2 + `godot-rust` + OpenXR (`gl_compatibility`, no post-process bloom), Six Places HUD, bare-hand gestures on Quest, enterable 6–66 m spatial volumes, and shared metric room presence. |
+| **Wire protocol** | Full-snapshot V5 (`0x05`) envelopes carrying frozen 52-byte V3 records in per-client acknowledged chunks (V4 delta encoding is retired). |
 
-The whole project is open source under the Mozilla Public License 2.0.
+Root VisionClaw application code is licensed under **AGPL-3.0-only** ([LICENSE](../../LICENSE)); extracted crates and submodules carry their own licences.
 
 ---
 
 ## Where to go next
 
-You now have the mental model. Time to run it.
-
-1. **[Installation](installation.md)** — get the stack up with Docker, or build it natively with GPU support.
-2. **[Build your first graph](first-graph.md)** — go from a fresh install to a live 3D knowledge graph with agents running, step by step.
-
-When you are ready to grow your own ontology, [Promoting a Note to the Ontology](promote-note-to-ontology.md) says where decisions on proposed changes are made.
+1. **[Installation](installation.md)** — set up Docker, CUDA, and your corpus configuration.
+2. **[Build and Explore Your First Graph](first-graph.md)** — launch the stack and explore the 3D canvas hands-on.
+3. **[VisionClaw Visualisation System](../visualisation/README.md)** — full interactive map of desktop & XR visualisation features and VisionFlow diagrams.
 
 ---
 
 ## See also
 
-- [Installation](installation.md) — the next step in the learning path
-- [Build your first graph](first-graph.md) — hands-on from zero to a live graph
-- [System Overview](../explanation/system-overview.md) — how the layers fit together, in depth
-- [Physics GPU Engine](../explanation/physics-gpu-engine.md) — the CUDA layout solver
-- [Ontology Pipeline](../explanation/ontology-pipeline.md) — reasoning, SHACL and provenance
-- [Agent Control Surface](../explanation/agent-control-surface.md) — how AI agents read and enrich the graph
-- Governing ADRs: [ADR-090 (crate modularisation)](../archive/adr/ADR-090-hexagonal-crate-modularisation.md), [ADR-101 (triple-store migration)](../archive/adr/ADR-101-triple-store-migration-framework.md), [ADR-112 (ontology spine)](../archive/adr/ADR-112-ontology-augmentation-retrieval-spine.md)
+- [System Overview](../explanation/system-overview.md) · [Physics & GPU Engine](../explanation/physics-gpu-engine.md) · [Client Architecture](../explanation/client-architecture.md) · [XR Architecture](../explanation/xr-architecture.md)
+- [VisionFlow Estate Visualisation Overview (`ET-18`)](https://github.com/DreamLab-AI/VisionFlow/blob/main/docs/diagrams/estate-today/18-visionclaw-visualisation.md)

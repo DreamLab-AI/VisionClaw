@@ -1,117 +1,53 @@
 ---
-title: Discovery & Similarity Search
-description: Find semantically similar concepts, detect ontology gaps, and explore related nodes using combined content and structural analysis.
+title: Discovery, Search & Insight Intents
+description: How to search, surface themes, bridges, hubs, outliers, and gaps in VisionClaw using the Explore drawer, Ask box insight intents, Memory Explorer, and the ontology discovery API.
 category: how-to
-tags:
-  - discovery
-  - search
-  - similarity
-  - embeddings
-  - feature-engineering
-updated-date: 2026-05-05
-difficulty-level: intermediate
-adr-references: [ADR-072]
-prd-references: [PRD-009]
 ---
 
-# Discovery & Similarity Search
+# Discovery, Search & Insight Intents
 
-## Overview
+> [VisionClaw Docs](../../README.md) · [Visualisation System](../../visualisation/README.md) · [How-To Guides](../README.md) · Features
 
-VisionClaw's discovery system combines two complementary signals to find related concepts:
+> [!NOTE]
+> The older `/api/discovery/{search,related,gaps,batch}` endpoints described in pre-2026 drafts are **not mounted** in the backend. Use the live discovery surfaces below instead.
 
-- **Content similarity** — what nodes *mean* (based on their text: labels, definitions, scope notes)
-- **Topology similarity** — what nodes *connect to* (based on their position in the graph structure)
+---
 
-A weighted combination (default 60% content, 40% topology) surfaces results that neither signal alone would find.
+## 1. Explore drawer search & crossfiltering (Desktop)
 
-## Searching for Similar Concepts
+Press **`/`** (or click **Explore** in the bottom dock) to search across node `label`, `tags`, and `definition` in real time, sort results in `ResultsTable` (by Name, Type, Domain, Maturity, or Links), crossfilter with the Timeline, Histogram, and Category bars, and export matches to CSV. See [Explore, Filtering & Sorting](filtering-nodes.md).
 
-Find nodes semantically related to a free-text query:
+---
 
-```bash
-GET /api/discovery/search?q=machine+learning&top_k=10
-```
+## 2. Deterministic Ask-box insight intents (Desktop)
 
-Optional parameters:
+Click **Ask** in the bottom dock (`CommandInput`) to run six deterministic knowledge-engineer discovery intents directly against your loaded graph:
 
-| Parameter | Default | Description |
-|-----------|---------|-------------|
-| `q` | (required) | Search query text |
-| `top_k` | 10 | Maximum results to return |
-| `content_weight` | 0.6 | Weight for text-meaning similarity (0.0–1.0) |
-| `topology_weight` | 0.4 | Weight for graph-structure similarity (0.0–1.0) |
+| What you want to find | Example prompt | What VisionClaw highlights |
+|---|---|---|
+| **Main themes / communities** | `"what are the main themes?"` | Summarises Leiden communities and highlights themes |
+| **Cross-community bridges** | `"show bridges"` / `"what connects X and Y?"` | Highlights bridge nodes spanning community cores ([ADR-2206](../../adr/ADR-2206-community-hulls-show-cores-bridges-and-grounded-labels.md)) |
+| **Hierarchy structure** | `"how is X organised?"` | Inspects class/concept hierarchy |
+| **Immature notes & gaps** | `"where are the gaps?"` | Surfaces low-maturity or under-linked nodes |
+| **Anomalies & outliers** | `"show outliers"` | Surfaces LOF/Z-score anomaly nodes |
+| **Hubs** | `"show hubs"` | Surfaces highest-degree connector nodes |
 
-Response:
+---
 
-```json
-{
-  "results": [
-    {
-      "iri": "urn:visionclaw:concept:abc123",
-      "label": "Deep Learning",
-      "score": 0.87,
-      "content_score": 0.92,
-      "topology_score": 0.79
-    }
-  ],
-  "query": "machine learning",
-  "total": 5
-}
-```
+## 3. RuVector semantic search in Memory Explorer
 
-Adjust the weights to explore different angles:
-- `content_weight=1.0&topology_weight=0.0` — pure text search (ignores graph structure)
-- `content_weight=0.0&topology_weight=1.0` — pure structural role (ignores labels)
+Enable the Memory cloud (**Layers (`1`) › Memory cloud**) to open the **Memory** tab in the right-hand drawer (`MemoryExplorerPanel`), which queries the live RuVector sidecar snapshot ([ADR-2133](../../adr/ADR-2133-live-memory-cloud-serves-a-stratified-sidecar-snapshot.md), [ADR-2136](../../adr/ADR-2136-the-memory-cloud-query-response-carries-the-query-point.md)), plots the query point inside the cloud, and compares HNSW/exact agreement. On headsets, open **Find › Memory**.
 
-## Exploring Related Nodes
+---
 
-Given a specific node, find its nearest neighbours:
+## 4. Ontology class discovery API (`POST /api/ontology-agent/discover`)
 
-```bash
-GET /api/discovery/related/{iri}?top_k=5
-```
+For programmatic ontology class discovery and Whelk-backed reasoning checks, use the native read-only ontology agent endpoint `POST /api/ontology-agent/discover` (documented in [MCP Tools Reference](../../reference/mcp-tools.md) and [REST API Reference](../../reference/rest-api.md)).
 
-Returns nodes related to the given IRI by both content and structural similarity. Useful for "more like this" exploration from a known starting point.
+---
 
-## Detecting Ontology Gaps
+## See also
 
-Find pairs of concepts that are semantically similar but have no direct edge between them — potential missing relationships:
-
-```bash
-GET /api/discovery/gaps?min_score=0.3&limit=20
-```
-
-| Parameter | Default | Description |
-|-----------|---------|-------------|
-| `min_score` | 0.3 | Minimum combined similarity to report as a gap |
-| `limit` | 20 | Maximum gaps to return |
-
-Each result includes the pair of nodes, their similarity score, and a suggested relationship type.
-
-## Batch Similarity
-
-Compute pairwise similarity for a set of IRIs in a single request:
-
-```bash
-POST /api/discovery/batch
-Content-Type: application/json
-
-{
-  "iris": ["urn:visionclaw:concept:a", "urn:visionclaw:concept:b", "urn:visionclaw:concept:c"],
-  "top_k": 3
-}
-```
-
-## When Results Are Unavailable
-
-The discovery system depends on pre-computed embeddings. If embeddings haven't been generated yet, search falls back to topology-only results with a warning in the response. An administrator must run the indexing pipeline first (see [Pipeline Admin API](../operations/pipeline-admin-api.md)).
-
-## How It Works
-
-1. **Content embeddings** (384-dim) encode each node's text into a vector using MiniLM-L6-v2
-2. **Topology embeddings** (128-dim) encode each node's structural role using TransE knowledge graph embeddings
-3. **Search** computes cosine similarity in both spaces, combines with configurable weights
-4. **Gap detection** identifies high-similarity pairs with no direct edge
-
-For the underlying architecture, see [Feature Engineering Pipeline](../../explanation/feature-engineering-pipeline.md).
+- [Explore, Filtering & Sorting](filtering-nodes.md) · [Visual Encoding, Colour & Clustering](visual-encoding-colour-and-clustering.md) · [Pathfinding & Hop Distance](intelligent-pathfinding.md)
+- [VisionClaw Visualisation System](../../visualisation/README.md)
+- **VisionFlow diagrams:** [VC-25 Insight, KPI & NLQ](https://github.com/DreamLab-AI/VisionFlow/blob/main/docs/diagrams/visionclaw/25-insight-kpi-nlq-semantics.md) · [VC-34 Client Features](https://github.com/DreamLab-AI/VisionFlow/blob/main/docs/diagrams/visionclaw/34-client-features.md) · [VC-56 Client Explore Layer](https://github.com/DreamLab-AI/VisionFlow/blob/main/docs/diagrams/visionclaw/56-client-explore-layer.md)

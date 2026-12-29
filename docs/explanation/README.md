@@ -23,11 +23,11 @@ How the running system is layered, from the CUDA force engine up to the browser 
 | [Backend Architecture](backend-architecture.md) | The hexagonal Rust core — 8 workspace crates, 7 ports / 10 adapters, 44 hexser handlers (19 directive + 25 query), no CQRS bus. |
 | [Backend CQRS Pattern](backend-cqrs-pattern.md) | The directive/query handler split and why the CQRS message bus was removed (ADR-089) in favour of direct dispatch. |
 | [Actor Hierarchy](actor-hierarchy.md) | The 39 Actix actors (14 service + 13 GPU + 12 WebSocket session) and how messages flow between supervisors. |
-| [Client Architecture](client-architecture.md) | The TypeScript/React client (465 files, 16 feature modules), WebGL/WebGPU rendering, and the binary position pipeline. |
-| [Control Center](control-center.md) | The glass-overlay settings UI — macro dials, semantic groups, the frozen dot-path registry, and the command-palette reveal flow — that replaced the docked `IntegratedControlPanel`. |
-| [Physics GPU Engine](physics-gpu-engine.md) | The 82 CUDA kernels across 9 source files; force-directed layout on the GPU. |
+| [Client Architecture](client-architecture.md) | The TypeScript/React client (953 files, 574 non-test, 15 feature modules), `WebGPURenderer` / WebGL2, overview-first LOD, columnar Explore layer, and zero-copy V5 position pipeline. |
+| [Control Center](control-center.md) | The glass-overlay settings UI (244 fields) — macro dials, seven-section IA, frozen dot-path registry, command-palette reveal flow, and Six Places XR parity. |
+| [Physics GPU Engine](physics-gpu-engine.md) | The 56 CUDA kernels across 6 source files; 212 B `SimParams`, `HoldRegistry` drag-holds/pins, Rest When Settled, and V5 chunk streaming. |
 | [Agent–Physics Bridge](agent-physics-bridge.md) | Deep-dive — how agent nodes enter the same force graph as knowledge and ontology nodes. |
-| [XR Architecture](xr-architecture.md) | Quest 3 / WebXR plus the Godot presence layer and the `visionclaw-xr-presence` crate. |
+| [XR Architecture](xr-architecture.md) | Godot 4.8-beta2 + `godot-rust` + OpenXR (`gl_compatibility`, no bloom), spatial volumes & portals, dual-node grabs, Quest bare hands, Six Places HUD, and shared metric room presence. |
 | [Deployment Topology](deployment-topology.md) | Container and network layout — API :4000 and nginx :3001; the Solid pod is embedded. |
 | [Technology Choices](technology-choices.md) | Why Rust + Actix + CUDA + Oxigraph + React, and the trade-offs behind each pick. |
 
