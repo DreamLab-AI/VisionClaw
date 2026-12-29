@@ -163,6 +163,8 @@ pub struct Snapshot {
     pub corpus: Corpus,
     /// The whole knowledge vault, for counts over all pages.
     pub vault: Vault,
+    /// The vocabulary the snapshot was read under.
+    pub vocabulary: Vocabulary,
     /// The vocabulary's version number.
     pub vocabulary_version: u32,
     /// The text of `ontology/collision-allowlist.yaml`.
@@ -248,6 +250,7 @@ impl Snapshot {
             corpus: Corpus::build(&vault, &vocabulary),
             vault,
             vocabulary_version: vocabulary.version,
+            vocabulary,
             allow_list,
             decisions,
             input_digest: digest(inputs),

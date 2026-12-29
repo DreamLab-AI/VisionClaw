@@ -114,21 +114,23 @@ impl Interval {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Recovery {
-    /// `L > δ`.
+    /// The lower ends of both intervals are above `δ`.
     Recovers,
-    /// `U < δ`.
+    /// The upper end of either interval is below `δ`.
     Fails,
     /// Anything else.
     Undecided,
 }
 
 impl Recovery {
-    /// The label of a gain's interval.
+    /// The label from the interval of the gain `g_m = A_m − A_NL` and that of
+    /// `A_m − 0.5`. The second stops a gain that comes only from the number of
+    /// links falling below chance.
     #[must_use]
-    pub fn of(gain: Interval, delta: f64) -> Self {
-        if gain.lower > delta {
+    pub fn of(gain: Interval, above_chance: Interval, delta: f64) -> Self {
+        if gain.lower > delta && above_chance.lower > delta {
             Self::Recovers
-        } else if gain.upper < delta {
+        } else if gain.upper < delta || above_chance.upper < delta {
             Self::Fails
         } else {
             Self::Undecided
@@ -204,11 +206,34 @@ mod tests {
 
     #[test]
     fn recovery_labels_are_strict() {
-        let label = |l, u| Recovery::of(interval(l, u), DELTA);
+        let clear = interval(0.1, 0.3);
+        let label = |l, u| {
+            let gain = Recovery::of(interval(l, u), clear, DELTA);
+            // The rule treats its two intervals alike.
+            assert_eq!(gain, Recovery::of(clear, interval(l, u), DELTA));
+            gain
+        };
         assert_eq!(label(0.051, 0.2), Recovery::Recovers);
         assert_eq!(label(0.05, 0.2), Recovery::Undecided);
         assert_eq!(label(-0.1, 0.049), Recovery::Fails);
         assert_eq!(label(-0.1, 0.05), Recovery::Undecided);
+    }
+
+    #[test]
+    fn a_gain_needs_the_method_itself_above_chance() {
+        let label = |gain: (f64, f64), chance: (f64, f64)| {
+            Recovery::of(
+                interval(gain.0, gain.1),
+                interval(chance.0, chance.1),
+                DELTA,
+            )
+        };
+        // The number of links fell below 0.5: a large gain, a method at chance.
+        assert_eq!(label((0.1, 0.2), (-0.02, 0.04)), Recovery::Fails);
+        assert_eq!(label((0.1, 0.2), (0.02, 0.12)), Recovery::Undecided);
+        assert_eq!(label((0.1, 0.2), (0.06, 0.12)), Recovery::Recovers);
+        // Either upper end below the limit fails, whatever the other says.
+        assert_eq!(label((0.01, 0.04), (0.06, 0.12)), Recovery::Fails);
     }
 
     #[test]

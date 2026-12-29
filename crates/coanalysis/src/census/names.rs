@@ -26,7 +26,14 @@ fn folded_owners<'a>(
     owners
 }
 
-fn synonyms(corpus: &Corpus, names: &mut Private, allow: &BTreeSet<TitlePair>) {
+/// The likely synonyms of [`crate::census`] by rule, as pairs of pages, lower
+/// index first.
+#[must_use]
+pub fn likely_synonyms(
+    corpus: &Corpus,
+    allow: &BTreeSet<TitlePair>,
+) -> BTreeMap<&'static str, BTreeSet<(PageIx, PageIx)>> {
+    let mut found: BTreeMap<&'static str, BTreeSet<(PageIx, PageIx)>> = BTreeMap::new();
     let pages = &corpus.pages;
     let mut by_name: BTreeMap<String, BTreeSet<PageIx>> = BTreeMap::new();
     let keys: Vec<BTreeSet<String>> = pages
@@ -47,7 +54,7 @@ fn synonyms(corpus: &Corpus, names: &mut Private, allow: &BTreeSet<TitlePair>) {
     let mut add = |rule: &'static str, i: PageIx, j: PageIx| {
         let pair = title_pair(&pages[i].title, &pages[j].title);
         if i != j && keys[i].is_disjoint(&keys[j]) && !allow.contains(&pair) {
-            names.likely_synonyms.entry(rule).or_default().insert(pair);
+            found.entry(rule).or_default().insert((i.min(j), i.max(j)));
         }
     };
     let mut orders: BTreeMap<Vec<String>, Vec<PageIx>> = BTreeMap::new();
@@ -95,6 +102,7 @@ fn synonyms(corpus: &Corpus, names: &mut Private, allow: &BTreeSet<TitlePair>) {
             }
         }
     }
+    found
 }
 
 /// `vault-core`'s leading paragraph of a body.
@@ -221,7 +229,13 @@ pub(super) fn survey_names(
         .values()
         .filter(|t| any_allowed(allow, &t.iter().map(String::as_str).collect()))
         .count();
-    synonyms(corpus, names, allow);
+    names.likely_synonyms = likely_synonyms(corpus, allow)
+        .into_iter()
+        .map(|(rule, pairs)| {
+            let titles = |(i, j): (PageIx, PageIx)| title_pair(&pages[i].title, &pages[j].title);
+            (rule, pairs.into_iter().map(titles).collect())
+        })
+        .collect();
     let mut synonym_counts: BTreeMap<&str, usize> =
         ["qualified_form", "word_order", "same_opening"]
             .into_iter()

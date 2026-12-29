@@ -1,4 +1,4 @@
-//! Link shuffles of the draft protocol (section 8), on plain indices.
+//! Link shuffles of `PROTOCOL.md` section 8, on plain indices.
 //!
 //! * [`Graph`]: one edge per linked pair, each with an opaque record number.
 //! * [`Shuffle`] and [`Chain`]: the swaps of section 8.1. S1 to S4 are the same
