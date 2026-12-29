@@ -197,8 +197,9 @@ impl Homing {
     }
 
     /// Forget every node that gets away no faster than 99 of 100 others do, or no faster than
-    /// `still`.
-    fn step(&mut self, now: &[(u32, Vec3, Vec3)], window: u32, dt: f32, still: f32) {
+    /// `still`; but none faster than `limit`, the one for the graph as a whole, because the
+    /// neighbours of a node with many links come back with it.
+    fn step(&mut self, now: &[(u32, Vec3, Vec3)], window: u32, dt: f32, still: f32, limit: f32) {
         if self.nodes.is_empty() {
             self.from.clear();
             return;
@@ -222,7 +223,8 @@ impl Homing {
             others.sort_unstable_by(f32::total_cmp);
             let usual = others
                 .get((others.len() * 99 / 100).min(others.len().saturating_sub(1)))
-                .map_or(still, |speed| speed.max(still));
+                .map_or(still, |speed| speed.max(still))
+                .min(limit);
             returning.retain(|(_, speed)| *speed > usual);
             self.nodes = returning.into_iter().map(|(node, _)| node).collect();
         }
@@ -642,6 +644,12 @@ impl ForceComputeActor {
             && self.homing.nodes.is_empty()
             && self.release_settle_until.is_none_or(|until| now >= until)
             && !self.is_searching_communities()
+    }
+
+    /// Whether the step is taken even if the engine finds the graph stable. It does when 1 % of the
+    /// nodes or fewer still move, which in a large graph includes one that is on its way home.
+    fn bypasses_stability(&self, overrides: &StepOverrides) -> bool {
+        overrides.bypass_stability || !self.homing.nodes.is_empty()
     }
 
     /// The groups a search finds act in the step after it. A busy card is asked again next step.
@@ -2818,7 +2826,7 @@ impl Handler<ComputeForces> for ForceComputeActor {
         let mut sim_params = self.simulation_params.clone();
         sim_params.damping = overrides.damping;
         sim_params.global_speed = overrides.global_speed;
-        let stability_bypass = overrides.bypass_stability;
+        let stability_bypass = self.bypasses_stability(&overrides);
         if self.stability_warmup_remaining > 0 {
             self.stability_warmup_remaining -= 1;
         }
@@ -3197,7 +3205,8 @@ impl Handler<ComputeForces> for ForceComputeActor {
                                 actor.travel.step(&actor.last_good_positions, window, dt);
                                 // The speed at which a node's own energy is what the layout may rest with.
                                 let still = (2.0 * actor.simulation_params.auto_pause_config.equilibrium_energy_threshold).sqrt();
-                                actor.homing.step(&actor.last_good_positions, window, dt, still);
+                                let limit = actor.simulation_params.auto_pause_config.equilibrium_velocity_threshold;
+                                actor.homing.step(&actor.last_good_positions, window, dt, still, limit);
 
                                 // Display-only projection (ADR-2135). The pristine physics
                                 // state is now safely captured in last_good_positions; rewrite
@@ -8436,7 +8445,13 @@ mod wake_tests {
         assert!(!a.may_rest(later), "its kick has not been given");
         a.pending_impulse = 0.0;
         assert!(!a.may_rest(later), "both are still on their way");
+        let idle = step_overrides(0, false, None, now, 0.9, 0.4, 0.0);
+        assert!(
+            a.bypasses_stability(&idle),
+            "or they would stop where they are"
+        );
         a.homing.nodes.clear();
+        assert!(!a.bypasses_stability(&idle));
         assert!(a.may_rest(later));
 
         a.holds.pin(7, [1.0; 3]);
@@ -8464,7 +8479,7 @@ mod wake_tests {
                             i => 0.8 * i as f32 / 198.0,
                         };
                 }
-                homing.step(&at, window, dt, 0.14);
+                homing.step(&at, window, dt, 0.14, 1.0);
             }
         };
         run(&mut homing, &|_| 9.0);
@@ -8479,6 +8494,30 @@ mod wake_tests {
         assert!(homing.nodes.contains(&200), "it only stopped for a moment");
         run(&mut homing, &|_| 0.5);
         run(&mut homing, &|_| 0.5);
+        assert!(homing.nodes.is_empty());
+    }
+
+    /// The neighbours of a hub are more than 1 % of a small graph and come back with it.
+    #[test]
+    fn a_hub_is_not_home_because_its_neighbours_travel_with_it() {
+        let mut homing = Homing::default();
+        homing.let_go([0]);
+        let mut run = |homing: &mut Homing, hub: f32, neighbours: f32| {
+            for step in 0..=3 * Homing::WINDOWS {
+                let x = |speed: f32| Vec3::X * speed * step as f32 * 0.016;
+                let speed = |i| match i {
+                    0 => hub,
+                    1..=9 => neighbours,
+                    _ => 0.0,
+                };
+                let at: Vec<_> = (0..100).map(|i| (i, x(speed(i)), Vec3::ZERO)).collect();
+                homing.step(&at, 3, 0.016, 0.14, 1.0);
+            }
+        };
+        run(&mut homing, 8.0, 9.0);
+        assert!(homing.nodes.contains(&0));
+        homing.from.clear();
+        run(&mut homing, 0.5, 0.6);
         assert!(homing.nodes.is_empty());
     }
 
