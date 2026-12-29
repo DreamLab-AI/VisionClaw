@@ -470,6 +470,7 @@ describe('another person, or nobody', () => {
     await openQuestion();
     await judge('Worth pursuing');
     expect(useMarkStore.getState().question?.pages).toEqual(['kettle-1', 'teapot-1']);
+    expect(useMarkStore.getState().question?.paths).toEqual(blind(1).paths);
     act(() => signIn(null));
     expect(document.body.textContent).toBe('');
     expect(useCandidateStore.getState()).toMatchObject({ person: null, feature: 'unknown', items: [], open: null });
@@ -574,6 +575,7 @@ describe('in a shared room', () => {
     expect(shown.textContent).toContain(askOf(2));
     expect(screen.getByTestId('questions-in-room')).toBeTruthy();
     expect(useMarkStore.getState().inRoom?.pages).toEqual(['kettle-2', 'teapot-2']);
+    expect(useMarkStore.getState().inRoom?.paths).toEqual(blind(2).paths);
     // Each time he says more of himself is no reason to ask again.
     benShows(idOf(2));
     await settle();

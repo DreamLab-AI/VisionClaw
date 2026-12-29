@@ -50,7 +50,7 @@ bridges and data-space links. A candidate drawn as one more line would soon be r
    - Each page has a ring broken in four places. The room's marks are whole.
    - A missing link, step or chain end is a row of separate dots with a wide gap in the middle and a "?" in it, in a colour
      used for no link (a green, `#1dffa2`, in both clients). Shape alone must tell it from a link, for people who do not
-     see the colour. Conflicting evidence has rings only.
+     see the colour. Conflicting evidence has rings only. Beside a proposed step, only the link that is not recorded has a row.
    - A recorded link that is in question keeps its own line, and gets the "?" beside it.
    - It has no arrow, cannot be picked, and is not in the edge data, so filters, paths, counts, layout and exports never
      meet it.
@@ -119,9 +119,10 @@ and the headset does not darken it.
 Read again at `d43fa6001` on 29 December 2026, after the offline command learned all five kinds (ADR-2275): only
 `candidateReplies.test.ts` and the shared `tests/candidate-replies.json` changed. The file now has every kind and every
 wording, and the client's co-analysis tests and the headset crate's candidate tests, which were run, read them all. The
-Godot tests, which read the first list, were not run. The mark is as point 5 says. For a missing step it has a row on
-both sides of the proposed page, although the rule of ADR-2275 asks only where one of the two links is recorded already;
-which one is told by the evidence, not by the mark.
+Godot tests, which read the first list, were not run. The mark is as point 5 says. For a missing step the
+rule of ADR-2275 asks only where one of the two links beside the proposed page is recorded already. The mark has a row only on
+the side that is not recorded, which it tells by the recorded links of the evidence; where these name neither or both, it has
+a row on both sides.
 
 Read again at `d7b69df46` on 29 December 2026, the merge of the two changes above: rooms changed the clients and the server, the five kinds
 changed only `candidateReplies.test.ts` and the shared replies file among the listed files. Read together; neither undoes the other. The

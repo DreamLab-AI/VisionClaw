@@ -1,12 +1,13 @@
 //! The mark of the open question, or of one that somebody shows the room (ADR-2282, points 5 and
 //! 7): a ring at each of its pages, dots with a gap and a "?" where something may be missing, and a
-//! "?" beside a recorded link that is in question.
+//! "?" beside a recorded link that is in question. Of the two halves beside a proposed step, one that
+//! the evidence says is recorded gets nothing: the graph draws it.
 //!
 //! It reads the nodes the render stores draw already and adds nothing to them. Per frame it costs
 //! nothing without an open question. With one, [`Mark::update`] looks up where the question's few
 //! nodes are drawn, and builds the buffer again only if one of them moved, came or went.
 
-use visionclaw_candidate::{Question, QuestionCode};
+use visionclaw_candidate::{PageName, Path, Question, QuestionCode, Relation, Subject};
 
 use crate::render_store::RenderStore;
 use crate::title_pick::Xf;
@@ -72,6 +73,50 @@ pub struct Sight {
     pub node_radius: f32,
 }
 
+/// One of the two links that a proposed step would have.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Half {
+    /// From the first page to the step.
+    First,
+    /// From the step to the last page.
+    Second,
+}
+
+/// The half of a missing step that `paths`, the recorded links that led to the question, have. None
+/// if they have neither or both, or if it is another question.
+pub fn recorded_half(question: &Question, paths: &[Path]) -> Option<Half> {
+    let (QuestionCode::StepProposed, [first, step, last]) = (question.code(), question.pages())
+    else {
+        return None;
+    };
+    let (name, either_way) = match question.subject() {
+        Subject::Relation(Relation::Directed(name)) => (name, false),
+        Subject::Relation(Relation::Symmetric(name)) => (name, true),
+        _ => return None,
+    };
+    let has = |from: &PageName, to: &PageName| {
+        paths.iter().flat_map(Path::links).any(|link| {
+            link.relation == *name
+                && ((link.from == *from && link.to == *to)
+                    || (either_way && link.from == *to && link.to == *from))
+        })
+    };
+    match (has(first, step), has(step, last)) {
+        (true, false) => Some(Half::First),
+        (false, true) => Some(Half::Second),
+        _ => None,
+    }
+}
+
+/// What is marked: the kind of question, its pages in their order and then those only its claim
+/// names, and the half that is recorded.
+#[derive(Debug, PartialEq, Eq)]
+struct Asked {
+    code: QuestionCode,
+    pages: Vec<String>,
+    recorded: Option<Half>,
+}
+
 /// The nodes that stand for the pages in one volume, and when they were looked up.
 #[derive(Debug, PartialEq, Eq)]
 struct Found {
@@ -81,8 +126,7 @@ struct Found {
 
 #[derive(Debug, Default)]
 pub struct Mark {
-    /// The pages of the question in their order, then those only its claim names.
-    asked: Option<(QuestionCode, Vec<String>)>,
+    asked: Option<Asked>,
     found: Vec<Found>,
     seen: Vec<Sight>,
     /// The next look, kept so that a frame allocates nothing.
@@ -94,16 +138,20 @@ pub struct Mark {
 }
 
 impl Mark {
-    /// The question to mark, or none.
-    pub fn set_question(&mut self, question: Option<&Question>) {
-        let asked = question.map(|q| {
+    /// The question to mark, with the recorded links that led to it, or none.
+    pub fn set_question(&mut self, question: Option<(&Question, &[Path])>) {
+        let asked = question.map(|(q, paths)| {
             let mut pages: Vec<String> = Vec::new();
             for page in q.named_pages() {
                 if pages.iter().all(|had| had != page.as_str()) {
                     pages.push(page.as_str().to_string());
                 }
             }
-            (q.code(), pages)
+            Asked {
+                code: q.code(),
+                pages,
+                recorded: recorded_half(q, paths),
+            }
         });
         if asked != self.asked {
             self.asked = asked;
@@ -121,7 +169,7 @@ impl Mark {
 
     /// Follows the drawn nodes. True if [`buffer`](Self::buffer) changed.
     pub fn update(&mut self, volumes: &[Volume]) -> bool {
-        let Some((code, pages)) = &self.asked else {
+        let Some(asked) = &self.asked else {
             return false;
         };
         let known = self.found.len() == volumes.len()
@@ -136,7 +184,7 @@ impl Mark {
                     Some(j) => self.found[j].nodes.clone(),
                     None => {
                         self.looked_up += 1;
-                        v.store.nodes_of_pages(pages)
+                        v.store.nodes_of_pages(&asked.pages)
                     }
                 };
                 self.found.push(Found {
@@ -169,7 +217,7 @@ impl Mark {
         }
         std::mem::swap(&mut self.looking, &mut self.seen);
         self.placed += 1;
-        let glyphs = glyphs(*code, pages.len(), &self.seen);
+        let glyphs = glyphs(asked.code, asked.pages.len(), asked.recorded, &self.seen);
         self.bounds = bounds(&glyphs);
         self.buffer.clear();
         for g in &glyphs {
@@ -193,7 +241,7 @@ impl Mark {
 
     /// How many of the question's pages are marked, and how many it has.
     pub fn pages_marked(&self) -> (usize, usize) {
-        let of = self.asked.as_ref().map_or(0, |(_, pages)| pages.len());
+        let of = self.asked.as_ref().map_or(0, |asked| asked.pages.len());
         let marked = (0..of).filter(|&p| self.seen.iter().any(|s| s.page == p));
         (marked.count(), of)
     }
@@ -219,8 +267,14 @@ pub fn ring_radius(node_radius: f32) -> f32 {
     (node_radius * RING_OVER_NODE).max(RING_LEAST_M)
 }
 
-/// The glyphs for a question of `pages` pages whose drawn ones are `seen`.
-pub fn glyphs(code: QuestionCode, pages: usize, seen: &[Sight]) -> Vec<Glyph> {
+/// The glyphs for a question of `pages` pages whose drawn ones are `seen`. `recorded` is the half of
+/// a missing step that is a link already.
+pub fn glyphs(
+    code: QuestionCode,
+    pages: usize,
+    recorded: Option<Half>,
+    seen: &[Sight],
+) -> Vec<Glyph> {
     let rings = seen.iter().map(|s| Glyph {
         shape: Shape::Ring,
         at: s.at,
@@ -231,7 +285,11 @@ pub fn glyphs(code: QuestionCode, pages: usize, seen: &[Sight]) -> Vec<Glyph> {
     let rows: &[(usize, usize)] = match code {
         QuestionCode::ConflictOnRelation | QuestionCode::ConflictOnText => &[],
         // Without its step in the graph, what may be missing is still between the ends.
-        QuestionCode::StepProposed if seen.iter().any(|s| s.page == 1) => &[(0, 1), (1, 2)],
+        QuestionCode::StepProposed if seen.iter().any(|s| s.page == 1) => match recorded {
+            Some(Half::First) => &[(1, 2)],
+            Some(Half::Second) => &[(0, 1)],
+            None => &[(0, 1), (1, 2)],
+        },
         QuestionCode::StepProposed
         | QuestionCode::StepUnknown
         | QuestionCode::LinkUnstated

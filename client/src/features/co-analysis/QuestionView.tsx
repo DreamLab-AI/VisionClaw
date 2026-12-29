@@ -29,11 +29,12 @@ export const QuestionView: React.FC<{ open: OpenQuestion }> = ({ open }) => {
   }, [notice]);
 
   // The mark is there while the question is on the screen, and no longer.
-  const question = record?.question ?? null;
+  const question = record?.question;
+  const paths = record?.paths;
   useEffect(() => {
-    markQuestion(question);
+    markQuestion(question ? { ...question, paths } : null);
     return () => markQuestion(null);
-  }, [question]);
+  }, [question, paths]);
 
   const titleOf = titlesOf(record?.pages ?? []);
   return (

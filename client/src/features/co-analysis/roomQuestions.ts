@@ -4,20 +4,21 @@
  * The room gives an identifier and no more. What it asks is fetched here from the ordinary route,
  * signed by the person who is signed in, so what they may see is decided for them alone. Of the
  * answer only what a person without a verdict would be given is kept, and only what names the
- * question. If the answer is that there is no such question, nothing shows that one was named.
+ * question or places its mark. If the answer is that there is no such question, nothing shows that one was named.
  */
 import { useEffect, useMemo } from 'react';
 import { create } from 'zustand';
-import type { CandidatePageTitle, CandidateQuestion, CandidateQuestionCode } from '../../types/generated/candidates';
+import type { CandidatePageTitle, CandidateQuestionCode } from '../../types/generated/candidates';
 import { personName } from '../room-presence/personLook';
 import { useRoomStore, type Participant } from '../room-presence/roomStore';
 import * as api from './candidateApi';
+import type { MarkedQuestion } from './candidateMarkLayout';
 import { useCandidateStore } from './candidateStore';
 import { markRoomQuestion } from './markStore';
 
 /** What is asked. */
 export interface Asked {
-  question: CandidateQuestion;
+  question: MarkedQuestion;
   wording: CandidateQuestionCode;
   pages: CandidatePageTitle[];
   synthetic: boolean;
@@ -79,8 +80,8 @@ export function useRoomQuestions(): void {
         if (stopped) return;
         let kept: Asked | 'gone' | 'unanswered' = 'unanswered';
         if (answer.ok) {
-          const { question, wording, pages, synthetic } = answer.value;
-          kept = { question, wording, pages, synthetic };
+          const { question, paths, wording, pages, synthetic } = answer.value;
+          kept = { question: { ...question, paths }, wording, pages, synthetic };
         } else if (answer.why.kind === 'not-found') kept = 'gone';
         useFetched.setState(({ answers }) => ({ answers: new Map(answers).set(id, kept) }));
       }

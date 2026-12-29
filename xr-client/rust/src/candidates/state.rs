@@ -5,7 +5,7 @@
 
 use visionclaw_candidate::{
     CandidateBlind, CandidateId, CandidateList, CandidateListItem, CandidateReply,
-    CandidateRevealed, ConflictCode, Question, Refusal, RefusalCode, Token, Verdict,
+    CandidateRevealed, ConflictCode, Path, Question, Refusal, RefusalCode, Token, Verdict,
     VerdictConflict, VerdictRequest,
 };
 
@@ -197,9 +197,9 @@ impl Machine {
         }
     }
 
-    /// The question that is open, and so marked on its nodes.
-    pub fn open_question(&self) -> Option<&Question> {
-        self.open().map(|open| &open.question)
+    /// The question that is open, and so marked on its nodes, and the recorded links that led to it.
+    pub fn open_question(&self) -> Option<(&Question, &[Path])> {
+        self.open().map(|open| (&open.question, &open.paths[..]))
     }
 
     pub fn open(&self) -> Option<&CandidateBlind> {
@@ -535,13 +535,15 @@ fn shown(id: &CandidateId, text: &str) -> Option<State> {
     (about == *id).then_some(state)
 }
 
-/// What a reply about `id` asks, and nothing else of it; `None` if it is not one.
-pub fn asked_in(id: &CandidateId, text: &str) -> Option<Question> {
-    match shown(id, text)? {
-        State::Blind(blind) => Some(blind.question),
-        State::Revealed(revealed) => Some(revealed.0.candidate.question),
-        _ => None,
-    }
+/// What a reply about `id` asks and the recorded links that led to it, and nothing else of it; `None`
+/// if it is not one.
+pub fn asked_in(id: &CandidateId, text: &str) -> Option<(Question, Vec<Path>)> {
+    let candidate = match shown(id, text)? {
+        State::Blind(blind) => blind,
+        State::Revealed(revealed) => revealed.0.candidate,
+        _ => return None,
+    };
+    Some((candidate.question, candidate.paths))
 }
 
 fn is_a_list(text: &str) -> bool {

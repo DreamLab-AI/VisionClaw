@@ -429,7 +429,9 @@ fn what_others_show_is_asked_for_with_the_own_key_and_named_only_if_it_is_given(
     )));
     room.answered(200, &reply);
     assert!(!room.wants_to_ask());
-    assert_eq!(room.question(), Some(&link()), "it is marked");
+    let (asked, paths) = (link(), evidence().paths);
+    let marked = Some((&asked, &paths[..]));
+    assert_eq!(room.question(), marked, "it is marked");
     let shown = room_view(&m, &room);
     assert_eq!(shown.button, RoomCode::OpenTheirs.wording());
     assert_eq!(shown.note, "Cleo has a question open in the room.");
@@ -463,7 +465,7 @@ fn nothing_that_an_own_verdict_had_opened_is_kept_for_the_room() {
     let reply = revealed_reply(vec![own(Verdict::Wrong, false)]);
     assert!(reply.contains(CANARY));
     room.answered(200, &reply);
-    assert_eq!(room.question(), Some(&link()));
+    assert_eq!(room.question().map(|(q, _)| q), Some(&link()));
     assert!(!format!("{room:?}").contains(CANARY));
 }
 
@@ -570,7 +572,7 @@ fn from_an_open_question_the_next_one_is_opened() {
     let asked = m.step(false).unwrap();
     assert_eq!(asked.path, format!("/api/candidates/{LINK}"));
     m.answered(200, &blind_reply());
-    assert_eq!(m.open_question(), Some(&link()));
+    assert_eq!(m.open_question(), Some((&link(), &evidence().paths[..])));
     m.close();
     assert_eq!((m.state(), m.open_question()), (&State::List, None));
 }
@@ -689,7 +691,11 @@ fn the_first_verdict_is_sent_blind_and_reveals() {
     let shown = view(&m);
     assert_eq!((shown.state, shown.own), ("pending", "cannot-tell"));
     assert!(!shown.can_judge && !shown.can_next && !shown.can_previous && !shown.can_close);
-    assert_eq!(m.open_question(), Some(&link()), "the mark stays");
+    assert_eq!(
+        m.open_question().map(|(q, _)| q),
+        Some(&link()),
+        "the mark stays"
+    );
     assert_eq!((m.give(Verdict::Wrong, None), m.step(true)), (None, None));
     m.close();
     assert_eq!(view(&m).state, "pending");
@@ -1055,7 +1061,7 @@ fn three() -> RenderStore {
 fn a_missing_link_is_two_rings_and_a_row_with_a_gap() {
     let s = three();
     let mut mark = Mark::default();
-    mark.set_question(Some(&link()));
+    mark.set_question(Some((&link(), &[])));
     assert!(mark.update(&[volume(&s, KNOWLEDGE, HERE)]));
     assert_eq!(
         shapes(&mark, Shape::Ring),
@@ -1134,7 +1140,7 @@ fn each_kind_of_question_has_its_mark() {
     ] {
         let question = question.unwrap();
         let mut mark = Mark::default();
-        mark.set_question(Some(&question));
+        mark.set_question(Some((&question, &[])));
         mark.update(&[volume(&s, KNOWLEDGE, HERE)]);
         let of = |shape| shapes(&mark, shape).len();
         assert_eq!(
@@ -1147,10 +1153,47 @@ fn each_kind_of_question_has_its_mark() {
 }
 
 #[test]
+fn the_half_of_a_missing_step_that_is_recorded_is_left_to_the_graph() {
+    let s = three();
+    let (a, b, c) = ("Moon Clay", "Ash Lamp", "Salt Moss");
+    let requires = Relation::Directed(relation("requires"));
+    let question = Question::missing_step(page(a), Some(page(b)), page(c), requires).unwrap();
+    let whole = (a, "requires", c);
+    let (first, second) = ((a, "requires", b), (b, "requires", c));
+    // Whether each half has a row. The step is at 0.5 m, in the middle.
+    let rows = |links: &[(&str, &str, &str)]| {
+        let paths: Vec<Path> = links
+            .iter()
+            .map(|&(from, name, to)| {
+                let (from, relation, to) = (page(from), relation(name), page(to));
+                Path::new(vec![RecordedLink { from, relation, to }]).unwrap()
+            })
+            .collect();
+        let mut mark = Mark::default();
+        mark.set_question(Some((&question, &paths)));
+        mark.update(&[volume(&s, KNOWLEDGE, HERE)]);
+        assert_eq!(shapes(&mark, Shape::Ring).len(), 3, "each page has a ring");
+        let (asks, dots) = (shapes(&mark, Shape::Ask), shapes(&mark, Shape::Dot));
+        [asks, dots].map(|at| (at.iter().any(|p| p[0] < 0.5), at.iter().any(|p| p[0] > 0.5)))
+    };
+    assert_eq!(rows(&[whole, first]), [(false, true); 2]);
+    assert_eq!(rows(&[whole, second]), [(true, false); 2]);
+    // Neither, both, and links that are not the half: another relation, or the other way round.
+    for told_nothing in [
+        &[whole][..],
+        &[whole, first, second],
+        &[whole, (a, "near", b)],
+        &[whole, (b, "requires", a)],
+    ] {
+        assert_eq!(rows(told_nothing), [(true, true); 2], "{told_nothing:?}");
+    }
+}
+
+#[test]
 fn only_nodes_that_are_shown_are_marked() {
     let mut s = three();
     let mut mark = Mark::default();
-    mark.set_question(Some(&chain()));
+    mark.set_question(Some((&chain(), &[])));
     draw(&mut s, KNOWLEDGE, &[1, 2, 4]);
     mark.update(&[volume(&s, KNOWLEDGE, HERE)]);
     assert_eq!(shapes(&mark, Shape::Ring).len(), 2);
@@ -1161,7 +1204,7 @@ fn only_nodes_that_are_shown_are_marked() {
     let step = Some(page("Tray Two"));
     let asked = Question::missing_step(page("Moon Clay"), step, page("Ash Lamp"), requires);
     let mut open = Mark::default();
-    open.set_question(Some(&asked.unwrap()));
+    open.set_question(Some((&asked.unwrap(), &[])));
     open.update(&[volume(&s, KNOWLEDGE, HERE)]);
     assert_eq!(shapes(&open, Shape::Ask).len(), 1);
     // Its volume is hidden.
@@ -1194,7 +1237,7 @@ fn a_page_shown_twice_has_a_ring_at_each_and_a_row_where_both_ends_are() {
     draw(&mut s, ONTOLOGY, &[9]);
     draw(&mut s, KNOWLEDGE, &[1, 2, 3, 4]);
     let mut mark = Mark::default();
-    mark.set_question(Some(&link()));
+    mark.set_question(Some((&link(), &[])));
     let aside = [1.0, 0.0, 0.0, 5.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0];
     mark.update(&[volume(&s, ONTOLOGY, aside), volume(&s, KNOWLEDGE, HERE)]);
     assert_eq!(mark.times_looked_up(), 1, "both volumes are of one store");
@@ -1217,11 +1260,11 @@ fn the_mark_is_placed_only_when_something_changed() {
         "nothing without a question"
     );
 
-    mark.set_question(Some(&link()));
+    mark.set_question(Some((&link(), &[])));
     let settle = |mark: &mut Mark, s: &RenderStore, xf: Xf12| {
         let changed = mark.update(&[volume(s, KNOWLEDGE, xf)]);
         for _ in 0..100 {
-            mark.set_question(Some(&link()));
+            mark.set_question(Some((&link(), &[])));
             assert!(!mark.update(&[volume(s, KNOWLEDGE, xf)]));
         }
         (changed, mark.times_placed(), mark.times_looked_up())
@@ -1259,7 +1302,7 @@ fn ends_close_together_or_one_over_the_other_still_have_a_mark() {
     for b in [[0.0, 1.0, 0.0], [0.03, 1.0, 0.0], [0.0, 2.0, 0.0]] {
         let s = store(&[("Moon Clay", [0.0, 1.0, 0.0]), ("Salt Moss", b)]);
         let mut mark = Mark::default();
-        mark.set_question(Some(&link()));
+        mark.set_question(Some((&link(), &[])));
         mark.update(&[volume(&s, KNOWLEDGE, HERE)]);
         assert!(mark.buffer().iter().all(|n| n.is_finite()), "{b:?}");
         assert_eq!(shapes(&mark, Shape::Ask).len(), 1);

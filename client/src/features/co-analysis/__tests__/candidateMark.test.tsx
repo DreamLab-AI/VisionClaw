@@ -63,6 +63,24 @@ describe('what the mark consists of', () => {
     expect(layoutMark(question, abc)).toEqual({ ...expected, notInView: new Set() });
   });
 
+  it('leaves the half of a missing step that is recorded to the graph', () => {
+    const step = (...paths: [string, string, string][]) => layoutMark({
+      kind: 'missing-step', pages: ['kettle', 'stove', 'teapot'], relation,
+      paths: paths.map(([from, name, to]) => [{ from, relation: name, to }]),
+    }, abc).rows;
+    const whole: [string, string, string] = ['kettle', 'heats', 'teapot'];
+    const first: [string, string, string] = ['kettle', 'heats', 'stove'];
+    const second: [string, string, string] = ['stove', 'heats', 'teapot'];
+    const [before, after] = [{ from: 0, to: 1, beside: false }, { from: 1, to: 2, beside: false }];
+    expect(step(whole, first), 'the first is recorded').toEqual([after]);
+    expect(step(whole, second), 'the second is recorded').toEqual([before]);
+    // Neither, both, and links that are not the half: another relation, or the other way round.
+    expect(step(whole)).toEqual([before, after]);
+    expect(step(whole, first, second)).toEqual([before, after]);
+    expect(step(whole, ['kettle', 'near', 'stove'])).toEqual([before, after]);
+    expect(step(whole, ['stove', 'heats', 'kettle'])).toEqual([before, after]);
+  });
+
   it('is drawn only between nodes that are shown, and says which are not', () => {
     const layout = layoutMark(link, at({ kettle: 4 }));
     expect(layout).toEqual({ rings: [4], rows: [], asks: [], notInView: new Set(['teapot']) });

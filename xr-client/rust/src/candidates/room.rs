@@ -3,12 +3,12 @@
 //!
 //! The room gives identifiers and no more. What one asks is fetched here with this headset's own
 //! key, so the server decides for this wearer alone what they may see. Of the answer only the
-//! question is kept: nothing that a verdict of theirs had opened, and no text. If the answer is
+//! question and the recorded links that led to it are kept, for its mark: nothing that a verdict of theirs had opened, and no text. If the answer is
 //! that there is no such question, nothing shows that one was named.
 
 use std::collections::HashMap;
 
-use visionclaw_candidate::{CandidateId, Question, RoomCode, Token};
+use visionclaw_candidate::{CandidateId, Path, Question, RoomCode, Token};
 
 use super::state::{asked_in, Request, ROUTE};
 
@@ -18,7 +18,7 @@ const NOT_FOUND: i64 = 404;
 
 #[derive(Debug, Clone, PartialEq)]
 enum Answer {
-    Asks(Question),
+    Asks(Question, Vec<Path>),
     /// There is no such question for this wearer.
     Gone,
     /// No answer that this headset understands. It is told of, and opening it asks again.
@@ -130,7 +130,7 @@ impl InRoom {
             return;
         }
         let answer = match status {
-            OK => asked_in(&id, text).map_or(Answer::Unknown, Answer::Asks),
+            OK => asked_in(&id, text).map_or(Answer::Unknown, |(q, paths)| Answer::Asks(q, paths)),
             NOT_FOUND | FORBIDDEN => Answer::Gone,
             _ => Answer::Unknown,
         };
@@ -143,12 +143,13 @@ impl InRoom {
         self.theirs.iter().find(there)
     }
 
-    /// The first of them of which it is known what it asks, for its mark.
-    pub fn question(&self) -> Option<&Question> {
+    /// The first of them of which it is known what it asks, for its mark, with the recorded links that
+    /// led to it.
+    pub fn question(&self) -> Option<(&Question, &[Path])> {
         self.theirs
             .iter()
             .find_map(|t| match self.answers.get(&t.id) {
-                Some(Answer::Asks(question)) => Some(question),
+                Some(Answer::Asks(question, paths)) => Some((question, &paths[..])),
                 _ => None,
             })
     }

@@ -14,7 +14,6 @@ import React, { useEffect, useMemo, useSyncExternalStore } from 'react';
 import { useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { debounceFault, onPipelineError, onRenderFault } from '../../rendering/renderFaults';
-import type { CandidateQuestion } from '../../types/generated/candidates';
 import type { Node as GraphNode } from '../graph/managers/graphDataManager';
 import type { NodePositionTexture } from '../graph/overview/nodePositionTexture';
 import { overviewPositionsReady, useOverviewLive } from '../graph/overview/overviewLive';
@@ -22,7 +21,7 @@ import { useOverviewPositionTexture } from '../graph/overview/OverviewLayer';
 import { useOverviewMaterial } from '../graph/overview/useOverviewMaterial';
 import { nodeEncoding } from '../graph/state/nodeEncoding';
 import { pageIdFrom } from '../graph/utils/graphIndex';
-import { instanceCount, layoutMark, markedPages, writeInstances } from './candidateMarkLayout';
+import { instanceCount, layoutMark, markedPages, writeInstances, type MarkedQuestion } from './candidateMarkLayout';
 import { useMarkStore } from './markStore';
 import {
   createQuestionMarkGeometry,
@@ -56,7 +55,7 @@ function indexPages(pages: readonly string[], { nodes, nodeIdToIndexMap }: Props
   return found;
 }
 
-const Mark: React.FC<Props & { question: CandidateQuestion; veiled: boolean; positions: NodePositionTexture }> = ({
+const Mark: React.FC<Props & { question: MarkedQuestion; veiled: boolean; positions: NodePositionTexture }> = ({
   question, veiled, positions, nodes, nodeIdToIndexMap,
 }) => {
   const size = useThree((s) => s.size);
