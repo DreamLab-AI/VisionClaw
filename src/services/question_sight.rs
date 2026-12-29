@@ -9,13 +9,14 @@
 use std::collections::{BTreeSet, HashSet};
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::Arc;
 
 /// What a room wants to know: these questions, for the keys that people here signed in with. A
 /// key is lower-case hex, and may be a headset's.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct QuestionLook {
-    /// Identifiers as the people here sent them.
-    pub questions: BTreeSet<String>,
+    /// Who shows which question: the key, and the identifier as they sent it.
+    pub shown: BTreeSet<(String, String)>,
     /// Everybody here.
     pub keys: BTreeSet<String>,
 }
@@ -46,8 +47,12 @@ impl QuestionAccess {
 /// Who may be told about a question.
 pub trait QuestionSight: Send + Sync {
     /// Look now. A source that cannot answer allows nothing.
+    ///
+    /// The room polls this on the thread that sends everybody's poses, so whatever takes longer than
+    /// a pose may wait is done elsewhere, on the blocking pool. Nor may it write a line to the log
+    /// that is not there without a question: it would tell that somebody shows one.
     fn look(
-        &self,
+        self: Arc<Self>,
         asked: QuestionLook,
-    ) -> Pin<Box<dyn Future<Output = QuestionAccess> + Send + '_>>;
+    ) -> Pin<Box<dyn Future<Output = QuestionAccess> + Send>>;
 }

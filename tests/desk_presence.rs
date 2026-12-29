@@ -71,8 +71,19 @@ impl NodeSight for Graph {
 
 /// Who may be told of which question, for a test to change. The rule of the real one is tested in
 /// `candidate_routes.rs`.
-#[derive(Clone, Default)]
-struct Questions(Arc<Mutex<QuestionAccess>>, Arc<Mutex<Vec<QuestionLook>>>);
+#[derive(Clone)]
+struct Questions(
+    Arc<Mutex<QuestionAccess>>,
+    Arc<Mutex<Vec<QuestionLook>>>,
+    /// How long an answer takes.
+    Duration,
+);
+
+impl Default for Questions {
+    fn default() -> Self {
+        Self(Arc::default(), Arc::default(), ANSWERS_AFTER)
+    }
+}
 
 impl Questions {
     fn allow(&self, key: &Keypair, question: &str) {
@@ -85,12 +96,12 @@ const ANSWERS_AFTER: Duration = Duration::from_millis(50);
 
 impl QuestionSight for Questions {
     fn look(
-        &self,
+        self: Arc<Self>,
         asked: QuestionLook,
-    ) -> Pin<Box<dyn Future<Output = QuestionAccess> + Send + '_>> {
+    ) -> Pin<Box<dyn Future<Output = QuestionAccess> + Send>> {
         self.1.lock().unwrap().push(asked);
-        Box::pin(async {
-            tokio::time::sleep(ANSWERS_AFTER).await;
+        Box::pin(async move {
+            tokio::time::sleep(self.2).await;
             self.0.lock().unwrap().clone()
         })
     }
@@ -1131,4 +1142,51 @@ async fn an_open_question_does_not_change_when_the_others_hear() {
     assert!(with
         .iter()
         .all(|(_, text)| !text.contains("candidate: Some")));
+}
+
+/// An answer that takes longer than the room goes by an old one is waited for all the same, and
+/// there is never a second look beside it. Until it comes nobody is told, and the rounds go on.
+#[actix_web::test]
+async fn an_answer_that_takes_long_counts_when_it_comes() {
+    tokio::time::pause();
+    let slow = Duration::from_secs(5);
+    let (ada, eve) = (key(), key());
+    let questions = Questions(Arc::default(), Arc::default(), slow);
+    questions.allow(&ada, QUESTION);
+    questions.allow(&eve, QUESTION);
+    let room = PresenceActor::new(RoomId::parse(DEMO_ROOM).unwrap())
+        .with_question_sight(Some(Arc::new(questions.clone())))
+        .start();
+    let start = tokio::time::Instant::now();
+    let sit = async |key: &Keypair| {
+        let told = Arc::new(Mutex::new(Vec::new()));
+        let desk = JoinDesk {
+            did: Did::parse(did(key)).unwrap(),
+            name: "Ada".into(),
+            receiver: Clock(start, told.clone()).start().recipient(),
+        };
+        (room.send(desk).await.unwrap().unwrap(), told)
+    };
+    let (session, _) = sit(&ada).await;
+    let (_, editor) = sit(&eve).await;
+    let says = SetParticipantState {
+        did: Did::parse(did(&ada)).unwrap(),
+        surface: Surface::Desk,
+        session,
+        state: ParticipantState {
+            candidate: Some(QUESTION.to_owned()),
+            ..Default::default()
+        },
+    };
+    room.send(says).await.unwrap();
+    tokio::time::sleep(slow - Duration::from_millis(100)).await;
+    let asked = || questions.1.lock().unwrap().len();
+    let is_told = || {
+        let told = editor.lock().unwrap();
+        told.iter()
+            .any(|(_, text): &(Duration, String)| text.contains(QUESTION))
+    };
+    assert_eq!((asked(), is_told()), (1, false));
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert!(is_told(), "{:?}", editor.lock().unwrap());
 }

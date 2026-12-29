@@ -73,6 +73,18 @@ impl CallerCheck {
 
     /// The person behind the key that signed.
     pub async fn caller(&self, signer: PublicKey) -> Result<Caller, NoCaller> {
+        let caller = self.by_role(signer).await?;
+        let roster = self.roster().await?;
+        if is_a_person(&caller.person, roster.as_ref()) {
+            Ok(caller)
+        } else {
+            Err(NoCaller::NotFound)
+        }
+    }
+
+    /// The same before the roster is asked, which is in a file of the corpus. Whoever is refused
+    /// here is refused there.
+    pub async fn by_role(&self, signer: PublicKey) -> Result<Caller, NoCaller> {
         let person = self.person_of(&signer).await?;
         // A key that is paired with itself is the person's own.
         let by_headset = person != signer;
@@ -85,18 +97,24 @@ impl CallerCheck {
         if self.server_key.as_deref().and_then(key).as_ref() == Some(&person) {
             return Err(NoCaller::NotFound);
         }
-        let roster = self.corpus.roster().await;
-        let roster = roster.map_err(|_| NoCaller::Unreadable)?;
-        let known = roster.and_then(|r| r.resolve_did(&Roster::did_of_hex(person.as_str())));
-        if known.is_some_and(|known| known.kind != PrincipalKind::Human) {
-            return Err(NoCaller::NotFound);
-        }
         Ok(Caller {
             person,
             role,
             by_headset,
         })
     }
+
+    /// The corpus roster as it is now, for [`is_a_person`].
+    pub async fn roster(&self) -> Result<Option<Roster>, NoCaller> {
+        let roster = self.corpus.roster().await;
+        roster.map_err(|_| NoCaller::Unreadable)
+    }
+}
+
+/// Whether nothing on `roster` says that `key` is another thing than a person.
+pub(super) fn is_a_person(key: &PublicKey, roster: Option<&Roster>) -> bool {
+    let known = roster.and_then(|r| r.resolve_did(&Roster::did_of_hex(key.as_str())));
+    known.is_none_or(|known| known.kind == PrincipalKind::Human)
 }
 
 /// The `Authorization` header, if it is a NIP-98 one.

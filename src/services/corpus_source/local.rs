@@ -341,24 +341,30 @@ impl CorpusSource for LocalDirectorySource {
     async fn fetch_page(&self, page: &CorpusPage) -> Result<String, String> {
         let path = PathBuf::from(&page.fetch_ref);
         #[cfg(feature = "shared-corpus-layout")]
-        let path = {
-            let resolved = std::fs::canonicalize(&path)
-                .map_err(|e| format!("Failed to resolve {}: {e}", path.display()))?;
-            if !self
-                .checked_roots()?
-                .iter()
-                .any(|base| resolved.starts_with(base))
-            {
-                return Err(format!(
-                    "page {} is outside the configured corpus roots",
-                    path.display()
-                ));
-            }
-            resolved
-        };
-        tokio::fs::read_to_string(&path)
-            .await
-            .map_err(|e| format!("Failed to read {}: {}", path.display(), e))
+        let source = self.clone();
+        // Finding out where the file really is asks the disk too, so all of it is on the pool.
+        let read = tokio::task::spawn_blocking(move || {
+            #[cfg(feature = "shared-corpus-layout")]
+            let path = {
+                let resolved = std::fs::canonicalize(&path)
+                    .map_err(|e| format!("Failed to resolve {}: {e}", path.display()))?;
+                if !source
+                    .checked_roots()?
+                    .iter()
+                    .any(|base| resolved.starts_with(base))
+                {
+                    return Err(format!(
+                        "page {} is outside the configured corpus roots",
+                        path.display()
+                    ));
+                }
+                resolved
+            };
+            std::fs::read_to_string(&path)
+                .map_err(|e| format!("Failed to read {}: {}", path.display(), e))
+        });
+        read.await
+            .map_err(|e| format!("Failed to read a page: {e}"))?
     }
 
     /// `<root>/ontology/vocabulary.yaml`, parsed by `vault_core` — the same
@@ -378,7 +384,11 @@ impl CorpusSource for LocalDirectorySource {
     /// `<root>/ontology/attribution.yaml`, read as `vault verify` reads it; a
     /// vault without one has an empty roster.
     async fn roster(&self) -> Result<Option<Roster>, String> {
-        Roster::load(&self.root).map(Some)
+        let root = self.root.clone();
+        let loaded = tokio::task::spawn_blocking(move || Roster::load(&root)).await;
+        loaded
+            .map_err(|e| format!("cannot read the roster: {e}"))?
+            .map(Some)
     }
 
     /// One `git log` over the vault; the vault is a git checkout in the default deployment. No

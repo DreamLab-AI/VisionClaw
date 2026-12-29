@@ -799,7 +799,7 @@ impl Handler<GetGraphData> for GraphStateActor {
     type Result = Result<Arc<GraphData>, String>;
 
     fn handle(&mut self, _msg: GetGraphData, _ctx: &mut Self::Context) -> Self::Result {
-        debug!("GraphStateActor handling GetGraphData with Arc reference");
+        // Not logged: a room that is shown a co-analysis question asks every second, and only then.
         Ok(Arc::clone(&self.graph_data))
     }
 }

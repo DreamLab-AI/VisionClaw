@@ -36,7 +36,7 @@ use visionclaw_server::handlers::presence_handler::{new_room_registry, PresenceR
 use visionclaw_server::middleware::SignedBody;
 use visionclaw_server::models::rbac::UserRole;
 use visionclaw_server::ports::knowledge_graph_repository::KnowledgeGraphRepository;
-use visionclaw_server::services::corpus_source::LocalDirectorySource;
+use visionclaw_server::services::corpus_source::{CorpusSource, LocalDirectorySource};
 use visionclaw_server::services::headset_signer::HeadsetSigner;
 use visionclaw_server::services::nostr_service::NostrService;
 use visionclaw_server::services::question_sight::{QuestionLook, QuestionSight};
@@ -46,6 +46,8 @@ use visionclaw_server::utils::auth::nip98_request_url;
 use visionclaw_server::utils::nip98::{build_auth_header, generate_nip98_token, Nip98Config};
 use visionclaw_server::{api_routes, handlers};
 use visionclaw_xr_presence::{Did, ParticipantState, RoomId, Surface};
+
+mod presence_client;
 
 /// In every field of a finding that can hold a text, and nowhere else.
 const CANARY: &str = "planted-canary";
@@ -493,10 +495,10 @@ impl World {
     /// Which of `who` the room may tell of the question `id`.
     async fn told_of(&self, id: &str, who: &[&Keys]) -> Vec<bool> {
         let asked = QuestionLook {
-            questions: [id.to_string()].into(),
+            shown: who.iter().map(|keys| (hex(keys), id.to_string())).collect(),
             keys: who.iter().map(|keys| hex(keys)).collect(),
         };
-        let access = self.state.look(asked).await;
+        let access = self.state.clone().into_inner().look(asked).await;
         who.iter()
             .map(|keys| access.may_see(&hex(keys), id))
             .collect()
@@ -1702,4 +1704,378 @@ async fn one_person_asks_only_so_often_on_all_their_devices() {
         let reply = get(list, &stranger).await;
         assert_eq!(reply.face(), unknown.face(), "request {i}");
     }
+}
+
+/// Pages of the vault of [`a_question_does_not_hold_up_the_room`].
+const MANY_PAGES: usize = 6_000;
+/// How long each part of it is measured. The room looks again every second.
+const MEASURED: std::time::Duration = std::time::Duration::from_secs(8);
+/// Poses a second of the headset that moves: under the 120 texts and poses that a session may send,
+/// and enough for each of the room's 30 rounds a second to have a new one.
+const POSES_A_SECOND: u64 = 90;
+/// How much longer than without a question the thread of a room may work in one piece while there is
+/// one. A room sends 30 times a second, every 33 ms, so this moves no pose to another round. The
+/// look on the room's own thread took 10 ms and more of it for this vault.
+const MORE_WORK: std::time::Duration = std::time::Duration::from_millis(4);
+/// How much longer the usual second's longest pause may be, on the thread and at a socket. It is
+/// more than [`MORE_WORK`], because the machine that tests run on has other work too.
+const MORE_WAIT: std::time::Duration = std::time::Duration::from_millis(6);
+
+/// One turn of a thread's loop: when it ended, how long it took, and how much of that the thread
+/// was at work, which other programs on the machine do not change much.
+#[derive(Clone, Copy)]
+struct Turn {
+    at: std::time::Instant,
+    took: std::time::Duration,
+    worked: std::time::Duration,
+}
+
+type Turns = Arc<std::sync::Mutex<Vec<Turn>>>;
+
+/// The processor time that this thread has used.
+fn work_of_this_thread() -> std::time::Duration {
+    let mut time = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    // SAFETY: `time` is a valid place for the answer, and the clock is one of every Linux.
+    let done = unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut time) };
+    assert_eq!(done, 0);
+    std::time::Duration::new(time.tv_sec as u64, time.tv_nsec as u32)
+}
+
+/// From now on, note every turn of the thread that answers this.
+async fn watch_this_thread(turns: web::Data<Turns>) -> &'static str {
+    actix_web::rt::spawn(async move {
+        let mut was = (std::time::Instant::now(), work_of_this_thread());
+        loop {
+            actix_web::rt::time::sleep(std::time::Duration::from_millis(1)).await;
+            let now = (std::time::Instant::now(), work_of_this_thread());
+            let turn = Turn {
+                at: now.0,
+                took: now.0 - was.0,
+                worked: now.1 - was.1,
+            };
+            turns.lock().unwrap().push(turn);
+            was = now;
+        }
+    });
+    "watching"
+}
+
+/// What was measured in one part of the test, in milliseconds.
+#[derive(Debug)]
+struct Pauses {
+    /// The longest piece of work of the room's thread.
+    most_work: f64,
+    /// Its longest pause, which any other program on the machine can stretch. For whoever reads the
+    /// numbers.
+    #[allow(dead_code, reason = "printed, and not judged")]
+    longest: f64,
+    /// The median of every second's longest pause.
+    usual: f64,
+    /// The median of every second's longest wait for a pose, at the socket of a Viewer.
+    usual_at_socket: f64,
+}
+
+/// The median of the longest of every second since `start`.
+fn usual(start: std::time::Instant, spans: &[(std::time::Instant, std::time::Duration)]) -> f64 {
+    let mut longest = BTreeMap::<u64, std::time::Duration>::new();
+    for (at, took) in spans {
+        let second = longest.entry((*at - start).as_secs()).or_default();
+        *second = (*second).max(*took);
+    }
+    let mut longest: Vec<_> = longest.into_values().collect();
+    longest.sort();
+    longest[longest.len() / 2].as_secs_f64() * 1e3
+}
+
+/// The same key for the sockets of `presence_client`.
+fn pair_of(keys: &Keys) -> secp256k1::Keypair {
+    let secret = keys.secret_key().to_secret_bytes();
+    secp256k1::Keypair::from_seckey_slice(secp256k1::SECP256K1, &secret).unwrap()
+}
+
+/// T29, on a real server with the server's own rule and a vault of thousands of pages: a question
+/// that is shown does not hold up the thread that sends everybody's poses, so nobody can tell by
+/// the times of the poses that there is one. Nor does an identifier of nothing, which anybody can
+/// show.
+///
+/// Room, sockets and look share one thread here, as they do in the server. Not covered: a release
+/// build, a network, a headset that is worn, and a corpus on GitHub or on a slow disk.
+#[actix_web::test]
+async fn a_question_does_not_hold_up_the_room() {
+    use futures::{SinkExt, StreamExt};
+    use presence_client::{enter, Entry, DEMO_ROOM};
+    use tokio_tungstenite::tungstenite::Message as Frame;
+    use visionclaw_server::handlers::presence_handler::{
+        new_seen_nonce_cache, ws_presence, PresenceHandlerState,
+    };
+    use visionclaw_server::services::node_sight::NoSight;
+    use visionclaw_server::services::nostr_identity_verifier::NostrIdentityVerifier;
+    use visionclaw_xr_presence::{wire, AvatarId, PoseFrame, Transform};
+
+    let names: Vec<String> = (0..MANY_PAGES).map(|n| format!("Page {n}")).collect();
+    let text = public("Page", &"A line of a page that is made up.\n".repeat(20));
+    let files: Vec<(&str, &str)> = names.iter().map(|n| (n.as_str(), text.as_str())).collect();
+    let w = World::new(&files).await;
+    let generators: String = (0..200)
+        .map(|n| {
+            format!(
+                "  - did: did:nostr:{n:064x}\n    label: agent {n}\n    kind: agent\n    principal: did:nostr:{}\n",
+                hex(&w.admin)
+            )
+        })
+        .collect();
+    std::fs::create_dir_all(w.dir.path().join("ontology")).unwrap();
+    let roster = w.dir.path().join("ontology/attribution.yaml");
+    std::fs::write(roster, format!("generators:\n{generators}")).unwrap();
+    let question = link("Page 1", "Page 2");
+    let id = id_of(&question);
+    w.load(&bundle(
+        "g1",
+        true,
+        vec![found(question, Evidence::default())],
+    ))
+    .await;
+
+    let settings = PresenceRoomSettings::from_values(None, None, None);
+    let rooms = web::Data::new(PresenceHandlerState {
+        registry: w.present.clone(),
+        identity_verifier: Arc::new(NostrIdentityVerifier::new()),
+        seen_nonces: new_seen_nonce_cache(),
+        max_members_per_room: settings.max_members_per_room,
+        admission: Arc::new(ConfiguredRoomAdmission::new(settings, Some(roles().await))),
+        node_sight: Arc::new(NoSight),
+        question_sight: Some(w.state.clone().into_inner()),
+    });
+    let turns = web::Data::new(Turns::default());
+    let seen_by_thread = turns.clone();
+    let server = actix_web::HttpServer::new(move || {
+        App::new()
+            .app_data(rooms.clone())
+            .app_data(seen_by_thread.clone())
+            .route("/watch", web::get().to(watch_this_thread))
+            .route("/ws/presence", web::get().to(ws_presence))
+    })
+    .workers(1)
+    .bind("127.0.0.1:0")
+    .unwrap();
+    let address = server.addrs()[0];
+    actix_web::rt::spawn(server.run());
+    let watching = reqwest::get(format!("http://{address}/watch")).await;
+    assert!(watching.unwrap().status().is_success());
+
+    let url = format!("ws://{address}/ws/presence");
+    let headset = async |keys: &Keys| match enter(&url, DEMO_ROOM, &pair_of(keys)).await {
+        Entry::Joined(socket, _) => socket.split(),
+        refused => panic!("may enter: {refused:?}"),
+    };
+    // What arrives at a headset: when each pose does, and the texts.
+    type Heard = Arc<std::sync::Mutex<(Vec<std::time::Instant>, Vec<String>)>>;
+    let listen = |mut from: futures::stream::SplitStream<Box<presence_client::Socket>>| {
+        let heard = Heard::default();
+        let into = heard.clone();
+        actix_web::rt::spawn(async move {
+            while let Some(Ok(frame)) = from.next().await {
+                match frame {
+                    Frame::Binary(_) => into.lock().unwrap().0.push(std::time::Instant::now()),
+                    Frame::Text(text) => into.lock().unwrap().1.push(text),
+                    _ => {}
+                }
+            }
+        });
+        heard
+    };
+    let (mut shower, from) = headset(&w.editor).await;
+    listen(from);
+    let (mut told, from) = headset(&w.admin).await;
+    let told_heard = listen(from);
+    let says = |candidate: Option<&str>| {
+        let state = json!({ "type": "participant_state", "candidate": candidate });
+        Frame::Text(state.to_string())
+    };
+    told.send(says(None)).await.unwrap();
+    let (mut viewer, from) = headset(&someone(UserRole::Viewer).await).await;
+    let outsider = listen(from);
+    viewer.send(says(None)).await.unwrap();
+    let mover = someone(UserRole::Viewer).await;
+    let (mut poses, from) = headset(&mover).await;
+    listen(from);
+    let room = RoomId::parse(DEMO_ROOM).unwrap();
+    actix_web::rt::spawn(async move {
+        let who = AvatarId::from_did(&did(&mover));
+        let every = std::time::Duration::from_micros(1_000_000 / POSES_A_SECOND);
+        let mut clock = actix_web::rt::time::interval(every);
+        clock.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        for n in 1.. {
+            clock.tick().await;
+            let pose = PoseFrame {
+                timestamp_us: n * 1_000_000 / POSES_A_SECOND,
+                head: Transform {
+                    position: [0.5, 1.6, -0.3],
+                    rotation: [0.0, 0.0, 0.0, 1.0],
+                },
+                left_hand: None,
+                right_hand: None,
+            };
+            let bytes = wire::encode(&pose, &room, &who).unwrap();
+            if poses.send(Frame::Binary(bytes.to_vec())).await.is_err() {
+                return;
+            }
+        }
+    });
+
+    let measure = async || {
+        // What was said just before has been heard, and is part of it.
+        let start = std::time::Instant::now();
+        actix_web::rt::time::sleep(MEASURED).await;
+        let turns: Vec<Turn> = turns.lock().unwrap().clone();
+        let turns: Vec<Turn> = turns.into_iter().filter(|turn| turn.at >= start).collect();
+        let arrived = outsider.lock().unwrap().0.clone();
+        let waits: Vec<_> = arrived
+            .windows(2)
+            .filter(|pair| pair[0] >= start)
+            .map(|pair| (pair[1], pair[1] - pair[0]))
+            .collect();
+        assert!(waits.len() > 100, "poses arrive: {}", waits.len());
+        let ms = |of: fn(&Turn) -> std::time::Duration| {
+            turns.iter().map(of).max().unwrap().as_secs_f64() * 1e3
+        };
+        let pauses: Vec<_> = turns.iter().map(|turn| (turn.at, turn.took)).collect();
+        Pauses {
+            most_work: ms(|turn| turn.worked),
+            longest: ms(|turn| turn.took),
+            usual: usual(start, &pauses),
+            usual_at_socket: usual(start, &waits),
+        }
+    };
+    actix_web::rt::time::sleep(ROUND).await;
+    let without = measure().await;
+    let told_of_it = |heard: &Heard| heard.lock().unwrap().1.iter().any(|t| t.contains(&id));
+    let outsiders_texts = outsider.lock().unwrap().1.clone();
+    // The first look also lists the corpus.
+    shower.send(says(Some(&id))).await.unwrap();
+    let with = measure().await;
+    assert!(told_of_it(&told_heard), "an Editor is told of it");
+    shower.send(says(None)).await.unwrap();
+    actix_web::rt::time::sleep(ROUND).await;
+    let nothing = id_of(&link("Page 3", "Page 4"));
+    viewer.send(says(Some(&nothing))).await.unwrap();
+    let of_nothing = measure().await;
+    println!("no question:         {without:?}");
+    println!("a question:          {with:?}");
+    println!("a Viewer's nothing:  {of_nothing:?}");
+
+    assert_eq!(
+        outsider.lock().unwrap().1,
+        outsiders_texts,
+        "the same bytes"
+    );
+    for (what, pauses) in [("a question", &with), ("of nothing", &of_nothing)] {
+        let more = |now: f64, before: f64| now - before;
+        let work = more(pauses.most_work, without.most_work);
+        assert!(work < MORE_WORK.as_secs_f64() * 1e3, "{what}: {work} ms");
+        let wait = MORE_WAIT.as_secs_f64() * 1e3;
+        let pause = more(pauses.usual, without.usual);
+        assert!(pause < wait, "{what}: {pause} ms");
+        let at_socket = more(pauses.usual_at_socket, without.usual_at_socket);
+        assert!(at_socket < wait, "{what}: {at_socket} ms at a socket");
+    }
+}
+
+/// Set for the process that [`the_log_does_not_tell_that_a_question_is_shown`] starts.
+const OWN_LOG: &str = "CO_ANALYSIS_TEST_OWN_LOG";
+
+/// What the graph of a test says by itself some time after it was loaded, whoever is in a room.
+const OF_THE_GRAPH: [&str; 2] = ["Auto-community: GPU manager", "no engine frame after"];
+
+/// Every line of a log, without its time.
+#[derive(Clone, Default)]
+struct Lines(Arc<std::sync::Mutex<Vec<u8>>>);
+
+impl std::io::Write for Lines {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl Lines {
+    fn take(&self) -> BTreeSet<String> {
+        let text = std::mem::take(&mut *self.0.lock().unwrap());
+        let text = String::from_utf8(text).unwrap();
+        let by_itself = |line: &&str| OF_THE_GRAPH.iter().any(|said| line.contains(said));
+        let lines = text.lines().filter(|line| !by_itself(line));
+        lines.map(str::to_string).collect()
+    }
+}
+
+/// T29: whoever reads the log does not learn from it that a question is shown. In a process of its
+/// own, because a log is of the whole process, and other tests write to it too.
+#[actix_web::test]
+async fn the_log_does_not_tell_that_a_question_is_shown() {
+    if std::env::var_os(OWN_LOG).is_none() {
+        let name = "the_log_does_not_tell_that_a_question_is_shown";
+        let own = tokio::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", name, "--nocapture"])
+            .env(OWN_LOG, "1")
+            .output();
+        let own = own.await.unwrap();
+        let said = |of: &[u8]| String::from_utf8_lossy(of).into_owned();
+        assert!(
+            own.status.success(),
+            "{}{}",
+            said(&own.stdout),
+            said(&own.stderr)
+        );
+        assert!(
+            said(&own.stdout).contains("1 passed"),
+            "{}",
+            said(&own.stdout)
+        );
+        return;
+    }
+    let lines = Lines::default();
+    let into = lines.clone();
+    // As the server sets it up, with the lines of `log`, and more of this server's own.
+    tracing_subscriber::fmt()
+        .with_env_filter("info,visionclaw_server=debug")
+        .without_time()
+        .with_ansi(false)
+        .with_writer(move || into.clone())
+        .init();
+    let w = world().await;
+    let (id, candidate) = kettle();
+    w.load(&bundle("g1", true, vec![candidate])).await;
+    let shower = w.enter(OPEN_ROOM, &w.editor).await;
+    let told = w.enter(OPEN_ROOM, &w.admin).await;
+    let viewer = w.enter(OPEN_ROOM, &someone(UserRole::Viewer).await).await;
+    // Three looks, and the listing before the first.
+    let looks = std::time::Duration::from_secs(3);
+    let listen = async || {
+        actix_web::rt::time::sleep(looks).await;
+        lines.take()
+    };
+    listen().await;
+    let without = listen().await;
+    shower.shows(Some(&id)).await;
+    let with = listen().await;
+    assert!(told.told().iter().any(|text| text.contains(&id)));
+    shower.shows(None).await;
+    viewer.shows(Some(&id_of(&link("Tray", "Spoon")))).await;
+    let of_nothing = listen().await;
+    assert_eq!(with, without);
+    assert_eq!(of_nothing, without);
+    // The same listing by anybody else is logged, so it would have been heard.
+    let source = LocalDirectorySource::new(w.dir.path(), vec!["knowledge".into()]);
+    source.list_pages().await.unwrap();
+    let control = lines.take();
+    assert!(
+        control.iter().any(|line| line.contains("Vault source")),
+        "{control:?}"
+    );
 }

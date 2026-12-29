@@ -122,13 +122,13 @@ impl Roster {
     /// The questions people here show the room, and everybody who might be told of them. `None` if
     /// there is no such question.
     pub(super) fn questions(&self) -> Option<QuestionLook> {
-        let shown = self
-            .seats
-            .values()
-            .filter_map(|o| o.state.candidate.clone());
-        let questions: BTreeSet<String> = shown.collect();
-        (!questions.is_empty()).then(|| QuestionLook {
-            questions,
+        let shown = self.seats.iter().filter_map(|(seat, occupant)| {
+            let question = occupant.state.candidate.clone()?;
+            Some((seat.key(), question))
+        });
+        let shown: BTreeSet<_> = shown.collect();
+        (!shown.is_empty()).then(|| QuestionLook {
+            shown,
             keys: self.seats.keys().map(Seat::key).collect(),
         })
     }

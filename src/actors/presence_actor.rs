@@ -58,7 +58,8 @@ const PARTICIPANTS_INTERVAL: Duration = Duration::from_millis(200);
 /// How long an answer about who may see a node is good for. It is also how long a node that has
 /// just been made private may still be named to others.
 const SIGHT_AGE: Duration = Duration::from_secs(1);
-/// How long that question may take. Without an answer every node is hidden.
+/// How long that question may take, and the one who may see a co-analysis question. Without an
+/// answer every node is hidden, and every such question.
 const SIGHT_TIMEOUT: Duration = Duration::from_secs(2);
 const VIOLATION_WINDOW: Duration = Duration::from_secs(1);
 const VIOLATION_KICK_THRESHOLD: usize = 10;
@@ -412,6 +413,7 @@ struct QuestionsLookedUp {
     access: QuestionAccess,
     asked: QuestionLook,
     at: Option<Instant>,
+    /// A look is under way, since `at`. There is never another beside it.
     looking: bool,
 }
 
@@ -863,31 +865,41 @@ impl PresenceActor {
     }
 
     /// Ask who may be told of the questions people here have open, if there is a new one, somebody
-    /// has come or gone, or the last answer is old.
+    /// has come or gone, or the last answer is old. While there is none, nothing is asked.
     ///
     /// The answer is only kept. It goes out with the next round, which comes when it would have
     /// come anyway: were it sent at once, whatever else had changed would reach the others early,
     /// and somebody who is not told of a question could tell by that when one was opened.
+    ///
+    /// A look that takes longer than [`SIGHT_TIMEOUT`] hides every question, and is not broken off:
+    /// its answer counts when it comes. Begun anew each time, it might never have one.
     fn refresh_questions(&mut self, ctx: &mut Context<Self>) {
         let (Some(sight), Some(asked)) = (&self.question_sight, self.roster.questions()) else {
             self.questions.access.clear();
             self.questions.asked = QuestionLook::default();
             return;
         };
-        let known = asked == self.questions.asked
-            && self.questions.at.is_some_and(|at| at.elapsed() < SIGHT_AGE);
-        if known || self.questions.looking {
+        let age = self.questions.at.map(|at| at.elapsed());
+        if self.questions.looking {
+            if age.is_some_and(|age| age >= SIGHT_TIMEOUT) {
+                self.questions.access.clear();
+            }
+            return;
+        }
+        if asked == self.questions.asked && age.is_some_and(|age| age < SIGHT_AGE) {
             return;
         }
         self.questions.looking = true;
         self.questions.at = Some(Instant::now());
         self.questions.asked = asked.clone();
-        let sight = sight.clone();
-        let look = async move { tokio::time::timeout(SIGHT_TIMEOUT, sight.look(asked)).await };
-        ctx.spawn(look.into_actor(self).map(|answer, act, _| {
+        let look = sight.clone().look(asked.clone());
+        ctx.spawn(look.into_actor(self).map(move |answer, act, _| {
             act.questions.looking = false;
             // No log line: it would tell that somebody has a question open.
-            act.questions.access = answer.unwrap_or_default();
+            // Nor is an answer kept that nobody waits for any more: it might be used much later.
+            if act.questions.asked == asked {
+                act.questions.access = answer;
+            }
         }));
     }
 }
