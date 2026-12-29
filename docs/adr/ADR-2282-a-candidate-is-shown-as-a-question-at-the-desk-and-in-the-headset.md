@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: d7b69df4675fd783836ac7d2a767aa9304af250f
+verified_commit: 50a4601c8034f96049ff0a959325dc7128955594
 verified_paths: [client/src/features/co-analysis, xr-client/rust/src/candidates, xr-client/scripts/hud_candidates.gd, xr-client/scripts/candidate_mark.gd]
 relates: [ADR-2110, ADR-2127, ADR-2242, ADR-2260, ADR-2263, ADR-2270, ADR-2275, ADR-2277, ADR-2279, ADR-2281]
 owner: jjohare
@@ -127,3 +127,8 @@ a row on both sides.
 Read again at `d7b69df46` on 29 December 2026, the merge of the two changes above: rooms changed the clients and the server, the five kinds
 changed only `candidateReplies.test.ts` and the shared replies file among the listed files. Read together; neither undoes the other. The
 Godot tests were run on this merged tree before the pull request; their result is given there.
+
+Read again at `50a4601c8` on 29 December 2026: for a missing step, both clients now leave the half that is recorded to the graph, and the
+note at `d43fa6001` and point 5 were corrected with the code. Which half is recorded is told by a link of the evidence with the question's
+relation, in its direction. The client's co-analysis tests and the headset crate's candidate tests have the three cases and were run;
+the mark was not looked at again.
