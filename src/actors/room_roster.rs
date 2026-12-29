@@ -6,13 +6,18 @@
 //! left out, exactly as if nothing were selected. A list is sent only when it differs from the
 //! last one that receiver got, so a selection somebody may not see does not show up as traffic
 //! either.
+//!
+//! A co-analysis question that somebody shows the room (ADR-2282, point 7) goes the same way: its
+//! identifier is in the list only if both of them may see the question. Nothing else about it is
+//! known here, and nothing is ever said of a verdict.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use actix::{Message, Recipient};
 use visionclaw_xr_presence::{Did, HeadPosition, Participant, ParticipantState, Surface};
 
 use crate::services::node_sight::Sight;
+use crate::services::question_sight::{QuestionAccess, QuestionLook};
 
 /// What a room tells somebody in it, for their session to put on the wire.
 #[derive(Message, Debug, Clone, PartialEq)]
@@ -44,6 +49,11 @@ impl Seat {
 
     fn pubkey(&self) -> &str {
         self.did.strip_prefix("did:nostr:").unwrap_or(&self.did)
+    }
+
+    /// As a [`QuestionLook`] has it.
+    fn key(&self) -> String {
+        self.pubkey().to_ascii_lowercase()
     }
 }
 
@@ -109,6 +119,25 @@ impl Roster {
         self.seats.values().flat_map(|o| o.state.nodes()).collect()
     }
 
+    /// The questions people here show the room, and everybody who might be told of them. `None` if
+    /// there is no such question.
+    pub(super) fn questions(&self) -> Option<QuestionLook> {
+        let shown = self
+            .seats
+            .values()
+            .filter_map(|o| o.state.candidate.clone());
+        let questions: BTreeSet<String> = shown.collect();
+        (!questions.is_empty()).then(|| QuestionLook {
+            questions,
+            keys: self.seats.keys().map(Seat::key).collect(),
+        })
+    }
+
+    /// Everybody here, once for each seat.
+    pub(super) fn dids(&self) -> Vec<String> {
+        self.seats.keys().map(|seat| seat.did.clone()).collect()
+    }
+
     /// How many people are here besides `did`, however many seats each has.
     pub(super) fn others(&self, did: &Did) -> usize {
         self.seats
@@ -119,14 +148,14 @@ impl Roster {
             .len()
     }
 
-    /// Send every receiver what has changed for them, going by `sight`.
-    pub(super) fn publish(&mut self, sight: &Sight) {
+    /// Send every receiver what has changed for them, going by `sight` and `access`.
+    pub(super) fn publish(&mut self, sight: &Sight, access: &QuestionAccess) {
         let mut out: Vec<News> = Vec::new();
         for (seat, occupant) in &self.seats {
             if occupant.receiver.is_none() || (!occupant.understands && occupant.sent.is_some()) {
                 continue;
             }
-            let list = self.list_for(seat, sight);
+            let list = self.list_for(seat, sight, access);
             let list = (occupant.sent.as_ref() != Some(&list)).then_some(list);
             let heads = if seat.headset {
                 None
@@ -162,7 +191,13 @@ impl Roster {
         }
     }
 
-    fn list_for(&self, receiver: &Seat, sight: &Sight) -> Vec<Participant> {
+    fn list_for(
+        &self,
+        receiver: &Seat,
+        sight: &Sight,
+        access: &QuestionAccess,
+    ) -> Vec<Participant> {
+        let receiver_key = receiver.key();
         let shown = |node: &u32, holder: &Seat| {
             sight.get(node).is_some_and(|node| {
                 node.is_visible_to(Some(receiver.pubkey()))
@@ -188,6 +223,9 @@ impl Roster {
                     .copied()
                     .filter(|node| shown(node, seat))
                     .collect(),
+                candidate: occupant.state.candidate.clone().filter(|question| {
+                    access.may_see(&receiver_key, question) && access.may_see(&seat.key(), question)
+                }),
             })
             .collect()
     }

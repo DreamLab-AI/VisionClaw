@@ -10,7 +10,8 @@
 //! Client to server, each with its fields under `data`:
 //!
 //! - `roomJoin {room, name?}`: only ever sent because its user asked to join.
-//! - `roomState {selected?, held?}`: what they point at. Ignored without a seat.
+//! - `roomState {selected?, held?, candidate?}`: what they point at, and the co-analysis question
+//!   they show the room, if any (ADR-2282, point 7). Ignored without a seat.
 //! - `roomLeave`
 //!
 //! Server to client, also with their fields under `data`:
@@ -18,7 +19,8 @@
 //! - `roomJoined {room}`, `roomRefused {reason}` (`not_admitted`, `room_full`, `bad_room`,
 //!   `too_soon`, `unavailable`), `roomLeft {reason}` (`left`, `not_admitted`, `replaced`,
 //!   `signed_out`, `unavailable`)
-//! - `roomParticipants {participants}`: everybody else in the room.
+//! - `roomParticipants {participants}`: everybody else in the room. A `candidate` is in it only for
+//!   those who may see that question.
 //! - `roomHeads {heads}`: where headset users' heads are.
 
 use std::time::{Duration, Instant};

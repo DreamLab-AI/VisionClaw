@@ -61,16 +61,21 @@ pub(super) struct CallerCheck {
 }
 
 impl CallerCheck {
-    /// The person behind the key that signed.
-    pub async fn caller(&self, signer: PublicKey) -> Result<Caller, NoCaller> {
+    /// Whom `signer` stands for: the human that a headset is paired with, or else itself.
+    pub async fn person_of(&self, signer: &PublicKey) -> Result<PublicKey, NoCaller> {
         let headsets = self.headsets.as_ref().ok_or(NoCaller::Unreadable)?;
         let paired = headsets.store.human_of(signer.as_str()).await;
-        let paired = paired.map_err(|_| NoCaller::Unreadable)?;
-        let by_headset = paired.is_some();
-        let person = match paired {
-            Some(human) => key(&human).ok_or(NoCaller::Unreadable)?,
-            None => signer,
-        };
+        match paired.map_err(|_| NoCaller::Unreadable)? {
+            Some(human) => key(&human).ok_or(NoCaller::Unreadable),
+            None => Ok(signer.clone()),
+        }
+    }
+
+    /// The person behind the key that signed.
+    pub async fn caller(&self, signer: PublicKey) -> Result<Caller, NoCaller> {
+        let person = self.person_of(&signer).await?;
+        // A key that is paired with itself is the person's own.
+        let by_headset = person != signer;
         let roles = self.roles.as_ref().ok_or(NoCaller::Unreadable)?;
         let role = roles.get(person.as_str()).await;
         let role = role

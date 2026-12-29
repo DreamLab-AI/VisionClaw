@@ -822,6 +822,7 @@ async fn main() -> std::io::Result<()> {
         candidate_corpus,
         visionclaw_server::services::role_store::global_role_store(),
         room_settings.clone(),
+        presence_registry.clone(),
     )
     .map(web::Data::new);
     let presence_handler_state = web::Data::new(PresenceHandlerState {
@@ -838,6 +839,11 @@ async fn main() -> std::io::Result<()> {
         node_sight: std::sync::Arc::new(visionclaw_server::services::node_sight::GraphNodeSight(
             app_state_data.graph_service_addr.clone(),
         )),
+        // ADR-2282, point 7: with co-analysis off no room asks for or passes on a question.
+        question_sight: co_analysis.clone().map(|state| {
+            state.into_inner()
+                as std::sync::Arc<dyn visionclaw_server::services::question_sight::QuestionSight>
+        }),
     });
     info!("[ws-presence] XR presence registry + verifier initialised at /ws/presence");
 

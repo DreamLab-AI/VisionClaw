@@ -34,6 +34,7 @@ async fn honest() -> std::net::SocketAddr {
         max_members_per_room: settings.max_members_per_room,
         admission: Arc::new(ConfiguredRoomAdmission::new(settings, None)),
         node_sight: Arc::new(NoSight),
+        question_sight: None,
     });
     let server = HttpServer::new(move || {
         App::new()

@@ -124,13 +124,17 @@ impl PresentCorpus {
     ) -> (HashMap<PageName, PresentPage>, bool) {
         let mut public = HashMap::new();
         let mut all_read = true;
-        let mut pages = futures::stream::iter(names)
-            .map(|name| async move { (name, self.read(name, listing).await) })
+        // Of its own names: a borrowed one keeps the future from being `Send`, which a room needs.
+        let mut pages = futures::stream::iter(names.iter().cloned())
+            .map(|name| async move {
+                let page = self.read(&name, listing).await;
+                (name, page)
+            })
             .buffer_unordered(FETCHED_AT_ONCE);
         while let Some((name, page)) = pages.next().await {
             match page {
                 Ok(Some(page)) => {
-                    public.insert(name.clone(), page);
+                    public.insert(name, page);
                 }
                 Ok(None) => {}
                 Err(FileUnreadable) => all_read = false,

@@ -28,7 +28,8 @@ pub use agent_presence::{
 pub use delta::{PoseDelta, TransformMask};
 pub use error::{RoomError, SignInError, ValidationError, WireError};
 pub use participants::{
-    clean_name, HeadPosition, HeadsetSays, Participant, ParticipantState, RoomParticipants, Surface,
+    clean_name, is_question_id, HeadPosition, HeadsetSays, Participant, ParticipantState,
+    RoomParticipants, Surface,
 };
 pub use ports::{Broadcaster, IdentityVerifier, RoomAdmission, RoomSignIn};
 pub use room::{AvatarState, PresenceRoom};

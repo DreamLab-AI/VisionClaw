@@ -43,6 +43,7 @@ async fn serve_with(settings: PresenceRoomSettings, roles: Option<Arc<RoleStore>
         max_members_per_room: settings.max_members_per_room,
         admission: Arc::new(ConfiguredRoomAdmission::new(settings, roles)),
         node_sight: Arc::new(NoSight),
+        question_sight: None,
     });
     let server = HttpServer::new(move || {
         App::new()

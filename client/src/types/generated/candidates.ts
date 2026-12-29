@@ -85,7 +85,7 @@ export const CANDIDATE_REFUSAL_WORDING: Readonly<Record<CandidateRefusalCode, st
   "body-not-signed": "The request must be signed together with its body.",
   "admin-only": "Only an administrator can do this.",
   "own-key-only": "This needs your own key. A headset cannot do it for you; use the desktop page.",
-  "not-in-room": "You are not on the list of this room.",
+  "not-in-room": "The server does not have you in this room now, so your verdict was not stored.",
   "not-worth-pursuing": "A proposal can be drafted once your own verdict is “worth pursuing”.",
   "too-large": "The request is too large.",
   "not-understood": "The request was not understood.",
@@ -119,6 +119,19 @@ export const CANDIDATE_CONFLICT_WORDING: Readonly<Record<CandidateConflictCode, 
   "basis-changed": "The evidence for this question has changed since you opened it, so your verdict was not stored. This is the question as it is now. Read it again before you give a verdict.",
   "already-given": "You have already given your first verdict on this question, perhaps in another window or in a headset. It was kept, and the one you have just chosen was not stored.",
   "nothing-to-revise": "You have no verdict on this question any more, so there was nothing to revise. Nothing was stored.",
+};
+
+export type CandidateRoomCode = "show" | "stop" | "show-means" | "shown" | "they-show" | "they-same" | "open-theirs" | "recorded";
+
+export const CANDIDATE_ROOM_WORDING: Readonly<Record<CandidateRoomCode, string>> = {
+  "show": "Show in the room",
+  "stop": "Stop showing it",
+  "show-means": "Editors in this room are told that you have this question open, if they may see it. They are not told your verdict.",
+  "shown": "You are showing the room that you have this question open. Your verdict is not shown.",
+  "they-show": "{who} has a question open in the room.",
+  "they-same": "{who} has this question open too.",
+  "open-theirs": "Open the room’s question",
+  "recorded": "You are in a shared room, so your verdict is recorded as given in a room.",
 };
 
 /** Beside everything from a made-up corpus. */

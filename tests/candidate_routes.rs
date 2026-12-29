@@ -22,6 +22,9 @@ use visionclaw_candidate::*;
 use visionclaw_domain::models::{graph::GraphData, node::Node};
 use visionclaw_server::actors::graph_service_supervisor::GraphServiceSupervisor;
 use visionclaw_server::actors::messages::ReloadGraphFromDatabase;
+use visionclaw_server::actors::presence_actor::{
+    JoinDesk, LeaveDesk, PresenceActor, RoomView, SessionId, SetParticipantState,
+};
 use visionclaw_server::adapters::sqlite_candidate_repository::CANDIDATES_DB;
 use visionclaw_server::adapters::sqlite_settings_repository::SqliteSettingsRepository;
 use visionclaw_server::adapters::{
@@ -29,17 +32,20 @@ use visionclaw_server::adapters::{
 };
 use visionclaw_server::handlers::candidate_handler::{CoAnalysis, CoAnalysisParts};
 use visionclaw_server::handlers::graph_export_handler::GraphExportHandler;
+use visionclaw_server::handlers::presence_handler::{new_room_registry, PresenceRoomRegistry};
 use visionclaw_server::middleware::SignedBody;
 use visionclaw_server::models::rbac::UserRole;
 use visionclaw_server::ports::knowledge_graph_repository::KnowledgeGraphRepository;
 use visionclaw_server::services::corpus_source::LocalDirectorySource;
 use visionclaw_server::services::headset_signer::HeadsetSigner;
 use visionclaw_server::services::nostr_service::NostrService;
+use visionclaw_server::services::question_sight::{QuestionLook, QuestionSight};
 use visionclaw_server::services::role_store::{set_global_role_store, CallerAuthority, RoleStore};
 use visionclaw_server::services::room_admission::{ConfiguredRoomAdmission, PresenceRoomSettings};
 use visionclaw_server::utils::auth::nip98_request_url;
 use visionclaw_server::utils::nip98::{build_auth_header, generate_nip98_token, Nip98Config};
 use visionclaw_server::{api_routes, handlers};
+use visionclaw_xr_presence::{Did, ParticipantState, RoomId, Surface};
 
 /// In every field of a finding that can hold a text, and nowhere else.
 const CANARY: &str = "planted-canary";
@@ -296,6 +302,7 @@ struct World {
     pages: Arc<OxigraphGraphRepository>,
     export: web::Data<GraphExportHandler>,
     state: web::Data<CoAnalysis>,
+    present: PresenceRoomRegistry,
     store: Arc<SqliteCandidateRepository>,
     record: Arc<SqliteSettingsRepository>,
     nostr: web::Data<NostrService>,
@@ -318,11 +325,14 @@ impl World {
         let shares = SqliteShareRepository::open(&dir.path().join("shares.sqlite3")).await;
         let export = GraphExportHandler::new(dir.path().into(), Arc::new(shares.unwrap()));
         let server = someone(UserRole::Editor).await;
-        let (state, store, record) = state(dir.path(), graph.clone(), &server).await;
+        let present = new_room_registry();
+        let (state, store, record) =
+            state(dir.path(), graph.clone(), &server, present.clone()).await;
         // As after the first sync.
         store.mark_checked();
         let world = Self {
             state: web::Data::new(state),
+            present,
             store,
             record,
             graph,
@@ -452,6 +462,46 @@ impl World {
         self.sql("headset-signer.sqlite3", &row);
     }
 
+    /// The room `id`, with the server's own rule for who is told of a question.
+    fn room(&self, id: &str) -> actix::Addr<PresenceActor> {
+        let start = || {
+            PresenceActor::new(RoomId::parse(id).unwrap())
+                .with_question_sight(Some(self.state.clone().into_inner()))
+                .start()
+        };
+        self.present.entry(id.into()).or_insert_with(start).clone()
+    }
+
+    /// Whoever holds `keys` sits down in the room `id`.
+    async fn enter(&self, id: &str, keys: &Keys) -> Seat {
+        let told = Told::default();
+        let desk = JoinDesk {
+            did: did(keys),
+            name: "Ada".into(),
+            receiver: Listener(told.clone()).start().recipient(),
+        };
+        let room = self.room(id);
+        let session = room.send(desk).await.unwrap().unwrap();
+        Seat {
+            did: did(keys),
+            room,
+            session,
+            told,
+        }
+    }
+
+    /// Which of `who` the room may tell of the question `id`.
+    async fn told_of(&self, id: &str, who: &[&Keys]) -> Vec<bool> {
+        let asked = QuestionLook {
+            questions: [id.to_string()].into(),
+            keys: who.iter().map(|keys| hex(keys)).collect(),
+        };
+        let access = self.state.look(asked).await;
+        who.iter()
+            .map(|keys| access.may_see(&hex(keys), id))
+            .collect()
+    }
+
     async fn load(&self, bundle: &Bundle) {
         let text = bundle.to_json().unwrap();
         let how = ("POST", "/api/candidates/runs");
@@ -483,11 +533,75 @@ impl World {
     }
 }
 
+fn did(keys: &Keys) -> Did {
+    Did::parse(format!("did:nostr:{}", hex(keys))).unwrap()
+}
+
+/// The lists that a room has sent somebody.
+type Told = Arc<std::sync::Mutex<Vec<String>>>;
+
+struct Listener(Told);
+
+impl Actor for Listener {
+    type Context = actix::Context<Self>;
+}
+
+impl actix::Handler<RoomView> for Listener {
+    type Result = ();
+
+    fn handle(&mut self, view: RoomView, _: &mut Self::Context) {
+        if let RoomView::Participants(people) = view {
+            let text = serde_json::to_string(&people).unwrap();
+            self.0.lock().unwrap().push(text);
+        }
+    }
+}
+
+/// Somebody in a room.
+struct Seat {
+    did: Did,
+    room: actix::Addr<PresenceActor>,
+    session: SessionId,
+    told: Told,
+}
+
+/// Longer than a room takes to look and to tell.
+const ROUND: std::time::Duration = std::time::Duration::from_millis(900);
+
+impl Seat {
+    async fn shows(&self, question: Option<&str>) {
+        let says = SetParticipantState {
+            did: self.did.clone(),
+            surface: Surface::Desk,
+            session: self.session,
+            state: ParticipantState {
+                candidate: question.map(Into::into),
+                ..Default::default()
+            },
+        };
+        self.room.send(says).await.unwrap();
+        actix_web::rt::time::sleep(ROUND).await;
+    }
+
+    async fn leaves(self) {
+        let leave = LeaveDesk {
+            did: self.did,
+            session: self.session,
+        };
+        self.room.send(leave).await.unwrap();
+    }
+
+    fn told(&self) -> Vec<String> {
+        self.told.lock().unwrap().clone()
+    }
+}
+
 /// The state of the routes over the files in `dir`.
 async fn state(
     dir: &std::path::Path,
     graph: actix::Addr<GraphServiceSupervisor>,
     server: &Keys,
+    present: PresenceRoomRegistry,
 ) -> (
     CoAnalysis,
     Arc<SqliteCandidateRepository>,
@@ -508,6 +622,7 @@ async fn state(
         roles: Some(roles().await),
         headsets: Some(Arc::new(HeadsetSigner::open(dir).await.unwrap())),
         rooms: ConfiguredRoomAdmission::new(rooms, Some(roles().await)),
+        present,
         server_key: Some(hex(server)),
     });
     (state, store, record)
@@ -887,20 +1002,151 @@ async fn the_body_must_be_signed_and_understood() {
             (StatusCode::NOT_FOUND, "")
         );
     }
+}
 
-    let mut in_room = good.clone();
-    in_room["room"] = json!(PRIVATE_ROOM);
-    let refused = w.judge(&id, &w.editor, in_room.clone()).await;
-    refused.is(403, "not-in-room");
-    in_room["room"] = json!(OPEN_ROOM);
-    let given = w.judge(&id, &w.editor, in_room).await;
-    assert_eq!(
-        given.json()["verdicts"][0]["inRoom"],
-        true,
-        "{}",
-        given.text
-    );
+/// A verdict names a room only if its author is in that room, and the reply does not name it.
+#[actix_web::test]
+async fn a_verdict_says_it_was_given_in_a_room_only_of_somebody_who_is_there() {
+    let w = world().await;
+    let (id, candidate) = kettle();
+    w.load(&bundle("g1", true, vec![candidate])).await;
+    let seen = w.get(&format!("/api/candidates/{id}"), &w.editor).await;
+    let body = |room: &str, revision: bool| {
+        json!({
+            "verdict": "wrong", "basis": seen.json()["basis"], "room": room, "revision": revision,
+        })
+    };
+    let refused = |reply: Reply| reply.is(403, "not-in-room");
+
+    // No such room, somebody else's, another one, and one just left.
+    let shouted = OPEN_ROOM.to_uppercase();
+    refused(w.judge(&id, &w.editor, body(OPEN_ROOM, false)).await);
+    let other = w.enter(OPEN_ROOM, &w.admin).await;
+    refused(w.judge(&id, &w.editor, body(OPEN_ROOM, false)).await);
+    let own = w.enter(OPEN_ROOM, &w.editor).await;
+    refused(w.judge(&id, &w.editor, body(PRIVATE_ROOM, false)).await);
+    let reply = w.judge(&id, &w.editor, body(&shouted, false)).await;
+    reply.is(422, "not-understood");
+    own.leaves().await;
+    refused(w.judge(&id, &w.editor, body(OPEN_ROOM, false)).await);
+    // In a private room whose list has nobody on it any more.
+    let _put_out_soon = w.enter(PRIVATE_ROOM, &w.editor).await;
+    refused(w.judge(&id, &w.editor, body(PRIVATE_ROOM, false)).await);
+    let still = w.get(&format!("/api/candidates/{id}"), &w.editor).await;
+    assert_eq!(still.json()["view"], "blind", "nothing was stored");
+
+    let _own = w.enter(OPEN_ROOM, &w.editor).await;
+    let given = w.judge(&id, &w.editor, body(OPEN_ROOM, false)).await;
+    let first = &given.json()["verdicts"][0];
+    assert_eq!(first["inRoom"], true, "{}", given.text);
     assert!(!given.text.contains(OPEN_ROOM));
+
+    // A headset is in the room with its own key, and that stands for its person.
+    let wearer = someone(UserRole::Editor).await;
+    let headset = w.headset_of(&wearer).await;
+    let roles = roles().await;
+    let device = hex(&headset);
+    roles.set(&device, UserRole::Viewer, None).await.unwrap();
+    refused(w.judge(&id, &headset, body(OPEN_ROOM, false)).await);
+    let _worn = w.enter(OPEN_ROOM, &headset).await;
+    let given = w.judge(&id, &headset, body(OPEN_ROOM, false)).await;
+    let verdicts = given.json()["verdicts"].clone();
+    let own = verdicts
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|v| v["own"] == true);
+    assert_eq!(own.unwrap()["inRoom"], true, "{}", given.text);
+    drop(other);
+}
+
+/// T29 with the server's own rule: a room may tell Editors, and the headsets paired with them, of a
+/// question that everybody may see who has not judged it.
+#[actix_web::test]
+async fn a_room_may_tell_only_editors_of_only_what_anybody_may_be_asked() {
+    let w = world().await;
+    let (id, candidate) = kettle();
+    let ben = someone(UserRole::Editor).await;
+    let viewer = someone(UserRole::Viewer).await;
+    let stranger = Keys::generate();
+    let headset = w.headset_of(&ben).await;
+    let viewers_headset = w.headset_of(&viewer).await;
+    let who = [
+        &w.editor,
+        &w.admin,
+        &ben,
+        &headset,
+        &viewer,
+        &stranger,
+        &viewers_headset,
+        &w.server,
+    ];
+    let editors = [true, true, true, true, false, false, false, false];
+    let nobody = [false; 8];
+
+    assert_eq!(w.told_of(&id, &who).await, nobody, "not found by a run");
+    w.load(&bundle("g1", true, vec![candidate.clone()])).await;
+    assert_eq!(w.told_of(&id, &who).await, editors);
+    for other in [CANARY, "", id_of(&link("Tray", "Spoon")).as_str()] {
+        assert_eq!(w.told_of(other, &who).await, nobody, "{other}");
+    }
+
+    // A page of it turns private.
+    let path = w.dir.path().join("knowledge/Teapot.md");
+    let was = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(&path, was.replace("public: true", "public: false")).unwrap();
+    assert_eq!(w.told_of(&id, &who).await, nobody);
+    std::fs::write(&path, was).unwrap();
+    assert_eq!(w.told_of(&id, &who).await, editors);
+
+    // The newest run does not find it. Whoever has judged it goes on seeing it, so to pass it on
+    // would tell that its holder has given a verdict, and be refused to those who have not.
+    let given = w.read_and_judge(&id, &w.editor, "wrong", false).await;
+    assert_eq!(given.status, 200, "{}", given.text);
+    assert_eq!(w.told_of(&id, &who).await, editors);
+    let other = found(link("Tray", "Spoon"), Evidence::default());
+    w.load(&bundle("g2", true, vec![other])).await;
+    let mine = w.get(&format!("/api/candidates/{id}"), &w.editor).await;
+    assert_eq!(mine.status, 200, "{}", mine.text);
+    assert_eq!(w.told_of(&id, &who).await, nobody);
+}
+
+/// T29: nothing of a verdict goes through a room, neither what it is nor that there is one.
+#[actix_web::test]
+async fn a_verdict_leaves_no_trace_in_the_room() {
+    let w = world().await;
+    let (id, candidate) = kettle();
+    w.load(&bundle("g1", true, vec![candidate])).await;
+    let viewer = someone(UserRole::Viewer).await;
+    let holder = w.enter(OPEN_ROOM, &w.editor).await;
+    let editor = w.enter(OPEN_ROOM, &w.admin).await;
+    let outsider = w.enter(OPEN_ROOM, &viewer).await;
+    actix_web::rt::time::sleep(ROUND).await;
+    let before = outsider.told();
+    holder.shows(Some(&id)).await;
+    let told = editor.told();
+    assert!(told.last().unwrap().contains(&id), "{told:?}");
+
+    let seen = w.get(&format!("/api/candidates/{id}"), &w.editor).await;
+    let body = json!({
+        "verdict": "wrong", "basis": seen.json()["basis"], "room": OPEN_ROOM,
+    });
+    let given = w.judge(&id, &w.editor, body).await;
+    assert!(given.text.contains(CANARY), "{}", given.text);
+    let revised = w
+        .read_and_judge(&id, &w.editor, "worth-pursuing", true)
+        .await;
+    assert_eq!(revised.status, 200, "{}", revised.text);
+    actix_web::rt::time::sleep(2 * ROUND).await;
+    assert_eq!(editor.told(), told, "not one frame more");
+    assert!(!told.concat().contains(CANARY));
+    assert_eq!(outsider.told(), before);
+
+    // The question is closed, and the room is told that.
+    holder.shows(None).await;
+    let last = editor.told().pop().unwrap();
+    assert!(!last.contains("candidate"), "{last}");
+    assert_eq!(outsider.told(), before);
 }
 
 #[actix_web::test]
@@ -1116,7 +1362,7 @@ async fn while_the_server_cannot_tell_it_says_nothing() {
         ctx.stop();
         GraphServiceSupervisor::new(pages, client.start())
     });
-    let (state, store, _) = state(w.dir.path(), stopped, &w.server).await;
+    let (state, store, _) = state(w.dir.path(), stopped, &w.server, w.present.clone()).await;
     store.mark_checked();
     w.state = web::Data::new(state);
     unavailable(&w, &id).await;
@@ -1129,7 +1375,8 @@ async fn before_the_first_sync_has_finished_every_route_says_it_cannot_tell() {
     let mut w = world().await;
     let (id, candidate) = kettle();
     w.load(&bundle("g1", true, vec![candidate])).await;
-    let (state, store, _) = state(w.dir.path(), w.graph.clone(), &w.server).await;
+    let (state, store, _) =
+        state(w.dir.path(), w.graph.clone(), &w.server, w.present.clone()).await;
     w.state = web::Data::new(state);
     let viewer = someone(UserRole::Viewer).await;
     for (method, path) in routes(&id) {
@@ -1353,7 +1600,7 @@ async fn whoever_has_lost_the_role_can_still_erase_their_own_verdicts() {
 
     // Nor does it wait for the first sync, as everything else does.
     w.read_and_judge(&id, &w.editor, "wrong", false).await;
-    let (state, _, _) = state(w.dir.path(), w.graph.clone(), &w.server).await;
+    let (state, _, _) = state(w.dir.path(), w.graph.clone(), &w.server, w.present.clone()).await;
     w.state = web::Data::new(state);
     w.get(&path, &w.editor).await.is(503, "unavailable");
     let reply = w.ask(true, mine, Sign::By(&w.editor), "").await;

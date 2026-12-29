@@ -403,6 +403,7 @@ impl World {
             node_sight: Arc::new(visionclaw_server::services::node_sight::GraphNodeSight(
                 state.graph_service_addr.clone(),
             )),
+            question_sight: None,
         });
         let solid = handlers::init_solid_state().await;
         let graph_export = web::Data::new(handlers::graph_export_handler::GraphExportHandler::new(
