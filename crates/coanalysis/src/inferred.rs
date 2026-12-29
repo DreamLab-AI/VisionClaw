@@ -4,7 +4,8 @@
 //! rechecked here. The items called are `vault::model::Corpus::build`,
 //! `vault::closure::compute`, and the fields `direct_parents`,
 //! `inferred_superclasses` and `inherited_relations` of
-//! `vault::closure::Closure`.
+//! `vault::closure::Closure`; and, for the candidate bundle alone,
+//! `vault::conflicts::analyse` with the kind and subjects of what it finds.
 //!
 //! The closure is the plain transitive `subClassOf` walk, with relations
 //! inherited from ancestors and capped per relation by `vault`. It is **not**
@@ -41,16 +42,41 @@ pub struct Inferred {
     pub inherited_relation_links: usize,
 }
 
-/// Run the closure over the public pages of `vault` only.
-#[must_use]
-pub fn count(vault: &Vault, vocabulary: &Vocabulary, vault_source_commit: &str) -> Inferred {
-    let public = Vault {
+fn public_pages(vault: &Vault, vocabulary: &Vocabulary) -> Vault {
+    Vault {
         root: vault.root.clone(),
         kind: vault.kind,
         pages: vault.public(Some(vocabulary)).cloned().collect(),
         journals: Vec::new(),
         skipped: Vec::new(),
-    };
+    }
+}
+
+/// What `vault conflicts` finds among the public pages of `vault` in the names of
+/// relations: for each contradiction and each circle of `is-a`, the ids of the
+/// pages that it names.
+#[must_use]
+pub fn conflicts(vault: &Vault, vocabulary: &Vocabulary) -> Vec<BTreeSet<String>> {
+    let corpus = vault::model::Corpus::build(&public_pages(vault, vocabulary), vocabulary);
+    let report = vault::conflicts::analyse(&corpus, "low");
+    let of_relations = ["RELATION_CONTRADICTION", "SUBCLASS_CYCLE"];
+    let found = report.conflicts.into_iter();
+    found
+        .filter(|conflict| of_relations.contains(&conflict.kind.as_str()))
+        .map(|conflict| {
+            let named = corpus.records.iter();
+            named
+                .filter(|record| conflict.subjects.contains(&record.iri))
+                .map(|record| record.page_id.clone())
+                .collect()
+        })
+        .collect()
+}
+
+/// Run the closure over the public pages of `vault` only.
+#[must_use]
+pub fn count(vault: &Vault, vocabulary: &Vocabulary, vault_source_commit: &str) -> Inferred {
+    let public = public_pages(vault, vocabulary);
     let closure = vault::closure::compute(&vault::model::Corpus::build(&public, vocabulary));
     let classes: BTreeSet<&String> = closure.direct_parents.keys().collect();
     Inferred {

@@ -26,6 +26,7 @@ use crate::actors::presence_actor::{
     WatchParticipants,
 };
 use crate::services::node_sight::NodeSight;
+use crate::services::question_sight::QuestionSight;
 use crate::utils::public_origin::OwnOrigins;
 use visionclaw_xr_presence::wire::OPCODE_AVATAR_POSE;
 use visionclaw_xr_presence::{
@@ -97,6 +98,9 @@ pub struct PresenceHandlerState {
     pub admission: Arc<dyn RoomAdmission>,
     /// Asked who may be told which node somebody points at.
     pub node_sight: Arc<dyn NodeSight>,
+    /// Asked who may be told which co-analysis question somebody has open. `None` while
+    /// co-analysis is off.
+    pub question_sight: Option<Arc<dyn QuestionSight>>,
 }
 
 impl PresenceHandlerState {
@@ -104,6 +108,7 @@ impl PresenceHandlerState {
         PresenceActor::new(room.clone())
             .with_max_members(self.max_members_per_room)
             .with_node_sight(self.node_sight.clone())
+            .with_question_sight(self.question_sight.clone())
             .start()
     }
 

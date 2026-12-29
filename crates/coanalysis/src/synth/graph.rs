@@ -8,8 +8,8 @@ use vault_core::slug::slugify;
 
 use super::lexicon::{self, capital, Lexicon};
 use super::{
-    Cause, LinkTruth, Mention, PageTruth, Spec, Truth, DOMAINS, DOMAIN_SHARES, RELATION_SHARES,
-    TOOL_SHARES,
+    Cause, LinkTruth, Mention, PageTruth, Plant, Spec, Truth, DOMAINS, DOMAIN_SHARES,
+    RELATION_SHARES, TOOL_SHARES,
 };
 use crate::seeds::{ChaCha20Rng, Seeds};
 
@@ -20,6 +20,7 @@ pub(super) mod stream {
     pub(in crate::synth) const MENTIONS: u64 = 2;
     pub(in crate::synth) const FOLLOW_ON: u64 = 3;
     pub(in crate::synth) const TEMPLATES: u64 = 4;
+    pub(in crate::synth) const PLANTS: u64 = 5;
     /// Page `i` takes stream `BODY + i`.
     pub(in crate::synth) const BODY: u64 = 16;
 }
@@ -42,6 +43,8 @@ pub(super) struct Page {
     pub(super) degree: usize,
     /// Relation key to target pages, as authored.
     pub(super) relations: BTreeMap<&'static str, Vec<usize>>,
+    /// The text of a planted page, in the place of a drawn one.
+    pub(super) planted_text: Option<String>,
 }
 
 pub(super) struct Plan {
@@ -58,11 +61,12 @@ pub(super) struct Plan {
 }
 
 impl Plan {
-    pub(super) fn truth(self, mentions: Vec<Mention>) -> Truth {
+    pub(super) fn truth(self, mentions: Vec<Mention>, plants: Vec<Plant>) -> Truth {
         Truth {
             pages: self.pages.into_iter().map(|p| p.truth).collect(),
             links: self.links,
             mentions,
+            plants,
         }
     }
 }
@@ -211,6 +215,7 @@ pub(super) fn plan(spec: &Spec, seeds: &Seeds, purpose: &str) -> Plan {
                 curated: rng.gen::<f64>() < 0.2,
                 degree: 0,
                 relations: BTreeMap::new(),
+                planted_text: None,
             }
         })
         .collect();

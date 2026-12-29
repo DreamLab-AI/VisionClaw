@@ -314,6 +314,128 @@ func test_leaving_the_page_forgets_a_first_press() -> void:
 	assert_null(_c.second.what)
 
 
+# --- in a shared room (ADR-2282, point 7) --------------------------------------------------
+
+const ROOM := "urn:visionclaw:room:sha256-12-0123456789ab"
+const QUESTION_ID := "urn:visionclaw:candidate:sha256-12-000000000001"
+const OTHER_ID := "urn:visionclaw:candidate:sha256-12-00000000000f"
+
+
+# Longer than the page waits before it asks for what somebody shows (STANDS_STILL_SEC of client.rs).
+func _stands_still() -> void:
+	await get_tree().create_timer(0.6).timeout
+
+
+func _ben(question: Variant = null, name_: String = "Ben") -> Array:
+	var p := {"did": "did:nostr:" + "b".repeat(64), "name": name_, "surface": "desk"}
+	if question != null:
+		p["candidate"] = question
+	return [p]
+
+
+func test_an_open_question_is_shown_only_on_request_and_taken_back() -> void:
+	await _open()
+	assert_false(_c.room.visible, "there is no room to show it to")
+	_c.set_room(ROOM)
+	assert_true(_c.room.visible)
+	assert_eq(_c.room.text, "Show in the room")
+	assert_eq(_c.client.shown_question(), "")
+	_c.room.pressed.emit()
+	assert_eq(_c.client.shown_question(), QUESTION_ID)
+	assert_eq(_c.room.text, "Stop showing it")
+	assert_string_starts_with(_c.note.text, "Question 1, open in the room.")
+	_c.room.pressed.emit()
+	assert_eq(_c.client.shown_question(), "")
+	_c.room.pressed.emit()
+	_c.middle.pressed.emit()
+	assert_eq(_c._view["state"], "list")
+	assert_eq(_c.client.shown_question(), "", "it is not open any more")
+
+
+func test_leaving_the_room_takes_it_back_and_coming_back_does_not_show_it() -> void:
+	await _open()
+	_c.set_room(ROOM)
+	_c.room.pressed.emit()
+	_c.set_room("")
+	assert_eq(_c.client.shown_question(), "")
+	assert_false(_c.room.visible)
+	_c.set_room(ROOM)
+	assert_eq(_c.client.shown_question(), "")
+	assert_eq(_c._view["state"], "blind", "the question itself stays open")
+
+
+func test_a_verdict_given_in_a_room_names_it_and_leaves_what_is_shown() -> void:
+	await _open()
+	_c.set_room(ROOM)
+	_c.room.pressed.emit()
+	_judge("wrong", 1)
+	assert_string_contains(_c.note.text, "recorded as given in a room")
+	HeldPress.of(_c.second).seen()
+	_c.verdicts["wrong"].pressed.emit()
+	assert_eq(_c.client.shown_question(), QUESTION_ID)
+	var sent: Dictionary = await _answer(200, _replies["revealed"])
+	assert_eq(JSON.parse_string(sent["body"])["room"], ROOM)
+	assert_eq(_c._view["state"], "revealed")
+	assert_eq(_c.client.shown_question(), QUESTION_ID, "nothing tells the room of it")
+
+
+func test_what_somebody_shows_is_asked_for_marked_and_opened() -> void:
+	_connect()
+	await _answer(200, _replies["list"])
+	_hud.show_page("questions")
+	_c.set_room(ROOM)
+	_c.set_people(_ben(OTHER_ID))
+	await _stands_still()
+	assert_false(_c.room.visible, "not known yet")
+	var theirs: Dictionary = _replies["blind"].duplicate(true)
+	theirs["id"] = OTHER_ID
+	var asked: Dictionary = await _answer(200, theirs)
+	assert_eq(asked["line"], "GET /api/candidates/" + OTHER_ID)
+	assert_string_starts_with(asked["auth"], "Nostr ")
+	assert_true(_c.client.question_open(), "it is marked")
+	assert_eq(_c.room.text, "Open the room’s question")
+	assert_string_contains(_c.note.text, "Ben has a question open in the room.")
+	_c.set_people(_ben(OTHER_ID))
+	await _stands_still()
+	assert_eq(await _answer(404, "", 60), {}, "not asked for again")
+	_c.room.pressed.emit()
+	await _answer(200, theirs)
+	assert_eq(_c._view["state"], "blind")
+	assert_string_contains(_c.note.text, "Ben has this question open too.")
+	assert_eq(_c.client.shown_question(), "", "opening it is not showing it")
+	_c.middle.pressed.emit()
+	_c.set_people(_ben())
+	assert_false(_c.client.question_open())
+	assert_false(_c.room.visible)
+
+
+func test_a_question_that_is_not_for_the_wearer_is_not_spoken_of() -> void:
+	_connect()
+	await _answer(200, _replies["list"])
+	_hud.show_page("questions")
+	var before: String = _shown_text()
+	_c.set_room(ROOM)
+	_c.set_people(_ben(OTHER_ID))
+	await _stands_still()
+	assert_eq((await _answer(404, ""))["line"], "GET /api/candidates/" + OTHER_ID)
+	assert_eq(_shown_text(), before)
+	assert_false(_c.client.question_open())
+	_c.set_people(_ben("no identifier"))
+	await _stands_still()
+	assert_eq(await _answer(404, "", 60), {})
+	assert_eq(_shown_text(), before)
+
+
+func test_without_the_feature_nothing_is_asked_whatever_the_room_says() -> void:
+	_connect()
+	await _answer(404, "")
+	_c.set_room(ROOM)
+	_c.set_people(_ben(OTHER_ID))
+	await _stands_still()
+	assert_eq(await _answer(404, "", 60), {})
+	assert_false(_c.is_there())
+
+
 # --- it fits ------------------------------------------------------------------------------
 
 func test_the_longest_texts_fit_and_the_question_is_not_cut() -> void:
@@ -334,6 +456,11 @@ func test_the_longest_texts_fit_and_the_question_is_not_cut() -> void:
 			assert_lte(_c.leaf.get_line_count(), _c.LEAF_LINES)
 			assert_lte(_c.leaf.get_combined_minimum_size().x, _c.leaf.size.x + 0.5, "%s: %s" % [word, _c.heading.text])
 			_c.leaf_on.pressed.emit()
+		# The longest name the server passes on, with the room's button beside the others.
+		_c.set_room(ROOM)
+		_c.set_people(_ben(QUESTION_ID, "Wm".repeat(12)))
+		_c.room.pressed.emit()
+		assert_string_contains(_c.note.text, "has this question open too")
 		for armed: bool in [false, true]:
 			if armed:
 				_judge("worth-pursuing", 1)
@@ -342,6 +469,7 @@ func test_the_longest_texts_fit_and_the_question_is_not_cut() -> void:
 			var need: Vector2 = _c.page.get_combined_minimum_size()
 			assert_lte(need.y, host.size.y, "%s: height" % word)
 			assert_lte(need.x, host.size.x - _c.page.offset_left, "%s: width" % word)
+		_c.set_room("")
 		_hud._on_connection_status(false)
 
 

@@ -66,7 +66,7 @@ pub use bundle::{
 };
 pub use codes::{
     ConflictCode, CounterCode, DisproofCode, Kind, MissingCode, Novelty, PassageNotShown,
-    QuestionCode, RefusalCode, SimplestUnnamed, Verdict, SYNTHETIC_LABEL,
+    QuestionCode, RefusalCode, RoomCode, SimplestUnnamed, Verdict, SYNTHETIC_LABEL,
 };
 pub use digest::Sha256Digest;
 pub use error::CandidateError;

@@ -32,6 +32,7 @@ use visionclaw_server::handlers::socket_flow_handler::desk_seat::DeskLink;
 use visionclaw_server::models::rbac::UserRole;
 use visionclaw_server::services::node_sight::{NodeSight, Sight};
 use visionclaw_server::services::nostr_identity_verifier::NostrIdentityVerifier;
+use visionclaw_server::services::question_sight::{QuestionAccess, QuestionLook, QuestionSight};
 use visionclaw_server::services::role_store::RoleStore;
 use visionclaw_server::services::room_admission::{ConfiguredRoomAdmission, PresenceRoomSettings};
 use visionclaw_xr_presence::{AvatarMetadata, Did, ParticipantState, RoomId, Surface};
@@ -68,7 +69,46 @@ impl NodeSight for Graph {
     }
 }
 
+/// Who may be told of which question, for a test to change. The rule of the real one is tested in
+/// `candidate_routes.rs`.
+#[derive(Clone)]
+struct Questions(
+    Arc<Mutex<QuestionAccess>>,
+    Arc<Mutex<Vec<QuestionLook>>>,
+    /// How long an answer takes.
+    Duration,
+);
+
+impl Default for Questions {
+    fn default() -> Self {
+        Self(Arc::default(), Arc::default(), ANSWERS_AFTER)
+    }
+}
+
+impl Questions {
+    fn allow(&self, key: &Keypair, question: &str) {
+        self.0.lock().unwrap().allow(&pubkey(key), question);
+    }
+}
+
+/// How long the store takes to answer: some of a round, so that an answer never comes with one.
+const ANSWERS_AFTER: Duration = Duration::from_millis(50);
+
+impl QuestionSight for Questions {
+    fn look(
+        self: Arc<Self>,
+        asked: QuestionLook,
+    ) -> Pin<Box<dyn Future<Output = QuestionAccess> + Send>> {
+        self.1.lock().unwrap().push(asked);
+        Box::pin(async move {
+            tokio::time::sleep(self.2).await;
+            self.0.lock().unwrap().clone()
+        })
+    }
+}
+
 struct World {
+    questions: Questions,
     rooms: web::Data<PresenceHandlerState>,
     roles: Arc<RoleStore>,
     roles_db: Arc<tokio_rusqlite::Connection>,
@@ -89,6 +129,7 @@ impl World {
         let roles_db = Arc::new(tokio_rusqlite::Connection::open_in_memory().await.unwrap());
         let roles = Arc::new(RoleStore::new(roles_db.clone()).await.unwrap());
         let graph = Graph::default();
+        let questions = Questions::default();
         let rooms = web::Data::new(PresenceHandlerState {
             registry: new_room_registry(),
             identity_verifier: Arc::new(NostrIdentityVerifier::new()),
@@ -96,6 +137,7 @@ impl World {
             max_members_per_room: settings.max_members_per_room,
             admission: Arc::new(ConfiguredRoomAdmission::new(settings, Some(roles.clone()))),
             node_sight: Arc::new(graph.clone()),
+            question_sight: Some(Arc::new(questions.clone())),
         });
         let state = rooms.clone();
         let server = HttpServer::new(move || {
@@ -109,6 +151,7 @@ impl World {
         let url = format!("ws://{}/ws/presence", server.addrs()[0]);
         actix_web::rt::spawn(server.run());
         Self {
+            questions,
             rooms,
             roles,
             roles_db,
@@ -145,7 +188,7 @@ impl World {
 }
 
 /// Stands in for the `/wss` session: keeps what it would have sent.
-struct Browser(Arc<Mutex<Vec<Value>>>);
+struct Browser(Arc<Mutex<Vec<String>>>);
 
 impl Actor for Browser {
     type Context = Context<Self>;
@@ -154,10 +197,7 @@ impl Actor for Browser {
 impl Handler<SendToClientText> for Browser {
     type Result = ();
     fn handle(&mut self, msg: SendToClientText, _: &mut Self::Context) {
-        self.0
-            .lock()
-            .unwrap()
-            .push(serde_json::from_str(&msg.0).unwrap());
+        self.0.lock().unwrap().push(msg.0);
     }
 }
 
@@ -175,7 +215,7 @@ impl Handler<Crash> for Browser {
 struct Desk {
     link: DeskLink,
     browser: Addr<Browser>,
-    said: Arc<Mutex<Vec<Value>>>,
+    said: Arc<Mutex<Vec<String>>>,
 }
 
 impl Desk {
@@ -205,6 +245,12 @@ impl Desk {
     }
 
     fn said(&self) -> Vec<Value> {
+        let read = |text: &String| serde_json::from_str(text).unwrap();
+        self.raw().iter().map(read).collect()
+    }
+
+    /// The frames as they go out.
+    fn raw(&self) -> Vec<String> {
         self.said.lock().unwrap().clone()
     }
 
@@ -326,6 +372,149 @@ async fn a_selection_is_named_only_to_those_who_may_see_the_node() {
     world.graph.set(private);
     tokio::time::sleep(Duration::from_millis(1600)).await;
     assert!(!names_it(&onlooker), "{:?}", onlooker.others());
+}
+
+const QUESTION: &str = "urn:visionclaw:candidate:sha256-12-0123456789ab";
+const OTHER_QUESTION: &str = "urn:visionclaw:candidate:sha256-12-ba9876543210";
+
+/// T29. A question that somebody shows the room is named to those who may see it, at a desk and in
+/// a headset, until it is taken back, its holder leaves or they may not see it any more.
+#[actix_web::test]
+async fn an_open_question_is_named_to_those_who_may_see_it_until_it_is_taken_back() {
+    let world = World::new().await;
+    let (ada, bob, eve) = (
+        world.person().await,
+        world.person().await,
+        world.person().await,
+    );
+    for key in [&ada, &bob, &eve] {
+        world.questions.allow(key, QUESTION);
+    }
+    let mut desk = world.desk(&ada).await;
+    let mut headset = world.headset(&bob).await;
+    let onlooker = world.desk(&eve).await;
+    headset.hear().await;
+    headset.say(json!({ "type": "participant_state" })).await;
+    headset.hear().await;
+    let named = |desk: &Desk| {
+        let others = desk.others();
+        let shown = others.iter().filter_map(|p| p["candidate"].as_str());
+        shown.map(str::to_owned).collect::<Vec<_>>()
+    };
+
+    desk.ask("roomState", json!({ "candidate": QUESTION }));
+    let heard = headset.hear().await;
+    let list = heard.last().unwrap()["participants"].clone();
+    let list = list.as_array().unwrap();
+    assert!(list.iter().any(|p| p["candidate"] == QUESTION), "{list:?}");
+    assert_eq!(named(&onlooker), [QUESTION]);
+
+    // Taken back.
+    desk.ask("roomState", json!({}));
+    onlooker.settle().await;
+    assert!(named(&onlooker).is_empty());
+
+    // From a headset to a desk. It says so once more with where its hand is, and leaves.
+    headset
+        .say(json!({ "type": "participant_state", "candidate": QUESTION }))
+        .await;
+    onlooker.settle().await;
+    assert_eq!(named(&onlooker), [QUESTION]);
+    drop(headset);
+    tokio::time::sleep(Duration::from_millis(1600)).await;
+    assert!(named(&onlooker).is_empty());
+
+    // Nobody may see it any more, so it is taken back though nobody did anything.
+    desk.ask("roomState", json!({ "candidate": QUESTION }));
+    onlooker.settle().await;
+    assert_eq!(named(&onlooker), [QUESTION]);
+    world.questions.0.lock().unwrap().clear();
+    tokio::time::sleep(Duration::from_millis(1600)).await;
+    assert!(named(&onlooker).is_empty());
+
+    // Coming back does not bring it back.
+    for key in [&ada, &eve] {
+        world.questions.allow(key, QUESTION);
+    }
+    desk.ask("roomLeave", json!({}));
+    desk.settle().await;
+    desk.ask("roomJoin", json!({ "room": DEMO_ROOM, "name": "Ada" }));
+    onlooker.settle().await;
+    assert_eq!(onlooker.others().len(), 1);
+    assert!(named(&onlooker).is_empty());
+}
+
+/// T29. Whoever may not see the question gets the same frames, byte for byte, as they do when the
+/// same things happen without one. So do they if it is the holder who may not see it.
+#[actix_web::test]
+async fn whoever_may_not_see_a_question_gets_the_frames_of_a_room_without_one() {
+    let (ada, bob, eve, dan) = (key(), key(), key(), key());
+    let run = async |holder_may: bool, shows: bool| {
+        let world = World::new().await;
+        world.graph.set(NodeVisibility::public(7));
+        for person in [&ada, &bob, &eve, &dan] {
+            let person = pubkey(person);
+            world
+                .roles
+                .set(&person, UserRole::Viewer, None)
+                .await
+                .unwrap();
+        }
+        world.questions.allow(&eve, QUESTION);
+        if holder_may {
+            world.questions.allow(&ada, QUESTION);
+        }
+        let mut desk = world.desk(&ada).await;
+        let outsider = world.desk(&bob).await;
+        let editor = world.desk(&eve).await;
+        let mut headset = world.headset(&dan).await;
+        headset.say(json!({ "type": "participant_state" })).await;
+        let steps = [
+            json!({}),
+            json!({ "candidate": QUESTION }),
+            // What a client must not send, and what does not go on.
+            json!({ "candidate": QUESTION, "verdict": "planted-canary", "revealed": true }),
+            json!({ "candidate": QUESTION, "selected": 7 }),
+            json!({ "candidate": OTHER_QUESTION, "selected": 7 }),
+            json!({ "selected": 7 }),
+        ];
+        for mut state in steps {
+            if !shows {
+                state.as_object_mut().unwrap().remove("candidate");
+            }
+            desk.ask("roomState", state);
+            desk.settle().await;
+        }
+        let mut heard = Vec::new();
+        let end = tokio::time::Instant::now() + SETTLED;
+        while let Ok(frame) = tokio::time::timeout_at(end, headset.0.next()).await {
+            if let Frame::Text(text) = frame.expect("still connected").unwrap() {
+                heard.push(text.to_string());
+            }
+        }
+        (outsider.raw(), heard, editor.raw())
+    };
+
+    let without = run(true, false).await;
+    let with = run(true, true).await;
+    assert_eq!(with.0, without.0, "at a desk");
+    assert_eq!(with.1, without.1, "in a headset");
+    assert!(!with.0.is_empty() && !with.1.is_empty());
+    assert_ne!(with.2, without.2, "it was there to be told");
+    let told = with.2.concat();
+    assert!(
+        told.contains(QUESTION) && !told.contains(OTHER_QUESTION),
+        "{told}"
+    );
+    assert!(!told.contains("planted-canary"), "{told}");
+
+    let guessed = run(false, true).await;
+    assert_eq!(guessed.0, without.0);
+    assert_eq!(guessed.1, without.1);
+    assert_eq!(
+        guessed.2, without.2,
+        "nobody is told what the holder may not see"
+    );
 }
 
 /// Nor can somebody point at a node they cannot see themself, or one that does not exist.
@@ -868,4 +1057,136 @@ async fn the_last_word_of_a_flood_stands() {
     assert_eq!(others[0]["selected"], 8, "{others:?}");
     assert_eq!(others[0]["held"], json!([7]), "{others:?}");
     assert!(onlooker.said().len() < 8, "{}", onlooker.said().len());
+}
+
+/// What a room tells a desk, with when it did.
+struct Clock(tokio::time::Instant, Arc<Mutex<Vec<(Duration, String)>>>);
+
+impl Actor for Clock {
+    type Context = Context<Self>;
+}
+
+impl Handler<RoomView> for Clock {
+    type Result = ();
+
+    fn handle(&mut self, view: RoomView, _: &mut Self::Context) {
+        let told = (self.0.elapsed(), format!("{view:?}"));
+        self.1.lock().unwrap().push(told);
+    }
+}
+
+/// T29. The frames of somebody who may not see the question also come when they would have come
+/// without it, though the answer about it arrives between two rounds while something else has
+/// changed. The clock stands still except where everybody waits, so the times are exact.
+#[actix_web::test]
+async fn an_open_question_does_not_change_when_the_others_hear() {
+    tokio::time::pause();
+    let did = |key: &Keypair| Did::parse(format!("did:nostr:{}", pubkey(key))).unwrap();
+    let (ada, bob, eve) = (key(), key(), key());
+    let run = async |shows: bool| {
+        let questions = Questions::default();
+        questions.allow(&ada, QUESTION);
+        questions.allow(&eve, QUESTION);
+        let room = PresenceActor::new(RoomId::parse(DEMO_ROOM).unwrap())
+            .with_question_sight(Some(Arc::new(questions.clone())))
+            .start();
+        let start = tokio::time::Instant::now();
+        let sit = async |key: &Keypair, name: &str| {
+            let told = Arc::new(Mutex::new(Vec::new()));
+            let desk = JoinDesk {
+                did: did(key),
+                name: name.into(),
+                receiver: Clock(start, told.clone()).start().recipient(),
+            };
+            (room.send(desk).await.unwrap().unwrap(), told)
+        };
+        let (session, _) = sit(&ada, "Ada").await;
+        let (_, outsider) = sit(&bob, "Bob").await;
+        let (_, editor) = sit(&eve, "Eve").await;
+        let state = async || {
+            let says = SetParticipantState {
+                did: did(&ada),
+                surface: Surface::Desk,
+                session,
+                state: ParticipantState {
+                    candidate: shows.then(|| QUESTION.to_owned()),
+                    ..Default::default()
+                },
+            };
+            room.send(says).await.unwrap();
+        };
+        // The room looks every 200 ms and is answered 50 ms later. Somebody comes in between.
+        tokio::time::sleep(Duration::from_millis(310)).await;
+        state().await;
+        tokio::time::sleep(Duration::from_millis(110)).await;
+        let _late = sit(&key(), "Cid").await;
+        tokio::time::sleep(Duration::from_millis(2000)).await;
+        let asked = questions.1.lock().unwrap().len();
+        let told = |of: Arc<Mutex<Vec<(Duration, String)>>>| of.lock().unwrap().clone();
+        (told(outsider), told(editor), asked)
+    };
+    let hide_key = |frames: &[(Duration, String)]| -> Vec<(Duration, usize)> {
+        frames.iter().map(|(at, text)| (*at, text.len())).collect()
+    };
+    let (without, _, none) = run(false).await;
+    let (with, editor, asked) = run(true).await;
+    assert_eq!(
+        none, 0,
+        "nothing is looked up for a room without a question"
+    );
+    assert!(asked > 0);
+    assert!(editor.iter().any(|(_, text)| text.contains(QUESTION)));
+    assert_eq!(with.len(), 2, "who is here, and who came: {with:?}");
+    // The one who came late has another key each time, of the same length.
+    assert_eq!(hide_key(&with), hide_key(&without));
+    assert!(with
+        .iter()
+        .all(|(_, text)| !text.contains("candidate: Some")));
+}
+
+/// An answer that takes longer than the room goes by an old one is waited for all the same, and
+/// there is never a second look beside it. Until it comes nobody is told, and the rounds go on.
+#[actix_web::test]
+async fn an_answer_that_takes_long_counts_when_it_comes() {
+    tokio::time::pause();
+    let slow = Duration::from_secs(5);
+    let (ada, eve) = (key(), key());
+    let questions = Questions(Arc::default(), Arc::default(), slow);
+    questions.allow(&ada, QUESTION);
+    questions.allow(&eve, QUESTION);
+    let room = PresenceActor::new(RoomId::parse(DEMO_ROOM).unwrap())
+        .with_question_sight(Some(Arc::new(questions.clone())))
+        .start();
+    let start = tokio::time::Instant::now();
+    let sit = async |key: &Keypair| {
+        let told = Arc::new(Mutex::new(Vec::new()));
+        let desk = JoinDesk {
+            did: Did::parse(did(key)).unwrap(),
+            name: "Ada".into(),
+            receiver: Clock(start, told.clone()).start().recipient(),
+        };
+        (room.send(desk).await.unwrap().unwrap(), told)
+    };
+    let (session, _) = sit(&ada).await;
+    let (_, editor) = sit(&eve).await;
+    let says = SetParticipantState {
+        did: Did::parse(did(&ada)).unwrap(),
+        surface: Surface::Desk,
+        session,
+        state: ParticipantState {
+            candidate: Some(QUESTION.to_owned()),
+            ..Default::default()
+        },
+    };
+    room.send(says).await.unwrap();
+    tokio::time::sleep(slow - Duration::from_millis(100)).await;
+    let asked = || questions.1.lock().unwrap().len();
+    let is_told = || {
+        let told = editor.lock().unwrap();
+        told.iter()
+            .any(|(_, text): &(Duration, String)| text.contains(QUESTION))
+    };
+    assert_eq!((asked(), is_told()), (1, false));
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert!(is_told(), "{:?}", editor.lock().unwrap());
 }

@@ -14,7 +14,7 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{mpsc::UnboundedSender, watch};
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::WebSocketStream;
-use visionclaw_xr_gdext::presence::PresenceInbound;
+use visionclaw_xr_gdext::presence::{pointing_at, showing, PresenceInbound};
 use visionclaw_xr_gdext::transport::{spawn_presence, ConnHandle};
 use visionclaw_xr_presence::{ParticipantState, PoseFrame, Surface};
 
@@ -147,5 +147,64 @@ async fn it_answers_a_room_that_lists_people_and_keeps_it_up_to_date() {
     let people = heard.expect("the list reaches the scene");
     assert_eq!(people[0].surface, Surface::Desk);
     assert_eq!(people[0].selected, Some(7));
+    session.0.abort();
+}
+
+const PARITY: &str = include_str!("../../../tests/room-candidate-parity.json");
+const QUESTION: &str = "urn:visionclaw:candidate:sha256-12-0123456789ab";
+
+/// T30, the headset's part: what a room says is read with the question and without it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_list_of_a_newer_or_an_older_room_is_read() {
+    let cases: Value = serde_json::from_str(PARITY).unwrap();
+    let state = watch::Sender::new(ParticipantState::default());
+    let (mut server, inbox, session) = joined(&state).await;
+    for case in cases["lists"].as_array().unwrap() {
+        let list = json!({ "type": "participants", "participants": case["participants"] });
+        say(&mut server, list).await;
+        hear(&mut server).await;
+        let heard = inbox
+            .lock()
+            .unwrap()
+            .drain(..)
+            .find_map(|event| match event {
+                PresenceInbound::Participants(people) => Some(people),
+                _ => None,
+            });
+        let people = heard.expect("the list reaches the scene");
+        let named: Vec<_> = people.iter().map(|p| json!(p.candidate)).collect();
+        assert_eq!(Value::from(named), case["candidates"], "{}", case["what"]);
+        assert!(people.iter().all(|p| p.selected == Some(7)));
+    }
+    session.0.abort();
+}
+
+/// The question goes to the room by its identifier, stays while the hand moves, and is taken back.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_question_is_told_until_it_is_taken_back() {
+    let state = watch::Sender::new(selecting(7));
+    let (mut server, _, session) = joined(&state).await;
+    say(
+        &mut server,
+        json!({ "type": "participants", "participants": [] }),
+    )
+    .await;
+    let plain = json!({ "type": "participant_state", "selected": 7, "held": [], "head": null });
+    assert_eq!(hear(&mut server).await, Some(plain));
+
+    let next = showing(&state.borrow(), QUESTION);
+    state.send_replace(next);
+    let mut shown = json!({
+        "type": "participant_state", "selected": 7, "held": [], "head": null, "candidate": QUESTION,
+    });
+    assert_eq!(hear(&mut server).await, Some(shown.clone()));
+    let next = pointing_at(&state.borrow(), selecting(8));
+    state.send_replace(next);
+    shown["selected"] = json!(8);
+    assert_eq!(hear(&mut server).await, Some(shown));
+    let next = showing(&state.borrow(), "");
+    state.send_replace(next);
+    let plain = json!({ "type": "participant_state", "selected": 8, "held": [], "head": null });
+    assert_eq!(hear(&mut server).await, Some(plain));
     session.0.abort();
 }

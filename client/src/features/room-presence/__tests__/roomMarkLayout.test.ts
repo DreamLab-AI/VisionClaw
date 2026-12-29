@@ -4,7 +4,7 @@ import type { Participant } from '../roomStore';
 
 const did = (c: string) => `did:nostr:${c.repeat(64)}`;
 const person = (c: string, over: Partial<Participant>): Participant =>
-  ({ did: did(c), name: c, surface: 'desk', selected: null, held: [], ...over });
+  ({ did: did(c), name: c, surface: 'desk', selected: null, held: [], candidate: null, ...over });
 
 describe('marks in the graph', () => {
   it('marks each node somebody points at once, held before selected', () => {

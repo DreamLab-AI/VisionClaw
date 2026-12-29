@@ -484,6 +484,21 @@ impl SqliteCandidateRepository {
         Ok(read.await?)
     }
 
+    /// The candidate if a latest run found it, for nobody in particular: what somebody without a
+    /// verdict on it would be given.
+    ///
+    /// The caller checks [`CandidateSight::may_show`] before showing it.
+    ///
+    /// # Errors
+    /// If the store cannot be read.
+    pub async fn found_now(&self, id: &CandidateId) -> Result<Option<BlindRecord>> {
+        let id = id.clone();
+        let read = self
+            .conn
+            .call(move |c| readable(read_candidate(c, &id, Vec::new(), false)));
+        Ok(read.await?)
+    }
+
     /// Up to `limit` candidates for `caller` with an identifier after `after`, in the order of
     /// the identifiers.
     ///

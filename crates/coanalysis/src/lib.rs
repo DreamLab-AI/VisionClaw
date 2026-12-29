@@ -41,7 +41,7 @@
 //! * [`run`] puts the stages in order, and lets them happen once (section 12).
 //!
 //! [`bundle`] is apart from the run: it writes the candidate bundle that the
-//! server loads (ADR-2280).
+//! server loads (ADR-2280), with a simple method or a rule for each kind.
 //!
 //! Nothing here writes to the corpus.
 

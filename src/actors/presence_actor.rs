@@ -45,6 +45,7 @@ use visionclaw_xr_presence::{
 pub use super::room_roster::RoomView;
 use super::room_roster::{Roster, Seat};
 use crate::services::node_sight::{NoSight, NodeSight, Sight};
+use crate::services::question_sight::{QuestionAccess, QuestionLook, QuestionSight};
 
 /// How often the room sends out poses. A headset sends its own about 18 times a second, so this
 /// adds at most 33 ms.
@@ -57,7 +58,8 @@ const PARTICIPANTS_INTERVAL: Duration = Duration::from_millis(200);
 /// How long an answer about who may see a node is good for. It is also how long a node that has
 /// just been made private may still be named to others.
 const SIGHT_AGE: Duration = Duration::from_secs(1);
-/// How long that question may take. Without an answer every node is hidden.
+/// How long that question may take, and the one who may see a co-analysis question. Without an
+/// answer every node is hidden, and every such question.
 const SIGHT_TIMEOUT: Duration = Duration::from_secs(2);
 const VIOLATION_WINDOW: Duration = Duration::from_secs(1);
 const VIOLATION_KICK_THRESHOLD: usize = 10;
@@ -262,7 +264,12 @@ pub struct WatchParticipants {
     pub receiver: Recipient<RoomView>,
 }
 
-/// What a member holds and has selected now.
+/// The keys that people here have signed in with, at desks and in headsets.
+#[derive(Message, Debug)]
+#[rtype(result = "Vec<String>")]
+pub struct WhoIsHere;
+
+/// What a member holds, has selected and shows the room now.
 #[derive(Message, Debug)]
 #[rtype(result = "()")]
 pub struct SetParticipantState {
@@ -393,7 +400,21 @@ pub struct PresenceActor {
     looked_at: HashSet<u32>,
     looked: Option<Instant>,
     looking: bool,
+    /// Asked who may be told of a question somebody shows the room. `None` while co-analysis is
+    /// off: then nobody ever is.
+    question_sight: Option<Arc<dyn QuestionSight>>,
+    questions: QuestionsLookedUp,
     stats: RoomStatsSnapshot,
+}
+
+/// The last answer about questions, for what it was asked, and when.
+#[derive(Default)]
+struct QuestionsLookedUp {
+    access: QuestionAccess,
+    asked: QuestionLook,
+    at: Option<Instant>,
+    /// A look is under way, since `at`. There is never another beside it.
+    looking: bool,
 }
 
 impl PresenceActor {
@@ -424,6 +445,8 @@ impl PresenceActor {
             looked_at: HashSet::new(),
             looked: None,
             looking: false,
+            question_sight: None,
+            questions: QuestionsLookedUp::default(),
             stats,
         }
     }
@@ -439,6 +462,13 @@ impl PresenceActor {
     /// ever named.
     pub fn with_node_sight(mut self, node_sight: Arc<dyn NodeSight>) -> Self {
         self.node_sight = node_sight;
+        self
+    }
+
+    /// Ask `question_sight` who may be told that a co-analysis question is open. Without it nobody
+    /// is.
+    pub fn with_question_sight(mut self, question_sight: Option<Arc<dyn QuestionSight>>) -> Self {
+        self.question_sight = question_sight;
         self
     }
 
@@ -747,7 +777,7 @@ impl PresenceActor {
             self.poses.remove(avatar_id);
             if let Ok(did) = Did::parse(did_str.clone()) {
                 self.roster.leave(&Seat::new(&did, Surface::Headset));
-                self.roster.publish(&self.sight);
+                self.publish();
             }
             self.stats.member_count = self.subscribers.len();
             let envelope = RoomEventEnvelope::AvatarLeft {
@@ -795,7 +825,7 @@ impl PresenceActor {
         if self.desks.remove(did).is_some() {
             info!(room = %self.room_id, %did, "left their desk");
             self.roster.leave(&Seat::new(did, Surface::Desk));
-            self.roster.publish(&self.sight);
+            self.publish();
         }
     }
 
@@ -823,10 +853,55 @@ impl PresenceActor {
                     warn!(room = %act.room_id, "cannot tell who may see which node; hiding all");
                     Sight::new()
                 });
-                act.roster.publish(&act.sight);
+                act.publish();
             }));
         }
-        self.roster.publish(&self.sight);
+        self.refresh_questions(ctx);
+        self.publish();
+    }
+
+    fn publish(&mut self) {
+        self.roster.publish(&self.sight, &self.questions.access);
+    }
+
+    /// Ask who may be told of the questions people here have open, if there is a new one, somebody
+    /// has come or gone, or the last answer is old. While there is none, nothing is asked.
+    ///
+    /// The answer is only kept. It goes out with the next round, which comes when it would have
+    /// come anyway: were it sent at once, whatever else had changed would reach the others early,
+    /// and somebody who is not told of a question could tell by that when one was opened.
+    ///
+    /// A look that takes longer than [`SIGHT_TIMEOUT`] hides every question, and is not broken off:
+    /// its answer counts when it comes. Begun anew each time, it might never have one.
+    fn refresh_questions(&mut self, ctx: &mut Context<Self>) {
+        self.roster.show_what_is_due(Instant::now());
+        let (Some(sight), Some(asked)) = (&self.question_sight, self.roster.questions()) else {
+            self.questions.access.clear();
+            self.questions.asked = QuestionLook::default();
+            return;
+        };
+        let age = self.questions.at.map(|at| at.elapsed());
+        if self.questions.looking {
+            if age.is_some_and(|age| age >= SIGHT_TIMEOUT) {
+                self.questions.access.clear();
+            }
+            return;
+        }
+        if asked == self.questions.asked && age.is_some_and(|age| age < SIGHT_AGE) {
+            return;
+        }
+        self.questions.looking = true;
+        self.questions.at = Some(Instant::now());
+        self.questions.asked = asked.clone();
+        let look = sight.clone().look(asked.clone());
+        ctx.spawn(look.into_actor(self).map(move |answer, act, _| {
+            act.questions.looking = false;
+            // No log line: it would tell that somebody has a question open.
+            // Nor is an answer kept that nobody waits for any more: it might be used much later.
+            if act.questions.asked == asked {
+                act.questions.access = answer;
+            }
+        }));
     }
 }
 
@@ -1034,7 +1109,7 @@ impl Handler<SetParticipantState> for PresenceActor {
         };
         if present {
             self.roster
-                .update(&Seat::new(&msg.did, msg.surface), msg.state);
+                .update(&Seat::new(&msg.did, msg.surface), msg.state, Instant::now());
         }
     }
 }
@@ -1153,6 +1228,14 @@ impl Handler<GetAttentionNode> for PresenceActor {
 
     fn handle(&mut self, msg: GetAttentionNode, _ctx: &mut Self::Context) -> Self::Result {
         actix::MessageResult(self.attention_node(&msg.avatar_id))
+    }
+}
+
+impl Handler<WhoIsHere> for PresenceActor {
+    type Result = Vec<String>;
+
+    fn handle(&mut self, _: WhoIsHere, _ctx: &mut Self::Context) -> Self::Result {
+        self.roster.dids()
     }
 }
 

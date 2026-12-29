@@ -8,11 +8,12 @@
 //! [`PresentCorpus::public_pages`] leaves it out, and what names it is not shown.
 
 use std::collections::{BTreeSet, HashMap};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
+use futures::future::{BoxFuture, FutureExt, Shared};
 use futures::stream::StreamExt;
-use tokio::sync::Mutex;
+use tokio::runtime::Handle;
 use vault_core::vocabulary::Vocabulary;
 use visionclaw_candidate::{Excerpt, PageName};
 use visionclaw_domain::utils::visibility_filter::HiddenLinks;
@@ -24,6 +25,12 @@ use crate::services::corpus_source::{CorpusPage, CorpusSource};
 /// through several candidates in a minute. It only tells which file has a name: whether that file
 /// is public is read from the file every time.
 const LISTING_KEPT: Duration = Duration::from_secs(30);
+
+/// How old a listing may be before a room that is shown a question has the next one made meanwhile.
+/// So while it goes on asking, it does not wait for a listing that takes less than the rest of
+/// [`LISTING_KEPT`]. None is used for longer than that all the same. A request does not do this: its
+/// answer would be there before the listing ends, and a page moved just after it would be missed.
+const LISTING_RENEWED: Duration = Duration::from_secs(15);
 
 /// How many files are fetched at the same time, as many as a sync does.
 const FETCHED_AT_ONCE: usize = 8;
@@ -75,10 +82,19 @@ struct Listing {
     vocabulary: Option<Vocabulary>,
 }
 
+/// A listing that is being made, for everybody who waits for it.
+type Making = Shared<BoxFuture<'static, Result<Arc<Listing>, CorpusUnreadable>>>;
+
+#[derive(Default)]
+struct Listings {
+    kept: Option<(Instant, Arc<Listing>)>,
+    making: Option<Making>,
+}
+
 /// The corpus the server reads, asked for single pages.
 pub struct PresentCorpus {
     source: Arc<dyn CorpusSource>,
-    kept: Mutex<Option<(Instant, Arc<Listing>)>>,
+    listings: Arc<Mutex<Listings>>,
 }
 
 impl PresentCorpus {
@@ -87,8 +103,16 @@ impl PresentCorpus {
     pub fn new(source: Arc<dyn CorpusSource>) -> Self {
         Self {
             source,
-            kept: Mutex::new(None),
+            listings: Arc::default(),
         }
+    }
+
+    /// Wait until there is a listing to go by, for [`Self::public_pages_as_listed`].
+    ///
+    /// # Errors
+    /// [`CorpusUnreadable`] if the corpus cannot be listed.
+    pub async fn be_listed(&self) -> Result<(), CorpusUnreadable> {
+        self.listing(true).await.map(|_| ())
     }
 
     /// Those of `names` that are pages of the corpus and public in it now. A name that is left
@@ -105,14 +129,28 @@ impl PresentCorpus {
         if names.is_empty() {
             return Ok(HashMap::new());
         }
-        let (listing, kept) = self.listing().await?;
+        let (listing, kept) = self.listing(false).await?;
         let (public, all_read) = self.read_all(names, &listing).await;
         if all_read || !kept {
             return Ok(public);
         }
         // A listing kept from before may have a file that is gone, or a corpus that is out of reach.
-        *self.kept.lock().await = None;
-        let (listing, _) = self.listing().await?;
+        held(&self.listings).kept = None;
+        let (listing, _) = self.listing(false).await?;
+        Ok(self.read_all(names, &listing).await.0)
+    }
+
+    /// The same for whoever looks again every second. A file that cannot be read hides its page
+    /// here too, but the corpus is not listed anew for it each time: the next listing, which is at
+    /// most [`LISTING_RENEWED`] away, says whether it is somewhere else now.
+    ///
+    /// # Errors
+    /// [`CorpusUnreadable`] if the corpus cannot be listed.
+    pub async fn public_pages_as_listed(
+        &self,
+        names: &BTreeSet<PageName>,
+    ) -> Result<HashMap<PageName, PresentPage>, CorpusUnreadable> {
+        let (listing, _) = self.listing(true).await?;
         Ok(self.read_all(names, &listing).await.0)
     }
 
@@ -120,17 +158,21 @@ impl PresentCorpus {
     async fn read_all(
         &self,
         names: &BTreeSet<PageName>,
-        listing: &Listing,
+        listing: &Arc<Listing>,
     ) -> (HashMap<PageName, PresentPage>, bool) {
         let mut public = HashMap::new();
         let mut all_read = true;
-        let mut pages = futures::stream::iter(names)
-            .map(|name| async move { (name, self.read(name, listing).await) })
+        // Of its own names: a borrowed one keeps the future from being `Send`, which a room needs.
+        let mut pages = futures::stream::iter(names.iter().cloned())
+            .map(|name| async move {
+                let page = self.read(&name, listing).await;
+                (name, page)
+            })
             .buffer_unordered(FETCHED_AT_ONCE);
         while let Some((name, page)) = pages.next().await {
             match page {
                 Ok(Some(page)) => {
-                    public.insert(name.clone(), page);
+                    public.insert(name, page);
                 }
                 Ok(None) => {}
                 Err(FileUnreadable) => all_read = false,
@@ -142,52 +184,111 @@ impl PresentCorpus {
     async fn read(
         &self,
         name: &PageName,
-        listing: &Listing,
+        listing: &Arc<Listing>,
     ) -> Result<Option<PresentPage>, FileUnreadable> {
         let Some(found) = listing.files.get(name.as_str()) else {
             return Ok(None);
         };
-        let mut title = None;
-        let mut files = Vec::with_capacity(found.len());
+        let mut texts = Vec::with_capacity(found.len());
         for file in found {
             let text = self.source.fetch_page(file).await;
-            let text = text.map_err(|_| FileUnreadable)?;
-            let rules = Rules::for_path(&file.path, listing.vocabulary.as_ref());
-            let page = parse(&text, rules);
-            if !page.public {
-                return Ok(None);
-            }
-            title = title.or(page.title);
-            files.push(text);
+            texts.push((file.path.clone(), text.map_err(|_| FileUnreadable)?));
         }
-        let title = title.unwrap_or_else(|| name.to_string());
-        Ok(Some(PresentPage { title, files }))
+        let (name, listing) = (name.clone(), listing.clone());
+        // A long page takes milliseconds, and rooms share the thread that asks.
+        let read = tokio::task::spawn_blocking(move || {
+            let mut title = None;
+            let mut files = Vec::with_capacity(texts.len());
+            for (path, text) in texts {
+                let rules = Rules::for_path(&path, listing.vocabulary.as_ref());
+                let page = parse(&text, rules);
+                if !page.public {
+                    return None;
+                }
+                title = title.or(page.title);
+                files.push(text);
+            }
+            let title = title.unwrap_or_else(|| name.to_string());
+            Some(PresentPage { title, files })
+        });
+        read.await.map_err(|_| FileUnreadable)
     }
 
     /// The listing, and whether it is one from before.
-    async fn listing(&self) -> Result<(Arc<Listing>, bool), CorpusUnreadable> {
-        // Held while listing, so that several requests at once make one listing.
-        let mut kept = self.kept.lock().await;
-        if let Some((at, listing)) = kept.as_ref() {
-            if at.elapsed() < LISTING_KEPT {
-                return Ok((listing.clone(), true));
+    ///
+    /// One listing is made at a time, and it is finished and kept also if nobody waits any more:
+    /// a corpus that takes long to list would otherwise never have been listed. To `renew` is to have
+    /// the next one made while the kept one serves, from [`LISTING_RENEWED`] on.
+    async fn listing(&self, renew: bool) -> Result<(Arc<Listing>, bool), CorpusUnreadable> {
+        let making = {
+            let mut listings = held(&self.listings);
+            let kept = listings.kept.as_ref();
+            let kept = kept.filter(|(at, _)| at.elapsed() < LISTING_KEPT);
+            let kept = kept.map(|(at, listing)| (at.elapsed(), listing.clone()));
+            let making = match (&kept, &listings.making) {
+                (Some((age, _)), _) if !renew || *age < LISTING_RENEWED => None,
+                // One that has ended in a panic still stands there.
+                (_, Some(making)) if making.peek().is_none() => Some(making.clone()),
+                _ => {
+                    let making = self.make();
+                    listings.making = Some(making.clone());
+                    Some(making)
+                }
+            };
+            match (kept, making) {
+                (Some((_, listing)), _) => return Ok((listing, true)),
+                (None, Some(making)) => making,
+                (None, None) => return Err(CorpusUnreadable),
             }
-        }
-        let listed = self.source.list_pages().await;
-        let vocabulary = self.source.vocabulary().await;
-        let mut files: HashMap<String, Vec<CorpusPage>> = HashMap::new();
-        for page in listed.map_err(|_| CorpusUnreadable)? {
-            if let Some(name) = page_name_from_repo_path(&page.path, self.source.base_paths()) {
-                files.entry(name).or_default().push(page);
-            }
-        }
-        let listing = Arc::new(Listing {
-            files,
-            vocabulary: vocabulary.map_err(|_| CorpusUnreadable)?,
-        });
-        *kept = Some((Instant::now(), listing.clone()));
-        Ok((listing, false))
+        };
+        Ok((making.await?, false))
     }
+
+    /// Begin a listing, on the blocking pool: it asks for the state of every file.
+    fn make(&self) -> Making {
+        let (source, listings) = (self.source.clone(), self.listings.clone());
+        let runtime = Handle::current();
+        let made = tokio::task::spawn_blocking(move || {
+            // Nothing of it is logged. The source says how many pages it found and what it could not
+            // read, and says so at every sync too; a line at another time would tell that somebody
+            // reads a question, or shows one.
+            let made = tracing::dispatcher::with_default(&tracing::Dispatch::none(), || {
+                runtime.block_on(list(&*source))
+            });
+            let before = {
+                let mut listings = held(&listings);
+                listings.making = None;
+                match &made {
+                    Ok(listing) => listings.kept.replace((Instant::now(), listing.clone())),
+                    Err(_) => None,
+                }
+            };
+            drop(before);
+            made
+        });
+        let made = async move { made.await.unwrap_or(Err(CorpusUnreadable)) };
+        made.boxed().shared()
+    }
+}
+
+/// Nothing is left half done under this lock.
+fn held(listings: &Mutex<Listings>) -> MutexGuard<'_, Listings> {
+    listings.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+async fn list(source: &dyn CorpusSource) -> Result<Arc<Listing>, CorpusUnreadable> {
+    let listed = source.list_pages().await;
+    let vocabulary = source.vocabulary().await;
+    let mut files: HashMap<String, Vec<CorpusPage>> = HashMap::new();
+    for page in listed.map_err(|_| CorpusUnreadable)? {
+        if let Some(name) = page_name_from_repo_path(&page.path, source.base_paths()) {
+            files.entry(name).or_default().push(page);
+        }
+    }
+    Ok(Arc::new(Listing {
+        files,
+        vocabulary: vocabulary.map_err(|_| CorpusUnreadable)?,
+    }))
 }
 
 #[cfg(test)]
@@ -259,7 +360,7 @@ mod tests {
 
         // One that is there and cannot be read is left out, and the others are given.
         std::fs::write(&file, [0xff, 0xfe]).unwrap();
-        *corpus.kept.lock().await = None;
+        held(&corpus.listings).kept = None;
         for _ in 0..2 {
             let found = corpus.public_pages(&names(&["Kettle", "Old/Pot"])).await;
             let kept: BTreeSet<PageName> = found.unwrap().into_keys().collect();
@@ -281,6 +382,82 @@ mod tests {
         let (_dir, corpus) = vault(&[]);
         let read = corpus.public_pages(&names(&["Kettle"])).await;
         assert_eq!(read, Err(CorpusUnreadable));
+    }
+
+    /// A vault that takes as long to list as a test says.
+    struct Slow {
+        vault: LocalDirectorySource,
+        takes: Duration,
+        listed: std::sync::atomic::AtomicUsize,
+    }
+
+    #[async_trait::async_trait]
+    impl CorpusSource for Slow {
+        fn describe(&self) -> crate::services::corpus_source::SourceDescriptor {
+            self.vault.describe()
+        }
+        fn base_paths(&self) -> &[String] {
+            self.vault.base_paths()
+        }
+        async fn list_pages(&self) -> Result<Vec<CorpusPage>, String> {
+            self.listed
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            tokio::time::sleep(self.takes).await;
+            self.vault.list_pages().await
+        }
+        async fn list_pages_under(&self, prefix: &str) -> Result<Vec<CorpusPage>, String> {
+            self.vault.list_pages_under(prefix).await
+        }
+        async fn fetch_page(&self, page: &CorpusPage) -> Result<String, String> {
+            self.vault.fetch_page(page).await
+        }
+    }
+
+    /// Minor finding 3 of the review of pull request 228: whoever gives up waiting used to end the
+    /// listing with it, so a corpus that takes longer to list than a room waits was never listed.
+    #[tokio::test]
+    async fn a_listing_nobody_waits_for_is_finished_and_kept_and_renewed_before_it_ends() {
+        let kettle = format!("{PUBLIC}It boils.\n");
+        let (dir, _) = vault(&[("knowledge/Kettle.md", &kettle)]);
+        let takes = Duration::from_millis(300);
+        let source = Arc::new(Slow {
+            vault: LocalDirectorySource::new(dir.path(), vec!["knowledge".into()]),
+            takes,
+            listed: Default::default(),
+        });
+        let corpus = PresentCorpus::new(source.clone());
+        let listed = || source.listed.load(std::sync::atomic::Ordering::SeqCst);
+        let asked = names(&["Kettle"]);
+        // Three who ask at once and wait too short a time share one listing.
+        let short = || tokio::time::timeout(takes / 6, corpus.public_pages_as_listed(&asked));
+        let gave_up = futures::join!(short(), short(), short());
+        assert!(gave_up.0.is_err() && gave_up.1.is_err() && gave_up.2.is_err());
+        tokio::time::sleep(takes * 2).await;
+        let found = short().await.expect("it was kept").unwrap();
+        assert_eq!((found.len(), listed()), (1, 1));
+
+        // An older one still serves while the next is made, which is made once.
+        let aged = |by: Duration| {
+            let mut listings = held(&corpus.listings);
+            let kept = listings.kept.as_mut().unwrap();
+            kept.0 = Instant::now().checked_sub(by).unwrap();
+        };
+        aged(LISTING_RENEWED);
+        // Not for a request, whose answer would be there before the listing ends: what is moved
+        // just then would be missed for as long as the listing is kept.
+        assert_eq!(corpus.public_pages(&asked).await.unwrap().len(), 1);
+        assert!(held(&corpus.listings).making.is_none());
+        for _ in 0..3 {
+            let found = short().await.expect("the older one serves").unwrap();
+            assert_eq!(found.len(), 1);
+        }
+        assert_eq!(listed(), 2);
+        tokio::time::sleep(takes * 2).await;
+        assert!(held(&corpus.listings).kept.as_ref().unwrap().0.elapsed() < LISTING_RENEWED);
+
+        // But never longer than it is kept.
+        aged(LISTING_KEPT);
+        assert!(short().await.is_err(), "it waits for the next");
     }
 
     #[test]

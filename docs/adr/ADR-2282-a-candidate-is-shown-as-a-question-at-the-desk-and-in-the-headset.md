@@ -7,15 +7,15 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 39ae4268ddf75e5c638c3b2c89e7b8c1ab234dcd
+verified_commit: ccbe56b3d7a75a3ccd98651ee4e6aec4afd1283e
 verified_paths: [client/src/features/co-analysis, xr-client/rust/src/candidates, xr-client/scripts/hud_candidates.gd, xr-client/scripts/candidate_mark.gd]
 relates: [ADR-2110, ADR-2127, ADR-2242, ADR-2260, ADR-2263, ADR-2270, ADR-2275, ADR-2277, ADR-2279, ADR-2281]
 owner: jjohare
 review_trigger: "Anyone mistakes a candidate for a recorded link, or a headset session shows that the page or the mark cannot be read."
 repo: visionclaw
 domain: XR-client
-evidence_class: source
-acceptance_boundary: "The code and its tests were read, not run, at verified_commit. Not worn: reading comfort, the mark in stereo and real presses are not confirmed. Point 7 is not built."
+evidence_class: source+test
+acceptance_boundary: "Tests and an acceptance run at verified_commit, over made-up data. Not worn: reading comfort, the mark in stereo and real presses are not confirmed. The room was tried with two signed desks and a server, not with a headset."
 ---
 
 # ADR-2282 — A candidate is shown as a question, at the desk and in the headset
@@ -50,31 +50,63 @@ bridges and data-space links. A candidate drawn as one more line would soon be r
    - Each page has a ring broken in four places. The room's marks are whole.
    - A missing link, step or chain end is a row of separate dots with a wide gap in the middle and a "?" in it, in a colour
      used for no link (a green, `#1dffa2`, in both clients). Shape alone must tell it from a link, for people who do not
-     see the colour. Conflicting evidence has rings only.
+     see the colour. Conflicting evidence has rings only. Beside a proposed step, only the link that is not recorded has a row.
    - A recorded link that is in question keeps its own line, and gets the "?" beside it.
    - It has no arrow, cannot be picked, and is not in the edge data, so filters, paths, counts, layout and exports never
      meet it.
-   - **At the desk** (`CandidateMark.tsx`) it is one draw. The graphics card reads where the nodes are, so nothing is
-     worked out per frame. **In the headset** (`candidate_mark.gd`, `candidates/mark.rs`) it is one draw too, with one small
-     pass per physics step, only while a question is open; the glyphs are placed anew only if a marked node moved.
+   - It must be found among 2,000 nodes and their labels. The rings, dots and the "?" have a dark rim and are drawn over nodes
+     and labels, and the "?" stands on a dark disc.
+   - **At the desk**, while one's own question is open, everything but the mark is darkened to rather less than half. This is
+     one still rectangle in the mark's own draw. A question that somebody else shows darkens nothing. The headset does not do
+     this: a layer over the whole view of both eyes costs fill in every frame, and nobody has measured it on one. A switch in
+     the panel, "Dim the rest of the graph", turns it off. It is remembered for each person in that browser, and begins as on,
+     except where the system asks for less transparency, more contrast or forced colours.
+   - Nothing in the mark moves or fades, so there is nothing to change for people who want less motion.
+   - **At the desk** (`CandidateMark.tsx`) it is one draw, and nothing is worked out per frame, because the graphics card reads
+     where the nodes are. **That holds at the desk only.** In the headset (`candidate_mark.gd`, `candidates/mark.rs`) it is one
+     draw and one small pass per physics step for as long as a question is marked, the wearer's own or one that somebody
+     else shows the room; the glyphs are placed anew only if a marked node moved. While nothing is marked there is no pass.
 6. **Giving a verdict in the headset.** The buttons take the same ray press from a controller and a bare hand (ADR-2242).
    ADR-2263 asks for a second press where a change is for everybody and cannot be undone. A verdict changes no graph, but
    the first cannot be taken back and opens what was hidden, so it takes two presses (`second_press.gd`) and has the
    0.8 s wait of the decisions card. A revision takes one, after the same wait. The desktop asks once more before the
    first one too, and has no wait.
-7. **In a shared room (not built, slice S10).** Until it is, the headset names no room in a verdict, so one given there in a
-   shared room is not recorded as given in a room. As planned: a person's open question may be shown to others, as their
-   selection is (ADR-2260). The room message gets one optional field, the candidate's id. The server passes it only to
-   receivers with a stored Editor role who may see the candidate, and otherwise drops it without saying so. Never relayed,
-   before or after a verdict: verdicts, the fact that one was given, method, scores, and an unsent choice. After their own
-   verdict each client asks the server.
+7. **In a shared room.** A person may show the room that a question is open, as their selection is shown (ADR-2260), but only by
+   pressing "Show in the room".
+   - **What travels:** one optional field of the room message, the candidate's id. The server passes it only to receivers with
+     a stored Editor role who may see the candidate, and otherwise drops it without saying so. Everybody else gets the same
+     bytes in the same rounds of the room as if no question were open. Never relayed, before or after a verdict: verdicts, the fact that one was given,
+     method, scores, and an unsent choice.
+   - **Taken back** by a press, by closing the question or opening another, by leaving the room and by a lost connection. A
+     verdict does not take it back, nor does a failed one: the room could tell by that. Coming back to a room shows nothing
+     until it is pressed again.
+   - **What it costs the room.** Who may be told is looked up about once a second, only while something is shown, and off the
+     thread that sends everybody's poses; there is at most one look at a time in a room, and its answer goes out with a later
+     ordinary round. What somebody without the role shows, or an identifier that is no question here, is refused after a
+     lookup by key. No line of the log appears only while a question is shown: the listing of the corpus that this and
+     the candidate routes make is not logged at all; that of the sync is, as before. With the server's own rule over 6,000 made-up pages,
+     the longest piece of work of the room's thread was 0.4 ms without a question, with one, and with a Viewer's identifier of
+     nothing (45 and 65 ms before this was changed), and the usual second's longest wait for a pose at a Viewer's socket was
+     the same to 0.2 ms. `tests/candidate_routes.rs` (`a_question_does_not_hold_up_the_room`) allows 4 ms more work and 6 ms
+     more wait. It is a test build on one computer: no release build, network, slow disk, corpus on GitHub or worn headset.
+     Answers of the candidate routes to the people who are told are work on the same threads, as every request is.
+   - **How often.** A seat can begin to show a question once in 2 s (`SHOWN_SPACING`, `src/actors/room_roster.rs`); one shown sooner
+     waits, only the newest counts, and nobody is told. Taking back is never held up.
+   - **Whoever is told** fetches the question with their own key, so the page check and the blind rule are theirs alone. The
+     clients say who has a question open, mark its pages, and offer to open it. They wait a moment first, so that somebody
+     who leafs through questions does not use up the others' requests. All sharers of a room together make a client fetch at
+     most 20 questions a minute (`ROOM_FETCHES`, in both clients), of the 120 requests a minute that a person has. An answer is kept for a minute
+     after the question was taken back. A question for which nothing is left is named as "shown in the room; open it yourself to
+     read it", and read when the minute is over if it is still shown. What a person does themself is neither counted nor held up. If the server does not give a question, nothing is said.
+   - **A verdict given there** names the room, from both clients (ADR-2281, point 7).
 8. **No claims.** No text says that the feature, the graph view or the headset improves discovery (ADR-2277).
 
 ## Consequences
 - One wire definition for three programs, and one set of fixtures that all of them read.
 - The headset gains a page under Find. It must fit the 532 px, or `test_hud_ia.gd` fails.
-- "In a shared room" on a verdict is only as good as the client that sent it: its absence does not show that a verdict
-  from a headset was given alone.
+- "In a shared room" on a verdict means that the person was in that room. Its absence does not show that a verdict was given
+  alone: that is what the client said.
+- Whoever sees that a question is open knows that its holder is looking at it, and not whether they have judged it.
 - Older clients will ignore the new room field. Older servers will not send it.
 - Reading comfort, the mark in stereo, and both kinds of press on a real device can only be judged in a headset. Until
   then these points are built and not confirmed.
@@ -92,3 +124,37 @@ T29 and T30 of the plan's test matrix wait for point 7.
 Read again at `39ae4268d` on 29 December 2026, after the final review: both clients take a 401 or 403 of the gate on the
 first list as no such feature, and say in words when they have asked too often. Points 3 and 4 were changed with the
 code. The client's tests and those of the headset crate were run, not a headset.
+
+Read again at `a0cebbd7d` on 29 December 2026, with rooms built (point 7) and the mark made easier to find (point 5). T29 is in
+`tests/desk_presence.rs` (who is told; the same bytes for everybody else; the same times, on a clock that stands still) and
+`tests/candidate_routes.rs` (the rule itself, and no trace of a verdict). T30 is `tests/room-candidate-parity.json`, read by the
+presence crate and by both clients. They were run, with the tests of both clients and `scripts/co-analysis-acceptance.sh`. The
+larger mark was looked at in software rendering: at the desk over 2,000 made-up nodes with their labels, and the headset's own
+shader over 2,000 dots and 45 names in a scene made for that, not in a headset; each beside a picture of the one before. Three
+things were decided while building: a verdict does not take a shown question back, only one's own question darkens the view,
+and the headset does not darken it.
+
+Read again at `d43fa6001` on 29 December 2026, after the offline command learned all five kinds (ADR-2275): only
+`candidateReplies.test.ts` and the shared `tests/candidate-replies.json` changed. The file now has every kind and every
+wording, and the client's co-analysis tests and the headset crate's candidate tests, which were run, read them all. The
+Godot tests, which read the first list, were not run. The mark is as point 5 says. For a missing step the
+rule of ADR-2275 asks only where one of the two links beside the proposed page is recorded already. The mark has a row only on
+the side that is not recorded, which it tells by the recorded links of the evidence; where these name neither or both, it has
+a row on both sides.
+
+Read again at `d7b69df46` on 29 December 2026, the merge of the two changes above: rooms changed the clients and the server, the five kinds
+changed only `candidateReplies.test.ts` and the shared replies file among the listed files. Read together; neither undoes the other. The
+Godot tests were run on this merged tree before the pull request; their result is given there.
+
+Read again at `50a4601c8` on 29 December 2026: for a missing step, both clients now leave the half that is recorded to the graph, and the
+note at `d43fa6001` and point 5 were corrected with the code. Which half is recorded is told by a link of the evidence with the question's
+relation, in its direction. The client's co-analysis tests and the headset crate's candidate tests have the three cases and were run;
+the mark was not looked at again.
+
+Read again at `ccbe56b3d` on 29 December 2026, after an independent review of rooms. The review found that a question that was shown held up
+everybody's poses about once a second, for 14 to 70 ms, and that two questions that took turns made each recipient's client fetch 98 times
+a minute. The statement that everybody else hears "at the same times" was not true then. Point 7 now says what is measured. The tests are
+`a_question_does_not_hold_up_the_room` and `the_log_does_not_tell_that_a_question_is_shown` in `tests/candidate_routes.rs`,
+`an_answer_that_takes_long_counts_when_it_comes` in `tests/desk_presence.rs`, that of `src/actors/room_roster.rs`, and those of the
+fetches in `CandidatePanel.test.tsx` and `candidates/tests.rs`. Point 5 has the switch for the dark layer, and no longer says for both
+clients what holds at the desk only. The tests of the server, both clients and the headset crate were run, not a headset.

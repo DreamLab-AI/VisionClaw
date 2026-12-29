@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Each person gives a first verdict before they see how a question was found or what others said. The desktop has a **Questions**
   panel, the headset a page **Find > Questions**, and both mark the pages of the open question. A verdict changes nothing in the
   graph; `vault propose` and a signed decision stay the only way in (ADR-2275, ADR-2279 to ADR-2282, all proposed).
+- **Five kinds of question:** missing links and open chains come from a simple method; conflicting evidence, missing steps and
+  unexpected recorded links from an exact rule each. A conflict is two recorded links that cannot both hold, such as a parent that
+  is also marked as contrasting; disagreement in the words of two pages is not looked for. A missing step always proposes a page.
+  The rules have been tried on made-up vaults only (ADR-2275).
 - **Off by default, never on in production.** Only `CO_ANALYSIS_EXPERIMENT=1` (or `true`) switches it on, and a production server
   ignores that and logs it. While it is off there are no routes and nothing to see in either client. Only made-up test data can be loaded.
 - **What erasure deletes:** when a page is made private, withdrawn or deleted, the next sync deletes every question that names it,
@@ -25,8 +29,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Backup:** `candidates.sqlite3` is copied where it exists. If you switch the experiment on, add it to `REQUIRED_DBS`.
 - **Result of the registered run `coanalysis-1`:** three simple methods (shared neighbours, keyword search, text similarity) found
   recorded links again that had been hidden from them, which is recovery and not discovery.
-- **Not done:** blind review by people, any measurement or trial in a headset, and questions in shared rooms. A verdict given from
-  the headset in a shared room is not recorded as such.
+- **In a shared room:** whoever has a question open can show that to the room, and take it back. Only the question's identifier goes
+  out, and only to Editors who may see it; everybody else gets the same messages as if none were open, and a question does not hold up
+  anybody's poses. A person can begin to show one every two seconds, and a room can make a client fetch at most 20 a minute, so
+  nobody can use up the requests of others. Verdicts never go to the room.
+  A verdict from either client says that it was given in a room, and the server checks that its author is there.
+- **The mark can be found in a dense graph:** larger rings with a dark rim, a "?" on a dark disc, all drawn over the labels, and at the desk
+  everything else is darkened while your question is open, unless you switch off "Dim the rest of the graph". At the desk the mark costs
+  one draw and nothing per frame; the headset also does one small pass per physics step while a question is marked.
+- **Loading a run** replaces only what a run of the same method name found. `coanalysis bundle` prints that name and says that
+  candidates under another one stay.
+- **Not done:** blind review by people, and any measurement or trial in a headset.
 
 ### 2026-12-28: after the closing sprint
 

@@ -27,10 +27,16 @@
 //! **The list is sorted by identifier**, a digest of the question alone. Neither score, method,
 //! time of loading nor verdict goes into it, so the order tells nothing about them.
 //!
+//! **In a shared room** (ADR-2282, point 7) a person may show that a question is open. The room asks
+//! [`CoAnalysis`] who may be told ([`QuestionSight`]): those whom `GET /candidates/{id}` would answer.
+//! A verdict that names a room is taken only from somebody who is in it.
+//!
 //! Nothing here writes to the graph, announces anything or logs anything, and no other log keeps an
 //! address of these routes ([`crate::utils::log_path`]). A person's key is never in one.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -52,8 +58,10 @@ use visionclaw_domain::utils::visibility_filter::HiddenLinks;
 use visionclaw_xr_presence::ports::RoomAdmission;
 use visionclaw_xr_presence::{Did, RoomError, RoomId};
 
-use super::candidate_caller::{nip98_header, signer, CallerCheck, NoCaller};
+use super::candidate_caller::{is_a_person, nip98_header, signer, CallerCheck, NoCaller};
+use super::presence_handler::PresenceRoomRegistry;
 use crate::actors::graph_service_supervisor::GraphServiceSupervisor;
+use crate::actors::presence_actor::WhoIsHere;
 use crate::adapters::sqlite_candidate_repository::{
     BlindRecord, CandidateStoreError, NewVerdict, RevealedRecord, SqliteCandidateRepository,
     VerdictOutcome,
@@ -69,6 +77,7 @@ use crate::services::candidate_passages::{CorpusUnreadable, PresentCorpus, Prese
 use crate::services::candidate_sight::{CandidateSight, SightError};
 use crate::services::corpus_source::CorpusSource;
 use crate::services::headset_signer::HeadsetSigner;
+use crate::services::question_sight::{QuestionAccess, QuestionLook, QuestionSight};
 use crate::services::role_store::RoleStore;
 use crate::services::room_admission::{ConfiguredRoomAdmission, PresenceRoomSettings};
 use crate::utils::nip98::claimed_payload_hash;
@@ -104,6 +113,8 @@ pub struct CoAnalysisParts {
     pub headsets: Option<Arc<HeadsetSigner>>,
     /// Who is on the list of a private room.
     pub rooms: ConfiguredRoomAdmission,
+    /// The rooms that somebody is in now.
+    pub present: PresenceRoomRegistry,
     /// This server's own signing key, which is no person's.
     pub server_key: Option<String>,
 }
@@ -115,6 +126,7 @@ pub struct CoAnalysis {
     record: Arc<SqliteSettingsRepository>,
     corpus: PresentCorpus,
     rooms: ConfiguredRoomAdmission,
+    present: PresenceRoomRegistry,
     check: CallerCheck,
     limit: RateLimit,
 }
@@ -139,6 +151,7 @@ impl CoAnalysis {
         corpus: Arc<dyn CorpusSource>,
         roles: Option<Arc<RoleStore>>,
         rooms: PresenceRoomSettings,
+        present: PresenceRoomRegistry,
     ) -> Option<Self> {
         let store = app.candidate_repository.clone();
         let store = store.filter(|_| app.co_analysis.is_on())?;
@@ -148,6 +161,7 @@ impl CoAnalysis {
             record: app.sqlite_settings_repository.clone(),
             corpus,
             rooms: ConfiguredRoomAdmission::new(rooms, roles.clone()),
+            present,
             roles,
             headsets: app.headset_signer.clone(),
             server_key: app.acsp_client.as_ref().map(|c| c.pubkey_hex()),
@@ -163,6 +177,7 @@ impl CoAnalysis {
             record: parts.record,
             corpus: PresentCorpus::new(parts.corpus.clone()),
             rooms: parts.rooms,
+            present: parts.present,
             check: CallerCheck {
                 roles: parts.roles,
                 headsets: parts.headsets,
@@ -221,15 +236,9 @@ impl CoAnalysis {
             }
         };
         let blind = record.blind();
-        if !sight.may_show(&blind.question, &blind.evidence) {
-            return Err(Refused::NotFound);
-        }
-        let named = blind.evidence.named_pages(&blind.question);
-        let pages = self.corpus.public_pages(&named).await?;
-        if !named.iter().all(|page| pages.contains_key(page)) {
-            return Err(Refused::NotFound);
-        }
-        let hidden = sight.hidden_links();
+        let pages = self.shown_pages(blind, sight).await?;
+        let pages = pages.ok_or(Refused::NotFound)?;
+        let hidden = sight.hidden_links().await?;
         Ok(Seen {
             record,
             pages,
@@ -237,16 +246,136 @@ impl CoAnalysis {
         })
     }
 
-    /// Whether `person` may say that they are in the room `id`.
+    /// The pages that `record` names, or `None` if it may not be shown. That is the same for
+    /// everybody who may use the routes.
+    async fn shown_pages(
+        &self,
+        record: &BlindRecord,
+        sight: &CandidateSight,
+    ) -> Result<Option<HashMap<PageName, PresentPage>>, Refused> {
+        if !sight.may_show(&record.question, &record.evidence) {
+            return Ok(None);
+        }
+        let named = named_pages(record);
+        let pages = self.corpus.public_pages(&named).await?;
+        Ok(all_of(&named, &pages).then_some(pages))
+    }
+
+    /// Whether `person` is in the room `id` now, at a desk or in a headset, and it admits them.
+    ///
+    /// A headset enters a room with its own key, which stands for the human it is paired with here
+    /// as everywhere (ADR-2281, point 2). So for a private room it is enough that the key which
+    /// they are in the room with is on its list.
     async fn check_room(&self, id: &str, person: &PublicKey) -> Result<(), Refused> {
-        let not_understood = Refused::Because(RefusalCode::NotUnderstood);
-        let room = RoomId::parse(id).map_err(|_| not_understood)?;
-        let did = Did::parse(format!("did:nostr:{person}"));
-        let did = did.map_err(|_| Refused::Because(RefusalCode::NotUnderstood))?;
-        self.rooms.admit(&room, &did).await.map_err(|e| match e {
-            RoomError::NotAdmitted { .. } => Refused::Because(RefusalCode::NotInRoom),
-            _ => Refused::Because(RefusalCode::Unavailable),
-        })
+        let unknown = || Refused::Because(RefusalCode::Unavailable);
+        let room = RoomId::parse(id).map_err(|_| Refused::Because(RefusalCode::NotUnderstood))?;
+        // Taken out of the map first: its lock is not held while the room is asked.
+        let actor = self.present.get(room.as_str()).map(|actor| actor.clone());
+        let here = match actor {
+            // A room that has just emptied has stopped, and nobody is in it.
+            Some(actor) => actor.send(WhoIsHere).await.unwrap_or_default(),
+            None => Vec::new(),
+        };
+        for did in here {
+            let did = Did::parse(did).map_err(|_| unknown())?;
+            let Ok(key) = PublicKey::new(did.pubkey_hex().to_ascii_lowercase()) else {
+                continue;
+            };
+            if self.check.person_of(&key).await? != *person {
+                continue;
+            }
+            match self.rooms.admit(&room, &did).await {
+                Ok(()) => return Ok(()),
+                Err(RoomError::NotAdmitted { .. }) => {}
+                Err(_) => return Err(unknown()),
+            }
+        }
+        Err(Refused::Because(RefusalCode::NotInRoom))
+    }
+
+    /// Who of `asked` may be told of which question now: whoever `GET /candidates/{id}` would answer.
+    ///
+    /// Only a question that is there for somebody without a verdict on it. One that no run finds
+    /// any more is there only for those who have judged it, so to pass that on would tell of a
+    /// verdict.
+    ///
+    /// The room waits for none of this, but polls it on its own thread. So first come the refusals
+    /// that cost a lookup by key: nothing that a person without the role shows, or that is no
+    /// question here, makes the server read its corpus. What reads files or goes through the graph
+    /// runs on the blocking pool.
+    async fn who_may_see(&self, asked: &QuestionLook) -> Result<QuestionAccess, Refused> {
+        let mut access = QuestionAccess::default();
+        if !self.store.is_checked() {
+            return Ok(access);
+        }
+        let mut found = BTreeMap::new();
+        for (holder, question) in &asked.shown {
+            if found.contains_key(question) || self.editor(holder).await?.is_none() {
+                continue;
+            }
+            let Ok(id) = question.parse::<CandidateId>() else {
+                continue;
+            };
+            if let Some(record) = self.store.found_now(&id).await? {
+                found.insert(question, record);
+            }
+        }
+        if found.is_empty() {
+            return Ok(access);
+        }
+        // This may take long, so who is an Editor and what is public is asked after it.
+        self.corpus.be_listed().await?;
+        let roster = self.check.roster().await?;
+        let mut keys = Vec::new();
+        for key in &asked.keys {
+            let person = self.editor(key).await?;
+            if person.is_some_and(|person| is_a_person(&person, roster.as_ref())) {
+                keys.push(key);
+            }
+        }
+        let named: BTreeSet<PageName> = found.values().flat_map(named_pages).collect();
+        let sight = CandidateSight::of_pages_now(&self.graph, &self.record, named.clone()).await?;
+        let pages = self.corpus.public_pages_as_listed(&named).await?;
+        for (question, record) in found {
+            if sight.may_show(&record.question, &record.evidence)
+                && all_of(&named_pages(&record), &pages)
+            {
+                keys.iter().for_each(|key| access.allow(key, question));
+            }
+        }
+        Ok(access)
+    }
+
+    /// The person behind `key`, if they have the role that the routes ask for. The roster is not
+    /// asked here.
+    async fn editor(&self, key: &str) -> Result<Option<PublicKey>, Refused> {
+        let Ok(signer) = PublicKey::new(key) else {
+            return Ok(None);
+        };
+        match self.check.by_role(signer).await {
+            Ok(caller) => Ok(Some(caller.person)),
+            Err(NoCaller::NotFound) => Ok(None),
+            Err(NoCaller::Unreadable) => Err(NoCaller::Unreadable.into()),
+        }
+    }
+}
+
+/// Every page that `record` names, in its question or its evidence.
+fn named_pages(record: &BlindRecord) -> BTreeSet<PageName> {
+    record.evidence.named_pages(&record.question)
+}
+
+fn all_of(named: &BTreeSet<PageName>, pages: &HashMap<PageName, PresentPage>) -> bool {
+    named.iter().all(|page| pages.contains_key(page))
+}
+
+/// A question goes round a room only among those whom the routes would answer about it.
+impl QuestionSight for CoAnalysis {
+    fn look(
+        self: Arc<Self>,
+        asked: QuestionLook,
+    ) -> Pin<Box<dyn Future<Output = QuestionAccess> + Send>> {
+        Box::pin(async move { self.who_may_see(&asked).await.unwrap_or_default() })
     }
 }
 

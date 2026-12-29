@@ -12,7 +12,6 @@ use coanalysis::run::{
     REGISTERED_SNAPSHOT, RESULTS_PATH, SYNTHETIC_TESTS_PATH,
 };
 use coanalysis::synth::Size;
-use visionclaw_candidate::Kind;
 
 const USAGE: &str = "\
 usage: coanalysis <command>
@@ -29,15 +28,24 @@ usage: coanalysis <command>
       Log a run that ended after `scoring` without logging its own crash.
   publish --private <dir> [--remote origin]
       Publish a finished run whose results could not be pushed.
-  synthetic-vault --row <row> --out <empty dir> [--size full|small]
-      Write the vault of a row of section 14, marked for a rehearsal.
+  synthetic-vault --row <row> --out <empty dir> [--size full|small] [--plants <n>]
+      Write the vault of a row of section 14, marked for a rehearsal. --plants adds
+      <n> conflicts, missing steps and unexpected links for `bundle` to find.
   synthetic-tests [--rows <row>,<row>] [--vaults 20] [--size full|small] [--out <file>]
       The rows of section 14 that need whole vaults, as a Markdown table.
-  bundle --snapshot <dir> --method NL|SN|NM|KW|TS --kind missing-link|open-chain
+  bundle --snapshot <dir> --kind <kind>[,<kind>] [--method NL|SN|NM|KW|TS]
          --k <K> --seed <n> --out <file> [--ranks <file>]
          (--synthetic | --i-know-this-is-the-real-corpus)
-      Write the candidate bundle of one method, for the server to load. A real
-      corpus is refused until the registered run is logged as complete.
+      Write the candidate bundle of one run, for the server to load, with at most
+      K candidates of each kind: conflicting-evidence, missing-step, missing-link,
+      unexpected-link, open-chain.
+      --method selects missing links and open chains; the other kinds have a rule
+      each. A real corpus is refused until the registered run is logged as complete.
+      The run is written under one method name, made of --method and the rules of
+      the kinds, and the command prints it. Loading it replaces only what a run of
+      the same name found before: with other kinds or another method the name is
+      another, and the candidates under the earlier name stay until that name is
+      loaded again or they are erased. The server does not say so when it loads.
 
 The registered run, detached, from a clone that serves nothing else:
 
@@ -57,6 +65,11 @@ The registered run, detached, from a clone that serves nothing else:
   stages.log gets the name of each stage as it begins, then how the run ended; no
   score. If the process vanished, close it with `crashed` before a rerun.
 ";
+
+/// Said of every bundle: the server's answer to a load has no body that could say it (ADR-2280,
+/// point 6).
+const OTHER_NAMES_STAY: &str = "warning: candidates stored under another method name stay until \
+that name is loaded again or they are erased";
 
 type Failure = Box<dyn std::error::Error>;
 
@@ -214,14 +227,18 @@ fn outside_the_repository(file: &Path) -> Result<(), Failure> {
 
 fn make_bundle(mut options: Options) -> Result<ExitCode, Failure> {
     let snapshot = PathBuf::from(options.need("--snapshot")?);
-    let name = options.need("--method")?;
-    let method = methods::NAMES
-        .iter()
-        .position(|n| *n == name)
-        .ok_or_else(|| format!("no method {name}; there are {}", methods::NAMES.join(", ")))?;
+    let method = options
+        .take("--method")
+        .map(|name| {
+            let found = methods::NAMES.iter().position(|n| *n == name);
+            let names = methods::NAMES.join(", ");
+            found.ok_or_else(|| format!("no method {name}; there are {names}"))
+        })
+        .transpose()?;
+    let kinds = options.need("--kind")?;
     let request = Request {
         method,
-        kind: options.need("--kind")?.parse::<Kind>()?,
+        kinds: kinds.split(',').map(str::parse).collect::<Result<_, _>>()?,
         limit: options.need("--k")?.parse()?,
         seed: options.need("--seed")?.parse()?,
         synthetic: options.switch("--synthetic"),
@@ -240,11 +257,15 @@ fn make_bundle(mut options: Options) -> Result<ExitCode, Failure> {
     if let Some(ranks) = ranks {
         std::fs::write(ranks, serde_json::to_string_pretty(&made.ranks)? + "\n")?;
     }
-    println!(
-        "{} candidates of {} pairs scored",
-        made.bundle.candidates().len(),
-        made.scored
-    );
+    for count in &made.counts {
+        println!(
+            "{}: {} found among {} considered",
+            count.kind, count.found, count.considered
+        );
+    }
+    println!("{} candidates written", made.bundle.candidates().len());
+    println!("method name: {}", made.bundle.run().method.name);
+    println!("{OTHER_NAMES_STAY}");
     Ok(ExitCode::SUCCESS)
 }
 
@@ -283,8 +304,9 @@ fn command(name: &str, mut options: Options) -> Result<ExitCode, Failure> {
             let row = row(&options.need("--row")?)?;
             let out = options.need("--out")?;
             let size = size(&mut options)?;
+            let plants = options.take("--plants").map_or(Ok(0), |n| n.parse())?;
             options.end()?;
-            synthetic::write(&row.spec(size), Path::new(&out))?;
+            synthetic::write(&row.spec(size).with_plants(plants), Path::new(&out))?;
         }
         "bundle" => return make_bundle(options),
         "synthetic-tests" => return synthetic_tests(options),

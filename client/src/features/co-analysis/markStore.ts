@@ -6,18 +6,23 @@
  * (ADR-2282, point 5).
  */
 import { create } from 'zustand';
-import type { CandidateQuestion } from '../../types/generated/candidates';
+import type { MarkedQuestion } from './candidateMarkLayout';
 
 interface MarkState {
   /** The question open in the panel, if there is one. */
-  question: CandidateQuestion | null;
+  question: MarkedQuestion | null;
+  /** One that somebody else shows the room (ADR-2282, point 7). It is marked while none is open here. */
+  inRoom: MarkedQuestion | null;
   /** Its pages that the graph view does not draw now. Null while no graph view has said. */
   notInView: ReadonlySet<string> | null;
   /** The graphics card could not draw the mark. */
   failed: boolean;
 }
 
-export const useMarkStore = create<MarkState>(() => ({ question: null, notInView: null, failed: false }));
+export const useMarkStore = create<MarkState>(() => ({ question: null, inRoom: null, notInView: null, failed: false }));
 
-export const markQuestion = (question: CandidateQuestion | null): void =>
+export const markQuestion = (question: MarkedQuestion | null): void =>
   useMarkStore.setState({ question });
+
+export const markRoomQuestion = (inRoom: MarkedQuestion | null): void =>
+  useMarkStore.setState({ inRoom });

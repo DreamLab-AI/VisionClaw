@@ -6,6 +6,7 @@
 //!   such a verdict.
 //! - [`wording`]: the question and its evidence as lines of text that fit the panel.
 //! - [`mark`]: rings, dots and a "?" at nodes that are drawn already. Nothing is added to a graph.
+//! - [`room`]: the question the wearer shows the shared room, and those that others do.
 //! - `client`: the one class GDScript has, `CandidateClient`. It sends the requests itself, so the
 //!   text of a reply never passes through a script.
 //!
@@ -14,6 +15,7 @@
 #[cfg(not(test))]
 mod client;
 pub mod mark;
+pub mod room;
 pub mod state;
 #[cfg(test)]
 mod tests;

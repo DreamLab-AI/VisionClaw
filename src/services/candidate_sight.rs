@@ -10,7 +10,7 @@
 //! `PUBKEY_VISIBILITY_FILTER=0` nor who is asking changes anything: a page its owner may see is
 //! not public.
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::sync::Arc;
 
 use actix::Addr;
@@ -36,9 +36,13 @@ pub enum SightError {
     /// The record of unpublished pages cannot be read.
     #[error("the record of unpublished pages cannot be read")]
     NoRecord,
+    /// Working it out was cut off.
+    #[error("what is public could not be worked out")]
+    CutOff,
 }
 
-/// The pages that are public to everybody at one moment. Take a new one for every request.
+/// The pages that are public to everybody at one moment, or those of some pages that are. Take a new
+/// one for every request.
 pub struct CandidateSight {
     graph: Arc<GraphData>,
     public: HashSet<String>,
@@ -56,6 +60,27 @@ impl CandidateSight {
         graph: &Addr<GraphServiceSupervisor>,
         record: &SqliteSettingsRepository,
     ) -> Result<Self, SightError> {
+        Self::look(graph, record, None).await
+    }
+
+    /// The same, asked only about `pages`: any other counts as not public. It is for a room, which
+    /// looks again every second, and does not copy the name of every page for it.
+    ///
+    /// # Errors
+    /// As [`Self::now`].
+    pub async fn of_pages_now(
+        graph: &Addr<GraphServiceSupervisor>,
+        record: &SqliteSettingsRepository,
+        pages: BTreeSet<PageName>,
+    ) -> Result<Self, SightError> {
+        Self::look(graph, record, Some(pages)).await
+    }
+
+    async fn look(
+        graph: &Addr<GraphServiceSupervisor>,
+        record: &SqliteSettingsRepository,
+        pages: Option<BTreeSet<PageName>>,
+    ) -> Result<Self, SightError> {
         let graph = match graph.send(GetGraphData).await {
             Ok(Ok(graph)) => graph,
             _ => return Err(SightError::NoGraph),
@@ -64,7 +89,10 @@ impl CandidateSight {
             .withheld_pages()
             .await
             .map_err(|_| SightError::NoRecord)?;
-        Self::of_shared(graph, &withheld)
+        // Milliseconds for a large graph, and the thread that asks also sends a room's poses.
+        let made = move || Self::of_shared(graph, &withheld, pages.as_ref());
+        let made = tokio::task::spawn_blocking(made).await;
+        made.map_err(|_| SightError::CutOff)?
     }
 
     /// The same from a graph and a record at hand.
@@ -75,10 +103,14 @@ impl CandidateSight {
     /// # Errors
     /// [`SightError::NoPages`] if `graph` has no page.
     pub fn of(graph: &GraphData, withheld: &[Withheld]) -> Result<Self, SightError> {
-        Self::of_shared(Arc::new(graph.clone()), withheld)
+        Self::of_shared(Arc::new(graph.clone()), withheld, None)
     }
 
-    fn of_shared(graph: Arc<GraphData>, withheld: &[Withheld]) -> Result<Self, SightError> {
+    fn of_shared(
+        graph: Arc<GraphData>,
+        withheld: &[Withheld],
+        only: Option<&BTreeSet<PageName>>,
+    ) -> Result<Self, SightError> {
         let pages = || {
             let nodes = graph.nodes.iter();
             nodes.filter(|node| node.metadata.contains_key(FILE_TOKEN_KEY))
@@ -86,10 +118,13 @@ impl CandidateSight {
         if pages().next().is_none() {
             return Err(SightError::NoPages);
         }
+        let asked =
+            |name: &str| only.is_none_or(|only| only.iter().any(|page| page.as_str() == name));
         // Any node that is not public hides its name, whatever else has the same one.
         let hidden: HashSet<&str> = graph
             .nodes
             .iter()
+            .filter(|node| asked(&node.metadata_id))
             .filter(|node| !NodeVisibility::of_node(node).is_public)
             .map(|node| node.metadata_id.as_str())
             .chain(
@@ -101,7 +136,7 @@ impl CandidateSight {
             .collect();
         let public = pages()
             .map(|node| node.metadata_id.as_str())
-            .filter(|name| !hidden.contains(name))
+            .filter(|name| asked(name) && !hidden.contains(name))
             .map(str::to_string)
             .collect();
         Ok(Self { graph, public })
@@ -109,9 +144,15 @@ impl CandidateSight {
 
     /// What takes the links to pages that are not public out of a passage, or `None` if no page
     /// is hidden. Works through the whole graph, so ask once for an answer.
-    #[must_use]
-    pub fn hidden_links(&self) -> Option<HiddenLinks> {
-        HiddenLinks::for_caller(&self.graph, None, true)
+    ///
+    /// # Errors
+    /// [`SightError::CutOff`] if it was not finished.
+    pub async fn hidden_links(&self) -> Result<Option<HiddenLinks>, SightError> {
+        let graph = self.graph.clone();
+        // As in `look`: rooms share this thread.
+        let found = move || HiddenLinks::for_caller(&graph, None, true);
+        let found = tokio::task::spawn_blocking(found).await;
+        found.map_err(|_| SightError::CutOff)
     }
 
     /// Whether `page` is a page the server knows and everybody may see.
@@ -212,6 +253,32 @@ mod tests {
         ] {
             assert!(!sight.is_public(&page(hidden)), "{hidden}");
         }
+    }
+
+    /// A room asks about a few pages: the answer about them is the same, and there is none about
+    /// another.
+    #[test]
+    fn asked_about_some_pages_it_says_of_them_what_it_says_of_all() {
+        let graph = Arc::new(graph(vec![
+            node("Kettle", PUBLIC),
+            node("Teapot", PUBLIC),
+            node("Twice", PUBLIC),
+            node("Twice", &[("file_token", "u")]),
+            node("Withheld", PUBLIC),
+        ]));
+        let record = [row("working/Withheld.md", false, false)];
+        let names = ["Kettle", "Twice", "Withheld", "Not there"].map(page);
+        let some = BTreeSet::from(names.clone());
+        let all = CandidateSight::of_shared(graph.clone(), &record, None).unwrap();
+        let few = CandidateSight::of_shared(graph, &record, Some(&some)).unwrap();
+        for name in &names {
+            assert_eq!(few.is_public(name), all.is_public(name), "{name}");
+        }
+        assert!(few.is_public(&page("Kettle")));
+        assert!(!few.is_public(&page("Teapot")), "not asked about");
+        let empty = Arc::new(GraphData::default());
+        let none = CandidateSight::of_shared(empty, &record, Some(&some));
+        assert_eq!(none.err(), Some(SightError::NoPages));
     }
 
     #[test]

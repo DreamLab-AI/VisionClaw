@@ -3,7 +3,7 @@
  * about once more before it is sent; a revision is not (ADR-2282, point 6).
  */
 import React, { useEffect, useId, useRef, useState } from 'react';
-import { CANDIDATE_VERDICT_WORDING, type CandidateVerdict } from '../../types/generated/candidates';
+import { CANDIDATE_ROOM_WORDING, CANDIDATE_VERDICT_WORDING, type CandidateVerdict } from '../../types/generated/candidates';
 import { useRoomStore } from '../room-presence/roomStore';
 import { Button } from './controls';
 
@@ -42,7 +42,7 @@ export const VerdictControls: React.FC<Props> = ({ revision, busy, onGive }) => 
           ? 'A revision is added beside your earlier verdicts, which stay as they are.'
           : 'How the question was found, and what others said, is shown after your own verdict.'}
         {' '}A verdict changes nothing in the graph.
-        {room !== undefined && ' You are in a shared room, so it is recorded as given in a room.'}
+        {room !== undefined && ` ${CANDIDATE_ROOM_WORDING.recorded}`}
       </p>
       <div className="flex flex-wrap gap-2">
         {VERDICTS.map((verdict) => (

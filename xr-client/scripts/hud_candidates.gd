@@ -11,6 +11,7 @@ extends Node
 const XRTheme := preload("res://scripts/xr_theme.gd")
 const Widgets := preload("res://scripts/hud_widgets.gd")
 const SecondPress := preload("res://scripts/second_press.gd")
+const RoomMarks := preload("res://scripts/room_marks.gd")
 
 const PAGE := "questions"
 ## Where the wearer is put if the page goes while they are on it.
@@ -42,6 +43,8 @@ var note: Label = null
 var previous: Button = null
 var middle: Button = null
 var next: Button = null
+## The shared room's: shows the open question there, takes that back, or opens somebody else's.
+var room: Button = null
 var leaf_row: HBoxContainer = null
 var heading: Label = null
 var leaf: Label = null
@@ -83,6 +86,8 @@ func build(w: Widgets) -> Dictionary:
 	next = w.button("Next", client.next, "The next question")
 	for b: Button in [previous, middle, next]:
 		ways.add_child(b)
+	room = w.button("", _press_room, "")
+	ways.add_child(room)
 	page.add_child(ways)
 	page.add_child(_build_leaf(w))
 	verdict_row = w.row("Verdicts")
@@ -148,6 +153,23 @@ func set_connected(connected: bool) -> void:
 	client.set_connected(connected)
 
 
+## The shared room this headset is in, by its id; "" for none. It goes with a verdict given there, and
+## leaving it takes back what was shown (ADR-2282, point 7).
+func set_room(room_urn: String) -> void:
+	client.set_room(room_urn)
+
+
+## Everybody else in the room (`participants_changed`): which question each of them shows.
+func set_people(people: Array) -> void:
+	var ids := PackedStringArray()
+	var names := PackedStringArray()
+	for p: Dictionary in people:
+		if p.get("candidate") is String:
+			ids.append(p["candidate"])
+			names.append(RoomMarks.name_of(p))
+	client.room_shows(ids, names)
+
+
 ## Whether the page is to be offered.
 func is_there() -> bool:
 	return _view["state"] != "absent"
@@ -161,6 +183,10 @@ func _on_changed() -> void:
 		_settle()
 	if is_there() != (was["state"] != "absent"):
 		_offer()
+	# Once, when somebody begins to show one: the wearer may be at another page, or at none.
+	var said: String = _view.get("room_note", "")
+	if said != "" and was.get("room_note", "") == "" and _view["room_button"] == client.open_theirs_words():
+		_hud.flash_notice(said, 4.0)
 	_refresh()
 
 
@@ -195,6 +221,9 @@ func _refresh() -> void:
 	middle.text = says[0]
 	middle.set_meta(Widgets.HINT_META, says[1])
 	middle.disabled = not (_view["can_open"] or _view["can_ask_again"] or _view["can_close"])
+	room.text = _view["room_button"]
+	room.visible = room.text != ""
+	room.set_meta(Widgets.HINT_META, _view["room_hint"])
 	leaf_row.visible = not _view["headings"].is_empty()
 	verdict_row.visible = leaf_row.visible
 	_refresh_leaf()
@@ -216,6 +245,12 @@ func _press_middle() -> void:
 		client.open()
 	else:
 		client.close()
+
+
+func _press_room() -> void:
+	client.press_room()
+	if _view["room_shown"]:
+		_hud.flash_notice(_view["room_hint"], 4.0)
 
 
 func _refresh_leaf() -> void:
@@ -246,10 +281,16 @@ func _refresh_note() -> void:
 	if page == null or not is_there():
 		return
 	if second.what != null:
-		note.text = "Press again to give “%s”. It cannot be taken back." % _words[second.what]
+		note.text = ("Press again to give “%s”. It cannot be taken back. %s" % [_words[second.what], client.recorded_words()]).strip_edges()
 		return
 	var place: String = _view["place"]
-	note.text = " ".join([place + "." if place != "" else "", _view["note"], client.marked_words()]).strip_edges()
+	# Two lines have no room for all of it, and who is at the same question is the news. That it is
+	# shown to the room is on the button too.
+	var room_note: String = _view["room_note"]
+	if _view["room_shown"] and room_note == "":
+		place = "%s, open in the room" % place if place != "" else "Open in the room"
+	var last: String = room_note if room_note != "" else str(client.marked_words())
+	note.text = " ".join([place + "." if place != "" else "", _view["note"], last]).strip_edges()
 
 
 # --- the verdict -------------------------------------------------------------------------

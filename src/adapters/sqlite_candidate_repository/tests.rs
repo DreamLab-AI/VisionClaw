@@ -4,8 +4,8 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use visionclaw_candidate::{
-    CandidateError, Claim, CounterCode, CounterNote, DisproofCode, DisproofNote, RecordedLink,
-    Relation, RelationName, RunHeader, SimplestMethod,
+    CandidateError, Claim, CounterCode, CounterNote, DisproofCode, DisproofNote, Kind,
+    RecordedLink, Relation, RelationName, RunHeader, SimplestMethod,
 };
 use visionclaw_domain::models::graph::GraphData;
 use visionclaw_domain::models::node::Node;
@@ -603,7 +603,8 @@ fn a_sentence_in_the_page_digests_alone_refuses_the_file_without_an_echo() {
     assert!(!format!("{refused} {refused:?}").contains("harbour"));
 }
 
-/// The bundle in the repository, which the offline command made, reads and loads whole.
+/// The bundle in the repository, which the offline command made, has questions of every kind. It
+/// reads and loads whole, and each question comes back as it was asked.
 #[tokio::test]
 async fn the_committed_bundle_loads_into_the_store() {
     let run = Bundle::from_json(include_str!(
@@ -615,6 +616,16 @@ async fn the_committed_bundle_loads_into_the_store() {
     let f = Fixture::new().await;
     assert_eq!(f.store.load(&run, &sight(&known)).await, Ok(()));
     assert_eq!(f.count("candidates"), run.candidates().len());
+
+    let mut kinds = BTreeSet::new();
+    for candidate in run.candidates() {
+        let id = id_of(&candidate.question);
+        let read = f.store.blind(&id, person('a')).await.unwrap().unwrap();
+        assert_eq!(read.question, candidate.question);
+        assert_eq!(read.evidence, candidate.evidence);
+        kinds.insert(read.question.kind());
+    }
+    assert_eq!(kinds, Kind::ALL.iter().copied().collect());
 }
 
 /// Adds a field, whose name and value are both made of `canary`, to every object.

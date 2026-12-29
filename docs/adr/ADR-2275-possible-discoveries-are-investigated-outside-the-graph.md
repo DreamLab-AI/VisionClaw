@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 39ae4268ddf75e5c638c3b2c89e7b8c1ab234dcd
+verified_commit: 6990f052c14f12f4d96bd59dbe00022bc95ac6f3
 verified_paths: [crates/visionclaw-candidate/src/question.rs, src/handlers/candidate_handler.rs]
 relates: [ADR-2010, ADR-2021, ADR-2110, ADR-2113, ADR-2116, ADR-2127, ADR-2147, ADR-2204, ADR-2206, ADR-2234, ADR-2236, ADR-2260, ADR-2262, ADR-2276, ADR-2277, ADR-2278, ADR-2279, ADR-2280, ADR-2281, ADR-2282]
 owner: jjohare
@@ -15,7 +15,7 @@ review_trigger: "The first discovery method passes the tests of ADR-2276, or non
 repo: visionclaw
 domain: BASELINE-architecture
 evidence_class: source
-acceptance_boundary: "The code was read, not run, at verified_commit. No blind review, no candidate from the real corpus shown to anybody, no shared-room view and no headset evidence."
+acceptance_boundary: "The code was read, not run, at verified_commit. No blind review, no candidate from the real corpus shown to anybody, no use of the shared room by people and no headset evidence."
 ---
 
 # ADR-2275 — People and agents investigate possible discoveries outside the graph
@@ -98,7 +98,7 @@ rewritten from it.
 
 **As built, read at `2cd120590` on 29 December 2026.** The record, the store, the routes and both clients exist, off by
 default (ADR-2279 to ADR-2282). The offline command makes candidates of two kinds, (c) and (e)
-(`crates/coanalysis/src/bundle.rs`). Not built: opening a candidate together in a room (point 5), agents, and showing
+(`crates/coanalysis/src/bundle.rs`). Not built then: opening a candidate together in a room (point 5, built later that day), agents, and showing
 the consequences of a proposal beside the draft (point 7).
 
 **Run `coanalysis-1`, 29 December 2026.** Its report labels all three simple methods it could judge, shared neighbours,
@@ -110,3 +110,29 @@ Read again at `39ae4268d` on 29 December 2026, after the final review: in `quest
 was written, also when its relation has since been put on the list of symmetric ones or taken from it; that list decides
 for new questions only. In `candidate_handler.rs` the erasure for another person takes the key in the body, a refused
 caller gets the answer of an unknown path, and requests are limited. Nothing goes into the graph by either.
+
+Read again at `a0cebbd7d` on 29 December 2026, with rooms built: in `candidate_handler.rs` a room may ask who can be told that
+a question is open, and a verdict that names a room is taken only from somebody who is in it. A question can now be opened
+together in a room, as point 5 says, though no people have done so yet. Agents, and showing the consequences of a proposal,
+are still not built. Nothing goes into the graph by any of this.
+
+**All five kinds, read at `d43fa6001` on 29 December 2026.** The offline command now makes candidates of every kind of point 3; the sentence
+on two kinds above is of an earlier state. (c) and (e) still come from a simple method. The other three have an exact
+rule each, stated in full at the head of its file in `crates/coanalysis/src/bundle/`:
+- **(a)** `conflict.rs`: a recorded `disjoint-with` or `contrasts-with` between two pages that are also `same-as`, or of
+  which one is the other's parent (for `disjoint-with` also through a chain of `is-a`, or by a common descendant); and
+  `is-a` recorded both ways. This is less than point 3 asks for. Passages are not compared with each other or with
+  external sources, since no exact rule reads what a text says. Other relations recorded both ways are not reported,
+  since the vocabulary cannot declare a relation asymmetric (ADR-2126).
+- **(b)** `step.rs`: A–C is recorded with a relation that the vocabulary declares transitive, one half of A–B–C is too,
+  and the text of the first page of the other half names its last, with nothing recorded between them. A step for which
+  no page can be proposed is never asked about: no exact rule says that one is missing.
+- **(d)** `unexpected.rs`: a recorded link that each of the five simple methods puts among the lowest one in twenty of
+  the recorded links, whose ends share no neighbour, do not name each other and do not follow from other links. One in
+  twenty was chosen on made-up vaults and says nothing about how many such links of the real corpus are wrong.
+
+The rules were tried on made-up vaults only. Nothing is known of how useful their questions are.
+
+Read again at `6990f052c` on 29 December 2026, after the review of rooms: in `candidate_handler.rs` who may be told of a question is
+looked up beside the room, by the same rule as before, and no longer on the thread that sends poses. Nothing about what a candidate
+is, who may judge it or what follows from it changed.

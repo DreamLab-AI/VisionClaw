@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 39ae4268ddf75e5c638c3b2c89e7b8c1ab234dcd
+verified_commit: ccbe56b3d7a75a3ccd98651ee4e6aec4afd1283e
 verified_paths: [crates/visionclaw-candidate/src, src/adapters/sqlite_candidate_repository.rs, src/services/candidate_erasure.rs, src/services/candidate_sight.rs, src/services/candidate_passages.rs, src/services/github_sync_service.rs, scripts/backup-sqlite.sh]
 relates: [ADR-2021, ADR-2040, ADR-2069, ADR-2113, ADR-2114, ADR-2269, ADR-2275, ADR-2276, ADR-2279, ADR-2281]
 owner: jjohare
@@ -76,7 +76,11 @@ change nothing, keep no text and must vanish with their pages. The share store (
    Admin loads it through ADR-2281. That request's NIP-98 signature covers the body, so it is signed by the person who
    loads it and no signature format of our own is needed. Loading is all or nothing, and loading it twice changes
    nothing. The file is `{"digest", "content"}`. The digest is over the text of `content` as it stands in the file, so
-   the file is passed on byte for byte. One bundle holds one method.
+   the file is passed on byte for byte. One bundle holds one method. A run over several kinds has one name for all that
+   took part, such as `KW+conflict-rule+step-rule+unexpected-rule`. A load replaces what the same name found before, so
+   a run over other kinds, which has another name, leaves those candidates in place. They stay until a run of that name is
+   loaded again or they are erased. The answer to a load is 204 and has no body that could say so. Therefore `coanalysis bundle`
+   prints the name it wrote and a warning that candidates under another name stay, and its help says it too.
 7. **Checked again on loading.** The server refuses a wrong digest, an unknown schema or kind, or free text. It leaves
    out a candidate that names, anywhere, something that is not a known public page: a page that is not public now, or a
    sentence in the place of a name. That is decided before the first write, and the Admin is told only that the load is
@@ -145,3 +149,20 @@ shared crate, the store, `candidate_passages.rs`, the end of the sync and `scrip
 were changed with the code. The tests named above were run, with new ones for a page or row that cannot be read, a
 changed list of symmetric relations and the tables of the restore check; `tests/candidate_request_log.rs` is for the
 logs.
+
+Read again at `a0cebbd7d` on 29 December 2026, with rooms built: `codes.rs` has a table of words for a room and other words for
+`not-in-room`; the store can say whether a newest run found a question, asked for nobody in particular (`found_now`);
+`candidate_passages.rs` reads the same pages in the same way. What is stored, the identifier and the erasure did not change. No
+room or question shown is stored: of a verdict only that it was given in a room, as before.
+
+**All five kinds, read at `d43fa6001` on 29 December 2026.** `coanalysis bundle` takes several kinds in one run and makes all five: missing
+links and open chains by a simple method, and conflicting evidence, missing steps and unexpected links by a rule each
+(ADR-2275, Verification). Point 6 says how such a run is named. No shared type, table or reply changed.
+`tests/fixtures/candidate-bundle.json` holds four candidates of each kind, and the store's test loads it and reads each
+question back.
+
+Read again at `ccbe56b3d` on 29 December 2026, after the review of rooms: `candidate_passages.rs` makes one listing at a time for everybody
+who waits, finishes and keeps it also when nobody waits any more, renews it from 15 s on for a room that asks, still uses none for longer than 30 s, and logs
+nothing of it; `candidate_sight.rs` can answer for some pages only, with the same rule; `codes.rs` has one more sentence for a room.
+Point 6 says what the bundle command prints now. The store, the identifier and the erasure did not change. The unit tests of these
+files, `tests/candidate_routes.rs` and `crates/coanalysis/tests/bundle_command.rs` were run.

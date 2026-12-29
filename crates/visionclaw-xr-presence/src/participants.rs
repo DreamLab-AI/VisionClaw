@@ -7,7 +7,7 @@
 //! Node ids are graph-wide wire ids without their type flags. A node's label is never carried: a
 //! receiver looks it up in the graph it was itself sent.
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 /// Low 26 bits of a wire id; the rest are type flags.
 pub const NODE_ID_MASK: u32 = 0x03FF_FFFF;
@@ -21,6 +21,10 @@ pub const MAX_NAME_CHARS: usize = 24;
 /// How far from the graph's origin a head may be reported, in graph units. A graph is a few
 /// hundred across.
 pub const MAX_HEAD_COORDINATE: f32 = 20_000.0;
+/// What the identifier of a co-analysis question begins with (`docs/IDENTIFIER-taxonomy.md`).
+const QUESTION_PREFIX: &str = "urn:visionclaw:candidate:sha256-12-";
+/// Hex digits after [`QUESTION_PREFIX`].
+const QUESTION_DIGITS: usize = 12;
 
 /// Where somebody is looking at the graph from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -32,7 +36,8 @@ pub enum Surface {
 
 /// One person in the room, as one receiver may see them.
 ///
-/// A selection the receiver may not see is left out entirely, so it looks the same as none.
+/// A selection or an open question the receiver may not see is left out entirely, so it looks the
+/// same as none.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Participant {
     pub did: String,
@@ -44,6 +49,15 @@ pub struct Participant {
     pub selected: Option<u32>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub held: Vec<u32>,
+    /// The co-analysis question this person shows the room that they have open (ADR-2282, point 7),
+    /// by its identifier. What it asks is not here, nor whether they have given a verdict: a
+    /// receiver asks the server, with its own key.
+    #[serde(
+        default,
+        deserialize_with = "question_or_none",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub candidate: Option<String>,
 }
 
 /// Where a headset user's head is, in the graph's own coordinates.
@@ -63,6 +77,40 @@ pub struct ParticipantState {
     /// Headsets only, in the graph's own coordinates.
     #[serde(default)]
     pub head: Option<[f32; 3]>,
+    /// The question they want the room to know they have open, by its identifier. Left out unless
+    /// they asked for that, so that a room of an older server is sent what it always was.
+    #[serde(
+        default,
+        deserialize_with = "question_or_none",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub candidate: Option<String>,
+}
+
+/// Whether `id` has the form of a question's identifier.
+#[must_use]
+pub fn is_question_id(id: &str) -> bool {
+    id.strip_prefix(QUESTION_PREFIX).is_some_and(|digits| {
+        digits.len() == QUESTION_DIGITS
+            && digits
+                .bytes()
+                .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+    })
+}
+
+/// An identifier, or none for whatever else stands there: a form of it that this version does not
+/// know must not cost the person their selection too.
+fn question_or_none<'de, D: Deserializer<'de>>(from: D) -> Result<Option<String>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Said {
+        Text(String),
+        Other(serde::de::IgnoredAny),
+    }
+    Ok(match Said::deserialize(from)? {
+        Said::Text(id) if is_question_id(&id) => Some(id),
+        Said::Text(_) | Said::Other(_) => None,
+    })
 }
 
 fn graph_node(id: u32) -> Option<u32> {
@@ -70,8 +118,8 @@ fn graph_node(id: u32) -> Option<u32> {
 }
 
 impl ParticipantState {
-    /// This state as the room keeps it: ids without flags, no more held nodes than hands, and no
-    /// head that is not a place.
+    /// This state as the room keeps it: ids without flags, no more held nodes than hands, no head
+    /// that is not a place, and no question whose identifier is not one.
     pub fn checked(self) -> Self {
         let mut held: Vec<u32> = Vec::with_capacity(MAX_HELD);
         for id in self.held.into_iter().filter_map(graph_node) {
@@ -86,6 +134,7 @@ impl ParticipantState {
                 p.iter()
                     .all(|c| c.is_finite() && c.abs() <= MAX_HEAD_COORDINATE)
             }),
+            candidate: self.candidate.filter(|id| is_question_id(id)),
         }
     }
 
@@ -162,15 +211,17 @@ mod tests {
             selected: Some(0x4000_0007),
             held: vec![0x4000_0007, 7, 8, 9],
             head: Some([f32::NAN, 0.0, 0.0]),
+            candidate: Some("urn:visionclaw:candidate:sha256-12-not-an-id".into()),
         }
         .checked();
+        assert_eq!(state.candidate, None);
         assert_eq!(state.selected, Some(7));
         assert_eq!(state.held, [7, 8]);
         assert_eq!(state.head, None);
         let agent = ParticipantState {
             selected: Some(0x8000_0007),
             held: vec![0x8000_0007],
-            head: None,
+            ..Default::default()
         };
         assert_eq!(agent.checked(), ParticipantState::default());
         let far = ParticipantState {
@@ -223,6 +274,7 @@ mod tests {
                 surface: Surface::Desk,
                 selected: None,
                 held: Vec::new(),
+                candidate: None,
             }],
         };
         assert_eq!(

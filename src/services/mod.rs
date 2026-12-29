@@ -40,6 +40,7 @@ pub mod ontology_pull;
 pub mod ontology_query_service;
 pub mod ontology_view_reasoner;
 pub mod ontology_visibility;
+pub mod question_sight;
 pub mod session_keys;
 pub mod share_contents;
 pub mod signed_decision;

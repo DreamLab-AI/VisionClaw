@@ -1,0 +1,38 @@
+{
+  "comment": "ADR-2282, point 7 (T30): the optional `candidate` of a room participant. Read by crates/visionclaw-xr-presence/tests/room_candidate.rs, client/src/features/room-presence/__tests__/roomStore.test.ts and xr-client/rust/tests/desk_participants.rs. `lists` is what a room sends and which `candidate` each person in it has for a reader that knows the field; `states` is what a person says of themselves. `without` is written byte for byte as it was before the field.",
+  "lists": [
+    {
+      "what": "a question that is open",
+      "participants": [
+        { "did": "did:nostr:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "name": "Ada", "surface": "desk", "selected": 7, "candidate": "urn:visionclaw:candidate:sha256-12-0123456789ab" }
+      ],
+      "candidates": ["urn:visionclaw:candidate:sha256-12-0123456789ab"]
+    },
+    {
+      "what": "a server from before the field",
+      "participants": [
+        { "did": "did:nostr:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "name": "Ada", "surface": "headset", "selected": 7, "held": [7] }
+      ],
+      "candidates": [null]
+    },
+    {
+      "what": "a form of it that this version does not know costs nothing else",
+      "participants": [
+        { "did": "did:nostr:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "name": "Ada", "surface": "desk", "selected": 7, "candidate": { "id": 1 } },
+        { "did": "did:nostr:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "name": "Bob", "surface": "desk", "selected": 7, "candidate": "urn:visionclaw:candidate:sha256-12-0123456789AB" },
+        { "did": "did:nostr:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc", "name": "Cid", "surface": "desk", "selected": 7, "candidate": null }
+      ],
+      "candidates": [null, null, null]
+    }
+  ],
+  "states": [
+    { "what": "a question that is open", "state": { "selected": 7, "held": [8], "candidate": "urn:visionclaw:candidate:sha256-12-0123456789ab" }, "candidate": "urn:visionclaw:candidate:sha256-12-0123456789ab" },
+    { "what": "a client from before the field", "state": { "selected": 7, "held": [8] }, "candidate": null },
+    { "what": "not an identifier", "state": { "selected": 7, "held": [8], "candidate": 12 }, "candidate": null },
+    { "what": "more than the question is not taken", "state": { "selected": 7, "held": [8], "candidate": "urn:visionclaw:candidate:sha256-12-0123456789ab", "verdict": "wrong" }, "candidate": "urn:visionclaw:candidate:sha256-12-0123456789ab" }
+  ],
+  "without": {
+    "list": "{\"type\":\"participants\",\"participants\":[{\"did\":\"did:nostr:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"name\":\"Ada\",\"surface\":\"desk\",\"selected\":7}]}",
+    "state": "{\"type\":\"participant_state\",\"selected\":7,\"held\":[8],\"head\":null}"
+  }
+}

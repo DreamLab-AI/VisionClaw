@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 7e3f4b48eb2754f1f1d01fb30622f603f84175a9
+verified_commit: a0cebbd7d54d8ffbdb24b1f9bfc5103b4c40512c
 verified_paths: [xr-client/scripts/person_look.gd, xr-client/scripts/start_spot.gd, xr-client/scripts/avatar.gd, xr-client/scenes/Avatar.tscn, xr-client/rust/src/presence.rs]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first session with two headsets; a change to the domain palette or agent colours; body tracking or colocation
@@ -78,6 +78,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 **Read since, on 2026-12-28.** Only what had changed in the cited files was read, not every clause again. What a line says of a commit holds for that commit.
 
 - **`7e3f4b48e`, one of the eight colours (read 2026-12-28).** `person_look.gd` moves the fifth colour to `#b4759c`, clear of the idle agents' slate; the choice of colour and marking from the key is as it was. `presence.rs` changes a comment. The clauses hold.
+- **`a0cebbd7d`, an open question in a shared room (read on 2026-12-29).** `presence.rs` gains the question that a user shows the room. Nothing of how a person is drawn or where they begin. The clauses hold.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

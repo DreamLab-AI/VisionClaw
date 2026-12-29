@@ -4,7 +4,7 @@ use std::fs;
 use std::path::Path;
 use visionclaw_candidate::{
     ConflictCode, CounterCode, DisproofCode, Kind, MissingCode, Novelty, PassageNotShown,
-    QuestionCode, RefusalCode, SimplestUnnamed, Verdict, SYNTHETIC_LABEL,
+    QuestionCode, RefusalCode, RoomCode, SimplestUnnamed, Verdict, SYNTHETIC_LABEL,
 };
 use visionclaw_ontology::types::ontology_tools::{
     Closure, Entailment, FactBasis, RelationConstraint,
@@ -1046,6 +1046,7 @@ fn generate_candidate_types() -> String {
         PassageNotShown, "CandidatePassageNotShown", "CANDIDATE_PASSAGE_WORDING";
         SimplestUnnamed, "CandidateSimplestUnnamed", "CANDIDATE_SIMPLEST_WORDING";
         ConflictCode, "CandidateConflictCode", "CANDIDATE_CONFLICT_WORDING";
+        RoomCode, "CandidateRoomCode", "CANDIDATE_ROOM_WORDING";
     }
     ts += &format!(
         "/** Beside everything from a made-up corpus. */\nexport const CANDIDATE_SYNTHETIC_LABEL = {};\n\n",

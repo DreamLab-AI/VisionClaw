@@ -483,6 +483,56 @@ await step('3 a paired headset', async () => {
   same("the person's own key erases it", [(await server.ask(ada, 'DELETE', MINE)).status, (await read(ada, id)).json().view], [204, 'blind']);
 }, ['3 a second run']);
 
+/** The room that the desktop client joins unless told otherwise (roomStore.ts DEFAULT_ROOM). */
+const ROOM = 'urn:visionclaw:room:sha256-12-deadbeefcafe';
+/** Longer than a room takes to ask who may be told, and to tell them. */
+const ROOM_ROUND = 1500;
+
+await step('3 a question in a shared room', async () => {
+  const id = idOf(picked.main);
+  // The same people do the same things, once without and once with the question.
+  const visit = async (candidate) => {
+    const [holder, editor, outsider] = [await server.enterRoom(ada, ROOM), await server.enterRoom(cleo, ROOM), await server.enterRoom(viewer, ROOM)];
+    await sleep(ROOM_ROUND);
+    holder.say('roomState', { selected: null, held: [], ...(candidate && { candidate }) });
+    await sleep(ROOM_ROUND);
+    const inside = candidate ? await given(editor, outsider) : null;
+    holder.say('roomState', { selected: null, held: [] });
+    await sleep(ROOM_ROUND);
+    const heard = [editor, outsider].map((who) => [...who.heard]);
+    for (const who of [holder, editor, outsider]) await who.leave();
+    await sleep(ROOM_ROUND);
+    return { editor: heard[0], outsider: heard[1], inside };
+  };
+  const verdict = async (who, more) => {
+    const { basis } = (await read(who, id)).json();
+    return judge(who, id, { verdict: 'wrong', basis, room: ROOM, ...more });
+  };
+  const given = async (editor, outsider) => {
+    const before = [editor.heard.length, outsider.heard.length];
+    const reply = await verdict(ada);
+    const headset = await verdict(adasHeadset, { revision: true });
+    await sleep(ROOM_ROUND);
+    return { reply, headset, told: [editor.heard.length, outsider.heard.length].map((n, i) => n - before[i]) };
+  };
+
+  const absent = await verdict(ada);
+  same('a verdict for a room that its author is not in is refused', [absent.status, absent.json()], [403, { error: 'not-in-room' }]);
+  const without = await visit();
+  const shown = await visit(id);
+  check('an Editor in the room is told which question is open', shown.editor.some((text) => text.includes(id)), shown.editor.join('\n'));
+  check('and that it is not any more', !shown.editor.at(-1).includes('candidate'), shown.editor.at(-1));
+  check('a viewer in the room hears of the people in it', without.outsider.some((text) => text.includes(ada.pubkey)));
+  same('and gets the same bytes with the question as without it', shown.outsider, without.outsider);
+  const { reply, headset, told } = shown.inside;
+  same('a verdict given there says so', reply.json().verdicts.filter((v) => v.own).map((v) => v.inRoom), [true]);
+  same('one from the headset too', headset.json().verdicts.filter((v) => v.own).map((v) => [v.revision, v.inRoom]), [[false, true], [true, true]]);
+  same('neither sends a word to the room', told, [0, 0]);
+  const words = /verdict|wrong|score|revealed|method/i;
+  same('nothing of a verdict is in what the room said', [...shown.editor, ...shown.outsider].filter((text) => words.test(text)), []);
+  same('and it can be erased', [(await server.ask(ada, 'DELETE', MINE)).status, (await read(ada, id)).json().view], [204, 'blind']);
+}, ['3 a paired headset']);
+
 await step('3 somebody loses the role', async () => {
   await readAndJudge(dana, idOf(picked.main), 'wrong');
   const reply = await server.ask(owner, 'PUT', `/api/admin/rbac/users/${dana.pubkey}/role`, { body: { role: 'viewer' } });

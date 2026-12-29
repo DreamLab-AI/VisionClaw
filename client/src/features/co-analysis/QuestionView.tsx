@@ -5,6 +5,7 @@ import { CANDIDATE_KIND_WORDING } from '../../types/generated/candidates';
 import { latestOwn, useCandidateStore, type OpenQuestion } from './candidateStore';
 import { Button, SyntheticLabel, TroubleNote } from './controls';
 import { markQuestion } from './markStore';
+import { OpenInRoom } from './OpenInRoom';
 import { ProposalDraft } from './ProposalDraft';
 import { QuestionEvidence } from './QuestionEvidence';
 import { RevealedPart } from './RevealedPart';
@@ -28,11 +29,12 @@ export const QuestionView: React.FC<{ open: OpenQuestion }> = ({ open }) => {
   }, [notice]);
 
   // The mark is there while the question is on the screen, and no longer.
-  const question = record?.question ?? null;
+  const question = record?.question;
+  const paths = record?.paths;
   useEffect(() => {
-    markQuestion(question);
+    markQuestion(question ? { ...question, paths } : null);
     return () => markQuestion(null);
-  }, [question]);
+  }, [question, paths]);
 
   const titleOf = titlesOf(record?.pages ?? []);
   return (
@@ -57,6 +59,7 @@ export const QuestionView: React.FC<{ open: OpenQuestion }> = ({ open }) => {
             {askedText(record.wording, record.question, titleOf)}
           </h3>
           {notice && <p role="alert" className="my-2 rounded border border-border p-2 text-xs">{notice}</p>}
+          <OpenInRoom id={record.id} />
           <QuestionEvidence record={record} titleOf={titleOf} />
           {record.view === 'revealed' && <RevealedPart record={record} />}
           {latestOwn(record) === 'worth-pursuing' && !draft && (

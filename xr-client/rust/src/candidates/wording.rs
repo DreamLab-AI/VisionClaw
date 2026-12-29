@@ -9,9 +9,11 @@ use std::collections::HashMap;
 
 use visionclaw_candidate::{
     CandidateBlind, Claim, FindingView, PageName, PageTitle, PassageRef, PassageState, PassageView,
-    Question, RefusalCode, Relation, SimplestMethod, Subject, VerdictView, SYNTHETIC_LABEL,
+    Question, RefusalCode, Relation, RoomCode, SimplestMethod, Subject, VerdictView,
+    SYNTHETIC_LABEL,
 };
 
+use super::room::InRoom;
 use super::state::{Judged, Machine, Revealed, Said, State, Why};
 
 /// The label of ADR-2279, point 6.
@@ -38,6 +40,48 @@ const HEADING_TITLE: usize = 40;
 pub struct Leaf {
     pub heading: String,
     pub text: String,
+}
+
+/// What the page has about the shared room. Empty outside one.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct RoomView {
+    /// The button: show the open question, take that back, or open somebody else's. "" for none.
+    pub button: &'static str,
+    /// What the button does, or has done.
+    pub hint: &'static str,
+    /// The open question is shown.
+    pub shown: bool,
+    /// Who else has one open.
+    pub note: String,
+}
+
+/// What the page shows of the room.
+pub fn room_view(machine: &Machine, room: &InRoom) -> RoomView {
+    if room.room().is_none() || *machine.state() == State::Absent {
+        return RoomView::default();
+    }
+    let open = machine.open().map(|open| &open.id);
+    let shown = room.shown().is_some();
+    let (button, hint) = match (shown, open) {
+        (true, _) => (RoomCode::Stop, RoomCode::Shown.wording()),
+        (false, Some(_)) => (RoomCode::Show, RoomCode::ShowMeans.wording()),
+        (false, None) if room.theirs().is_some() && !machine.is_waiting() => (
+            RoomCode::OpenTheirs,
+            "Shows what speaks for and against it, and marks its pages in the graph",
+        ),
+        (false, None) => {
+            return RoomView {
+                note: room.words(None),
+                ..RoomView::default()
+            }
+        }
+    };
+    RoomView {
+        button: button.wording(),
+        hint,
+        shown,
+        note: room.words(open),
+    }
 }
 
 /// Everything GDScript is given.
@@ -78,7 +122,10 @@ pub fn view(machine: &Machine) -> View {
     };
     let item = machine.item();
     let mut synthetic = item.is_some_and(|item| item.synthetic);
-    if let Some(item) = item {
+    if machine.is_visiting() {
+        // Not in the list, so it has no number there.
+        synthetic = false;
+    } else if let Some(item) = item {
         view.place = format!("Question {}", machine.at() + 1);
         view.question = question(&item.question, &item.pages);
     }
@@ -103,7 +150,7 @@ pub fn view(machine: &Machine) -> View {
         State::Unavailable(why) => {
             view.state = "unavailable";
             view.can_ask_again = !waiting;
-            view.can_close = item.is_some();
+            view.can_close = item.is_some() || machine.is_visiting();
             view.note = match (waiting, why) {
                 (true, _) => "Asking the server…",
                 (_, Why::Busy) => RefusalCode::Unavailable.wording(),

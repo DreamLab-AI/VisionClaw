@@ -1,11 +1,14 @@
 //! The questions without Godot: every transition, what stays hidden, the words, and the mark.
 
+use std::time::{Duration, Instant};
+
 use serde_json::{json, Value};
 use visionclaw_candidate::*;
 
 use super::mark::*;
+use super::room::{InRoom, Theirs, ROOM_FETCHES};
 use super::state::*;
-use super::wording::{self, view, View, LEAF_LINES, QUESTION_LINES};
+use super::wording::{self, room_view, view, RoomView, View, LEAF_LINES, QUESTION_LINES};
 use crate::render_store::RenderStore;
 
 /// Planted wherever a method, a score or somebody's verdict could show through.
@@ -159,7 +162,7 @@ fn opened() -> Machine {
 
 fn judged() -> Machine {
     let mut m = opened();
-    m.give(Verdict::Wrong).unwrap();
+    m.give(Verdict::Wrong, None).unwrap();
     m.answered(200, &revealed_reply(vec![own(Verdict::Wrong, false)]));
     assert!(matches!(m.state(), State::Revealed(_)));
     m
@@ -210,7 +213,7 @@ fn a_connection_is_asked_once_and_no_feature_shows_nothing() {
             m.step(true),
             m.step(false),
             m.open_item(),
-            m.give(Verdict::Wrong),
+            m.give(Verdict::Wrong, None),
         ] {
             assert_eq!(request, None);
         }
@@ -273,6 +276,322 @@ fn a_lost_connection_forgets_everything() {
     assert_eq!(*m.state(), State::Absent, "an answer that nobody waits for");
 }
 
+// --- the shared room (ADR-2282, point 7) -----------------------------------------------
+
+const ROOM: &str = "urn:visionclaw:room:sha256-12-0123456789ab";
+
+fn id(text: &str) -> CandidateId {
+    CandidateId::new(text).unwrap()
+}
+
+fn in_room() -> InRoom {
+    let mut room = InRoom::default();
+    assert!(room.set_room(Some(Token::new(ROOM).unwrap())));
+    room
+}
+
+fn shows(who: &str, question: &str) -> Theirs {
+    Theirs {
+        id: id(question),
+        who: who.to_string(),
+    }
+}
+
+/// What the client does after each step.
+fn tidied(m: &Machine, room: &mut InRoom) -> Option<String> {
+    room.tidy(m.opened());
+    room.shown().map(|id| id.as_str().to_string())
+}
+
+#[test]
+fn a_verdict_names_the_room_it_is_given_in_and_none_outside_one() {
+    let room = Token::new(ROOM).unwrap();
+    for (given_in, sent) in [(Some(&room), json!(ROOM)), (None, Value::Null)] {
+        for mut m in [opened(), judged()] {
+            let body = m.give(Verdict::CannotTell, given_in).unwrap().body;
+            let body: Value = serde_json::from_str(&body).unwrap();
+            assert_eq!(body["room"], sent, "{body}");
+        }
+    }
+    // The server does not have this headset in the room: nothing was stored, and it says so.
+    let mut m = opened();
+    m.give(Verdict::Wrong, Some(&room)).unwrap();
+    m.answered(403, r#"{"error":"not-in-room"}"#);
+    assert!(matches!(m.state(), State::Blind(_)));
+    assert_eq!(view(&m).note, RefusalCode::NotInRoom.wording());
+}
+
+#[test]
+fn a_question_is_shown_only_on_request_and_only_in_a_room() {
+    let m = opened();
+    let mut room = InRoom::default();
+    room.toggle(m.opened());
+    assert_eq!(room.shown(), None, "there is nobody to show it to");
+    assert_eq!(room_view(&m, &room), RoomView::default());
+
+    let mut room = in_room();
+    assert_eq!(tidied(&m, &mut room), None, "nor by itself");
+    let offered = room_view(&m, &room);
+    assert_eq!(offered.button, RoomCode::Show.wording());
+    assert_eq!(offered.hint, RoomCode::ShowMeans.wording());
+    room.toggle(m.opened());
+    assert_eq!(tidied(&m, &mut room).as_deref(), Some(LINK));
+    let shown = room_view(&m, &room);
+    assert!(shown.shown);
+    assert_eq!(shown.button, RoomCode::Stop.wording());
+    room.toggle(m.opened());
+    assert_eq!(room.shown(), None);
+
+    // Another room, or none, is shown nothing.
+    for next in [
+        None,
+        Token::new("urn:visionclaw:room:sha256-12-ba9876543210").ok(),
+    ] {
+        let mut room = in_room();
+        room.toggle(m.opened());
+        assert!(room.set_room(next));
+        assert_eq!(room.shown(), None);
+    }
+}
+
+#[test]
+fn whatever_becomes_of_a_verdict_the_room_is_told_nothing() {
+    let conflict = |code: &str| format!(r#"{{"error":"{code}"}}"#);
+    let changed = text(&VerdictConflict::BasisChanged {
+        candidate: Box::new(blind_with(LINK, link(), "second run")),
+    });
+    for (status, body) in [
+        (200, revealed_reply(vec![own(Verdict::Wrong, false)])),
+        (409, changed),
+        (409, conflict("already-given")),
+        (403, conflict("not-in-room")),
+        (503, conflict("unavailable")),
+        (0, String::new()),
+    ] {
+        let (mut m, mut room) = (opened(), in_room());
+        room.toggle(m.opened());
+        m.give(Verdict::Wrong, room.room()).unwrap();
+        assert_eq!(tidied(&m, &mut room).as_deref(), Some(LINK), "on its way");
+        let next = m.answered(status, &body);
+        assert_eq!(
+            tidied(&m, &mut room).as_deref(),
+            Some(LINK),
+            "{status} {body}"
+        );
+        if next.is_some() || m.again().is_some() {
+            assert_eq!(
+                tidied(&m, &mut room).as_deref(),
+                Some(LINK),
+                "asked for again"
+            );
+            m.answered(200, &revealed_reply(vec![own(Verdict::Wrong, false)]));
+            assert_eq!(tidied(&m, &mut room).as_deref(), Some(LINK));
+        }
+        assert!(!format!("{:?}", room.shown()).contains("rong"));
+    }
+}
+
+#[test]
+fn leaving_the_question_takes_it_back() {
+    for leave in [
+        (|m: &mut Machine| m.close()) as fn(&mut Machine),
+        |m| drop(m.step(true)),
+        |m| m.disconnected(),
+        |m| {
+            // It is gone when the verdict arrives.
+            m.give(Verdict::Wrong, None);
+            m.answered(404, "");
+        },
+    ] {
+        let (mut m, mut room) = (opened(), in_room());
+        room.toggle(m.opened());
+        leave(&mut m);
+        assert_eq!(tidied(&m, &mut room), None);
+    }
+}
+
+#[test]
+fn what_others_show_is_asked_for_with_the_own_key_and_named_only_if_it_is_given() {
+    let now = Instant::now();
+    let mut m = listed();
+    let mut room = in_room();
+    assert!(room.heard(vec![shows("Ben", CHAIN), shows("Cleo", LATER)], now));
+    assert!(!room.heard(vec![shows("Ben", CHAIN), shows("Cleo", LATER)], now));
+    assert_eq!(room_view(&m, &room), RoomView::default(), "not known yet");
+    assert_eq!(
+        room.ask(now).unwrap().path,
+        format!("/api/candidates/{CHAIN}")
+    );
+    assert_eq!(room.ask(now), None, "one at a time");
+    room.answered(404, "", now);
+    assert_eq!(room_view(&m, &room), RoomView::default(), "not a word");
+    assert_eq!(room.question(), None);
+
+    assert_eq!(
+        room.ask(now).unwrap().path,
+        format!("/api/candidates/{LATER}")
+    );
+    let reply = text(&CandidateReply::Blind(blind_with(
+        LATER,
+        link(),
+        "first run",
+    )));
+    room.answered(200, &reply, now);
+    assert!(room.asks_in(now).is_none());
+    let (asked, paths) = (link(), evidence().paths);
+    let marked = Some((&asked, &paths[..]));
+    assert_eq!(room.question(), marked, "it is marked");
+    let shown = room_view(&m, &room);
+    assert_eq!(shown.button, RoomCode::OpenTheirs.wording());
+    assert_eq!(shown.note, "Cleo has a question open in the room.");
+
+    // It is not in the list as far as that was read. The wearer keeps their place there.
+    let theirs = room.theirs().unwrap().id.clone();
+    let asked = m.open_from_room(&theirs).unwrap();
+    assert_eq!(asked.path, format!("/api/candidates/{LATER}"));
+    m.answered(200, &reply);
+    let open = view(&m);
+    assert_eq!((open.state, open.place.as_str()), ("blind", ""));
+    assert!(open.can_judge && open.can_close);
+    assert_eq!(
+        room_view(&m, &room).note,
+        "Cleo has this question open too."
+    );
+    assert_eq!(tidied(&m, &mut room), None, "opening is not showing");
+    m.close();
+    assert_eq!((m.at(), view(&m).place.as_str()), (0, "Question 1"));
+
+    assert!(room.heard(vec![], now));
+    assert_eq!(room.question(), None);
+    assert_eq!(room_view(&m, &room), RoomView::default());
+}
+
+#[test]
+fn nothing_that_an_own_verdict_had_opened_is_kept_for_the_room() {
+    let now = Instant::now();
+    let mut room = in_room();
+    room.heard(vec![shows("Ben", LINK)], now);
+    room.ask(now).unwrap();
+    let reply = revealed_reply(vec![own(Verdict::Wrong, false)]);
+    assert!(reply.contains(CANARY));
+    room.answered(200, &reply, now);
+    assert_eq!(room.question().map(|(q, _)| q), Some(&link()));
+    assert!(!format!("{room:?}").contains(CANARY));
+}
+
+#[test]
+fn an_answer_that_cannot_be_read_can_be_asked_for_by_opening_it() {
+    let now = Instant::now();
+    for (status, body) in [(0, ""), (503, ""), (200, "[]")] {
+        let mut room = in_room();
+        room.heard(vec![shows("Ben", LINK)], now);
+        room.ask(now).unwrap();
+        room.answered(status, body, now);
+        assert!(
+            room.asks_in(now).is_none(),
+            "it is not asked for again by itself"
+        );
+        assert_eq!(room.question(), None);
+        assert_eq!(room.theirs().map(|t| t.who.as_str()), Some("Ben"));
+    }
+    // Nor is one that was taken back before the answer came.
+    let mut room = in_room();
+    room.heard(vec![shows("Ben", CHAIN)], now);
+    room.ask(now).unwrap();
+    room.heard(vec![], now);
+    room.answered(200, &blind_reply(), now);
+    assert_eq!((room.theirs(), room.question()), (None, None));
+}
+
+/// What a room of one sharer makes this headset ask for: `turns` are what he shows and for how long.
+fn asked_while(room: &mut InRoom, now: &mut Instant, turns: &[(Option<&str>, u64)]) -> usize {
+    let mut asked = 0;
+    for (question, ms) in turns {
+        room.heard(question.iter().map(|q| shows("Ben", q)).collect(), *now);
+        *now += Duration::from_millis(*ms);
+        // The client asks 400 ms after the last change.
+        if *ms >= 400 && room.ask(*now).is_some() {
+            asked += 1;
+            room.answered(200, &blind_reply(), *now);
+        }
+    }
+    asked
+}
+
+#[test]
+fn two_questions_that_take_turns_are_asked_for_once_each() {
+    let (mut room, mut now) = (in_room(), Instant::now());
+    // The review of pull request 228 found 98 requests a minute.
+    let turns = [
+        (Some(LINK), 420),
+        (None, 180),
+        (Some(CHAIN), 420),
+        (None, 180),
+    ];
+    assert_eq!(asked_while(&mut room, &mut now, &turns.repeat(50)), 2);
+    assert_eq!(asked_while(&mut room, &mut now, &turns[..1]), 0);
+    // A minute after it was last shown it is another matter: a page of it may have changed.
+    let later = [(None, 60_000), (Some(LINK), 420)];
+    assert_eq!(asked_while(&mut room, &mut now, &later), 1);
+}
+
+#[test]
+fn the_room_makes_a_headset_ask_only_so_often_and_the_next_one_is_told_of_unread() {
+    let mut m = listed();
+    let (mut room, mut now) = (in_room(), Instant::now());
+    let many: Vec<String> = (0..ROOM_FETCHES + 1)
+        .map(|n| format!("urn:visionclaw:candidate:sha256-12-{n:012x}"))
+        .collect();
+    let turns: Vec<_> = many.iter().map(|id| (Some(id.as_str()), 420)).collect();
+    let started = now;
+    assert_eq!(asked_while(&mut room, &mut now, &turns), ROOM_FETCHES);
+    let words = room_view(&m, &room);
+    let unread = RoomCode::Unread.wording();
+    let told = format!("Ben has a question open in the room. {unread}");
+    assert_eq!(words.note, told);
+    assert_eq!(words.button, RoomCode::OpenTheirs.wording());
+    assert_eq!(room.question(), None, "and it has no mark");
+    // Another room does not give more.
+    let elsewhere = Token::new("urn:visionclaw:room:sha256-12-ba9876543210").ok();
+    assert!(room.set_room(elsewhere));
+    let last = many.last().unwrap();
+    assert_eq!(asked_while(&mut room, &mut now, &[(Some(last), 420)]), 0);
+    // The wearer opens it all the same.
+    assert!(m.open_from_room(&id(last)).is_some());
+    // The next look is when the first request is a minute old, and then it is read.
+    let wait = room.asks_in(now).unwrap();
+    assert_eq!(now + wait, started + Duration::from_millis(60_420));
+    now += wait;
+    assert!(room.ask(now).is_some());
+}
+
+#[test]
+fn a_question_from_the_room_is_not_opened_over_another_one() {
+    let mut m = opened();
+    assert_eq!(m.open_from_room(&id(CHAIN)), None);
+    let mut m = Machine::default();
+    m.connected();
+    assert_eq!(m.open_from_room(&id(CHAIN)), None, "the list comes first");
+    // One that is in the list is opened at its place there.
+    let mut m = listed();
+    m.open_from_room(&id(CHAIN)).unwrap();
+    assert_eq!((m.at(), m.is_visiting()), (1, false));
+    // One that is gone by then leaves the list as it was.
+    let mut m = listed();
+    m.open_from_room(&id(LATER)).unwrap();
+    m.answered(404, "");
+    assert_eq!(
+        (m.at(), m.is_visiting(), m.said()),
+        (0, false, Some(Said::Gone))
+    );
+    assert_eq!(m.item().unwrap().id.as_str(), LINK);
+    // One that cannot be shown is asked for again, not the one of the list.
+    m.open_from_room(&id(LATER)).unwrap();
+    m.answered(0, "");
+    assert_eq!(m.opened(), Some(&id(LATER)));
+    assert_eq!(m.again().unwrap().path, format!("/api/candidates/{LATER}"));
+}
+
 // --- the list -------------------------------------------------------------------------
 
 #[test]
@@ -329,7 +648,7 @@ fn from_an_open_question_the_next_one_is_opened() {
     let asked = m.step(false).unwrap();
     assert_eq!(asked.path, format!("/api/candidates/{LINK}"));
     m.answered(200, &blind_reply());
-    assert_eq!(m.open_question(), Some(&link()));
+    assert_eq!(m.open_question(), Some((&link(), &evidence().paths[..])));
     m.close();
     assert_eq!((m.state(), m.open_question()), (&State::List, None));
 }
@@ -392,7 +711,7 @@ fn nothing_hidden_that_a_blind_reply_carries_is_kept() {
     assert!(!everything(&m).contains(CANARY));
     assert_eq!(view(&m).own, "");
     // Nor while the verdict is on its way.
-    m.give(Verdict::Wrong);
+    m.give(Verdict::Wrong, None);
     assert!(!everything(&m).contains(CANARY));
 }
 
@@ -413,7 +732,7 @@ fn a_revealed_reply_without_an_own_verdict_is_not_shown() {
         assert_eq!(*m.state(), State::Unavailable(Why::NotUnderstood));
         assert!(!everything(&m).contains(CANARY));
         let mut m = opened();
-        m.give(Verdict::Wrong);
+        m.give(Verdict::Wrong, None);
         m.answered(200, &revealed_reply(verdicts));
         assert_eq!(*m.state(), State::Unavailable(Why::NotUnderstood));
         assert!(!everything(&m).contains(CANARY));
@@ -437,7 +756,7 @@ fn what_is_not_understood_is_not_quoted() {
 fn the_first_verdict_is_sent_blind_and_reveals() {
     let mut m = opened();
     assert_eq!(m.first_verdict(), Some(true));
-    let sent = m.give(Verdict::CannotTell).unwrap();
+    let sent = m.give(Verdict::CannotTell, None).unwrap();
     assert_eq!(
         (sent.method, sent.path),
         ("POST", format!("/api/candidates/{LINK}/verdicts"))
@@ -448,8 +767,12 @@ fn the_first_verdict_is_sent_blind_and_reveals() {
     let shown = view(&m);
     assert_eq!((shown.state, shown.own), ("pending", "cannot-tell"));
     assert!(!shown.can_judge && !shown.can_next && !shown.can_previous && !shown.can_close);
-    assert_eq!(m.open_question(), Some(&link()), "the mark stays");
-    assert_eq!((m.give(Verdict::Wrong), m.step(true)), (None, None));
+    assert_eq!(
+        m.open_question().map(|(q, _)| q),
+        Some(&link()),
+        "the mark stays"
+    );
+    assert_eq!((m.give(Verdict::Wrong, None), m.step(true)), (None, None));
     m.close();
     assert_eq!(view(&m).state, "pending");
 
@@ -465,7 +788,7 @@ fn the_first_verdict_is_sent_blind_and_reveals() {
 #[test]
 fn a_revision_says_that_it_is_one() {
     let mut m = judged();
-    let sent = m.give(Verdict::AlreadyKnown).unwrap();
+    let sent = m.give(Verdict::AlreadyKnown, None).unwrap();
     let body: Value = serde_json::from_str(&sent.body).unwrap();
     assert_eq!(body["revision"], true);
     assert_eq!(view(&m).state, "pending");
@@ -491,7 +814,7 @@ fn evidence_that_changed_is_shown_before_it_is_judged() {
     let mut planted: Value = serde_json::from_str(&conflict).unwrap();
     planted["candidate"]["findings"] = json!([CANARY]);
     let mut m = opened();
-    m.give(Verdict::Wrong);
+    m.give(Verdict::Wrong, None);
     assert_eq!(m.answered(409, &planted.to_string()), None);
     assert_eq!(*m.state(), State::Conflict(fresh.clone()));
     assert!(!everything(&m).contains(CANARY));
@@ -500,14 +823,14 @@ fn evidence_that_changed_is_shown_before_it_is_judged() {
     assert!(
         shown.can_judge && !shown.is_revision && shown.leaves[0].text.contains("verdict was not")
     );
-    let again = m.give(Verdict::Wrong).unwrap();
+    let again = m.give(Verdict::Wrong, None).unwrap();
     let body: Value = serde_json::from_str(&again.body).unwrap();
     assert_eq!(body["basis"], json!(fresh.basis));
 
     // A conflict about another question is none.
     let other = blind_with(CHAIN, chain(), "x");
     let mut m = opened();
-    m.give(Verdict::Wrong);
+    m.give(Verdict::Wrong, None);
     let other = text(&VerdictConflict::BasisChanged {
         candidate: Box::new(other),
     });
@@ -536,7 +859,7 @@ fn other_conflicts_are_settled_by_looking_again() {
             Said::NotStored(ConflictCode::BasisChanged),
         ),
     ] {
-        m.give(Verdict::Wrong).unwrap();
+        m.give(Verdict::Wrong, None).unwrap();
         let look = m.answered(409, &body).unwrap();
         assert_eq!(
             (look.method, look.path),
@@ -553,7 +876,7 @@ fn other_conflicts_are_settled_by_looking_again() {
         );
     }
     let mut m = opened();
-    m.give(Verdict::Wrong);
+    m.give(Verdict::Wrong, None);
     m.answered(409, "{}");
     assert_eq!(*m.state(), State::Unavailable(Why::NotUnderstood));
 }
@@ -585,7 +908,7 @@ fn a_refused_verdict_leaves_the_question_as_it_was() {
         ),
     ] {
         for (mut m, name) in [(opened(), "blind"), (judged(), "revealed")] {
-            m.give(Verdict::Wrong);
+            m.give(Verdict::Wrong, None);
             assert_eq!(m.answered(status, &body), None);
             assert_eq!((view(&m).state, m.said()), (name, Some(said)));
             assert!(view(&m).can_judge);
@@ -603,7 +926,7 @@ fn a_verdict_whose_fate_is_unknown_is_looked_up() {
         (200, "", Why::NotUnderstood),
     ] {
         let mut m = opened();
-        m.give(Verdict::Wrong);
+        m.give(Verdict::Wrong, None);
         m.answered(status, body);
         assert_eq!(*m.state(), State::Unavailable(why));
         assert_eq!(m.again().unwrap().path, format!("/api/candidates/{LINK}"));
@@ -616,7 +939,7 @@ fn a_verdict_whose_fate_is_unknown_is_looked_up() {
         (403, "Insufficient permissions for this operation"),
     ] {
         let mut m = opened();
-        m.give(Verdict::Wrong);
+        m.give(Verdict::Wrong, None);
         m.answered(status, body);
         assert_eq!((m.state(), m.said()), (&State::List, Some(Said::Gone)));
     }
@@ -814,7 +1137,7 @@ fn three() -> RenderStore {
 fn a_missing_link_is_two_rings_and_a_row_with_a_gap() {
     let s = three();
     let mut mark = Mark::default();
-    mark.set_question(Some(&link()));
+    mark.set_question(Some((&link(), &[])));
     assert!(mark.update(&[volume(&s, KNOWLEDGE, HERE)]));
     assert_eq!(
         shapes(&mark, Shape::Ring),
@@ -828,7 +1151,9 @@ fn a_missing_link_is_two_rings_and_a_row_with_a_gap() {
         "over the straight line: {ask:?}"
     );
     let dots = shapes(&mark, Shape::Dot);
-    assert_eq!(dots.len(), 2 * DOTS_MOST);
+    let room = (0.5 - GAP_M - RING_LEAST_M) / PITCH_M;
+    assert_eq!(dots.len(), 2 * room as usize, "what a metre has room for");
+    assert!(room as usize >= 6, "a row, and not a few dots: {room}");
     for (i, d) in dots.iter().enumerate() {
         assert!((d[0] - 0.5).abs() >= GAP_M, "the gap is free: {d:?}");
         assert!(
@@ -891,7 +1216,7 @@ fn each_kind_of_question_has_its_mark() {
     ] {
         let question = question.unwrap();
         let mut mark = Mark::default();
-        mark.set_question(Some(&question));
+        mark.set_question(Some((&question, &[])));
         mark.update(&[volume(&s, KNOWLEDGE, HERE)]);
         let of = |shape| shapes(&mark, shape).len();
         assert_eq!(
@@ -904,10 +1229,47 @@ fn each_kind_of_question_has_its_mark() {
 }
 
 #[test]
+fn the_half_of_a_missing_step_that_is_recorded_is_left_to_the_graph() {
+    let s = three();
+    let (a, b, c) = ("Moon Clay", "Ash Lamp", "Salt Moss");
+    let requires = Relation::Directed(relation("requires"));
+    let question = Question::missing_step(page(a), Some(page(b)), page(c), requires).unwrap();
+    let whole = (a, "requires", c);
+    let (first, second) = ((a, "requires", b), (b, "requires", c));
+    // Whether each half has a row. The step is at 0.5 m, in the middle.
+    let rows = |links: &[(&str, &str, &str)]| {
+        let paths: Vec<Path> = links
+            .iter()
+            .map(|&(from, name, to)| {
+                let (from, relation, to) = (page(from), relation(name), page(to));
+                Path::new(vec![RecordedLink { from, relation, to }]).unwrap()
+            })
+            .collect();
+        let mut mark = Mark::default();
+        mark.set_question(Some((&question, &paths)));
+        mark.update(&[volume(&s, KNOWLEDGE, HERE)]);
+        assert_eq!(shapes(&mark, Shape::Ring).len(), 3, "each page has a ring");
+        let (asks, dots) = (shapes(&mark, Shape::Ask), shapes(&mark, Shape::Dot));
+        [asks, dots].map(|at| (at.iter().any(|p| p[0] < 0.5), at.iter().any(|p| p[0] > 0.5)))
+    };
+    assert_eq!(rows(&[whole, first]), [(false, true); 2]);
+    assert_eq!(rows(&[whole, second]), [(true, false); 2]);
+    // Neither, both, and links that are not the half: another relation, or the other way round.
+    for told_nothing in [
+        &[whole][..],
+        &[whole, first, second],
+        &[whole, (a, "near", b)],
+        &[whole, (b, "requires", a)],
+    ] {
+        assert_eq!(rows(told_nothing), [(true, true); 2], "{told_nothing:?}");
+    }
+}
+
+#[test]
 fn only_nodes_that_are_shown_are_marked() {
     let mut s = three();
     let mut mark = Mark::default();
-    mark.set_question(Some(&chain()));
+    mark.set_question(Some((&chain(), &[])));
     draw(&mut s, KNOWLEDGE, &[1, 2, 4]);
     mark.update(&[volume(&s, KNOWLEDGE, HERE)]);
     assert_eq!(shapes(&mark, Shape::Ring).len(), 2);
@@ -918,7 +1280,7 @@ fn only_nodes_that_are_shown_are_marked() {
     let step = Some(page("Tray Two"));
     let asked = Question::missing_step(page("Moon Clay"), step, page("Ash Lamp"), requires);
     let mut open = Mark::default();
-    open.set_question(Some(&asked.unwrap()));
+    open.set_question(Some((&asked.unwrap(), &[])));
     open.update(&[volume(&s, KNOWLEDGE, HERE)]);
     assert_eq!(shapes(&open, Shape::Ask).len(), 1);
     // Its volume is hidden.
@@ -951,7 +1313,7 @@ fn a_page_shown_twice_has_a_ring_at_each_and_a_row_where_both_ends_are() {
     draw(&mut s, ONTOLOGY, &[9]);
     draw(&mut s, KNOWLEDGE, &[1, 2, 3, 4]);
     let mut mark = Mark::default();
-    mark.set_question(Some(&link()));
+    mark.set_question(Some((&link(), &[])));
     let aside = [1.0, 0.0, 0.0, 5.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0];
     mark.update(&[volume(&s, ONTOLOGY, aside), volume(&s, KNOWLEDGE, HERE)]);
     assert_eq!(mark.times_looked_up(), 1, "both volumes are of one store");
@@ -974,11 +1336,11 @@ fn the_mark_is_placed_only_when_something_changed() {
         "nothing without a question"
     );
 
-    mark.set_question(Some(&link()));
+    mark.set_question(Some((&link(), &[])));
     let settle = |mark: &mut Mark, s: &RenderStore, xf: Xf12| {
         let changed = mark.update(&[volume(s, KNOWLEDGE, xf)]);
         for _ in 0..100 {
-            mark.set_question(Some(&link()));
+            mark.set_question(Some((&link(), &[])));
             assert!(!mark.update(&[volume(s, KNOWLEDGE, xf)]));
         }
         (changed, mark.times_placed(), mark.times_looked_up())
@@ -1016,7 +1378,7 @@ fn ends_close_together_or_one_over_the_other_still_have_a_mark() {
     for b in [[0.0, 1.0, 0.0], [0.03, 1.0, 0.0], [0.0, 2.0, 0.0]] {
         let s = store(&[("Moon Clay", [0.0, 1.0, 0.0]), ("Salt Moss", b)]);
         let mut mark = Mark::default();
-        mark.set_question(Some(&link()));
+        mark.set_question(Some((&link(), &[])));
         mark.update(&[volume(&s, KNOWLEDGE, HERE)]);
         assert!(mark.buffer().iter().all(|n| n.is_finite()), "{b:?}");
         assert_eq!(shapes(&mark, Shape::Ask).len(), 1);
@@ -1096,7 +1458,7 @@ fn every_example_of_a_refusal_is_read() {
     let judging = || {
         let mut m = asking_for(id_in(blind));
         m.answered(200, &blind.to_string());
-        m.give(Verdict::Wrong).unwrap();
+        m.give(Verdict::Wrong, None).unwrap();
         m
     };
     for (code, conflict) in all["conflicts"].as_object().unwrap() {

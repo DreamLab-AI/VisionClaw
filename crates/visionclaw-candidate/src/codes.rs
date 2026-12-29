@@ -262,6 +262,33 @@ codes! {
 pub const SYNTHETIC_LABEL: &str = "Synthetic data: made-up test data";
 
 codes! {
+    /// What is said of a question that is open in a shared room (ADR-2282, point 7). No code says
+    /// anything of a verdict on it, because no client can know that of another person.
+    RoomCode, "room wording" {
+        /// The button that tells the room.
+        Show = "show", "Show in the room";
+        /// The button that takes it back.
+        Stop = "stop", "Stop showing it";
+        /// Beside the first button.
+        ShowMeans = "show-means",
+            "Editors in this room are told that you have this question open, if they may see it. They are not told your verdict.";
+        /// While it is shown.
+        Shown = "shown",
+            "You are showing the room that you have this question open. Your verdict is not shown.";
+        /// Somebody else shows one. `{who}` is their name.
+        TheyShow = "they-show", "{who} has a question open in the room.";
+        /// Beside that, where the client has fetched as much for the room as it does in a minute.
+        Unread = "unread", "It is shown in the room; open it yourself to read it.";
+        /// Somebody else shows the one that is open here.
+        TheySame = "they-same", "{who} has this question open too.";
+        /// The button that opens the one somebody else shows.
+        OpenTheirs = "open-theirs", "Open the room\u{2019}s question";
+        /// Beside the verdicts, in a room.
+        Recorded = "recorded", "You are in a shared room, so your verdict is recorded as given in a room.";
+    }
+}
+
+codes! {
     /// Why a request about candidates was refused, as `{"error": <code>}`. A 404
     /// has no body, and a 409 on a verdict is a
     /// [`VerdictConflict`](crate::VerdictConflict).
@@ -273,8 +300,9 @@ codes! {
         /// 403. A paired headset signed, and this is for the person's own key alone (ADR-2233).
         OwnKeyOnly = "own-key-only",
             "This needs your own key. A headset cannot do it for you; use the desktop page.";
-        /// 403. The room is private and the person is not on its list.
-        NotInRoom = "not-in-room", "You are not on the list of this room.";
+        /// 403. The verdict names a room that the person is not in now, or that does not admit them.
+        NotInRoom = "not-in-room",
+            "The server does not have you in this room now, so your verdict was not stored.";
         /// 409. A draft needs one's own latest verdict to be "worth pursuing".
         NotWorthPursuing = "not-worth-pursuing",
             "A proposal can be drafted once your own verdict is \u{201c}worth pursuing\u{201d}.";
@@ -351,6 +379,7 @@ mod tests {
             PassageNotShown,
             SimplestUnnamed,
             ConflictCode,
+            RoomCode,
             RefusalCode
         );
     }

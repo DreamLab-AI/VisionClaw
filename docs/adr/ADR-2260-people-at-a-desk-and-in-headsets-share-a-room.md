@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 7e3f4b48eb2754f1f1d01fb30622f603f84175a9
+verified_commit: 6990f052c14f12f4d96bd59dbe00022bc95ac6f3
 verified_paths: [crates/visionclaw-xr-presence/src/participants.rs, src/actors/presence_actor.rs, src/actors/room_roster.rs, src/handlers/presence_handler.rs, src/handlers/socket_flow_handler/desk_seat.rs, src/services/node_sight.rs, client/src/features/room-presence, xr-client/scripts/room_marks.gd]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the presence sign-in changes; the first session with a real headset and a desk
@@ -69,6 +69,8 @@ Run on 2026-12-24 at the `verified_commit`, after a review of the branch.
 **Read since, on 2026-12-28.** Only what had changed in the cited files was read, not every clause again. What a line says of a commit holds for that commit.
 
 - **`7e3f4b48e`, one of the eight colours (read 2026-12-28).** `personLook.ts` moves the fifth colour to `#b4759c`, the same as the headset's `person_look.gd`, so both clients still share the eight. The clauses hold.
+- **`a0cebbd7d`, an open question in a shared room (read on 2026-12-29).** Read: every cited file that changed. The state and the list of participants have one more optional field, `candidate`, the identifier of a co-analysis question that somebody chose to show the room (ADR-2282, point 7). It follows decisions 3 to 5: nothing is sent before a press; it is named to each receiver only if both they and its holder may see it, and to nobody if that cannot be read; an older client or server ignores it (`tests/room-candidate-parity.json`). It is stricter in one way: its answer is only kept until the next round, so that it does not change when anybody hears. `roomStore.ts` takes it back at every end of the stay. Joining, admission, nodes, heads and the marks of people are unchanged; two tests of the marks only have the new field in their data. `tests/desk_presence.rs` (21) was run. The clauses hold.
+- **`6990f052c`, limits on a shared question (read on 2026-12-29).** `presence_actor.rs`, `room_roster.rs`: a seat can begin to show a question once in 2 s, and what it says of nodes, hands and head goes on at once as before; the look for who may be told runs beside the room and is never made twice at a time. Joining, admission, nodes and heads are unchanged. `tests/desk_presence.rs` was run. The clauses hold.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

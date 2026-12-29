@@ -12,6 +12,7 @@ use visionclaw_server::config::co_analysis::{Switch, CO_ANALYSIS_ENV, IGNORED_IN
 use visionclaw_server::config::security_profile::SECURITY_PROFILE_ENV;
 use visionclaw_server::config::AppFullSettings;
 use visionclaw_server::handlers::candidate_handler::CoAnalysis;
+use visionclaw_server::handlers::presence_handler::new_room_registry;
 use visionclaw_server::services::corpus_source::LocalDirectorySource;
 use visionclaw_server::services::github::{ContentAPI, GitHubClient, GitHubConfig};
 use visionclaw_server::services::room_admission::PresenceRoomSettings;
@@ -52,7 +53,7 @@ async fn start(dir: &std::path::Path, set: &[(&str, &str)]) -> (Switch, bool, Ve
     let state = state.expect("application state");
     let corpus = Arc::new(LocalDirectorySource::new(dir, vec!["knowledge".into()]));
     let rooms = PresenceRoomSettings::from_values(None, None, None);
-    let mounted = CoAnalysis::if_on(&state, corpus, None, rooms).is_some();
+    let mounted = CoAnalysis::if_on(&state, corpus, None, rooms, new_room_registry()).is_some();
     let heard = std::mem::take(&mut *HEARD.0.lock().unwrap());
     (state.co_analysis, mounted, heard)
 }

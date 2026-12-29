@@ -22,7 +22,7 @@ import { useRoomStore } from '../roomStore';
 
 const positions = { current: new Float32Array([1, 2, 3, 4, 5, 6]) };
 const loaded = new Map([['1', 0], ['2', 1]]);
-const ada = { did: `did:nostr:${'a'.repeat(64)}`, name: 'Ada', surface: 'desk' as const, selected: 2, held: [1] };
+const ada = { did: `did:nostr:${'a'.repeat(64)}`, name: 'Ada', surface: 'desk' as const, selected: 2, held: [1], candidate: null };
 
 const marks = (drawn: string[]) => (
   <RoomMarks nodeIdToIndexMap={loaded} nodePositionsRef={positions} renderedNodeIds={new Set(drawn)} />

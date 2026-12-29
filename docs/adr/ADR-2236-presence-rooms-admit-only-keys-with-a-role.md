@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: a0cebbd7d54d8ffbdb24b1f9bfc5103b4c40512c
 verified_paths: [src/services/room_admission.rs, src/handlers/presence_handler.rs, crates/visionclaw-xr-presence/src/ports/mod.rs, tests/xr_room_admission.rs]
 owner: jjohare
 review_trigger: the NIP-29 source of membership in ADR-2157 being built; a change to what a role means or to who may be given one
@@ -61,6 +61,10 @@ acceptance_boundary: Library tests and tests over a real presence socket with re
 - PRESENCE_ADMIT_ANY_KEY of 1 or true (any case, trimmed) opens non-private rooms; other values do not (`src/services/room_admission.rs:121`)
 - PRESENCE_ADMIT_ANY_KEY never opens a private room (`src/services/room_admission.rs:262`)
 - A private room admits only keys on its list; a role does not get anyone in (`src/services/room_admission.rs:212`)
+
+**Read since, on 2026-12-29.** Only what had changed in the cited files was read, not every clause again. What a line says of a commit holds for that commit.
+
+- **`a0cebbd7d`, an open question in a shared room (read on 2026-12-29).** `presence_handler.rs`: the state has one more field, who may be told of a question, handed to each new room; `xr_room_admission.rs` sets it to none. Who is admitted, and when that is asked, did not change. The candidate routes now ask the same rule before they store that a verdict was given in a room. The clauses hold.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

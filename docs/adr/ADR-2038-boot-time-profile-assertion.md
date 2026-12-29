@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 39ae4268ddf75e5c638c3b2c89e7b8c1ab234dcd
+verified_commit: a0cebbd7d54d8ffbdb24b1f9bfc5103b4c40512c
 verified_paths: [src/config/security_profile.rs, src/main.rs]
 owner: jjohare
 review_trigger: adoption of a production deployment, or any change to the profile env vars (RBAC_PUBLIC_READS, PUBKEY_VISIBILITY_FILTER, RBAC_DEFAULT_ROLE)
@@ -289,6 +289,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - **`7e3f4b48e`, the settings match the pins (read on 2026-12-28).** The assertion moved to just after the data directory is claimed (`main.rs`, before the listener and any store), and checks `APP_ENV` and the exclusion list as the amendment below says. `bd7b63eb2` then changed the settings that amendment describes: see the paragraph added to it. The undeclared profile being refused and the boot receipt's missing digest stand. The other clauses hold.
 - **`9bb6e66ef`, the co-analysis routes (read on 2026-12-29).** `main.rs` hands the candidate store to the sync, builds the candidate routes' state only if `CO_ANALYSIS_EXPERIMENT` is on, and passes it to `api_routes::mount`; nothing else in it changed. The assertion, its place before any store is opened and the variables it reads did not change. `CO_ANALYSIS_EXPERIMENT` is not among them, because production ignores it. The differences still open stand. The other clauses hold.
 - **`39ae4268d`, after the final review of co-analysis (read on 2026-12-29).** `main.rs`: the request log is made by `log_path::request_log`, which has the format of before and leaves out the candidate routes. The assertion, its place and the variables it reads did not change. The differences still open stand. The other clauses hold.
+- **`a0cebbd7d`, an open question in a shared room (read on 2026-12-29).** `main.rs`: the co-analysis state is given the list of live rooms, and the rooms are given the rule for who may be told of a question; with the experiment off, or in production, both are absent. The assertion, its place and the variables it reads did not change. The differences still open stand. The other clauses hold.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 
