@@ -100,26 +100,33 @@ impl PresentCorpus {
         if names.is_empty() {
             return Ok(HashMap::new());
         }
-        let listing = self.listing().await?;
-        let pages: Result<Vec<_>, CorpusUnreadable> = futures::stream::iter(names)
-            .map(|name| {
-                let listing = &listing;
-                async move { Ok((name.clone(), self.read(name, listing).await?)) }
-            })
+        // A listing kept from before may have a file that is gone. That is no fault of the corpus, and
+        // an error for this page alone would tell that it was there: a new listing decides.
+        let (listing, kept) = self.listing().await?;
+        match self.read_all(names, &listing).await {
+            Err(CorpusUnreadable) if kept => {
+                *self.kept.lock().await = None;
+                let (listing, _) = self.listing().await?;
+                self.read_all(names, &listing).await
+            }
+            read => read,
+        }
+    }
+
+    async fn read_all(
+        &self,
+        names: &BTreeSet<PageName>,
+        listing: &Listing,
+    ) -> Result<HashMap<PageName, PresentPage>, CorpusUnreadable> {
+        let pages: Vec<_> = futures::stream::iter(names)
+            .map(|name| async move { Ok((name.clone(), self.read(name, listing).await?)) })
             .buffer_unordered(FETCHED_AT_ONCE)
             .try_collect()
-            .await;
-        match pages {
-            Ok(pages) => Ok(pages
-                .into_iter()
-                .filter_map(|(name, page)| Some((name, page?)))
-                .collect()),
-            Err(e) => {
-                // A file that was deleted since the listing: the next one does not have it.
-                *self.kept.lock().await = None;
-                Err(e)
-            }
-        }
+            .await?;
+        let public = pages.into_iter();
+        Ok(public
+            .filter_map(|(name, page)| Some((name, page?)))
+            .collect())
     }
 
     async fn read(
@@ -147,12 +154,13 @@ impl PresentCorpus {
         Ok(Some(PresentPage { title, files }))
     }
 
-    async fn listing(&self) -> Result<Arc<Listing>, CorpusUnreadable> {
+    /// The listing, and whether it is one from before.
+    async fn listing(&self) -> Result<(Arc<Listing>, bool), CorpusUnreadable> {
         // Held while listing, so that several requests at once make one listing.
         let mut kept = self.kept.lock().await;
         if let Some((at, listing)) = kept.as_ref() {
             if at.elapsed() < LISTING_KEPT {
-                return Ok(listing.clone());
+                return Ok((listing.clone(), true));
             }
         }
         let listed = self.source.list_pages().await;
@@ -168,7 +176,7 @@ impl PresentCorpus {
             vocabulary: vocabulary.map_err(|_| CorpusUnreadable)?,
         });
         *kept = Some((Instant::now(), listing.clone()));
-        Ok(listing)
+        Ok((listing, false))
     }
 }
 
@@ -234,10 +242,17 @@ mod tests {
         std::fs::write(&file, kettle.replace("true", "no")).unwrap();
         assert!(corpus.public_pages(&asked).await.unwrap().is_empty());
 
-        // Deleted: an error once, because the listing still had it, and then no page.
+        // Deleted: no page from then on, though the kept listing still has it, and no error that
+        // would tell it from one that never was.
         std::fs::remove_file(&file).unwrap();
-        assert!(corpus.public_pages(&asked).await.is_err());
         assert!(corpus.public_pages(&asked).await.unwrap().is_empty());
+
+        // One that is there and cannot be read is an error, however new the listing is.
+        std::fs::write(&file, [0xff, 0xfe]).unwrap();
+        *corpus.kept.lock().await = None;
+        for _ in 0..2 {
+            assert!(corpus.public_pages(&asked).await.is_err());
+        }
     }
 
     #[tokio::test]

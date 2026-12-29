@@ -18,7 +18,7 @@ const when = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 
 const Row: React.FC<{ name: string; children: React.ReactNode }> = ({ name, children }) => (
   <>
     <dt className="text-muted-foreground">{name}</dt>
-    <dd className="break-words">{children}</dd>
+    <dd className="min-w-0 break-words">{children}</dd>
   </>
 );
 
