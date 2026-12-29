@@ -16,14 +16,14 @@ type V3 = [f32; 3];
 /// A ring is this much wider than its node. The shells round nodes that people of the room hold,
 /// and the one of the open menu, end at 1.5 (room_marks.gd), so the two never touch.
 pub const RING_OVER_NODE: f32 = 2.0;
-/// The least radius of a ring, in metres: 2 degrees at one metre, so a small node has one too. At
-/// 0.022 it was lost in a graph of 2,000 nodes with their labels, as the desk's smaller ring was.
-pub const RING_LEAST_M: f32 = 0.034;
-/// Radius of a dot with its rim: 0.55 degrees across at two and a half metres, from where a whole
-/// box is seen. At 0.005 it looked like one of the stars there.
-pub const DOT_M: f32 = 0.012;
+/// The least radius of a ring, in metres, so a small node has one too: a little more than the disc of
+/// the "?" (`ASK_M`), as at the desk, 2.5 degrees across at two and a half metres, from where a whole
+/// box is seen. At 0.022, and still at 0.034, it was lost among 2,000 nodes with their labels.
+pub const RING_LEAST_M: f32 = 0.055;
+/// Radius of a dot with its rim, to the ring as at the desk: 0.7 degrees across from there.
+pub const DOT_M: f32 = 0.016;
 /// From dot to dot. The space is wider than the dot, so that a row never runs into a line.
-pub const PITCH_M: f32 = 0.034;
+pub const PITCH_M: f32 = 0.042;
 /// Dots on each side of the gap. Between nodes far apart they stand further from each other.
 pub const DOTS_MOST: usize = 12;
 /// Radius of the dark disc with the "?" on it. The sign takes two thirds of it (`candidate_mark.gd`):

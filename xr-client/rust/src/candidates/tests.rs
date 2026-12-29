@@ -1069,7 +1069,9 @@ fn a_missing_link_is_two_rings_and_a_row_with_a_gap() {
         "over the straight line: {ask:?}"
     );
     let dots = shapes(&mark, Shape::Dot);
-    assert_eq!(dots.len(), 2 * (DOTS_MOST - 1), "what a metre has room for");
+    let room = (0.5 - GAP_M - RING_LEAST_M) / PITCH_M;
+    assert_eq!(dots.len(), 2 * room as usize, "what a metre has room for");
+    assert!(room as usize >= 6, "a row, and not a few dots: {room}");
     for (i, d) in dots.iter().enumerate() {
         assert!((d[0] - 0.5).abs() >= GAP_M, "the gap is free: {d:?}");
         assert!(

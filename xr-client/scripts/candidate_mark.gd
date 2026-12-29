@@ -3,7 +3,8 @@ extends MultiMeshInstance3D
 ##
 ## Marks the nodes of the open question, or else of one that somebody shows the room (ADR-2282, points
 ## 5 and 7): a ring at each page, a row of dots with a gap and a "?" on a dark disc where something may
-## be missing, such a "?" beside a recorded link in question. One draw call. It is no node and no link: nothing can point at it, count it or send it.
+## be missing, such a "?" beside a recorded link in question. One draw call. It is no node and no link:
+## nothing can point at it, count it or send it.
 ##
 ## Without an open question it does not run at all. With one it asks Rust once a frame, for all
 ## volumes together, whether a marked node moved (mark.rs), and takes the new buffer only then.
