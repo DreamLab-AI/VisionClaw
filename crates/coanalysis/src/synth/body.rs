@@ -404,6 +404,10 @@ pub(super) fn pages(
         let count = mentions[from..].partition_point(|m| m.from == p);
         let own = &mentions[from..from + count];
         from += count;
+        if let Some(text) = &page.planted_text {
+            emit(&page.truth.title, &format!("{}\n{text}", header(plan, p)))?;
+            continue;
+        }
         let voice = Voice {
             common: &plan.common,
             topic: &plan.topics[page.truth.topic],

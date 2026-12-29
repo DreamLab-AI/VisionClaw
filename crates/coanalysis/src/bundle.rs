@@ -1,17 +1,29 @@
 //! The candidate bundle that the server loads (ADR-2280 point 6,
-//! `WIRING-PLAN.md` slice S3): the simple methods of [`crate::methods`] over
-//! the unlinked pairs of one snapshot, written as a
+//! `WIRING-PLAN.md` slice S3): questions about one snapshot, written as a
 //! [`visionclaw_candidate::Bundle`].
 //!
 //! # Kinds
 //!
-//! * `missing-link` (c) and `open-chain` (e). Both propose a pair and no
+//! * `missing-link` (c) and `open-chain` (e) come from a simple method of
+//!   [`crate::methods`] over the unlinked pairs. Both propose a pair and no
 //!   relation, so the relation is `unstated`.
-//! * `unexpected-link` (d) is not built: it asks about a *recorded* link, this
-//!   command scores unlinked pairs only, and no rule says what is unexpected.
-//! * (a) and (b) need methods that do not exist here.
+//! * `unexpected-link` (d) comes from the rule in `unexpected.rs`: a recorded
+//!   link that every simple method puts among the lowest.
+//! * No method is built for (a) and (b).
 //!
-//! # The candidate set
+//! The candidate set and the rule of a kind that has one stand at the head of
+//! its file. No rule reads meaning, and none claims a discovery.
+//!
+//! # One run, several kinds
+//!
+//! A run may ask for several kinds, with at most `K` candidates of each. A bundle
+//! has one method (ADR-2280), so the header names all that took part, joined by
+//! `+`: `KW+unexpected-rule`. The server replaces what the same name found before
+//! and leaves the rest, so ask for the same kinds each time. A run of one kind
+//! under the same method deletes what a run of the other found: `KW` for
+//! `missing-link` and then `KW` for `open-chain`.
+//!
+//! # The candidate set of (c) and (e)
 //!
 //! All pairs of 9,900 pages are about 49 million, so not all are scored. Both
 //! pages must be public, have a server name of their own, be unlinked
@@ -37,11 +49,12 @@
 //!
 //! # What a finding says
 //!
-//! `simplest` is the first of NL, SN, NM, KW, TS, the run's own method left
-//! out, that would itself have written the pair among its first `K`. The
-//! comparison is `None`: it is a gain from blind review, and there was none. The
-//! novelty is `D2` where the link follows by logic from recorded links
-//! (exclusion 5), and unset otherwise.
+//! For (c) and (e), `simplest` is the first of NL, SN, NM, KW, TS, the run's own
+//! method left out, that would itself have written the pair among its first `K`,
+//! and the novelty is `D2` where the link follows by logic from recorded links
+//! (exclusion 5), and unset otherwise. The files of the rules say what stands
+//! there for them. The comparison is always `None`: it is a gain from blind
+//! review, and there was none.
 //!
 //! # Page names
 //!
@@ -49,9 +62,13 @@
 //! [`page_name_from_repo_path`]. If two pages of the vault, public or not, get
 //! one name, no candidate names either.
 
+mod statement;
+mod unexpected;
+
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
+use std::ops::Range;
 use std::path::Path as FsPath;
 
 use rayon::prelude::*;
@@ -65,7 +82,7 @@ use visionclaw_candidate::{
 };
 use visionclaw_domain::vault::page_name_from_repo_path;
 
-use crate::corpus::{PageIx, Snapshot};
+use crate::corpus::{PageIx, Pair, PairRelation, RelationIx, Snapshot};
 use crate::eligible::{Ground, Rule};
 use crate::methods::{self, ItemView};
 use crate::names::fold_tokens;
@@ -82,13 +99,15 @@ const MOST_SHOWN: usize = 3;
 const BASE: &str = "knowledge";
 
 /// What to make.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Request {
-    /// The method that selects, as an index of [`methods::NAMES`].
-    pub method: usize,
-    /// [`Kind::MissingLink`] or [`Kind::OpenChain`].
-    pub kind: Kind,
-    /// Most candidates to write, `K`.
+    /// The kinds, one or more.
+    pub kinds: BTreeSet<Kind>,
+    /// The simple method that selects missing links and open chains, as an index
+    /// of [`methods::NAMES`]. `None` if neither is asked for: the other kinds
+    /// have a rule each.
+    pub method: Option<usize>,
+    /// Most candidates to write of each kind, `K`.
     pub limit: u32,
     /// The seed, which breaks ties.
     pub seed: u64,
@@ -98,15 +117,69 @@ pub struct Request {
     pub real_corpus: bool,
 }
 
-/// Where each method ranks one written candidate, from 1, in the order of
-/// [`methods::NAMES`]; `None` where the method scores it zero. The bundle has no
-/// field for this, so it is returned beside it.
+fn is_built(kind: Kind) -> bool {
+    rule_of(kind).is_some() || matches!(kind, Kind::MissingLink | Kind::OpenChain)
+}
+
+/// The rule that finds a kind, as the run header names it, or `None` for the
+/// kinds that a simple method selects.
+fn rule_of(kind: Kind) -> Option<&'static str> {
+    match kind {
+        Kind::UnexpectedLink => Some("unexpected-rule"),
+        _ => None,
+    }
+}
+
+impl Request {
+    /// What the run header calls the method: the simple method, if there is one,
+    /// and the rule of each other kind, joined by `+` in the order of the kinds.
+    fn method_name(&self) -> Result<String, MakeError> {
+        let rules: Vec<&str> = self.kinds.iter().filter_map(|&k| rule_of(k)).collect();
+        let selects = rules.len() < self.kinds.len();
+        let simple = match self.method.map(|method| methods::NAMES.get(method)) {
+            Some(None) => return Err(MakeError::Request("no such method")),
+            Some(Some(_)) if !selects => {
+                return Err(MakeError::Request(
+                    "a method selects only missing links and open chains; \
+                     the other kinds have a rule each",
+                ));
+            }
+            None if selects => {
+                return Err(MakeError::Request(
+                    "missing links and open chains need a method that selects them",
+                ));
+            }
+            Some(simple) => simple.copied(),
+            None => None,
+        };
+        let names: Vec<&str> = simple.into_iter().chain(rules).collect();
+        if names.is_empty() {
+            return Err(MakeError::Request("no kind is asked for"));
+        }
+        Ok(names.join("+"))
+    }
+}
+
+/// Where each simple method ranks one written candidate among those of its kind,
+/// from 1, in the order of [`methods::NAMES`]; `None` where the method does not
+/// find it. The bundle has no field for this, so it is returned beside it.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct Ranks {
     /// The digest of the question.
     pub question: Sha256Digest,
     /// The five positions.
     pub ranks: [Option<usize>; 5],
+}
+
+/// How many there were of one kind, before the limit `K`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+pub struct Count {
+    /// The kind.
+    pub kind: Kind,
+    /// The size of its candidate set.
+    pub considered: usize,
+    /// How many of them its method finds.
+    pub found: usize,
 }
 
 /// A bundle and what was not put in it.
@@ -116,8 +189,8 @@ pub struct Made {
     pub bundle: Bundle,
     /// The ranks of its candidates, sorted by question digest.
     pub ranks: Vec<Ranks>,
-    /// Pairs that were scored.
-    pub scored: usize,
+    /// The counts of each kind, in the order of the kinds.
+    pub counts: Vec<Count>,
 }
 
 /// Why no bundle was made. No message names a page.
@@ -128,6 +201,8 @@ pub enum MakeError {
     Refused(&'static str),
     /// The request cannot be met.
     Request(&'static str),
+    /// A kind without a method.
+    NotBuilt(Kind),
     /// The snapshot does not load.
     Load(String),
     /// A part of a candidate is not valid.
@@ -143,6 +218,7 @@ impl fmt::Display for MakeError {
         match self {
             Self::Refused(why) => write!(f, "refused: {why}"),
             Self::Request(why) => f.write_str(why),
+            Self::NotBuilt(kind) => write!(f, "no method is built for the kind {kind}"),
             Self::Load(e) => write!(f, "the snapshot does not load: {e}"),
             Self::Part(e) => e.fmt(f),
             Self::Bundle(e) => e.fmt(f),
@@ -226,13 +302,9 @@ fn guard(
 /// # Errors
 /// [`MakeError`].
 pub fn make(root: &FsPath, request: &Request) -> Result<Made, MakeError> {
-    if request.method >= methods::NAMES.len() {
-        return Err(MakeError::Request("no such method"));
-    }
-    if !matches!(request.kind, Kind::MissingLink | Kind::OpenChain) {
-        return Err(MakeError::Request(
-            "only the kinds missing-link and open-chain are built",
-        ));
+    request.method_name()?;
+    if let Some(&kind) = request.kinds.iter().find(|&&k| !is_built(k)) {
+        return Err(MakeError::NotBuilt(kind));
     }
     if request.limit == 0 {
         return Err(MakeError::Request("K must be at least 1"));
@@ -362,7 +434,12 @@ impl Counts {
     }
 }
 
-/// The two pages of one unlinked pair, as a method sees them.
+/// What the five methods score one pair, in the order of [`methods::NAMES`].
+type Scores = [crate::stats::Score; 5];
+
+/// The two pages of one pair, as a method sees them. If they are linked, the link
+/// is left out: neither counts as a neighbour of the other. Their bodies are read
+/// as they are, also where one names the other.
 struct PairView<'a> {
     counts: &'a Counts,
     texts: &'a Texts,
@@ -370,7 +447,7 @@ struct PairView<'a> {
 }
 
 impl PairView<'_> {
-    fn scores(&self) -> Result<[crate::stats::Score; 5], crate::stats::Error> {
+    fn scores(&self) -> Result<Scores, crate::stats::Error> {
         let [p, q] = self.pair;
         methods::score_all(self, p as u32, q as u32)
     }
@@ -378,9 +455,14 @@ impl PairView<'_> {
 
 impl ItemView for PairView<'_> {
     fn degree(&self, p: u32) -> u32 {
-        self.counts.neighbours[p as usize].len() as u32
+        let own = &self.counts.neighbours[p as usize];
+        let [a, b] = self.pair.map(|page| page as u32);
+        let other = if p == a { b } else { a };
+        own.len() as u32 - u32::from(own.binary_search(&other).is_ok())
     }
 
+    // Holds the other page if they are linked. That page is never a shared
+    // neighbour, as no page is its own.
     fn neighbours(&self, p: u32) -> &[u32] {
         &self.counts.neighbours[p as usize]
     }
@@ -426,9 +508,44 @@ struct Work<'s> {
     texts: &'s Texts,
     ground: &'s Ground<'s>,
     named: Vec<Named<'s>>,
+    counts: Counts,
 }
 
-impl Work<'_> {
+impl<'s> Work<'s> {
+    fn new(snapshot: &'s Snapshot, texts: &'s Texts, ground: &'s Ground<'s>) -> Self {
+        Self {
+            snapshot,
+            texts,
+            ground,
+            named: named(snapshot),
+            counts: Counts::new(snapshot, texts, ground),
+        }
+    }
+
+    /// The scores of each pair by every simple method.
+    fn scores(&self, pairs: &[[PageIx; 2]]) -> Result<Vec<Scores>, crate::stats::Error> {
+        let (counts, texts) = (&self.counts, self.texts);
+        pairs
+            .par_iter()
+            .map(|&pair| {
+                PairView {
+                    counts,
+                    texts,
+                    pair,
+                }
+                .scores()
+            })
+            .collect()
+    }
+
+    /// The seeded tie of each pair, by the names of its pages.
+    fn ties(&self, seed: u64, pairs: &[[PageIx; 2]]) -> Vec<u64> {
+        pairs
+            .par_iter()
+            .map(|&[p, q]| tie(seed, self.name(p).as_str(), self.name(q).as_str()))
+            .collect()
+    }
+
     /// Shared neighbours that may be named, fewest neighbours first, then by
     /// name.
     fn shared(&self, p: PageIx, q: PageIx) -> Vec<PageIx> {
@@ -543,35 +660,73 @@ impl Work<'_> {
             .find(|r| corpus.relations[r.relation].key != "same-as");
         relation
             .map(|r| {
-                let (from, to) = if r.forward {
-                    (pair.a, pair.b)
-                } else {
-                    (pair.b, pair.a)
-                };
-                Ok(RecordedLink {
-                    from: self.name(from),
-                    relation: RelationName::new(corpus.relations[r.relation].key.as_str())?,
-                    to: self.name(to),
-                })
+                let (from, to) = ends_of(pair, *r);
+                self.recorded(from, r.relation, to)
             })
             .transpose()
+    }
+
+    /// The link `from` – `relation` – `to` as a path writes it.
+    fn recorded(
+        &self,
+        from: PageIx,
+        relation: RelationIx,
+        to: PageIx,
+    ) -> Result<RecordedLink, CandidateError> {
+        let key = self.snapshot.corpus.relations[relation].key.as_str();
+        Ok(RecordedLink {
+            from: self.name(from),
+            relation: RelationName::new(key)?,
+            to: self.name(to),
+        })
     }
 
     /// The first unit of `from` that names `to`, as a reference.
     fn passage(&self, from: PageIx, to: PageIx) -> Option<PassageRef> {
         let text = self.texts.page(from);
         let unit = &text.units()[text.naming(to).first()?.unit];
-        let page = &self.named[from];
-        let at = page.body_at?;
+        let at = self.named[from].body_at?;
+        self.excerpt(from, at + unit.range.start..at + unit.range.end)
+    }
+
+    /// These bytes of the file of `page`, as a reference.
+    fn excerpt(&self, page: PageIx, bytes: Range<usize>) -> Option<PassageRef> {
+        let page = &self.named[page];
         let range = ByteRange::new(
-            u32::try_from(at + unit.range.start).ok()?,
-            u32::try_from(at + unit.range.end).ok()?,
+            u32::try_from(bytes.start).ok()?,
+            u32::try_from(bytes.end).ok()?,
         )
         .ok()?;
         Some(PassageRef::Page {
             page: page.name.clone()?,
             excerpt: Excerpt::of(page.source.as_bytes(), range)?,
         })
+    }
+
+    /// A note about these pages.
+    fn note(&self, code: CounterCode, pages: &[PageIx]) -> CounterNote {
+        CounterNote {
+            code,
+            pages: pages.iter().map(|&x| self.name(x)).collect(),
+        }
+    }
+
+    /// What the code can state against a link between two pages: that only hubs
+    /// join them, and that both rest on one source.
+    fn against(&self, a: PageIx, c: PageIx, shared: &[PageIx]) -> Vec<CounterNote> {
+        let graph = self.ground.graph();
+        let mut counter = Vec::new();
+        if !shared.is_empty() && shared.iter().all(|&b| graph.degree(b) >= HUB_DEGREE) {
+            let hubs = &shared[..shared.len().min(MOST_SHOWN)];
+            counter.push(self.note(CounterCode::JoinedByHubs, hubs));
+        }
+        if self
+            .only_source(a)
+            .is_some_and(|source| self.only_source(c) == Some(source))
+        {
+            counter.push(self.note(CounterCode::OneSource, &[a, c]));
+        }
+        counter
     }
 
     /// The one source that a page rests on, if it has exactly one.
@@ -594,7 +749,6 @@ impl Work<'_> {
             (q, p)
         };
         let shared = self.shared(a, c);
-        let graph = self.ground.graph();
         let (question, middles, passages): (_, &[PageIx], Vec<(PageIx, PageIx)>) = if kind
             == Kind::OpenChain
         {
@@ -613,21 +767,6 @@ impl Work<'_> {
                 paths.push(Path::new(vec![first, second])?);
             }
         }
-        let note = |code, pages: &[PageIx]| CounterNote {
-            code,
-            pages: pages.iter().map(|&x| self.name(x)).collect(),
-        };
-        let mut counter = Vec::new();
-        if !shared.is_empty() && shared.iter().all(|&b| graph.degree(b) >= HUB_DEGREE) {
-            let hubs = &shared[..shared.len().min(MOST_SHOWN)];
-            counter.push(note(CounterCode::JoinedByHubs, hubs));
-        }
-        if self
-            .only_source(a)
-            .is_some_and(|source| self.only_source(c) == Some(source))
-        {
-            counter.push(note(CounterCode::OneSource, &[a, c]));
-        }
         let evidence = Evidence {
             paths,
             passages_for: passages
@@ -635,13 +774,22 @@ impl Work<'_> {
                 .filter_map(|(from, to)| self.passage(from, to))
                 .collect(),
             passages_against: Vec::new(),
-            counter,
+            counter: self.against(a, c, &shared),
             disproof: vec![DisproofNote {
                 code: DisproofCode::SourceDenies,
                 pages: vec![self.name(a), self.name(c)],
             }],
         };
         Ok((question, evidence))
+    }
+}
+
+/// The ends of one relation of a pair: from, to.
+fn ends_of(pair: &Pair, relation: PairRelation) -> (PageIx, PageIx) {
+    if relation.forward {
+        (pair.a, pair.b)
+    } else {
+        (pair.b, pair.a)
     }
 }
 
@@ -661,7 +809,7 @@ fn tie(seed: u64, first: &str, second: &str) -> u64 {
 }
 
 /// The pairs a method scores above zero, in its order.
-fn order(scores: &[[crate::stats::Score; 5]], ties: &[u64], method: usize) -> Vec<Place> {
+fn order(scores: &[Scores], ties: &[u64], method: usize) -> Vec<Place> {
     let mut order: Vec<Place> = scores
         .iter()
         .zip(ties)
@@ -673,39 +821,50 @@ fn order(scores: &[[crate::stats::Score; 5]], ties: &[u64], method: usize) -> Ve
     order
 }
 
-fn build(snapshot: &Snapshot, request: &Request) -> Result<Made, MakeError> {
-    let texts = Texts::new(&snapshot.corpus);
-    let ground = Ground::new(snapshot, &texts);
-    let work = Work {
-        snapshot,
-        texts: &texts,
-        ground: &ground,
-        named: named(snapshot),
-    };
-    let pairs = work.pairs(request.kind);
-    let counts = Counts::new(snapshot, &texts, &ground);
-    let scores = pairs
-        .par_iter()
-        .map(|&pair| {
-            PairView {
-                counts: &counts,
-                texts: &texts,
-                pair,
-            }
-            .scores()
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    let ties: Vec<u64> = pairs
-        .par_iter()
-        .map(|&[p, q]| tie(request.seed, work.name(p).as_str(), work.name(q).as_str()))
-        .collect();
+/// One candidate, before the run's method is written beside it.
+struct Draft {
+    question: Question,
+    evidence: Evidence,
+    score: f64,
+    /// The simplest other method that also finds it.
+    simplest: Option<MethodRef>,
+    novelty: Option<Novelty>,
+    ranks: [Option<usize>; 5],
+}
 
-    let limit = request.limit as usize;
-    let own = order(&scores, &ties, request.method);
-    let chosen: Vec<usize> = own.iter().take(limit).map(|&(_, _, at)| at).collect();
+/// What was found of one kind.
+struct Found {
+    drafts: Vec<Draft>,
+    considered: usize,
+    found: usize,
+}
+
+/// A simple method, or a rule, of this version of the crate.
+fn method_ref(name: &str) -> Result<MethodRef, CandidateError> {
+    Ok(MethodRef {
+        name: Token::new(name)?,
+        version: Token::new(env!("CARGO_PKG_VERSION"))?,
+    })
+}
+
+/// The first simple method, `own` left out, that ranks a candidate among its
+/// first `limit`.
+fn simplest(
+    ranks: &[Option<usize>; 5],
+    own: Option<usize>,
+    limit: usize,
+) -> Result<Option<MethodRef>, CandidateError> {
+    (0..methods::NAMES.len())
+        .find(|&m| Some(m) != own && ranks[m].is_some_and(|r| r <= limit))
+        .map(|m| method_ref(methods::NAMES[m]))
+        .transpose()
+}
+
+/// For each chosen place of `scores`, its rank in the order of every method.
+fn ranks_of(scores: &[Scores], ties: &[u64], chosen: &[usize]) -> Vec<[Option<usize>; 5]> {
     let mut ranks = vec![[None; 5]; chosen.len()];
     for method in 0..methods::NAMES.len() {
-        let order = order(&scores, &ties, method);
+        let order = order(scores, ties, method);
         for (&at, rank) in chosen.iter().zip(&mut ranks) {
             rank[method] = order
                 .binary_search(&(Reverse(scores[at][method]), ties[at], at))
@@ -713,41 +872,88 @@ fn build(snapshot: &Snapshot, request: &Request) -> Result<Made, MakeError> {
                 .map(|place| place + 1);
         }
     }
+    ranks
+}
 
-    let version = Token::new(env!("CARGO_PKG_VERSION"))?;
-    let method_ref = |method: usize| -> Result<MethodRef, CandidateError> {
-        Ok(MethodRef {
-            name: Token::new(methods::NAMES[method])?,
-            version: version.clone(),
-        })
-    };
-    let mut candidates = Vec::with_capacity(chosen.len());
-    let mut beside = Vec::with_capacity(chosen.len());
-    for (&at, rank) in chosen.iter().zip(&ranks) {
+/// The kinds (c) and (e): the unlinked pairs that a simple method ranks first.
+fn unlinked(
+    work: &Work<'_>,
+    kind: Kind,
+    method: usize,
+    request: &Request,
+) -> Result<Found, MakeError> {
+    let pairs = work.pairs(kind);
+    let scores = work.scores(&pairs)?;
+    let ties = work.ties(request.seed, &pairs);
+    let limit = request.limit as usize;
+    let own = order(&scores, &ties, method);
+    let chosen: Vec<usize> = own.iter().take(limit).map(|&(_, _, at)| at).collect();
+    let ranks = ranks_of(&scores, &ties, &chosen);
+    let mut drafts = Vec::with_capacity(chosen.len());
+    for (&at, ranks) in chosen.iter().zip(ranks) {
         let [p, q] = pairs[at];
-        let (question, evidence) = work.candidate(request.kind, pairs[at])?;
-        let simplest = (0..methods::NAMES.len())
-            .find(|&m| m != request.method && rank[m].is_some_and(|r| r <= limit));
-        let derivable = ground.derivations().derivable(p, q, &[], Rule::Registered);
-        beside.push(Ranks {
-            question: question.digest(),
-            ranks: *rank,
-        });
-        candidates.push(BundleCandidate {
+        let (question, evidence) = work.candidate(kind, pairs[at])?;
+        let derivable = work
+            .ground
+            .derivations()
+            .derivable(p, q, &[], Rule::Registered);
+        drafts.push(Draft {
             question,
             evidence,
-            finding: Finding {
-                score: scores[at][request.method].value(),
-                simplest: match simplest {
-                    Some(m) => SimplestMethod::Found {
-                        method: method_ref(m)?,
-                    },
-                    None => SimplestMethod::NoneFindsIt,
-                },
-                comparison: None,
-                novelty: derivable.then_some(Novelty::D2),
-            },
+            score: scores[at][method].value(),
+            simplest: simplest(&ranks, Some(method), limit)?,
+            novelty: derivable.then_some(Novelty::D2),
+            ranks,
         });
+    }
+    Ok(Found {
+        drafts,
+        considered: pairs.len(),
+        found: own.len(),
+    })
+}
+
+fn build(snapshot: &Snapshot, request: &Request) -> Result<Made, MakeError> {
+    let texts = Texts::new(&snapshot.corpus);
+    let ground = Ground::new(snapshot, &texts);
+    let work = Work::new(snapshot, &texts, &ground);
+
+    let mut candidates = Vec::new();
+    let mut beside = Vec::new();
+    let mut counts = Vec::new();
+    for &kind in &request.kinds {
+        let found = match (kind, request.method) {
+            (Kind::MissingLink | Kind::OpenChain, Some(method)) => {
+                unlinked(&work, kind, method, request)?
+            }
+            (Kind::UnexpectedLink, _) => unexpected::find(&work, request)?,
+            _ => return Err(MakeError::NotBuilt(kind)),
+        };
+        counts.push(Count {
+            kind,
+            considered: found.considered,
+            found: found.found,
+        });
+        for draft in found.drafts {
+            beside.push(Ranks {
+                question: draft.question.digest(),
+                ranks: draft.ranks,
+            });
+            candidates.push(BundleCandidate {
+                question: draft.question,
+                evidence: draft.evidence,
+                finding: Finding {
+                    score: draft.score,
+                    simplest: draft
+                        .simplest
+                        .map_or(SimplestMethod::NoneFindsIt, |method| {
+                            SimplestMethod::Found { method }
+                        }),
+                    comparison: None,
+                    novelty: draft.novelty,
+                },
+            });
+        }
     }
     beside.sort_by_key(|r| r.question);
 
@@ -759,14 +965,14 @@ fn build(snapshot: &Snapshot, request: &Request) -> Result<Made, MakeError> {
     let run = RunHeader {
         generation: Token::new(snapshot.input_digest.as_str())?,
         synthetic: request.synthetic,
-        method: method_ref(request.method)?,
+        method: method_ref(&request.method_name()?)?,
         seed: request.seed,
         source_digest: crate::SOURCE_DIGEST.parse()?,
     };
     Ok(Made {
         bundle: Bundle::new(run, candidates, &digests)?,
         ranks: beside,
-        scored: pairs.len(),
+        counts,
     })
 }
 
