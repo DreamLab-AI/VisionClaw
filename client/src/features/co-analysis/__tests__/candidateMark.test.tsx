@@ -32,6 +32,7 @@ import { OverviewTextureContext } from '../../graph/overview/OverviewLayer';
 import { setOverviewPositions } from '../../graph/overview/overviewLive';
 import { PERSON_COLOURS } from '../../room-presence/personLook';
 import { CandidateMark } from '../CandidateMark';
+import { setDimming } from '../dimming';
 import {
   DOTS_PER_SIDE, instanceCount, layoutMark, SHAPE_ASK, SHAPE_DOT, SHAPE_RING, SHAPE_VEIL, writeInstances,
 } from '../candidateMarkLayout';
@@ -179,6 +180,26 @@ describe('the mark in the graph view', () => {
     await waitFor(() => expect(useMarkStore.getState().notInView).toEqual(new Set(['stove'])));
     act(() => { markQuestion(null); markRoomQuestion(null); });
     expect(container.innerHTML).toBe('');
+  });
+
+  it('dims the rest for one\'s own question, not for the room\'s, and not when that is turned off', async () => {
+    const { container } = render(view());
+    /** The first shape that is drawn: the dark layer is under everything else. */
+    const first = (): number => {
+      const element = container.querySelector('primitive') as unknown as Record<string, { object: THREE.Mesh }>;
+      const props = Object.keys(element).find((key) => key.startsWith('__reactProps$')) as string;
+      return element[props].object.geometry.getAttribute('aLook').getX(0);
+    };
+    act(() => markRoomQuestion(link));
+    await waitFor(() => expect(drawn(container)).toBe(1));
+    expect(first()).toBe(SHAPE_RING);
+    act(() => markQuestion(link));
+    await waitFor(() => expect(first()).toBe(SHAPE_VEIL));
+    act(() => setDimming(false));
+    await waitFor(() => expect(first()).toBe(SHAPE_RING));
+    act(() => setDimming(true));
+    await waitFor(() => expect(first()).toBe(SHAPE_VEIL));
+    localStorage.clear();
   });
 
   it('adds nothing to the graph and sends nothing to its worker', async () => {

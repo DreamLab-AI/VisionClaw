@@ -20,6 +20,8 @@ export const FEATURE = 'Questions';
 export const EXPERIMENT = 'Experiment. No method has passed its test yet.';
 /** On the chip, while somebody shows the room a question. */
 export const IN_ROOM = 'open in the room';
+/** The switch for the dark layer under the mark. */
+export const DIM = 'Dim the rest of the graph';
 export const NOT_AVAILABLE_YET = 'Not available yet.';
 
 export const NOT_KNOWN_HERE = 'The server sent something that this version of the page cannot show. Reload the page.';

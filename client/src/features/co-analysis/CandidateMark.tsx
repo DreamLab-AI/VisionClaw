@@ -1,7 +1,7 @@
 /**
  * Marks the pages of the question that is open in the panel, or else of one that somebody shows the
  * room (ADR-2282, points 5 and 7). Only one's own dims the rest of the view: what somebody else opens
- * does not change how the graph looks here.
+ * does not change how the graph looks here. The panel has a switch for it (`dimming.ts`).
  *
  * It adds nothing to the graph: it reads which nodes are drawn, and draws over them. With no question
  * open it is not mounted. With one, there is no work per frame here: a handful of instances are
@@ -22,6 +22,7 @@ import { useOverviewMaterial } from '../graph/overview/useOverviewMaterial';
 import { nodeEncoding } from '../graph/state/nodeEncoding';
 import { pageIdFrom } from '../graph/utils/graphIndex';
 import { instanceCount, layoutMark, markedPages, writeInstances, type MarkedQuestion } from './candidateMarkLayout';
+import { useDimming } from './dimming';
 import { useMarkStore } from './markStore';
 import {
   createQuestionMarkGeometry,
@@ -134,6 +135,7 @@ export const CandidateMark: React.FC<Props> = (props) => {
   const own = useMarkStore((s) => s.question);
   const inRoom = useMarkStore((s) => s.inRoom);
   const question = own ?? inRoom;
+  const dims = useDimming();
   const positions = useOverviewPositionTexture();
-  return question && positions ? <Mark question={question} veiled={own !== null} positions={positions} {...props} /> : null;
+  return question && positions ? <Mark question={question} veiled={own !== null && dims} positions={positions} {...props} /> : null;
 };

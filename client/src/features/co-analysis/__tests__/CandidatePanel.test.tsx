@@ -21,7 +21,7 @@ import { DEFAULT_ROOM, roomFrame, setRoomSocket, useRoomStore } from '../../room
 import { CandidatePanel } from '../CandidatePanel';
 import { useCandidateStore } from '../candidateStore';
 import { useMarkStore } from '../markStore';
-import { ERASED, EXPERIMENT, GONE, NOT_AVAILABLE_YET, TOO_OFTEN } from '../wording';
+import { DIM, ERASED, EXPERIMENT, GONE, NOT_AVAILABLE_YET, TOO_OFTEN } from '../wording';
 import { ADA, BEN, blind, CANARY, FakeServer, idOf, SCORE, verdictOf } from './fakeServer';
 import { signIn } from './testAuth';
 
@@ -631,5 +631,42 @@ describe('in a shared room', () => {
     await screen.findByText('Ben has a question open in the room.');
     const others = server.asked().filter((call) => /candidates\/urn/.test(call));
     expect(others).toEqual([`GET /api/candidates/${idOf(2)}`]);
+  });
+});
+
+describe('the switch for the dimmed graph', () => {
+  const dims = () => (screen.getByRole('checkbox', { name: DIM }) as HTMLInputElement).checked;
+  afterEach(() => localStorage.clear());
+
+  it('is on until somebody turns it off, and is remembered for them alone', async () => {
+    const [cleo, dan] = ['d4'.repeat(32), 'e5'.repeat(32)];
+    localStorage.setItem(`visionclaw.co-analysis.dim.${dan}`, 'off');
+    signIn(cleo);
+    render(<CandidatePanel />);
+    const open = async () => {
+      // Whoever signs in finds the panel closed.
+      fireEvent.click(await screen.findByRole('button', { name: 'Questions', expanded: false }));
+      fireEvent.click(await screen.findByRole('button', { name: /Kettle 1 / }));
+      await screen.findByRole('heading', { name: askOf(1) });
+    };
+    await open();
+    expect(dims()).toBe(true);
+    fireEvent.click(screen.getByRole('checkbox', { name: DIM }));
+    expect(dims()).toBe(false);
+    expect(localStorage.getItem(`visionclaw.co-analysis.dim.${cleo}`)).toBe('off');
+    act(() => signIn(ADA));
+    await open();
+    expect(dims()).toBe(true);
+    act(() => signIn(dan));
+    await open();
+    expect(dims()).toBe(false);
+  });
+
+  it('is off for a system that asks for less transparency or more contrast, unless they turn it on', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: /reduced-transparency|contrast/.test(query) }));
+    await openQuestion();
+    expect(dims()).toBe(false);
+    fireEvent.click(screen.getByRole('checkbox', { name: DIM }));
+    expect(dims()).toBe(true);
   });
 });
