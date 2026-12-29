@@ -39,6 +39,8 @@ use visionclaw_server::ports::knowledge_graph_repository::KnowledgeGraphReposito
 use visionclaw_server::services::corpus_source::{
     CorpusPage, CorpusSource, GitHubSource, LocalDirectorySource, SourceDescriptor,
 };
+use visionclaw_server::services::github::content_enhanced::EnhancedContentAPI;
+use visionclaw_server::services::github::{GitHubClient, GitHubConfig};
 use visionclaw_server::services::headset_signer::HeadsetSigner;
 use visionclaw_server::services::nostr_service::NostrService;
 use visionclaw_server::services::question_sight::{QuestionLook, QuestionSight};
@@ -2144,6 +2146,33 @@ impl Lines {
     }
 }
 
+/// The source for a corpus on GitHub, whose requests all end at a stand-in for the way there, which
+/// counts them and answers none. For a process of its own: every client goes that way from then on.
+async fn github_out_of_reach() -> (GitHubSource, Arc<AtomicUsize>) {
+    let way = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    for unset in ["NO_PROXY", "no_proxy", "https_proxy"] {
+        std::env::remove_var(unset);
+    }
+    let address = way.local_addr().unwrap();
+    std::env::set_var("HTTPS_PROXY", format!("http://{address}"));
+    let asked = Arc::new(AtomicUsize::new(0));
+    let count = asked.clone();
+    actix_web::rt::spawn(async move {
+        while way.accept().await.is_ok() {
+            count.fetch_add(1, Ordering::SeqCst);
+        }
+    });
+    let config = GitHubConfig {
+        base_paths: vec!["knowledge".into(), "working".into()],
+        ..GitHubConfig::disabled()
+    };
+    let settings = visionclaw_server::config::AppFullSettings::default();
+    let settings = Arc::new(tokio::sync::RwLock::new(settings));
+    let client = GitHubClient::new(config, settings).await.unwrap();
+    let api = EnhancedContentAPI::new(Arc::new(client));
+    (GitHubSource::new(Arc::new(api)), asked)
+}
+
 /// T29: whoever reads the log does not learn from it that a question is shown. In a process of its
 /// own, because a log is of the whole process, and other tests write to it too.
 #[actix_web::test]
@@ -2179,6 +2208,8 @@ async fn the_log_does_not_tell_that_a_question_is_shown() {
         .with_writer(move || into.clone())
         .init();
     let w = world().await;
+    let (github, asked_of_github) = github_out_of_reach().await;
+    assert!(w.vault.github.set(github).is_ok());
     let (id, candidate) = kettle();
     w.load(&bundle("g1", true, vec![candidate])).await;
     let shower = w.enter(OPEN_ROOM, &w.editor).await;
@@ -2200,12 +2231,23 @@ async fn the_log_does_not_tell_that_a_question_is_shown() {
     let of_nothing = listen().await;
     assert_eq!(with, without);
     assert_eq!(of_nothing, without);
+    let asked = asked_of_github.load(Ordering::SeqCst);
+    assert!(asked >= 2, "each page was asked of GitHub: {asked}");
     // The same listing by anybody else is logged, so it would have been heard.
     let source = LocalDirectorySource::new(w.dir.path(), vec!["knowledge".into()]);
     source.list_pages().await.unwrap();
     let control = lines.take();
     assert!(
         control.iter().any(|line| line.contains("Vault source")),
+        "{control:?}"
+    );
+    // So is the same page fetched by anybody else, such as the sync.
+    let github = w.vault.github.get().unwrap();
+    let page = github.page_at("knowledge/Kettle.md").unwrap();
+    assert!(github.fetch_page(&page).await.is_err());
+    let control = lines.take();
+    assert!(
+        control.iter().any(|line| line.contains("Kettle.md")),
         "{control:?}"
     );
 }

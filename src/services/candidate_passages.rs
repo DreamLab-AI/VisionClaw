@@ -14,6 +14,8 @@ use std::time::{Duration, Instant};
 use futures::future::{BoxFuture, FutureExt, Shared};
 use futures::stream::StreamExt;
 use tokio::runtime::Handle;
+use tracing::instrument::WithSubscriber;
+use tracing::Dispatch;
 use vault_core::vocabulary::Vocabulary;
 use visionclaw_candidate::{Excerpt, PageName};
 use visionclaw_domain::utils::visibility_filter::HiddenLinks;
@@ -185,7 +187,9 @@ impl PresentCorpus {
         };
         let mut texts = Vec::with_capacity(found.len());
         for file in found {
-            let text = self.source.fetch_page(file).await;
+            // Not logged, as the listing is not (`make`): a source may name the page it fetches.
+            let text = self.source.fetch_page(file);
+            let text = text.with_subscriber(Dispatch::none()).await;
             texts.push((file.path.clone(), text.map_err(|_| FileUnreadable)?));
         }
         let (name, listing) = (name.clone(), listing.clone());
@@ -246,7 +250,7 @@ impl PresentCorpus {
             // Nothing of it is logged. The source says how many pages it found and what it could not
             // read, and says so at every sync too; a line at another time would tell that somebody
             // reads a question, or shows one.
-            let made = tracing::dispatcher::with_default(&tracing::Dispatch::none(), || {
+            let made = tracing::dispatcher::with_default(&Dispatch::none(), || {
                 runtime.block_on(list(&*source))
             });
             let before = {
