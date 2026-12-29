@@ -7,6 +7,7 @@
 use godot::classes::http_client::Method;
 use godot::classes::{HttpRequest, INode, Timer};
 use godot::prelude::*;
+use std::time::Instant;
 use visionclaw_candidate::{CandidateId, RoomCode, Token, Verdict};
 
 use super::mark::{Mark, Volume};
@@ -38,7 +39,7 @@ pub struct CandidateClient {
     base: Base<Node>,
     http: Gd<HttpRequest>,
     room_http: Gd<HttpRequest>,
-    /// Runs while the room has to stand still.
+    /// Runs while the room has to stand still, or has used up what it may make this headset fetch.
     settling: Gd<Timer>,
     origin: String,
     auth: Option<Gd<NostrAuth>>,
@@ -84,7 +85,6 @@ impl INode for CandidateClient {
         let mut settling = self.settling.clone();
         settling.set_name("Settling");
         settling.set_one_shot(true);
-        settling.set_wait_time(STANDS_STILL_SEC);
         settling.connect("timeout", &self.base().callable("_ask_for_theirs"));
         self.base_mut().add_child(&settling);
     }
@@ -247,7 +247,7 @@ impl CandidateClient {
             let who = who.to_string();
             Some(Theirs { id, who })
         });
-        if self.room.heard(theirs.collect()) {
+        if self.room.heard(theirs.collect(), Instant::now()) {
             self.settling.stop();
             self.after_room();
         }
@@ -289,11 +289,11 @@ impl CandidateClient {
 
     #[func]
     fn _ask_for_theirs(&mut self) {
-        while let Some(request) = self.room.ask() {
+        while let Some(request) = self.room.ask(Instant::now()) {
             if self.send(self.room_http.clone(), &request) {
                 return;
             }
-            self.room.answered(0, "");
+            self.room.answered(0, "", Instant::now());
         }
         self.after_room();
     }
@@ -307,7 +307,7 @@ impl CandidateClient {
         body: PackedByteArray,
     ) {
         let (status, text) = whole(result, status, &body);
-        self.room.answered(status, &text);
+        self.room.answered(status, &text, Instant::now());
         self.after_room();
     }
 
@@ -316,9 +316,12 @@ impl CandidateClient {
     fn after_room(&mut self) {
         // Where there is no such feature nothing is asked for, whatever the room says.
         let there = *self.machine.state() != State::Absent;
-        let wanted = there && self.room.wants_to_ask();
-        if wanted && self.settling.is_inside_tree() && self.settling.is_stopped() {
-            self.settling.start();
+        let wait = self.room.asks_in(Instant::now()).filter(|_| there);
+        if let Some(wait) = wait {
+            if self.settling.is_inside_tree() && self.settling.is_stopped() {
+                let wait = wait.as_secs_f64().max(STANDS_STILL_SEC);
+                self.settling.start_ex().time_sec(wait).done();
+            }
         }
         let own = self.machine.open_question();
         let theirs = self.room.question().filter(|_| there);

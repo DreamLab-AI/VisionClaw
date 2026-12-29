@@ -21,6 +21,7 @@ import { DEFAULT_ROOM, roomFrame, setRoomSocket, useRoomStore } from '../../room
 import { CandidatePanel } from '../CandidatePanel';
 import { useCandidateStore } from '../candidateStore';
 import { useMarkStore } from '../markStore';
+import { ROOM_FETCHES } from '../roomQuestions';
 import { DIM, ERASED, EXPERIMENT, GONE, NOT_AVAILABLE_YET, TOO_OFTEN } from '../wording';
 import { ADA, BEN, blind, CANARY, FakeServer, idOf, SCORE, verdictOf } from './fakeServer';
 import { signIn } from './testAuth';
@@ -631,6 +632,70 @@ describe('in a shared room', () => {
     await screen.findByText('Ben has a question open in the room.');
     const others = server.asked().filter((call) => /candidates\/urn/.test(call));
     expect(others).toEqual([`GET /api/candidates/${idOf(2)}`]);
+  });
+
+  describe('whose people change what they show all the time', () => {
+    /** People of these tests only: what the room has used up is counted for each. */
+    const reader = (n: number) => n.toString(16).padStart(64, 'c');
+    const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+    const listed = async (n: number) => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date', 'performance'] });
+      signIn(reader(n));
+      render(<CandidatePanel />);
+      await pass(0);
+      fireEvent.click(button('Questions'));
+      enter();
+    };
+    /** What the panel says the room shows. The list of all questions is beside it, so not the whole page. */
+    const shownHere = () => screen.queryByRole('list', { name: 'Open in the room' })?.textContent ?? '';
+    const ofRoom = () => server.asked().filter((call) => /candidates\/urn/.test(call));
+    afterEach(() => { vi.useRealTimers(); });
+
+    it('asks once for each of two that take turns', async () => {
+      await listed(1);
+      // The review of pull request 228: 420 ms each and 180 ms of nothing were 98 requests a minute.
+      for (let turn = 0; turn < 100; turn++) {
+        benShows(idOf(1 + (turn % 2)));
+        await pass(420);
+        benShows();
+        await pass(180);
+      }
+      expect(ofRoom()).toEqual([1, 2].map((n) => `GET /api/candidates/${idOf(n)}`));
+      benShows(idOf(1));
+      expect(shownHere()).toContain(askOf(1));
+      // Later it is another matter: a page of it may have changed since.
+      benShows();
+      await pass(60_000);
+      benShows(idOf(1));
+      expect(shownHere()).not.toContain(askOf(1));
+      await pass(420);
+      expect(shownHere()).toContain(askOf(1));
+      expect(ofRoom()).toHaveLength(3);
+    });
+
+    it('asks for so many a minute and no more, says so of the next, and never stands in the way of its reader', async () => {
+      server.questions = Array.from({ length: ROOM_FETCHES + 5 }, (_, n) => blind(n + 1));
+      await listed(2);
+      const last = ROOM_FETCHES + 1;
+      for (let n = 1; n <= last; n++) {
+        benShows(idOf(n));
+        await pass(420);
+      }
+      expect(ofRoom()).toHaveLength(ROOM_FETCHES);
+      const shown = screen.getByRole('list', { name: 'Open in the room' });
+      expect(shown.textContent).toContain('Ben has a question open in the room.');
+      expect(shown.textContent).toContain(CANDIDATE_ROOM_WORDING.unread);
+      expect(shown.textContent).not.toContain(askOf(last));
+      fireEvent.click(within(shown).getByRole('button', { name: CANDIDATE_ROOM_WORDING['open-theirs'] }));
+      await pass(0);
+      expect(screen.getByRole('heading', { name: askOf(last) })).toBeTruthy();
+      press(/All questions/);
+      expect(ofRoom()).toHaveLength(ROOM_FETCHES + 1);
+      // The one that stays is read by itself when the minute is over.
+      await pass(60_000);
+      expect(screen.getByRole('list', { name: 'Open in the room' }).textContent).toContain(askOf(last));
+      expect(ofRoom()).toHaveLength(ROOM_FETCHES + 2);
+    });
   });
 });
 

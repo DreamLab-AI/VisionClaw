@@ -874,6 +874,7 @@ impl PresenceActor {
     /// A look that takes longer than [`SIGHT_TIMEOUT`] hides every question, and is not broken off:
     /// its answer counts when it comes. Begun anew each time, it might never have one.
     fn refresh_questions(&mut self, ctx: &mut Context<Self>) {
+        self.roster.show_what_is_due(Instant::now());
         let (Some(sight), Some(asked)) = (&self.question_sight, self.roster.questions()) else {
             self.questions.access.clear();
             self.questions.asked = QuestionLook::default();
@@ -1108,7 +1109,7 @@ impl Handler<SetParticipantState> for PresenceActor {
         };
         if present {
             self.roster
-                .update(&Seat::new(&msg.did, msg.surface), msg.state);
+                .update(&Seat::new(&msg.did, msg.surface), msg.state, Instant::now());
         }
     }
 }

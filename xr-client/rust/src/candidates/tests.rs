@@ -1,10 +1,12 @@
 //! The questions without Godot: every transition, what stays hidden, the words, and the mark.
 
+use std::time::{Duration, Instant};
+
 use serde_json::{json, Value};
 use visionclaw_candidate::*;
 
 use super::mark::*;
-use super::room::{InRoom, Theirs};
+use super::room::{InRoom, Theirs, ROOM_FETCHES};
 use super::state::*;
 use super::wording::{self, room_view, view, RoomView, View, LEAF_LINES, QUESTION_LINES};
 use crate::render_store::RenderStore;
@@ -410,25 +412,26 @@ fn leaving_the_question_takes_it_back() {
 
 #[test]
 fn what_others_show_is_asked_for_with_the_own_key_and_named_only_if_it_is_given() {
+    let now = Instant::now();
     let mut m = listed();
     let mut room = in_room();
-    assert!(room.heard(vec![shows("Ben", CHAIN), shows("Cleo", LATER)]));
-    assert!(!room.heard(vec![shows("Ben", CHAIN), shows("Cleo", LATER)]));
+    assert!(room.heard(vec![shows("Ben", CHAIN), shows("Cleo", LATER)], now));
+    assert!(!room.heard(vec![shows("Ben", CHAIN), shows("Cleo", LATER)], now));
     assert_eq!(room_view(&m, &room), RoomView::default(), "not known yet");
-    assert_eq!(room.ask().unwrap().path, format!("/api/candidates/{CHAIN}"));
-    assert_eq!(room.ask(), None, "one at a time");
-    room.answered(404, "");
+    assert_eq!(room.ask(now).unwrap().path, format!("/api/candidates/{CHAIN}"));
+    assert_eq!(room.ask(now), None, "one at a time");
+    room.answered(404, "", now);
     assert_eq!(room_view(&m, &room), RoomView::default(), "not a word");
     assert_eq!(room.question(), None);
 
-    assert_eq!(room.ask().unwrap().path, format!("/api/candidates/{LATER}"));
+    assert_eq!(room.ask(now).unwrap().path, format!("/api/candidates/{LATER}"));
     let reply = text(&CandidateReply::Blind(blind_with(
         LATER,
         link(),
         "first run",
     )));
-    room.answered(200, &reply);
-    assert!(!room.wants_to_ask());
+    room.answered(200, &reply, now);
+    assert!(room.asks_in(now).is_none());
     let (asked, paths) = (link(), evidence().paths);
     let marked = Some((&asked, &paths[..]));
     assert_eq!(room.question(), marked, "it is marked");
@@ -452,41 +455,100 @@ fn what_others_show_is_asked_for_with_the_own_key_and_named_only_if_it_is_given(
     m.close();
     assert_eq!((m.at(), view(&m).place.as_str()), (0, "Question 1"));
 
-    assert!(room.heard(vec![]));
+    assert!(room.heard(vec![], now));
     assert_eq!(room.question(), None);
     assert_eq!(room_view(&m, &room), RoomView::default());
 }
 
 #[test]
 fn nothing_that_an_own_verdict_had_opened_is_kept_for_the_room() {
+    let now = Instant::now();
     let mut room = in_room();
-    room.heard(vec![shows("Ben", LINK)]);
-    room.ask().unwrap();
+    room.heard(vec![shows("Ben", LINK)], now);
+    room.ask(now).unwrap();
     let reply = revealed_reply(vec![own(Verdict::Wrong, false)]);
     assert!(reply.contains(CANARY));
-    room.answered(200, &reply);
+    room.answered(200, &reply, now);
     assert_eq!(room.question().map(|(q, _)| q), Some(&link()));
     assert!(!format!("{room:?}").contains(CANARY));
 }
 
 #[test]
 fn an_answer_that_cannot_be_read_can_be_asked_for_by_opening_it() {
-    let mut room = in_room();
+    let now = Instant::now();
     for (status, body) in [(0, ""), (503, ""), (200, "[]")] {
-        room.heard(vec![]);
-        room.heard(vec![shows("Ben", LINK)]);
-        room.ask().unwrap();
-        room.answered(status, body);
-        assert!(!room.wants_to_ask(), "it is not asked for again by itself");
+        let mut room = in_room();
+        room.heard(vec![shows("Ben", LINK)], now);
+        room.ask(now).unwrap();
+        room.answered(status, body, now);
+        assert!(room.asks_in(now).is_none(), "it is not asked for again by itself");
         assert_eq!(room.question(), None);
         assert_eq!(room.theirs().map(|t| t.who.as_str()), Some("Ben"));
     }
     // Nor is one that was taken back before the answer came.
-    room.heard(vec![shows("Ben", CHAIN)]);
-    room.ask().unwrap();
-    room.heard(vec![]);
-    room.answered(200, &blind_reply());
+    let mut room = in_room();
+    room.heard(vec![shows("Ben", CHAIN)], now);
+    room.ask(now).unwrap();
+    room.heard(vec![], now);
+    room.answered(200, &blind_reply(), now);
     assert_eq!((room.theirs(), room.question()), (None, None));
+}
+
+/// What a room of one sharer makes this headset ask for: `turns` are what he shows and for how long.
+fn asked_while(room: &mut InRoom, now: &mut Instant, turns: &[(Option<&str>, u64)]) -> usize {
+    let mut asked = 0;
+    for (question, ms) in turns {
+        room.heard(question.iter().map(|q| shows("Ben", q)).collect(), *now);
+        *now += Duration::from_millis(*ms);
+        // The client asks 400 ms after the last change.
+        if *ms >= 400 && room.ask(*now).is_some() {
+            asked += 1;
+            room.answered(200, &blind_reply(), *now);
+        }
+    }
+    asked
+}
+
+#[test]
+fn two_questions_that_take_turns_are_asked_for_once_each() {
+    let (mut room, mut now) = (in_room(), Instant::now());
+    // The review of pull request 228 found 98 requests a minute.
+    let turns = [(Some(LINK), 420), (None, 180), (Some(CHAIN), 420), (None, 180)];
+    assert_eq!(asked_while(&mut room, &mut now, &turns.repeat(50)), 2);
+    assert_eq!(asked_while(&mut room, &mut now, &turns[..1]), 0);
+    // A minute after it was last shown it is another matter: a page of it may have changed.
+    let later = [(None, 60_000), (Some(LINK), 420)];
+    assert_eq!(asked_while(&mut room, &mut now, &later), 1);
+}
+
+#[test]
+fn the_room_makes_a_headset_ask_only_so_often_and_the_next_one_is_told_of_unread() {
+    let mut m = listed();
+    let (mut room, mut now) = (in_room(), Instant::now());
+    let many: Vec<String> = (0..ROOM_FETCHES + 1)
+        .map(|n| format!("urn:visionclaw:candidate:sha256-12-{n:012x}"))
+        .collect();
+    let turns: Vec<_> = many.iter().map(|id| (Some(id.as_str()), 420)).collect();
+    let started = now;
+    assert_eq!(asked_while(&mut room, &mut now, &turns), ROOM_FETCHES);
+    let words = room_view(&m, &room);
+    let unread = RoomCode::Unread.wording();
+    let told = format!("Ben has a question open in the room. {unread}");
+    assert_eq!(words.note, told);
+    assert_eq!(words.button, RoomCode::OpenTheirs.wording());
+    assert_eq!(room.question(), None, "and it has no mark");
+    // Another room does not give more.
+    let elsewhere = Token::new("urn:visionclaw:room:sha256-12-ba9876543210").ok();
+    assert!(room.set_room(elsewhere));
+    let last = many.last().unwrap();
+    assert_eq!(asked_while(&mut room, &mut now, &[(Some(last), 420)]), 0);
+    // The wearer opens it all the same.
+    assert!(m.open_from_room(&id(last)).is_some());
+    // The next look is when the first request is a minute old, and then it is read.
+    let wait = room.asks_in(now).unwrap();
+    assert_eq!(now + wait, started + Duration::from_millis(60_420));
+    now += wait;
+    assert!(room.ask(now).is_some());
 }
 
 #[test]

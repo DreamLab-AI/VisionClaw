@@ -33,7 +33,7 @@ export const RoomQuestions: React.FC = () => {
   if (questions.length === 0) return null;
   return (
     <ul aria-label="Open in the room" className="mb-2 rounded border border-border p-2 text-xs">
-      {questions.map(({ id, who, asked }) => (
+      {questions.map(({ id, who, asked, unread }) => (
         <li key={id} className="py-1">
           {who.map((name) => <p key={name}>{withWho(ROOM['they-show'], name)}</p>)}
           {asked && (
@@ -41,6 +41,7 @@ export const RoomQuestions: React.FC = () => {
               {askedText(asked.wording, asked.question, titlesOf(asked.pages))} {asked.synthetic && <SyntheticLabel />}
             </p>
           )}
+          {unread && <p className="mt-0.5">{ROOM.unread}</p>}
           <Button className="mt-1" onClick={() => void useCandidateStore.getState().openQuestion(id)}>{ROOM['open-theirs']}</Button>
         </li>
       ))}

@@ -6,7 +6,8 @@
 //! question and the recorded links that led to it are kept, for its mark: nothing that a verdict of theirs had opened, and no text. If the answer is
 //! that there is no such question, nothing shows that one was named.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
+use std::time::{Duration, Instant};
 
 use visionclaw_candidate::{CandidateId, Path, Question, RoomCode, Token};
 
@@ -16,6 +17,16 @@ const OK: i64 = 200;
 const FORBIDDEN: i64 = 403;
 const NOT_FOUND: i64 = 404;
 
+/// How many questions the room, all of it together, can make this headset fetch in
+/// [`ROOM_FETCH_SPAN`]. The server lets a person make 120 requests a minute from all their devices,
+/// so a desk and a headset that both use this up leave two thirds of them for what the person does.
+/// What they do is not counted here.
+pub const ROOM_FETCHES: usize = 20;
+const ROOM_FETCH_SPAN: Duration = Duration::from_secs(60);
+/// How long an answer is kept after nobody shows the question any more: one that comes back costs
+/// nothing.
+const KEPT: Duration = Duration::from_secs(60);
+
 #[derive(Debug, Clone, PartialEq)]
 enum Answer {
     Asks(Question, Vec<Path>),
@@ -23,6 +34,8 @@ enum Answer {
     Gone,
     /// No answer that this headset understands. It is told of, and opening it asks again.
     Unknown,
+    /// Not asked for yet, because the room has used up [`ROOM_FETCHES`]. Opening it reads it.
+    Unread,
 }
 
 /// A question that somebody else shows the room.
@@ -39,7 +52,11 @@ pub struct InRoom {
     shown: Option<CandidateId>,
     theirs: Vec<Theirs>,
     answers: HashMap<CandidateId, Answer>,
+    /// Since when nobody shows it, for each answer that is kept all the same.
+    left: HashMap<CandidateId, Instant>,
     asking: Option<CandidateId>,
+    /// When this headset fetched something because of a room, whichever room that was.
+    spent: VecDeque<Instant>,
 }
 
 impl InRoom {
@@ -50,6 +67,7 @@ impl InRoom {
         }
         *self = Self {
             room,
+            spent: std::mem::take(&mut self.spent),
             ..Self::default()
         };
         true
@@ -83,35 +101,77 @@ impl InRoom {
     }
 
     /// What the others show now. True if that is something else than before.
-    pub fn heard(&mut self, theirs: Vec<Theirs>) -> bool {
+    pub fn heard(&mut self, theirs: Vec<Theirs>, now: Instant) -> bool {
         if self.room.is_none() || theirs == self.theirs {
             return false;
         }
         self.theirs = theirs;
-        // One that nobody shows any more is forgotten, and asked for anew the next time.
         let theirs = &self.theirs;
-        self.answers
-            .retain(|id, _| theirs.iter().any(|t| t.id == *id));
+        let left = &mut self.left;
+        self.answers.retain(|id, answer| {
+            let shown = theirs.iter().any(|t| t.id == *id);
+            let since = left.get(id).copied();
+            if shown {
+                left.remove(id);
+            } else {
+                left.entry(id.clone()).or_insert(now);
+            }
+            let old = since.is_some_and(|since| now.duration_since(since) >= KEPT);
+            !old && (shown || *answer != Answer::Unread)
+        });
+        let answers = &self.answers;
+        left.retain(|id, _| answers.contains_key(id));
         true
     }
 
-    /// Whether a question that somebody shows is still to be asked for.
-    pub fn wants_to_ask(&self) -> bool {
-        self.asking.is_none() && self.unasked().is_some()
+    /// In how long [`Self::ask`] has something to do; `None` if nothing is to be asked for.
+    pub fn asks_in(&mut self, now: Instant) -> Option<Duration> {
+        if self.asking.is_some() {
+            return None;
+        }
+        self.unasked()?;
+        // One that nothing is known of is told of as unread, without waiting.
+        let new = |t: &Theirs| !self.answers.contains_key(&t.id);
+        if self.theirs.iter().any(new) {
+            return Some(Duration::ZERO);
+        }
+        Some(self.until_next(now))
+    }
+
+    /// How long until the room may cause another request.
+    fn until_next(&mut self, now: Instant) -> Duration {
+        let spent = |at: &Instant| ROOM_FETCH_SPAN.saturating_sub(now.duration_since(*at));
+        while self.spent.front().is_some_and(|at| spent(at).is_zero()) {
+            self.spent.pop_front();
+        }
+        match self.spent.front() {
+            Some(first) if self.spent.len() >= ROOM_FETCHES => spent(first),
+            _ => Duration::ZERO,
+        }
     }
 
     fn unasked(&self) -> Option<&CandidateId> {
         let ids = self.theirs.iter().map(|t| &t.id);
-        ids.into_iter().find(|id| !self.answers.contains_key(id))
+        ids.into_iter()
+            .find(|id| matches!(self.answers.get(*id), None | Some(Answer::Unread)))
     }
 
-    /// The next request, if there is one to make.
-    pub fn ask(&mut self) -> Option<Request> {
+    /// The next request, if there is one to make. Where the room has used up what it may cause, the
+    /// questions left are told of unread.
+    pub fn ask(&mut self, now: Instant) -> Option<Request> {
         if self.asking.is_some() {
             return None;
         }
         let id = self.unasked()?.clone();
+        if !self.until_next(now).is_zero() {
+            for theirs in &self.theirs {
+                let answer = self.answers.entry(theirs.id.clone());
+                answer.or_insert(Answer::Unread);
+            }
+            return None;
+        }
         let path = format!("{ROUTE}/{}", id.as_str());
+        self.spent.push_back(now);
         self.asking = Some(id);
         Some(Request {
             method: "GET",
@@ -121,13 +181,13 @@ impl InRoom {
     }
 
     /// The answer to it: its status (0 if none came) and its text.
-    pub fn answered(&mut self, status: i64, text: &str) {
+    pub fn answered(&mut self, status: i64, text: &str, now: Instant) {
         let Some(id) = self.asking.take() else {
             return;
         };
-        // Taken back while it was asked for.
+        // Taken back while it was asked for. It may come back.
         if self.theirs.iter().all(|t| t.id != id) {
-            return;
+            self.left.insert(id.clone(), now);
         }
         let answer = match status {
             OK => asked_in(&id, text).map_or(Answer::Unknown, |(q, paths)| Answer::Asks(q, paths)),
@@ -160,8 +220,15 @@ impl InRoom {
             Some(id) => (self.theirs.iter().find(|t| t.id == *id), RoomCode::TheySame),
             None => (self.theirs(), RoomCode::TheyShow),
         };
-        who.map_or(String::new(), |t| {
-            code.wording().replacen("{who}", &t.who, 1)
-        })
+        let Some(who) = who else {
+            return String::new();
+        };
+        let words = code.wording().replacen("{who}", &who.who, 1);
+        let unread = open.is_none() && self.answers.get(&who.id) == Some(&Answer::Unread);
+        if unread {
+            format!("{words} {}", RoomCode::Unread.wording())
+        } else {
+            words
+        }
     }
 }

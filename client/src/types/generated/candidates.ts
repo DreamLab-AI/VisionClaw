@@ -121,7 +121,7 @@ export const CANDIDATE_CONFLICT_WORDING: Readonly<Record<CandidateConflictCode, 
   "nothing-to-revise": "You have no verdict on this question any more, so there was nothing to revise. Nothing was stored.",
 };
 
-export type CandidateRoomCode = "show" | "stop" | "show-means" | "shown" | "they-show" | "they-same" | "open-theirs" | "recorded";
+export type CandidateRoomCode = "show" | "stop" | "show-means" | "shown" | "they-show" | "unread" | "they-same" | "open-theirs" | "recorded";
 
 export const CANDIDATE_ROOM_WORDING: Readonly<Record<CandidateRoomCode, string>> = {
   "show": "Show in the room",
@@ -129,6 +129,7 @@ export const CANDIDATE_ROOM_WORDING: Readonly<Record<CandidateRoomCode, string>>
   "show-means": "Editors in this room are told that you have this question open, if they may see it. They are not told your verdict.",
   "shown": "You are showing the room that you have this question open. Your verdict is not shown.",
   "they-show": "{who} has a question open in the room.",
+  "unread": "It is shown in the room; open it yourself to read it.",
   "they-same": "{who} has this question open too.",
   "open-theirs": "Open the room’s question",
   "recorded": "You are in a shared room, so your verdict is recorded as given in a room.",

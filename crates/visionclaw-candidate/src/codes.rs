@@ -277,6 +277,8 @@ codes! {
             "You are showing the room that you have this question open. Your verdict is not shown.";
         /// Somebody else shows one. `{who}` is their name.
         TheyShow = "they-show", "{who} has a question open in the room.";
+        /// Beside that, where the client has fetched as much for the room as it does in a minute.
+        Unread = "unread", "It is shown in the room; open it yourself to read it.";
         /// Somebody else shows the one that is open here.
         TheySame = "they-same", "{who} has this question open too.";
         /// The button that opens the one somebody else shows.
