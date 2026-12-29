@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: c24f0db3d2a6622d2e65c7622a29e3354e85cd77
+verified_commit: 7ed7f877a3dad7e9b2fcb383d825f4efdf8f0e9f
 verified_paths: [crates/coanalysis/PROTOCOL.md, crates/coanalysis/results/coanalysis-1/report.md]
 relates: [ADR-2147, ADR-2113, ADR-2174, ADR-2204, ADR-2206, ADR-2275, ADR-2277, ADR-2278, ADR-2279]
 owner: jjohare
@@ -113,3 +113,7 @@ stays off.
 Read again at `c24f0db3d` on 29 December 2026: `PROTOCOL.md` gained a note after the run. A sum in the code that holds back small
 counts could overflow; in the build that made the run it held back more than was needed and never less. The report, its
 labels and this record's reading of them are unchanged.
+
+Read again at `7ed7f877a` on 29 December 2026: one sentence of the note in `PROTOCOL.md` was too broad, and so was the paragraph above. Where the old and the
+new sum differ, the old one held back every part that is not 0, and the total; an overflow did not always change the result, and never was
+less held back. The report, its labels and this record's reading of them are unchanged.

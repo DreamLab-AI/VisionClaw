@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 6990f052c14f12f4d96bd59dbe00022bc95ac6f3
+verified_commit: 7ed7f877a3dad7e9b2fcb383d825f4efdf8f0e9f
 verified_paths: [src/handlers/candidate_caller.rs, src/handlers/candidate_handler.rs, crates/visionclaw-candidate/src/reply.rs, crates/visionclaw-candidate/src/codes.rs, src/middleware/rbac_gate.rs]
 relates: [ADR-2002, ADR-2010, ADR-2116, ADR-2127, ADR-2205, ADR-2234, ADR-2236, ADR-2260, ADR-2275, ADR-2279, ADR-2280, ADR-2282]
 owner: jjohare
@@ -103,7 +103,9 @@ everyone it admits, and announces cases to all. An unknown key has the default r
     those who have judged it, so passing it on would tell of a verdict; nobody is told of it. The look for this uses the rule of
     the routes and the same kept listing of the corpus (30 s; a room that asks has it renewed from 15 s on, a request does not), reads roles, roster
     and the pages named anew each time, and does its work off the room's thread. A listing that takes longer than somebody
-    waits is finished and kept all the same. Clients ask again.
+    waits is finished and kept all the same. Roles, and whether the question is still there with the same evidence, are asked after the
+    listing and the files. After a listing that failed, a room has none made for 30 s; a request tries anew each time and answers
+    503 while it fails. Clients ask again.
 11. **Draft proposal.** The reply has the page concerned, a hypothesis citing a random reference (32 hex digits, kept in
     the candidate's record, the same each time), and an empty change. The server posts nothing. `vault propose --dry-run` works out the
     digest, base and blockers. After an erasure the reference points to nothing.
@@ -148,3 +150,7 @@ Read again at `6990f052c` on 29 December 2026, after the review of rooms: `candi
 question is still whoever `GET /api/candidates/{id}` would answer without a verdict of theirs; the question is refused early where a
 lookup by key is enough, and the rest is worked out off the room's thread (point 10). `tests/candidate_routes.rs` was run. It has the time
 that this takes a room with 6,000 pages, and that no line of the log tells of a question that is shown.
+
+Read again at `7ed7f877a` on 29 December 2026, after a second look at rooms: `candidate_handler.rs`. A look went by a question, and by roles, that it had read before it
+waited for the corpus; both are asked after that now (point 10). The routes answer as before. The test is
+`a_look_that_takes_long_goes_by_what_is_so_at_its_end` in `tests/candidate_routes.rs`; that file was run.
