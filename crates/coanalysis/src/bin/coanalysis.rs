@@ -41,6 +41,11 @@ usage: coanalysis <command>
       unexpected-link, open-chain.
       --method selects missing links and open chains; the other kinds have a rule
       each. A real corpus is refused until the registered run is logged as complete.
+      The run is written under one method name, made of --method and the rules of
+      the kinds, and the command prints it. Loading it replaces only what a run of
+      the same name found before: with other kinds or another method the name is
+      another, and the candidates under the earlier name stay until that name is
+      loaded again or they are erased. The server does not say so when it loads.
 
 The registered run, detached, from a clone that serves nothing else:
 
@@ -60,6 +65,11 @@ The registered run, detached, from a clone that serves nothing else:
   stages.log gets the name of each stage as it begins, then how the run ended; no
   score. If the process vanished, close it with `crashed` before a rerun.
 ";
+
+/// Said of every bundle: the server's answer to a load has no body that could say it (ADR-2280,
+/// point 6).
+const OTHER_NAMES_STAY: &str = "warning: candidates stored under another method name stay until \
+that name is loaded again or they are erased";
 
 type Failure = Box<dyn std::error::Error>;
 
@@ -254,6 +264,8 @@ fn make_bundle(mut options: Options) -> Result<ExitCode, Failure> {
         );
     }
     println!("{} candidates written", made.bundle.candidates().len());
+    println!("method name: {}", made.bundle.run().method.name);
+    println!("{OTHER_NAMES_STAY}");
     Ok(ExitCode::SUCCESS)
 }
 
