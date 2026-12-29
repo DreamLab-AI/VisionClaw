@@ -7,15 +7,15 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 39ae4268ddf75e5c638c3b2c89e7b8c1ab234dcd
+verified_commit: a0cebbd7d54d8ffbdb24b1f9bfc5103b4c40512c
 verified_paths: [client/src/features/co-analysis, xr-client/rust/src/candidates, xr-client/scripts/hud_candidates.gd, xr-client/scripts/candidate_mark.gd]
 relates: [ADR-2110, ADR-2127, ADR-2242, ADR-2260, ADR-2263, ADR-2270, ADR-2275, ADR-2277, ADR-2279, ADR-2281]
 owner: jjohare
 review_trigger: "Anyone mistakes a candidate for a recorded link, or a headset session shows that the page or the mark cannot be read."
 repo: visionclaw
 domain: XR-client
-evidence_class: source
-acceptance_boundary: "The code and its tests were read, not run, at verified_commit. Not worn: reading comfort, the mark in stereo and real presses are not confirmed. The room was tried with two signed desks and a server, not with a headset."
+evidence_class: source+test
+acceptance_boundary: "Tests and an acceptance run at verified_commit, over made-up data. Not worn: reading comfort, the mark in stereo and real presses are not confirmed. The room was tried with two signed desks and a server, not with a headset."
 ---
 
 # ADR-2282 — A candidate is shown as a question, at the desk and in the headset
@@ -106,3 +106,12 @@ T29 and T30 of the plan's test matrix wait for point 7.
 Read again at `39ae4268d` on 29 December 2026, after the final review: both clients take a 401 or 403 of the gate on the
 first list as no such feature, and say in words when they have asked too often. Points 3 and 4 were changed with the
 code. The client's tests and those of the headset crate were run, not a headset.
+
+Read again at `a0cebbd7d` on 29 December 2026, with rooms built (point 7) and the mark made easier to find (point 5). T29 is in
+`tests/desk_presence.rs` (who is told; the same bytes for everybody else; the same times, on a clock that stands still) and
+`tests/candidate_routes.rs` (the rule itself, and no trace of a verdict). T30 is `tests/room-candidate-parity.json`, read by the
+presence crate and by both clients. They were run, with the tests of both clients and `scripts/co-analysis-acceptance.sh`. The
+larger mark was looked at in software rendering: at the desk over 2,000 made-up nodes with their labels, and the headset's own
+shader over 2,000 dots and 45 names in a scene made for that, not in a headset; each beside a picture of the one before. Three
+things were decided while building: a verdict does not take a shown question back, only one's own question darkens the view,
+and the headset does not darken it.

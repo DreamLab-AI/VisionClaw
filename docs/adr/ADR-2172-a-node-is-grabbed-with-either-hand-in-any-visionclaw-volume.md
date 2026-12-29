@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2158, ADR-2166]
-verified_commit: 39ae4268ddf75e5c638c3b2c89e7b8c1ab234dcd
+verified_commit: a0cebbd7d54d8ffbdb24b1f9bfc5103b4c40512c
 verified_paths: [xr-client/scripts/graph_scene.gd, xr-client/scripts/spatial_environment.gd, xr-client/scripts/backend_connection.gd, xr-client/scripts/connection_volume_source.gd, xr-client/rust/src/render_store.rs, xr-client/rust/src/binary_protocol.rs, xr-client/materials/edge_flow_common.gdshaderinc, xr-client/materials/edge_flow.tres]
 owner: jjohare
 review_trigger: the first headset session grabbing in the Ontology volume and inside an entered room (reach, depth feel, two-hand comfort); or the server's drag-release unpin (stream GS) merging
@@ -119,6 +119,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - **`22ba0b208`, marks and page readers (read on 2026-12-29).** `graph_scene.gd` attaches the marks of an open co-analysis question (`candidate_mark.gd`, ADR-2282, proposed), and nothing else. `render_store.rs` gains three readers, which say which nodes stand for a page and whether a node is itself drawn, and a counter that moves when names change. Nothing can point at a mark or take it up. Grabbing, its releases and what is sent for a drag did not change. The clauses hold.
 - **`b8a8bb866`, merge of main `a62c5a5bd` (read on 2026-12-29).** Both sets of changes read together. In `graph_scene.gd` main adds the switch "Rest when settled" and its request; ours attaches the marks once, at the start. The marks follow the drawn nodes on the headset's own frames, not on layout steps, so they also follow a node held while the layout was at rest. Nothing new for the clauses.
 - **`39ae4268d`, merge of main `6a262f1b4` (read on 2026-12-29).** Both sets of changes read together. In `graph_scene.gd` main keeps the main thread to one group of processor cores as the scene starts; ours attaches the marks once, at the start, and has not changed since the line above. In `binary_protocol.rs` main changed one comment. Grabbing, its releases and what is sent for a drag did not change. Nothing new for the clauses.
+- **`a0cebbd7d`, an open question in a shared room (read on 2026-12-29).** `graph_scene.gd`: the scene tells the page Find > Questions which room the wearer is in and what others there show, and passes on to the room the one question that the wearer chose to show; all of it on an event, none per frame. Rays, hands and what a grab sends are untouched. Nothing new for the clauses.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

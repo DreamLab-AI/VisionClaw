@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 39ae4268ddf75e5c638c3b2c89e7b8c1ab234dcd
+verified_commit: a0cebbd7d54d8ffbdb24b1f9bfc5103b4c40512c
 verified_paths: [src/config/security_profile.rs, src/main.rs, .github/workflows/ci.yml, Dockerfile.production]
 owner: jjohare
 review_trigger: any change to the production Dockerfile build line, the dev-auth feature gates, or enforce_release_env_hygiene
@@ -158,6 +158,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - **`bbd899c64`, one more crate in the CPU test list (read on 2026-12-28).** `.github/workflows/ci.yml` adds `-p visionclaw-candidate` to `CPU_CRATES`. The `dev-auth-release-gate` job, the build lines and their features are untouched; it is the only change in the listed files since the last check. The clauses hold as before.
 - **`9bb6e66ef`, the co-analysis routes (read on 2026-12-29).** `main.rs` hands the candidate store to the sync, builds the candidate routes' state only if `CO_ANALYSIS_EXPERIMENT` is on, and passes it to `api_routes::mount`; nothing else in it changed. The `dev-auth` feature and the release checks are untouched. The difference about inspecting the built binary stands. The other clauses hold.
 - **`39ae4268d`, after the final review of co-analysis (read on 2026-12-29).** `main.rs`: the request log is made by `log_path::request_log`, which has the format of before and leaves out the candidate routes. The `dev-auth` feature and the release checks are untouched. The difference about inspecting the built binary stands. The other clauses hold.
+- **`a0cebbd7d`, an open question in a shared room (read on 2026-12-29).** `main.rs`: the co-analysis state is given the list of live rooms, and the rooms are given the rule for who may be told of a question; with the experiment off, or in production, both are absent. The `dev-auth` feature and the release checks are untouched. The difference about inspecting the built binary stands. The other clauses hold.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

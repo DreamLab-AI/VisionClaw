@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 22ba0b208af528b1ee9eef0438cfbf71fca2e817
+verified_commit: a0cebbd7d54d8ffbdb24b1f9bfc5103b4c40512c
 verified_paths: [src/services/nostr_identity_verifier.rs, src/handlers/presence_handler.rs, src/utils/public_origin.rs, crates/visionclaw-xr-presence/src/ports/mod.rs, xr-client/rust/src/presence.rs, xr-client/rust/src/signer.rs, xr-client/rust/src/transport.rs, tests/presence_relay.rs, tests/presence_sign_in.rs]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first session of a headset with a deployed server; a remote signer (ADR-2233) signing in to rooms; a change to how the server knows its own addresses
@@ -77,6 +77,7 @@ Run on 2026-12-24 at the `verified_commit`.
 - **`d40acfde3`.** `signer.rs` builds the sign-in event and the new confirmation of a task (kind 27262) with one function; the sign-in's tags are unchanged. The server checks the kind, so neither passes for the other. The clauses hold.
 - **`7e3f4b48e`, the event is built by the `nostr` crate (read 2026-12-28).** `signer.rs` takes the event id, its serialisation and base64 from libraries, with a test that fixes the bytes; the sign-in's kind and tags are unchanged. `transport.rs` and `presence.rs`: without a readable key there is no room session and no made-up identity, which agrees with item 6. The clauses hold.
 - **`22ba0b208`, the signer lent to one more class (read on 2026-12-29).** `signer.rs` lets other classes of the headset's crate use its signer. The co-analysis client signs its HTTP requests with it, by the function for signed requests that was there. The sign-in to a room, its kind and its tags did not change. The clauses hold.
+- **`a0cebbd7d`, an open question in a shared room (read on 2026-12-29).** `presence_handler.rs`: one more field in the state, handed to each new room. `presence.rs`: the question that a user shows is part of what is said after joining. The two test files set the new field to none. The sign-in, its kind and its tags did not change. The clauses hold.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

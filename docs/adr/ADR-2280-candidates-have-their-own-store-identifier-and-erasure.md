@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 39ae4268ddf75e5c638c3b2c89e7b8c1ab234dcd
+verified_commit: a0cebbd7d54d8ffbdb24b1f9bfc5103b4c40512c
 verified_paths: [crates/visionclaw-candidate/src, src/adapters/sqlite_candidate_repository.rs, src/services/candidate_erasure.rs, src/services/candidate_sight.rs, src/services/candidate_passages.rs, src/services/github_sync_service.rs, scripts/backup-sqlite.sh]
 relates: [ADR-2021, ADR-2040, ADR-2069, ADR-2113, ADR-2114, ADR-2269, ADR-2275, ADR-2276, ADR-2279, ADR-2281]
 owner: jjohare
@@ -145,3 +145,8 @@ shared crate, the store, `candidate_passages.rs`, the end of the sync and `scrip
 were changed with the code. The tests named above were run, with new ones for a page or row that cannot be read, a
 changed list of symmetric relations and the tables of the restore check; `tests/candidate_request_log.rs` is for the
 logs.
+
+Read again at `a0cebbd7d` on 29 December 2026, with rooms built: `codes.rs` has a table of words for a room and other words for
+`not-in-room`; the store can say whether a newest run found a question, asked for nobody in particular (`found_now`);
+`candidate_passages.rs` reads the same pages in the same way. What is stored, the identifier and the erasure did not change. No
+room or question shown is stored: of a verdict only that it was given in a room, as before.

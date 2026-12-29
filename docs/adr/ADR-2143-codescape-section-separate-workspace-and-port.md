@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 39ae4268ddf75e5c638c3b2c89e7b8c1ab234dcd
+verified_commit: a0cebbd7d54d8ffbdb24b1f9bfc5103b4c40512c
 verified_paths: [codescape, docs/PROTOCOL-registry.md]
 owner: jjohare
 review_trigger: a graphicle rev bump; any change to the V3 record, the V5 envelope or 0x23; Codescape gaining a compose service, a published port or a new egress target; a proposal to merge the workspace into the root
@@ -450,6 +450,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - **`22ba0b208`, the routes of co-analysis (read on 2026-12-29).** `docs/PROTOCOL-registry.md` alone changed among the cited files (0.1.52 to 0.1.55): the routes of `/api/candidates` on VisionClaw's side, and that nothing about candidates goes over a socket. No frame changed; the Codescape section and the `codescape` submodule are untouched. The headset asks VisionClaw's address for candidates, whichever box is in use. The clauses hold, with the differences listed earlier.
 - **`b8a8bb866`, merge of main `a62c5a5bd` (read on 2026-12-29).** Both sets of changes read together. Both changed `docs/PROTOCOL-registry.md`: main the settlement answer and the rest of a settled layout (0.1.53), ours the routes of `/api/candidates`. The versions that the line above calls 0.1.53 to 0.1.55 are 0.1.54 to 0.1.56 since the merge. No frame changed and the Codescape section is untouched. Nothing new for the clauses.
 - **`39ae4268d`, merge of main `6a262f1b4` (read on 2026-12-29).** Both sets of changes read together. Main moved the `codescape` submodule; ours changed `docs/PROTOCOL-registry.md` (0.1.57) on the routes of `/api/candidates` alone: an administrator's erasure has the key in its body, what a refused caller gets, a rate limit. No frame changed and the Codescape section is untouched. Nothing new for the clauses.
+- **`a0cebbd7d`, an open question in a shared room (read on 2026-12-29).** `docs/PROTOCOL-registry.md` (0.1.58) adds the optional `candidate` to the messages of a room. No binary frame changed, and the Codescape section is untouched. Nothing new for the clauses.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

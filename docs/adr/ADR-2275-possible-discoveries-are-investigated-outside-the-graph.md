@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 39ae4268ddf75e5c638c3b2c89e7b8c1ab234dcd
+verified_commit: a0cebbd7d54d8ffbdb24b1f9bfc5103b4c40512c
 verified_paths: [crates/visionclaw-candidate/src/question.rs, src/handlers/candidate_handler.rs]
 relates: [ADR-2010, ADR-2021, ADR-2110, ADR-2113, ADR-2116, ADR-2127, ADR-2147, ADR-2204, ADR-2206, ADR-2234, ADR-2236, ADR-2260, ADR-2262, ADR-2276, ADR-2277, ADR-2278, ADR-2279, ADR-2280, ADR-2281, ADR-2282]
 owner: jjohare
@@ -110,3 +110,8 @@ Read again at `39ae4268d` on 29 December 2026, after the final review: in `quest
 was written, also when its relation has since been put on the list of symmetric ones or taken from it; that list decides
 for new questions only. In `candidate_handler.rs` the erasure for another person takes the key in the body, a refused
 caller gets the answer of an unknown path, and requests are limited. Nothing goes into the graph by either.
+
+Read again at `a0cebbd7d` on 29 December 2026, with rooms built: in `candidate_handler.rs` a room may ask who can be told that
+a question is open, and a verdict that names a room is taken only from somebody who is in it. A question can now be opened
+together in a room, as point 5 says, though no people have done so yet. Agents, and showing the consequences of a proposal,
+are still not built. Nothing goes into the graph by any of this.

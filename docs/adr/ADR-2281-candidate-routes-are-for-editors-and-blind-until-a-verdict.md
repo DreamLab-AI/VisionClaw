@@ -7,15 +7,15 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 39ae4268ddf75e5c638c3b2c89e7b8c1ab234dcd
+verified_commit: a0cebbd7d54d8ffbdb24b1f9bfc5103b4c40512c
 verified_paths: [src/handlers/candidate_caller.rs, src/handlers/candidate_handler.rs, crates/visionclaw-candidate/src/reply.rs, crates/visionclaw-candidate/src/codes.rs, src/middleware/rbac_gate.rs]
 relates: [ADR-2002, ADR-2010, ADR-2116, ADR-2127, ADR-2205, ADR-2234, ADR-2236, ADR-2260, ADR-2275, ADR-2279, ADR-2280, ADR-2282]
 owner: jjohare
 review_trigger: "Agents get an identity delegated by a person, Editors can pair a headset, or a role below Editor is to read candidates."
 repo: visionclaw
 domain: IDENTITY-authority-chain
-evidence_class: source
-acceptance_boundary: "The code and tests/candidate_routes.rs were read, not run, at verified_commit. No agent route."
+evidence_class: source+test
+acceptance_boundary: "Tests and an acceptance run at verified_commit, over made-up data. No agent route."
 ---
 
 # ADR-2281 — Candidate routes are for Editors, and blind until a verdict
@@ -134,3 +134,9 @@ Read again at `39ae4268d` on 29 December 2026, after the final review: `candidat
 it compares every candidate path with an unknown one for each class of caller. `scripts/co-analysis-acceptance.sh` was
 run too: it does the same against a real server with request logging on, prints the replies, and fails on a difference.
 The known tell named above, a signed Viewer's write, is gone.
+
+Read again at `a0cebbd7d` on 29 December 2026, with rooms built: `candidate_caller.rs`, `candidate_handler.rs` and `codes.rs`.
+Points 7, 9 and 10 were changed with the code. That the person must be in the room, and not only on the list of a private
+one, was decided while building: a list says who may come, not who is there. `tests/candidate_routes.rs` was run, and
+`scripts/co-analysis-acceptance.sh`, which puts two Editors and a Viewer in one room of a real server: the Viewer gets the
+same bytes with a question open as without one.
