@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 39ae4268ddf75e5c638c3b2c89e7b8c1ab234dcd
+verified_commit: d43fa6001876a748b72288b223c25de32a28ad2f
 verified_paths: [client/src/features/co-analysis, xr-client/rust/src/candidates, xr-client/scripts/hud_candidates.gd, xr-client/scripts/candidate_mark.gd]
 relates: [ADR-2110, ADR-2127, ADR-2242, ADR-2260, ADR-2263, ADR-2270, ADR-2275, ADR-2277, ADR-2279, ADR-2281]
 owner: jjohare
@@ -92,3 +92,10 @@ T29 and T30 of the plan's test matrix wait for point 7.
 Read again at `39ae4268d` on 29 December 2026, after the final review: both clients take a 401 or 403 of the gate on the
 first list as no such feature, and say in words when they have asked too often. Points 3 and 4 were changed with the
 code. The client's tests and those of the headset crate were run, not a headset.
+
+Read again at `d43fa6001` on 29 December 2026, after the offline command learned all five kinds (ADR-2275): only
+`candidateReplies.test.ts` and the shared `tests/candidate-replies.json` changed. The file now has every kind and every
+wording, and the client's co-analysis tests and the headset crate's candidate tests, which were run, read them all. The
+Godot tests, which read the first list, were not run. The mark is as point 5 says. For a missing step it has a row on
+both sides of the proposed page, although the rule of ADR-2275 asks only where one of the two links is recorded already;
+which one is told by the evidence, not by the mark.

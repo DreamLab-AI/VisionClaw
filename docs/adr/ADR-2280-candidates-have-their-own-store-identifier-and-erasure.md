@@ -148,7 +148,7 @@ were changed with the code. The tests named above were run, with new ones for a 
 changed list of symmetric relations and the tables of the restore check; `tests/candidate_request_log.rs` is for the
 logs.
 
-**All five kinds, 29 December 2026.** `coanalysis bundle` takes several kinds in one run and makes all five: missing
+**All five kinds, read at `d43fa6001` on 29 December 2026.** `coanalysis bundle` takes several kinds in one run and makes all five: missing
 links and open chains by a simple method, and conflicting evidence, missing steps and unexpected links by a rule each
 (ADR-2275, Verification). Point 6 says how such a run is named. No shared type, table or reply changed.
 `tests/fixtures/candidate-bundle.json` holds four candidates of each kind, and the store's test loads it and reads each

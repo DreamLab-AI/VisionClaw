@@ -111,7 +111,7 @@ was written, also when its relation has since been put on the list of symmetric 
 for new questions only. In `candidate_handler.rs` the erasure for another person takes the key in the body, a refused
 caller gets the answer of an unknown path, and requests are limited. Nothing goes into the graph by either.
 
-**All five kinds, 29 December 2026.** The offline command now makes candidates of every kind of point 3; the sentence
+**All five kinds, read at `d43fa6001` on 29 December 2026.** The offline command now makes candidates of every kind of point 3; the sentence
 on two kinds above is of an earlier state. (c) and (e) still come from a simple method. The other three have an exact
 rule each, stated in full at the head of its file in `crates/coanalysis/src/bundle/`:
 - **(a)** `conflict.rs`: a recorded `disjoint-with` or `contrasts-with` between two pages that are also `same-as`, or of
