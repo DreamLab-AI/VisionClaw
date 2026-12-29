@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 49bc08afa33498cb4ab8ba1fb319e9638b679568
+verified_commit: 860f6c5038eb804b649ab3d7e2e63c4b477371b4
 verified_paths: [src/utils/binary_protocol.rs, xr-client/rust/src/binary_protocol.rs, crates/visionclaw-xr-presence/src/wire.rs, crates/visionclaw-xr-presence/src/agent_presence.rs]
 owner: jjohare
 review_trigger: allocation of a new opcode/version tag on any binary socket, or a proposal to share one demultiplexer across sockets
@@ -164,6 +164,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 **Read since.** Only what had changed in the cited files was read, not every clause again.
 
 - **`49bc08afa`, the box of a graph and quieter logs (read 2026-12-28).** `binary_protocol.rs`: the box that orders a graph's layers comes from the positions the last pack wrote (`drawn_aabb`), a held node included. What is drawn, decoded and sent is the same. The clauses hold as before.
+- **`860f6c503`, one group of cores (read 2026-12-29).** `binary_protocol.rs`: one comment, on the function that keeps the main thread to a group of cores; no code changed. The clauses hold as before.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 
