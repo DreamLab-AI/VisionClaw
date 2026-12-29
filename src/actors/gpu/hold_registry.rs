@@ -103,6 +103,12 @@ impl HoldRegistry {
         }
     }
 
+    /// The number that the node `holder` calls `node` has now.
+    pub fn current(&self, holder: u64, node: u32) -> u32 {
+        let former = self.former.get(&(holder, node));
+        former.and_then(|former| former.now).unwrap_or(node)
+    }
+
     /// End `holder`'s grab on `node`.
     pub fn release(&mut self, holder: u64, node: u32) -> Release {
         match self.former.remove(&(holder, node)) {

@@ -3,6 +3,7 @@
 use actix::prelude::*;
 use log::{debug, error, info, trace, warn};
 use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -156,6 +157,74 @@ impl Travel {
             self.fastest = furthest / (self.steps as f32 * dt);
         } else {
             self.fastest = f32::INFINITY;
+        }
+        self.steps = 0;
+        self.from.clear();
+        self.from.extend(now.iter().map(|(id, at, _)| (*id, *at)));
+    }
+}
+
+/// Nodes that were let go and are still on their way to the others. The limit on `Travel` is for
+/// the graph as a whole: a large one creeps on for long, at a speed a returning node also has with a
+/// good part of its way to go. So each of these is held against the rest of the graph instead.
+#[derive(Default)]
+struct Homing {
+    nodes: HashSet<u32>,
+    /// Where the nodes were when the window began.
+    from: Vec<(u32, Vec3)>,
+    steps: u32,
+}
+
+impl Homing {
+    /// Its window is this many of `Travel`'s: a returning node slows down and speeds up on the way.
+    const WINDOWS: u32 = 10;
+
+    /// The window starts again, so that it holds no step from before the hand opened.
+    fn let_go(&mut self, nodes: impl IntoIterator<Item = u32>) {
+        for node in nodes {
+            self.nodes.insert(node);
+            self.from.clear();
+        }
+    }
+
+    fn renumber(&mut self, new_number: &HashMap<u32, u32>) {
+        self.nodes = self
+            .nodes
+            .iter()
+            .filter_map(|node| new_number.get(node).copied())
+            .collect();
+        self.from.clear();
+    }
+
+    /// Forget every node that gets away no faster than 99 of 100 others do, or no faster than
+    /// `still`.
+    fn step(&mut self, now: &[(u32, Vec3, Vec3)], window: u32, dt: f32, still: f32) {
+        if self.nodes.is_empty() {
+            self.from.clear();
+            return;
+        }
+        let same = self.from.len() == now.len()
+            && self.from.iter().zip(now).all(|(was, is)| was.0 == is.0);
+        if same {
+            self.steps += 1;
+            if self.steps < window * Self::WINDOWS {
+                return;
+            }
+            let time = self.steps as f32 * dt;
+            let (mut returning, mut others) = (Vec::new(), Vec::new());
+            for (was, is) in self.from.iter().zip(now) {
+                let speed = was.1.distance(is.1) / time;
+                match self.nodes.contains(&is.0) {
+                    true => returning.push((is.0, speed)),
+                    false => others.push(speed),
+                }
+            }
+            others.sort_unstable_by(f32::total_cmp);
+            let usual = others
+                .get((others.len() * 99 / 100).min(others.len().saturating_sub(1)))
+                .map_or(still, |speed| speed.max(still));
+            returning.retain(|(_, speed)| *speed > usual);
+            self.nodes = returning.into_iter().map(|(node, _)| node).collect();
         }
         self.steps = 0;
         self.from.clear();
@@ -362,6 +431,8 @@ pub struct ForceComputeActor {
     last_mean_kinetic_energy: f64,
     /// How far the nodes get, see `PhysicsStepCompleted::fastest`.
     travel: Travel,
+    /// Nodes let go that have not come home; the layout does not rest before they have.
+    homing: Homing,
 
     /// Set when the orchestrator signals the physics loop paused at convergence
     /// (energy plateau / auto-pause). While latched, telemetry reports settled
@@ -463,6 +534,7 @@ impl ForceComputeActor {
             settle_stable_frames: 0,
             last_mean_kinetic_energy: 0.0,
             travel: Travel::default(),
+            homing: Homing::default(),
             settle_paused: false,
             step_timing: StepTiming::default(),
         }
@@ -567,6 +639,7 @@ impl ForceComputeActor {
         self.stability_warmup_remaining == 0
             && self.pending_impulse == 0.0
             && !self.holds.any_held()
+            && self.homing.nodes.is_empty()
             && self.release_settle_until.is_none_or(|until| now >= until)
             && !self.is_searching_communities()
     }
@@ -922,15 +995,18 @@ impl ForceComputeActor {
 
     /// Book-keeping after one or more holds ended: refresh the GPU mask for the nodes that
     /// rejoined, give the neighbourhood a tiny one-shot kick, and open the settle window.
-    fn after_release(&mut self, outcomes: &[Release]) {
+    fn after_release(&mut self, outcomes: &[(u32, Release)]) {
         // A node that keeps its pin also changes value in the mask: held to pinned.
-        if outcomes.iter().any(|r| *r != Release::Ignored) {
+        if outcomes.iter().any(|(_, r)| *r != Release::Ignored) {
             self.pinned_mask_dirty = true;
         }
-        if outcomes.contains(&Release::Rejoined) {
+        let rejoined = outcomes.iter().filter(|(_, r)| *r == Release::Rejoined);
+        self.homing.let_go(rejoined.map(|(node, _)| *node));
+        if outcomes.iter().any(|(_, r)| *r == Release::Rejoined) {
+            self.travel = Travel::default();
             self.pending_impulse = self.pending_impulse.max(RELEASE_IMPULSE);
         }
-        if outcomes.iter().any(|r| *r != Release::Ignored) {
+        if outcomes.iter().any(|(_, r)| *r != Release::Ignored) {
             self.begin_release_settle();
             self.resume_if_resting("a node was let go");
         }
@@ -941,9 +1017,9 @@ impl ForceComputeActor {
     /// reheat and at the raised speed for ever. On a timer, not in the step: with physics off there
     /// are no steps.
     fn expire_holds(&mut self, now: Instant) {
-        let mut expired: Vec<Release> = Vec::new();
+        let mut expired: Vec<(u32, Release)> = Vec::new();
         for (node_id, holder, release) in self.holds.expire(now, HOLD_EXPIRY) {
-            expired.push(release);
+            expired.push((node_id, release));
             // The orchestrator counts holds too, and never pauses the layout while it knows of one.
             if let Some(ref orchestrator) = self.physics_orchestrator_addr {
                 orchestrator.do_send(crate::actors::messages::HoldExpired { node_id, holder });
@@ -1420,6 +1496,7 @@ impl ForceComputeActor {
             self.semantic_graph = None;
             // Nothing stays pinned, but a hand that goes on dragging must not take what comes next.
             self.holds.renumber(&Default::default(), Instant::now());
+            self.homing = Homing::default();
         }
         let first = self.semantic_graph.is_none();
         if first && self.shared_context.is_some() && self.pending_graph_data.is_some() {
@@ -1894,8 +1971,9 @@ impl ForceComputeActor {
                 self.semantic_engine
                     .tell_if_too_tall(&self.simulation_params);
                 if let Some(before) = &self.semantic_graph {
-                    self.holds
-                        .renumber(&new_numbers(before, graph_data), Instant::now());
+                    let numbers = new_numbers(before, graph_data);
+                    self.holds.renumber(&numbers, Instant::now());
+                    self.homing.renumber(&numbers);
                 }
                 self.semantic_graph = Some(graph_data.clone());
                 self.saved_places = saved_places;
@@ -3030,6 +3108,7 @@ impl Handler<ComputeForces> for ForceComputeActor {
 
                                 if frame_is_bad {
                                     actor.travel = Travel::default();
+                                    actor.homing.from.clear();
                                     actor.consecutive_bad_frames += 1;
                                     error!(
                                         "[ForceComputeActor] Divergent frame at iter {} \
@@ -3116,6 +3195,9 @@ impl Handler<ComputeForces> for ForceComputeActor {
                                 let window = actor.simulation_params.auto_pause_config.equilibrium_check_frames;
                                 let dt = actor.simulation_params.dt;
                                 actor.travel.step(&actor.last_good_positions, window, dt);
+                                // The speed at which a node's own energy is what the layout may rest with.
+                                let still = (2.0 * actor.simulation_params.auto_pause_config.equilibrium_energy_threshold).sqrt();
+                                actor.homing.step(&actor.last_good_positions, window, dt, still);
 
                                 // Display-only projection (ADR-2135). The pristine physics
                                 // state is now safely captured in last_good_positions; rewrite
@@ -3831,13 +3913,17 @@ impl Handler<PinNodePositions> for ForceComputeActor {
         }
         let mut freed = false;
         for id in &msg.unpin {
-            freed |= self.holds.unpin(*id);
+            if self.holds.unpin(*id) {
+                self.homing.let_go([*id]);
+                freed = true;
+            }
         }
         if changed || freed {
             self.pinned_mask_dirty = true;
             self.wake("explicit pins", WAKE_STEPS);
         }
         if freed {
+            self.travel = Travel::default();
             self.begin_release_settle();
         }
         // Without a change no impulse: it would tell everybody of an unpin that did nothing.
@@ -3901,10 +3987,13 @@ impl Handler<ReleaseNodes> for ForceComputeActor {
     type Result = ();
 
     fn handle(&mut self, msg: ReleaseNodes, _ctx: &mut Self::Context) -> Self::Result {
-        let outcomes: Vec<Release> = msg
+        let outcomes: Vec<(u32, Release)> = msg
             .nodes
             .iter()
-            .map(|n| self.holds.release(msg.holder, *n))
+            .map(|n| {
+                let node = self.holds.current(msg.holder, *n);
+                (node, self.holds.release(msg.holder, *n))
+            })
             .collect();
         self.after_release(&outcomes);
     }
@@ -3915,12 +4004,7 @@ impl Handler<ReleaseHolder> for ForceComputeActor {
     type Result = ();
 
     fn handle(&mut self, msg: ReleaseHolder, _ctx: &mut Self::Context) -> Self::Result {
-        let outcomes: Vec<Release> = self
-            .holds
-            .release_holder(msg.holder)
-            .into_iter()
-            .map(|(_, r)| r)
-            .collect();
+        let outcomes = self.holds.release_holder(msg.holder);
         self.after_release(&outcomes);
     }
 }
@@ -8343,15 +8427,67 @@ mod wake_tests {
         a.holds.hold(2, 8, [2.0; 3], now);
         assert!(!a.may_rest(now));
         let first = a.holds.release(1, 7);
-        a.after_release(&[first]);
+        a.after_release(&[(7, first)]);
         assert!(!a.may_rest(now), "the second person still holds");
         let second = a.holds.release(2, 8);
-        a.after_release(&[second]);
+        a.after_release(&[(8, second)]);
         assert!(!a.may_rest(now), "just let go");
         let later = now + RELEASE_SETTLE_WINDOW * 2;
         assert!(!a.may_rest(later), "its kick has not been given");
         a.pending_impulse = 0.0;
+        assert!(!a.may_rest(later), "both are still on their way");
+        a.homing.nodes.clear();
         assert!(a.may_rest(later));
+
+        a.holds.pin(7, [1.0; 3]);
+        a.holds.hold(1, 7, [2.0; 3], now);
+        let kept = a.holds.release(1, 7);
+        a.after_release(&[(7, kept)]);
+        assert!(a.homing.nodes.is_empty(), "a pinned node goes nowhere");
+    }
+
+    /// 200 nodes creep at up to 0.8, one of them at 5; a returning node counts as home only when it
+    /// goes no faster than the rest, also when it stops for a moment on the way.
+    #[test]
+    fn a_node_let_go_is_home_when_it_moves_like_the_rest() {
+        let (dt, window) = (0.016, 3);
+        let mut at: Vec<(u32, Vec3, Vec3)> =
+            (0..201).map(|i| (i, Vec3::ZERO, Vec3::ZERO)).collect();
+        let mut homing = Homing::default();
+        let mut run = |homing: &mut Homing, speed: &dyn Fn(u32) -> f32| {
+            for step in 0..window * Homing::WINDOWS {
+                for node in &mut at {
+                    node.1.x += dt
+                        * match node.0 {
+                            200 => speed(step),
+                            199 => 5.0,
+                            i => 0.8 * i as f32 / 198.0,
+                        };
+                }
+                homing.step(&at, window, dt, 0.14);
+            }
+        };
+        run(&mut homing, &|_| 9.0);
+        homing.let_go([200]);
+        run(&mut homing, &|_| 9.0);
+        run(&mut homing, &|_| 0.95);
+        assert!(
+            homing.nodes.contains(&200),
+            "0.95 is below the limit for the graph, not home"
+        );
+        run(&mut homing, &|step| if step < 20 { 0.0 } else { 3.0 });
+        assert!(homing.nodes.contains(&200), "it only stopped for a moment");
+        run(&mut homing, &|_| 0.5);
+        run(&mut homing, &|_| 0.5);
+        assert!(homing.nodes.is_empty());
+    }
+
+    #[test]
+    fn a_returning_node_is_followed_to_its_new_number() {
+        let mut homing = Homing::default();
+        homing.let_go([1, 2]);
+        homing.renumber(&HashMap::from([(1, 5)]));
+        assert_eq!(homing.nodes, HashSet::from([5]));
     }
 }
 

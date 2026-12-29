@@ -19,8 +19,8 @@
 //   --pubkey P          for a session that needs it
 //   --settle-s S        how long the layout may take to come to rest (default 600: a reset begins
 //                       from random places)
-//   --speed-limit V     autoPause.equilibriumVelocityThreshold for this run; 10 is as good as none, which
-//                       is the control for the dropped node in a graph of some thousand nodes
+//   --speed-limit V     autoPause.equilibriumVelocityThreshold for this run; 0.1 is the old default,
+//                       with which a graph of some thousand nodes does not come to rest
 //   --ws-module PATH    path to the `ws` package (default: client/node_modules/ws)
 //
 // Exit code 0 = every check passed, 1 = a check failed, 2 = could not run.
@@ -181,9 +181,10 @@ try {
   await comesToRest('after a pin was set and taken off');
   // A large graph creeps on as a whole for long after it has settled, so it is held against the others.
   const went = (id) => distance(A.pos.get(id), places.get(id));
-  const furthest = Math.max(...shared.filter((id) => id !== leaf).map(went));
-  check('the dropped node had come home before it rested', went(leaf) <= Math.max(1, furthest),
-    `it went ${went(leaf).toFixed(2)} further, any other at most ${furthest.toFixed(2)}; ${distance(places.get(leaf), a.at).toFixed(1)} from where it was dropped`);
+  const others = shared.filter((id) => id !== leaf && id !== far).map(went).sort((x, y) => x - y);
+  const usual = others[Math.floor(others.length * 0.99)];
+  check('the dropped node had come home before it rested', went(leaf) <= Math.max(1, usual),
+    `it went ${went(leaf).toFixed(2)} further, 99 of 100 others at most ${usual.toFixed(2)}; ${distance(places.get(leaf), a.at).toFixed(1)} from where it was dropped`);
 
   // 5. Both at once, and one connection drops.
   a = new Hand(A, hub);

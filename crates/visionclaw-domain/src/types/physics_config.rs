@@ -245,8 +245,8 @@ impl AutoPauseConfig {
     pub fn recommended() -> Self {
         Self {
             enabled: true,
-            // Measured with 5,000 notes: the graph as a whole creeps at up to 0.8 for an hour, a
-            // node just let go starts near 9 (ADR-2169 item 16).
+            // Measured with 5,000 notes: the graph as a whole still creeps at up to 0.8 after 27,000
+            // steps (ADR-2169 item 16).
             equilibrium_velocity_threshold: 1.0,
             equilibrium_check_frames: 30,
             equilibrium_energy_threshold: 0.01,
