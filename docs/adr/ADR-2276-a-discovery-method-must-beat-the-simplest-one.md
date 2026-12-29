@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 2cd120590da267363f5400a6cc187a56cedfca2c
+verified_commit: c24f0db3d2a6622d2e65c7622a29e3354e85cd77
 verified_paths: [crates/coanalysis/PROTOCOL.md, crates/coanalysis/results/coanalysis-1/report.md]
 relates: [ADR-2147, ADR-2113, ADR-2174, ADR-2204, ADR-2206, ADR-2275, ADR-2277, ADR-2278, ADR-2279]
 owner: jjohare
@@ -109,3 +109,7 @@ page naming the other has no recovery result, because hiding a link removes the 
 blind review under its own registration. Nothing has passed point 3: no list was reviewed by people, these are the simple
 methods that another one would have to beat, and finding recorded links again is not discovery. The interface of ADR-2279
 stays off.
+
+Read again at `c24f0db3d` on 29 December 2026: `PROTOCOL.md` gained a note after the run. A sum in the code that holds back small
+counts could overflow; in the build that made the run it held back more than was needed and never less. The report, its
+labels and this record's reading of them are unchanged.
