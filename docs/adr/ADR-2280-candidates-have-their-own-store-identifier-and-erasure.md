@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 6990f052c14f12f4d96bd59dbe00022bc95ac6f3
+verified_commit: ccbe56b3d7a75a3ccd98651ee4e6aec4afd1283e
 verified_paths: [crates/visionclaw-candidate/src, src/adapters/sqlite_candidate_repository.rs, src/services/candidate_erasure.rs, src/services/candidate_sight.rs, src/services/candidate_passages.rs, src/services/github_sync_service.rs, scripts/backup-sqlite.sh]
 relates: [ADR-2021, ADR-2040, ADR-2069, ADR-2113, ADR-2114, ADR-2269, ADR-2275, ADR-2276, ADR-2279, ADR-2281]
 owner: jjohare
@@ -161,7 +161,7 @@ links and open chains by a simple method, and conflicting evidence, missing step
 `tests/fixtures/candidate-bundle.json` holds four candidates of each kind, and the store's test loads it and reads each
 question back.
 
-Read again at `6990f052c` on 29 December 2026, after the review of rooms: `candidate_passages.rs` makes one listing at a time for everybody
+Read again at `ccbe56b3d` on 29 December 2026, after the review of rooms: `candidate_passages.rs` makes one listing at a time for everybody
 who waits, finishes and keeps it also when nobody waits any more, renews it from 15 s on for a room that asks, still uses none for longer than 30 s, and logs
 nothing of it; `candidate_sight.rs` can answer for some pages only, with the same rule; `codes.rs` has one more sentence for a room.
 Point 6 says what the bundle command prints now. The store, the identifier and the erasure did not change. The unit tests of these

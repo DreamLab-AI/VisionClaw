@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 6990f052c14f12f4d96bd59dbe00022bc95ac6f3
+verified_commit: ccbe56b3d7a75a3ccd98651ee4e6aec4afd1283e
 verified_paths: [client/src/features/co-analysis, xr-client/rust/src/candidates, xr-client/scripts/hud_candidates.gd, xr-client/scripts/candidate_mark.gd]
 relates: [ADR-2110, ADR-2127, ADR-2242, ADR-2260, ADR-2263, ADR-2270, ADR-2275, ADR-2277, ADR-2279, ADR-2281]
 owner: jjohare
@@ -151,7 +151,7 @@ note at `d43fa6001` and point 5 were corrected with the code. Which half is reco
 relation, in its direction. The client's co-analysis tests and the headset crate's candidate tests have the three cases and were run;
 the mark was not looked at again.
 
-Read again at `6990f052c` on 29 December 2026, after an independent review of rooms. The review found that a question that was shown held up
+Read again at `ccbe56b3d` on 29 December 2026, after an independent review of rooms. The review found that a question that was shown held up
 everybody's poses about once a second, for 14 to 70 ms, and that two questions that took turns made each recipient's client fetch 98 times
 a minute. The statement that everybody else hears "at the same times" was not true then. Point 7 now says what is measured. The tests are
 `a_question_does_not_hold_up_the_room` and `the_log_does_not_tell_that_a_question_is_shown` in `tests/candidate_routes.rs`,
