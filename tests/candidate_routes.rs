@@ -1107,3 +1107,66 @@ async fn a_draft_needs_a_verdict_and_cites_only_a_reference() {
     w.read_and_judge(&id, who, "wrong", true).await;
     w.get(&path, who).await.is(409, "not-worth-pursuing");
 }
+
+/// Final review, J2: one page or row at fault takes its own question away and no other.
+#[actix_web::test]
+async fn one_unreadable_page_or_row_does_not_take_the_list_away() {
+    let w = world().await;
+    let (id, candidate) = kettle();
+    let other = found(link("Tray", "Spoon"), Evidence::default());
+    let other_id = id_of(&other.question);
+    w.load(&bundle("g1", true, vec![candidate, other])).await;
+    let path = format!("/api/candidates/{id}");
+    let never = format!("/api/candidates/{}", id_of(&link("Tray", "Teapot")));
+    let never = w.get(&never, &w.editor).await;
+    assert_eq!(never.status, 404);
+    let both = w.ids("", &w.editor).await;
+    assert_eq!(both.0.len(), 2);
+    let left = (vec![other_id], false);
+
+    let file = w.dir.path().join("knowledge/Kettle.md");
+    std::fs::write(&file, [0xff, 0xfe]).unwrap();
+    assert_eq!(w.ids("", &w.editor).await, left);
+    assert_eq!(w.ids("?limit=1", &w.editor).await, left);
+    assert_eq!(w.get(&path, &w.editor).await.face(), never.face());
+    w.write("Kettle", &public("Kettle", "Kettle is old."));
+    assert_eq!(w.ids("", &w.editor).await, both);
+
+    w.sql(
+        CANDIDATES_DB,
+        &format!("UPDATE candidates SET question = '[]' WHERE id = '{id}';"),
+    );
+    assert_eq!(w.ids("", &w.editor).await, left);
+    assert_eq!(w.ids("?limit=1", &w.editor).await, left);
+    assert_eq!(w.get(&path, &w.editor).await.face(), never.face());
+}
+
+/// Final review, J2: a question from before a change of the list of symmetric relations is
+/// answered, judged and drafted as it was.
+#[actix_web::test]
+async fn a_question_outlives_a_change_of_the_symmetric_relations() {
+    let w = world().await;
+    let part_of = Relation::named(RelationName::new("part-of").unwrap());
+    let question = Question::missing_link(page("Kettle"), page("Teapot"), part_of).unwrap();
+    let id = id_of(&question);
+    w.load(&bundle(
+        "g1",
+        true,
+        vec![found(question, Evidence::default())],
+    ))
+    .await;
+    // As a version wrote it that had the relation on its list.
+    w.sql(
+        CANDIDATES_DB,
+        "UPDATE candidates SET question = replace(question, '\"symmetric\":false', '\"symmetric\":true');",
+    );
+    assert_eq!(w.ids("", &w.editor).await, (vec![id.clone()], false));
+    let blind = w.get(&format!("/api/candidates/{id}"), &w.editor).await;
+    assert_eq!(blind.json()["question"]["relation"]["symmetric"], true);
+    let given = w
+        .read_and_judge(&id, &w.editor, "worth-pursuing", false)
+        .await;
+    assert_eq!(given.status, 200, "{}", given.text);
+    let draft = format!("/api/candidates/{id}/proposal");
+    assert_eq!(w.get(&draft, &w.editor).await.status, 200);
+}

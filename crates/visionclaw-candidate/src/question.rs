@@ -18,6 +18,11 @@ const UNSTATED: &str = "unstated";
 /// and holds only what is symmetric beyond doubt. Changing it changes the
 /// identifier of every question about the relation concerned whose ends are not
 /// already in byte order.
+///
+/// It decides for **new** questions only: those that are built, and those of a
+/// bundle. A written question says itself whether its relation is symmetric, and
+/// reading goes by that. So neither what a store has from before a change nor
+/// the reply of a server with another list becomes unreadable.
 pub const SYMMETRIC_RELATIONS: &[&str] = &[
     // "A contrasts with B" says the same as "B contrasts with A". The only one
     // of the four with no published semantics behind it (`vc:contrastsWith`).
@@ -35,8 +40,9 @@ pub const SYMMETRIC_RELATIONS: &[&str] = &[
 ///
 /// In JSON: `{"name": "part-of", "symmetric": false}`. Without a relation the
 /// name is `unstated`, which counts as symmetric. For a name, `symmetric` is
-/// whether [`SYMMETRIC_RELATIONS`] has it: reading refuses any other value, and
-/// so does [`Question::from_parts`]. [`Relation::named`] gets it right.
+/// whether [`SYMMETRIC_RELATIONS`] had it when the question was made. Reading
+/// takes it as it is written; [`Question::from_parts`] and a bundle refuse what
+/// is not on the list now. [`Relation::named`] gets it right.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(try_from = "WireRelation", into = "WireRelation")]
 pub enum Relation {
@@ -116,14 +122,8 @@ impl TryFrom<WireRelation> for Relation {
         match (wire.name.as_str(), wire.symmetric) {
             (UNSTATED, true) => Ok(Self::Unstated),
             (UNSTATED, false) => Err(CandidateError::UnstatedDirection),
-            (name, symmetric) => {
-                let relation = Self::named(RelationName::new(name)?);
-                if relation.is_directed() == symmetric {
-                    Err(CandidateError::WrongSymmetry)
-                } else {
-                    Ok(relation)
-                }
-            }
+            (name, true) => Ok(Self::Symmetric(RelationName::new(name)?)),
+            (name, false) => Ok(Self::Directed(RelationName::new(name)?)),
         }
     }
 }
@@ -184,9 +184,6 @@ impl Claim {
 
     /// Puts the ends of a relation without a direction in order.
     fn into_canonical(self) -> Result<Self, CandidateError> {
-        if let Self::Relation { relation, .. } = &self {
-            relation.check()?;
-        }
         match self {
             Self::Relation {
                 relation: Relation::Unstated,
@@ -223,7 +220,8 @@ pub enum Subject {
 ///
 /// In JSON: `{"kind": …, "pages": […], "relation": …}`, or `claim` in the place
 /// of `relation` for a conflict. Reading refuses another order instead of
-/// repairing it.
+/// repairing it. The order is that of the relation as it is written there,
+/// symmetric or not: see [`SYMMETRIC_RELATIONS`].
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(try_from = "WireQuestion", into = "WireQuestion")]
 pub struct Question {
@@ -251,6 +249,31 @@ impl Question {
     /// relation is symmetric against [`SYMMETRIC_RELATIONS`] or directed
     /// against it.
     pub fn from_parts(
+        kind: Kind,
+        pages: Vec<PageName>,
+        subject: Subject,
+    ) -> Result<Self, CandidateError> {
+        let question = Self::ordered(kind, pages, subject)?;
+        question.check_direction()?;
+        Ok(question)
+    }
+
+    /// Whether its relation is symmetric exactly if [`SYMMETRIC_RELATIONS`] has
+    /// it now. A question that was read may be from before a change of the list.
+    ///
+    /// # Errors
+    /// [`CandidateError::WrongSymmetry`] if not.
+    pub fn check_direction(&self) -> Result<(), CandidateError> {
+        match &self.subject {
+            Subject::Relation(relation) | Subject::Claim(Claim::Relation { relation, .. }) => {
+                relation.check()
+            }
+            Subject::Claim(Claim::Text { .. }) => Ok(()),
+        }
+    }
+
+    /// As [`Question::from_parts`], going by what `subject` says of its relation.
+    fn ordered(
         kind: Kind,
         mut pages: Vec<PageName>,
         subject: Subject,
@@ -280,7 +303,6 @@ impl Question {
                 return Err(CandidateError::RelationNotNamed(kind));
             }
             (_, Subject::Relation(relation)) => {
-                relation.check()?;
                 let last = pages.len() - 1;
                 if pages[0] == pages[last]
                     || pages[1..last]
@@ -521,7 +543,7 @@ impl TryFrom<WireQuestion> for Question {
             (None, Some(claim)) => Subject::Claim(claim),
             _ => return Err(CandidateError::WrongSubject(wire.kind)),
         };
-        let question = Self::from_parts(wire.kind, wire.pages.clone(), subject.clone())?;
+        let question = Self::ordered(wire.kind, wire.pages.clone(), subject.clone())?;
         if question.pages == wire.pages && question.subject == subject {
             Ok(question)
         } else {
@@ -707,8 +729,6 @@ mod tests {
                 ))
             };
             assert_eq!(read(listed).unwrap(), relation);
-            let refused = read(!listed).unwrap_err().to_string();
-            assert!(refused.contains(&wrong.to_string()), "{name}: {refused}");
 
             // Built by hand against the list: no question takes it.
             let against = if listed {
@@ -732,6 +752,37 @@ mod tests {
                 "{name}"
             );
         }
+    }
+
+    /// What was written while the list was another one is read as it stands, with the order and
+    /// the identifier it had, and is no new question.
+    #[test]
+    fn a_question_from_before_a_change_of_the_list_is_read() {
+        let link = |pages: &str, name: &str, symmetric: bool| {
+            format!(
+                r#"{{"kind":"missing-link","pages":{pages},"relation":{{"name":"{name}","symmetric":{symmetric}}}}}"#
+            )
+        };
+        let claim = r#"{"kind":"conflicting-evidence","pages":["P"],"claim":{"form":"relation",
+            "subject":"B","relation":{"name":"related-to","symmetric":false},"object":"A"}}"#;
+        for json in [
+            // Taken from the list since, and put on it since.
+            link(r#"["A","B"]"#, "part-of", true),
+            link(r#"["B","A"]"#, "related-to", false),
+            claim.to_string(),
+        ] {
+            let read: Question = serde_json::from_str(&json).expect(&json);
+            let written: serde_json::Value = serde_json::to_value(&read).unwrap();
+            let as_it_was: serde_json::Value = serde_json::from_str(&json).unwrap();
+            assert_eq!(written, as_it_was);
+            assert_eq!(
+                read.check_direction(),
+                Err(CandidateError::WrongSymmetry),
+                "{json}"
+            );
+        }
+        let out_of_order = link(r#"["B","A"]"#, "part-of", true);
+        assert!(serde_json::from_str::<Question>(&out_of_order).is_err());
     }
 
     #[test]

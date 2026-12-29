@@ -204,7 +204,8 @@ pub enum BundleError {
     /// The content is not what was digested.
     #[error("the bundle's digest does not match its content")]
     WrongDigest,
-    /// A candidate with a number that is not valid.
+    /// A candidate with a number that is not valid, or with a relation that is
+    /// symmetric against [`SYMMETRIC_RELATIONS`](crate::SYMMETRIC_RELATIONS).
     #[error("candidate {index}: {source}")]
     Candidate {
         /// Its place in the file.
@@ -278,7 +279,8 @@ impl Bundle {
     ///
     /// # Errors
     /// If a page has no digest, a question comes twice, two questions share an
-    /// identifier, or a number is not valid.
+    /// identifier, a number is not valid, or a question was read that the list
+    /// of symmetric relations does not allow now.
     pub fn new(
         run: RunHeader,
         mut candidates: Vec<BundleCandidate>,
@@ -347,9 +349,9 @@ impl Bundle {
 
     fn checked(self) -> Result<Self, BundleError> {
         for (index, candidate) in self.candidates.iter().enumerate() {
-            candidate
-                .finding
-                .check()
+            let checked = candidate.question.check_direction();
+            checked
+                .and_then(|()| candidate.finding.check())
                 .map_err(|source| BundleError::Candidate { index, source })?;
         }
         check_identifiers(self.candidates.iter().map(|c| c.question.digest()))?;

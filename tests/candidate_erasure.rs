@@ -676,6 +676,35 @@ async fn a_candidate_that_came_back_goes_with_the_next_ordinary_sync() {
     assert!(!h.on_disk("Restored Secret"));
 }
 
+/// Final review, J2. A candidate that cannot be read stays for an administrator, who is told that
+/// there is something and not what; it still goes with its page.
+#[actix_rt::test]
+async fn a_sync_says_that_a_candidate_cannot_be_read_and_leaves_it_until_its_page_goes() {
+    let h = Harness::new(&["knowledge/Garbled Page.md"], true).await;
+    let of = |a: &str, b: &str| asked(between(a, b), Evidence::default());
+    h.load_judged(vec![of("Kettle", "Garbled Page"), of("Kettle", "Teapot")])
+        .await;
+    let garbled = id("Kettle", "Garbled Page");
+    let file = rusqlite::Connection::open(h.dir.path().join("co").join(CANDIDATES_DB)).unwrap();
+    let spoil = "UPDATE candidates SET question = '{}' WHERE id = ?1";
+    assert_eq!(file.execute(spoil, [garbled.as_str()]).unwrap(), 1);
+
+    let stats = h.sync_without(&[]).await;
+    assert_eq!(stats.errors.len(), 1, "{:?}", stats.errors);
+    assert!(stats.errors[0].contains("cannot be read"));
+    for word in ["Garbled", garbled.as_str(), "sha256"] {
+        assert!(!stats.errors[0].contains(word));
+    }
+    assert!(h.store().is_checked(), "the others are shown");
+    assert!(!h.has("Kettle", "Garbled Page").await && h.has("Kettle", "Teapot").await);
+    assert!(h.on_disk(garbled.as_str()), "nothing is lost by itself");
+
+    h.write("knowledge/Garbled Page.md", PRIVATE);
+    h.sync().await;
+    assert!(!h.on_disk(garbled.as_str()) && !h.on_disk("Garbled Page"));
+    assert!(h.has("Kettle", "Teapot").await);
+}
+
 /// A sync makes no store, and candidates leave no trace in the graph store.
 #[actix_rt::test]
 async fn the_graph_store_is_the_same_with_and_without_candidates() {

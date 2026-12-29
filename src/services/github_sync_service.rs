@@ -3549,6 +3549,13 @@ impl GitHubSyncService {
             stats.errors.push(NOTE.to_string());
             return false;
         }
+        // It is left for an administrator: only they can say whether a verdict on it matters.
+        if store.has_unreadable().await == Ok(true) {
+            const NOTE: &str = "co-analysis store: something in it cannot be read and is shown to \
+                                nobody; it stays there";
+            warn!("Corpus sync: {NOTE}");
+            stats.errors.push(NOTE.to_string());
+        }
         true
     }
 

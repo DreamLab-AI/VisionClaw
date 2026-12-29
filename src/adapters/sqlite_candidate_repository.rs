@@ -23,6 +23,17 @@
 //! Only the people who gave them still see it: to anybody else its staying would tell that
 //! somebody has judged it.
 //!
+//! ## A row that cannot be read
+//!
+//! A candidate whose question, evidence or finding does not have its form is not there for
+//! anybody: it is left out of the list and "not found" by its identifier, and the others are not
+//! affected. If only somebody's verdict on it cannot be read, that holds for those who have judged
+//! it, and nobody else can; the rest still see it, because a blind read does not touch the
+//! verdicts of others. It all stays in the file: verdicts cannot be made again, and another
+//! version of the server may be able to read them. Erasure of pages and of persons goes by SQL
+//! alone, so it reaches such rows too. Each sync says that there is one
+//! ([`SqliteCandidateRepository::has_unreadable`]), and neither which nor how many.
+//!
 //! ## Erasure
 //!
 //! All that hangs on a candidate goes with it (`ON DELETE CASCADE`). `secure_delete` overwrites
@@ -111,7 +122,7 @@ CREATE TABLE IF NOT EXISTS passages (
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS passages_url_idx ON passages(url) WHERE url IS NOT NULL;
 
--- What a method said. Never read for a blind reply.
+-- What a method said. A blind read gives nothing of it.
 CREATE TABLE IF NOT EXISTS findings (
     candidate  TEXT    NOT NULL REFERENCES candidates(id) ON DELETE CASCADE,
     run        INTEGER NOT NULL REFERENCES runs(id),
@@ -222,6 +233,14 @@ pub enum CandidateStoreError {
 impl From<rusqlite::Error> for CandidateStoreError {
     /// Keeps SQLite's code only: its message, and those of rusqlite, can quote a value.
     fn from(e: rusqlite::Error) -> Self {
+        use rusqlite::Error as E;
+        // A value of another type than the column should have: that one row is at fault.
+        if let E::FromSqlConversionFailure(..)
+        | E::IntegralValueOutOfRange(..)
+        | E::InvalidColumnType(..) = e
+        {
+            return Self::Record;
+        }
         Self::Database(match e.sqlite_error() {
             Some(e) => format!("SQLite error {} ({:?})", e.extended_code, e.code),
             None => "unexpected answer of the database".to_string(),
@@ -459,7 +478,9 @@ impl SqliteCandidateRepository {
     /// If the store cannot be read.
     pub async fn blind(&self, id: &CandidateId, caller: &PublicKey) -> Result<Option<BlindRecord>> {
         let (id, caller) = (id.clone(), caller.clone());
-        let read = self.conn.call(move |c| read_blind(c, &id, &caller));
+        let read = self
+            .conn
+            .call(move |c| readable(read_blind(c, &id, &caller)));
         Ok(read.await?)
     }
 
@@ -477,21 +498,30 @@ impl SqliteCandidateRepository {
         limit: u32,
         caller: &PublicKey,
     ) -> Result<Vec<BlindRecord>> {
-        let after = after.map_or(String::new(), |id| id.as_str().to_string());
+        let mut after = after.map_or(String::new(), |id| id.as_str().to_string());
         let caller = caller.clone();
         let read = self.conn.call(move |c| {
-            let ids: Vec<String> = c
-                .prepare_cached(&format!(
-                    "SELECT c.id FROM candidates c WHERE c.id > ?1 AND ({FOUND_NOW} OR EXISTS
-                         (SELECT 1 FROM verdicts v WHERE v.candidate = c.id AND v.person = ?2))
-                     ORDER BY c.id LIMIT ?3"
-                ))?
-                .query_map(params![after, caller.as_str(), limit], |r| r.get(0))?
-                .collect::<rusqlite::Result<_>>()?;
-            let read = ids
-                .into_iter()
-                .map(|id| read_blind(c, &parsed(id)?, &caller));
-            read.filter_map(Result::transpose).collect()
+            let mut records = Vec::new();
+            // Rows that cannot be read are made up for, since a short answer means the end.
+            loop {
+                let have = u32::try_from(records.len()).map_err(|_| CandidateStoreError::Record)?;
+                let wanted = limit.saturating_sub(have);
+                let ids: Vec<String> = c
+                    .prepare_cached(&format!(
+                        "SELECT c.id FROM candidates c WHERE c.id > ?1 AND ({FOUND_NOW} OR EXISTS
+                             (SELECT 1 FROM verdicts v WHERE v.candidate = c.id AND v.person = ?2))
+                         ORDER BY c.id LIMIT ?3"
+                    ))?
+                    .query_map(params![after, caller.as_str(), wanted], |r| r.get(0))?
+                    .collect::<rusqlite::Result<_>>()?;
+                let Some(last) = ids.last() else { break };
+                after.clone_from(last);
+                for id in ids {
+                    let read = parsed(id).and_then(|id| read_blind(c, &id, &caller));
+                    records.extend(readable(read)?);
+                }
+            }
+            Ok(records)
         });
         Ok(read.await?)
     }
@@ -509,47 +539,9 @@ impl SqliteCandidateRepository {
         caller: &PublicKey,
     ) -> Result<Option<RevealedRecord>> {
         let (id, caller) = (id.clone(), caller.clone());
-        let read = self.conn.call(move |c| {
-            let Some(blind) = read_blind(c, &id, &caller)?.filter(|b| !b.own.is_empty()) else {
-                return Ok(None);
-            };
-            let findings = c
-                .prepare_cached(
-                    "SELECT r.method, r.method_version, r.generation, f.finding
-                     FROM findings f JOIN runs r ON r.id = f.run
-                     WHERE f.candidate = ?1 ORDER BY r.id",
-                )?
-                .query_and_then([id.as_str()], |r| {
-                    Ok(FindingView {
-                        method: MethodRef {
-                            name: parsed(r.get(0)?)?,
-                            version: parsed(r.get(1)?)?,
-                        },
-                        generation: parsed(r.get(2)?)?,
-                        finding: from_json::<Finding>(r, 3)?,
-                    })
-                })?
-                .collect::<Result<_>>()?;
-            let verdicts = c
-                .prepare_cached(&format!(
-                    "SELECT {VERDICT_COLUMNS} FROM verdicts v JOIN runs r ON r.id = v.run
-                     WHERE v.candidate = ?1
-                     ORDER BY (SELECT first.given_at FROM verdicts first
-                               WHERE first.candidate = v.candidate AND first.person = v.person
-                                 AND first.position = 0), v.person, v.position"
-                ))?
-                .query_and_then([id.as_str()], |r| verdict_view(r, &caller))?
-                .collect::<Result<_>>()?;
-            let verdict_removed = c
-                .prepare_cached("SELECT 1 FROM removed_verdicts WHERE candidate = ?1")?
-                .exists([id.as_str()])?;
-            Ok(Some(RevealedRecord {
-                blind,
-                findings,
-                verdicts,
-                verdict_removed,
-            }))
-        });
+        let read = self
+            .conn
+            .call(move |c| readable(read_revealed(c, &id, &caller)));
         Ok(read.await?)
     }
 
@@ -597,6 +589,10 @@ impl SqliteCandidateRepository {
             };
             if basis != given.basis.to_string() {
                 return Ok(VerdictOutcome::BasisChanged);
+            }
+            // A verdict is answered with all of them. If one cannot be read, none is taken.
+            if readable(read_verdicts(&tx, &id, Some(&person)).map(Some))?.is_none() {
+                return Ok(VerdictOutcome::NotFound);
             }
             tx.execute(
                 "INSERT INTO verdicts (candidate, person, position, verdict, in_room, run)
@@ -693,6 +689,49 @@ impl SqliteCandidateRepository {
             leave_no_copy(c)
         });
         Ok(erased.await?)
+    }
+
+    /// Whether there is a candidate, or a verdict on one, that cannot be read, and that is so not
+    /// shown. Reads the whole store, so this is for the end of a sync and not for an answer.
+    ///
+    /// # Errors
+    /// If the store cannot be read.
+    pub async fn has_unreadable(&self) -> Result<bool> {
+        let found = self.conn.call(|c| -> Result<_> {
+            let ids: Vec<rusqlite::types::Value> = c
+                .prepare_cached("SELECT id FROM candidates")?
+                .query_map([], |r| r.get(0))?
+                .collect::<rusqlite::Result<_>>()?;
+            for id in ids {
+                let rusqlite::types::Value::Text(id) = id else {
+                    return Ok(true);
+                };
+                let whole = parsed(id).and_then(|id| {
+                    read_verdicts(c, &id, None)?;
+                    read_candidate(c, &id, Vec::new(), true)
+                });
+                if readable(whole)?.is_none() {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        });
+        Ok(found.await?)
+    }
+
+    /// Whether `person` has given a verdict that is still stored.
+    ///
+    /// # Errors
+    /// If the store cannot be read.
+    pub async fn has_judged(&self, person: &PublicKey) -> Result<bool> {
+        let person = person.clone();
+        let found = self.conn.call(move |c| -> Result<_> {
+            Ok(
+                c.prepare_cached("SELECT 1 FROM verdicts WHERE person = ?1")?
+                    .exists([person.as_str()])?,
+            )
+        });
+        Ok(found.await?)
     }
 
     /// The random reference (32 hexadecimal digits) that a draft proposal cites for the
@@ -939,8 +978,75 @@ impl NewCandidate {
     }
 }
 
-/// The candidate for `caller`: one that a latest run found, or that they have judged. Reads no
-/// finding, and of the verdicts only the caller's own.
+/// What was read, with "not there" in the place of a record that cannot be read. Any other failure
+/// is one of the store and stays one.
+fn readable<T>(read: Result<Option<T>>) -> Result<Option<T>> {
+    match read {
+        Err(CandidateStoreError::Record) => Ok(None),
+        read => read,
+    }
+}
+
+/// Everything about the candidate, for a `caller` who has judged it.
+fn read_revealed(
+    c: &rusqlite::Connection,
+    id: &CandidateId,
+    caller: &PublicKey,
+) -> Result<Option<RevealedRecord>> {
+    let Some(blind) = read_blind(c, id, caller)?.filter(|b| !b.own.is_empty()) else {
+        return Ok(None);
+    };
+    let verdict_removed = c
+        .prepare_cached("SELECT 1 FROM removed_verdicts WHERE candidate = ?1")?
+        .exists([id.as_str()])?;
+    Ok(Some(RevealedRecord {
+        blind,
+        findings: read_findings(c, id)?,
+        verdicts: read_verdicts(c, id, Some(caller))?,
+        verdict_removed,
+    }))
+}
+
+fn read_findings(c: &rusqlite::Connection, id: &CandidateId) -> Result<Vec<FindingView>> {
+    c.prepare_cached(
+        "SELECT r.method, r.method_version, r.generation, f.finding
+         FROM findings f JOIN runs r ON r.id = f.run
+         WHERE f.candidate = ?1 ORDER BY r.id",
+    )?
+    .query_and_then([id.as_str()], |r| {
+        Ok(FindingView {
+            method: MethodRef {
+                name: parsed(r.get(0)?)?,
+                version: parsed(r.get(1)?)?,
+            },
+            generation: parsed(r.get(2)?)?,
+            finding: from_json::<Finding>(r, 3)?,
+        })
+    })?
+    .collect()
+}
+
+/// Everybody's verdicts on the candidate, in the order of [`RevealedRecord::verdicts`]. Those of
+/// `caller` are marked as their own.
+fn read_verdicts(
+    c: &rusqlite::Connection,
+    id: &CandidateId,
+    caller: Option<&PublicKey>,
+) -> Result<Vec<VerdictView>> {
+    c.prepare_cached(&format!(
+        "SELECT {VERDICT_COLUMNS} FROM verdicts v JOIN runs r ON r.id = v.run
+         WHERE v.candidate = ?1
+         ORDER BY (SELECT first.given_at FROM verdicts first
+                   WHERE first.candidate = v.candidate AND first.person = v.person
+                     AND first.position = 0), v.person, v.position"
+    ))?
+    .query_and_then([id.as_str()], |r| verdict_view(r, caller))?
+    .collect()
+}
+
+/// The candidate for `caller`: one that a latest run found, or that they have judged. Gives no
+/// finding, and reads of the verdicts only the caller's own. The findings are looked at for
+/// whether they can be read: without them it could be judged and then not be shown.
 fn read_blind(
     c: &rusqlite::Connection,
     id: &CandidateId,
@@ -951,13 +1057,31 @@ fn read_blind(
             "SELECT {VERDICT_COLUMNS} FROM verdicts v JOIN runs r ON r.id = v.run
              WHERE v.candidate = ?1 AND v.person = ?2 ORDER BY v.position"
         ))?
-        .query_and_then([id.as_str(), caller.as_str()], |r| verdict_view(r, caller))?
+        .query_and_then([id.as_str(), caller.as_str()], |r| {
+            verdict_view(r, Some(caller))
+        })?
         .collect::<Result<_>>()?;
+    let judged = !own.is_empty();
+    if judged {
+        // What cannot be shown to them whole is not shown to them as if it were still unjudged.
+        read_verdicts(c, id, Some(caller))?;
+    }
+    read_candidate(c, id, own, judged)
+}
+
+/// The candidate with the caller's `own` verdicts, if a latest run found it or `any` one is asked for.
+fn read_candidate(
+    c: &rusqlite::Connection,
+    id: &CandidateId,
+    own: Vec<VerdictView>,
+    any: bool,
+) -> Result<Option<BlindRecord>> {
+    read_findings(c, id)?;
     let mut read = c.prepare_cached(&format!(
         "SELECT {BLIND_COLUMNS} FROM candidates c JOIN runs r ON r.id = c.last_run
          WHERE c.id = ?1 AND (?2 OR {FOUND_NOW})"
     ))?;
-    let mut rows = read.query(params![id.as_str(), !own.is_empty()])?;
+    let mut rows = read.query(params![id.as_str(), any])?;
     let Some(row) = rows.next()? else {
         return Ok(None);
     };
@@ -1013,11 +1137,11 @@ fn read_passages(
 }
 
 /// A row of [`VERDICT_COLUMNS`].
-fn verdict_view(r: &Row<'_>, caller: &PublicKey) -> Result<VerdictView> {
+fn verdict_view(r: &Row<'_>, caller: Option<&PublicKey>) -> Result<VerdictView> {
     let author: PublicKey = parsed(r.get(0)?)?;
     let given_at: i64 = r.get(6)?;
     Ok(VerdictView {
-        own: author == *caller,
+        own: caller == Some(&author),
         author,
         verdict: parsed(r.get(1)?)?,
         revision: r.get::<_, i64>(2)? > 0,

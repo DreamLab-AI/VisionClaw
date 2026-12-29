@@ -56,6 +56,12 @@ change nothing, keep no text and must vanish with their pages. The share store (
    `same-as`, `disjoint-with`, `related-to` and `contrasts-with`. The first three rest on OWL and SKOS; the last has no
    published semantics behind it. Neither a method nor a bundle can choose otherwise. Changing the list changes the id of
    every question about that relation whose ends are not already in byte order.
+
+   A question that is stored says for itself whether its relation was taken as symmetric, and is read by that. The list
+   decides only for what is new: a question that is made, and a bundle that is loaded. So after a change of the list the
+   stored questions, their ids and the verdicts on them stay as they were, and a headset with another list than the
+   server's can read them. The canonical bytes have no version of the list. One would give every question another id at
+   each change, also those that the change is not about, and so lose the link to their verdicts.
 3. **Collisions.** 12 hex digits are 48 bits. The store also keeps the full SHA-256. A load in which one id stands for
    two different digests is refused.
 4. **Store.** `data/candidates.sqlite3`, opened once by the server, which is its only writer
@@ -95,6 +101,12 @@ change nothing, keep no text and must vanish with their pages. The share store (
      read. A typing error must not cost verdicts; only a page that says it is private erases them.
    - Pages judged private are erased after an incomplete listing too, also those judged so by an earlier sync.
 10. **Erasure, person.** Their verdicts are deleted. "A verdict was removed" stays, without author or date.
+    **A row that cannot be read** takes away only its own candidate, and never the list. A candidate whose question,
+    evidence or finding has not its form is shown to nobody; one with a verdict that has not its form, to none of those who
+    have judged it. A page whose file cannot be read hides what names it, as one that is not public does. The row stays:
+    the verdicts on it cannot be made again, and another version of the server may be able to read it. It goes with its
+    page, its person or a newer run like any other, because erasing needs only the columns with the names and keys. Each
+    sync reports that there is such a row, for an administrator, and neither which nor how many.
 11. **On disk.** `secure_delete` is on. It misses copies that SQLite leaves in unused parts of the file, so an erasure
     also writes the file anew (`VACUUM`) if it, or a load before it, deleted or replaced something, and then empties the
     write-ahead log. A load empties the log at once and leaves the rewriting to the next erasure, at the latest the next

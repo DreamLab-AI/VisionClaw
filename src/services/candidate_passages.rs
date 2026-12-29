@@ -11,7 +11,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use futures::stream::{StreamExt, TryStreamExt};
+use futures::stream::StreamExt;
 use tokio::sync::Mutex;
 use vault_core::vocabulary::Vocabulary;
 use visionclaw_candidate::{Excerpt, PageName};
@@ -28,10 +28,13 @@ const LISTING_KEPT: Duration = Duration::from_secs(30);
 /// How many files are fetched at the same time, as many as a sync does.
 const FETCHED_AT_ONCE: usize = 8;
 
-/// The corpus could not be read. It never says which page was asked for.
+/// The corpus could not be listed. It never says which page was asked for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 #[error("the corpus cannot be read")]
 pub struct CorpusUnreadable;
+
+/// A file that the listing has could not be read.
+struct FileUnreadable;
 
 /// A page that is public in the corpus at this moment.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -89,10 +92,12 @@ impl PresentCorpus {
     }
 
     /// Those of `names` that are pages of the corpus and public in it now. A name that is left
-    /// out has no file, or at least one file that is not public.
+    /// out has no file, or at least one file that is not public or cannot be read. So one bad file
+    /// hides what names it and nothing else, and is not told from a page that is not there.
     ///
     /// # Errors
-    /// [`CorpusUnreadable`] if the corpus cannot be listed or a file of it cannot be read.
+    /// [`CorpusUnreadable`] if the corpus cannot be listed. If a file cannot be read, that is asked
+    /// again: a corpus that is out of reach is no corpus without pages.
     pub async fn public_pages(
         &self,
         names: &BTreeSet<PageName>,
@@ -100,40 +105,45 @@ impl PresentCorpus {
         if names.is_empty() {
             return Ok(HashMap::new());
         }
-        // A listing kept from before may have a file that is gone. That is no fault of the corpus, and
-        // an error for this page alone would tell that it was there: a new listing decides.
         let (listing, kept) = self.listing().await?;
-        match self.read_all(names, &listing).await {
-            Err(CorpusUnreadable) if kept => {
-                *self.kept.lock().await = None;
-                let (listing, _) = self.listing().await?;
-                self.read_all(names, &listing).await
-            }
-            read => read,
+        let (public, all_read) = self.read_all(names, &listing).await;
+        if all_read || !kept {
+            return Ok(public);
         }
+        // A listing kept from before may have a file that is gone, or a corpus that is out of reach.
+        *self.kept.lock().await = None;
+        let (listing, _) = self.listing().await?;
+        Ok(self.read_all(names, &listing).await.0)
     }
 
+    /// The public ones, and whether every file could be read.
     async fn read_all(
         &self,
         names: &BTreeSet<PageName>,
         listing: &Listing,
-    ) -> Result<HashMap<PageName, PresentPage>, CorpusUnreadable> {
-        let pages: Vec<_> = futures::stream::iter(names)
-            .map(|name| async move { Ok((name.clone(), self.read(name, listing).await?)) })
-            .buffer_unordered(FETCHED_AT_ONCE)
-            .try_collect()
-            .await?;
-        let public = pages.into_iter();
-        Ok(public
-            .filter_map(|(name, page)| Some((name, page?)))
-            .collect())
+    ) -> (HashMap<PageName, PresentPage>, bool) {
+        let mut public = HashMap::new();
+        let mut all_read = true;
+        let mut pages = futures::stream::iter(names)
+            .map(|name| async move { (name, self.read(name, listing).await) })
+            .buffer_unordered(FETCHED_AT_ONCE);
+        while let Some((name, page)) = pages.next().await {
+            match page {
+                Ok(Some(page)) => {
+                    public.insert(name.clone(), page);
+                }
+                Ok(None) => {}
+                Err(FileUnreadable) => all_read = false,
+            }
+        }
+        (public, all_read)
     }
 
     async fn read(
         &self,
         name: &PageName,
         listing: &Listing,
-    ) -> Result<Option<PresentPage>, CorpusUnreadable> {
+    ) -> Result<Option<PresentPage>, FileUnreadable> {
         let Some(found) = listing.files.get(name.as_str()) else {
             return Ok(None);
         };
@@ -141,7 +151,7 @@ impl PresentCorpus {
         let mut files = Vec::with_capacity(found.len());
         for file in found {
             let text = self.source.fetch_page(file).await;
-            let text = text.map_err(|_| CorpusUnreadable)?;
+            let text = text.map_err(|_| FileUnreadable)?;
             let rules = Rules::for_path(&file.path, listing.vocabulary.as_ref());
             let page = parse(&text, rules);
             if !page.public {
@@ -247,12 +257,23 @@ mod tests {
         std::fs::remove_file(&file).unwrap();
         assert!(corpus.public_pages(&asked).await.unwrap().is_empty());
 
-        // One that is there and cannot be read is an error, however new the listing is.
+        // One that is there and cannot be read is left out, and the others are given.
         std::fs::write(&file, [0xff, 0xfe]).unwrap();
         *corpus.kept.lock().await = None;
         for _ in 0..2 {
-            assert!(corpus.public_pages(&asked).await.is_err());
+            let found = corpus.public_pages(&names(&["Kettle", "Old/Pot"])).await;
+            let kept: BTreeSet<PageName> = found.unwrap().into_keys().collect();
+            assert_eq!(kept, names(&["Old/Pot"]));
         }
+        // The whole corpus out of reach is an error, also while a listing from before is kept.
+        for base in ["knowledge", "working"] {
+            std::fs::rename(
+                dir.path().join(base),
+                dir.path().join(format!("{base} away")),
+            )
+            .unwrap();
+        }
+        assert!(corpus.public_pages(&asked).await.is_err());
     }
 
     #[tokio::test]

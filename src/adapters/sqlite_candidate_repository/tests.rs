@@ -4,8 +4,8 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use visionclaw_candidate::{
-    Claim, CounterCode, CounterNote, DisproofCode, DisproofNote, RecordedLink, Relation,
-    RelationName, RunHeader, SimplestMethod,
+    CandidateError, Claim, CounterCode, CounterNote, DisproofCode, DisproofNote, RecordedLink,
+    Relation, RelationName, RunHeader, SimplestMethod,
 };
 use visionclaw_domain::models::graph::GraphData;
 use visionclaw_domain::models::node::Node;
@@ -301,6 +301,156 @@ async fn an_older_bundle_does_not_come_back() {
     assert_eq!(before["candidates"].len(), 1);
     f.store.load(&old, &sight).await.unwrap();
     assert_eq!(f.rows(), before);
+}
+
+/// Final review, J2: one row at fault takes only its own candidate away, for everybody, and it
+/// stays in the file until its page or its person is erased.
+#[tokio::test]
+async fn a_row_that_cannot_be_read_hides_one_candidate_and_no_other() {
+    for spoil in [
+        "UPDATE candidates SET question = '{}' WHERE id = ?1",
+        "UPDATE candidates SET counter = x'ff' WHERE id = ?1",
+        "UPDATE candidates SET basis = 'none' WHERE id = ?1",
+        "UPDATE candidate_pages SET digest = digest WHERE candidate = ?1; -- no fault",
+        "UPDATE passages SET digest = NULL WHERE candidate = ?1 AND page IS NOT NULL",
+        "UPDATE findings SET finding = '{\"score\":\"high\"}' WHERE candidate = ?1",
+    ] {
+        let is_fault = !spoil.contains("no fault");
+        let f = Fixture::new().await;
+        let sight = sight(&["Kettle", "Teapot", "Tray", "Spoon"]);
+        let full = asked(
+            link("Kettle", "Teapot"),
+            full_evidence("Kettle", "Teapot"),
+            0.5,
+        );
+        let id = id_of(&full.question);
+        let of = vec![full, plain("Tray", "Spoon"), plain("Kettle", "Tray")];
+        let run = bundle("m", "g1", "v1", of);
+        f.store.load(&run, &sight).await.unwrap();
+        judge(&f.store, &id, 'a').await;
+        let all = f.store.blind_after(None, 10, person('b')).await.unwrap();
+        assert_eq!(all.len(), 3);
+
+        let c = rusqlite::Connection::open(f.file()).unwrap();
+        assert!(c.execute(spoil, [id.as_str()]).unwrap() > 0, "{spoil}");
+        assert_eq!(f.store.has_unreadable().await, Ok(is_fault), "{spoil}");
+        for who in ['a', 'b'].map(person) {
+            let one = f.store.blind(&id, who).await.unwrap();
+            assert_eq!(one.is_none(), is_fault, "{spoil}");
+            let left = f.store.blind_after(None, 10, who).await.unwrap();
+            assert_eq!(left.len(), if is_fault { 2 } else { 3 }, "{spoil}");
+            // A page of the list is filled up, or it would look like the last one.
+            let two = f.store.blind_after(None, 2, who).await.unwrap();
+            assert_eq!(two, left[..2], "{spoil}");
+        }
+        let all_of_it = f.store.revealed(&id, person('a')).await.unwrap();
+        assert_eq!(all_of_it.is_none(), is_fault, "{spoil}");
+
+        assert_eq!(f.count("verdicts"), 1, "nothing is lost by itself");
+        f.store.erase_pages(names(&["Teapot"]), None).await.unwrap();
+        assert!(!f.on_disk(id.as_str()), "{spoil}");
+    }
+}
+
+#[tokio::test]
+async fn a_verdict_that_cannot_be_read_takes_no_other_with_it() {
+    let f = Fixture::new().await;
+    let sight = sight(&["Kettle", "Teapot", "Tray"]);
+    let first = plain("Kettle", "Teapot");
+    let id = id_of(&first.question);
+    let run = bundle("m", "g1", "v1", vec![first, plain("Kettle", "Tray")]);
+    f.store.load(&run, &sight).await.unwrap();
+    judge(&f.store, &id, 'a').await;
+    let (a, b) = (person('a'), person('b'));
+    let before = f.store.blind(&id, b).await.unwrap();
+    let c = rusqlite::Connection::open(f.file()).unwrap();
+    c.execute("UPDATE verdicts SET verdict = 'perhaps'", [])
+        .unwrap();
+    assert_eq!(f.store.has_unreadable().await, Ok(true));
+    assert!(f.store.revealed(&id, a).await.unwrap().is_none());
+    assert_eq!(f.store.blind_after(None, 10, a).await.unwrap().len(), 1);
+    assert_eq!(f.store.blind(&id, b).await.unwrap(), before);
+    assert_eq!(judge(&f.store, &id, 'b').await, VerdictOutcome::NotFound);
+    assert_eq!(f.count("verdicts"), 1);
+    f.store.erase_person(a).await.unwrap();
+    assert_eq!(judge(&f.store, &id, 'b').await, VerdictOutcome::Recorded);
+    assert_eq!(f.store.has_unreadable().await, Ok(false));
+}
+
+/// A fault of the store itself is no matter of one row.
+#[tokio::test]
+async fn a_store_that_cannot_be_read_is_still_an_error() {
+    let f = Fixture::new().await;
+    let sight = sight(&["Kettle", "Teapot"]);
+    let run = bundle("m", "g1", "v1", vec![plain("Kettle", "Teapot")]);
+    f.store.load(&run, &sight).await.unwrap();
+    let c = rusqlite::Connection::open(f.file()).unwrap();
+    c.execute_batch("ALTER TABLE passages RENAME TO put_away")
+        .unwrap();
+    let read = f.store.blind_after(None, 10, person('a')).await;
+    assert!(matches!(read, Err(CandidateStoreError::Database(_))));
+}
+
+/// Final review, J2: the list of symmetric relations is another one in a later version. A row
+/// written before says itself how its relation was taken, so it reads as it did.
+#[tokio::test]
+async fn a_change_of_the_symmetric_relations_leaves_what_is_stored() {
+    let named = |name: &str| Relation::named(RelationName::new(name).unwrap());
+    let ask = |a: &str, b: &str, name: &str| Question::missing_link(page(a), page(b), named(name));
+    // `related-to` was put on the list since: then its ends stood in the order they were given.
+    let added = r#"{"kind":"missing-link","pages":["Teapot","Kettle"],
+        "relation":{"name":"related-to","symmetric":false}}"#;
+    // `part-of` was taken from it since.
+    let removed = r#"{"kind":"missing-link","pages":["Kettle","Teapot"],
+        "relation":{"name":"part-of","symmetric":true}}"#;
+    for (name, stored) in [("related-to", added), ("part-of", removed)] {
+        let f = Fixture::new().await;
+        let sight = sight(&["Kettle", "Teapot", "Tray"]);
+        let now = ask("Kettle", "Teapot", name).unwrap();
+        let then: Question = serde_json::from_str(stored).unwrap();
+        assert_eq!(then.check_direction(), Err(CandidateError::WrongSymmetry));
+        let of = vec![
+            asked(now.clone(), Evidence::default(), 0.5),
+            plain("Kettle", "Tray"),
+        ];
+        let run = bundle("m", "g1", "v1", of);
+        f.store.load(&run, &sight).await.unwrap();
+        // As the version before the change wrote it, with the identifier it had.
+        let (new, old) = (id_of(&now), id_of(&then));
+        let c = rusqlite::Connection::open(f.file()).unwrap();
+        c.execute_batch("PRAGMA foreign_keys = OFF").unwrap();
+        c.execute(
+            "UPDATE candidates SET id = ?1, sha256 = ?2, question = ?3 WHERE id = ?4",
+            params![
+                old.as_str(),
+                then.digest().to_string(),
+                stored,
+                new.as_str()
+            ],
+        )
+        .unwrap();
+        for table in ["candidate_pages", "findings"] {
+            let moved = format!("UPDATE {table} SET candidate = ?1 WHERE candidate = ?2");
+            c.execute(&moved, [old.as_str(), new.as_str()]).unwrap();
+        }
+
+        let all = f.store.blind_after(None, 10, person('a')).await.unwrap();
+        assert_eq!(all.len(), 2, "{name}");
+        let read = f.store.blind(&old, person('a')).await.unwrap().unwrap();
+        assert_eq!(read.question, then);
+        assert_eq!(judge(&f.store, &old, 'a').await, VerdictOutcome::Recorded);
+        let revealed = f.store.revealed(&old, person('a')).await.unwrap();
+        assert_eq!(revealed.unwrap().verdicts.len(), 1);
+
+        // The next run asks by the list of now. Its question is the same one only if the order of
+        // the ends is; the verdict on the old one stays either way.
+        let next = bundle("m", "g2", "v1", vec![asked(now, Evidence::default(), 0.5)]);
+        f.store.load(&next, &sight).await.unwrap();
+        let kept = f.store.revealed(&old, person('a')).await.unwrap();
+        assert_eq!(kept.unwrap().verdicts.len(), 1, "{name}");
+        assert_eq!(old == new, name == "part-of");
+        assert!(f.store.blind(&new, person('b')).await.unwrap().is_some());
+    }
 }
 
 /// T7: 48 bits can collide. A real pair cannot be made cheaply, so the stored digest is changed.

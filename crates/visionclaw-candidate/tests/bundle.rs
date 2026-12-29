@@ -227,7 +227,13 @@ fn a_direction_against_the_list_refuses_the_bundle() {
     );
     let refused = Bundle::from_json(&changed).unwrap_err();
     assert!(
-        matches!(&refused, BundleError::Json(at) if at.class == UnreadableClass::Data),
+        matches!(
+            &refused,
+            BundleError::Candidate {
+                index: 0,
+                source: CandidateError::WrongSymmetry
+            }
+        ),
         "{refused}"
     );
 }

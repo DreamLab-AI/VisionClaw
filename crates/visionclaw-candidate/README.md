@@ -44,7 +44,9 @@ the highest first, and then its UTF-8 bytes.
   plain wikilink is `explicit_link`.
 - **Symmetric relations** are `contrasts-with`, `disjoint-with`, `related-to` and `same-as`
   (`SYMMETRIC_RELATIONS`); every other name is directed. The corpus vocabulary marks none, since OWL 2 EL has no
-  symmetric property. A relation marked otherwise is refused.
+  symmetric property. A new question, and so a bundle, with a relation marked otherwise is refused. A written question
+  says itself whether its relation is symmetric, and is read by that: what was stored before the list changed stays
+  readable.
 - Whether a relation is symmetric is not hashed. Generation and method are not either.
 
 The identifier is `urn:visionclaw:candidate:sha256-12-` and the first 12 hexadecimal digits of the SHA-256.
