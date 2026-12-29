@@ -21,9 +21,9 @@ Backends: `fs-backend` (filesystem), `memory-backend` (in-memory for tests).
 
 ## Deployment Model
 
-solid-pod-rs is a library, not a standalone service. It runs inside:
+This crate is a library. It runs inside:
 - **VisionClaw**: `solid_pod_handler.rs` wraps `NativeSolidService`
-- **agentbox**: Pod bridge service on port 8484
+- **Stratum**: the member pod server, started by [`stratum-pod-launch`](https://github.com/DreamLab-AI/stratum/blob/main/docs/crates/stratum-pod-launch.md) from the separate `solid-pod-rs-server` program
 - **nostr-rust-forum**: `nostr-bbs-pod-worker` WASM worker
 
 ## Health Checks (per consumer)
@@ -31,7 +31,7 @@ solid-pod-rs is a library, not a standalone service. It runs inside:
 | Consumer | Endpoint | Port |
 |----------|----------|------|
 | VisionClaw | GET /api/solid/.well-known/solid | 4000 |
-| agentbox | GET /.well-known/solid | 8484 |
+| Stratum | None to call directly: the pod server publishes no port and sits behind the node's gate. See [Stratum's deployment guide](https://github.com/DreamLab-AI/stratum/blob/main/deploy/README.md) | — |
 | Forum | GET /.well-known/solid | 8787 |
 
 ## Common Failure Modes

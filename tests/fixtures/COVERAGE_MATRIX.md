@@ -1,8 +1,8 @@
 # Cross-Substrate Fixture Coverage Matrix
 
-Per ADR-082 D3. Tracks which substrate consumes which fixture.
+Per ADR-082 D3. Tracks which substrate consumes which fixture. Agentbox was retired on 19 December 2026; its column and its row below are kept as a record.
 
-| Fixture | nostr-rust-forum (kit) | agentbox | VisionClaw | solid-pod-rs | dreamlab-ai-website (consumer) |
+| Fixture | nostr-rust-forum (kit) | agentbox (retired) | VisionClaw | solid-pod-rs | dreamlab-ai-website (consumer) |
 |---------|:----------------------:|:--------:|:----------:|:-------------:|:-------------------------------:|
 | nip01-events.json | ✓ | ✓ | ✓ | ✓ | inherits via kit |
 | nip04-dm.json | ✓ | ✓ | ✓ | n/a | inherits via kit |
@@ -39,6 +39,6 @@ When a fixture is updated:
 | Substrate | Runner | Path |
 |-----------|--------|------|
 | nostr-rust-forum (Rust) | `cargo test --test upstream_vectors -p nostr-bbs-core` | tests/upstream_vectors/ |
-| agentbox (Node.js, jest) | `npx jest tests/contract/upstream_vectors` | tests/contract/upstream_vectors/ |
+| agentbox (retired; Node.js, jest) | `npx jest tests/contract/upstream_vectors` | tests/contract/upstream_vectors/ |
 | VisionClaw (Rust) | `cargo test --test upstream_vectors` | tests/upstream_vectors/ |
 | solid-pod-rs (Rust) | `cargo test --workspace --test upstream_vectors` | crates/*/tests/upstream_vectors/ |

@@ -83,7 +83,7 @@ anti-corruption layer).*
 | **Physics** | Core | `PhysicsSimulation` (`SimParams`, `ForceConfig`, `ConstraintData`) | `visionclaw-gpu` — 82 CUDA kernels, 55x speedup | Conformist on graph positions; consumes Config and ontology constraints | [physics-gpu-engine](physics-gpu-engine.md) · [semantic-physics-domain](../archive/ddd/semantic-physics-domain.md) |
 | **Auth** | Supporting | `NostrSession` (`UserSession`, `ApiKey`, `FeatureAccess`) | `visionclaw-adapters` — `NostrService`, `AuthExtractor` | Upstream guard for all mutation paths; anti-corruption at the HTTP edge | [identity-contexts](ddd-identity-contexts.md) · [security-model](security-model.md) |
 | **Identity** | Supporting | `IdentityBinding` (`DIDDocument`, `WebIDProfile`) | `visionclaw-adapters` — did:nostr ↔ WebID ↔ passkey normaliser | Supplier of normalised identity to Auth and User Management | [identity-contexts](ddd-identity-contexts.md) · [mesh-federation](../archive/ddd/ddd-mesh-federation-context.md) |
-| **Agent Orchestration** | Supporting | `AgentSwarm` (`Agent`, `SwarmStatus`, `TelemetryMessage`) | `visionclaw-actors` — polling + bridge actors | ACL into the agentbox subsystem; produces agent nodes for the graph | [nostr-mobile-bridge](../archive/ddd/ddd-nostr-mobile-bridge-context.md) · [agentbox-integration](../archive/ddd/ddd-agentbox-integration-context.md) |
+| **Agent Orchestration** | Supporting | `AgentSwarm` (`Agent`, `SwarmStatus`, `TelemetryMessage`) | `visionclaw-actors` — polling + bridge actors | ACL towards an external agent runtime (none by default); feeds the agent roster that both clients draw | [nostr-mobile-bridge](../archive/ddd/ddd-nostr-mobile-bridge-context.md) · [the former runtime's integration](../archive/ddd/ddd-agentbox-integration-context.md) |
 | **Semantic Analysis** | Supporting | `AnalyticsState` (`ClusteringTask`, `AnomalyState`, feature vectors) | `visionclaw-actors` — clustering, anomaly, feature-engineering | Customer-supplier — Physics positions in, cluster/anomaly metadata back to Knowledge Graph | [clustering-analytics](../archive/ddd/clustering-analytics-domain.md) · [feature-engineering](../archive/ddd/ddd-feature-engineering-context.md) |
 | **User Management** | Generic | `Pod` (`Account`) | Solid sidecar — auto-provision, accounts | Supplier of pods + accounts to Identity; thin, replaceable | [identity-contexts](ddd-identity-contexts.md) · [user-agent-pod-design](user-agent-pod-design.md) |
 | **Audit / Provenance** | Generic | `ProvenanceRecord` / `Bead` | `visionclaw-domain` — PROV-O entities, git/needle beads | Conformist sink; provenance is a Published Language (PROV-O) | [bead-provenance](../archive/ddd/ddd-bead-provenance-context.md) |
@@ -103,8 +103,8 @@ most weight in VisionClaw:
   back). Each supplier honours a stable contract its customers depend on.
 - **Anti-Corruption Layer.** Auth wraps every inbound HTTP request, translating
   external Nostr/Passkey/OIDC credentials into an internal `NostrSession` before any
-  core context sees them. Agent Orchestration runs an ACL against the agentbox
-  subsystem so external orchestration concepts never leak into the graph domain.
+  core context sees them. Agent Orchestration runs an ACL against the external
+  agent runtime so external orchestration concepts never leak into the graph domain.
 - **Conformist.** Physics conforms to whatever positions and constraints upstream
   hands it — it does not push back on the graph's shape. Audit / Provenance conforms
   to PROV-O as emitted by its producers.
@@ -126,10 +126,9 @@ above is enforced by the crate graph, not merely documented.
    invariants and key file lists.
 3. Follow a context's deep-dive link (table above) for domain events, the
    ubiquitous-language glossary of that context, and its anti-corruption layers.
-4. For the cross-subsystem boundary into agentbox, see
-   ../../agentbox/docs/developer/architecture.md (Agentbox, private: `docs/developer/architecture.md`)
-   — VisionClaw links into the agentbox subsystem through Agent Orchestration; it
-   never duplicates it.
+4. For the boundary to an external agent runtime, see
+   [Subsystems](subsystems.md#the-agent-runtime-contracts): VisionClaw reaches it
+   only through Agent Orchestration.
 
 ## See also
 

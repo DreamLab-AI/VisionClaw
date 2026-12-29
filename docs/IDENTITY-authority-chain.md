@@ -1,10 +1,11 @@
 ---
 title: Identity & Authority Chain
 doc_id: VC-IDENTITY
-version: 0.1.19
+version: 0.1.20
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.20 (2026-12-29): Agentbox is no longer cited as a live counterpart; the proposed peer node key has no holder today (ADR-2161, current-state note). No rule or invariant changed."
   - "0.1.19 (2026-12-29): the candidate routes after their final review (ADR-2281, points 2, 3 and 9): a refused caller gets exactly the answer of an unknown path, a headset's key reads and judges only, and erasing one's own verdicts asks for no role. No invariant changed."
   - "0.1.18 (2026-12-29): what a refused caller of the candidate routes is told, with the known tell (ADR-2281, point 9). No rule changed."
   - "0.1.17 (2026-12-28): who may judge a co-analysis candidate, and what a verdict is not (ADR-2281, proposed; off by default). `RbacGate` lets any signed caller through to `/api/candidates` while it is mounted; the routes ask for the role themselves."
@@ -299,8 +300,7 @@ the socket is rejected in release; the insecure-allow branch is
   bridge key (service-signed), which is *not* delegation — the original user
   authority is not carried. Fail-closed NIP-26 is deferred to the unbuilt Phase
   5. Key custody/rotation (legacy ADR-081) and delegated admin (legacy ADR-094)
-  are frozen (2026-07-03). Pod signing can fall back unsigned (legacy agentbox
-  ADR-026). Until this lands, no request can be attributed to a user *through*
+  are frozen (2026-07-03). Until this lands, no request can be attributed to a user *through*
   an agent.
 - **`?token=` on WebSocket upgrades.** `/wss`
   and `/ws/client-messages` read it only in debug or `dev-auth` builds
@@ -386,6 +386,8 @@ unsigned decisions and the git-bridge write-back never reach the forum.
 
 ### Peer node key (ADR-2161, proposed)
 
+> **Current state, 2026-12-29.** Do not build this section as written. The mesh service it names was Agentbox's, and Agentbox was retired on 19 December 2026. No service signs these envelopes for VisionClaw; who holds the key is the owner's decision (ADR-2161). The text below is the proposal as it was made.
+
 - Each node has **exactly one** node federation key (agentbox ADR-2162 D4), held by the agentbox mesh service. **VisionClaw holds no federation key**; it signs the three envelope types `dataspace_announce`, `link_notice` and `retraction` (and the kind-30078 catalogue) through the mesh service's local, uid-gated signing socket, which signs only those payload types. The key names data spaces, signs catalogues, authenticates envelopes and is the `pubkey` in peer entries. It is **not** `VISIONCLAW_NOSTR_PRIVKEY` and shares no material with it. Neither key may stand in for the other, and no user authority derives from either.
 - **Rotation is a new node identity.** The old key signs a retraction for every URN it named before retirement; links are not migrated in v1.
 - **Retraction authority.** A retraction of `urn:visionclaw:dataspace:<K>:…` is accepted only from an envelope authenticated by `K`. The envelope types are exactly `dataspace_announce`, `link_notice` and `retraction`; the catalogue is a separately signed kind-30078 event. A link notice's asserting node must equal the authenticated sender, the link's subject must be under the sender's key, and its object under the receiver's key. Each sender carries a persisted sequence; replays are rejected.
@@ -423,7 +425,7 @@ Open when work stopped on 26 December. Nothing below has been changed on an assu
 This is a living document. Amendments require: (1) the code change landed with
 file:line evidence, (2) `verified_commit` bumped to the new HEAD, (3) any
 invariant change called out explicitly in review. Legacy ADRs (011, 040, 081,
-094, 142, agentbox ADR-026) are cited as evidence only — where they contradict
+094, 142) are cited as evidence only — where they contradict
 the code above, the code wins and the divergence is recorded here.
 
 ## RBAC closeout qualification — 2026-09-04

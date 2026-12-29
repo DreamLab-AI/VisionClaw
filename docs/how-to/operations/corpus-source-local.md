@@ -20,8 +20,8 @@ container; GitHub is a second implementation, off by default (ADR-2115).
 
 `docker-compose.unified.yml` mounts the external volume `multi-agent-docker_workspace`
 read-only at `/vault`, and ingest reads `VAULT_ROOT`, `/vault/visionGraph`. So the volume has
-to hold your checkout of the vault as `visionGraph/` at its root. The name is that of the
-workspace volume of Agentbox, retired on 19 December 2026.
+to hold your checkout of the vault as `visionGraph/` at its root. The volume's name is a legacy one
+that Compose still uses.
 
 **Do not run a bare `docker volume create` to get past a failed start.** A new volume is an
 empty corpus, and the server then starts with nothing to read.

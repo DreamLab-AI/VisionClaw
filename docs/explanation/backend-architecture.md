@@ -215,7 +215,7 @@ The boundary is deliberate: ports keep the domain testable and technology-agnost
 
 - [Actor Hierarchy](actor-hierarchy.md) — the ~35-actor Actix supervision tree and message routing
 - [Bounded Contexts](bounded-contexts.md) — DDD context map behind the crate boundaries
-- [Subsystems](subsystems.md) — how the backend, client, and agentbox subsystem compose
+- [Subsystems](subsystems.md) — the sibling repositories and the contracts between them
 - [Ontology Pipeline](ontology-pipeline.md) — the OWL reasoning and enrichment flow that drives the ontology ports
 - [Physics & GPU Engine](physics-gpu-engine.md) — the CUDA layout engine behind the GPU adapters
 - [Technology Choices](technology-choices.md) — Rust, Actix-Web, Oxigraph rationale

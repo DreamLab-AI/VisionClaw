@@ -222,12 +222,16 @@ sequenceDiagram
 ## Agent-events ingest — `/wss/agent-events`
 
 `/wss/agent-events` is a **server-to-server** ingest socket (ADR-059 Phase 2):
-agentbox pushes `notifications/agent_action` JSON-RPC frames into VisionClaw,
+an external agent runtime pushes `notifications/agent_action` JSON-RPC frames into VisionClaw,
 which validates them against the canonical `AgentActionNotification` mirror and
 publishes them to the process-global agent-events hub. The GPU beam render actor
 (`AgentBeamActor`) subscribes to that hub and broadcasts `0x23` frames; the gluon
 attractive force is deferred (needs a transient-edge GPU buffer, see the ADR-059
 addendum).
+
+The production sender was Agentbox, retired on 19 December 2026. No Stratum service sends these
+frames, so the socket has no producer unless you run one; the
+[dev driver](../how-to/operations/agent-beams-dev-driver.md) is one for development.
 
 - **Subprotocol** — the upgrade negotiates `vc-agent-events.v1`. Clients should
   offer it in `Sec-WebSocket-Protocol`.
@@ -238,7 +242,7 @@ addendum).
   `version >= 3`). Non-canonical frames get `{"error":"non_canonical_envelope"}`;
   unparseable frames get `{"error":"malformed_json"}`. Neither closes the socket.
 - **Provenance** — a per-frame provenance status (signed / anonymous) is
-  recorded and any foreign `urn:agentbox:*` source/target URN is translated
+  recorded and any `urn:agentbox:*` source/target URN (a legacy scheme name) is translated
   through the BC20 namespace bridge. Frames publish regardless of attribution so
   the render path never drops on missing identity.
 - **Heartbeat** — the actor answers `Ping` with `Pong` and honours `Close`;

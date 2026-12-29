@@ -1,6 +1,6 @@
 # Cross-Substrate Test Fixtures
 
-Per ADR-082. Master fixtures consumed by all four mesh substrates (VisionClaw, nostr-rust-forum, agentbox, solid-pod-rs) and the dreamlab-ai-website downstream consumer.
+Per ADR-082. Master fixtures consumed by the mesh substrates (VisionClaw, nostr-rust-forum, solid-pod-rs; until its retirement in December 2026 also Agentbox) and the dreamlab-ai-website downstream consumer.
 
 ## Files
 

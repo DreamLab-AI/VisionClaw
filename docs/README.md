@@ -82,7 +82,7 @@ Before debugging unexpected behaviour, check [KNOWN_ISSUES.md](KNOWN_ISSUES.md) 
 
 ## Agent runtime
 
-Agent runtimes are external to VisionClaw. Agentbox, the former runtime, is retired; the `agentbox/` submodule is still mounted in this repository.
+Agent runtimes are external to VisionClaw. [Stratum](https://github.com/DreamLab-AI/stratum) runs the agent workspaces this project uses and is pinned here, for reference, as the `stratum-node/` submodule. It does not serve the agent-roster, Management API or `/wss/agent-events` contracts, so those integrations stay off until you point them at a service of your own ([Subsystems](explanation/subsystems.md#the-agent-runtime-contracts)). Agentbox, the former runtime, was retired on 19 December 2026.
 
 ## Contributing and history
 

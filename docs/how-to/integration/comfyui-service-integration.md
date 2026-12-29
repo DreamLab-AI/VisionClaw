@@ -19,7 +19,7 @@ dependencies:
   - Docker installation
 ---
 
-> **DEPRECATED**: This document describes the legacy `multi-agent-docker` ComfyUI integration. For the current Nix-based agentbox deployment, see agentbox ComfyUI docs (Agentbox, private: `docs/user/comfyui.md`). The paths below reference `multi-agent-docker/` which is on deprecation track per [ADR-058](../../archive/adr/ADR-058-mad-to-agentbox-migration.md).
+> **RETIRED**: This page describes a ComfyUI service inside the `multi-agent-docker` container. That container, and Agentbox which replaced it ([ADR-058](../../archive/adr/ADR-058-mad-to-agentbox-migration.md)), are both retired, so no command below works. VisionClaw uses the ComfyUI server that `COMFYUI_URL` names; see [ComfyUI SAM3D setup](../comfyui-sam3d-setup.md#quick-start).
 
 # ComfyUI Service Integration - Automatic Startup
 

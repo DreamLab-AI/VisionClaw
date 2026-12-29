@@ -8,6 +8,8 @@ updated-date: 2026-04-09
 
 # VisionClaw Agent Skills Catalog
 
+> **Retired, 2026-12-29.** This catalogue describes the skills of a former agent container. Its paths and `docker exec` commands no longer work. For current skills see [Stratum](https://github.com/DreamLab-AI/stratum/tree/main/skills); for the ontology tools see [MCP Tools](mcp-tools.md).
+
 ## Overview
 
 VisionClaw ships with **54 specialist skills** across 12 domains (83+ including the full environment), plus **7 built-in MCP Ontology Tools** wired directly into the Rust backend. Skills are installed at `/home/devuser/.claude/skills/` and auto-discovered by Claude Flow and Claude Code.
