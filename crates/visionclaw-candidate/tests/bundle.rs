@@ -4,8 +4,8 @@ use std::collections::BTreeMap;
 
 use visionclaw_candidate::{
     Bundle, BundleCandidate, BundleError, ByteRange, CandidateError, Comparison, Evidence, Excerpt,
-    Finding, MethodRef, Novelty, PageName, PassageRef, Question, Relation, RunHeader, Sha256Digest,
-    SimplestMethod, Token, UnreadableClass, BUNDLE_SCHEMA,
+    Finding, MethodRef, Novelty, PageName, PassageRef, Question, Relation, RelationName, RunHeader,
+    Sha256Digest, SimplestMethod, Token, UnreadableClass, BUNDLE_SCHEMA,
 };
 
 const FILE: &[u8] = b"Moon clay requires salt moss.";
@@ -205,6 +205,31 @@ fn a_run_that_cannot_be_written_is_refused() {
         Err(BundleError::Candidate { index: 0, .. })
     ));
     assert!(bundle(vec![]).is_ok());
+}
+
+/// The digest of the content is right, and a relation's direction is not the list's.
+#[test]
+fn a_direction_against_the_list_refuses_the_bundle() {
+    let asked = Question::missing_link(
+        PageName::new("Moon Clay").unwrap(),
+        PageName::new("Salt Moss").unwrap(),
+        Relation::named(RelationName::new("same-as").unwrap()),
+    )
+    .unwrap();
+    let mut one = candidate("Moon Clay", "Salt Moss");
+    one.question = asked;
+    let text = bundle(vec![one]).unwrap().to_json().unwrap();
+    assert!(Bundle::from_json(&text).is_ok());
+    let changed = altered(
+        &text,
+        r#""name":"same-as","symmetric":true"#,
+        r#""name":"same-as","symmetric":false"#,
+    );
+    let refused = Bundle::from_json(&changed).unwrap_err();
+    assert!(
+        matches!(&refused, BundleError::Json(at) if at.class == UnreadableClass::Data),
+        "{refused}"
+    );
 }
 
 /// `serde_json` repeats words of the file where a field has the wrong type or an unknown name.

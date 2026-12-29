@@ -354,6 +354,13 @@
       "id": "urn:visionclaw:candidate:sha256-12-ad7899e9fc79"
     }
   ],
+  "orderPairs": [
+    { "relation": "contrasts-with", "pages": ["Moon Clay", "Salt Moss"], "ids": ["urn:visionclaw:candidate:sha256-12-6b44bf8a0761", "urn:visionclaw:candidate:sha256-12-6b44bf8a0761"] },
+    { "relation": "disjoint-with", "pages": ["Moon Clay", "Salt Moss"], "ids": ["urn:visionclaw:candidate:sha256-12-d634e1bbf755", "urn:visionclaw:candidate:sha256-12-d634e1bbf755"] },
+    { "relation": "related-to", "pages": ["Moon Clay", "Salt Moss"], "ids": ["urn:visionclaw:candidate:sha256-12-4cd3e35a29c6", "urn:visionclaw:candidate:sha256-12-4cd3e35a29c6"] },
+    { "relation": "same-as", "pages": ["Moon Clay", "Salt Moss"], "ids": ["urn:visionclaw:candidate:sha256-12-e694c8b29b86", "urn:visionclaw:candidate:sha256-12-e694c8b29b86"] },
+    { "relation": "requires", "pages": ["Moon Clay", "Salt Moss"], "ids": ["urn:visionclaw:candidate:sha256-12-beb9d6af05c5", "urn:visionclaw:candidate:sha256-12-386dd2b9f196"] }
+  ],
   "textClaims": [
     {
       "why": "lower case, one space, none at the ends",

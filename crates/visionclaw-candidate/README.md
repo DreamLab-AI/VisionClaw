@@ -41,6 +41,9 @@ the highest first, and then its UTF-8 bytes.
   space, with none at the ends.
 - **`unstated`** is allowed for a missing link and an open chain only. A recorded or claimed relation has a name; a
   plain wikilink is `explicit_link`.
+- **Symmetric relations** are `contrasts-with`, `disjoint-with`, `related-to` and `same-as`
+  (`SYMMETRIC_RELATIONS`); every other name is directed. The corpus vocabulary marks none, since OWL 2 EL has no
+  symmetric property. A relation marked otherwise is refused.
 - Whether a relation is symmetric is not hashed. Generation and method are not either.
 
 The identifier is `urn:visionclaw:candidate:sha256-12-` and the first 12 hexadecimal digits of the SHA-256.
@@ -75,5 +78,5 @@ in a bundle; the server mints them when it loads one.
 
 ## Reading
 
-Unknown fields are ignored. An unknown kind, verdict or other code is refused with an error that names it. Errors never
-name a page.
+Unknown fields are ignored. An unknown kind, verdict or other code is refused with an error that names it; in a bundle
+it is told by its line and column alone. Errors never name a page.

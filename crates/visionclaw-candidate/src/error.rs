@@ -50,6 +50,10 @@ pub enum CandidateError {
     /// `unstated` marked as having a direction.
     #[error("the relation `unstated` has no direction, so it must be marked symmetric")]
     UnstatedDirection,
+    /// A named relation whose direction is not the one that
+    /// [`SYMMETRIC_RELATIONS`](crate::SYMMETRIC_RELATIONS) gives its name.
+    #[error("a relation is marked symmetric exactly when it is one of the symmetric relations")]
+    WrongSymmetry,
     /// Read from outside with its pages or claim in another order than the hashed one.
     #[error("the pages or the claim of the question are not in canonical order")]
     NotCanonical,

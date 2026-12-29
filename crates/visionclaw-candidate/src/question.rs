@@ -10,10 +10,33 @@ pub const CANONICAL_PREFIX: &[u8] = b"visionclaw-candidate-v1";
 
 const UNSTATED: &str = "unstated";
 
+/// The names of the relations without a direction, sorted by bytes. Every
+/// other declared name runs from the first end to the other.
+///
+/// The corpus vocabulary marks no relation symmetric: `vault-core` refuses the
+/// characteristic, which OWL 2 EL has not (ADR-2126). So the list is kept here,
+/// and holds only what is symmetric beyond doubt. Changing it changes the
+/// identifier of every question about the relation concerned whose ends are not
+/// already in byte order.
+pub const SYMMETRIC_RELATIONS: &[&str] = &[
+    // "A contrasts with B" says the same as "B contrasts with A". The only one
+    // of the four with no published semantics behind it (`vc:contrastsWith`).
+    "contrasts-with",
+    // `owl:disjointWith`: symmetric by the OWL 2 semantics.
+    "disjoint-with",
+    // Published as `skos:related` in the explorer's graph (`vc:relatedTo` in the
+    // Turtle); SKOS declares `skos:related` symmetric.
+    "related-to",
+    // `owl:sameAs` or `skos:exactMatch`: both are symmetric by their standards.
+    "same-as",
+];
+
 /// The relation a question is about.
 ///
 /// In JSON: `{"name": "part-of", "symmetric": false}`. Without a relation the
-/// name is `unstated`, which counts as symmetric.
+/// name is `unstated`, which counts as symmetric. For a name, `symmetric` is
+/// whether [`SYMMETRIC_RELATIONS`] has it: reading refuses any other value, and
+/// so does [`Question::from_parts`]. [`Relation::named`] gets it right.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(try_from = "WireRelation", into = "WireRelation")]
 pub enum Relation {
@@ -26,6 +49,35 @@ pub enum Relation {
 }
 
 impl Relation {
+    /// The relation of a declared name: symmetric if [`SYMMETRIC_RELATIONS`]
+    /// has the name, byte for byte, and directed otherwise.
+    ///
+    /// ```
+    /// use visionclaw_candidate::{Relation, RelationName};
+    ///
+    /// assert!(!Relation::named(RelationName::new("same-as")?).is_directed());
+    /// assert!(Relation::named(RelationName::new("part-of")?).is_directed());
+    /// # Ok::<(), visionclaw_candidate::CandidateError>(())
+    /// ```
+    #[must_use]
+    pub fn named(name: RelationName) -> Self {
+        if SYMMETRIC_RELATIONS.contains(&name.as_str()) {
+            Self::Symmetric(name)
+        } else {
+            Self::Directed(name)
+        }
+    }
+
+    /// Refuses a direction that the list does not give the name.
+    fn check(&self) -> Result<(), CandidateError> {
+        match self {
+            Self::Directed(name) | Self::Symmetric(name) if Self::named(name.clone()) != *self => {
+                Err(CandidateError::WrongSymmetry)
+            }
+            _ => Ok(()),
+        }
+    }
+
     /// The name as it is hashed: the declared one, or `unstated`.
     #[must_use]
     pub fn name(&self) -> &str {
@@ -64,8 +116,14 @@ impl TryFrom<WireRelation> for Relation {
         match (wire.name.as_str(), wire.symmetric) {
             (UNSTATED, true) => Ok(Self::Unstated),
             (UNSTATED, false) => Err(CandidateError::UnstatedDirection),
-            (name, true) => RelationName::new(name).map(Self::Symmetric),
-            (name, false) => RelationName::new(name).map(Self::Directed),
+            (name, symmetric) => {
+                let relation = Self::named(RelationName::new(name)?);
+                if relation.is_directed() == symmetric {
+                    Err(CandidateError::WrongSymmetry)
+                } else {
+                    Ok(relation)
+                }
+            }
         }
     }
 }
@@ -126,6 +184,9 @@ impl Claim {
 
     /// Puts the ends of a relation without a direction in order.
     fn into_canonical(self) -> Result<Self, CandidateError> {
+        if let Self::Relation { relation, .. } = &self {
+            relation.check()?;
+        }
         match self {
             Self::Relation {
                 relation: Relation::Unstated,
@@ -186,7 +247,9 @@ impl Question {
     ///
     /// # Errors
     /// If the number of pages or the subject does not fit the kind, if a page
-    /// comes twice, or if a recorded or claimed relation is not named.
+    /// comes twice, if a recorded or claimed relation is not named, or if a
+    /// relation is symmetric against [`SYMMETRIC_RELATIONS`] or directed
+    /// against it.
     pub fn from_parts(
         kind: Kind,
         mut pages: Vec<PageName>,
@@ -217,6 +280,7 @@ impl Question {
                 return Err(CandidateError::RelationNotNamed(kind));
             }
             (_, Subject::Relation(relation)) => {
+                relation.check()?;
                 let last = pages.len() - 1;
                 if pages[0] == pages[last]
                     || pages[1..last]
@@ -618,6 +682,56 @@ mod tests {
             .unwrap_err()
             .to_string()
             .contains("canonical order"));
+    }
+
+    #[test]
+    fn the_direction_of_a_name_is_the_lists() {
+        assert!(SYMMETRIC_RELATIONS.windows(2).all(|w| w[0] < w[1]));
+        let wrong = CandidateError::WrongSymmetry;
+        for (name, listed) in [
+            ("contrasts-with", true),
+            ("disjoint-with", true),
+            ("related-to", true),
+            ("same-as", true),
+            ("bridges-to", false),
+            ("part-of", false),
+            ("explicit_link", false),
+            ("Same-As", false),
+        ] {
+            assert!(RelationName::new(name).is_ok());
+            let relation = Relation::named(RelationName::new(name).unwrap());
+            assert_eq!(!relation.is_directed(), listed, "{name}");
+            let read = |symmetric: bool| {
+                serde_json::from_str::<Relation>(&format!(
+                    r#"{{"name":"{name}","symmetric":{symmetric}}}"#
+                ))
+            };
+            assert_eq!(read(listed).unwrap(), relation);
+            let refused = read(!listed).unwrap_err().to_string();
+            assert!(refused.contains(&wrong.to_string()), "{name}: {refused}");
+
+            // Built by hand against the list: no question takes it.
+            let against = if listed {
+                directed(name)
+            } else {
+                symmetric(name)
+            };
+            assert_eq!(
+                Question::missing_link(page("A"), page("B"), against.clone()),
+                Err(wrong.clone()),
+                "{name}"
+            );
+            let claim = Claim::Relation {
+                subject: page("A"),
+                relation: against,
+                object: page("B"),
+            };
+            assert_eq!(
+                Question::conflicting_evidence([page("A")], claim),
+                Err(wrong.clone()),
+                "{name}"
+            );
+        }
     }
 
     #[test]
