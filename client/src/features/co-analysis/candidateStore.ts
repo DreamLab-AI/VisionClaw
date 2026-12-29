@@ -8,16 +8,18 @@
  * ahead, and the list does not say which ones have been judged, because the server does not.
  */
 import { create } from 'zustand';
-import type { CandidateProposalDraft, CandidateReply, CandidateVerdict } from '../../types/generated/candidates';
+import {
+  CANDIDATE_CONFLICT_WORDING,
+  type CandidateProposalDraft,
+  type CandidateReply,
+  type CandidateVerdict,
+} from '../../types/generated/candidates';
 import * as api from './candidateApi';
 import type { Failure } from './candidateApi';
 import type { ListEntry } from './readReply';
 import {
-  ALREADY_GIVEN,
   ERASED,
-  EVIDENCE_CHANGED,
   GONE,
-  NOTHING_TO_REVISE,
   NOT_SURE_STORED,
   REVISION_STORED,
   VERDICT_STORED,
@@ -208,9 +210,9 @@ export const useCandidateStore = create<CandidateState>((set, get) => {
         // The evidence is another one now. Someone who has judged gets the blind form too, and their
         // next verdict is still a revision. Nothing is sent again by itself.
         if (answer.conflict === 'basis-changed') {
-          onOpen({ busy: false, record: answer.fresh, notice: EVIDENCE_CHANGED });
+          onOpen({ busy: false, record: answer.fresh, notice: CANDIDATE_CONFLICT_WORDING['basis-changed'] });
         } else {
-          await fetchOpen(answer.conflict === 'already-given' ? ALREADY_GIVEN : NOTHING_TO_REVISE);
+          await fetchOpen(CANDIDATE_CONFLICT_WORDING[answer.conflict]);
         }
       } else if (answer.why.kind === 'not-found') {
         await lost();

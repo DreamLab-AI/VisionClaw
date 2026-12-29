@@ -2,14 +2,14 @@
  * The sentences of the Questions panel.
  *
  * Whatever the server has a code for is worded by the generated `CANDIDATE_*_WORDING` tables, so that
- * the desk and the headset say the same (ADR-2282, point 1). This file fills their braces, and has
- * the words for what has no table: the states of a passage, the outcomes of a verdict, and the
- * panel's own labels. None of them says that the feature improves discovery (point 8).
+ * the desk and the headset say the same (ADR-2282, point 1); so is the label of synthetic data. This
+ * file fills their braces, and has the panel's own sentences. None of them says that the feature
+ * improves discovery (point 8).
  */
 import {
   CANDIDATE_QUESTION_WORDING,
+  CANDIDATE_SIMPLEST_WORDING,
   type CandidatePageTitle,
-  type CandidatePassageState,
   type CandidateQuestion,
   type CandidateQuestionCode,
   type CandidateSimplestMethod,
@@ -18,8 +18,6 @@ import {
 export const FEATURE = 'Questions';
 /** ADR-2279, point 6. */
 export const EXPERIMENT = 'Experiment. No method has passed its test yet.';
-/** ADR-2279, point 7. */
-export const SYNTHETIC = 'Synthetic data: made-up test data';
 export const NOT_AVAILABLE_YET = 'Not available yet.';
 
 export const NOT_KNOWN_HERE = 'The server sent something that this version of the page cannot show. Reload the page.';
@@ -32,12 +30,6 @@ export const GONE = 'That question is no longer available.';
 export const ERASED = 'Your verdicts on all questions have been erased.';
 export const VERDICT_STORED = 'Your verdict was stored. What was hidden is now shown below.';
 export const REVISION_STORED = 'Your revision was stored beside your earlier verdicts.';
-export const EVIDENCE_CHANGED =
-  'The evidence for this question has changed since you opened it, so your verdict was not stored. This is the question as it is now. Read it again before you give a verdict.';
-export const ALREADY_GIVEN =
-  'You have already given your first verdict on this question, perhaps in another window or in a headset. It was kept, and the one you have just chosen was not stored.';
-export const NOTHING_TO_REVISE =
-  'You have no verdict on this question any more, so there was nothing to revise. Nothing was stored.';
 export const NOT_SURE_STORED = 'It is not known whether your verdict was stored. Read the question again to find out.';
 
 /** Put the values into the braces of a wording. A brace that nothing fills stays as it is. */
@@ -76,19 +68,8 @@ export function noteText(wording: string, pages: readonly string[], titleOf: (pa
   return fill(wording, { pages: pages.map(titleOf).join(', ') });
 }
 
-export const PASSAGE_NOT_SHOWN: Record<Exclude<CandidatePassageState['status'], 'shown'>, string> = {
-  'page-changed': 'This page has changed since the run, so the passage is not shown.',
-  'copy-with-run': 'The run read a copy of this web page. The server has no copy, so the passage is not shown.',
-  'not-checked': 'This web address was not checked.',
-};
-
 export function simplestText(simplest: CandidateSimplestMethod): string {
-  switch (simplest.status) {
-    case 'found':
-      return `${simplest.method.name} ${simplest.method.version}`;
-    case 'none-finds-it':
-      return 'No simpler method finds it.';
-    case 'not-checked':
-      return 'Not checked.';
-  }
+  return simplest.status === 'found'
+    ? `${simplest.method.name} ${simplest.method.version}`
+    : CANDIDATE_SIMPLEST_WORDING[simplest.status];
 }

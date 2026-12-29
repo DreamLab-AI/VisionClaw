@@ -11,7 +11,8 @@ It holds:
 - the evidence: places and digests, no text;
 - the bundle that an offline run writes;
 - the blind reply, the revealed reply and the list, with the published keys of the blind one;
-- the body of a verdict, why it or another request is refused, and the draft of a proposal.
+- the body of a verdict, why it or another request is refused, and the draft of a proposal;
+- the label of synthetic data.
 
 It has the MIT licence, because the headset client links it, and depends only on `serde`, `serde_json`, `sha2` and
 `thiserror`. It does not mint identifiers, read files or use the network.
@@ -80,3 +81,7 @@ in a bundle; the server mints them when it loads one.
 
 Unknown fields are ignored. An unknown kind, verdict or other code is refused with an error that names it; in a bundle
 it is told by its line and column alone. Errors never name a page.
+
+`tests/candidate-replies.json` at the root of the repository has an example of every reply and refusal, written from
+these types; `tests/reply_fixture.rs` fails when it is out of date and says how to write it again. The desktop reads it
+in its tests.

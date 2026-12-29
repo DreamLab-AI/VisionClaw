@@ -2,7 +2,8 @@
 import React, { useEffect, useRef } from 'react';
 import { cn } from '../../utils/classNameUtils';
 import type { Trouble } from './candidateStore';
-import { NOT_AVAILABLE_YET, SYNTHETIC } from './wording';
+import { CANDIDATE_SYNTHETIC_LABEL } from '../../types/generated/candidates';
+import { NOT_AVAILABLE_YET } from './wording';
 
 const BUTTON =
   'rounded border border-border px-2 py-1 text-xs hover:bg-white/10 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
@@ -19,7 +20,7 @@ export const Section: React.FC<{ title: string; children: React.ReactNode }> = (
 );
 
 export const SyntheticLabel: React.FC = () => (
-  <span className="inline-block rounded border border-border px-1.5 py-0.5 text-[11px] font-medium">{SYNTHETIC}</span>
+  <span className="inline-block rounded border border-border px-1.5 py-0.5 text-[11px] font-medium">{CANDIDATE_SYNTHETIC_LABEL}</span>
 );
 
 /** What went wrong, and a way to ask again by hand. Nothing asks again by itself. */

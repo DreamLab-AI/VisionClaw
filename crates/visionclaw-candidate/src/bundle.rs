@@ -5,7 +5,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 
-use crate::{CandidateError, Evidence, Novelty, PageName, Question, Sha256Digest, Token};
+use crate::{
+    CandidateError, Evidence, Novelty, PageName, Question, Sha256Digest, SimplestUnnamed, Token,
+};
 
 /// The version of the bundle's layout that this crate writes and reads.
 pub const BUNDLE_SCHEMA: u32 = 1;
@@ -48,6 +50,18 @@ pub enum SimplestMethod {
         /// The simplest method that does.
         method: MethodRef,
     },
+}
+
+impl SimplestMethod {
+    /// The code to word it by, or `None` if a method is named.
+    #[must_use]
+    pub fn unnamed(&self) -> Option<SimplestUnnamed> {
+        match self {
+            Self::NotChecked => Some(SimplestUnnamed::NotChecked),
+            Self::NoneFindsIt => Some(SimplestUnnamed::NoneFindsIt),
+            Self::Found { .. } => None,
+        }
+    }
 }
 
 /// The comparison of ADR-2276 for the method and kind: its gain over the best

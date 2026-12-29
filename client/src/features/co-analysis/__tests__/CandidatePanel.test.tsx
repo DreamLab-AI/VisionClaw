@@ -11,7 +11,8 @@ vi.mock('../../../services/nostrAuthService', async () => ({ nostrAuth: (await i
 import { initializeAuthInterceptor } from '../../../services/api/authInterceptor';
 import { unifiedApiClient } from '../../../services/api/UnifiedApiClient';
 import {
-  CANDIDATE_COUNTER_WORDING, CANDIDATE_MISSING_WORDING, CANDIDATE_REFUSAL_WORDING, CANDIDATE_VERDICT_WORDING,
+  CANDIDATE_CONFLICT_WORDING, CANDIDATE_COUNTER_WORDING, CANDIDATE_MISSING_WORDING, CANDIDATE_REFUSAL_WORDING,
+  CANDIDATE_SYNTHETIC_LABEL, CANDIDATE_VERDICT_WORDING,
 } from '../../../types/generated/candidates';
 import { clientDebugState } from '../../../utils/clientDebugState';
 import { updateAllLoggers } from '../../../utils/loggerConfig';
@@ -20,7 +21,7 @@ import { useRoomStore } from '../../room-presence/roomStore';
 import { CandidatePanel } from '../CandidatePanel';
 import { useCandidateStore } from '../candidateStore';
 import { useMarkStore } from '../markStore';
-import { ALREADY_GIVEN, ERASED, EVIDENCE_CHANGED, EXPERIMENT, GONE, NOTHING_TO_REVISE, NOT_AVAILABLE_YET, SYNTHETIC } from '../wording';
+import { ERASED, EXPERIMENT, GONE, NOT_AVAILABLE_YET } from '../wording';
 import { ADA, BEN, blind, CANARY, FakeServer, idOf, SCORE, verdictOf } from './fakeServer';
 import { signIn } from './testAuth';
 
@@ -140,11 +141,11 @@ describe('the list', () => {
     server.questions = [blind(1), blind(2, { synthetic: true })];
     const panel = await openList();
     expect(within(panel).getByText(EXPERIMENT)).toBeInTheDocument();
-    expect(button(/Kettle 1 /)).not.toHaveTextContent(SYNTHETIC);
-    expect(button(/Kettle 2 /)).toHaveTextContent(SYNTHETIC);
+    expect(button(/Kettle 1 /)).not.toHaveTextContent(CANDIDATE_SYNTHETIC_LABEL);
+    expect(button(/Kettle 2 /)).toHaveTextContent(CANDIDATE_SYNTHETIC_LABEL);
     press(/Kettle 2 /);
     await screen.findByRole('heading', { name: askOf(2) });
-    expect(screen.getByText(SYNTHETIC)).toBeInTheDocument();
+    expect(screen.getByText(CANDIDATE_SYNTHETIC_LABEL)).toBeInTheDocument();
   });
 
   it('is read page by page in the order of the server, and gives no number', async () => {
@@ -269,7 +270,7 @@ describe('the first verdict', () => {
     });
     press('Wrong');
     press('Give this verdict');
-    expect(await screen.findByText(EVIDENCE_CHANGED)).toBeInTheDocument();
+    expect(await screen.findByText(CANDIDATE_CONFLICT_WORDING['basis-changed'])).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: askOf(1) })).toHaveFocus();
     expect(screen.getByText('The kettle is empty.')).toBeInTheDocument();
     expect(screen.queryByText('The kettle fills the teapot.')).toBeNull();
@@ -288,7 +289,7 @@ describe('the first verdict', () => {
     await openQuestion();
     server.verdicts.set(idOf(1), [verdictOf(ADA, 'already-known')]);
     await judge('Wrong');
-    expect(screen.getByText(ALREADY_GIVEN)).toBeInTheDocument();
+    expect(screen.getByText(CANDIDATE_CONFLICT_WORDING['already-given'])).toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Verdicts' })).toHaveTextContent('You: Already known');
     expect(server.asked('POST')).toHaveLength(1);
   });
@@ -327,7 +328,7 @@ describe('after the first verdict', () => {
     await judge('Wrong');
     server.questions[0] = blind(1, { basis: 'newer' });
     press('Already known');
-    await screen.findByText(EVIDENCE_CHANGED);
+    await screen.findByText(CANDIDATE_CONFLICT_WORDING['basis-changed']);
     expect(page()).not.toContain(CANARY);
     press('Already known');
     await screen.findByRole('region', { name: 'How it was found' });
@@ -340,7 +341,7 @@ describe('after the first verdict', () => {
     await judge('Wrong');
     server.verdicts.clear();
     press('Already known');
-    expect(await screen.findByText(NOTHING_TO_REVISE)).toBeInTheDocument();
+    expect(await screen.findByText(CANDIDATE_CONFLICT_WORDING['nothing-to-revise'])).toBeInTheDocument();
     expect(page()).not.toContain(CANARY);
     expect(button('Wrong')).toHaveAttribute('aria-pressed', 'false');
   });

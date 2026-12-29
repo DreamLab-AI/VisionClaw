@@ -7,13 +7,14 @@ import {
   CANDIDATE_COUNTER_WORDING,
   CANDIDATE_DISPROOF_WORDING,
   CANDIDATE_MISSING_WORDING,
+  CANDIDATE_PASSAGE_WORDING,
   type CandidateBlind,
   type CandidatePassageView,
 } from '../../types/generated/candidates';
 import { markedPages } from './candidateMarkLayout';
 import { Section } from './controls';
 import { useMarkStore } from './markStore';
-import { noteText, PASSAGE_NOT_SHOWN } from './wording';
+import { noteText } from './wording';
 
 type TitleOf = (page: string) => string;
 
@@ -28,7 +29,7 @@ const Passage: React.FC<{ passage: CandidatePassageView; titleOf: TitleOf }> = (
       </p>
       {state.status === 'shown'
         ? <blockquote className="mt-1 whitespace-pre-wrap break-words text-xs">{state.text}</blockquote>
-        : <p className="mt-1 text-xs italic">{PASSAGE_NOT_SHOWN[state.status]}</p>}
+        : <p className="mt-1 text-xs italic">{CANDIDATE_PASSAGE_WORDING[state.status]}</p>}
     </li>
   );
 };

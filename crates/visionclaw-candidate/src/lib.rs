@@ -65,7 +65,8 @@ pub use bundle::{
     SimplestMethod, Unreadable, UnreadableClass, BUNDLE_SCHEMA,
 };
 pub use codes::{
-    CounterCode, DisproofCode, Kind, MissingCode, Novelty, QuestionCode, RefusalCode, Verdict,
+    ConflictCode, CounterCode, DisproofCode, Kind, MissingCode, Novelty, PassageNotShown,
+    QuestionCode, RefusalCode, SimplestUnnamed, Verdict, SYNTHETIC_LABEL,
 };
 pub use digest::Sha256Digest;
 pub use error::CandidateError;
