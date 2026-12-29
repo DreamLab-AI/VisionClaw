@@ -1466,7 +1466,7 @@ func _stay_near_the_cache() -> void:
 	if _binary_client == null or not _binary_client.has_method("pin_thread_to_l3"):
 		return
 	_own_cpus = _binary_client.pin_thread_to_l3()
-	print("GraphScene: main thread kept on CPUs %s" % (str(_own_cpus) if not _own_cpus.is_empty() else "of any group"))
+	print("GraphScene: main thread %s" % (("kept on CPUs %s" % str(_own_cpus)) if not _own_cpus.is_empty() else "may run on any CPU"))
 
 
 func _ready() -> void:

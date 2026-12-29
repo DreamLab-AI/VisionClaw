@@ -64,6 +64,15 @@ pub fn parse_cpu_list(list: &str) -> Vec<usize> {
     cpus
 }
 
+/// The fewest usable CPUs in a group worth keeping to: a virtual machine may give
+/// each CPU an L3 of its own, and a narrow cpuset may leave one or two of a group.
+pub const MIN_DOMAIN_CPUS: usize = 4;
+
+/// Whether a thread on `cpu` should be kept to `domain`.
+fn worth_keeping_to(domain: &[usize], cpu: usize) -> bool {
+    domain.len() >= MIN_DOMAIN_CPUS && domain.contains(&cpu)
+}
+
 /// Pins the calling thread to the CPUs sharing its current last-level (L3)
 /// cache, returning that set; `None` where the topology or the call is
 /// unavailable (the thread is then left as it was).
@@ -76,7 +85,10 @@ pub fn parse_cpu_list(list: &str) -> Vec<usize> {
 /// 3-25 in each of 10 unpinned). The headset's scene does the same
 /// (2026-12-29, 9,909 nodes, still, another program busy on four cores): builds
 /// of 0.9 ms took over 3 ms 60 times in 500 as it was, once in 500 pinned.
-/// Threads started later by this one inherit the set.
+/// Threads started later by this one inherit the set (in the scene: the network
+/// workers, splat sorting and loading). The group is the one the thread is on
+/// now and is not chosen again. A group of fewer than [`MIN_DOMAIN_CPUS`] usable
+/// CPUs is no room for all of them, so there the thread is left as it was.
 #[cfg(target_os = "linux")]
 pub fn pin_current_thread_to_l3() -> Option<Vec<usize>> {
     // SAFETY: sched_getcpu has no preconditions; it returns -1 on failure.
@@ -99,7 +111,7 @@ pub fn pin_current_thread_to_l3() -> Option<Vec<usize>> {
         // SAFETY: CPU_ISSET reads index c < CPU_SETSIZE of a valid set.
         .filter(|&c| c < libc::CPU_SETSIZE as usize && unsafe { libc::CPU_ISSET(c, &allowed) })
         .collect();
-    if !domain.contains(&(cpu as usize)) {
+    if !worth_keeping_to(&domain, cpu as usize) {
         return None;
     }
     let mut set: libc::cpu_set_t = unsafe { std::mem::zeroed() };
@@ -160,6 +172,14 @@ mod tests {
             vec![4],
             "malformed ranges are skipped, never panic"
         );
+    }
+
+    #[test]
+    fn a_group_too_small_for_the_app_is_not_kept_to() {
+        assert!(worth_keeping_to(&[0, 1, 2, 3], 2));
+        assert!(!worth_keeping_to(&[0, 1, 2], 2), "too few CPUs");
+        assert!(!worth_keeping_to(&[7], 7), "an L3 for each virtual CPU");
+        assert!(!worth_keeping_to(&[0, 1, 2, 3], 9), "moved meanwhile");
     }
 
     #[cfg(target_os = "linux")]

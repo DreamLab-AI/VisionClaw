@@ -984,8 +984,10 @@ the graphics card also shared with a layout that ran without end (Codescape
 ADR-0006), seen from inside the graph, p95 of the whole frame went from 13.5 to
 11.2 ms (11.1 is 90 Hz; one eye on a desktop, not the headset).
 `GraphScene._stay_near_the_cache` therefore pins the main thread as the scene
-starts, and says so in the log. Threads it starts later inherit the set. Off
-Linux, and on a headset with one cluster, nothing changes. Not established: the
+starts, and says so in the log. Threads it starts later inherit the set: the
+network workers, splat sorting and loading. The group is the one the thread is
+on at that moment and is not chosen again. Off Linux nothing changes, nor where
+the group has fewer than four usable CPUs. Not established: the
 gain in frames a second in the headset.
 
 The 90-sample warm-up window used to be dropped silently, so nothing limited a
