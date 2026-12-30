@@ -45,8 +45,8 @@ departs from `PROTOCOL.md` section 2 and ADR-2276 point 2.
 
 * Going down each arm's order, a pair is passed over by the first of these rules that forbids it: it is excluded by
   `PROTOCOL.md` 4.3; it was seen before (below); either page already has 5 pairs in that arm; either page has fewer than
-  40 words left to show; the text of either page holds `[[`, `]]`, `urn:` or a property; either page still names
-  the other. The same rules hold for every arm.
+  40 words left to show; the text of either page holds `[[`, `]]`, `urn:` or a property; either page still names the
+  other. The same rules hold for every arm.
 * The report gives, for each arm, the place of its last pair, the pairs passed over by each rule, and a table of pairs
   shared between arms. A pair in several arms is judged once and counts in each.
 * Each share describes that list of that length on this snapshot, and nothing below it.
@@ -55,12 +55,11 @@ departs from `PROTOCOL.md` section 2 and ADR-2276 point 2.
   and a gain over them is not a gain over chance.
 * Known true tests agreement with what the corpus records, not truth. Tools wrote many of its links.
 
-**Pairs seen before.** They are every pair that the recovery test scored or tried, linked and unlinked, and any further
-pair that somebody was shown, if the owner adds it. `screen seen` makes the list from the private files of that run,
-which must have the digests in its public report, before these rules are pushed. The list stays private. The line below
-holds SHA-256 over a random 32-byte salt, also private, and the list. `screen freeze` refuses another list, or an empty
-line. So the list was chosen before the seed was known. No digest without the salt is published: it would let anybody
-test whether a guessed list is the true one.
+**Pairs seen before.** They are every pair that the recovery test scored or tried, linked and unlinked, and no other.
+`screen seen` makes the list from the private files of that run, which must have the digests in its public report,
+before these rules are pushed. The list stays private. The line below holds SHA-256 over a random 32-byte salt, also
+private, and the list. `screen freeze` refuses another list, or an empty line. So the list was chosen before the seed
+was known. No digest without the salt is published: it would let anybody test whether a guessed list is the true one.
 
 Seen-pairs digest: `to be filled in before the registering commit`
 
@@ -87,15 +86,21 @@ SHA-256 of `coanalysis-model-screen-1|<commit>|<code digest>|<round>|<value>`.
 branch's history from GitHub and refuses if
 
 * the registering commit was not the last commit of the push that first brought it;
+* a merge set the rules or the code back to an earlier commit;
 * the history shows any force push or any deletion of the branch, at any time;
 * the history is longer than the 100 entries that one answer holds.
 
+`screen prepare` makes the same checks. If the branch was rewritten or deleted before `listing`, the screen can be
+registered only on a branch of another name. That name is changed in the code and in section 10, and section 13 names
+the old branch, every registering commit pushed to it, and the reason. After `listing` there is no such way.
+
 Not enforced: somebody could wait for a seed, dislike it, and push a further commit that changes rules or code. That
 leaves both commits in the public history, and a freeze after more than one such commit since the first push of these
-rules must be read with that in mind. The program does not see other branches, deleted ones among them, or forks: seeds
-tried there leave no trace that it could find. It accepts only the branch of section 10. What a seed can change is
-limited: the orders of SN, KW, TS and NL depend on it only where scores are equal, so nearly all of those lists can be
-worked out before the push. The random and known-true arms, the order of the items and the sides do depend on it.
+rules must be read with that in mind. `screen freeze` prints how many registering commits were pushed to the branch, and
+the report states it. The program does not see other branches, deleted ones among them, or forks: seeds tried there
+leave no trace that it could find. It accepts only the branch of section 10. What a seed can change is limited: the
+orders of SN, KW, TS and NL depend on it only where scores are equal, so nearly all of those lists can be worked out
+before the push. The random and known-true arms, the order of the items and the sides do depend on it.
 
 ## 5. What a model is shown
 Of each page: its title, its domain, and its body as the recovery test edits it (`PROTOCOL.md` 4.1), up to 600 words.
@@ -111,9 +116,10 @@ Of each page: its title, its domain, and its body as the recovery test edits it 
 
 **By titles.** Every pair, of every arm, is also asked about by titles and domains alone, in a call of its own.
 
-**Again.** 60 pairs, 10 from each arm, are asked about once more with the sides swapped, and once in a second wording.
+**Again.** 60 pairs, 10 from each arm, are asked about three times more: with the sides swapped, in the same order, and
+in a second wording. Only the swapped order is a gate.
 
-At most 560 pairs and 2,480 calls: 1,120 with the texts, 1,120 by titles, 240 again. Tries after a failure (section 9)
+At most 560 pairs and 2,600 calls: 1,120 with the texts, 1,120 by titles, 360 again. Tries after a failure (section 9)
 and one made-up question at each start of the runner come on top.
 
 ## 6. Checks before the first call
@@ -166,35 +172,69 @@ half of text similarity. In known links the recorded status is the same for all,
 follow similarity.
 
 ## 8. Gates
-Each holds for each model. If one fails, no method gets a label, and all figures move to an appendix headed "not
-reliable, a gate failed".
+If one fails, no method gets a label, and all figures move to an appendix headed "not reliable, a gate failed".
 
 | Gate | Limit |
 |---|---|
-| yes to known true minus yes to random | at least 0.25 |
-| yes to random | at most 0.25 |
-| same answer on the 60 pairs with the sides swapped | at least 0.80; an unusable answer counts as another |
-| unusable answers | at most 5% of any arm, with the texts and by titles |
+| each model: yes to known true minus yes to random | at least 0.25 |
+| both together: random pairs counted right | at most 0.25 |
+| each model: same answer on the 60 pairs with the sides swapped | at least 0.80; an unusable answer counts as another |
+| each model: unusable answers | at most 5% of any arm, with the texts and by titles |
+
+**Of the random pairs, at most 0.25 are counted right (both models yes, with quotes found).** Each model's own share of
+yes to random pairs is reported beside it and is no gate. The reason: a pair counts only when both models say yes, so
+only what both let through can distort the result. On a made-up trial of 24 random pairs within tiny domains one model
+said yes to 6 and the other to 1. A limit of 0.25 for each model would have left the first one's pass to chance, while
+what the screen counts is the pairs that both accept. What this gives up: one lenient model alone no longer stops the
+screen, as long as it tells known links from random pairs by 0.25.
+
+**Same order.** How often a model gives the same answer when the very same request is sent again is reported beside the
+gate on swapped sides. If it is much the higher of the two, the order of the pages matters; if both are low, the model
+wavers.
 
 Unusable: the call failed, the reply is not the JSON asked for, or a yes comes with a quote that is not in the text
-shown. All count as no. The second wording is printed by arm and is no gate.
+shown. All count as no. The same order and the second wording are printed by arm and are no gates.
 
-**How often honest models pass the last gate**, with the texts, worked out exactly for two models that err
-independently, if so many of their yeses have a quote that is wrong even after folding. First with yes to 70% of known
-links, 50% of each method's pairs, 30% of NL's and 10% of random ones, then with yes to 90%, 70%, 50% and 20%:
+**How often honest models pass.** The gate on unusable answers, with the texts, worked out exactly for two models that
+err independently, if so many of their yeses have a quote that is wrong even after folding. First with yes to 70% of
+known links, 50% of each method's pairs, 30% of NL's and 10% of random ones, then with yes to 90%, 70%, 50% and 20%:
 
 | Wrong quotes | 1% | 2% | 3% | 5% | 8% |
 |---|---|---|---|---|---|
 | fewer yeses | 99.8% | 97.7% | 90.3% | 55.0% | 7.1% |
 | more yeses | 99.5% | 93.7% | 74.9% | 19.2% | 0.1% |
 
-So the gate holds back a model that invents one quote in twenty, and is meant to. In the two trials on made-up pages,
-with real calls, all 51 yeses with the texts had both quotes found. In the second, one model changed its answer on 2 of
-6 pairs when the sides were swapped, which would fail the third gate. Six pairs say little, and no gate was moved for
-it.
+So it holds back a model that invents one quote in twenty, and is meant to. The other two, for shares that hold for
+every pair alike, by the binomial distribution:
+
+| Random pairs that both models truly accept | 10% | 15% | 20% | 25% | 30% | 35% | 40% |
+|---|---|---|---|---|---|---|---|
+| the joint gate passes | 100.0% | 99.7% | 91.3% | 55.3% | 16.3% | 2.1% | 0.1% |
+
+| Answers that change when the sides are swapped | 5% | 10% | 15% | 20% |
+|---|---|---|---|---|
+| one model passes | 100.0% | 99.4% | 89.4% | 57.6% |
+| both pass, if independent | 100.0% | 98.9% | 79.9% | 33.2% |
+
+**Measured before registration, on made-up pages of about 70 words**, with real calls and the frozen prompts. There were
+72 pairs drawn from 67 pages (24 known links, 24 pairs with a common neighbour, 24 random ones within a domain), and 27 pairs
+that the kit drew from 43 pages:
+
+| | Opus | Sonnet |
+|---|---|---|
+| same answer, sides swapped | 92 of 99 | 98 of 99 |
+| same answer, same order | 96 of 99 | 98 of 99 |
+| yes to known links, of 24 | 18 | 21 |
+| yes to random pairs, of 24 | 1 | 6 |
+| difference | 0.71 | 0.63 |
+| unusable answers | 0 | 0 |
+
+Both said yes to 1 of the 24 random pairs. These figures led to the joint gate; the other limits were not
+moved. An earlier trial had shown one model changing its answer on 2 of 6 swapped pairs, which did not recur. Pages of
+the corpus are longer, up to 600 words here, so its figures may differ.
 
 ## 9. The models and how they are asked
-* **Models:** `claude-opus-5-6` and `claude-sonnet-5-6`, each once per request. Effort medium. Temperature: not
+* **Models:** `claude-opus-5-6` and `claude-sonnet-5-6`, both for every request. Effort medium. Temperature: not
   settable. Provider: Anthropic. Dates are in the private log. An answer counts only if that very model gave it.
 * **Privacy.** Both models are hosted. The page texts go to the provider whose sessions already read this corpus, and
   nowhere else: no web, no search, no other service. Lists, requests, answers and results by pair stay in private
@@ -209,8 +249,9 @@ it.
   `claude` program once for each, and writes one answer file and a private log line: request digest, model, time,
   seconds, try, answer digest.
 * **Tries.** If no answer arrives, the same request is sent again, at most twice. An answer that does not count is not
-  asked for again. A call that failed is unanswered. At the account's limit, and after five calls in a row without any
-  answer, the run stops, and those calls stay open.
+  asked for again. A call that failed is unanswered. At the account's limit the run stops and the call that met it stays
+  open; calls that had used up their tries before it count as failed. After five failures in a row the run stops, and
+  those of them that got no answer stay open.
 * **Settings.** The freeze holds every setting of the runner: the longest time of a try (300 seconds), the tries, the
   failures that end a run, the limit on input, the flags and the variables. None can be given on the command line. Only
   the number of calls that run at a time can. It cannot matter to an answer: each call is a process of its own with one
@@ -224,9 +265,10 @@ it.
   memory folder, a hook, an unknown event, another version or shape than the frozen one, or far more input than its
   request explains, that is a breach. **The run then stops for good.** The screen is void, the snapshot is spent, and
   the public log says `void` with the reason `context-not-clean`. The program refuses to go on, to collect or to score.
-* **Before the first call** of each start the runner asks one made-up question and checks it in the same way. So a
-  program that was updated since the freeze is found while no pair has been asked about, and that voids nothing: the
-  frozen version is put back. The program should not be allowed to update itself during the run.
+* **Before the first call** of each start the runner asks one made-up question and checks it in the same way. It is
+  asked of Sonnet only and is not in the log of calls. So a program that was updated since the freeze is found while no
+  pair has been asked about, and that voids nothing: the frozen version is put back. The program should not be allowed
+  to update itself during the run.
 * **What the check on input misses.** It allows one token for every 2 bytes of the request beyond the frozen context,
   and text takes about one for every 4. So some 300 to 2,500 tokens of added text could pass by this figure alone. The
   other checks would have to find them.
@@ -247,6 +289,9 @@ constant shift, which the random and known-true arms measure, and not a differen
 `github.com/DreamLab-AI/VisionClaw`; no other address is accepted. The lines `listing`, `checks-failed` and `asking` are
 pushed by whoever runs the screen, and the program goes on only when it reads them back from there. The lines `scoring`,
 `complete` and `void` are pushed by the program itself, never by force, and read back.
+
+**Before the push:** finish code and records; make the table of section 11; run `screen seen`; fill in the digest line
+as the **last** commit; push once, with nothing after it. Then wait 6 hours and run `freeze`.
 
 | Step | Public first | Then |
 |---|---|---|
@@ -274,9 +319,9 @@ pushed by whoever runs the screen, and the program goes on only when it reads th
 `results/coanalysis-model-screen-1/model-screen-synthetic-tests.md` must be of the frozen code, with every row passed.
 Simulated models answer every call through the real reader. Rows: methods that beat NL; true shares of 0.10 against 0.40
 with independent errors; no gain; no gain but twice, and five times, the false yeses on similar texts; models that
-follow similarity alone; models whose quotes have other marks, capitals and spaces; lenient, coin-tossing, strict,
-changeable and quote-inventing models; planted leaks; and drawn outcomes for labels and coverage. The interval is tested
-for coverage in the crate as well.
+follow similarity alone; models whose quotes have other marks, capitals and spaces; two lenient models that accept the
+same random pairs; one lenient model beside a strict one; coin-tossing, strict, changeable and quote-inventing models;
+planted leaks; and drawn outcomes for labels and coverage. The interval is tested for coverage in the crate as well.
 
 **Power**, from the review of the draft, for observed shares with 100 pairs per list and page effects of 30% of the
 variance: NL 0.05 against 0.25 clears the minimum in 36%, against 0.30 in 73%, against 0.35 in 93%; at least "points
