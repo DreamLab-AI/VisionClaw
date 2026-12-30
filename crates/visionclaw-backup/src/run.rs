@@ -110,6 +110,39 @@ pub struct BackupOutcome {
     /// Folders that retention neither counted nor removed, oldest first. Each may
     /// still be a good backup: see [`SkippedRun::reason`].
     pub skipped: Vec<SkippedRun>,
+    /// The newest older run that counts as one to keep, as it was before old runs
+    /// were removed: it may be among [`BackupOutcome::pruned`].
+    pub previous: Option<PreviousRun>,
+    /// Why removing old runs failed, if it did. The new run is published all the same.
+    pub prune_error: Option<String>,
+}
+
+impl BackupOutcome {
+    /// The run before this one, if this one holds fewer than half of its statements.
+    ///
+    /// Half is far more than a store loses in normal use between two runs, and a store
+    /// that was swapped, emptied or read in part falls below it. `None` where the
+    /// run before holds fewer than [`SMALLEST_COMPARED`] statements.
+    #[must_use]
+    pub fn dropped_from(&self) -> Option<&PreviousRun> {
+        let now = self.manifest.statements()?;
+        self.previous.as_ref().filter(|previous| {
+            previous.statements >= SMALLEST_COMPARED && now < previous.statements.div_ceil(2)
+        })
+    }
+}
+
+/// A run with fewer statements is not compared with the next one: a new or trial
+/// store changes by large shares of itself, and real ones hold millions.
+pub const SMALLEST_COMPARED: u64 = 1000;
+
+/// An older run that the new one is compared with.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PreviousRun {
+    /// The dated folder.
+    pub run_dir: PathBuf,
+    /// How many statements its manifest gives.
+    pub statements: u64,
 }
 
 /// A run that retention passed over.
@@ -166,7 +199,9 @@ fn resolve_ahead(path: &Path) -> Result<PathBuf> {
 ///
 /// Fails when `keep` is zero, the destination lies inside the data directory,
 /// a required store is missing or cannot be backed up, the Oxigraph store holds
-/// no statements and `allow_empty` is not set, or any file operation fails.
+/// no statements and `allow_empty` is not set, or any file operation fails up to
+/// the publishing. A failure to remove old runs is in
+/// [`BackupOutcome::prune_error`], beside the run that was published.
 pub fn backup(request: &BackupRequest) -> Result<BackupOutcome> {
     backup_at(request, chrono::Utc::now())
 }
@@ -253,18 +288,18 @@ pub fn backup_at(
     } else {
         request.keep
     };
-    let (pruned, skipped) = prune(&dest_root, &run_dir, keep).with_context(|| {
-        format!(
-            "the new backup is complete, in {}, but removing old runs failed",
-            run_dir.display()
-        )
-    })?;
-    Ok(BackupOutcome {
+    let mut outcome = BackupOutcome {
         run_dir,
         manifest,
-        pruned,
-        skipped,
-    })
+        pruned: Vec::new(),
+        skipped: Vec::new(),
+        previous: None,
+        prune_error: None,
+    };
+    if let Err(err) = prune(&dest_root, keep, &mut outcome) {
+        outcome.prune_error = Some(format!("{err:#}"));
+    }
+    Ok(outcome)
 }
 
 fn write_run(
@@ -526,37 +561,47 @@ fn countable(run: &Path, made: &Path) -> Result<u64> {
         .ok_or_else(|| anyhow!("its manifest lists no Oxigraph dump"))
 }
 
-/// Removes the runs older than the newest `keep` that hold statements, and
-/// returns them with those it passed over, each oldest first. A run without
+/// Removes the runs older than the newest `keep` that hold statements, and tells
+/// `outcome` which, which it passed over, each oldest first, and which run came
+/// before the new one, also if it then fails to remove one. A run without
 /// statements does not count towards `keep`, so it cannot push out one that has
 /// them. A run that is not whole, or whose manifest cannot be read or does not
 /// tell, does not count either and is never removed, but passed over. The same
-/// holds for a run dated later than `made`, the one just published: after a clock
+/// holds for a run dated later than the one just published: after a clock
 /// that was wrong, such runs would push out the new one and the good ones before
 /// it. A `.partial` folder, which another process may be writing, is not looked at.
-fn prune(root: &Path, made: &Path, keep: usize) -> Result<(Vec<PathBuf>, Vec<SkippedRun>)> {
+fn prune(root: &Path, keep: usize, outcome: &mut BackupOutcome) -> Result<()> {
     let mut with_statements = 0;
     let mut doomed = Vec::new();
-    let mut skipped = Vec::new();
     for run in stamped_dirs(root)?.into_iter().rev() {
-        match countable(&run, made) {
+        let counted = countable(&run, &outcome.run_dir);
+        if let Ok(statements @ 1..) = counted {
+            if outcome.previous.is_none() && run != outcome.run_dir {
+                outcome.previous = Some(PreviousRun {
+                    run_dir: run.clone(),
+                    statements,
+                });
+            }
+        }
+        match counted {
             Ok(_) if with_statements >= keep => doomed.push(run),
             Ok(0) => {}
             Ok(_) => with_statements += 1,
             // Another process may have removed it since the folder was listed.
             Err(_) if matches!(run.try_exists(), Ok(false)) => {}
-            Err(reason) => skipped.push(SkippedRun {
+            Err(reason) => outcome.skipped.push(SkippedRun {
                 run_dir: run,
                 reason: format!("{reason:#}"),
             }),
         }
     }
     doomed.reverse();
-    skipped.reverse();
-    for run in &doomed {
-        fs::remove_dir_all(run).with_context(|| format!("pruning {}", run.display()))?;
+    outcome.skipped.reverse();
+    for run in doomed {
+        fs::remove_dir_all(&run).with_context(|| format!("pruning {}", run.display()))?;
+        outcome.pruned.push(run);
     }
-    Ok((doomed, skipped))
+    Ok(())
 }
 
 /// The newest complete run under `root`.

@@ -24,3 +24,7 @@ Environment=VISIONCLAW_BACKUP_CHECKPOINT_DIR=/mnt/nvme/docker/volumes/visionclaw
 Environment=VISIONCLAW_BACKUP_KEEP=14
 ExecStart=/usr/local/bin/visionclaw-backup backup
 # A non-zero exit marks the unit failed: `systemctl status visionclaw-backup`.
+# Status 10 is a published backup without an optional database that is damaged; the
+# last line of the log names it. To let the unit pass then, and to hear nothing of
+# it, uncomment:
+#SuccessExitStatus=10

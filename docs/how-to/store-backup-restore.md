@@ -64,7 +64,8 @@ ADR-2069). `liveness` and `candidates` are optional: a missing one is recorded i
 `failed_optional`, and the rest of the run is kept.
 A SQLite database that is there and is not copied is named in the output and in the manifest
 (`left_out`): the headset store, and any new one that nobody added to a list yet.
-An optional store that failed does not fail the command: it still exits 0, so read the output.
+With an optional store that is damaged the run is published and old runs are removed as usual, but the command exits with
+[status 10](#exit-status).
 The newest `VISIONCLAW_BACKUP_KEEP` runs that hold statements are kept (default 14). An empty run does not count, so it
 cannot push out a good one; it goes when it is older than all that are kept. A run whose manifest cannot be read does not
 count either, and is never removed. The same holds for a run dated later than the new one, and for a run with a
@@ -72,6 +73,10 @@ file that is missing or not of the size in its manifest. `backup` names each suc
 (the first ten, then how many more) and still exits 0. Look at each before you delete anything: a run dated later can be a
 good one, made by another backup at the same time, and a folder without `manifest.json` can be a run of
 `scripts/backup-sqlite.sh`. Delete by hand only what you know to be of no use.
+
+Put a damaged optional database right soon. Its runs count towards `VISIONCLAW_BACKUP_KEEP`, so after that many runs the last
+good copy of that database is removed. Copy the last run that holds it to another folder first. Delete that copy when it is
+no longer needed: no rotation removes it.
 
 **Never give this tool and `scripts/backup-sqlite.sh` the same destination.** At the end of a run that script keeps the newest
 `KEEP` folders (default 14) whose names begin with `20` and deletes the others, whatever they hold: runs of this tool too, and
@@ -109,6 +114,10 @@ Before you trust a run:
   `checkpoint.json`: `verify` compares files with the manifest, and cannot tell that a store had lost most of its content.
   A store with **no** statements is refused, nothing is published and no old run is removed. If it is meant to be empty,
   `--allow-empty` takes it; the manifest then says `"allow_empty": true`, and that command removes no old runs.
+- **Act on `fewer than half` the first time.** `backup` warns, and still exits 0, if a run holds fewer than half of the
+  statements of the run before it, and names both numbers and that run. The next run is compared with the small one and says
+  nothing. Copy the larger run to another folder before it is removed, and find out what the store lost. Stores of fewer than
+  1,000 statements are not compared: a new or trial store changes that much by itself.
 - **Runs from before 2026-12-29 can be empty.** Older versions took an empty store without a word. `verify` and `restore`
   still accept such a run, with the warning `holds NO statements`.
 - **Look at which run was read.** Given the folder of all runs, `verify` and `restore` take the newest one that
@@ -120,7 +129,19 @@ Before you trust a run:
 - **Without `--checkpoint-dir`, give the tool a copy.** It opens the store for writing and leaves new files
   in it, owned by whoever ran it. A server that runs as another user can then not write its own store.
 
-Every command exits non-zero on failure. `restore` verifies the run first,
+### Exit status
+
+| Status | `backup` |
+|---|---|
+| 0 | The backup is complete. Read the output for warnings all the same. |
+| 1 | It failed and nothing was published. Or, if the last line says so, the new backup is there and only removing old runs failed. |
+| 2 | The command line is wrong. |
+| 10 | The backup is there and can be used, except for an optional database that cannot be read or is damaged. The last line names it and the run. |
+
+systemd marks a unit that ends with 10 as failed, and the timer goes on. `SuccessExitStatus=10` in the unit makes it pass, and then
+nobody is told; the example unit does not set it. `verify` and `restore` exit 0 on such a run and name the missing database.
+
+`verify` and `restore` exit non-zero on failure. `restore` verifies the run first,
 refuses a non-empty target, and checks each restored store against the manifest
 (quad count; SQLite integrity, row counts and content digest) and the provenance graph
 against the dump, statement by statement. Restored `oxigraph/` is a normal Oxigraph store;
@@ -228,15 +249,17 @@ This gives a portable, checked run beside the raw copy.
    ```bash
    TRY="${R:?}/try-1"
    mkdir "${TRY:?}" && cp -a "${R:?}/safe/data" "${TRY:?}/work" &&
-   env -u VISIONCLAW_BACKUP_CHECKPOINT_DIR -u VISIONCLAW_BACKUP_OXIGRAPH_DIR \
-     visionclaw-backup backup --data-dir "${TRY:?}/work" --dest "${TRY:?}/runs" &&
+   { env -u VISIONCLAW_BACKUP_CHECKPOINT_DIR -u VISIONCLAW_BACKUP_OXIGRAPH_DIR \
+     visionclaw-backup backup --data-dir "${TRY:?}/work" --dest "${TRY:?}/runs" || [ $? = 10 ]; } &&
    grep '"quads": [1-9]' "${TRY:?}"/runs/*/manifest.json &&
    visionclaw-backup restore --run "${TRY:?}/runs" --target "${TRY:?}/restored" ||
    { echo "NOT DONE: put it right and set another TRY"; unset TRY; }
    ```
 
    `env -u` leaves out the two variables that would decide where Oxigraph is read from; the tool refuses them here. It stops
-   if the store has no statements. Compare the number with `"triples"` in the newest `checkpoint.json`.
+   if the store has no statements. Status 10 (an optional database is damaged) does not stop it: the output names what the
+   run does not hold, and the whole copy has that file as it was found. Compare the number with `"triples"` in the newest
+   `checkpoint.json`.
 2. Copy `safe` and the `runs` of this try to another machine or disk before you delete any volume.
 
 For regular backups beside a running server, use the one-shot or the unit under

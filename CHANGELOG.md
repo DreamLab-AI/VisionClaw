@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 2026-12-30: the backup tool tells of a damaged optional database and of a sharp drop
+
+- **`visionclaw-backup backup` exits with 10 if an optional database (`liveness`, `candidates`) is there and cannot be copied.** It
+  was 0. The run is published and old runs are removed as before; the last line names the database and the run. **A systemd unit
+  that passed is now marked failed** until the database is put right, or `SuccessExitStatus=10` is set.
+- **A warning if a run holds fewer than half of the statements of the run before it,** with both numbers. The exit status does not
+  change. Runs of fewer than 1,000 statements are not compared with.
+- If old runs cannot be removed, the output of the new run and its warnings are printed before the error.
+
 ### 2026-12-30: the backup tool names the runs it passes over
 
 - `visionclaw-backup backup` prints a warning for each folder of a run that it neither counts nor removes, with the reason: no

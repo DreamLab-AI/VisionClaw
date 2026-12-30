@@ -26,6 +26,7 @@ struct Site {
 /// What a call printed, on both streams, and whether it succeeded.
 struct Said {
     ok: bool,
+    code: Option<i32>,
     text: String,
 }
 
@@ -119,6 +120,7 @@ impl Site {
             .expect("run the tool");
         Said {
             ok: out.status.success(),
+            code: out.status.code(),
             text: [out.stdout, out.stderr]
                 .map(|s| String::from_utf8_lossy(&s).into_owned())
                 .concat(),
@@ -605,4 +607,101 @@ fn a_folder_name_or_manifest_cannot_add_a_line_to_the_output() {
     let lines = said.text.lines().filter(|l| l.starts_with("WARNING"));
     assert_eq!(lines.count(), 2, "{}", said.text);
     assert!(!said.text.contains('\u{1b}'), "{}", said.text);
+}
+
+/// The last line on the error stream comes last in [`Said::text`].
+#[test]
+fn a_damaged_optional_database_has_an_exit_status_of_its_own() {
+    let site = Site::new(5, 5);
+    site.run(&[], &TYPED).passed(&[]);
+    site.age_run("20200101T000000Z", None);
+    let damaged = site.path("data/liveness.sqlite3");
+    fs::write(&damaged, "no database at all, ".repeat(400)).expect("damage");
+    let (dest, data) = (site.path("nas"), site.path("data"));
+    let vars = [(DEST, dest.as_path()), ("DATA_DIR", data.as_path())];
+    let said = site.run(&vars, &["backup", "--keep", "1"]);
+    // Published, and old runs are removed as after any other run.
+    let runs = site.runs();
+    assert_eq!(runs.len(), 1, "{runs:?}");
+    assert_ne!(runs[0], "20200101T000000Z");
+    assert_eq!(said.code, Some(10), "{}", said.text);
+    let last = said.text.lines().last().expect("a line");
+    assert!(
+        last.contains("complete except for liveness.sqlite3") && last.contains(&runs[0]),
+        "{last}"
+    );
+    // What was published can be used, and says what is missing.
+    site.run(&[], &["verify", "--run", "nas"])
+        .passed(&["liveness.sqlite3 is not in this backup"]);
+
+    // One that is not there is no fault, and a wrong command line has another status.
+    fs::remove_file(&damaged).expect("remove");
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    site.run(&vars, &["backup"]).passed(&["absent (optional)"]);
+    let wrong = site.run(&vars, &["backup", "--no-such-option"]);
+    assert_eq!(wrong.code, Some(2), "{}", wrong.text);
+    site.run(&[], &["backup", "--help"])
+        .passed(&["Exit status", "10"]);
+}
+
+#[test]
+fn a_sharp_drop_in_statements_is_told_with_both_numbers() {
+    const DROP: &str = "fewer than half";
+    let site = Site::new(1000, 5);
+    let first = site.run(&[], &TYPED).passed(&[]);
+    assert!(!first.text.contains(DROP), "{}", first.text);
+    // Exactly half is not fewer than half. The older run is the one that is removed.
+    site.age_run("20200101T000000Z", Some(2000));
+    let half = site.run(&[], &TYPED).passed(&[]);
+    assert!(!half.text.contains(DROP), "{}", half.text);
+    site.age_run("20200102T000000Z", Some(2001));
+    site.run(&[], &[&TYPED[..], &["--keep", "1"]].concat())
+        .passed(&[
+            "holds 1000 statements, fewer than half of the 2001",
+            "nas/20200102T000000Z\n",
+            "pruned",
+        ]);
+}
+
+#[test]
+fn a_drop_is_not_told_of_small_stores_and_not_lost_behind_a_damaged_run() {
+    const DROP: &str = "fewer than half";
+    let site = Site::new(5, 5);
+    site.run(&[], &TYPED).passed(&[]);
+    site.age_run("20200101T000000Z", Some(999));
+    let small = site.run(&[], &TYPED).passed(&[]);
+    assert!(!small.text.contains(DROP), "{}", small.text);
+    site.age_run("20200102T000000Z", Some(5000));
+    // Neither an unreadable count nor an empty run is one to compare with.
+    let torn = site.path("nas/20200104T000000Z");
+    fs::create_dir(&torn).expect("mkdir");
+    fs::write(torn.join(MANIFEST_FILE), "{").expect("write");
+    site.run(&[], &TYPED)
+        .passed(&["of the 5000 in", "20200102T000000Z\n"]);
+    site.age_run("20200103T000000Z", Some(0));
+
+    // If old runs cannot be removed, the next run would compare with this small
+    // one: it must be told now.
+    let old = site.path("nas/20200101T000000Z");
+    fs::set_permissions(&old, Permissions::from_mode(0o500)).expect("chmod");
+    // Permissions do not stop root, and then there is no failure to see.
+    let root = fs::write(old.join("probe"), "").is_ok();
+    let said = site.run(&[], &[&TYPED[..], &["--keep", "1"]].concat());
+    fs::set_permissions(&old, Permissions::from_mode(0o700))
+        .or_else(|e| if root { Ok(()) } else { Err(e) })
+        .expect("chmod");
+    let said = said.says(&["of the 5000 in"]);
+    assert_eq!(said.code, Some(if root { 0 } else { 1 }), "{}", said.text);
+}
+
+#[test]
+fn a_folder_name_cannot_add_a_line_to_the_drop_warning() {
+    let site = Site::new(5, 5);
+    site.run(&[], &TYPED).passed(&[]);
+    // The date parser takes white space before a number.
+    site.age_run("2020\n101T000000Z", Some(5000));
+    let said = site
+        .run(&[], &[&TYPED[..], &["--keep", "1"]].concat())
+        .passed(&["of the 5000 in", "nas/2020\\n101T000000Z\n", "pruned"]);
+    assert!(!said.text.contains("2020\n"), "{}", said.text);
 }
