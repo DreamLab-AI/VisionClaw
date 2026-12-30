@@ -145,6 +145,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   one draw and nothing per frame; the headset also does one small pass per physics step while a question is marked.
 - **Loading a run** replaces only what a run of the same method name found. `coanalysis bundle` prints that name and says that
   candidates under another one stay.
+- **Rules and kit of a screen by language models:** `crates/coanalysis/PROTOCOL-MODEL-SCREEN.md` fixes how two models judge the first
+  missing links of each simple method against random pairs, and `coanalysis screen` with `model-caller` lists, asks, collects and
+  scores. It gives a direction only and is not the blind review. It ran once on the corpus, on 30 December 2026 (`crates/coanalysis/results/coanalysis-model-screen-1/model-screen-report.md`). No person judged anything, and nothing is promoted by it.
+- **Rules of the blind review by people:** `crates/coanalysis/PROTOCOL-BLIND-REVIEW.md` is a draft and not registered. Nothing may be
+  prepared under it.
 - **Not done:** blind review by people, and any measurement or trial in a headset.
 
 ### 2026-12-28: after the closing sprint

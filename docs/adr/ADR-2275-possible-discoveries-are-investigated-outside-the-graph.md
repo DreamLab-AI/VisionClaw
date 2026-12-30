@@ -139,3 +139,10 @@ is, who may judge it or what follows from it changed.
 
 Read again at `7ed7f877a` on 29 December 2026, after a second look at rooms: in `candidate_handler.rs` who may be told of a question goes by what is so at
 the end of the look, by the same rule as before. Nothing about what a candidate is, who may judge it or what follows from it changed.
+
+**Review of candidates, 30 December 2026.** Nobody has reviewed anything. A screen by two language models comes first and is
+registered separately (`crates/coanalysis/PROTOCOL-MODEL-SCREEN.md`). It gives none of the verdicts of point 5: it can only order
+what is worth showing to people. The rules for the review by people (`crates/coanalysis/PROTOCOL-BLIND-REVIEW.md`) are a draft and not
+registered. As point 5 asks, verdicts are given alone, on a plain sheet. The answers are finer than the four of point 5:
+"worth pursuing" becomes right without a source, "already known" becomes known elsewhere, and "follows from something else"
+and "two names for one thing" are answers of their own.

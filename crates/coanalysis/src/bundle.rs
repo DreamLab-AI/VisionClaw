@@ -67,6 +67,7 @@
 //! one name, no candidate names either.
 
 mod conflict;
+pub(crate) mod pool;
 mod statement;
 mod step;
 mod unexpected;

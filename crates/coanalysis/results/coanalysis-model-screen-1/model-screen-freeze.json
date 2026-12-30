@@ -1,0 +1,80 @@
+{
+  "question": "coanalysis-model-screen-1",
+  "seed": {
+    "registered": {
+      "commit": "a3291d6750918f1d3bec737119b485e3c6b3673b",
+      "pushed": "2026-12-30T16:04:50Z",
+      "commits": 1
+    },
+    "beacon": {
+      "chain": "52db9ba70e0cc0f6eaf7803dd07447a1f5477735fd3f661792ba94600c84e971",
+      "round": 35288309,
+      "randomness": "fcfc3ba137b6d9f9d8e8ad6a34fc71c52dfca9ceb6c166f77cc651fffd0b2c0e",
+      "signature": "b4d8cc6595a53688a601724076a08e3a47833d7ccdc7ea63eb45f816ce1b52c0ef2c08ab6df1c7004985431d62e7a614"
+    }
+  },
+  "rules": "741a5f1376451f0327a4fa1b30b255b279563aefbbe7be485060e395f32394b0",
+  "code": "393c1522f723e01f87677073831677337062c146c24bb205d2679a6395451cc1",
+  "shared": "d8e6745ed93d3d9ad7bc1f3eaa7e8f265afdcc026569334c2808cedf15b8693d",
+  "toolchain": "rustc 1.99.1 (58cf8f9c3 2026-10-13); binary: rustc; commit-hash: 58cf8f9c35b355199727627d07ae34a4e2846d67; commit-date: 2026-10-13; host: x86_64-unknown-linux-gnu; release: 1.99.1; LLVM version: 23.1.1",
+  "build": "release for x86_64-unknown-linux-gnu; optimisation 3; target features fxsr,sse,sse2; flags none",
+  "maths": "a53227c76b533a6670cfa4752bf077d481ee46e7db27cb250aafb4b7816cfd53",
+  "snapshot": "ec968ec12e304adbfc9d1f05e62572cb6ddeb147bccb37fc8a99332e6739b315",
+  "seen": "5ab2113dfc46c0d95977e1cf670cfaab7c044172edff035a2437e6db0ee90c2d",
+  "prompts": {
+    "full": "9416e022a21c1ea407b8fac43c236cf53312a299f2e89267432a36486ff3ab2d",
+    "reworded": "c81b8d6035b761f711ca7f4e03ff863ad73aca5906c0cdeef94490eafff17f16",
+    "titles": "aa34f88a5e31253b0e365d51f618df3fc4523634c3de710b963edd91651592e3"
+  },
+  "context": {
+    "version": "2.1.358",
+    "models": [
+      "claude-opus-5-6",
+      "claude-sonnet-5-6"
+    ],
+    "flags": [
+      "--safe-mode",
+      "--restricted",
+      "--strict-mcp-config",
+      "--disable-slash-commands",
+      "--no-session-persistence",
+      "--no-chrome",
+      "--effort",
+      "medium",
+      "--output-format",
+      "stream-json",
+      "--verbose",
+      "--include-hook-events",
+      "--tools",
+      "",
+      "--setting-sources",
+      "",
+      "--system-prompt"
+    ],
+    "set": {
+      "CLAUDE_CODE_DISABLE_ATTACHMENTS": "1",
+      "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1",
+      "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+      "CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK": "1",
+      "CLAUDE_CODE_MAX_RETRIES": "0",
+      "DISABLE_AUTOUPDATER": "1"
+    },
+    "passed_on": [
+      "HOME",
+      "HTTPS_PROXY",
+      "HTTP_PROXY",
+      "NO_PROXY",
+      "PATH",
+      "http_proxy",
+      "https_proxy",
+      "no_proxy"
+    ],
+    "folder": "/tmp/reading-room",
+    "shape": "3c2436d3d676da121d6485610c64ebcc8531fcffabe7bffbe7dfcee8d7cff7b8",
+    "timeout_seconds": 300,
+    "tries": 3,
+    "most_failures": 5,
+    "bytes_per_token": 2,
+    "tokens": 713
+  }
+}

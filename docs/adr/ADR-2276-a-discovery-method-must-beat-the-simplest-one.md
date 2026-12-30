@@ -7,8 +7,8 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 7ed7f877a3dad7e9b2fcb383d825f4efdf8f0e9f
-verified_paths: [crates/coanalysis/PROTOCOL.md, crates/coanalysis/results/coanalysis-1/report.md]
+verified_commit: f265f3931af44542715347f1440855d88d79b56a
+verified_paths: [crates/coanalysis/PROTOCOL.md, crates/coanalysis/PROTOCOL-MODEL-SCREEN.md, crates/coanalysis/PROTOCOL-BLIND-REVIEW.md, crates/coanalysis/results/coanalysis-1/report.md]
 relates: [ADR-2147, ADR-2113, ADR-2174, ADR-2204, ADR-2206, ADR-2275, ADR-2277, ADR-2278, ADR-2279]
 owner: jjohare
 review_trigger: "The census is published, the first scored run ends, or the corpus gains links from a new bulk import."
@@ -117,3 +117,30 @@ labels and this record's reading of them are unchanged.
 Read again at `7ed7f877a` on 29 December 2026: one sentence of the note in `PROTOCOL.md` was too broad, and so was the paragraph above. Where the old and the
 new sum differ, the old one held back every part that is not 0, and the total; an overflow did not always change the result, and never was
 less held back. The report, its labels and this record's reading of them are unchanged.
+
+**A screen by language models, and a draft for people, 30 December 2026** (both read at `c5824f25d`). The owner decided that an
+automatic review runs first, small and directional. It is **registered separately**, as `coanalysis-model-screen-1`
+(`crates/coanalysis/PROTOCOL-MODEL-SCREEN.md`): two models of one maker judge the first pairs of SN, KW, TS and NL, matched random
+pairs and recorded links. **It is not the review of point 3**, and it counts for neither point 5 nor point 8. No method,
+candidate or interface is promoted by it, whatever it shows. No method is free of the models' liking for similar texts, so SN,
+KW and TS all carry a mark in place of a label unless they also gain by titles alone. NM is not judged, a departure from point 2. Its kit was
+tried on made-up data only; no list of the corpus exists, and no model was asked about it.
+
+Read again at `fce3eccc7` on 30 December 2026: the rules now withhold every label if both models together accept more than 0.25 of the
+random pairs, in place of a limit for each model. They ask about each repeated pair three times, with the swapped order alone as a gate,
+leave out no pairs beyond those of the recovery test, refuse a seed that a merge brings back, and give the figures of the trials on made-up
+pages. What a label means, the stop rule and every point of this record are unchanged. Still no list of the corpus exists, and no model was
+asked about it.
+
+The rules for a review by people (`crates/coanalysis/PROTOCOL-BLIND-REVIEW.md`) are a **draft and not registered**: nothing may
+be prepared under them. A review of their first text found faults that are now mended in the text; the kit for them must be built anew. They need the
+owner's decisions, and an amendment of point 3, which names a page bootstrap: on lists of 150 pairs that interval is about
+three times too wide in variance. **This record is not amended here.** PROTOCOL.md and the report of `coanalysis-1` are unchanged.
+
+Read again at `a3291d675` on 30 December 2026: the rules of the screen by language models gained the digest of the pairs seen before, as
+their last commit, and were pushed once; six hours later the screen was frozen (`crates/coanalysis/results/coanalysis-model-screen-1/model-screen-freeze.json`).
+No list of this screen had been made when the rules were pushed. The screen then ran once and is complete. Both models passed the gates; SN, KW and
+TS have the label "clears the minimum gain (models only)", without the mark. This orders what may be worth a review by people and nothing else. Nothing of this counts toward points 3, 5 or 8, and no person has judged anything.
+
+Read again at `f265f3931` on 30 December 2026, after the screen was complete: the draft of rules for people gained one dated sentence, that the
+screen's report has published sizes and overlaps of lists of 100. The draft is still not registered, and this record is not amended.

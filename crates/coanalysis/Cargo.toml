@@ -13,6 +13,9 @@ publish = false
 [dependencies]
 # Search for remaining names (PROTOCOL.md section 7.3).
 aho-corasick = "1"
+# The drand beacon that seeds the model screen (PROTOCOL-MODEL-SCREEN.md section 4):
+# it fetches a round and checks its BLS signature. Used by `src/screen/beacon.rs` alone.
+drand_core = { version = "0.0.19", default-features = false }
 # The one corpus parser (ADR-2113). By path only, with no version requirement.
 vault-core = { path = "../vault-core" }
 # Used by `src/inferred.rs` alone, for the structural subclass closure.
@@ -24,7 +27,7 @@ visionclaw-candidate = { path = "../visionclaw-candidate" }
 visionclaw-domain = { path = "../visionclaw-domain" }
 # Seeded generators (PROTOCOL.md section 12). The 0.8 line, already in the
 # lockfile; its integer draws are part of the registered procedure.
-rand = { version = "0.8", default-features = false }
+rand = { version = "0.8", default-features = false, features = ["getrandom"] }
 rand_chacha = "0.3"
 rayon = "1"
 regex = "1"
@@ -36,6 +39,11 @@ sha2 = "0.10"
 tempfile = "3"
 # Folded tokens (PROTOCOL.md section 3).
 unicode-normalization = "0.1"
+# HTTP is used by `coanalysis screen freeze` and `prepare` alone; nothing else in the
+# crate opens a connection, git and the `claude` program aside.
+# One request to GitHub for the time of a push (PROTOCOL-MODEL-SCREEN.md section 4). The
+# client that drand_core uses, with the certificates of the system.
+ureq = { version = "3.3", features = ["json", "platform-verifier"] }
 
 [build-dependencies]
 sha2 = "0.10"

@@ -19,7 +19,8 @@
 //!
 //! Beside the rows, [`Spec::plants`] plants cases for the kinds of candidate that
 //! a rule finds (ADR-2275 (a), (b) and (d)). No row has any, and a vault without
-//! them has the bytes it had before there was the option.
+//! them has the bytes it had before there was the option. [`Spec::withheld`] leaves
+//! drawn links out, for the model screen; the same holds for it.
 //!
 //! # Model
 //!
@@ -259,6 +260,9 @@ pub struct Spec {
     /// Cases planted of each [`PlantKind`] once the vault is drawn; 0 in every
     /// row.
     pub plants: usize,
+    /// Drawn links left out of the vault: missing links that are right, for the
+    /// model screen (`PROTOCOL-MODEL-SCREEN.md` section 11). 0 in every row of section 14.
+    pub withheld: usize,
 }
 
 impl Spec {
@@ -291,6 +295,7 @@ impl Spec {
             community_size: 20,
             topic_size: 50,
             plants: 0,
+            withheld: 0,
         }
     }
 
@@ -399,6 +404,14 @@ impl Spec {
     #[must_use]
     pub fn with_plants(mut self, plants: usize) -> Self {
         self.plants = plants;
+        self
+    }
+
+    /// The same vault with `withheld` of its drawn links left out. The words stay:
+    /// a page that named the other still does.
+    #[must_use]
+    pub fn with_withheld(mut self, withheld: usize) -> Self {
+        self.withheld = withheld;
         self
     }
 
@@ -569,6 +582,27 @@ pub struct Truth {
     pub mentions: Vec<Mention>,
     /// Planted cases, in the order they were planted.
     pub plants: Vec<Plant>,
+    /// Links that were drawn and left out ([`Spec::withheld`]), sorted by `(a, b)`.
+    pub withheld: Vec<LinkTruth>,
+    /// Whether links were drawn within communities, and within topics.
+    pub grouped: [bool; 2],
+}
+
+impl Truth {
+    /// Whether a link between two pages is right in this made-up world: it was
+    /// drawn, recorded or withheld, or the pages share a community or a topic and
+    /// links are drawn within those. Any other missing link is known to be false.
+    #[must_use]
+    pub fn is_right(&self, p: usize, q: usize) -> bool {
+        let ends = (p.min(q), p.max(q));
+        let drawn = |links: &[LinkTruth]| links.binary_search_by_key(&ends, |l| (l.a, l.b)).is_ok();
+        let (a, b) = (&self.pages[p], &self.pages[q]);
+        let [by_community, by_topic] = self.grouped;
+        (by_community && a.community == b.community)
+            || (by_topic && a.topic == b.topic)
+            || drawn(&self.links)
+            || drawn(&self.withheld)
+    }
 }
 
 /// `disjoint-with` is declared only where a plant uses it.
@@ -644,6 +678,13 @@ pub fn write(spec: &Spec, dir: &Path, seeds: &Seeds) -> io::Result<Truth> {
     let purpose = spec.purpose();
     let mut plan = graph::plan(spec, seeds, &purpose);
     let mut mentions = body::mentions(spec, &plan, seeds, &purpose);
+    let withheld = if spec.withheld == 0 {
+        Vec::new()
+    } else {
+        let rng = &mut seeds.indexed(&purpose, graph::stream::WITHHELD);
+        graph::withhold(spec.withheld, rng, &mut plan)
+            .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?
+    };
     let plants = if spec.plants == 0 {
         Vec::new()
     } else {
@@ -665,5 +706,6 @@ pub fn write(spec: &Spec, dir: &Path, seeds: &Seeds) -> io::Result<Truth> {
     body::pages(spec, &plan, &mentions, seeds, &purpose, |title, text| {
         fs::File::create(knowledge.join(format!("{title}.md")))?.write_all(text.as_bytes())
     })?;
-    Ok(plan.truth(mentions, plants))
+    let grouped = [spec.links.community > 0.0, spec.links.topic > 0.0];
+    Ok(plan.truth(mentions, plants, withheld, grouped))
 }

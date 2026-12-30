@@ -57,12 +57,14 @@ pub use freeze::{
     check_synthetic_tests, crates_dir, synthetic_tests_text, Freeze, FreezeError,
     REGISTERED_SNAPSHOT, TOOLCHAIN,
 };
+pub use ledger::screen as screen_log;
 pub use ledger::{
     Folder, Git, Ledger, LedgerError, LogLine, Remote, State, LOG_PATH, PUBLIC_BRANCH,
     PUBLIC_REMOTE, RESULTS_PATH, SYNTHETIC_TESTS_PATH,
 };
 pub use markdown::markdown;
 pub use public::{Outcome, Public};
+pub(crate) use time::{now, seconds, utc};
 
 /// Name of the output directory, and the question of the log (section 12).
 pub const QUESTION: &str = "coanalysis-1";

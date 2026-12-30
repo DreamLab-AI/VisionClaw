@@ -21,6 +21,7 @@ pub(super) mod stream {
     pub(in crate::synth) const FOLLOW_ON: u64 = 3;
     pub(in crate::synth) const TEMPLATES: u64 = 4;
     pub(in crate::synth) const PLANTS: u64 = 5;
+    pub(in crate::synth) const WITHHELD: u64 = 6;
     /// Page `i` takes stream `BODY + i`.
     pub(in crate::synth) const BODY: u64 = 16;
 }
@@ -61,12 +62,20 @@ pub(super) struct Plan {
 }
 
 impl Plan {
-    pub(super) fn truth(self, mentions: Vec<Mention>, plants: Vec<Plant>) -> Truth {
+    pub(super) fn truth(
+        self,
+        mentions: Vec<Mention>,
+        plants: Vec<Plant>,
+        withheld: Vec<LinkTruth>,
+        grouped: [bool; 2],
+    ) -> Truth {
         Truth {
             pages: self.pages.into_iter().map(|p| p.truth).collect(),
             links: self.links,
             mentions,
             plants,
+            withheld,
+            grouped,
         }
     }
 }
@@ -425,4 +434,46 @@ fn relate(rng: &mut ChaCha20Rng, plan: &mut Plan, drawn: &[(usize, usize, Cause)
             cause,
         });
     }
+}
+
+/// Take `count` links out of the plan, drawn from those between two pages that are
+/// no root and not declared the same. Returns them, sorted.
+pub(super) fn withhold(
+    count: usize,
+    rng: &mut ChaCha20Rng,
+    plan: &mut Plan,
+) -> Result<Vec<LinkTruth>, String> {
+    let mut fit: Vec<usize> = (0..plan.links.len())
+        .filter(|&i| {
+            let link = &plan.links[i];
+            let root = |p: usize| plan.pages[p].truth.root;
+            link.relation != "same-as" && !root(link.a) && !root(link.b)
+        })
+        .collect();
+    if fit.len() < count {
+        return Err("the vault has too few links to withhold so many".to_owned());
+    }
+    fit.shuffle(rng);
+    let chosen: HashSet<usize> = fit.into_iter().take(count).collect();
+    let mut withheld = Vec::with_capacity(count);
+    let mut kept = Vec::with_capacity(plan.links.len() - count);
+    for (i, link) in std::mem::take(&mut plan.links).into_iter().enumerate() {
+        if chosen.contains(&i) {
+            withheld.push(link);
+        } else {
+            kept.push(link);
+        }
+    }
+    plan.links = kept;
+    for link in &withheld {
+        for (from, to) in [(link.a, link.b), (link.b, link.a)] {
+            let page = &mut plan.pages[from];
+            page.degree -= 1;
+            page.relations.retain(|_, targets| {
+                targets.retain(|&target| target != to);
+                !targets.is_empty()
+            });
+        }
+    }
+    Ok(withheld)
 }
