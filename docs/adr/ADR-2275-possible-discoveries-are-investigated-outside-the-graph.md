@@ -139,3 +139,9 @@ is, who may judge it or what follows from it changed.
 
 Read again at `7ed7f877a` on 29 December 2026, after a second look at rooms: in `candidate_handler.rs` who may be told of a question goes by what is so at
 the end of the look, by the same rule as before. Nothing about what a candidate is, who may judge it or what follows from it changed.
+
+**Blind review, 30 December 2026.** Its rules and kit are written (`crates/coanalysis/PROTOCOL-BLIND-REVIEW.md`). No list exists and
+nobody has reviewed anything. As point 5 asks, verdicts are given alone, on a plain sheet: one file for each reviewer, that works
+without a network. Its answers are finer than the four verdicts of point 5: "worth pursuing" becomes right without a source,
+"already known" becomes known elsewhere, and "follows from something else" and "two names for one thing" are answers of their own.
+A change of mind is kept beside the first answer, which alone counts.

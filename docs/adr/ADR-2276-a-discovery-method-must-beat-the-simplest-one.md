@@ -7,8 +7,8 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 7ed7f877a3dad7e9b2fcb383d825f4efdf8f0e9f
-verified_paths: [crates/coanalysis/PROTOCOL.md, crates/coanalysis/results/coanalysis-1/report.md]
+verified_commit: 196987e716e60e7fe2b5cd36fdaa2734560ff9ff
+verified_paths: [crates/coanalysis/PROTOCOL.md, crates/coanalysis/PROTOCOL-BLIND-REVIEW.md, crates/coanalysis/results/coanalysis-1/report.md]
 relates: [ADR-2147, ADR-2113, ADR-2174, ADR-2204, ADR-2206, ADR-2275, ADR-2277, ADR-2278, ADR-2279]
 owner: jjohare
 review_trigger: "The census is published, the first scored run ends, or the corpus gains links from a new bulk import."
@@ -117,3 +117,11 @@ labels and this record's reading of them are unchanged.
 Read again at `7ed7f877a` on 29 December 2026: one sentence of the note in `PROTOCOL.md` was too broad, and so was the paragraph above. Where the old and the
 new sum differ, the old one held back every part that is not 0, and the total; an overflow did not always change the result, and never was
 less held back. The report, its labels and this record's reading of them are unchanged.
+
+**Rules of the blind review, 30 December 2026** (`crates/coanalysis/PROTOCOL-BLIND-REVIEW.md`, read at `196987e71`). The rules for
+the blind review of missing links, kind (c), are written, with a kit in `crates/coanalysis/src/review/` that was tried on made-up
+data only. No list exists, and nobody has reviewed anything. Six decisions in the rules are the owner's, and nothing real can
+start without them. The review compares the five simple methods with each other and with random pairs, so no method can pass
+point 3 in it: it finds which one sets the bar. It needs a tie-break and takes the conservative one of point 8. Pairs that follow
+from recorded links by the rules of `PROTOCOL.md` 4.3 are left out beforehand and not reported as D2; reviewers can still judge a pair to be D2.
+D5 is not judged. PROTOCOL.md and the report of `coanalysis-1` are unchanged.
