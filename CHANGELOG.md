@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### 2026-12-30: `vault` no longer shows the addresses of the relay and the forum
+### 2026-12-30: `vault` and the server's log no longer show the full addresses of the relay and the forum
 
 - **`vault`: help, errors, success messages and the log name the setting instead** (`--relay` or `VAULT_RELAY_URL`, `--forum-api` or
   `FORUM_API_URL`), because an address can carry a password or a key. The reason stays, and an address in the words of a relay is
@@ -17,6 +17,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   It names the setting now. Words that the forum itself sends can still stand in it.
   **Proposals already published are not changed.** If your forum address held a password or a key, look at your proposals since
   26 December 2026 whose page check says `INVALID`. If it stands there, change that password or key.
+- **The server's log shows the scheme, host and port of `FORUM_RELAY_URL` and `FORUM_API_URL` and no more**, also where a library's
+  error repeats the address. The canary tap logs `CANARY_TAP_RELAY_URL` in the same way. An address that cannot be read is not
+  shown. Logs already written are not changed.
+- **Not covered: the reasons of cases.** The server still keeps the full forum address in the reason of a case that the forum could
+  not confirm, in its database and in the answer of `GET /api/broker/cases/lifecycle`.
 - **The field `relay` is gone from the output of `vault --json propose` and `vault --json panel publish`.** Nothing in this
   repository reads it. A script of yours that does must take the relay from the setting it gave.
 
