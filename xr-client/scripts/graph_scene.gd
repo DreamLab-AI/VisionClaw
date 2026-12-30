@@ -261,6 +261,8 @@ const HIGHLIGHT_MAX: int = 16
 const HIGHLIGHT_RADIUS_M: float = 0.022
 const HIGHLIGHT_COLOUR := Color(1.0, 0.85, 0.35)
 const SELECTION_LABEL_LIFT_M: float = 0.06
+# Optional local snapshot of the single-node trial, keyed by public ontology page.
+var _phrase_by_page: Dictionary = {}
 
 ## One squeeze of a trigger or grip, with hysteresis. `edge` is true only on the frame
 ## it begins. A squeeze held through a tracking dropout ends, and does not begin again
@@ -666,7 +668,7 @@ func select_volume_node(vid: StringName, conn_id: StringName, node_id: int, extr
 		label = "#%d" % node_id
 	var vname: String = str(VOLUME_BINDINGS.get(vid, {}).get("name", String(vid)))
 	if _selection_label != null:
-		_selection_label.text = "%s · %s" % [vname, label]
+		_selection_label.text = _trial_phrase(vid, label)
 	if hud != null and hud.has_method("set_selection_info"):
 		hud.set_selection_info(vname, label)
 	_write_selection_highlight()
@@ -740,6 +742,7 @@ func _ensure_highlight_nodes() -> void:
 	_selection_label.outline_size = 8
 	_selection_label.modulate = HIGHLIGHT_COLOUR
 	_selection_label.no_depth_test = true
+	_selection_label.vertical_alignment = VERTICAL_ALIGNMENT_TOP
 	_selection_label.visible = false
 	_selection_label.add_to_group(TextBatch.GROUP)
 	add_child(_selection_label)
@@ -767,8 +770,8 @@ func _update_highlight_marks() -> void:
 		var p: Vector3 = v.world_from_content(conn.node_position(_hl_node[i]))
 		mm.set_instance_transform(i, Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * _mark_scale(_hl_vol[i])), p))
 		if i == 0:
-			_selection_label.position = p + Vector3.UP * (_node_radius(_hl_vol[i]) + SELECTION_LABEL_LIFT_M * 0.5)
-			_selection_label.visible = true
+			_selection_label.position = p + Vector3.DOWN * (_node_radius(_hl_vol[i]) + SELECTION_LABEL_LIFT_M)
+			_selection_label.visible = not _selection_label.text.is_empty()
 
 
 # A connection's wire ids are only valid within one generation: a new topology
@@ -1042,6 +1045,9 @@ var _selection_dirty: bool = true
 # frame so it tracks the wand. Written by _begin_grab / _drive_grab / _end_grab.
 var _grab_id: Array[int] = [-1, -1]
 var _grab_vol: Array[StringName] = [&"", &""]
+const GRAB_MIN_M := 0.2
+# A push that outlasts a grab must not turn into flight on trigger release.
+var _depth_input: Array[bool] = [false, false]
 var _grab_dist: Array[float] = [1.0, 1.0]
 # The node's offset from the hand's aim axis, in the hand's own frame (x, y; z is the
 # depth, kept in _grab_dist). The Rust tube catches a node up to 5 cm off the axis;
@@ -1453,7 +1459,31 @@ func _stay_near_the_cache() -> void:
 	print("GraphScene: main thread %s" % (("kept on CPUs %s" % str(_own_cpus)) if not _own_cpus.is_empty() else "may run on any CPU"))
 
 
+func _load_trial_phrases() -> void:
+	var path := OS.get_environment("XR_ONTOLOGY_PHRASES")
+	if path.is_empty():
+		return
+	var file := FileAccess.open(path, FileAccess.READ)
+	if file == null:
+		push_warning("Ontology phrase snapshot unavailable")
+		return
+	var parsed: Variant = JSON.parse_string(file.get_as_text())
+	if parsed is not Dictionary:
+		push_warning("Invalid ontology phrase snapshot")
+		return
+	_phrase_by_page = parsed
+	print("GraphScene: %d ontology phrase suggestions" % _phrase_by_page.size())
+
+
+func _trial_phrase(vid: StringName, label: String) -> String:
+	if vid != &"ontology" or _phrase_by_page.is_empty():
+		return ""
+	var phrase: Variant = _phrase_by_page.get(_slugify(label), "")
+	return phrase if phrase is String else ""
+
+
 func _ready() -> void:
+	_load_trial_phrases()
 	# The flat fallback camera is only for non-XR (desktop diagnostic / no-HMD
 	# fallback). In an XR session the XRCamera3D must drive both eyes, so release
 	# the flat camera's `current` flag to avoid it stealing the viewport.
@@ -4259,6 +4289,8 @@ func _fly(delta: float) -> float:
 		if not _hand_tracked(controller) or (stick and controller == right_controller):
 			continue
 		var v: Vector2 = controller.get_vector2("primary").limit_length(1.0)  # a corner is no faster
+		if _axis_for_grab(_hand_of(controller), v):
+			continue
 		if v.length() > move.length():
 			move = v
 	if move.length() < LOCOMOTION_DEADZONE:
@@ -4978,6 +5010,7 @@ func _update_interaction(delta: float = 0.0) -> void:
 			_end_grab(hand)
 		else:
 			_grab_lost[hand] = 0.0
+			_adjust_grab_depth(hand, held_ctrl.get_vector2("primary"), delta)
 			_drive_grab(hand, held_ctrl.global_position, -held_ctrl.global_transform.basis.z,
 					held_ctrl.global_transform.basis, delta)
 
@@ -5221,13 +5254,13 @@ func _begin_grab(hand: int, vid: StringName, node_id: int, hand_pos: Vector3, ha
 	# Remember how far along the ray the node was so the drag preserves depth.
 	var node_world: Vector3 = _content_xf(vid) * pos
 	var furthest: float = RoomSize.hold_reach(_room_corner())
-	_grab_dist[hand] = clampf(hand_pos.distance_to(node_world), 0.2, furthest)
+	_grab_dist[hand] = clampf(hand_pos.distance_to(node_world), GRAB_MIN_M, furthest)
 	_grab_lateral[hand] = Vector3.ZERO
 	if hand_basis is Basis:
 		# The catch offset in the hand's own frame: depth along -Z, lateral in x / y.
 		var local: Vector3 = (hand_basis as Basis).orthonormalized().inverse() * (node_world - hand_pos)
 		_grab_lateral[hand] = Vector3(local.x, local.y, 0.0)
-		_grab_dist[hand] = clampf(-local.z, 0.2, furthest)
+		_grab_dist[hand] = clampf(-local.z, GRAB_MIN_M, furthest)
 	_grab_from[hand] = node_world
 	if hand_basis is Basis:  # where the hand has it now, which a clamped depth moves
 		_grab_from[hand] = hand_pos + (hand_basis as Basis).orthonormalized() \
@@ -5253,6 +5286,24 @@ func _refuse_held_by_another(hand: int, vid: StringName, node_id: int) -> bool:
 			_pulse(_ctrl_at(hand), 0.2, 0.15)
 			return true
 	return false
+
+
+# The primary axis is a pad on Vive and a stick on Touch. Keep the other wand free.
+func _axis_for_grab(hand: int, axis: Vector2) -> bool:
+	var held: bool = _grab_id[hand] != -1
+	if held or axis.length() < LOCOMOTION_DEADZONE:
+		_depth_input[hand] = held and axis.length() >= LOCOMOTION_DEADZONE
+	return held or _depth_input[hand]
+
+
+func _adjust_grab_depth(hand: int, axis: Vector2, delta: float) -> void:
+	if not _axis_for_grab(hand, axis) or _grab_id[hand] == -1 or not _xr_focused or _app_paused:
+		return
+	if absf(axis.y) < LOCOMOTION_DEADZONE or absf(axis.y) < absf(axis.x):
+		return
+	var push := clampf(axis.y, -1.0, 1.0)
+	var speed := RoomSize.flight(_room_width_now(), absf(push))
+	_grab_dist[hand] = clampf(_grab_dist[hand] + push * speed * delta, GRAB_MIN_M, RoomSize.hold_reach(_room_corner()))
 
 
 ## One frame of `hand`'s held node: keeps it at the depth it was grabbed at (rides

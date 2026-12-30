@@ -13,6 +13,7 @@ class FakeClient:
 	extends RefCounted
 	var calls: Array = []
 	var pos: Dictionary = {}
+	var title := ""
 
 	func send_drag_start(id: int, p: Vector3) -> void:
 		calls.append(["start", id, p])
@@ -37,7 +38,7 @@ class FakeClient:
 		return pos.get(id, Vector3.ZERO)
 
 	func label_of(_id: int) -> String:
-		return ""
+		return title
 
 	func of_kind(kind: String) -> Array:
 		var out: Array = []
@@ -809,4 +810,45 @@ func test_taking_the_headset_off_ends_every_hold() -> void:
 	assert_eq(fake.of_kind("end").size(), 2, "and the server is told now")
 	scene._on_worn(true)
 	assert_eq(scene._held_ids(), [], "putting it on again takes nothing up")
+	await _free(scene)
+
+
+func test_pull_and_push_only_change_the_held_hands_depth_until_rest() -> void:
+	var scene: Node3D = await _make_scene()
+	_fake(scene)
+	assert_true(scene._begin_grab(0, &"ontology", 22, Vector3.ZERO))
+	scene._grab_dist[0] = 2.0
+	var other: float = scene._grab_dist[1]
+	scene._adjust_grab_depth(0, Vector2(0.0, -0.01), 0.1)
+	scene._adjust_grab_depth(0, Vector2(0.9, -0.3), 0.1)
+	assert_eq(scene._grab_dist[0], 2.0)
+	scene._adjust_grab_depth(0, Vector2.DOWN, 0.1)
+	assert_gt(scene._grab_dist[0], 2.0, "positive Y pushes away")
+	scene._adjust_grab_depth(0, Vector2.UP, 10.0)
+	assert_eq(scene._grab_dist[0], GraphScene.GRAB_MIN_M, "negative Y pulls toward the wand")
+	assert_eq(scene._grab_dist[1], other)
+	assert_false(scene._axis_for_grab(1, Vector2.UP))
+	scene._end_grab(0)
+	assert_true(scene._axis_for_grab(0, Vector2.UP), "still pressed so no flight")
+	assert_false(scene._axis_for_grab(0, Vector2.ZERO))
+	assert_false(scene._axis_for_grab(0, Vector2.UP))
+	await _free(scene)
+
+
+func test_orange_line_only_shows_an_attributed_ontology_match() -> void:
+	var scene: Node3D = await _make_scene()
+	var caption := "A phrase from another field\n— Source page"
+	scene._phrase_by_page = {"held-page": caption}
+	assert_eq(scene._trial_phrase(&"ontology", "Held Page"), caption)
+	assert_eq(scene._trial_phrase(&"knowledge", "Held Page"), "")
+	assert_eq(scene._trial_phrase(&"codescape", "Held Page"), "")
+	assert_eq(scene._trial_phrase(&"ontology", "Unknown"), "")
+	var client := _fake(scene)
+	client.title = "Held Page"
+	scene.select_volume_node(&"ontology", &"visionclaw", 22)
+	assert_eq(scene._selection_label.text, caption)
+	client.title = "Unknown"
+	scene.select_volume_node(&"ontology", &"visionclaw", 23)
+	assert_false(scene._selection_label.visible)
+	assert_eq(scene._selection_label.text, "")
 	await _free(scene)
