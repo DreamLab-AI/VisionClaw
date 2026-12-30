@@ -20,10 +20,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The server's log shows the scheme, host and port of `FORUM_RELAY_URL` and `FORUM_API_URL` and no more**, also where a library's
   error repeats the address. The canary tap logs `CANARY_TAP_RELAY_URL` in the same way. An address that cannot be read is not
   shown. Logs already written are not changed.
-- **Not covered: the reasons of cases and the state of the forum check.** When the forum could not confirm a case, the full forum
-  address can stand in the reason, which the server and `vault apply` keep in their databases, and so in backups of them. Power
-  users can read it in `GET /api/broker/cases/lifecycle`, also under `forum_confirmation`, and in
-  `GET /api/broker/cases/{id}/history`.
+- **The reasons of cases and the state of the forum check show no more than that either.** When the forum cannot confirm a case, the
+  reason that the server and `vault apply` keep in their databases names the scheme, host and port of the forum or its relay. So do
+  `GET /api/broker/cases/lifecycle`, also under `forum_confirmation`, `GET /api/broker/cases/{id}/history` and the answers about a
+  paired signer. A redirect is named by the origin it leads to. When a case is tried again, and what its state is, did not change.
+  When the words of the forum or its relay repeat the path, user, password or key of their own address, they are left out. The status
+  stays, and so does the relay's prefix, such as `blocked:`. The forum's answer to a receipt, which `vault apply` prints, is cut in
+  the same way. **Not recognised** in such words: a user name or path of fewer than 8 characters, a password or key of fewer than 4,
+  one part of a longer path, and what is written in another way, such as in another letter case, with HTML or `\u` escapes, or
+  escaped more than once.
+  **Reasons already stored are not changed**, and neither are backups of them: they can hold the full address, and Power users can
+  still read them in these two routes. If your forum or relay address held a password or a key, change it.
 - **The field `relay` is gone from the output of `vault --json propose` and `vault --json panel publish`.** Nothing in this
   repository reads it. A script of yours that does must take the relay from the setting it gave.
 
