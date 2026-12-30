@@ -30,7 +30,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use super::calls::{digest, file, Answer, Model, Request};
-use super::flow::{parsed, pretty, read, write};
+use super::flow::{is_private, parsed, pretty, read, write};
 use super::{own, Error};
 
 /// The folder in which every call runs: always the same, always empty, outside every
@@ -649,8 +649,9 @@ struct State {
 ///
 /// # Errors
 /// [`Error::Refused`] if the folder's frozen context is not of this program, or
-/// [`Error::Io`].
+/// [`Error::Io`], also if others than this user may look into the folder.
 pub fn run(folder: &Path, program: &Program, jobs: usize) -> Result<Ran, Error> {
+    is_private(folder)?;
     let context: Context = parsed(&folder.join("context.json"))?;
     if !context.is_of_this_program() {
         return Err(Error::Refused("the frozen context is not of this program"));
@@ -852,11 +853,7 @@ fn one_call(
 
 fn append(path: &Path, line: &Logged) -> Result<(), Error> {
     let io = |e| Error::Io(path.to_path_buf(), e);
-    let mut file = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(path)
-        .map_err(io)?;
+    let mut file = own::file().append(true).open(path).map_err(io)?;
     let text = serde_json::to_string(line).expect("plain data");
     writeln!(file, "{text}").map_err(io)
 }

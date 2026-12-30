@@ -1,8 +1,8 @@
-//! Folders that belong to the user who runs the screen, and to nobody else.
+//! Folders and files that belong to the user who runs the screen, and to nobody else.
 
-use std::fs::DirBuilder;
+use std::fs::{DirBuilder, OpenOptions};
 use std::io::{Error, ErrorKind, Result};
-use std::os::unix::fs::{DirBuilderExt, MetadataExt};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::Path;
 
 /// Make the folder `path` with mode 0700, unless something of that name is there. A link
@@ -12,6 +12,18 @@ pub(super) fn make(path: &Path) -> Result<()> {
         Err(e) if e.kind() == ErrorKind::AlreadyExists => Ok(()),
         done => done,
     }
+}
+
+/// Make the folder `path`, and those it lies in, with mode 0700 where they are missing.
+pub(super) fn make_all(path: &Path) -> Result<()> {
+    DirBuilder::new().recursive(true).mode(0o700).create(path)
+}
+
+/// How a file is opened that has mode 0600 if it is made.
+pub(super) fn file() -> OpenOptions {
+    let mut options = OpenOptions::new();
+    options.create(true).mode(0o600);
+    options
 }
 
 /// The user of this process: the owner of a file that it makes, which has no name.

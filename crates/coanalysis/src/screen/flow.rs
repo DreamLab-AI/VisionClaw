@@ -32,6 +32,7 @@
 //! [`Screen::start`]; `answers/`, `streams/` and the log from the runner.
 
 use std::collections::BTreeMap;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use serde::de::DeserializeOwned;
@@ -45,7 +46,7 @@ use super::freeze::{check_table, ScreenFreeze};
 use super::report;
 use super::runner::{is_breached, log_file, read_log};
 use super::seen::Seen;
-use super::{Error, QUESTION};
+use super::{own, Error, QUESTION};
 use crate::corpus::Snapshot;
 use crate::run::screen_log::{may_go_on, may_list, Line, Log, State, FREEZE, REPORT, RULES, TESTS};
 use crate::run::{FreezeError, Private, REGISTERED_SNAPSHOT, SYNTHETIC_MARK};
@@ -214,13 +215,18 @@ pub struct Screen {
     folder: PathBuf,
 }
 
-/// Write a file, and the folders it lies in.
+/// Write a file, and the folders it lies in, for this user alone.
 pub(super) fn write(path: &Path, text: &str) -> Result<(), Error> {
     let io = |e| Error::Io(path.to_path_buf(), e);
     if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).map_err(io)?;
+        own::make_all(dir).map_err(io)?;
     }
-    std::fs::write(path, text).map_err(io)
+    let mut file = own::file()
+        .write(true)
+        .truncate(true)
+        .open(path)
+        .map_err(io)?;
+    file.write_all(text.as_bytes()).map_err(io)
 }
 
 pub(super) fn read(path: &Path) -> Result<String, Error> {
@@ -325,9 +331,10 @@ impl Screen {
         &self.folder
     }
 
-    /// The folder of the calls. The runner is given this folder alone, so neither may
-    /// hold the other.
+    /// The folder of the calls, made if it is missing. The runner is given this folder
+    /// alone, so neither may hold the other. Nobody but this user may look into it.
     fn calls_folder(&self, calls: &Path) -> Result<PathBuf, Error> {
+        own::make_all(calls).map_err(|e| Error::Io(calls.to_path_buf(), e))?;
         let calls = outside(calls, None)?;
         let private = self.folder.parent().unwrap_or(&self.folder);
         if calls.starts_with(private) || private.starts_with(&calls) {
@@ -335,6 +342,7 @@ impl Screen {
                 "the folder of the calls and the private folder must be apart",
             ));
         }
+        is_private(&calls)?;
         Ok(calls)
     }
 
@@ -703,6 +711,16 @@ pub(super) fn outside(folder: &Path, snapshot: Option<&Path>) -> Result<PathBuf,
     folder
         .canonicalize()
         .map_err(|e| Error::Io(folder.to_path_buf(), e))
+}
+
+/// See that the folder of the calls is of this user alone.
+///
+/// # Errors
+/// [`Error::Io`] with the reason if it is not.
+pub(super) fn is_private(calls: &Path) -> Result<(), Error> {
+    let io = |e| Error::Io(calls.to_path_buf(), e);
+    let folder = calls.canonicalize().map_err(io)?;
+    own::check(&folder, own::user().map_err(io)?).map_err(io)
 }
 
 /// The freeze is on the remote as it is here, its seed holds, the code was not changed
