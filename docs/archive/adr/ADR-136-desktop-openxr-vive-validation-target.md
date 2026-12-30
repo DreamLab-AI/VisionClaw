@@ -18,7 +18,7 @@ gap-close items (M1, M2/COM-18, M3, M4, M6) sit honestly tiered `standalone`
 with three armed canaries (`CANARY-VC-M1-HUD`, `CANARY-VC-COM18-INTERV`,
 `CANARY-VC-M4-RAY`) unfired.
 
-A VIVE Pro on HP-Desktop (lighthouse-tracked, SteamVR OpenXR runtime,
+A VIVE Pro on the test workstation (lighthouse-tracked, SteamVR OpenXR runtime,
 dual Quadro RTX 6000) became available 2026-08-20.
 
 ## Decision
@@ -57,7 +57,7 @@ both eyes, live wand interaction, live physics. Details in PRD-008 §7.4; summar
 
 - **Working stack:** Godot 4.6.1-stable + **Compatibility (OpenGL /
   `gl_compatibility`) renderer** + NVIDIA **580.178.04** (`nvidia-580xx-open-dkms`)
-  + native X11 (XFCE) + SteamVR, on HP-Desktop.
+  + native X11 (XFCE) + SteamVR, on the test workstation.
 - **Hard render constraint discovered:** the RenderingDevice renderers
   (Forward+/Mobile, Vulkan) have a **broken multiview tonemapper** on this
   SteamVR/Linux/NVIDIA stack — null shader variant → **both eyes black**,

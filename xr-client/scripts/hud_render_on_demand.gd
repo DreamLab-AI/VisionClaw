@@ -3,7 +3,7 @@ extends Node
 ## Renders the HUD SubViewport only when its content changes.
 ##
 ## UPDATE_ALWAYS re-rendered the whole 2D canvas every frame: 59 draw calls and
-## about 8 200 triangles on HP-Desktop (perf/benchmark.gd extras), most of the
+## about 8 200 triangles on the test workstation (perf/benchmark.gd extras), most of the
 ## frame's 50-call budget, for a panel that changes a few times a second. Every
 ## CanvasItem in the viewport re-records its commands through `draw` when it
 ## changes (text, theme state under the wand pointer, relayout, show/hide), and

@@ -25,8 +25,9 @@ use serde_json::{json, Value};
 pub const MODEL_ID: &str = "bge-small-en-v1.5";
 /// The locked vector width.
 pub const DIMENSIONS: usize = 384;
-/// Default Xinference endpoint on the LAN.
-pub const DEFAULT_ENDPOINT: &str = "http://192.168.2.132:9997/v1/embeddings";
+/// Default Xinference endpoint: one on this machine. `--embed-endpoint` or
+/// `VAULT_EMBED_ENDPOINT` names another.
+pub const DEFAULT_ENDPOINT: &str = "http://localhost:9997/v1/embeddings";
 
 /// Where `--with-rvdb` writes the portable records, relative to the build output.
 pub const RECORDS_PATH: &str = "data/ontology-corpus.records.jsonl";
@@ -91,7 +92,17 @@ impl Embedder for Xinference {
             .build()
             .post(&self.endpoint)
             .send_json(json!({ "model": MODEL_ID, "input": texts }))
-            .map_err(|e| anyhow::anyhow!("xinference request failed: {e}"))?
+            .map_err(|e| {
+                // Not `{e}`: it repeats the URL, which can carry a password or a key.
+                let why = match e {
+                    ureq::Error::Status(code, _) => format!("status code {code}"),
+                    ureq::Error::Transport(e) => e.kind().to_string(),
+                };
+                anyhow::anyhow!(
+                    "xinference request failed: {why} (set the embedder's address with \
+                     --embed-endpoint or VAULT_EMBED_ENDPOINT)"
+                )
+            })?
             .into_json()
             .map_err(|e| anyhow::anyhow!("xinference response was not json: {e}"))?;
 
@@ -341,5 +352,66 @@ mod tests {
     #[test]
     fn an_empty_scaffold_yields_no_records() {
         assert!(concept_records(&json!({}), &json!({}), "g").is_empty());
+    }
+
+    #[test]
+    fn the_default_endpoint_is_on_this_machine() {
+        assert_eq!(DEFAULT_ENDPOINT, "http://localhost:9997/v1/embeddings");
+        assert_eq!(Xinference::default().endpoint, DEFAULT_ENDPOINT);
+    }
+
+    #[test]
+    fn an_embedder_that_does_not_answer_is_told_with_both_ways_to_name_another() {
+        // A port that was free a moment ago: nothing answers there.
+        let port = std::net::TcpListener::bind("127.0.0.1:0")
+            .and_then(|listener| listener.local_addr())
+            .unwrap()
+            .port();
+        let nobody = Xinference::new(format!("http://user:pass@127.0.0.1:{port}/v1?key=token"));
+        let said = nobody.embed(&["text".to_owned()]).unwrap_err().to_string();
+        for way in ["--embed-endpoint", "VAULT_EMBED_ENDPOINT"] {
+            assert!(said.contains(way), "{said}");
+        }
+        for secret in ["user", "pass", "token"] {
+            assert!(!said.contains(secret), "the error repeats the URL");
+        }
+    }
+
+    #[test]
+    fn an_embedder_that_refuses_is_told_by_its_status_and_without_the_url() {
+        use std::io::{Read as _, Write as _};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            let (mut caller, _) = listener.accept().unwrap();
+            caller
+                .set_read_timeout(Some(std::time::Duration::from_secs(10)))
+                .unwrap();
+            // The whole request, whose body is one JSON object, before the answer.
+            let (mut request, mut part) = (Vec::new(), [0; 1024]);
+            while !request.ends_with(b"}") {
+                let read = caller.read(&mut part).unwrap();
+                assert_ne!(read, 0, "the request ended early");
+                request.extend_from_slice(&part[..read]);
+            }
+            caller
+                .write_all(
+                    b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                )
+                .unwrap();
+        });
+        let refuses = Xinference::new(format!("http://user:pass@127.0.0.1:{port}/v1?key=token"));
+        let said = refuses.embed(&["text".to_owned()]).unwrap_err().to_string();
+        server.join().unwrap();
+        for part in [
+            "status code 401",
+            "--embed-endpoint",
+            "VAULT_EMBED_ENDPOINT",
+        ] {
+            assert!(said.contains(part), "{said}");
+        }
+        for secret in ["user", "pass", "token"] {
+            assert!(!said.contains(secret), "the error repeats the URL");
+        }
     }
 }

@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 2026-12-30: `vault build --with-rvdb` looks for the embedder on this machine
+
+- **The default endpoint is now `http://localhost:9997/v1/embeddings`.** It was an address on a private network. If you relied on it,
+  name your embedder with `--embed-endpoint` or `VAULT_EMBED_ENDPOINT`. Both work as before, and the error names them if the
+  request fails. That error and `vault build --help` no longer repeat the address, which can carry a password or a key.
+- The development nginx no longer serves `/browser/` and `/browser-test`, which led to a file browser that is not part of this
+  repository. `scripts/benchmark_stt_streaming.py` now defaults to `http://localhost:8080`.
+
 ### 2026-12-30: the backup tool names unfinished folders
 
 - **`visionclaw-backup backup` names each `.<stamp>.partial` folder in the destination** in a `WARNING` line, in the same list as the

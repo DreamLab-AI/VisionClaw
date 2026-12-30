@@ -2,7 +2,7 @@ extends Node
 
 ## Keeps the HUD canvas inside a handful of draw calls when it re-renders.
 ##
-## Measured on HP-Desktop (perf/hud_draw_calls.gd, Compatibility renderer): a
+## Measured on the test workstation (perf/hud_draw_calls.gd, Compatibility renderer): a
 ## HUD re-render cost 59-73 draw calls and up to 8 242 primitives. Every
 ## StyleBoxFlat (rounded, anti-aliased, bordered) is emitted as a triangle
 ## polygon, which the GLES3 canvas renderer draws on its own and which splits

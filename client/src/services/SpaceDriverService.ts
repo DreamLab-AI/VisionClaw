@@ -77,9 +77,10 @@ class SpaceDriverService extends EventTarget {
           logger.warn('Not in a secure context. WebHID requires HTTPS or localhost.');
           logger.warn('');
           logger.warn('TO FIX - Choose one option:');
-          logger.warn('1. Access via http://localhost:3000 instead of IP');
-          logger.warn('2. Use HTTPS (https://192.168.0.51:3000)');
-          logger.warn('3. In Chrome: chrome://flags → "Insecure origins treated as secure" → Add http://192.168.0.51:3000');
+          const port = window.location.port ? `:${window.location.port}` : '';
+          logger.warn(`1. On the machine that serves this page, open http://localhost${port}`);
+          logger.warn(`2. Use HTTPS, if this server offers it (https://${window.location.host})`);
+          logger.warn(`3. In Chrome: chrome://flags → "Insecure origins treated as secure" → Add http://${window.location.host}`);
           logger.warn('');
         }
         

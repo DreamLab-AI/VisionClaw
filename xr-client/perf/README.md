@@ -101,7 +101,7 @@ scene applies its caps. The scene also carries the HUD, two controller aim rays 
 avatars; a calibration phase forces a HUD re-render on every page and reserves the worst
 dirty frame as `other_tris` (24 calls, 2 150 triangles), then keeps that page open. Pass is
 the renderer's global worst frame over the run, HUD re-renders included. Measured on
-HP-Desktop (GL window, Godot 4.6.1, 2026-10-07, synthetic graph with 20 000 edges and 32 hulls):
+Test workstation (GL window, Godot 4.6.1, 2026-10-07, synthetic graph with 20 000 edges and 32 hulls):
 
 | Nodes | Cloud rows | Route nodes / sidecar | Flash load | Draw calls | Triangles | p99 | Result |
 |---|---|---|---|---|---|---|---|
