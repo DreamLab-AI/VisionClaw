@@ -1,0 +1,17 @@
+{
+  "cases": 2273,
+  "dropped from Section: fewer than 20 controls": 1,
+  "dropped: already implied": 4416,
+  "dropped: another version": 602,
+  "dropped: names nest": 26,
+  "dropped: only moved to another source": 117,
+  "dropped: the text names it": 35,
+  "new needs between packages of both releases": 7469,
+  "packages in the newer release": 34169,
+  "packages in the older release": 30733,
+  "questions: Halves": 2000,
+  "questions: KnownNeed": 2000,
+  "questions: Main": 2273,
+  "questions: Section": 2272,
+  "questions: Soft": 1119
+}

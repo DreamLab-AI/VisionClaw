@@ -1,0 +1,21 @@
+[package]
+name = "later-links"
+version = "0.1.0"
+edition = "2021"
+description = "Which links appear in the next release of Debian? A test of the co-analysis methods on links that did not exist yet"
+license = "AGPL-3.0-only"
+publish = false
+
+# Standalone, as `coanalysis` is.
+[workspace]
+
+[dependencies]
+# The methods, name folding and intervals of the first run.
+coanalysis = { path = "../coanalysis" }
+rand = { version = "0.8", default-features = false }
+rand_chacha = "0.3"
+rayon = "1"
+regex = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
