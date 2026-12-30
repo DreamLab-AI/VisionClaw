@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 150b8e1538489df7fc77f145c28e8075248cb83a
+verified_commit: c5824f25da031b35ecd3a3e5a1db76d24ce1178f
 verified_paths: [crates/coanalysis/PROTOCOL.md, crates/coanalysis/PROTOCOL-MODEL-SCREEN.md, crates/coanalysis/PROTOCOL-BLIND-REVIEW.md, crates/coanalysis/results/coanalysis-1/report.md]
 relates: [ADR-2147, ADR-2113, ADR-2174, ADR-2204, ADR-2206, ADR-2275, ADR-2277, ADR-2278, ADR-2279]
 owner: jjohare
@@ -118,7 +118,7 @@ Read again at `7ed7f877a` on 29 December 2026: one sentence of the note in `PROT
 new sum differ, the old one held back every part that is not 0, and the total; an overflow did not always change the result, and never was
 less held back. The report, its labels and this record's reading of them are unchanged.
 
-**A screen by language models, and a draft for people, 30 December 2026** (both read at `150b8e153`). The owner decided that an
+**A screen by language models, and a draft for people, 30 December 2026** (both read at `c5824f25d`). The owner decided that an
 automatic review runs first, small and directional. It is **registered separately**, as `coanalysis-model-screen-1`
 (`crates/coanalysis/PROTOCOL-MODEL-SCREEN.md`): two models of one maker judge the first pairs of SN, KW, TS and NL, matched random
 pairs and recorded links. **It is not the review of point 3**, and it counts for neither point 5 nor point 8. No method,
