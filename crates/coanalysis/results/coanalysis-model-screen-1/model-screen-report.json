@@ -1,0 +1,904 @@
+{
+  "models_only": true,
+  "headline": "Directional screen by language models. No person judged anything.",
+  "authors": "The rules, the code and the run are the work of language-model sessions of the same maker as the two models that judge, directed by the owner of the corpus. Those sessions had seen the results of the recovery test. The calls that judge are separate and are given none of that.",
+  "question": "coanalysis-model-screen-1",
+  "synthetic": false,
+  "freeze": {
+    "question": "coanalysis-model-screen-1",
+    "seed": {
+      "registered": {
+        "commit": "a3291d6750918f1d3bec737119b485e3c6b3673b",
+        "pushed": "2026-12-30T16:04:50Z",
+        "commits": 1
+      },
+      "beacon": {
+        "chain": "52db9ba70e0cc0f6eaf7803dd07447a1f5477735fd3f661792ba94600c84e971",
+        "round": 35288309,
+        "randomness": "fcfc3ba137b6d9f9d8e8ad6a34fc71c52dfca9ceb6c166f77cc651fffd0b2c0e",
+        "signature": "b4d8cc6595a53688a601724076a08e3a47833d7ccdc7ea63eb45f816ce1b52c0ef2c08ab6df1c7004985431d62e7a614"
+      }
+    },
+    "rules": "741a5f1376451f0327a4fa1b30b255b279563aefbbe7be485060e395f32394b0",
+    "code": "393c1522f723e01f87677073831677337062c146c24bb205d2679a6395451cc1",
+    "shared": "d8e6745ed93d3d9ad7bc1f3eaa7e8f265afdcc026569334c2808cedf15b8693d",
+    "toolchain": "rustc 1.99.1 (58cf8f9c3 2026-10-13); binary: rustc; commit-hash: 58cf8f9c35b355199727627d07ae34a4e2846d67; commit-date: 2026-10-13; host: x86_64-unknown-linux-gnu; release: 1.99.1; LLVM version: 23.1.1",
+    "build": "release for x86_64-unknown-linux-gnu; optimisation 3; target features fxsr,sse,sse2; flags none",
+    "maths": "a53227c76b533a6670cfa4752bf077d481ee46e7db27cb250aafb4b7816cfd53",
+    "snapshot": "ec968ec12e304adbfc9d1f05e62572cb6ddeb147bccb37fc8a99332e6739b315",
+    "seen": "5ab2113dfc46c0d95977e1cf670cfaab7c044172edff035a2437e6db0ee90c2d",
+    "prompts": {
+      "full": "9416e022a21c1ea407b8fac43c236cf53312a299f2e89267432a36486ff3ab2d",
+      "reworded": "c81b8d6035b761f711ca7f4e03ff863ad73aca5906c0cdeef94490eafff17f16",
+      "titles": "aa34f88a5e31253b0e365d51f618df3fc4523634c3de710b963edd91651592e3"
+    },
+    "context": {
+      "version": "2.1.358",
+      "models": [
+        "claude-opus-5-6",
+        "claude-sonnet-5-6"
+      ],
+      "flags": [
+        "--safe-mode",
+        "--restricted",
+        "--strict-mcp-config",
+        "--disable-slash-commands",
+        "--no-session-persistence",
+        "--no-chrome",
+        "--effort",
+        "medium",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--include-hook-events",
+        "--tools",
+        "",
+        "--setting-sources",
+        "",
+        "--system-prompt"
+      ],
+      "set": {
+        "CLAUDE_CODE_DISABLE_ATTACHMENTS": "1",
+        "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1",
+        "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+        "CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK": "1",
+        "CLAUDE_CODE_MAX_RETRIES": "0",
+        "DISABLE_AUTOUPDATER": "1"
+      },
+      "passed_on": [
+        "HOME",
+        "HTTPS_PROXY",
+        "HTTP_PROXY",
+        "NO_PROXY",
+        "PATH",
+        "http_proxy",
+        "https_proxy",
+        "no_proxy"
+      ],
+      "folder": "/tmp/reading-room",
+      "shape": "3c2436d3d676da121d6485610c64ebcc8531fcffabe7bffbe7dfcee8d7cff7b8",
+      "timeout_seconds": 300,
+      "tries": 3,
+      "most_failures": 5,
+      "bytes_per_token": 2,
+      "tokens": 713
+    }
+  },
+  "freeze_digest": "136f6f9874c37d4b5bd1048b3dad9e78ed1500d05471582fcdb98d8e96b4b4c1",
+  "gates": [
+    {
+      "model": "opus",
+      "known": 0.5,
+      "random": 0.04,
+      "same": 0.9666666666666667,
+      "same_order": 1.0,
+      "unusable": 0.0,
+      "problems": []
+    },
+    {
+      "model": "sonnet",
+      "known": 0.6666666666666666,
+      "random": 0.07,
+      "same": 0.9833333333333333,
+      "same_order": 0.9833333333333333,
+      "unusable": 0.0,
+      "problems": []
+    }
+  ],
+  "joint": {
+    "random": 0.04,
+    "passed": true
+  },
+  "methods": [
+    {
+      "arm": "sn",
+      "label": "clears-the-minimum",
+      "gains": [
+        {
+          "value": 0.431,
+          "lower": 0.287,
+          "upper": 0.575
+        },
+        {
+          "value": 0.402,
+          "lower": 0.252,
+          "upper": 0.552
+        }
+      ],
+      "alone": [
+        [
+          "opus",
+          [
+            {
+              "value": 0.431,
+              "lower": 0.287,
+              "upper": 0.575
+            },
+            {
+              "value": 0.402,
+              "lower": 0.252,
+              "upper": 0.552
+            }
+          ]
+        ],
+        [
+          "sonnet",
+          [
+            {
+              "value": 0.549,
+              "lower": 0.403,
+              "upper": 0.695
+            },
+            {
+              "value": 0.49,
+              "lower": 0.334,
+              "upper": 0.647
+            }
+          ]
+        ]
+      ],
+      "titles": {
+        "value": 0.441,
+        "lower": 0.277,
+        "upper": 0.605
+      },
+      "may_repeat_similarity": false
+    },
+    {
+      "arm": "kw",
+      "label": "clears-the-minimum",
+      "gains": [
+        {
+          "value": 0.843,
+          "lower": 0.764,
+          "upper": 0.922
+        },
+        {
+          "value": 0.814,
+          "lower": 0.727,
+          "upper": 0.9
+        }
+      ],
+      "alone": [
+        [
+          "opus",
+          [
+            {
+              "value": 0.843,
+              "lower": 0.764,
+              "upper": 0.922
+            },
+            {
+              "value": 0.814,
+              "lower": 0.727,
+              "upper": 0.9
+            }
+          ]
+        ],
+        [
+          "sonnet",
+          [
+            {
+              "value": 0.902,
+              "lower": 0.838,
+              "upper": 0.966
+            },
+            {
+              "value": 0.843,
+              "lower": 0.762,
+              "upper": 0.924
+            }
+          ]
+        ]
+      ],
+      "titles": {
+        "value": 0.735,
+        "lower": 0.583,
+        "upper": 0.888
+      },
+      "may_repeat_similarity": false
+    },
+    {
+      "arm": "ts",
+      "label": "clears-the-minimum",
+      "gains": [
+        {
+          "value": 0.667,
+          "lower": 0.483,
+          "upper": 0.85
+        },
+        {
+          "value": 0.637,
+          "lower": 0.45,
+          "upper": 0.824
+        }
+      ],
+      "alone": [
+        [
+          "opus",
+          [
+            {
+              "value": 0.676,
+              "lower": 0.491,
+              "upper": 0.862
+            },
+            {
+              "value": 0.647,
+              "lower": 0.458,
+              "upper": 0.836
+            }
+          ]
+        ],
+        [
+          "sonnet",
+          [
+            {
+              "value": 0.686,
+              "lower": 0.521,
+              "upper": 0.851
+            },
+            {
+              "value": 0.627,
+              "lower": 0.455,
+              "upper": 0.8
+            }
+          ]
+        ]
+      ],
+      "titles": {
+        "value": 0.608,
+        "lower": 0.43,
+        "upper": 0.786
+      },
+      "may_repeat_similarity": false
+    }
+  ],
+  "arms": [
+    {
+      "arm": "sn",
+      "supported": {
+        "yes": 45,
+        "of": 100
+      },
+      "each": [
+        [
+          "opus",
+          {
+            "yes": 45,
+            "of": 100
+          }
+        ],
+        [
+          "sonnet",
+          {
+            "yes": 57,
+            "of": 100
+          }
+        ]
+      ],
+      "titles": {
+        "yes": 53,
+        "of": 100
+      },
+      "cut": [
+        {
+          "yes": 24,
+          "of": 40
+        },
+        {
+          "yes": 21,
+          "of": 60
+        }
+      ],
+      "unusable": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "arm": "kw",
+      "supported": {
+        "yes": 87,
+        "of": 100
+      },
+      "each": [
+        [
+          "opus",
+          {
+            "yes": 87,
+            "of": 100
+          }
+        ],
+        [
+          "sonnet",
+          {
+            "yes": 93,
+            "of": 100
+          }
+        ]
+      ],
+      "titles": {
+        "yes": 83,
+        "of": 100
+      },
+      "cut": [
+        {
+          "yes": 50,
+          "of": 55
+        },
+        {
+          "yes": 37,
+          "of": 45
+        }
+      ],
+      "unusable": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "arm": "ts",
+      "supported": {
+        "yes": 69,
+        "of": 100
+      },
+      "each": [
+        [
+          "opus",
+          {
+            "yes": 70,
+            "of": 100
+          }
+        ],
+        [
+          "sonnet",
+          {
+            "yes": 71,
+            "of": 100
+          }
+        ]
+      ],
+      "titles": {
+        "yes": 70,
+        "of": 100
+      },
+      "cut": [
+        {
+          "yes": 34,
+          "of": 36
+        },
+        {
+          "yes": 35,
+          "of": 64
+        }
+      ],
+      "unusable": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "arm": "nl",
+      "supported": {
+        "yes": 1,
+        "of": 100
+      },
+      "each": [
+        [
+          "opus",
+          {
+            "yes": 1,
+            "of": 100
+          }
+        ],
+        [
+          "sonnet",
+          {
+            "yes": 1,
+            "of": 100
+          }
+        ]
+      ],
+      "titles": {
+        "yes": 8,
+        "of": 100
+      },
+      "cut": [
+        {
+          "yes": 1,
+          "of": 19
+        },
+        {
+          "yes": 0,
+          "of": 81
+        }
+      ],
+      "unusable": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "arm": "random",
+      "supported": {
+        "yes": 4,
+        "of": 100
+      },
+      "each": [
+        [
+          "opus",
+          {
+            "yes": 4,
+            "of": 100
+          }
+        ],
+        [
+          "sonnet",
+          {
+            "yes": 7,
+            "of": 100
+          }
+        ]
+      ],
+      "titles": {
+        "yes": 3,
+        "of": 100
+      },
+      "cut": [
+        {
+          "yes": 2,
+          "of": 67
+        },
+        {
+          "yes": 2,
+          "of": 33
+        }
+      ],
+      "unusable": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "arm": "known-true",
+      "supported": {
+        "yes": 30,
+        "of": 60
+      },
+      "each": [
+        [
+          "opus",
+          {
+            "yes": 30,
+            "of": 60
+          }
+        ],
+        [
+          "sonnet",
+          {
+            "yes": 40,
+            "of": 60
+          }
+        ]
+      ],
+      "titles": {
+        "yes": 37,
+        "of": 60
+      },
+      "cut": [
+        {
+          "yes": 17,
+          "of": 36
+        },
+        {
+          "yes": 13,
+          "of": 24
+        }
+      ],
+      "unusable": [
+        0,
+        0,
+        0
+      ]
+    }
+  ],
+  "repeats": [
+    {
+      "model": "opus",
+      "arm": "sn",
+      "yes": [
+        3,
+        3,
+        3,
+        3
+      ],
+      "pairs": 10
+    },
+    {
+      "model": "opus",
+      "arm": "kw",
+      "yes": [
+        11,
+        11,
+        11,
+        11
+      ],
+      "pairs": "held back"
+    },
+    {
+      "model": "opus",
+      "arm": "ts",
+      "yes": [
+        8,
+        8,
+        8,
+        8
+      ],
+      "pairs": 10
+    },
+    {
+      "model": "opus",
+      "arm": "nl",
+      "yes": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "pairs": 10
+    },
+    {
+      "model": "opus",
+      "arm": "random",
+      "yes": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "pairs": 10
+    },
+    {
+      "model": "opus",
+      "arm": "known-true",
+      "yes": [
+        3,
+        3,
+        3,
+        3
+      ],
+      "pairs": 10
+    },
+    {
+      "model": "sonnet",
+      "arm": "sn",
+      "yes": [
+        6,
+        7,
+        7,
+        6
+      ],
+      "pairs": 10
+    },
+    {
+      "model": "sonnet",
+      "arm": "kw",
+      "yes": [
+        12,
+        12,
+        12,
+        12
+      ],
+      "pairs": "held back"
+    },
+    {
+      "model": "sonnet",
+      "arm": "ts",
+      "yes": [
+        8,
+        8,
+        8,
+        8
+      ],
+      "pairs": 10
+    },
+    {
+      "model": "sonnet",
+      "arm": "nl",
+      "yes": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "pairs": 10
+    },
+    {
+      "model": "sonnet",
+      "arm": "random",
+      "yes": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "pairs": 10
+    },
+    {
+      "model": "sonnet",
+      "arm": "known-true",
+      "yes": [
+        5,
+        5,
+        5,
+        5
+      ],
+      "pairs": 10
+    }
+  ],
+  "slope": [
+    [
+      "random",
+      [
+        {
+          "yes": 1,
+          "of": 50
+        },
+        {
+          "yes": 3,
+          "of": 50
+        }
+      ]
+    ],
+    [
+      "known-true",
+      [
+        {
+          "yes": 13,
+          "of": 30
+        },
+        {
+          "yes": 17,
+          "of": 30
+        }
+      ]
+    ]
+  ],
+  "lists": [
+    {
+      "arm": "sn",
+      "last": 1736,
+      "passed_over": [
+        1631,
+        "<5",
+        "<5",
+        0,
+        0,
+        0
+      ],
+      "shared": [
+        100,
+        0,
+        "<5",
+        "<5",
+        0,
+        0
+      ]
+    },
+    {
+      "arm": "kw",
+      "last": 171,
+      "passed_over": [
+        71,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "shared": [
+        0,
+        100,
+        6,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "arm": "ts",
+      "last": 437,
+      "passed_over": [
+        290,
+        "<5",
+        27,
+        "held back",
+        "<5",
+        0
+      ],
+      "shared": [
+        "<5",
+        6,
+        100,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "arm": "nl",
+      "last": 35324,
+      "passed_over": [
+        33862,
+        "held back",
+        1342,
+        "<5",
+        0,
+        0
+      ],
+      "shared": [
+        "<5",
+        0,
+        0,
+        100,
+        0,
+        0
+      ]
+    },
+    {
+      "arm": "random",
+      "last": "held back",
+      "passed_over": [
+        0,
+        "held back",
+        0,
+        "held back",
+        "held back",
+        0
+      ],
+      "shared": [
+        0,
+        0,
+        0,
+        0,
+        100,
+        0
+      ]
+    },
+    {
+      "arm": "known-true",
+      "last": "held back",
+      "passed_over": [
+        0,
+        0,
+        0,
+        "held back",
+        "held back",
+        0
+      ],
+      "shared": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        60
+      ]
+    }
+  ],
+  "corpus": [
+    9900,
+    3968711
+  ],
+  "shown": [
+    {
+      "arm": "sn",
+      "words": 588.0,
+      "title_words": 2.3,
+      "similarity": 0.337,
+      "cut": 40,
+      "same_domain": 87,
+      "most_on_a_page": 5,
+      "apart": [
+        0.86,
+        0.49,
+        0.53
+      ]
+    },
+    {
+      "arm": "kw",
+      "words": 289.0,
+      "title_words": 2.2,
+      "similarity": 0.37,
+      "cut": 55,
+      "same_domain": 80,
+      "most_on_a_page": "<5",
+      "apart": [
+        0.25,
+        0.48,
+        0.48
+      ]
+    },
+    {
+      "arm": "ts",
+      "words": 218.0,
+      "title_words": 2.4,
+      "similarity": 0.691,
+      "cut": 36,
+      "same_domain": 89,
+      "most_on_a_page": 5,
+      "apart": [
+        0.14,
+        0.36,
+        0.56
+      ]
+    },
+    {
+      "arm": "nl",
+      "words": 547.0,
+      "title_words": 2.2,
+      "similarity": 0.136,
+      "cut": 19,
+      "same_domain": 8,
+      "most_on_a_page": 5,
+      "apart": [
+        0.76,
+        0.65,
+        0.48
+      ]
+    },
+    {
+      "arm": "random",
+      "words": 422.0,
+      "title_words": 2.2,
+      "similarity": 0.111,
+      "cut": 67,
+      "same_domain": 58,
+      "most_on_a_page": "<5",
+      "apart": [
+        0.5,
+        0.52,
+        0.48
+      ]
+    },
+    {
+      "arm": "known-true",
+      "words": 409.0,
+      "title_words": 2.2,
+      "similarity": 0.194,
+      "cut": 36,
+      "same_domain": 35,
+      "most_on_a_page": "<5",
+      "apart": [
+        0.48,
+        0.47,
+        0.49
+      ]
+    }
+  ]
+}
