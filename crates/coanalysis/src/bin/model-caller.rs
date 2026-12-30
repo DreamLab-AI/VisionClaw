@@ -6,13 +6,12 @@
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::time::Duration;
 
 use coanalysis::screen::runner::{run, write_context, Program};
 use coanalysis::screen::HEADLINE;
 
 const USAGE: &str = "\
-usage: model-caller <command> [--claude <program>] [--timeout <seconds>]
+usage: model-caller <command>
 
   probe --out <private dir>
       Ask each model a made-up question with the frozen flags. Write context.json for
@@ -20,9 +19,11 @@ usage: model-caller <command> [--claude <program>] [--timeout <seconds>]
   breach-test
       Ask one made-up question without the flags. It must be seen as a breach.
   run --calls <dir> [--jobs 4]
-      Make every call that has no answer yet. It stops at the first call that was
-      given a tool, note, hook or anything else beyond the request, when the account
-      is at its limit, and after five failures in a row.
+      Make every call that has no answer yet, after one made-up question that shows
+      that the program is as frozen. It stops when the account is at its limit and
+      after five failures in a row; give the command again later. At the first call
+      that was given a tool, note, hook or anything else beyond the request it stops
+      for good, and the screen can only be given up (`coanalysis screen void`).
 ";
 
 type Failure = Box<dyn std::error::Error>;
@@ -45,11 +46,8 @@ fn main() -> Result<ExitCode, Failure> {
         return Err(USAGE.into());
     }
     let command = arguments.remove(0);
-    let path = take(&mut arguments, "--claude")?.unwrap_or_else(|| "claude".into());
-    let timeout = take(&mut arguments, "--timeout")?.map_or(Ok(300), |t| t.parse())?;
     let mut program = Program {
-        path: path.into(),
-        timeout: Duration::from_secs(timeout),
+        path: "claude".into(),
         plain: false,
     };
     let folder = match command.as_str() {

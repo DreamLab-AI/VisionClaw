@@ -16,6 +16,7 @@ use super::draw::{Key, Shown};
 use super::shown::Side;
 use super::Error;
 use crate::hex;
+use crate::names::fold_tokens;
 use crate::seeds::Seeds;
 
 /// The prompt of the full pass and of the second asking.
@@ -24,7 +25,7 @@ pub const FULL: &str = include_str!("prompts/full.txt");
 pub const REWORDED: &str = include_str!("prompts/reworded.txt");
 /// The prompt of the pass by titles.
 pub const TITLES: &str = include_str!("prompts/titles.txt");
-/// Fewest words of a quote.
+/// Fewest words of a quote, folded.
 pub const LEAST_QUOTE: usize = 4;
 
 /// A model that is asked.
@@ -106,10 +107,9 @@ pub fn calls(key: &[Key], seeds: &Seeds) -> Vec<Call> {
     for (at, model) in Model::ALL.into_iter().enumerate() {
         let mut of: Vec<(Pass, usize)> = Vec::new();
         for item in key {
-            of.push((Pass::Full, item.number));
-            if item.arms.iter().any(|arm| arm.has_titles_pass()) {
-                of.push((Pass::Titles, item.number));
-            }
+            // By titles for every arm: pages that share neighbours have similar texts, so
+            // no method is free of the bias that this pass bounds.
+            of.extend([Pass::Full, Pass::Titles].map(|pass| (pass, item.number)));
             if item.repeated {
                 of.extend([Pass::Again, Pass::Reworded].map(|pass| (pass, item.number)));
             }
@@ -262,14 +262,13 @@ struct Titles {
     relation: String,
 }
 
-/// `text` with each run of white space as one space.
-fn squeezed(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
-}
-
+/// Whether the words of `quote` stand in the text shown, in their order and with none
+/// between them. Words are compared as the recovery test folds them
+/// ([`fold_tokens`], `PROTOCOL.md` section 3): marks, white space, capitals, accents,
+/// Unicode forms, plurals and spellings do not count.
 fn is_quote(quote: &str, side: &Side) -> bool {
-    let quote = squeezed(quote);
-    quote.split(' ').count() >= LEAST_QUOTE && squeezed(&side.text).contains(&quote)
+    let (quote, text) = (fold_tokens(quote), fold_tokens(&side.text));
+    quote.len() >= LEAST_QUOTE && text.windows(quote.len()).any(|words| words == quote)
 }
 
 /// Read a reply to a pass about a pair.
@@ -356,6 +355,31 @@ mod tests {
         let titles = r#"{"answer":"yes","relation":"r"}"#;
         assert_eq!(read(titles, Pass::Titles), Reading::Yes);
         assert_eq!(read(titles, Pass::Full), Reading::Malformed);
+    }
+
+    /// A screen must not end because a model writes a quotation mark in another way.
+    #[test]
+    fn a_quote_counts_by_its_words_and_not_by_its_marks() {
+        let mut pair = pair();
+        pair.a.text = "- **Bakers** “feed” yeast,\n- with a naïve bit of sugar first.".into();
+        let read = |a: &str| read(Some(&yes(a, "Sugar feeds the yeast")), Pass::Full, &pair);
+        for good in [
+            "Bakers \"feed\" yeast, with a naïve bit",
+            "bakers feed yeast with a naive bit of sugar",
+            "  Yeast,  with a  ",
+        ] {
+            let of = read(good);
+            let short = fold_tokens(good).len() < LEAST_QUOTE;
+            assert_eq!(of == Reading::Yes, !short, "{good}");
+        }
+        for bad in [
+            "Bakers feed yeast - *** !",
+            "Bakers feed yeast a naive bit",
+            "Bakers always feed yeast with a naive bit",
+            "akers feed yeast with a",
+        ] {
+            assert_eq!(read(bad), Reading::QuoteNotFound, "{bad}");
+        }
     }
 
     #[test]

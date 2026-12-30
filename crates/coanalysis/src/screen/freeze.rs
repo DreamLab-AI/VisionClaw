@@ -7,14 +7,15 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use super::beacon::{self, due, first_round, Beacon, DELAY};
+use super::beacon::{self, first_round, Beacon, DELAY};
 use super::calls::prompt_digests;
 use super::runner::Context;
+use super::seen::Seen;
 use super::synthetic::Row;
 use super::{Error, HEADLINE, QUESTION};
 use crate::hex;
 use crate::run::screen_log::{Registered, RULES, SHARED};
-use crate::run::{crates_dir, utc, Freeze, FreezeError};
+use crate::run::{crates_dir, seconds, Freeze, FreezeError};
 
 /// Where the seed of a real screen comes from.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -27,25 +28,27 @@ pub struct Seed {
 }
 
 impl Seed {
-    /// The round that a commit must use.
-    #[must_use]
-    pub fn round(registered: &Registered) -> u64 {
-        first_round(registered.time + DELAY)
+    /// The round that a commit must use: the first at or after the time that GitHub
+    /// gives for its push, plus [`DELAY`]. So it was not out when the commit was pushed,
+    /// and the time that a commit carries changes nothing.
+    ///
+    /// # Errors
+    /// [`Error::Beacon`] if the time of the push cannot be read.
+    pub fn round(registered: &Registered) -> Result<u64, Error> {
+        let pushed = seconds(&registered.pushed)
+            .ok_or_else(|| Error::Beacon("the time of the push cannot be read".to_owned()))?;
+        Ok(first_round(pushed + DELAY))
     }
 
-    /// Check that the round is the one that the commit fixes, that it came out after
-    /// GitHub had the commit, and that its value is the true one.
+    /// Check that the round is the one that the push fixes, and that its value is the
+    /// true one.
     ///
     /// # Errors
     /// [`Error::Beacon`].
     pub fn check(&self) -> Result<(), Error> {
-        let bad = |why: &str| Err(Error::Beacon(why.to_owned()));
-        if self.beacon.round != Self::round(&self.registered) {
-            return bad("it is not the round that the registering commit fixes");
-        }
-        // Both are UTC in one form, which sorts as text.
-        if utc(due(self.beacon.round)) <= self.registered.pushed {
-            return bad("its value was out before the commit was pushed: commit anew and push");
+        if self.beacon.round != Self::round(&self.registered)? {
+            let why = "it is not the round that the push of the registering commit fixes";
+            return Err(Error::Beacon(why.to_owned()));
         }
         self.beacon.check()
     }
@@ -73,30 +76,13 @@ pub struct ScreenFreeze {
     pub maths: String,
     /// The snapshot digest.
     pub snapshot: String,
-    /// SHA-256 over the pairs that somebody was shown before, sorted, so that the
-    /// list cannot be drawn again with others left out.
+    /// The salted digest of the pairs seen before, which the rules name too
+    /// ([`Seen::digest`]). How many there are is not said: it is a figure of the corpus.
     pub seen: String,
-    /// How many such pairs there are.
-    pub seen_pairs: usize,
     /// SHA-256 of each prompt.
     pub prompts: BTreeMap<String, String>,
     /// The program that asks the models, its flags, and what it gives them.
     pub context: Context,
-}
-
-/// The digest of the pairs seen before, whatever their order.
-#[must_use]
-pub fn seen_digest(seen: &[[String; 2]]) -> String {
-    let mut lines: Vec<String> = seen
-        .iter()
-        .map(|[p, q]| {
-            let pair = if p <= q { [p, q] } else { [q, p] };
-            serde_json::to_string(&pair).expect("two strings") + "\n"
-        })
-        .collect();
-    lines.sort();
-    lines.dedup();
-    hex(&Sha256::digest(lines.concat()))
 }
 
 /// Every file under `path`.
@@ -138,7 +124,7 @@ impl ScreenFreeze {
     /// [`FreezeError`], as for the recovery test.
     pub fn compute(
         snapshot: &str,
-        seen: &[[String; 2]],
+        seen: &Seen,
         context: &Context,
         seed: Option<Seed>,
     ) -> Result<Self, FreezeError> {
@@ -156,8 +142,7 @@ impl ScreenFreeze {
             build: of.build,
             maths: of.maths,
             snapshot: of.snapshot,
-            seen: seen_digest(seen),
-            seen_pairs: seen.len(),
+            seen: seen.digest(),
             prompts: prompt_digests(),
             context: context.clone(),
         })
@@ -245,16 +230,19 @@ pub fn check_table(text: &str, code: &str) -> Result<(), FreezeError> {
 mod tests {
     use super::*;
 
-    fn seed(time: u64, pushed: &str) -> Seed {
+    /// Round 1,000 of the beacon was due at 15:59:24 on 23 August 2023, 6 hours after
+    /// this push.
+    const PUSHED: &str = "2023-08-23T09:59:24Z";
+
+    fn seed() -> Seed {
         let registered = Registered {
             commit: "c".into(),
-            time,
-            pushed: pushed.into(),
+            pushed: PUSHED.into(),
         };
         Seed {
             beacon: Beacon {
                 chain: beacon::CHAIN.into(),
-                round: Seed::round(&registered),
+                round: Seed::round(&registered).unwrap(),
                 randomness: "fe290beca10872ef2fb164d2aa4442de4566183ec51c56ff3cd603d930e54fdd"
                     .into(),
                 signature: "b44679b9a59af2ec876b1a6b1ad52ea9b1615fc3982b19576350f93447cb1125e34\
@@ -266,18 +254,16 @@ mod tests {
     }
 
     #[test]
-    fn the_round_must_be_the_fixed_one_and_younger_than_the_push() {
-        // Round 1,000 was due at 15:59:24 on 23 August 2023.
-        let time = due(1_000) - DELAY;
-        let good = seed(time, "2023-08-23T15:59:23Z");
+    fn the_time_of_the_push_fixes_the_round() {
+        let good = seed();
         assert_eq!(good.beacon.round, 1_000);
         good.check().unwrap();
         let why = |seed: &Seed| seed.check().unwrap_err().to_string();
-        let late = seed(time, "2023-08-23T15:59:24Z");
-        assert!(why(&late).contains("before the commit was pushed"));
-        let mut other = good.clone();
-        other.registered.time += 60;
-        assert!(why(&other).contains("not the round"));
+        let mut later = good.clone();
+        later.registered.pushed = "2023-08-23T10:00:24Z".into();
+        assert!(why(&later).contains("not the round"));
+        later.registered.pushed = "yesterday".into();
+        assert!(why(&later).contains("cannot be read"));
         let mut false_value = good;
         false_value.beacon.randomness.replace_range(..2, "00");
         assert!(why(&false_value).contains("signature"));
@@ -286,19 +272,16 @@ mod tests {
     #[test]
     fn a_change_of_code_context_or_seen_pairs_gives_another_freeze() {
         let context = Context::none();
-        let of = |seen: &[[String; 2]], context: &Context| {
+        let of = |seen: &Seen, context: &Context| {
             ScreenFreeze::compute("one", seen, context, None).unwrap()
         };
-        let freeze = of(&[], &context);
-        let pair = |p: &str, q: &str| [p.to_owned(), q.to_owned()];
-        assert_ne!(freeze.digest(), of(&[pair("a", "b")], &context).digest());
-        assert_eq!(
-            seen_digest(&[pair("b", "a")]),
-            seen_digest(&[pair("a", "b")])
-        );
+        let freeze = of(&Seen::none(), &context);
+        let pair = ["a".to_owned(), "b".to_owned()];
+        let seen = Seen::new([pair], [0; 32]).unwrap();
+        assert_ne!(freeze.digest(), of(&seen, &context).digest());
         let mut newer = context;
         newer.version = "another".into();
-        assert_ne!(freeze.digest(), of(&[], &newer).digest());
+        assert_ne!(freeze.digest(), of(&Seen::none(), &newer).digest());
         let mut changed = freeze.clone();
         changed.code = "x".into();
         assert!(freeze.may_finish(&changed).is_err());

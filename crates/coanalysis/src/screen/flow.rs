@@ -5,10 +5,12 @@
 //!    requests are written.
 //! 3. The bin `model-caller` makes the calls. It is no part of this module.
 //! 4. [`Screen::collect`]: answers are checked and kept.
-//! 5. [`Screen::score`]: once every call has its answer or has failed, `scoring` is
-//!    public, with the digest of all answers; then the report is made.
+//! 5. [`Screen::score`]: once every call has its answer or has failed, the program
+//!    itself makes `scoring` public, with the digest of all answers. Only then is the
+//!    report made, and `complete` is pushed with it.
 //!
-//! [`Screen::give_up`] ends a screen that cannot be finished.
+//! [`Screen::give_up`] ends a screen that cannot be finished. If a report was made, it
+//! is published with that line.
 //!
 //! # What is written
 //!
@@ -21,6 +23,7 @@
 //! | `list.json` | the pairs as shown, in the order of their numbers |
 //! | `key.json` | arms and page ids of each pair |
 //! | `calls.json` | which request is about which pair |
+//! | `started` | that the requests were written, which happens once |
 //! | `answers.jsonl` | every answer taken in |
 //! | `result/private/items.jsonl` | each pair with what each call said |
 //! | `result/public/` | the report |
@@ -38,14 +41,13 @@ use serde_json::json;
 use super::calls::{self, digest, file, Answer, Call, Model, Pass, Reading, Request};
 use super::check::Checks;
 use super::draw::{draw, Counts, Drawn, Key, Plan, Shown, Sizes};
-use super::freeze::{check_table, seen_digest, ScreenFreeze};
-use super::report::{self, Report};
-use super::runner::read_log;
+use super::freeze::{check_table, ScreenFreeze};
+use super::report;
+use super::runner::{is_breached, log_file, read_log};
+use super::seen::Seen;
 use super::{Error, QUESTION};
 use crate::corpus::Snapshot;
-use crate::run::screen_log::{
-    may_go_on, may_list, Line, Log, State, FREEZE, REPORT, RESULTS, TESTS,
-};
+use crate::run::screen_log::{may_go_on, may_list, Line, Log, State, FREEZE, REPORT, RULES, TESTS};
 use crate::run::{FreezeError, Private, REGISTERED_SNAPSHOT, SYNTHETIC_MARK};
 use crate::seeds::Seeds;
 use crate::text::Texts;
@@ -172,7 +174,7 @@ impl Subject {
     ///
     /// # Errors
     /// As [`draw()`].
-    pub fn list(&self, freeze: &ScreenFreeze, seen: &[[String; 2]]) -> Result<Made, Error> {
+    pub fn list(&self, freeze: &ScreenFreeze, seen: &Seen) -> Result<Made, Error> {
         let recovery = if self.synthetic {
             Seeds::rehearsal()
         } else {
@@ -181,7 +183,7 @@ impl Subject {
         let plan = Plan {
             master: freeze.master(),
             recovery,
-            seen,
+            seen: seen.pairs(),
             sizes: self.sizes,
         };
         let drawn = draw(&self.snapshot, &plan)?;
@@ -256,20 +258,38 @@ struct Prepared {
 }
 
 impl Prepared {
-    fn line(&self, state: State) -> Line {
+    fn line(&self, state: State, calls: &str) -> Line {
         let freeze = &self.about.freeze;
         Line {
             list: Some(self.digest.clone()),
+            calls: Some(calls.to_owned()),
             ..Line::new(QUESTION, &freeze.snapshot, &freeze.digest(), state)
         }
     }
 
+    /// The digest that binds the one folder of the calls: its path and every request.
+    fn calls_digest(&self, folder: &Path) -> String {
+        let mut text = format!("{}\n", digest(&folder.to_string_lossy()));
+        for call in &self.calls {
+            let request = Request::new(call.pass, &self.shown[call.pair - 1]).to_json();
+            let model = call.model.id();
+            text.push_str(&format!("{model} {} {}\n", call.name, digest(&request)));
+        }
+        digest(&text)
+    }
+
     /// The log is of the right sort, and the screen may go on.
-    fn may_go_on(&self, log: &mut Log, answers: Option<&str>) -> Result<(), Error> {
+    fn may_go_on(&self, log: &mut Log, calls: &str, answers: Option<&str>) -> Result<(), Error> {
         self.right_log(log)?;
         let freeze = &self.about.freeze;
-        may_go_on(&log.lines()?, &freeze.digest(), &self.digest, answers)?;
-        let now = ScreenFreeze::compute(&freeze.snapshot, &[], &freeze.context, None)?;
+        may_go_on(
+            &log.lines()?,
+            &freeze.digest(),
+            &self.digest,
+            calls,
+            answers,
+        )?;
+        let now = ScreenFreeze::compute(&freeze.snapshot, &Seen::none(), &freeze.context, None)?;
         Ok(now.may_finish(freeze)?)
     }
 
@@ -343,18 +363,18 @@ impl Screen {
         &self,
         subject: &Subject,
         freeze: &ScreenFreeze,
-        seen: &[[String; 2]],
+        seen: &Seen,
         log: &mut Log,
     ) -> Result<Step, Error> {
         right_log(subject.synthetic, log)?;
         if freeze.snapshot != subject.digest() {
             return Err(FreezeError::Differs("snapshot").into());
         }
-        if freeze.seen != seen_digest(seen) {
+        if freeze.seen != seen.digest() {
             return Err(FreezeError::Differs("list of pairs seen before").into());
         }
         if !subject.synthetic {
-            is_public_freeze(freeze, log)?;
+            is_public_freeze(freeze, seen, log)?;
         }
         if self.folder.exists() {
             return Err(Error::Refused("this folder holds a list already"));
@@ -413,32 +433,41 @@ impl Screen {
         std::fs::rename(&partial, &self.folder).map_err(io)
     }
 
-    /// Write the requests into the folder of the calls, once `asking` is public.
-    /// Returns how many there are.
+    /// Write the requests into the folder of the calls, once `asking` is public with the
+    /// digest of that folder. It happens once, and no other folder is taken after that.
+    /// Returns how many requests there are.
     ///
     /// # Errors
-    /// Any [`Error`].
+    /// [`Error::Refused`] if they were written before, or any other [`Error`].
     pub fn start(&self, calls: &Path, log: &mut Log) -> Result<(Step, usize), Error> {
         let calls = self.calls_folder(calls)?;
         let prepared = self.prepared()?;
         prepared.right_log(log)?;
         let freeze = &prepared.about.freeze;
+        let bound = prepared.calls_digest(&calls);
         let lines = log.lines()?;
         let listed = |l: &Line| l.state == State::Listing && l.freeze == freeze.digest();
         if !lines.iter().any(listed) {
             return Err(Error::Refused("the log does not allow this list"));
         }
         if lines.iter().any(|l| l.state == State::Asking) {
-            prepared.may_go_on(log, None)?;
+            prepared.may_go_on(log, &bound, None)?;
         } else {
             may_list(&lines, &freeze.digest())?;
         }
+        let started = self.folder.join("started");
+        if started.exists() || calls.join("answers").exists() || log_file(&calls).exists() {
+            return Err(Error::Refused(
+                "the requests were written before: models are asked once",
+            ));
+        }
         let count = prepared.calls.len();
-        if !log.on_remote(&prepared.line(State::Asking))? {
+        if !log.on_remote(&prepared.line(State::Asking, &bound))? {
             return Ok((Step::PushFirst(State::Asking), count));
         }
         calls::write_requests(&calls, &prepared.calls, &prepared.shown)?;
         write(&calls.join("context.json"), &pretty(&freeze.context))?;
+        write(&started, &(bound + "\n"))?;
         Ok((Step::Done, count))
     }
 
@@ -467,9 +496,27 @@ impl Screen {
     pub fn collect(&self, calls: &Path, log: &mut Log) -> Result<(usize, usize), Error> {
         let calls = self.calls_folder(calls)?;
         let prepared = self.prepared()?;
-        prepared.may_go_on(log, None)?;
+        prepared.may_go_on(log, &prepared.calls_digest(&calls), None)?;
+        let now = self.checked(&prepared, &calls)?;
+        let lines = now
+            .iter()
+            .map(|kept| serde_json::to_string(kept).expect("strings") + "\n");
+        write(&self.answers(), &lines.collect::<String>())?;
+        Ok((now.len(), prepared.calls.len()))
+    }
+
+    /// Every answer in the folder of the calls, checked against its request, its model,
+    /// the runner's log and what was kept before.
+    fn checked(&self, prepared: &Prepared, calls: &Path) -> Result<Vec<Kept>, Error> {
+        let log = read_log(calls)?;
+        if is_breached(&log) {
+            return Err(Error::Refused(
+                "a call was given more than its request: give the screen up, as \
+                 context-not-clean",
+            ));
+        }
         let mut logged: BTreeMap<(String, String), String> = BTreeMap::new();
-        for line in read_log(&calls)? {
+        for line in log {
             if let Some(answer) = line.answer {
                 if logged.insert((line.model, line.name), answer).is_some() {
                     return Err(Error::Input("a call was answered twice"));
@@ -484,7 +531,7 @@ impl Screen {
         let mut now = Vec::new();
         for call in &prepared.calls {
             let place = (call.model, call.name.clone());
-            let path = file(&calls, "answers", call.model, &call.name);
+            let path = file(calls, "answers", call.model, &call.name);
             let reply = if path.is_file() {
                 let text = read(&path)?;
                 let answer: Answer = serde_json::from_str(&text)
@@ -504,8 +551,10 @@ impl Screen {
                     return Err(Error::Input("an answer differs from the one kept"));
                 }
                 answer.reply
-            } else if let Some(old) = before.get(&place) {
-                old.clone()
+            } else if before.contains_key(&place) {
+                return Err(Error::Input(
+                    "an answer that was kept is gone from the calls",
+                ));
             } else {
                 continue;
             };
@@ -515,22 +564,23 @@ impl Screen {
                 reply,
             });
         }
-        let lines = now
-            .iter()
-            .map(|kept| serde_json::to_string(kept).expect("strings") + "\n");
-        write(&self.answers(), &lines.collect::<String>())?;
-        Ok((now.len(), prepared.calls.len()))
+        Ok(now)
     }
 
-    /// Work out the result, once every call has an answer or has failed, and once
-    /// `scoring` is public with the digest of all answers. The line `complete` and the
-    /// public files are left in the checkout for a person to commit and push.
+    /// Work out the result, once every call has an answer or has failed.
+    ///
+    /// Every answer is first checked again against the folder of the calls. Then the
+    /// line `scoring`, with the digest of all answers, is pushed, and only when the
+    /// remote shows it is anything worked out; `complete` is pushed with the report at
+    /// once. If that push fails, the same command publishes the same report later.
     ///
     /// # Errors
-    /// [`Error::Refused`] while an answer is missing or if there is a result already,
-    /// or any other [`Error`].
-    pub fn score(&self, log: &mut Log) -> Result<(Step, Option<Report>), Error> {
+    /// [`Error::Refused`] while an answer is missing or if the screen is complete, or any
+    /// other [`Error`].
+    pub fn score(&self, calls: &Path, log: &mut Log) -> Result<(), Error> {
+        let calls = self.calls_folder(calls)?;
         let prepared = self.prepared()?;
+        let bound = prepared.calls_digest(&calls);
         let kept = self.kept()?;
         let (all, whole): (Vec<_>, Vec<_>) = (
             prepared.calls.iter().map(|c| (c.model, &c.name)).collect(),
@@ -541,23 +591,48 @@ impl Screen {
                 "calls are still open: there is no result before every call has ended",
             ));
         }
-        let answers = digest(&read(&self.answers())?);
-        prepared.may_go_on(log, Some(&answers))?;
-        let result = self.folder.join("result");
-        if result.exists() {
-            return Err(Error::Refused("this screen was scored already"));
+        if self.checked(&prepared, &calls)? != kept {
+            return Err(Error::Input("the kept answers are not those of the calls"));
         }
+        // The log of calls goes in, so that the raw output can be held against it later.
+        let answers = [read(&self.answers())?, read(&log_file(&calls))?];
+        let answers = digest(&answers.map(|text| digest(&text)).join("\n"));
+        prepared.may_go_on(log, &bound, Some(&answers))?;
         let line = |state| Line {
             answers: Some(answers.clone()),
-            ..prepared.line(state)
+            ..prepared.line(state, &bound)
         };
-        if !log.on_remote(&line(State::Scoring))? {
-            return Ok((Step::PushFirst(State::Scoring), None));
+        if self.result()?.is_none() {
+            log.publish(&line(State::Scoring), &[])?;
+            self.work_out(&prepared, &kept)?;
         }
+        let files = self.result()?.ok_or(Error::Refused("the report is lost"))?;
+        let complete = Line {
+            report: Some(report_digest(&files)),
+            ..line(State::Complete)
+        };
+        Ok(log.publish(&complete, &files)?)
+    }
+
+    /// The public files of the report, by name, if there is one.
+    fn result(&self) -> Result<Option<Vec<(String, String)>>, Error> {
+        let folder = self.folder.join("result");
+        if !folder.exists() {
+            return Ok(None);
+        }
+        let files = ["json", "md"].map(|end| {
+            let name = format!("{REPORT}.{end}");
+            read(&folder.join("public").join(&name)).map(|text| (name, text))
+        });
+        files.into_iter().collect::<Result<_, _>>().map(Some)
+    }
+
+    /// Make the report in the private folder.
+    fn work_out(&self, prepared: &Prepared, kept: &[Kept]) -> Result<(), Error> {
         let readings: Readings = prepared
             .calls
             .iter()
-            .zip(&kept)
+            .zip(kept)
             .map(|(call, kept)| {
                 let pair = &prepared.shown[call.pair - 1];
                 let reading = calls::read(kept.reply.as_deref(), call.pass, pair);
@@ -575,55 +650,54 @@ impl Screen {
             readings: &readings,
         });
         let partial = self.folder.join("result.partial");
-        write(
-            &partial.join("private/items.jsonl"),
-            &items(&prepared.key, &readings),
-        )?;
-        let public = [
-            (format!("{REPORT}.json"), pretty(&report)),
-            (format!("{REPORT}.md"), report.markdown()),
-        ];
-        for (name, text) in &public {
-            write(&partial.join("public").join(name), text)?;
+        for (name, text) in [
+            (
+                "private/items.jsonl".to_owned(),
+                items(&prepared.key, &readings),
+            ),
+            (format!("public/{REPORT}.json"), pretty(&report)),
+            (format!("public/{REPORT}.md"), report.markdown()),
+        ] {
+            write(&partial.join(name), &text)?;
         }
-        std::fs::rename(&partial, &result).map_err(|e| Error::Io(partial.clone(), e))?;
-        for (name, text) in &public {
-            write(&log.root().join(RESULTS).join(name), text)?;
-        }
-        log.on_remote(&line(State::Complete))?;
-        Ok((Step::Done, Some(report)))
+        let result = self.folder.join("result");
+        std::fs::rename(&partial, &result).map_err(|e| Error::Io(partial.clone(), e))
     }
 
-    /// Log that the screen is given up. There is no result then, and no second screen
-    /// of this question.
+    /// Push the line that the screen is given up. There is no second screen of this
+    /// question. If a report was made, it is published with the line.
     ///
     /// # Errors
-    /// [`Error::Refused`] if no model was asked or there is a result.
-    pub fn give_up(&self, why: GivenUp, log: &mut Log) -> Result<Step, Error> {
+    /// [`Error::Refused`] if no screen is open, or if the push fails.
+    pub fn give_up(&self, why: GivenUp, log: &mut Log) -> Result<(), Error> {
         let prepared = self.prepared()?;
         prepared.right_log(log)?;
         // Not `may_go_on`: a list that was changed is one of the reasons.
-        let mut line = prepared.line(State::Void);
-        match log.lines()?.pop() {
-            Some(l) if [State::Asking, State::Scoring].contains(&l.state) => {
-                (line.list, line.answers) = (l.list, l.answers);
-            }
+        let mut line = match log.lines()?.pop() {
+            Some(l) if [State::Asking, State::Scoring].contains(&l.state) => l,
             _ => return Err(Error::Refused("no screen is open")),
-        }
+        };
+        let files = self.result()?.unwrap_or_default();
+        line.state = State::Void;
+        line.time = crate::run::now();
+        line.report = (!files.is_empty()).then(|| report_digest(&files));
         line.reason = Some(why.name().to_owned());
-        Ok(if log.on_remote(&line)? {
-            Step::Done
-        } else {
-            Step::PushFirst(State::Void)
-        })
+        Ok(log.publish(&line, &files)?)
     }
+}
+
+/// SHA-256 of the first of the report's files, which is the JSON.
+fn report_digest(files: &[(String, String)]) -> String {
+    files
+        .first()
+        .map_or_else(String::new, |(_, text)| digest(text))
 }
 
 /// What every call came to.
 pub type Readings = BTreeMap<(Model, Pass, usize), Reading>;
 
 /// The folder, made if it is missing, if it lies outside git and `snapshot`.
-fn outside(folder: &Path, snapshot: Option<&Path>) -> Result<PathBuf, Error> {
+pub(super) fn outside(folder: &Path, snapshot: Option<&Path>) -> Result<PathBuf, Error> {
     Private::open(folder, snapshot)
         .map_err(|_| Error::Refused("a private folder must be outside git and the snapshot"))?;
     folder
@@ -632,8 +706,8 @@ fn outside(folder: &Path, snapshot: Option<&Path>) -> Result<PathBuf, Error> {
 }
 
 /// The freeze is on the remote as it is here, its seed holds, the code was not changed
-/// since, and the table of synthetic tests is of this code.
-fn is_public_freeze(freeze: &ScreenFreeze, log: &mut Log) -> Result<(), Error> {
+/// since, the rules name these seen pairs, and the table of synthetic tests is of this code.
+fn is_public_freeze(freeze: &ScreenFreeze, seen: &Seen, log: &mut Log) -> Result<(), Error> {
     if log.published(FREEZE)?.as_ref() != Some(&freeze.to_json()) {
         let why = "it is not on the remote branch as computed here";
         return Err(FreezeError::Missing(why.into()).into());
@@ -645,6 +719,7 @@ fn is_public_freeze(freeze: &ScreenFreeze, log: &mut Log) -> Result<(), Error> {
     if log.registered()?.as_ref() != Some(&seed.registered) {
         return Err(FreezeError::Differs("registering commit").into());
     }
+    seen.is_named_in(&log.published(RULES)?.unwrap_or_default())?;
     let table = log.published(TESTS)?;
     Ok(check_table(&table.unwrap_or_default(), &freeze.code)?)
 }
@@ -661,18 +736,4 @@ fn items(key: &[Key], readings: &Readings) -> String {
         text.push_str(&format!("{}\n", json!({"pair": item, "said": said})));
     }
     text
-}
-
-/// Read a file of pairs seen before: one JSON list of two page ids per line. An
-/// empty file says that there are none.
-///
-/// # Errors
-/// [`Error::Input`] or [`Error::Io`].
-pub fn read_seen(path: &Path) -> Result<Vec<[String; 2]>, Error> {
-    let bad = |_| Error::Input("a line of the pairs seen before is not a list of two page ids");
-    read(path)?
-        .lines()
-        .filter(|line| !line.trim().is_empty())
-        .map(|line| serde_json::from_str(line).map_err(bad))
-        .collect()
 }

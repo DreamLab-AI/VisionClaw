@@ -1,9 +1,11 @@
 //! The log of the screen by language models (`PROTOCOL-MODEL-SCREEN.md` section 10).
 //! It is a log of its own, on a branch of its own.
 //!
-//! Its lines are not pushed by the program as those of the recovery test are. The
-//! program writes a line into the checkout, a person commits and pushes it, and the
-//! next step goes on only when it reads that line back from the remote. Nothing here
+//! The lines `listing`, `checks-failed` and `asking` are written into the checkout by
+//! the program and pushed by whoever runs it; the next step goes on only when it reads
+//! the line back from the remote. The lines from which a result could be known,
+//! `scoring`, `complete` and `void`, are pushed by the program itself
+//! ([`Log::publish`]), so that no result exists without a public trace. Nothing here
 //! changes the log of the recovery test.
 
 use std::path::{Path, PathBuf};
@@ -84,11 +86,11 @@ impl State {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Registered {
-    /// The last commit on the public branch that changed the rules or the code.
+    /// The last commit on the public branch that changed the rules or the code. It was
+    /// the tip of the push that brought it.
     pub commit: String,
-    /// The time it carries, in seconds since 1970.
-    pub time: u64,
-    /// The time of the push that brought it, UTC, as GitHub gives it.
+    /// The time of that push, UTC, as GitHub gives it. The seed's round follows from
+    /// it; the time that the commit carries counts for nothing.
     pub pushed: String,
 }
 
@@ -110,9 +112,16 @@ pub struct Line {
     /// and its calls, so that none can be exchanged once an answer exists.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub list: Option<String>,
-    /// From `scoring` on: SHA-256 of all the answers.
+    /// From `asking` on: SHA-256 of the path of the one folder of the calls and of every
+    /// request in it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub calls: Option<String>,
+    /// From `scoring` on: SHA-256 of all the answers and of the log of calls.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub answers: Option<String>,
+    /// SHA-256 of the report's JSON file, if one was made.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub report: Option<String>,
     /// For `checks-failed` and `void`: one of a few fixed reasons.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
@@ -129,7 +138,9 @@ impl Line {
             state,
             time: time::now(),
             list: None,
+            calls: None,
             answers: None,
+            report: None,
             reason: None,
         }
     }
@@ -173,11 +184,16 @@ impl Log {
 
     fn git_at(inside: &Path, addresses: &[&str]) -> Result<Self, LedgerError> {
         let git = Git::open(inside, REMOTE, "", BRANCH)?;
-        // As git will use it, with every rewriting of addresses done.
-        let found = git.run(&["remote", "get-url", REMOTE])?;
-        if !addresses.contains(&found.trim_end_matches(".git")) {
-            let why = format!("{REMOTE} is not the public repository at GitHub");
-            return Err(LedgerError::Repository(why));
+        // As git will use them, with every rewriting of addresses done.
+        for which in [
+            &["remote", "get-url", REMOTE][..],
+            &["remote", "get-url", "--push", REMOTE],
+        ] {
+            let found = git.run(which)?;
+            if !addresses.contains(&found.trim_end_matches(".git")) {
+                let why = format!("{REMOTE} is not the public repository at GitHub");
+                return Err(LedgerError::Repository(why));
+            }
         }
         Ok(Self(Place::Git(Box::new(git))))
     }
@@ -218,26 +234,23 @@ impl Log {
     }
 
     /// The commit on the remote branch that last changed the rules or the code, with
-    /// its times. `None` in a rehearsal.
+    /// the time of its push. `None` in a rehearsal.
     ///
     /// # Errors
-    /// If git or GitHub fails, the remote has no rules, or the checkout's rules or code
-    /// are not those of the remote.
+    /// If git or GitHub fails, the remote has no rules, the checkout's rules or code are
+    /// not those of the remote, the branch was ever rewritten or deleted, or the commit
+    /// was not the tip of the push that brought it.
     pub fn registered(&mut self) -> Result<Option<Registered>, LedgerError> {
         let Place::Git(git) = &mut self.0 else {
             return Ok(None);
         };
-        let (commit, time) = registering(git)?;
+        let commit = registering(git)?;
         let answer = pushes(BRANCH).map_err(|e| {
             LedgerError::Repository(format!("GitHub does not say when it was pushed: {e}"))
         })?;
-        let pushed = first_push(&answer, |after| git.is_ancestor(&commit, after))
-            .ok_or_else(|| LedgerError::Repository("GitHub knows no push of it".into()))?;
-        Ok(Some(Registered {
-            commit,
-            time,
-            pushed,
-        }))
+        let pushed = first_push(&answer, &commit, |after| git.is_ancestor(&commit, after))
+            .map_err(|why| LedgerError::Repository(why.into()))?;
+        Ok(Some(Registered { commit, pushed }))
     }
 
     /// The lines that the remote holds.
@@ -270,11 +283,85 @@ impl Log {
         }
         Ok(!self.is_public())
     }
+
+    /// Commit `line`, with `files` (name and text) put into [`RESULTS`], push it, and
+    /// return once the remote shows it. Nothing is done if it shows it already. The
+    /// commit is made on the tip of the remote branch, which the checkout must hold; the
+    /// push is never forced.
+    ///
+    /// # Errors
+    /// If the checkout is not as the remote, or the push does not land. The line may be
+    /// tried again.
+    pub fn publish(&mut self, line: &Line, files: &[(String, String)]) -> Result<(), LedgerError> {
+        if self.lines()?.iter().any(|l| l.says(line)) {
+            return Ok(());
+        }
+        let text = serde_json::to_string(line).expect("a line of strings") + "\n";
+        let git = match &mut self.0 {
+            Place::Folder(root) => {
+                for (name, content) in files {
+                    let path = root.join(RESULTS).join(name);
+                    let dir = path.parent().expect("a file in a folder");
+                    std::fs::create_dir_all(dir).map_err(io(dir))?;
+                    std::fs::write(&path, content).map_err(io(&path))?;
+                }
+                return append(&root.join(LOG), &text);
+            }
+            Place::Git(git) => git,
+        };
+        let refuse = |why: &str| Err(LedgerError::Repository(why.to_owned()));
+        git.same_branch()?;
+        if git.run(&["rev-parse", "HEAD"])? != git.tip {
+            return refuse(
+                "the checkout is not at the tip of the remote branch: pull or push first",
+            );
+        }
+        let path = git.root.join(LOG);
+        let published = git.file_at("HEAD", LOG)?.unwrap_or_default();
+        if std::fs::read_to_string(&path).unwrap_or_default() != published {
+            return refuse("the log here holds what is not on the remote branch");
+        }
+        let scratch = tempfile::tempdir().map_err(io(&std::env::temp_dir()))?;
+        let index = scratch.path().join("index");
+        let index = Some(index.as_path());
+        git.with(&["read-tree", &git.tip], index, None)?;
+        let log = (LOG.to_owned(), published + &text);
+        let files = files
+            .iter()
+            .map(|(name, content)| (format!("{RESULTS}/{name}"), content.clone()))
+            .chain([log]);
+        for (path, content) in files {
+            let blob = git.with(&["hash-object", "-w", "--stdin"], None, Some(&content))?;
+            let entry = format!("100644,{},{path}", blob.trim());
+            git.with(
+                &["update-index", "--add", "--cacheinfo", &entry],
+                index,
+                None,
+            )?;
+        }
+        let tree = git.with(&["write-tree"], index, None)?;
+        let message = format!("{}: {}", line.question, line.state.name());
+        let commit = git.run(&["commit-tree", tree.trim(), "-p", &git.tip, "-m", &message])?;
+        let target = format!("{commit}:refs/heads/{BRANCH}");
+        let sent = git.run(&["push", "--quiet", REMOTE, &target]);
+        // Whatever the answer, what the remote shows decides.
+        git.fetch()?;
+        if !git.is_ancestor(&commit, &git.tip) {
+            sent?;
+            return refuse("the remote took the push and does not show the line");
+        }
+        // The line is public: a checkout that cannot follow is told, and is no error.
+        if let Err(e) = git.run(&["merge", "--quiet", "--ff-only", &commit]) {
+            eprintln!(
+                "coanalysis: the line is on the remote, but the checkout did not follow: {e}"
+            );
+        }
+        Ok(())
+    }
 }
 
-/// The last commit on the remote branch that touches the rules or the code, and the
-/// time it carries.
-fn registering(git: &mut Git) -> Result<(String, u64), LedgerError> {
+/// The last commit on the remote branch that touches the rules or the code.
+fn registering(git: &mut Git) -> Result<String, LedgerError> {
     git.fetch()?;
     if git.file_at(&git.tip, RULES)?.is_none() {
         let why = format!("{RULES} is not on the remote branch");
@@ -294,14 +381,13 @@ fn registering(git: &mut Git) -> Result<(String, u64), LedgerError> {
         let why = "the rules or the code here are not those of the remote branch";
         return Err(LedgerError::Repository(why.into()));
     }
-    let mut last = vec!["log", "-1", "--format=%H %ct", &git.tip, "--"];
+    let mut last = vec!["log", "-1", "--format=%H", &git.tip, "--"];
     last.extend(&paths);
     let found = git.run(&last)?;
-    let time = |(commit, time): (&str, &str)| Some((commit.to_owned(), time.parse().ok()?));
-    found
-        .split_once(' ')
-        .and_then(time)
-        .ok_or_else(|| LedgerError::Repository("no commit has the rules".into()))
+    if found.is_empty() {
+        return Err(LedgerError::Repository("no commit has the rules".into()));
+    }
+    Ok(found)
 }
 
 /// A push as GitHub tells of it.
@@ -309,13 +395,17 @@ fn registering(git: &mut Git) -> Result<(String, u64), LedgerError> {
 struct Push {
     after: String,
     timestamp: String,
+    activity_type: String,
 }
+
+/// Most pushes that one answer of GitHub tells of.
+const MOST_PUSHES: usize = 100;
 
 /// The last hundred pushes to a branch, as GitHub saw them.
 fn pushes(branch: &str) -> Result<Vec<Push>, ureq::Error> {
     ureq::get(ACTIVITY)
         .query("ref", format!("refs/heads/{branch}"))
-        .query("per_page", "100")
+        .query("per_page", MOST_PUSHES.to_string())
         .header("User-Agent", "coanalysis")
         .header("Accept", "application/vnd.github+json")
         .call()?
@@ -323,14 +413,37 @@ fn pushes(branch: &str) -> Result<Vec<Push>, ureq::Error> {
         .read_json()
 }
 
-/// The time of the first push after which the branch held the commit. Times of one
-/// form sort as text.
-fn first_push(pushes: &[Push], holds: impl Fn(&str) -> bool) -> Option<String> {
-    pushes
+/// The time of the first push after which the branch held `commit`. Times of one form
+/// sort as text.
+///
+/// Each push fixes one round of the beacon, so one push must not offer a choice of
+/// commits: the commit must be the tip that the push left, and a branch that was ever
+/// rewritten or deleted is refused, as is one whose history GitHub gives only in part.
+fn first_push(
+    pushes: &[Push],
+    commit: &str,
+    holds: impl Fn(&str) -> bool,
+) -> Result<String, &'static str> {
+    if pushes.len() >= MOST_PUSHES {
+        return Err("the branch was pushed too often for its whole history to be seen");
+    }
+    let rewritten =
+        |push: &Push| ["force_push", "branch_deletion"].contains(&push.activity_type.as_str());
+    if pushes.iter().any(rewritten) {
+        return Err("the branch was rewritten or deleted: no seed is taken from it");
+    }
+    let first = pushes
         .iter()
-        .filter(|push| push.timestamp.ends_with('Z') && holds(&push.after))
-        .map(|push| push.timestamp.clone())
-        .min()
+        .filter(|push| time::seconds(&push.timestamp).is_some() && holds(&push.after))
+        .min_by_key(|push| &push.timestamp)
+        .ok_or("GitHub knows no push of it")?;
+    if first.after != commit {
+        return Err(
+            "the registering commit was not the last commit of its push: commit anew and \
+                    push that commit alone",
+        );
+    }
+    Ok(first.timestamp.clone())
 }
 
 fn parse(text: &str) -> Result<Vec<Line>, LedgerError> {
@@ -376,7 +489,7 @@ pub fn may_list(log: &[Line], freeze: &str) -> Result<(), LedgerError> {
     Err(LedgerError::Forbidden(rule))
 }
 
-/// Whether a screen that began may go on with this very list. With `answers`, the
+/// Whether a screen that began may go on with this very list and folder of calls. With `answers`, the
 /// digest of all of them, it is to be scored: then `scoring` may stand already, for
 /// the same answers.
 ///
@@ -386,6 +499,7 @@ pub fn may_go_on(
     log: &[Line],
     freeze: &str,
     list: &str,
+    calls: &str,
     answers: Option<&str>,
 ) -> Result<(), LedgerError> {
     let rule = match log.last() {
@@ -397,6 +511,9 @@ pub fn may_go_on(
         Some(l) if l.freeze != freeze => "it began under another freeze",
         Some(l) if l.list.as_deref() != Some(list) => {
             "the list, its key, its checks or its calls are not those that were logged"
+        }
+        Some(l) if l.calls.as_deref() != Some(calls) => {
+            "the folder of the calls or its requests are not those that were logged"
         }
         Some(l) if l.state == State::Scoring && l.answers.as_deref() != answers => {
             if answers.is_some() {
@@ -421,6 +538,9 @@ mod tests {
             list: [Asking, Scoring]
                 .contains(&state)
                 .then(|| "list".to_owned()),
+            calls: [Asking, Scoring]
+                .contains(&state)
+                .then(|| "calls".to_owned()),
             answers: (state == Scoring).then(|| "answers".to_owned()),
             ..Line::new("q", "snap", freeze, state)
         };
@@ -452,12 +572,14 @@ mod tests {
     #[test]
     fn only_the_logged_list_and_answers_are_scored() {
         let may = |lines: &[(State, &str)], list, answers| {
-            may_go_on(&log(lines), "now", list, answers).is_ok()
+            may_go_on(&log(lines), "now", list, "calls", answers).is_ok()
         };
         let asked = [(Listing, "now"), (Asking, "now")];
         assert!(may(&asked, "list", None));
         assert!(may(&asked, "list", Some("answers")));
         assert!(!may(&asked, "another", None));
+        let elsewhere = may_go_on(&log(&asked), "now", "list", "another folder", None);
+        assert!(elsewhere.unwrap_err().to_string().contains("folder"));
         assert!(!may(&asked[..1], "list", None));
         assert!(!may(&[(Asking, "old")], "list", None));
         let scoring = [(Asking, "now"), (Scoring, "now")];
@@ -551,12 +673,12 @@ mod tests {
         let Log(Place::Git(mut remote)) = Log::git_at(&here, &[&address]).unwrap() else {
             unreachable!()
         };
-        let first = registering(&mut remote).unwrap().0;
+        let first = registering(&mut remote).unwrap();
         let code = commit(&here, "crates/coanalysis/src/a.rs", "code");
         assert_ne!(first, code);
-        assert_eq!(registering(&mut remote).unwrap().0, code);
+        assert_eq!(registering(&mut remote).unwrap(), code);
         commit(&here, "other", "something else");
-        assert_eq!(registering(&mut remote).unwrap().0, code);
+        assert_eq!(registering(&mut remote).unwrap(), code);
         std::fs::write(here.join(RULES), "changed here only").unwrap();
         assert!(registering(&mut remote).is_err());
         git(&here, &["checkout", "--", "."]);
@@ -570,22 +692,84 @@ mod tests {
         let pushes = pushes("main").unwrap();
         let newest = pushes.first().unwrap();
         assert_eq!(newest.after.len(), 40);
-        assert!(first_push(&pushes, |after| after == newest.after).is_some());
+        assert!(!newest.activity_type.is_empty());
+        assert!(time::seconds(&newest.timestamp).is_some());
+    }
+
+    fn push(after: &str, timestamp: &str) -> Push {
+        Push {
+            after: after.into(),
+            timestamp: timestamp.into(),
+            activity_type: "push".into(),
+        }
     }
 
     #[test]
     fn the_first_push_that_holds_the_commit_counts() {
-        let push = |after: &str, timestamp: &str| Push {
-            after: after.into(),
-            timestamp: timestamp.into(),
-        };
         let pushes = [
             push("c", "2026-12-30T12:00:00Z"),
             push("b", "2026-12-30T09:00:00Z"),
             push("a", "2026-12-29T09:00:00Z"),
         ];
-        let first = first_push(&pushes, |after| after != "a");
-        assert_eq!(first.as_deref(), Some("2026-12-30T09:00:00Z"));
-        assert_eq!(first_push(&pushes, |_| false), None);
+        let first = first_push(&pushes, "b", |after| after != "a");
+        assert_eq!(first, Ok("2026-12-30T09:00:00Z".to_owned()));
+        assert!(first_push(&pushes, "b", |_| false).is_err());
+    }
+
+    /// Several commits in one push, or a branch that is set back to each of them, would
+    /// give several seeds for one round of the beacon.
+    #[test]
+    fn one_push_gives_one_seed() {
+        let one = [push("tip", "2026-12-30T09:00:00Z")];
+        assert!(first_push(&one, "tip", |_| true).is_ok());
+        assert!(first_push(&one, "below-the-tip", |_| true).is_err());
+        for sort in ["force_push", "branch_deletion"] {
+            let mut pushes = vec![
+                push("tip", "2026-12-30T09:00:00Z"),
+                push("old", "2026-12-28T09:00:00Z"),
+            ];
+            pushes[1].activity_type = sort.into();
+            let found = first_push(&pushes, "tip", |after| after == "tip");
+            assert!(found.is_err(), "{sort}");
+        }
+        let many: Vec<Push> = (0..MOST_PUSHES)
+            .map(|_| push("tip", "2026-12-30T09:00:00Z"))
+            .collect();
+        assert!(first_push(&many, "tip", |_| true).is_err(), "cut short");
+    }
+
+    #[test]
+    fn the_program_pushes_a_line_with_its_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let (here, address) = checkout(dir.path());
+        std::fs::create_dir_all(here.join(RESULTS)).unwrap();
+        let mut log = Log::git_at(&here, &[&address]).unwrap();
+        let line = Line::new("q", "snap", "freeze", Scoring);
+        log.publish(&line, &[]).unwrap();
+        assert!(log.on_remote(&line).unwrap());
+        log.publish(&line, &[]).unwrap();
+        assert_eq!(log.lines().unwrap().len(), 1, "once");
+        let done = Line::new("q", "snap", "freeze", Complete);
+        let report = ("report.md".to_owned(), "the report\n".to_owned());
+        log.publish(&done, &[report]).unwrap();
+        let path = format!("{RESULTS}/report.md");
+        assert_eq!(
+            log.published(&path).unwrap().as_deref(),
+            Some("the report\n")
+        );
+        assert!(here.join(&path).is_file(), "the checkout follows");
+        assert!(git(&here, &["status", "--porcelain"]).is_empty());
+
+        // Not from a checkout with a commit or a line of its own.
+        let void = Line::new("q", "snap", "freeze", Void);
+        std::fs::write(here.join(LOG), "").unwrap();
+        assert!(log.publish(&void, &[]).is_err());
+        git(&here, &["checkout", "--", "."]);
+        git(
+            &here,
+            &["commit", "--quiet", "--allow-empty", "-m", "unpushed"],
+        );
+        assert!(log.publish(&void, &[]).is_err());
+        assert_eq!(log.lines().unwrap().len(), 2);
     }
 }

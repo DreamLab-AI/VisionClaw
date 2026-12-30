@@ -4,6 +4,7 @@
 //! worth their time.
 //!
 //! * [`draw`] chooses the pairs and mixes the arms; [`beacon`] gives the seed.
+//! * [`seen`] has the pairs that no arm may hold.
 //! * [`shown`] is all that a model is shown of a page.
 //! * [`check`] looks at what is shown before any model is asked.
 //! * [`calls`] writes one request per call and reads the answers.
@@ -25,6 +26,7 @@ pub mod measure;
 pub mod power;
 pub mod report;
 pub mod runner;
+pub mod seen;
 pub mod shown;
 pub mod synthetic;
 
@@ -42,11 +44,17 @@ pub const QUESTION: &str = "coanalysis-model-screen-1";
 /// What every output of the screen says first.
 pub const HEADLINE: &str = "Directional screen by language models. No person judged anything.";
 
+/// Who made the screen, said at the head of every report and in the rules.
+pub const AUTHORS: &str = "The rules, the code and the run are the work of language-model sessions \
+of the same maker as the two models that judge, directed by the owner of the corpus. Those sessions \
+had seen the results of the recovery test. The calls that judge are separate and are given none of \
+that.";
+
 /// Where a pair of the list comes from (section 3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Arm {
-    /// First by shared neighbours: the main comparison.
+    /// First by shared neighbours: the main comparison, as it reads links only.
     Sn,
     /// First by keyword search.
     Kw,
@@ -87,13 +95,6 @@ impl Arm {
             Self::Random => "random",
             Self::KnownTrue => "known true",
         }
-    }
-
-    /// Whether its pairs are asked about by title alone as well. SN reads links
-    /// only, so the titles have nothing to settle for it.
-    #[must_use]
-    pub fn has_titles_pass(self) -> bool {
-        self != Self::Sn
     }
 }
 

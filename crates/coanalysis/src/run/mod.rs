@@ -64,7 +64,7 @@ pub use ledger::{
 };
 pub use markdown::markdown;
 pub use public::{Outcome, Public};
-pub(crate) use time::{now, utc};
+pub(crate) use time::{now, seconds, utc};
 
 /// Name of the output directory, and the question of the log (section 12).
 pub const QUESTION: &str = "coanalysis-1";

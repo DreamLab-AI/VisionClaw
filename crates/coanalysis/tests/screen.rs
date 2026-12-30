@@ -3,7 +3,6 @@
 
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use coanalysis::run::screen_log::{Log, State, LOG, RESULTS};
 use coanalysis::run::synthetic as vaults;
@@ -12,6 +11,7 @@ use coanalysis::screen::draw::{Key, Shown, Sizes};
 use coanalysis::screen::flow::{GivenUp, Screen, Step, Subject};
 use coanalysis::screen::freeze::ScreenFreeze;
 use coanalysis::screen::runner::{run, Program};
+use coanalysis::screen::seen::Seen;
 use coanalysis::screen::synthetic::Row;
 use coanalysis::screen::{Arm, HEADLINE};
 use coanalysis::synth::Size;
@@ -45,7 +45,7 @@ fn stand_in(dir: &Path, body: &str) -> Program {
     let result = json!({"type":"result","subtype":"success","is_error":false,"num_turns":1,
         "result":"REPLY","modelUsage":{"MODEL":{}},"usage":{"input_tokens":700}});
     let script = format!(
-        "#!/bin/sh\nmodel=$3\ncat > /dev/null\n\
+        "#!/bin/sh\nmodel=$3\nitem=$(cat)\n\
          reply='{{\\\\\"answer\\\\\":\\\\\"no\\\\\",\\\\\"relation\\\\\":\\\\\"\\\\\",\
          \\\\\"quote_a\\\\\":\\\\\"\\\\\",\\\\\"quote_b\\\\\":\\\\\"\\\\\"}}'\n\
          first='{first}'\nresult='{result}'\n{body}\n\
@@ -56,23 +56,51 @@ fn stand_in(dir: &Path, body: &str) -> Program {
     let path = dir.join("stand-in");
     std::fs::write(&path, script).unwrap();
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
-    Program {
-        path,
-        timeout: Duration::from_secs(20),
-        plain: false,
+    Program { path, plain: false }
+}
+
+/// `body` for the calls of the screen alone, and not for the made-up question before.
+fn for_items(body: &str) -> String {
+    format!("case \"$item\" in *'=== PAGE'*) {body} ;; esac")
+}
+
+/// Add `line` to the end of one in every `every` pages.
+fn add_to_pages(folder: &Path, line: &str, every: usize) {
+    let mut files: Vec<PathBuf> = Vec::new();
+    let mut open = vec![folder.to_path_buf()];
+    while let Some(folder) = open.pop() {
+        for entry in std::fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                open.push(path);
+            } else if path.extension().is_some_and(|end| end == "md") {
+                files.push(path);
+            }
+        }
+    }
+    files.sort();
+    for path in files.iter().step_by(every) {
+        let text = std::fs::read_to_string(path).unwrap();
+        std::fs::write(path, format!("{}\n{line}\n", text.trim_end())).unwrap();
     }
 }
 
 impl Bench {
     fn new() -> Self {
+        Self::with(|_| ())
+    }
+
+    fn with(change: impl Fn(&Path)) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let vault = dir.path().join("vault");
         vaults::write(&Row::Better.spec(Size::Small), &vault).unwrap();
+        change(&vault);
         let subject = Subject::rehearsal(&vault, sizes()).unwrap();
         let screen = Screen::open(&dir.path().join("private"), Some(&vault)).unwrap();
         let program = stand_in(dir.path(), "");
         let (context, _) = program.probe().unwrap();
-        let freeze = ScreenFreeze::compute(subject.digest(), &[], &context, None).unwrap();
+        let freeze =
+            ScreenFreeze::compute(subject.digest(), &Seen::none(), &context, None).unwrap();
         Self {
             dir,
             subject,
@@ -92,9 +120,38 @@ impl Bench {
 
     fn begin(&self) {
         let log = &mut self.log();
-        let step = self.screen.prepare(&self.subject, &self.freeze, &[], log);
+        let step = self
+            .screen
+            .prepare(&self.subject, &self.freeze, &Seen::none(), log);
         assert_eq!(step.unwrap(), Step::Done);
         assert_eq!(self.screen.start(&self.calls(), log).unwrap().0, Step::Done);
+    }
+
+    fn published(&self, name: &str) -> PathBuf {
+        self.dir.path().join("public").join(RESULTS).join(name)
+    }
+
+    /// The steps in the log, and its lines.
+    fn lines(&self) -> Vec<Value> {
+        let text = std::fs::read_to_string(self.dir.path().join("public").join(LOG)).unwrap();
+        text.lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect()
+    }
+
+    /// Take the last line of the log away, as if its push had failed.
+    fn unpush(&self) {
+        let path = self.dir.path().join("public").join(LOG);
+        let text = std::fs::read_to_string(&path).unwrap();
+        let kept: Vec<&str> = text.lines().collect();
+        std::fs::write(&path, kept[..kept.len() - 1].join("\n") + "\n").unwrap();
+    }
+
+    /// Asked, answered and collected.
+    fn ask(&self) {
+        self.begin();
+        run(&self.calls(), &self.program, 8).unwrap();
+        self.screen.collect(&self.calls(), &mut self.log()).unwrap();
     }
 
     fn change(&self, name: &str, change: impl Fn(&mut Value)) {
@@ -151,7 +208,7 @@ fn from_list_to_report_with_no_way_to_look_early() {
     assert!(shown.iter().all(|s| !s.a.text.contains("[[")));
 
     // Not before every call has ended, in this folder or in a copy.
-    assert!(why(screen.score(log)).contains("still open"));
+    assert!(why(screen.score(&calls, log)).contains("still open"));
     let first = dir.join("0001.json");
     let aside = bench.dir.path().join("aside");
     std::fs::rename(&first, &aside).unwrap();
@@ -159,27 +216,28 @@ fn from_list_to_report_with_no_way_to_look_early() {
     assert_eq!((ran.failed, ran.left, ran.stopped), (0, 0, None));
     let (kept, all) = screen.collect(&calls, log).unwrap();
     assert_eq!(kept + 1, all);
-    assert!(why(screen.score(log)).contains("still open"));
+    assert!(why(screen.score(&calls, log)).contains("still open"));
     let copy = bench.dir.path().join("copy");
     copy_folder(screen.folder(), &copy.join("coanalysis-model-screen-1"));
     let copy = Screen::open(&copy, None).unwrap();
-    assert!(why(copy.score(log)).contains("still open"));
+    assert!(why(copy.score(&calls, log)).contains("still open"));
 
     std::fs::rename(&aside, &first).unwrap();
     assert_eq!(run(&calls, &bench.program, 1).unwrap().answered, 1);
     assert_eq!(screen.collect(&calls, log).unwrap(), (all, all));
-    let (step, report) = screen.score(log).unwrap();
-    assert_eq!(step, Step::Done);
-    let report = report.unwrap();
-    // The stand-in says no to all, so it cannot tell known links from others.
-    assert!(!report.problems().is_empty());
-    assert!(report.methods.iter().all(|m| m.label.is_none()));
+    screen.score(&calls, log).unwrap();
     let folder = bench.dir.path().join("public").join(RESULTS);
     let text = std::fs::read_to_string(folder.join("model-screen-report.md")).unwrap();
     assert!(text.starts_with(&format!("# {HEADLINE}")));
     assert!(text.contains("not reliable, a gate failed"));
     let public: Value = read(&folder.join("model-screen-report.json"));
     assert_eq!(public["models_only"], true);
+    // The stand-in says no to all, so it cannot tell known links from others.
+    assert!(public["methods"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|m| m["label"].is_null()));
     for item in &key {
         for id in &item.ids {
             assert!(!text.contains(id.as_str()) && !public.to_string().contains(id.as_str()));
@@ -187,10 +245,10 @@ fn from_list_to_report_with_no_way_to_look_early() {
     }
 
     // Once.
-    assert!(why(screen.score(log)).contains("complete"));
+    assert!(why(screen.score(&calls, log)).contains("complete"));
     std::fs::remove_dir_all(screen.folder().join("result")).unwrap();
-    assert!(why(screen.score(log)).contains("complete"));
-    assert!(why(copy.score(log)).contains("still open"));
+    assert!(why(screen.score(&calls, log)).contains("complete"));
+    assert!(why(copy.score(&calls, log)).contains("still open"));
 }
 
 fn copy_folder(from: &Path, to: &Path) {
@@ -246,36 +304,204 @@ fn nothing_may_change_once_models_are_asked() {
     assert_eq!(kept, all);
 
     // Given up is given up.
-    assert_eq!(screen.give_up(GivenUp::DataLost, log).unwrap(), Step::Done);
-    assert!(why(screen.score(log)).contains("given up"));
+    screen.give_up(GivenUp::DataLost, log).unwrap();
+    assert!(why(screen.score(&calls, log)).contains("given up"));
     let other = Screen::open(&bench.dir.path().join("other"), None).unwrap();
-    let again = other.prepare(&bench.subject, &bench.freeze, &[], log);
+    let again = other.prepare(&bench.subject, &bench.freeze, &Seen::none(), log);
     assert!(why(again).contains("given up"));
     let text = std::fs::read_to_string(bench.dir.path().join("public").join(LOG)).unwrap();
     assert!(text.contains(State::Void.name()) && text.contains("data-lost"));
 }
 
+/// The public log says that a result is about to be known before anything is worked out,
+/// and a push that failed can only be made up for with the same report.
 #[test]
-fn a_call_that_is_given_more_ends_the_run() {
+fn no_result_without_a_public_trace() {
+    let bench = Bench::new();
+    bench.ask();
+    let (screen, calls, log) = (&bench.screen, bench.calls(), &mut bench.log());
+    // The log cannot be written: nothing is worked out.
+    let path = bench.dir.path().join("public").join(LOG);
+    let aside = bench.dir.path().join("log");
+    std::fs::rename(&path, &aside).unwrap();
+    std::fs::create_dir(&path).unwrap();
+    assert!(screen.score(&calls, log).is_err());
+    assert!(!screen.folder().join("result").exists());
+    std::fs::remove_dir(&path).unwrap();
+    std::fs::rename(&aside, &path).unwrap();
+
+    screen.score(&calls, log).unwrap();
+    let lines = bench.lines();
+    let states: Vec<_> = lines.iter().map(|l| l["state"].as_str().unwrap()).collect();
+    assert_eq!(states, ["listing", "asking", "scoring", "complete"]);
+    assert!(lines[2]["answers"].is_string() && lines[2]["report"].is_null());
+    assert!(lines[3]["report"].is_string());
+
+    // `complete` did not land. The same command publishes the same report.
+    let report = bench.published("model-screen-report.json");
+    let first = std::fs::read(&report).unwrap();
+    bench.unpush();
+    std::fs::remove_file(&report).unwrap();
+    screen.score(&calls, log).unwrap();
+    assert_eq!(std::fs::read(&report).unwrap(), first);
+    assert_eq!(bench.lines()[3]["report"], lines[3]["report"]);
+
+    // Given up with the report made: the line names it, and it is published.
+    bench.unpush();
+    std::fs::remove_file(&report).unwrap();
+    screen.give_up(GivenUp::OwnerEndsIt, log).unwrap();
+    assert_eq!(std::fs::read(&report).unwrap(), first);
+    let last = bench.lines().pop().unwrap();
+    assert_eq!(last["state"], "void");
+    assert_eq!(last["report"], lines[3]["report"]);
+    assert!(why(screen.score(&calls, log)).contains("given up"));
+}
+
+#[test]
+fn models_are_asked_once_and_from_one_folder() {
     let bench = Bench::new();
     bench.begin();
-    let calls = bench.calls();
-    let dir = bench.dir.path();
-    let hook = r#"echo '{"type":"system","subtype":"hook_response","output":"a note"}'"#;
-    let ran = run(&calls, &stand_in(dir, hook), 1).unwrap();
+    let (screen, calls, log) = (&bench.screen, bench.calls(), &mut bench.log());
+    assert!(why(screen.start(&calls, log)).contains("written before"));
+    let other = bench.dir.path().join("second");
+    let error = why(screen.start(&other, log));
+    assert!(error.contains("folder of the calls"), "{error}");
+    // Nor by taking the mark away, or from a copy of the private folder.
+    std::fs::remove_file(screen.folder().join("started")).unwrap();
+    assert!(why(screen.start(&other, log)).contains("folder of the calls"));
+    run(&calls, &bench.program, 8).unwrap();
+    assert!(why(screen.start(&calls, log)).contains("written before"));
+    // Answers of another folder are not taken.
+    copy_tree(&calls, &other);
+    assert!(why(screen.collect(&other, log)).contains("folder of the calls"));
+    screen.collect(&calls, log).unwrap();
+
+    // An answer changed after it was taken in stops the score, wherever it was changed.
+    let one = calls
+        .join("answers")
+        .join(Model::Opus.id())
+        .join("0001.json");
+    let before = std::fs::read_to_string(&one).unwrap();
+    std::fs::write(&one, before.replace("no", "yes")).unwrap();
+    assert!(why(screen.score(&calls, log)).contains("log of calls"));
+    std::fs::remove_file(&one).unwrap();
+    assert!(why(screen.score(&calls, log)).contains("gone"));
+    std::fs::write(&one, before).unwrap();
+    let kept = screen.folder().join("answers.jsonl");
+    let before = std::fs::read_to_string(&kept).unwrap();
+    std::fs::write(&kept, before.replacen("no", "yes", 1)).unwrap();
+    assert!(screen.score(&calls, log).is_err());
+    std::fs::write(&kept, before).unwrap();
+    assert_eq!(bench.lines().len(), 2, "nothing was scored so far");
+    screen.score(&calls, log).unwrap();
+}
+
+fn copy_tree(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap() {
+        let path = entry.unwrap().path();
+        let to = to.join(path.file_name().unwrap());
+        if path.is_dir() {
+            copy_tree(&path, &to);
+        } else {
+            std::fs::copy(&path, to).unwrap();
+        }
+    }
+}
+
+const HOOK: &str = r#"echo '{"type":"system","subtype":"hook_response","output":"a note"}'"#;
+
+#[test]
+fn a_call_that_is_given_more_ends_the_screen() {
+    let bench = Bench::new();
+    bench.begin();
+    let (screen, calls, dir) = (&bench.screen, bench.calls(), bench.dir.path());
+    let ran = run(&calls, &stand_in(dir, &for_items(HOOK)), 1).unwrap();
     assert_eq!((ran.answered, ran.failed), (0, 1), "one call, then the end");
     assert!(ran.stopped.unwrap().contains("breach"));
-    let version = r#"first=$(echo "$first" | sed 's/1\.0/1.1/')"#;
-    let ran = run(&calls, &stand_in(dir, version), 1).unwrap();
-    assert!(ran.stopped.unwrap().contains("another version"));
+    // For good, even with a clean program.
+    let log = &mut bench.log();
+    assert!(why(run(&calls, &stand_in(dir, ""), 1)).contains("given up"));
+    assert!(why(screen.collect(&calls, log)).contains("context-not-clean"));
+    screen.give_up(GivenUp::ContextNotClean, log).unwrap();
+    let last = bench.lines().pop().unwrap();
+    assert_eq!(
+        (&last["state"], &last["reason"]),
+        (&json!("void"), &json!("context-not-clean"))
+    );
+    let other = Screen::open(&dir.join("other"), None).unwrap();
+    let again = other.prepare(&bench.subject, &bench.freeze, &Seen::none(), log);
+    assert!(why(again).contains("given up"), "the snapshot is spent");
+}
 
-    // The account's limit leaves calls open; an answer of another model is a failure.
+/// A program that was updated since the freeze is found before a pair is asked about, so
+/// it costs nothing.
+#[test]
+fn a_changed_program_is_found_before_the_first_call() {
+    let bench = Bench::new();
+    bench.begin();
+    let (calls, dir) = (bench.calls(), bench.dir.path());
+    let version = r#"first=$(echo "$first" | sed 's/1\.0/1.1/')"#;
+    for changed in [version, HOOK] {
+        let error = why(run(&calls, &stand_in(dir, changed), 1));
+        assert!(error.contains("nothing was asked"), "{error}");
+        assert!(!calls.join("answers").exists());
+    }
+    let ran = run(&calls, &stand_in(dir, ""), 8).unwrap();
+    assert_eq!((ran.failed, ran.left, ran.stopped), (0, 0, None));
+}
+
+#[test]
+fn an_outage_or_a_limit_leaves_calls_open() {
+    let bench = Bench::new();
+    bench.begin();
+    let (calls, dir) = (bench.calls(), bench.dir.path());
+    let all = |ran: &coanalysis::screen::runner::Ran| ran.left;
     let limit = r#"echo '{"type":"rate_limit_event","rate_limit_info":{"status":"rejected"}}'"#;
-    let ran = run(&calls, &stand_in(dir, limit), 1).unwrap();
-    assert_eq!((ran.answered, ran.failed), (0, 0));
-    assert!(ran.stopped.unwrap().contains("limit"));
-    let ran = run(&calls, &stand_in(dir, "model=another"), 1).unwrap();
-    assert_eq!((ran.answered, ran.failed), (0, 5), "five in a row end it");
+    let first = run(&calls, &stand_in(dir, &for_items(limit)), 1).unwrap();
+    assert_eq!((first.answered, first.failed), (0, 0));
+    assert!(first.stopped.clone().unwrap().contains("limit"));
+    // An answer of another model is a failure, and five in a row end the run.
+    let ran = run(&calls, &stand_in(dir, &for_items("model=another")), 1).unwrap();
+    assert_eq!((ran.answered, ran.failed), (0, 5));
+    assert_eq!(all(&ran) + 5, all(&first));
+    // An answer lost after its line in the log is written again, not asked for again.
+    run(&calls, &bench_program(dir), 8).unwrap();
+    let one = calls
+        .join("answers")
+        .join(Model::Opus.id())
+        .join("0009.json");
+    let before = std::fs::read(&one).unwrap();
+    std::fs::remove_file(&one).unwrap();
+    let ran = run(&calls, &bench_program(dir), 1).unwrap();
+    assert_eq!(ran.answered, 0);
+    assert_eq!(std::fs::read(&one).unwrap(), before);
+}
+
+fn bench_program(dir: &Path) -> Program {
+    stand_in(dir, "")
+}
+
+/// One page with markup in its text must not be able to stop a screen.
+#[test]
+fn pages_with_markup_are_passed_over_and_counted() {
+    let bench = Bench::with(|vault| {
+        add_to_pages(
+            vault,
+            "- a last line that speaks of urn:example:thing in passing",
+            6,
+        );
+    });
+    let made = bench.subject.list(&bench.freeze, &Seen::none()).unwrap();
+    assert_eq!(made.checks.markup, 0);
+    assert!(made
+        .drawn
+        .shown
+        .iter()
+        .all(|s| !s.a.text.contains("urn:") && !s.b.text.contains("urn:")));
+    let passed: usize = made.drawn.counts.arms.iter().map(|(_, of)| of.markup).sum();
+    assert!(passed > 0);
+    bench.begin();
 }
 
 #[test]
@@ -284,7 +510,7 @@ fn the_two_folders_must_be_apart() {
     let log = &mut bench.log();
     let step = bench
         .screen
-        .prepare(&bench.subject, &bench.freeze, &[], log);
+        .prepare(&bench.subject, &bench.freeze, &Seen::none(), log);
     assert_eq!(step.unwrap(), Step::Done);
     let inside = bench.dir.path().join("private/calls");
     assert!(why(bench.screen.start(&inside, log)).contains("apart"));
@@ -294,11 +520,20 @@ fn the_two_folders_must_be_apart() {
 #[test]
 fn the_list_can_be_made_again_and_leaves_out_what_was_seen() {
     let bench = Bench::new();
-    let one = bench.subject.list(&bench.freeze, &[]).unwrap().drawn;
-    let two = bench.subject.list(&bench.freeze, &[]).unwrap().drawn;
+    let one = bench
+        .subject
+        .list(&bench.freeze, &Seen::none())
+        .unwrap()
+        .drawn;
+    let two = bench
+        .subject
+        .list(&bench.freeze, &Seen::none())
+        .unwrap()
+        .drawn;
     assert_eq!((&one.shown, &one.key), (&two.shown, &two.key));
     let seen: Vec<[String; 2]> = one.key.iter().map(|k| k.ids.clone()).collect();
-    let other = bench.subject.list(&bench.freeze, &seen).unwrap().drawn;
+    let list = Seen::new(seen.clone(), [1; 32]).unwrap();
+    let other = bench.subject.list(&bench.freeze, &list).unwrap().drawn;
     for item in &other.key {
         let [p, q] = item.ids.clone();
         assert!(!seen.contains(&[p.clone(), q.clone()]) && !seen.contains(&[q, p]));
@@ -306,6 +541,6 @@ fn the_list_can_be_made_again_and_leaves_out_what_was_seen() {
     // The freeze binds the list of seen pairs.
     let refused = bench
         .screen
-        .prepare(&bench.subject, &bench.freeze, &seen, &mut bench.log());
+        .prepare(&bench.subject, &bench.freeze, &list, &mut bench.log());
     assert!(why(refused).contains("seen before"));
 }

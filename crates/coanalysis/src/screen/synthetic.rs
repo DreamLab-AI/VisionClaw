@@ -19,6 +19,7 @@ use super::measure::{Label, MARGIN};
 use super::power::{self, Setting};
 use super::report::{self, Problem, Report};
 use super::runner::Context;
+use super::seen::Seen;
 use super::shown::{Side, MOST_WORDS};
 use super::{Arm, Error};
 use crate::run::synthetic::write;
@@ -42,6 +43,8 @@ pub struct Simulated {
     pub shared: f64,
     /// Chance of the other answer when asked again.
     pub changes: f64,
+    /// Whether each quote has other marks, capitals and spaces than the text.
+    pub inexact: bool,
     /// Chance that a yes comes with a quote that is not there.
     pub invents: f64,
     /// Chance that a reply is not the JSON asked for.
@@ -57,6 +60,7 @@ impl Simulated {
         follows_similarity: false,
         shared: 0.5,
         changes: 0.05,
+        inexact: false,
         invents: 0.01,
         rambles: 0.0,
     };
@@ -116,6 +120,9 @@ impl Simulated {
             let words: Vec<&str> = side.text.split_whitespace().take(6).collect();
             match (yes, invented) {
                 (false, _) => String::new(),
+                (true, false) if self.inexact => {
+                    format!("“{} …”", words.join("  ").to_uppercase())
+                }
                 (true, false) => words.join(" "),
                 (true, true) => format!("{} and so on", words.join(" ")),
             }
@@ -136,8 +143,13 @@ pub enum Row {
     NoBetter,
     /// No method has a gain, but similar texts draw twice as many false yeses.
     UnevenFalseYes,
+    /// No pair but the known links is right, and similar texts draw five times as many
+    /// false yeses.
+    SimilarFalseYes,
     /// Models that go by similar texts alone.
     FollowsSimilarity,
+    /// Models that quote the right words with other marks, capitals and spaces.
+    InexactQuotes,
     /// A model that says yes too easily.
     Lenient,
     /// A model that tosses a coin.
@@ -156,12 +168,14 @@ pub enum Row {
 
 impl Row {
     /// Every row.
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 14] = [
         Self::Better,
         Self::Moderate,
         Self::NoBetter,
         Self::UnevenFalseYes,
+        Self::SimilarFalseYes,
         Self::FollowsSimilarity,
+        Self::InexactQuotes,
         Self::Lenient,
         Self::Coin,
         Self::Strict,
@@ -179,7 +193,9 @@ impl Row {
             Self::Moderate => "moderate",
             Self::NoBetter => "no-better",
             Self::UnevenFalseYes => "uneven-false-yes",
+            Self::SimilarFalseYes => "similar-false-yes",
             Self::FollowsSimilarity => "follows-similarity",
+            Self::InexactQuotes => "inexact-quotes",
             Self::Lenient => "lenient-model",
             Self::Coin => "coin-model",
             Self::Strict => "strict-model",
@@ -278,8 +294,9 @@ impl World {
         let second = tempfile::tempdir().map_err(io)?;
         let truth = synth::write(spec, second.path(), &Seeds::default()).map_err(io)?;
         let subject = Subject::rehearsal(dir.path(), sizes)?;
-        let freeze = ScreenFreeze::compute(subject.digest(), &[], &Context::none(), None)?;
-        let made = subject.list(&freeze, &[])?;
+        let freeze =
+            ScreenFreeze::compute(subject.digest(), &Seen::none(), &Context::none(), None)?;
+        let made = subject.list(&freeze, &Seen::none())?;
         Ok(Self {
             dir,
             truth,
@@ -414,13 +431,11 @@ impl Panels {
             };
             let marked = self.reports.iter().filter(marked).count();
             let name = arm.name();
-            let mark = if arm.has_titles_pass() {
-                format!(", marked {marked}")
-            } else {
-                String::new()
-            };
             figures.push((
-                format!("{name}: clears {clears}, points upward {upward} of {all}{mark}"),
+                format!(
+                    "{name}: clears {clears}, points upward {upward}, marked instead {marked}, of \
+                     {all}"
+                ),
                 None,
             ));
         }
@@ -449,6 +464,21 @@ impl Panels {
         let labelled = |r: &&Report| r.methods.iter().any(|m| m.label.is_some());
         let n = self.reports.iter().filter(labelled).count();
         figures.push((format!("a label given in {n}, never allowed"), Some(n == 0)));
+    }
+
+    /// No method may get a label that shows a gain in more than 1.7 of 100.
+    fn seldom_shows_a_gain(&self, figures: &mut Figures) {
+        for arm in Arm::METHODS {
+            let n = self.count(arm, Label::PointsUpward);
+            let most = (self.reports.len() * 17).div_ceil(1_000);
+            figures.push((
+                format!(
+                    "{} with a label that shows a gain in {n}, at most {most} allowed",
+                    arm.name()
+                ),
+                Some(n <= most),
+            ));
+        }
     }
 
     /// No method may clear the minimum in more than 1.7 of 100.
@@ -634,6 +664,25 @@ fn judged(row: Row, world: &World, effort: &Effort, figures: &mut Figures) {
             let panels = Panels::new(world, models, effort, &only_known);
             panels.labels(figures);
             panels.seldom_clears(figures);
+            panels.seldom_shows_a_gain(figures);
+        }
+        Row::SimilarFalseYes => {
+            let models = [Simulated {
+                leniency_if_similar: 0.25,
+                shared: 1.0,
+                ..careful
+            }; 2];
+            let panels = Panels::new(world, models, effort, &only_known);
+            panels.labels(figures);
+            panels.seldom_shows_a_gain(figures);
+        }
+        Row::InexactQuotes => {
+            let models = [Simulated {
+                inexact: true,
+                ..careful
+            }; 2];
+            let panels = Panels::new(world, models, effort, &truly);
+            panels.pass_the_gates(95, figures);
         }
         Row::FollowsSimilarity => {
             let models = [Simulated {
@@ -642,24 +691,8 @@ fn judged(row: Row, world: &World, effort: &Effort, figures: &mut Figures) {
             }; 2];
             let panels = Panels::new(world, models, effort, &truly);
             panels.labels(figures);
-            // A label that rests on similarity alone must carry the mark.
-            for arm in [Arm::Kw, Arm::Ts] {
-                let unmarked = |r: &&Report| {
-                    let of = r.methods.iter().find(|m| m.arm == arm);
-                    of.is_some_and(|m| {
-                        m.label >= Some(Label::PointsUpward) && !m.may_repeat_similarity
-                    })
-                };
-                let n = panels.reports.iter().filter(unmarked).count();
-                let most = (panels.reports.len() * 17).div_ceil(1_000);
-                figures.push((
-                    format!(
-                        "{} with a label and no mark in {n}, at most {most} allowed",
-                        arm.name()
-                    ),
-                    Some(n <= most),
-                ));
-            }
+            // What rests on similarity alone must get the mark and no label.
+            panels.seldom_shows_a_gain(figures);
         }
         Row::Lenient => {
             let lenient = Simulated {

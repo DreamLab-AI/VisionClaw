@@ -66,7 +66,7 @@ impl Checks {
             names: count(&|side, other| names(side, other, corpus, texts)),
             markup: count(&|side, _| has_markup(side)),
             too_long: count(&|side, _| side.words() > MOST_WORDS),
-            forms: Arm::ALL.map(|arm| form(arm, shown, key)).to_vec(),
+            forms: forms(shown, key),
         }
     }
 
@@ -82,6 +82,11 @@ impl Checks {
         .filter_map(|(found, name)| (found > 0).then_some(name))
         .collect()
     }
+}
+
+/// The table by arm.
+pub(super) fn forms(shown: &[Shown], key: &[Key]) -> Vec<Form> {
+    Arm::ALL.map(|arm| form(arm, shown, key)).to_vec()
 }
 
 fn title_words(side: &Side) -> usize {

@@ -137,12 +137,14 @@ pub struct Filled {
     pub last: usize,
     /// Pairs excluded by `PROTOCOL.md` 4.3.
     pub excluded: usize,
-    /// Pairs that the recovery test scored, or that somebody was shown before.
+    /// Pairs that the recovery test scored or tried, or that somebody was shown before.
     pub seen: usize,
     /// Pairs of a page that has [`Sizes::cap`] pairs in this arm.
     pub capped: usize,
     /// Pairs with a page that has fewer than [`LEAST_WORDS`] words left.
     pub short: usize,
+    /// Pairs with a page whose text holds markup.
+    pub markup: usize,
     /// Pairs in which a page still names the other.
     pub named: usize,
 }
@@ -166,10 +168,6 @@ pub struct Counts {
     pub pages: usize,
     /// Pairs that the methods rank.
     pub candidate_pairs: usize,
-    /// Recorded links from which the known ones were drawn.
-    pub eligible_links: usize,
-    /// Different pairs that no arm may hold, as they were seen before.
-    pub seen_before: usize,
     /// How each arm was filled, in the order of [`Arm::ALL`].
     pub arms: Vec<(Arm, Filled)>,
 }
@@ -273,6 +271,12 @@ impl Filling<'_> {
                     of.short += 1;
                     continue;
                 }
+                // Section 6 would stop the screen for it. The lists depend on the seed
+                // only in ties, so one such page would stop it under every seed.
+                if sides.iter().any(shown::has_markup) {
+                    of.markup += 1;
+                    continue;
+                }
                 let named = |side, other| shown::names(side, other, self.corpus, self.texts);
                 if named(&sides[0], q) || named(&sides[1], p) {
                     of.named += 1;
@@ -349,7 +353,6 @@ pub fn draw(snapshot: &Snapshot, plan: &Plan<'_>) -> Result<Drawn, Error> {
         seeds.generator("screen/match"),
         sizes.matched,
     );
-    let seen_before = seen.len();
     let mut filling = Filling {
         corpus,
         texts: &texts,
@@ -419,8 +422,6 @@ pub fn draw(snapshot: &Snapshot, plan: &Plan<'_>) -> Result<Drawn, Error> {
         counts: Counts {
             pages: corpus.pages.len(),
             candidate_pairs: pool.considered(),
-            eligible_links: usable.pairs.len(),
-            seen_before,
             arms: filled,
         },
     })

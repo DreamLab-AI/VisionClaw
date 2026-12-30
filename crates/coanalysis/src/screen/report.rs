@@ -1,8 +1,9 @@
 //! The result and its public report (`PROTOCOL-MODEL-SCREEN.md` sections 7 to 9).
 //!
-//! How many pairs a model said yes to names no page and is printed. A figure of the
-//! corpus or of the lists from 1 to 4 is held back, by the rules of
-//! [`crate::run::Count`].
+//! How many pairs a model said yes to names no page and is printed. Every figure of the
+//! corpus or of the lists is a [`Count`], in the JSON as in the text: from 1 to 4 it is
+//! held back, and so is any other that would give such a one away. A group of 1 to 4
+//! pairs has no verdicts printed, as they would tell its size.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -10,13 +11,13 @@ use std::fmt::Write as _;
 use serde::Serialize;
 
 use super::calls::{Model, Pass, Reading};
-use super::check::Checks;
+use super::check::{Checks, Form};
 use super::draw::{Counts, Key, Shown};
 use super::flow::Readings;
 use super::freeze::ScreenFreeze;
 use super::measure::{count, gain, Gain, Judged, Label, MARGIN};
-use super::{Arm, HEADLINE};
-use crate::run::{that_add_up, Count};
+use super::{Arm, AUTHORS, HEADLINE};
+use crate::run::{is_small, that_add_up, Count};
 use visionclaw_candidate::SYNTHETIC_LABEL;
 
 /// Each model must say yes this much more often to known links than to random pairs.
@@ -125,15 +126,16 @@ impl std::fmt::Display for Yes {
 pub struct Method {
     /// Its arm.
     pub arm: Arm,
-    /// Its label, or nothing if a gate failed.
+    /// Its label; nothing if a gate failed, or if it may only repeat text similarity:
+    /// a label beside the mark would be read as a result.
     pub label: Option<Label>,
     /// The gain of supported pairs over NL and over random pairs.
     pub gains: [Gain; 2],
     /// The same for the yes of each model alone.
     pub alone: Vec<(Model, [Gain; 2])>,
-    /// The gain over NL by titles alone; SN has none.
-    pub titles: Option<Gain>,
-    /// Whether it may only repeat text similarity.
+    /// The gain over NL by titles alone.
+    pub titles: Gain,
+    /// The mark: it may only repeat text similarity. One rule for every method.
     pub may_repeat_similarity: bool,
 }
 
@@ -147,9 +149,10 @@ pub struct Row {
     /// Yes of each model.
     pub each: Vec<(Model, Yes)>,
     /// Supported by title alone.
-    pub titles: Option<Yes>,
-    /// Supported among pairs from which hiding took text, and among the others.
-    pub cut: [Yes; 2],
+    pub titles: Yes,
+    /// Supported among pairs from which hiding took text, and among the others; nothing
+    /// if either group is of 1 to 4 pairs.
+    pub cut: Option<[Yes; 2]>,
     /// Unusable answers of either model with the texts: failed, malformed, and with a
     /// quote that is not there.
     pub unusable: [usize; 3],
@@ -163,7 +166,10 @@ pub struct Repeat {
     /// The arm.
     pub arm: Arm,
     /// The three counts.
-    pub yes: [Yes; 3],
+    pub yes: [usize; 3],
+    /// How many pairs of the arm were asked about again. As many are drawn from each
+    /// arm, and some of another arm may be in this one too.
+    pub pairs: Count,
 }
 
 /// How a list was filled, as published.
@@ -173,10 +179,53 @@ pub struct List {
     pub arm: Arm,
     /// The place of its last pair in the order of the arm.
     pub last: Count,
-    /// Pairs passed over: excluded, seen before, capped, too short, naming the other.
+    /// Pairs passed over: excluded, seen before, capped, too short, with markup, naming
+    /// the other.
     pub passed_over: Vec<Count>,
     /// Pairs shared with each arm, in the order of [`Arm::ALL`].
     pub shared: Vec<Count>,
+}
+
+/// What was shown of an arm, as published: a [`Form`] whose counts are held back.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Look {
+    /// The arm.
+    pub arm: Arm,
+    /// Mean words shown of a page.
+    pub words: f64,
+    /// Mean words of a title.
+    pub title_words: f64,
+    /// Mean text similarity of its pairs, by the unedited pages.
+    pub similarity: f64,
+    /// Pairs in which hiding took text from a page.
+    pub cut: Count,
+    /// Pairs whose pages have one domain.
+    pub same_domain: Count,
+    /// Most pairs that hold one page.
+    pub most_on_a_page: Count,
+    /// How far words, lines and words of the titles tell its pairs from the others.
+    pub apart: [f64; 3],
+}
+
+/// `value` with so many decimals: more of them could give a count away.
+fn rounded(value: f64, decimals: i32) -> f64 {
+    let scale = 10f64.powi(decimals);
+    (value * scale).round() / scale
+}
+
+impl Look {
+    fn of(form: &Form, similarity: f64, pairs: usize) -> Self {
+        Self {
+            arm: form.arm,
+            words: rounded(form.words, 0),
+            title_words: rounded(form.title_words, 1),
+            similarity: rounded(similarity, 3),
+            cut: Count::part(form.cut, pairs),
+            same_domain: Count::part(form.same_domain, pairs),
+            most_on_a_page: Count::new(form.most_on_a_page),
+            apart: form.apart.map(|area| rounded(area, 2)),
+        }
+    }
 }
 
 /// The public report.
@@ -186,6 +235,8 @@ pub struct Report {
     pub models_only: bool,
     /// [`HEADLINE`].
     pub headline: &'static str,
+    /// [`AUTHORS`].
+    pub authors: &'static str,
     /// The question.
     pub question: String,
     /// Whether the corpus is made up.
@@ -207,10 +258,13 @@ pub struct Report {
     pub slope: Vec<(Arm, [Yes; 2])>,
     /// The lists.
     pub lists: Vec<List>,
-    /// Public pages, candidate pairs, eligible links and pairs left out as seen.
-    pub corpus: [Count; 4],
-    /// The checks.
-    pub checks: Checks,
+    /// Public pages and candidate pairs. How many links there were to draw from and how
+    /// many pairs were seen before is not said: beside the report of the recovery test
+    /// it could tell how many pairs of the private list are not of that test.
+    pub corpus: [Count; 2],
+    /// What was shown, by arm. Each check of section 6 found nothing, or no model was
+    /// asked.
+    pub shown: Vec<Look>,
 }
 
 struct Table<'a>(&'a Input<'a>);
@@ -300,18 +354,17 @@ impl Table<'_> {
                 (model, gains(&self.judged(Pass::Full, yes)))
             })
             .collect();
-        let titles = arm.has_titles_pass().then(|| {
-            let yes = |pair| self.supported(Pass::Titles, pair);
-            gain(&self.judged(Pass::Titles, yes), arm, Arm::Nl)
-        });
+        let by_titles = |pair| self.supported(Pass::Titles, pair);
+        let titles = gain(&self.judged(Pass::Titles, by_titles), arm, Arm::Nl);
+        let marked = titles.lower <= 0.0;
         let each: Vec<[Gain; 2]> = alone.iter().map(|(_, gains)| *gains).collect();
         Method {
             arm,
-            label: may_label.then(|| Label::of(both, &each)),
+            label: (may_label && !marked).then(|| Label::of(both, &each)),
             gains: both,
             alone,
             titles,
-            may_repeat_similarity: titles.is_some_and(|gain| gain.lower <= 0.0),
+            may_repeat_similarity: marked,
         }
     }
 
@@ -345,22 +398,35 @@ impl Table<'_> {
             each: Model::ALL
                 .map(|m| (m, self.yes(&of, |pair| self.says_yes(m, Pass::Full, pair))))
                 .to_vec(),
-            titles: arm
-                .has_titles_pass()
-                .then(|| self.yes(&of, |pair| self.supported(Pass::Titles, pair))),
-            cut: [self.yes(&cut, full), self.yes(&whole, full)],
+            titles: self.yes(&of, |pair| self.supported(Pass::Titles, pair)),
+            cut: (!is_small(cut.len()) && !is_small(whole.len()))
+                .then(|| [self.yes(&cut, full), self.yes(&whole, full)]),
             unusable,
         }
     }
 
     fn repeat(&self, model: Model, arm: Arm) -> Repeat {
         let of: Vec<&Key> = self.of(arm).into_iter().filter(|k| k.repeated).collect();
-        let yes = |pass| self.yes(&of, |pair| self.says_yes(model, pass, pair));
+        let yes = |pass| self.yes(&of, |pair| self.says_yes(model, pass, pair)).yes;
+        // As many are drawn from each arm; the rest came with other arms.
+        let all = self.0.key.iter().filter(|key| key.repeated).count();
+        let drawn = all / Arm::ALL.len();
         Repeat {
             model,
             arm,
             yes: [Pass::Full, Pass::Again, Pass::Reworded].map(yes),
+            pairs: if is_small(of.len().abs_diff(drawn)) {
+                Count::HeldBack
+            } else {
+                Count::new(of.len())
+            },
         }
+    }
+
+    fn look(&self, form: &Form) -> Look {
+        let of = self.of(form.arm);
+        let sum: f64 = of.iter().map(|key| key.similarity).sum();
+        Look::of(form, sum / of.len().max(1) as f64, of.len())
     }
 
     fn slope(&self, arm: Arm) -> [Yes; 2] {
@@ -382,6 +448,7 @@ impl Table<'_> {
             filled.seen,
             filled.capped,
             filled.short,
+            filled.markup,
             filled.named,
         ];
         // The size of an arm is known, so its last place gives the sum away.
@@ -421,6 +488,7 @@ pub fn make(input: &Input<'_>) -> Report {
     Report {
         models_only: true,
         headline: HEADLINE,
+        authors: AUTHORS,
         question: input.freeze.question.clone(),
         synthetic: input.synthetic,
         freeze: input.freeze.clone(),
@@ -435,14 +503,8 @@ pub fn make(input: &Input<'_>) -> Report {
             .map(|arm| (arm, table.slope(arm)))
             .to_vec(),
         lists: Arm::ALL.map(|arm| table.list(arm)).to_vec(),
-        corpus: [
-            counts.pages,
-            counts.candidate_pairs,
-            counts.eligible_links,
-            counts.seen_before,
-        ]
-        .map(Count::new),
-        checks: input.checks.clone(),
+        corpus: [counts.pages, counts.candidate_pairs].map(Count::new),
+        shown: input.checks.forms.iter().map(|f| table.look(f)).collect(),
     }
 }
 
@@ -487,6 +549,7 @@ impl Report {
         }
         line(format!("**{HEADLINE}** {WHAT_IT_IS}"));
         line(STOP_RULE.to_owned());
+        line(format!("**Who made this.** {AUTHORS}"));
         line(format!(
             "Question `{}`. Rules, terms and limits: `PROTOCOL-MODEL-SCREEN.md`. Freeze `{}`.",
             self.question, self.freeze_digest
@@ -548,9 +611,11 @@ impl Report {
         let mut out = format!(
             "A gain is a difference of shares of supported pairs; in brackets its lower end \
              (one-sided 98.33%, pairs of one page counted together). The minimum gain is \
-             {MARGIN:.2}. SN is the main comparison.\n\n\
-             | Method | Label | Over NL | Over random | Opus alone | Sonnet alone | By titles, \
-             over NL | Mark |\n|---|---|---|---|---|---|---|---|"
+             {MARGIN:.2}. SN is the main comparison, as it reads links only. No method is free of \
+             the models' liking for similar texts: one that shows no gain by titles alone has only \
+             the mark for it, and no label.\n\n\
+             | Method | Label or mark | Over NL | Over random | Opus alone | Sonnet alone | By \
+             titles, over NL |\n|---|---|---|---|---|---|---|"
         );
         for method in &self.methods {
             let alone = |at: usize| {
@@ -559,19 +624,19 @@ impl Report {
             };
             let _ = write!(
                 out,
-                "\n| {} | {} | {} | {} | {} | {} | {} | {} |",
+                "\n| {} | {} | {} | {} | {} | {} | {} |",
                 method.arm.name(),
-                method.label.map_or("none", Label::text),
+                match method.label {
+                    Some(label) => label.text(),
+                    None if method.may_repeat_similarity =>
+                        "**may only repeat text similarity**: counts for no decision",
+                    None => "none",
+                },
                 gain_text(&method.gains[0]),
                 gain_text(&method.gains[1]),
                 alone(0),
                 alone(1),
-                method.titles.as_ref().map_or("–".to_owned(), gain_text),
-                if method.may_repeat_similarity {
-                    "**may only repeat text similarity**: counts for no decision"
-                } else {
-                    "–"
-                }
+                gain_text(&method.titles),
             );
         }
         out.push_str(
@@ -583,16 +648,18 @@ impl Report {
         );
         for row in &self.arms {
             let [failed, malformed, quote] = row.unusable;
+            let held = || "held back".to_owned();
+            let [cut, whole] = row
+                .cut
+                .map_or_else(|| [held(), held()], |both| both.map(|yes| yes.to_string()));
             let _ = write!(
                 out,
-                "\n| {} | {} | {} | {} | {} | {} | {} | {failed} / {malformed} / {quote} |",
+                "\n| {} | {} | {} | {} | {} | {cut} | {whole} | {failed} / {malformed} / {quote} |",
                 row.arm.name(),
                 row.supported,
                 row.each[0].1,
                 row.each[1].1,
-                row.titles.map_or("–".to_owned(), |yes| yes.to_string()),
-                row.cut[0],
-                row.cut[1],
+                row.titles,
             );
         }
         out.push_str(
@@ -605,14 +672,14 @@ impl Report {
             by_arm.entry(repeat.arm).or_default().push(repeat);
         }
         for (arm, of) in by_arm {
-            let yes = |r: &Repeat| r.yes.map(|y| y.yes.to_string()).join(" / ");
+            let yes = |r: &Repeat| r.yes.map(|y| y.to_string()).join(" / ");
             let _ = write!(
                 out,
                 "\n| {} | {} | {} | {} |",
                 arm.name(),
                 yes(of[0]),
                 yes(of[1]),
-                of[0].yes[0].of
+                of[0].pairs
             );
         }
         out.push_str("\n\nSupported by text similarity, lower half and upper half:");
@@ -627,17 +694,16 @@ impl Report {
     }
 
     fn lists_text(&self) -> String {
-        let [pages, pairs, links, seen] = self.corpus;
+        let [pages, pairs] = self.corpus;
         let mut out = format!(
-            "{pages} public pages, {pairs} candidate pairs, {links} recorded links to draw known \
-             ones from, {seen} pairs left out because the recovery test scored them or somebody \
-             saw them before.\n\n| Arm | Place of its last pair | Excluded | Seen before | Page \
-             at its limit | Too few words | Names the other page |"
+            "{pages} public pages, {pairs} candidate pairs.\n\n| Arm | Place of its last pair | \
+             Excluded | Seen before | Page at its limit | Too few words | Markup in a text | Names \
+             the other page |"
         );
         for arm in Arm::ALL {
             let _ = write!(out, " Shared with {} |", arm.name());
         }
-        out.push_str("\n|---|---|---|---|---|---|---|");
+        out.push_str("\n|---|---|---|---|---|---|---|---|");
         out.push_str(&"---|".repeat(Arm::ALL.len()));
         for list in &self.lists {
             let _ = write!(out, "\n| {} | {} |", list.arm.name(), list.last);
@@ -658,25 +724,24 @@ impl Report {
     fn shown_text(&self) -> String {
         let mut out = "The last three columns say how far one figure alone tells the pairs of an \
                        arm from all others: 0.50 is not at all. The arms are not claimed to look \
-                       alike.\n\n| Arm | Words of a page | Words of a title | Pairs that lost \
-                       text | Pairs within one domain | Most pairs on a page | By words | By lines \
-                       | By titles |\n|---|---|---|---|---|---|---|---|---|"
+                       alike.\n\n| Arm | Words of a page | Words of a title | Text similarity \
+                       | Pairs that lost text | Pairs within one domain | Most pairs on a page | By \
+                       words | By lines | By titles |\n|---|---|---|---|---|---|---|---|---|---|"
             .to_owned();
-        for form in &self.checks.forms {
-            let of = self.arms.iter().find(|row| row.arm == form.arm);
-            let of = of.map_or(0, |row| row.supported.of);
+        for of in &self.shown {
             let _ = write!(
                 out,
-                "\n| {} | {:.0} | {:.1} | {} | {} | {} | {:.2} | {:.2} | {:.2} |",
-                form.arm.name(),
-                form.words,
-                form.title_words,
-                Count::part(form.cut, of),
-                Count::part(form.same_domain, of),
-                Count::new(form.most_on_a_page),
-                form.apart[0],
-                form.apart[1],
-                form.apart[2],
+                "\n| {} | {:.0} | {:.1} | {:.3} | {} | {} | {} | {:.2} | {:.2} | {:.2} |",
+                of.arm.name(),
+                of.words,
+                of.title_words,
+                of.similarity,
+                of.cut,
+                of.same_domain,
+                of.most_on_a_page,
+                of.apart[0],
+                of.apart[1],
+                of.apart[2],
             );
         }
         out
@@ -697,17 +762,343 @@ impl Report {
             },
         );
         format!(
-            "* Seed: {seed}\n* Rules `{}`\n* Code `{}`\n* Snapshot `{}`\n* Pairs somebody saw \
-             before, by the list handed in: {}\n* Models: `{}`, each pair once in a context of \
+            "* Seed: {seed}\n* Rules `{}`\n* Code `{}`\n* Snapshot `{}`\n* Pairs seen before, \
+             salted digest: `{}`\n* Models: `{}`, each pair once in a context of \
              its own; provider Anthropic; temperature not settable; program version {}\n* Flags: \
              `{}`",
             freeze.rules,
             freeze.code,
             freeze.snapshot,
-            Count::new(freeze.seen_pairs),
+            freeze.seen,
             freeze.context.models.join("`, `"),
             freeze.context.version,
             freeze.context.flags.join(" ")
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::draw::Filled;
+    use super::super::runner::Context;
+    use super::super::seen::Seen;
+    use super::super::shown::Side;
+    use super::super::Arms;
+    use super::*;
+    use crate::seeds::{ChaCha20Rng, Seeds};
+    use rand::Rng;
+    use serde_json::Value;
+
+    const ARM: usize = 12;
+
+    /// A screen of made-up figures, small ones among them.
+    struct Made {
+        shown: Vec<Shown>,
+        key: Vec<Key>,
+        counts: Counts,
+        checks: Checks,
+        readings: Readings,
+    }
+
+    /// `ARM` pairs in each arm, some of them in the next arm too, some with text cut.
+    fn made(rng: &mut ChaCha20Rng, yes: impl Fn(&Key, Pass) -> bool) -> Made {
+        let mut sets: Vec<Arms> = Vec::new();
+        let mut open = 0;
+        for arm in Arm::ALL {
+            let shared = rng.gen_range(0..=6).min(open);
+            let from = sets.len() - open;
+            for set in &mut sets[from..from + shared] {
+                *set = set.with(arm);
+            }
+            open = ARM - shared;
+            sets.extend((0..open).map(|_| Arms::default().with(arm)));
+        }
+        let (lost, alike) = (rng.gen_range(0.0..0.6), rng.gen_range(0.4..1.0));
+        let side = |domain: &str, cut| Side {
+            title: "a title".into(),
+            domain: domain.into(),
+            text: "some words of a text".into(),
+            cut,
+        };
+        let shown: Vec<Shown> = (1..=sets.len())
+            .map(|number| Shown {
+                number,
+                a: side("x", usize::from(rng.gen::<f64>() < lost)),
+                b: side(if rng.gen::<f64>() < alike { "x" } else { "y" }, 0),
+            })
+            .collect();
+        let key: Vec<Key> = (sets.iter().enumerate())
+            .map(|(at, set)| Key {
+                number: at + 1,
+                pages: [at as u32 / 3, 1_000 + at as u32],
+                ids: ["p".into(), "q".into()],
+                arms: Arm::ALL.into_iter().filter(|&arm| set.has(arm)).collect(),
+                repeated: at % ARM < 2,
+                similarity: rng.gen(),
+            })
+            .collect();
+        let mut figure = || [0, 0, 1, 2, 3, 4, 5, 9, 40][rng.gen_range(0..9)];
+        let arms = Arm::ALL.map(|arm| {
+            let mut filled = Filled {
+                last: 0,
+                excluded: figure(),
+                seen: figure(),
+                capped: figure(),
+                short: figure(),
+                markup: figure(),
+                named: figure(),
+            };
+            filled.last = ARM
+                + filled.excluded
+                + filled.seen
+                + filled.capped
+                + filled.short
+                + filled.markup
+                + filled.named;
+            (arm, filled)
+        });
+        let mut readings = Readings::new();
+        for of in &key {
+            for model in Model::ALL {
+                for pass in [Pass::Full, Pass::Titles, Pass::Again, Pass::Reworded] {
+                    let reading = if yes(of, pass) {
+                        Reading::Yes
+                    } else {
+                        Reading::No
+                    };
+                    readings.insert((model, pass, of.number), reading);
+                }
+            }
+        }
+        Made {
+            checks: Checks {
+                names: 0,
+                markup: 0,
+                too_long: 0,
+                forms: super::super::check::forms(&shown, &key),
+            },
+            counts: Counts {
+                pages: 9_000,
+                candidate_pairs: 100_000,
+                arms: arms.to_vec(),
+            },
+            shown,
+            key,
+            readings,
+        }
+    }
+
+    impl Made {
+        fn report(&self) -> Report {
+            let freeze = ScreenFreeze::compute("s", &Seen::none(), &Context::none(), None);
+            make(&Input {
+                freeze: &freeze.unwrap(),
+                synthetic: true,
+                counts: &self.counts,
+                checks: &self.checks,
+                shown: &self.shown,
+                key: &self.key,
+                readings: &self.readings,
+            })
+        }
+    }
+
+    /// Whether a reader who knows that `parts` add up to `whole` learns that one of
+    /// them is 1 to 4: it is printed, or it alone is missing. With more than one
+    /// missing, `that_add_up` has a test of its own.
+    fn gives_away(whole: &Value, parts: &[(Value, usize)]) -> bool {
+        let printed_small = parts
+            .iter()
+            .any(|(v, _)| v.as_u64().is_some_and(|n| (1..5).contains(&n)));
+        let missing: Vec<_> = parts.iter().filter(|(v, _)| !v.is_u64()).collect();
+        printed_small || (whole.is_u64() && missing.len() == 1 && is_small(missing[0].1))
+    }
+
+    /// Every table of the report, in the JSON and in the text, against every sum that a
+    /// reader can form from another table or from the rules.
+    #[test]
+    fn no_small_figure_of_a_list_can_be_read_or_worked_out() {
+        let mut rng = Seeds::rehearsal().generator("screen/test/small");
+        let (mut small, mut large) = (0, 0);
+        for _ in 0..400 {
+            let made = made(&mut rng, |key, _| key.number % 3 == 0);
+            let report = made.report();
+            let json = serde_json::to_value(&report).unwrap();
+            let unknown = Value::Null;
+            let known = |n: usize| Value::from(n);
+            for (at, arm) in Arm::ALL.into_iter().enumerate() {
+                let of: Vec<&Key> = made.key.iter().filter(|k| k.arms.contains(&arm)).collect();
+                assert_eq!(of.len(), ARM);
+                let size = known(ARM);
+                let lost = |k: &&&Key| made.shown[k.number - 1].a.cut > 0;
+                let cut = of.iter().filter(lost).count();
+                small += usize::from(is_small(cut));
+                large += usize::from(!is_small(cut) && !is_small(ARM - cut));
+
+                // Pairs that lost text: said in two tables.
+                let look = &json["shown"][at];
+                let row = &json["arms"][at];
+                let groups = [&row["cut"][0]["of"], &row["cut"][1]["of"]];
+                for (one, other) in [
+                    (&look["cut"], &unknown),
+                    (groups[0], groups[1]),
+                    (&look["cut"], groups[1]),
+                    (groups[0], &unknown),
+                ] {
+                    let parts = [(one.clone(), cut), (other.clone(), ARM - cut)];
+                    assert!(!gives_away(&size, &parts), "{arm:?} {cut} {parts:?}");
+                }
+                if is_small(cut) || is_small(ARM - cut) {
+                    assert!(
+                        row["cut"].is_null(),
+                        "no verdict on a group that is held back"
+                    );
+                }
+                let shown = |k: &&&Key| {
+                    let pair = &made.shown[k.number - 1];
+                    pair.a.domain == pair.b.domain
+                };
+                let same = of.iter().filter(shown).count();
+                let parts = [
+                    (look["same_domain"].clone(), same),
+                    (unknown.clone(), ARM - same),
+                ];
+                assert!(!gives_away(&size, &parts), "{parts:?}");
+
+                // Pairs shared between arms.
+                let list = &json["lists"][at];
+                for (b, other) in Arm::ALL.into_iter().enumerate().filter(|&(b, _)| b != at) {
+                    let both = of.iter().filter(|k| k.arms.contains(&other)).count();
+                    let parts = [
+                        (list["shared"][b].clone(), both),
+                        (unknown.clone(), ARM - both),
+                    ];
+                    assert!(!gives_away(&size, &parts), "{parts:?}");
+                }
+                // Place of the last pair: the size of the arm and all that was passed over.
+                let filled = made.counts.arms[at].1;
+                let passed = [
+                    filled.excluded,
+                    filled.seen,
+                    filled.capped,
+                    filled.short,
+                    filled.markup,
+                    filled.named,
+                ];
+                let printed = list["passed_over"].as_array().unwrap().iter().cloned();
+                let parts: Vec<_> = printed.zip(passed).collect();
+                assert_eq!(parts.len(), passed.len());
+                assert!(!gives_away(&list["last"], &parts), "{list}");
+
+                // Pairs asked about again: a sixth of all, and those that other arms brought.
+                let again = of.iter().filter(|k| k.repeated).count();
+                let drawn = made.key.iter().filter(|k| k.repeated).count() / Arm::ALL.len();
+                let repeat = &json["repeats"][at];
+                assert_eq!(repeat["arm"], json["arms"][at]["arm"]);
+                if repeat["pairs"].is_u64() {
+                    assert!(!is_small(again.abs_diff(drawn)));
+                }
+            }
+            // Whatever else is a whole number from 1 to 4 must be a verdict.
+            let mut found = Vec::new();
+            whole_numbers(&json, "", &mut found);
+            for (path, n) in found {
+                let verdict = [".yes", ".unusable"].iter().any(|end| path.contains(end))
+                    || path.starts_with(".freeze.");
+                assert!(verdict || !is_small(n), "{path} is {n}");
+            }
+            // The text has the same figures: no cell of the tables of lists is 1 to 4.
+            let text = report.markdown();
+            let tables = text.split("## Lists").nth(1).unwrap();
+            let tables = tables.split("## Freeze").next().unwrap();
+            for cell in tables.split('|').map(str::trim) {
+                assert!(!["1", "2", "3", "4"].contains(&cell), "{tables}");
+            }
+            let row = report.arms.iter().filter(|row| row.cut.is_none()).count();
+            assert_eq!(
+                text.matches("| held back | held back | 0 / 0 / 0 |")
+                    .count(),
+                row
+            );
+        }
+        assert!(
+            small > 100 && large > 100,
+            "both cases were tried: {small}, {large}"
+        );
+    }
+
+    fn whole_numbers(value: &Value, path: &str, found: &mut Vec<(String, usize)>) {
+        match value {
+            Value::Object(parts) => {
+                for (name, part) in parts {
+                    whole_numbers(part, &format!("{path}.{name}"), found);
+                }
+            }
+            Value::Array(parts) => {
+                for part in parts {
+                    whole_numbers(part, path, found);
+                }
+            }
+            Value::Number(n) => found.extend(n.as_u64().map(|n| (path.to_owned(), n as usize))),
+            _ => {}
+        }
+    }
+
+    /// With the texts every pair of a method and every known link is supported.
+    fn all_good(by_titles: bool) -> Report {
+        let mut rng = Seeds::rehearsal().generator("screen/test/mark");
+        made(&mut rng, |key, pass| {
+            let good = key
+                .arms
+                .iter()
+                .any(|arm| Arm::METHODS.contains(arm) || *arm == Arm::KnownTrue);
+            let bad = key
+                .arms
+                .iter()
+                .any(|arm| [Arm::Nl, Arm::Random].contains(arm));
+            good && !bad && (by_titles || pass != Pass::Titles)
+        })
+        .report()
+    }
+
+    #[test]
+    fn a_marked_method_shows_the_mark_and_no_label() {
+        let report = all_good(false);
+        assert_eq!(report.problems(), []);
+        for method in &report.methods {
+            assert!(
+                method.may_repeat_similarity,
+                "{:?}: one rule for all",
+                method.arm
+            );
+            assert_eq!(method.label, None);
+        }
+        let text = report.markdown();
+        for label in [
+            Label::ClearsTheMinimum,
+            Label::PointsUpward,
+            Label::NoDirection,
+        ] {
+            assert!(!text.contains(label.text()), "{}", label.text());
+        }
+        assert_eq!(
+            text.matches("**may only repeat text similarity**").count(),
+            3
+        );
+        let unmarked = all_good(true);
+        assert!(unmarked
+            .methods
+            .iter()
+            .any(|m| m.label == Some(Label::ClearsTheMinimum)));
+        assert!(!unmarked.markdown().contains("**may only repeat"));
+    }
+
+    #[test]
+    fn the_head_says_who_made_it() {
+        let report = all_good(true);
+        let text = report.markdown();
+        let head = text.split("## Gates").next().unwrap();
+        assert!(head.contains(AUTHORS) && head.contains(HEADLINE));
+        assert_eq!(serde_json::to_value(&report).unwrap()["authors"], AUTHORS);
     }
 }

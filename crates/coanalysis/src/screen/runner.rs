@@ -13,7 +13,7 @@
 //!
 //! Every call prints its events, and [`read_stream`] reads all of them. A tool, a
 //! server, a skill, a command, a hook, a memory folder, another program version or any
-//! event that is not known ends the run at once, and that call counts as failed. So
+//! event that is not known ends the run **for good**, and with it the screen. So
 //! does an input much larger than the request explains. An answer from another model
 //! than the one asked, or in more than one turn, is a failed call.
 //!
@@ -41,6 +41,12 @@ pub const FOLDER: &str = "/tmp/reading-room";
 pub const TRIES: u32 = 3;
 /// Failed calls in a row that end a run.
 const MOST_FAILURES: u32 = 5;
+/// Longest time of one try. Frozen, because a yes takes a model longer than a no.
+pub const TIMEOUT: Duration = Duration::from_secs(300);
+/// A call may take in one token for so many bytes of its request beyond the context.
+const BYTES_PER_TOKEN: usize = 2;
+/// What the outcome of a call that was given more than its request begins with.
+const BREACH: &str = "breach: ";
 
 /// The flags of every call, after `-p --model <id>` and before the prompt.
 const FLAGS: [&str; 17] = [
@@ -120,6 +126,14 @@ pub struct Context {
     /// SHA-256 of what the first event says of tools, servers, skills, commands,
     /// memory, agents, plugins and style.
     pub shape: String,
+    /// Longest time of one try, in seconds.
+    pub timeout_seconds: u64,
+    /// Tries of one call.
+    pub tries: u32,
+    /// Failed calls in a row that end a run.
+    pub most_failures: u32,
+    /// Bytes of a request for each token that it may take beyond the context.
+    pub bytes_per_token: usize,
     /// Most tokens that a call about [`probe_request`] took in, of any model.
     pub tokens: u64,
 }
@@ -134,11 +148,17 @@ impl Context {
             passed_on: PASSED_ON.map(str::to_owned).to_vec(),
             folder: FOLDER.to_owned(),
             shape: shape.to_owned(),
+            timeout_seconds: TIMEOUT.as_secs(),
+            tries: TRIES,
+            most_failures: MOST_FAILURES,
+            bytes_per_token: BYTES_PER_TOKEN,
             tokens,
         }
     }
 
-    /// Whether the flags, variables, models and folder are those of this program.
+    /// Whether the flags, variables, models, folder and limits are those of this program.
+    /// How many calls run at a time is no part of it: each is a process of its own that
+    /// knows of no other, so it changes only how long the run takes.
     #[must_use]
     pub fn is_of_this_program(&self) -> bool {
         *self == Self::new(&self.version, &self.shape, self.tokens)
@@ -170,7 +190,7 @@ impl Trouble {
             Self::Transport(why) => format!("no answer: {why}"),
             Self::Refused(why) => format!("refused: {why}"),
             Self::Limit => "stopped: the account is at its limit".to_owned(),
-            Self::Breach(why) => format!("breach: {why}"),
+            Self::Breach(why) => format!("{BREACH}{why}"),
         }
     }
 }
@@ -314,8 +334,9 @@ pub fn is_as_frozen(heard: &Heard, request: &Request, context: &Context) -> Resu
     if heard.shape != context.shape {
         return breach("the first event has another shape than the frozen one");
     }
-    // No text of words takes a token for every two bytes.
-    let most = context.tokens + (request.prompt.len() + request.item.len()) as u64 / 2;
+    // No text of words takes so many tokens.
+    let most = context.tokens
+        + (request.prompt.len() + request.item.len()) as u64 / BYTES_PER_TOKEN as u64;
     if heard.tokens > most {
         return breach("the input is larger than the request explains");
     }
@@ -342,8 +363,6 @@ pub fn probe_request() -> Request {
 pub struct Program {
     /// Its path or name.
     pub path: PathBuf,
-    /// Longest time for one call.
-    pub timeout: Duration,
     /// Whether the flags and variables that clear the context are left out. Only the
     /// test that a breach is seen does that.
     pub plain: bool,
@@ -412,7 +431,7 @@ impl Program {
         let in_time = loop {
             match child.try_wait().map_err(failed)? {
                 Some(_) => break true,
-                None if began.elapsed() > self.timeout => {
+                None if began.elapsed() > TIMEOUT => {
                     let _ = child.kill();
                     let _ = child.wait();
                     break false;
@@ -425,6 +444,26 @@ impl Program {
             return Ok(Err(Trouble::Transport("it took too long".into())));
         }
         Ok(Ok(reader.join().unwrap_or_default()))
+    }
+
+    /// Before any item is sent: ask the made-up question of [`probe_request`] once and
+    /// see that the call is as frozen. A program that was updated or set up otherwise is
+    /// thus found while nothing of the screen has been asked. Returns why the run cannot
+    /// begin for now, if it cannot.
+    fn try_out(&self, context: &Context) -> Result<Option<String>, Error> {
+        let (request, model) = (probe_request(), Model::Sonnet.id());
+        let heard = self
+            .call(model, &request)?
+            .and_then(|stream| read_stream(&stream, model))
+            .and_then(|heard| is_as_frozen(&heard, &request, context));
+        match heard {
+            Ok(()) => Ok(None),
+            Err(trouble @ Trouble::Breach(_)) => Err(Error::Model(format!(
+                "nothing was asked, because a made-up question was not given the frozen context: {}",
+                trouble.text()
+            ))),
+            Err(trouble) => Ok(Some(trouble.text())),
+        }
     }
 
     /// Ask each model the made-up question of [`probe_request`], and return the
@@ -499,6 +538,57 @@ pub fn read_log(folder: &Path) -> Result<Vec<Logged>, Error> {
         .map_err(|_| Error::Input("a line of the log of calls cannot be read"))
 }
 
+/// Whether a call of this log was given more than its request. Then the screen can only
+/// be given up.
+#[must_use]
+pub fn is_breached(log: &[Logged]) -> bool {
+    log.iter().any(|line| line.outcome.starts_with(BREACH))
+}
+
+/// Write again each answer that the log has and the folder has not, as after a crash
+/// between the two, from what the program printed then.
+fn restore(folder: &Path, log: &[Logged]) -> Result<(), Error> {
+    for line in log {
+        let Some(wanted) = &line.answer else { continue };
+        let model = Model::ALL.into_iter().find(|m| m.id() == line.model);
+        let model = model.ok_or(Error::Input("the log of calls names another model"))?;
+        let path = file(folder, "answers", model, &line.name);
+        if path.exists() {
+            continue;
+        }
+        let reply = if line.outcome == ANSWERED {
+            let stream = read(&stream_file(folder, model, &line.name, line.attempt))?;
+            read_stream(&stream, model.id())
+                .ok()
+                .map(|heard| heard.reply)
+        } else {
+            None
+        };
+        let answer = Answer {
+            request: line.request.clone(),
+            model: line.model.clone(),
+            reply,
+        };
+        let answer = answer.to_json();
+        if digest(&answer) != *wanted {
+            return Err(Error::Input("a lost answer cannot be written again"));
+        }
+        write(&path, &answer)?;
+    }
+    Ok(())
+}
+
+/// Where the output of one try is kept.
+fn stream_file(folder: &Path, model: Model, name: &str, attempt: u32) -> PathBuf {
+    folder
+        .join("streams")
+        .join(model.id())
+        .join(format!("{name}-{attempt}.jsonl"))
+}
+
+/// The outcome of a call that brought a reply.
+const ANSWERED: &str = "answered";
+
 /// How a run of calls ended.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Ran {
@@ -512,7 +602,16 @@ pub struct Ran {
     pub stopped: Option<String>,
 }
 
+/// A call without any answer after its last try, before it is known whether the
+/// program or the provider was out of order altogether.
+struct Unheard {
+    line: Logged,
+    model: Model,
+    answer: String,
+}
+
 struct State {
+    unheard: Vec<Unheard>,
     waiting: VecDeque<(Model, String)>,
     ran: Ran,
     in_a_row: u32,
@@ -529,6 +628,13 @@ pub fn run(folder: &Path, program: &Program, jobs: usize) -> Result<Ran, Error> 
     if !context.is_of_this_program() {
         return Err(Error::Refused("the frozen context is not of this program"));
     }
+    let log = read_log(folder)?;
+    if is_breached(&log) {
+        return Err(Error::Refused(
+            "a call was given more than its request: the screen can only be given up",
+        ));
+    }
+    restore(folder, &log)?;
     let mut waiting = VecDeque::new();
     for model in Model::ALL {
         let dir = folder.join("requests").join(model.id());
@@ -543,7 +649,18 @@ pub fn run(folder: &Path, program: &Program, jobs: usize) -> Result<Ran, Error> 
         waiting.extend(names.into_iter().map(|name| (model, name)));
     }
     waiting.retain(|(model, name)| !file(folder, "answers", *model, name).exists());
+    if waiting.is_empty() {
+        return Ok(Ran::default());
+    }
+    if let Some(why) = program.try_out(&context)? {
+        return Ok(Ran {
+            left: waiting.len(),
+            stopped: Some(why),
+            ..Ran::default()
+        });
+    }
     let state = Mutex::new(State {
+        unheard: Vec::new(),
         ran: Ran {
             left: waiting.len(),
             ..Ran::default()
@@ -570,8 +687,35 @@ pub fn run(folder: &Path, program: &Program, jobs: usize) -> Result<Ran, Error> 
             });
         }
     });
-    let state = state.into_inner().expect("no panic");
+    let mut state = state.into_inner().expect("no panic");
+    if state.in_a_row >= MOST_FAILURES {
+        // Nothing worked any more. No answer was seen, so these calls stay open.
+        for Unheard { mut line, .. } in std::mem::take(&mut state.unheard) {
+            line.answer = None;
+            append(&log_file(folder), &line)?;
+        }
+    }
+    state.settle(folder)?;
     state.error.map_or(Ok(state.ran), Err)
+}
+
+impl State {
+    /// The calls without an answer are failed for good: others were answered since, or
+    /// the run ended for another reason.
+    fn settle(&mut self, folder: &Path) -> Result<(), Error> {
+        for Unheard {
+            line,
+            model,
+            answer,
+        } in std::mem::take(&mut self.unheard)
+        {
+            append(&log_file(folder), &line)?;
+            write(&file(folder, "answers", model, &line.name), &answer)?;
+            self.ran.failed += 1;
+            self.ran.left -= 1;
+        }
+        Ok(())
+    }
 }
 
 /// Make one call, with its tries, and keep what came of it.
@@ -591,10 +735,7 @@ fn one_call(
         let stream = program.call(model.id(), &request)?;
         let heard = stream.and_then(|stream| {
             // Kept beside the log: it may hold whatever the program prints.
-            let path = folder
-                .join("streams")
-                .join(model.id())
-                .join(format!("{name}-{attempt}.jsonl"));
+            let path = stream_file(folder, model, name, attempt);
             let kept = write(&path, &stream);
             let heard = read_stream(&stream, model.id()).and_then(|heard| {
                 is_as_frozen(&heard, &request, context)?;
@@ -626,35 +767,45 @@ fn one_call(
             seconds: began.elapsed().as_secs(),
             attempt,
             outcome: match &heard {
-                Ok(_) => "answered".to_owned(),
+                Ok(_) => ANSWERED.to_owned(),
                 Err(trouble) => trouble.text(),
             },
             answer: answer.as_deref().map(digest),
         };
         let mut state = state.lock().expect("no panic");
-        append(&log_file(folder), &line)?;
-        if let Some(answer) = &answer {
-            write(&file(folder, "answers", model, name), answer)?;
-            state.ran.left -= 1;
-        }
-        match heard {
-            Ok(_) => {
-                state.ran.answered += 1;
-                state.in_a_row = 0;
-                return Ok(());
+        if let (Err(Trouble::Transport(_)), Some(answer)) = (&heard, &answer) {
+            state.unheard.push(Unheard {
+                line,
+                model,
+                answer: answer.clone(),
+            });
+            state.in_a_row += 1;
+        } else {
+            append(&log_file(folder), &line)?;
+            if let Some(answer) = &answer {
+                write(&file(folder, "answers", model, name), answer)?;
+                state.ran.left -= 1;
             }
-            Err(_) if again => {}
-            Err(trouble) => {
-                if answer.is_some() {
+            match &heard {
+                Ok(_) => {
+                    state.ran.answered += 1;
+                    state.in_a_row = 0;
+                    return state.settle(folder);
+                }
+                Err(_) if again => {}
+                Err(_) if answer.is_some() => {
                     state.ran.failed += 1;
                     state.in_a_row += 1;
                 }
-                let stops = matches!(trouble, Trouble::Limit | Trouble::Breach(_));
-                if stops || state.in_a_row >= MOST_FAILURES {
-                    state.ran.stopped.get_or_insert(trouble.text());
-                }
-                return Ok(());
+                Err(_) => {}
             }
+        }
+        if let (Err(trouble), false) = (heard, again) {
+            let stops = matches!(trouble, Trouble::Limit | Trouble::Breach(_));
+            if stops || state.in_a_row >= MOST_FAILURES {
+                state.ran.stopped.get_or_insert(trouble.text());
+            }
+            return Ok(());
         }
         drop(state);
         std::thread::sleep(Duration::from_secs(u64::from(attempt) * 2));
@@ -765,9 +916,18 @@ mod tests {
             ..heard
         };
         assert!(is_as_frozen(&long, &request, &context).is_err());
-        let mut flags = context;
-        flags.flags.pop();
-        assert!(!flags.is_of_this_program());
+        // Every setting is frozen, the limits among them.
+        for change in [
+            (|c: &mut Context| drop(c.flags.pop())) as fn(&mut Context),
+            |c| c.timeout_seconds = 5,
+            |c| c.tries = 9,
+            |c| c.most_failures = 50,
+            |c| c.bytes_per_token = 1,
+        ] {
+            let mut other = context.clone();
+            change(&mut other);
+            assert!(!other.is_of_this_program());
+        }
     }
 
     #[test]

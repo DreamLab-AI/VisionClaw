@@ -94,8 +94,8 @@ arm and the rank of the last pair show how far down its order the list reaches.
 
 **Seed.** The master seed is the first 8 bytes of the SHA-256 of `<question>|<rules commit>|<code digest>|<round>|<value>`.
 The value is the randomness of a round of the public beacon drand "quicknet" that is not out when the rules and the code
-are pushed: the scheme, the delay and the checks are those of `PROTOCOL-MODEL-SCREEN.md` section 4. So nobody can try
-seeds without a public push for each. The program has no option to set the seed.
+are pushed: the scheme, the delay, the checks and what they cannot see are those of `PROTOCOL-MODEL-SCREEN.md` section 4.
+The program has no option to set the seed.
 
 ## 5. Why these numbers
 **Assumptions, not findings:** the shares are those **observed**, after the reviewers' errors; 30% of the variance of
