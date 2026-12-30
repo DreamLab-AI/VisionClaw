@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: c5824f25da031b35ecd3a3e5a1db76d24ce1178f
+verified_commit: fce3eccc77aafad388ffccb8a6bb74e7f124c28b
 verified_paths: [crates/coanalysis/PROTOCOL.md, crates/coanalysis/PROTOCOL-MODEL-SCREEN.md, crates/coanalysis/PROTOCOL-BLIND-REVIEW.md, crates/coanalysis/results/coanalysis-1/report.md]
 relates: [ADR-2147, ADR-2113, ADR-2174, ADR-2204, ADR-2206, ADR-2275, ADR-2277, ADR-2278, ADR-2279]
 owner: jjohare
@@ -125,6 +125,12 @@ pairs and recorded links. **It is not the review of point 3**, and it counts for
 candidate or interface is promoted by it, whatever it shows. No method is free of the models' liking for similar texts, so SN,
 KW and TS all carry a mark in place of a label unless they also gain by titles alone. NM is not judged, a departure from point 2. Its kit was
 tried on made-up data only; no list of the corpus exists, and no model was asked about it.
+
+Read again at `fce3eccc7` on 30 December 2026: the rules now withhold every label if both models together accept more than 0.25 of the
+random pairs, in place of a limit for each model. They ask about each repeated pair three times, with the swapped order alone as a gate,
+leave out no pairs beyond those of the recovery test, refuse a seed that a merge brings back, and give the figures of the trials on made-up
+pages. What a label means, the stop rule and every point of this record are unchanged. Still no list of the corpus exists, and no model was
+asked about it.
 
 The rules for a review by people (`crates/coanalysis/PROTOCOL-BLIND-REVIEW.md`) are a **draft and not registered**: nothing may
 be prepared under them. A review of their first text found faults that are now mended in the text; the kit for them must be built anew. They need the
