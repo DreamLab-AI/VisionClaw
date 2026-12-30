@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: e63fbeac33916fb358f4a5dd3561de90761c012c
+verified_commit: 80136be447c316b39b52009794eec32d08395e94
 verified_paths: [crates/visionclaw-candidate/src, src/adapters/sqlite_candidate_repository.rs, src/services/candidate_erasure.rs, src/services/candidate_sight.rs, src/services/candidate_passages.rs, src/services/github_sync_service.rs, scripts/backup-sqlite.sh]
 relates: [ADR-2021, ADR-2040, ADR-2069, ADR-2113, ADR-2114, ADR-2269, ADR-2275, ADR-2276, ADR-2279, ADR-2281]
 owner: jjohare
@@ -184,3 +184,7 @@ no longer removed by the rotation. The log names them at each run, and a copy of
 the folder. The same holds for `visionclaw-backup`, and did before this change: it does not remove a run whose manifest cannot be
 read, one with a file that is missing or of the wrong size, one dated later than the new run, nor the `.<stamp>.partial` folder of a killed run, which it does not name either. In return a run that fails now removes its folder, with any such copy, at once. The tests in `backup_posture.rs` were
 run, in host mode on made-up data.
+
+Read again at `80136be44` on 30 December 2026: no file in `verified_paths` changed. `visionclaw-backup` now names the `.<stamp>.partial` folder of a killed run at
+each later run that it publishes, in one list with the others that its rotation passes over, so "which it does not name either" above was true of
+`e63fbeac3` only. It still removes no such folder, and a copy of the candidates in it stays until someone deletes it. Points 11 and 12 hold as before.

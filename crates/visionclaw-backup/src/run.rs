@@ -43,6 +43,8 @@ const OXIGRAPH_RESTORE_DIR: &str = "oxigraph";
 /// Run folder names are `YYYYMMDDTHHMMSSZ`.
 const STAMP_FORMAT: &str = "%Y%m%dT%H%M%SZ";
 const STAMP_LEN: usize = 16;
+/// Why a `.<stamp>.partial` folder is named. The tool cannot tell the two cases apart.
+const UNFINISHED: &str = "unfinished: left by a run that was stopped, or still being written";
 
 /// Where the Oxigraph part of a run comes from.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -107,8 +109,8 @@ pub struct BackupOutcome {
     pub manifest: Manifest,
     /// Older runs removed by retention.
     pub pruned: Vec<PathBuf>,
-    /// Folders that retention neither counted nor removed, oldest first. Each may
-    /// still be a good backup: see [`SkippedRun::reason`].
+    /// Folders that retention neither counted nor removed, oldest first, unfinished
+    /// ones among them. Each may still be a good backup: see [`SkippedRun::reason`].
     pub skipped: Vec<SkippedRun>,
     /// The newest older run that counts as one to keep, as it was before old runs
     /// were removed: it may be among [`BackupOutcome::pruned`].
@@ -148,7 +150,7 @@ pub struct PreviousRun {
 /// A run that retention passed over.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SkippedRun {
-    /// The dated folder.
+    /// The dated folder, or the `.<stamp>.partial` one of an unfinished run.
     pub run_dir: PathBuf,
     /// Why it was passed over.
     pub reason: String,
@@ -475,15 +477,39 @@ fn dump_oxigraph(
     Ok((artefact, record))
 }
 
+/// Whether `name` is the name of a run.
+fn is_stamp(name: &str) -> bool {
+    name.len() == STAMP_LEN && chrono::NaiveDateTime::parse_from_str(name, STAMP_FORMAT).is_ok()
+}
+
+/// The stamp in `name`, if that is what a run is called while it is written.
+fn partial_stamp(name: &str) -> Option<&str> {
+    name.strip_prefix('.')?
+        .strip_suffix(".partial")
+        .filter(|stamp| is_stamp(stamp))
+}
+
+/// Folders under `root` that are named like an unfinished run. A link to a folder is
+/// not one: the tool makes none.
+fn partial_dirs(root: &Path) -> Result<Vec<PathBuf>> {
+    let mut unfinished = Vec::new();
+    for entry in fs::read_dir(root).with_context(|| format!("reading {}", root.display()))? {
+        let entry = entry?;
+        if partial_stamp(&entry.file_name().to_string_lossy()).is_some()
+            && entry.file_type().is_ok_and(|kind| kind.is_dir())
+        {
+            unfinished.push(entry.path());
+        }
+    }
+    Ok(unfinished)
+}
+
 /// Folders under `root` that are named like a run, oldest first.
 fn stamped_dirs(root: &Path) -> Result<Vec<PathBuf>> {
     let mut runs = Vec::new();
     for entry in fs::read_dir(root).with_context(|| format!("reading {}", root.display()))? {
         let entry = entry?;
-        let name = entry.file_name().to_string_lossy().into_owned();
-        let is_stamp = name.len() == STAMP_LEN
-            && chrono::NaiveDateTime::parse_from_str(&name, STAMP_FORMAT).is_ok();
-        if is_stamp && entry.path().is_dir() {
+        if is_stamp(&entry.file_name().to_string_lossy()) && entry.path().is_dir() {
             runs.push(entry.path());
         }
     }
@@ -573,7 +599,8 @@ fn countable(run: &Path, made: &Path) -> Result<u64> {
 /// tell, does not count either and is never removed, but passed over. The same
 /// holds for a run dated later than the one just published: after a clock
 /// that was wrong, such runs would push out the new one and the good ones before
-/// it. A `.partial` folder, which another process may be writing, is not looked at.
+/// it. A `.<stamp>.partial` folder, which another process may be writing, is passed over
+/// too, without a look inside. The new run has none any more: it is published.
 fn prune(root: &Path, keep: usize, outcome: &mut BackupOutcome) -> Result<()> {
     let mut with_statements = 0;
     let mut doomed = Vec::new();
@@ -599,8 +626,18 @@ fn prune(root: &Path, keep: usize, outcome: &mut BackupOutcome) -> Result<()> {
             }),
         }
     }
+    for run_dir in partial_dirs(root)? {
+        outcome.skipped.push(SkippedRun {
+            run_dir,
+            reason: UNFINISHED.to_owned(),
+        });
+    }
     doomed.reverse();
-    outcome.skipped.reverse();
+    outcome.skipped.sort_by_cached_key(|skipped| {
+        let name = skipped.run_dir.file_name().unwrap_or_default();
+        let name = name.to_string_lossy().into_owned();
+        partial_stamp(&name).map(str::to_owned).unwrap_or(name)
+    });
     for run in doomed {
         fs::remove_dir_all(&run).with_context(|| format!("pruning {}", run.display()))?;
         outcome.pruned.push(run);
