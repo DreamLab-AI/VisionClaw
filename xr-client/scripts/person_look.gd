@@ -139,9 +139,9 @@ static func far_hand_mesh() -> ArrayMesh:
 	if _far_hand == null:
 		var st := _begin()
 		_loft(st, Vector3.AXIS_Z, 6, 2.6, [
-			[-0.110, 0.0, 0.0, 0.027, 0.012], [-0.025, 0.0, 0.0, 0.045, 0.019],
+			[-0.110, 0.0, 0.0, 0.035, 0.014],
 			[0.032, 0.0, 0.0, 0.040, 0.027], [0.075, 0.0, 0.0, 0.040, 0.029],
-		], [Paint.OWN, Paint.OWN, Paint.CUFF])
+		], [Paint.OWN, Paint.CUFF])
 		_far_hand = _end(st)
 	return _far_hand
 
