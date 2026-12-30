@@ -53,6 +53,10 @@ describe('what a page rests on', () => {
     expect(footing(LINKS.map(([s, t, r]): Link => [s, t, r, r ? provenance : 'asserted']))).toEqual({ known: [], suggested: [] });
   });
 
+  it('may still suggest a page that only a machine-made link joins: such a link does not say it is needed or known', () => {
+    expect(footing([...LINKS, ['a', 'n', undefined, 'derived']]).suggested.map((x) => x.id)).toEqual(['n']);
+  });
+
   it('names no page the graph held does not have', () => {
     const g = graphOf(LINKS);
     const without = { ...g, nodes: g.nodes.filter((n) => n.id !== 'n' && n.id !== 'k') };
