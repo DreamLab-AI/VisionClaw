@@ -22,6 +22,13 @@ impl Level {
         denominator: 60,
     };
 
+    /// 99%: `α = 0.05/5`, corrected for the five primary comparisons of
+    /// `PROTOCOL-debian.md` section 4.
+    pub const FAMILY: Self = Self {
+        numerator: 1,
+        denominator: 100,
+    };
+
     /// 95%: `α = 0.05`, for everything secondary.
     pub const SECONDARY: Self = Self {
         numerator: 1,

@@ -147,9 +147,12 @@ pub fn planted(
     Vec<(coanalysis::synth::PlantKind, Vec<String>)>,
 ) {
     let dir = tempfile::tempdir().unwrap();
-    let truth =
-        coanalysis::synth::write(&spec.with_plants(plants), dir.path(), &Default::default())
-            .unwrap();
+    let truth = coanalysis::synth::write(
+        &spec.with_plants(plants),
+        dir.path(),
+        &coanalysis::seeds::Seeds::first_run(),
+    )
+    .unwrap();
     fs::write(dir.path().join("SYNTHETIC"), "").unwrap();
     let cases = truth.plants.iter().map(|plant| {
         let names = plant.pages.iter().map(|&p| truth.pages[p].title.clone());

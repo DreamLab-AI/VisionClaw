@@ -72,9 +72,9 @@ fn one_thread_and_forty_write_the_same_and_no_title_is_published() {
     let names: Vec<&String> = public.keys().collect();
     assert_eq!(names, ["report.json", "report.md"]);
     for (name, bytes) in public {
-        assert_eq!(&all[&format!("coanalysis-1/public/{name}")], bytes);
+        assert_eq!(&all[&format!("coanalysis-debian-1/public/{name}")], bytes);
     }
-    assert!(all.contains_key("coanalysis-1/private/items.jsonl"));
+    assert!(all.contains_key("coanalysis-debian-1/private/items.jsonl"));
 
     // The titles of this vault are made-up words, so any hit is a leak.
     let corpus = Snapshot::load(&vault_dir).unwrap().corpus;
@@ -105,7 +105,7 @@ fn a_rehearsal_needs_a_marked_vault_and_the_registered_run_its_snapshot() {
     let dir = tempfile::tempdir().unwrap();
     vault(dir.path());
     assert!(matches!(
-        Subject::registered(dir.path()),
+        Subject::registered(dir.path(), coanalysis::meaning::Model::StandIn),
         Err(Error::NotRegistered)
     ));
     fs::remove_file(dir.path().join("SYNTHETIC")).unwrap();
@@ -272,9 +272,9 @@ fn a_full_rehearsal_through_git_is_the_same_on_one_thread_and_forty() {
         let written = files(&place);
         for name in ["report.json", "report.md"] {
             let pushed = repository.published_file(&format!("{RESULTS_PATH}/{name}"));
-            assert!(pushed.as_bytes() == written[&format!("coanalysis-1/public/{name}")]);
+            assert!(pushed.as_bytes() == written[&format!("coanalysis-debian-1/public/{name}")]);
         }
-        let report = &written["coanalysis-1/public/report.json"];
+        let report = &written["coanalysis-debian-1/public/report.json"];
         let (found, _) = recovered(&serde_json::from_slice(report).unwrap());
         assert!(found.is_empty(), "{found:#?}");
         written

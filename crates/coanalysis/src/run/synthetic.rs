@@ -14,10 +14,10 @@ use serde::Serialize;
 use super::{Design, Drawn, Error, SYNTHETIC_MARK};
 use crate::corpus::Snapshot;
 use crate::eligible::Ground;
+use crate::footing::{self, invented};
 use crate::leaks::{self, content};
 use crate::linksonly::shuffle_all;
-use crate::methods::NAMES;
-use crate::scores::{primary, Input, Primary, Scores, FAMILY};
+use crate::scores::{primary, Input, Primary, Scores, FAMILY, NAMES};
 use crate::seeds::Seeds;
 use crate::stats::{self, AgainstShuffle, Kind, Ranking, Recovery};
 use crate::synth::{self, Size, Spec};
@@ -45,11 +45,13 @@ pub enum Row {
     ToolTraceLinks,
     /// "Tool trace, text".
     ToolTraceText,
+    /// The second question on invented graphs (`PROTOCOL-debian.md` section 6).
+    Prerequisites,
 }
 
 impl Row {
     /// All rows, in the order of section 14.
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::NoSignal,
         Self::PlantedSignal,
         Self::BelowDelta,
@@ -59,6 +61,7 @@ impl Row {
         Self::OrdinaryAbbreviation,
         Self::ToolTraceLinks,
         Self::ToolTraceText,
+        Self::Prerequisites,
     ];
 
     /// Whether it is judged on many vaults.
@@ -83,6 +86,7 @@ impl Row {
             Self::OrdinaryAbbreviation => "ordinary-abbreviation",
             Self::ToolTraceLinks => "tool-trace-links",
             Self::ToolTraceText => "tool-trace-text",
+            Self::Prerequisites => "prerequisites",
         }
     }
 
@@ -90,7 +94,8 @@ impl Row {
     #[must_use]
     pub fn spec(self, size: Size) -> Spec {
         match self {
-            Self::NoSignal => Spec::no_signal(size),
+            // The last has no vault of its own.
+            Self::NoSignal | Self::Prerequisites => Spec::no_signal(size),
             Self::PlantedSignal => Spec::planted(size),
             Self::BelowDelta => Spec::below_delta(size),
             Self::WordingOnly | Self::Leaks => Spec::wording_only(size),
@@ -165,7 +170,9 @@ fn with_vault<T>(
     let texts = Texts::new(&snapshot.corpus);
     let ground = Ground::new(&snapshot, &texts);
     let seeds = Seeds::rehearsal();
-    let drawn = Drawn::new(&ground, &seeds, design.sample_size);
+    let mut drawn = Drawn::new(&ground, &seeds, design.sample_size);
+    let embedded = drawn.views.embed(&drawn.matching.items, &design.model);
+    embedded.map_err(Error::Model)?;
     work(&drawn, &seeds)
 }
 
@@ -174,13 +181,13 @@ struct Scored {
     pairs: usize,
     primary: Vec<Primary>,
     /// By level, then by method in the order of [`NAMES`].
-    aucs: [[f64; 5]; 4],
+    aucs: [[f64; 6]; 4],
 }
 
 fn score(drawn: &Drawn<'_>, seeds: &Seeds, design: &Design) -> Result<Scored, Error> {
     let items = &drawn.matching.items;
     let scores = Scores::new(items, &drawn.views)?;
-    let mut aucs = [[0.0; 5]; 4];
+    let mut aucs = [[0.0; 6]; 4];
     let kinds: Vec<Kind> = items
         .iter()
         .map(|i| {
@@ -335,6 +342,7 @@ pub fn run(row: Row, effort: &Effort) -> Result<Outcome, Error> {
             tool_links(drawn, seeds, design, &mut figures)?;
             Ok(drawn.matching.pairs())
         })?,
+        Row::Prerequisites => prerequisites(size.pages(), &mut figures)?,
         Row::ToolTraceText => with_vault(&row.spec(size), design, |drawn, seeds| {
             let scored = score(drawn, seeds, design)?;
             for p in &scored.primary {
@@ -347,7 +355,7 @@ pub fn run(row: Row, effort: &Effort) -> Result<Outcome, Error> {
                     p.gain.interval.upper,
                     p.label
                 );
-                if p.method == "TS" {
+                if p.method == "TS" || p.method == "EM" {
                     figures.must(text, p.label == Recovery::Fails);
                 } else {
                     figures.note(text);
@@ -366,6 +374,45 @@ pub fn run(row: Row, effort: &Effort) -> Result<Outcome, Error> {
         figures: figures.0,
         passes,
     })
+}
+
+/// The second question on graphs without and with planted groups.
+fn prerequisites(pages: usize, figures: &mut Figures) -> Result<usize, Error> {
+    let seeds = Seeds::rehearsal();
+    let mut fewest = usize::MAX;
+    for (groups, what) in [(false, "by popularity alone"), (true, "planted groups")] {
+        let mut rng = seeds.indexed("q2/invented", u64::from(groups));
+        let net = invented::net(pages, groups, &mut rng);
+        let cases = invented::cases(&net, footing::CASES, &mut rng);
+        fewest = fewest.min(cases.len());
+        let report = footing::Report::new(&net, &footing::rank_all(&net, &cases), &seeds)?;
+        for one in std::iter::once(&report.main).chain(&report.controls) {
+            let interval = one.difference.interval;
+            figures.note(format!(
+                "{what}, {}: footing {:.4}, difference {:+.4} [{:+.4}, {:+.4}]",
+                one.what,
+                one.first_three["footing"],
+                one.difference.value,
+                interval.lower,
+                interval.upper
+            ));
+        }
+        figures.must(
+            format!("{what}: {:?}", report.label),
+            (report.label == footing::Label::Holds) == groups,
+        );
+        if groups {
+            let (hidden, left) = (
+                report.main.first_three["footing"],
+                invented::leaking(&net, &cases),
+            );
+            figures.must(
+                format!("link left in: footing {left:.4} against {hidden:.4}"),
+                left > hidden,
+            );
+        }
+    }
+    Ok(fewest)
 }
 
 /// The marks of the four rows with many vaults.
@@ -410,7 +457,7 @@ fn repeated(row: Row, scored: &Repeated, vaults: usize, figures: &mut Figures) {
                     auc > 0.55,
                 );
             }
-            for method in ["KW", "TS"] {
+            for method in ["KW", "TS", "EM"] {
                 figures.chance(scored, method, 0.01);
             }
         }
@@ -433,7 +480,7 @@ fn follow_on(effort: &Effort, figures: &mut Figures) -> Result<usize, Error> {
         design,
         |drawn, seeds| score(drawn, seeds, design),
     )?;
-    for method in ["KW", "TS"] {
+    for method in ["KW", "TS", "EM"] {
         let [a, b] = [&without, &with].map(|s| s.aucs[3][column(method)]);
         figures.note(format!(
             "A_{method} at L3 {a:.4} without and {b:.4} with follow-on, change {:+.4}",

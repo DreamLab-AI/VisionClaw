@@ -7,9 +7,10 @@ use std::path::{Path, PathBuf};
 use sha2::{Digest, Sha256};
 
 /// Files and directories covered, relative to `crates/`.
-pub const FROZEN: [&str; 10] = [
+pub const FROZEN: [&str; 11] = [
     "coanalysis/Cargo.lock",
     "coanalysis/Cargo.toml",
+    "coanalysis/PROTOCOL-debian.md",
     "coanalysis/PROTOCOL.md",
     "coanalysis/build.rs",
     "coanalysis/src",

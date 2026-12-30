@@ -45,14 +45,15 @@ use super::{time, QUESTION};
 /// The run log, from the root of the repository.
 pub const LOG_PATH: &str = "crates/coanalysis/results/RUNS.jsonl";
 /// The public results, from the root of the repository.
-pub const RESULTS_PATH: &str = "crates/coanalysis/results/coanalysis-1";
+pub const RESULTS_PATH: &str = "crates/coanalysis/results/coanalysis-debian-1";
 /// What the address of the public repository ends with.
 pub const PUBLIC_REMOTE: &str = "DreamLab-AI/VisionClaw";
 /// The one branch whose log counts. A log on another branch could lack the line
 /// that forbids a run.
-pub const PUBLIC_BRANCH: &str = "coanalysis/census-and-tests";
+pub const PUBLIC_BRANCH: &str = "coanalysis/debian-1";
 /// The table of section 14, from the root of the repository.
-pub const SYNTHETIC_TESTS_PATH: &str = "crates/coanalysis/results/coanalysis-1/synthetic-tests.md";
+pub const SYNTHETIC_TESTS_PATH: &str =
+    "crates/coanalysis/results/coanalysis-debian-1/synthetic-tests.md";
 
 /// States of a run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -73,7 +74,7 @@ pub enum State {
 /// One line of the log.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LogLine {
-    /// The fixed string `coanalysis-1`.
+    /// The fixed string `coanalysis-debian-1`.
     pub question: String,
     /// The snapshot digest.
     pub snapshot: String,

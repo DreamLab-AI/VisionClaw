@@ -64,6 +64,9 @@ pub struct Effort {
     pub must_catch: usize,
     /// Bootstrap replicates of each run of the gap classifier.
     pub replicates: usize,
+    /// Whether *place* and *words* decide. On the registered collection too few
+    /// items have a gap (`PROTOCOL-debian.md` section 4 (8)).
+    pub certifies: bool,
 }
 
 impl Default for Effort {
@@ -72,6 +75,7 @@ impl Default for Effort {
             seeds: SEEDS,
             must_catch: MUST_CATCH,
             replicates: crate::stats::REPLICATES,
+            certifies: true,
         }
     }
 }
@@ -161,7 +165,9 @@ impl Leaks {
     /// Every failure, in the order of the checks.
     #[must_use]
     pub fn failures(&self, effort: &Effort) -> Vec<Failure> {
-        let decides = |row: &&GapRow| row.plant.decides() && row.percent >= CERTIFIED_SHARE;
+        let decides = |row: &&GapRow| {
+            effort.certifies && row.plant.decides() && row.percent >= CERTIFIED_SHARE
+        };
         let rows = || self.gap_plants.iter().filter(decides);
         [
             (!self.balance.passes(), Failure::Balance),

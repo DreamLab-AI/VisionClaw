@@ -167,6 +167,7 @@ fn a_name_is_caught_in_every_form() {
         seeds: 3,
         must_catch: 3,
         replicates: 99,
+        certifies: true,
     };
     let leaks = check(&edited, &Seeds::rehearsal(), &effort);
     assert!(leaks.balance.passes() && leaks.residue.is_clean());

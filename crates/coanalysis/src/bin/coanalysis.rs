@@ -1,9 +1,10 @@
-//! The registered hidden-link run `coanalysis-1` (`PROTOCOL.md` section 12).
+//! The registered hidden-link run `coanalysis-debian-1` (`PROTOCOL-debian.md` section 7).
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use coanalysis::bundle::{self, Request};
+use coanalysis::meaning::Model;
 use coanalysis::methods;
 use coanalysis::run::synthetic::{self, Effort, Row};
 use coanalysis::run::{
@@ -17,11 +18,12 @@ const USAGE: &str = "\
 usage: coanalysis <command>
 
   freeze --snapshot <dir>
-      Write results/coanalysis-1/FREEZE.json for this program and the registered
+      Write results/coanalysis-debian-1/FREEZE.json for this program and the registered
       snapshot. Commit and push it, and what it covers, before the run. Refused
-      unless results/coanalysis-1/synthetic-tests.md is of this very code.
-  run --snapshot <dir> --private <dir> [--remote origin]
-      The registered run. It happens once: see below.
+      unless results/coanalysis-debian-1/synthetic-tests.md is of this very code.
+  run --snapshot <dir> --private <dir> --model <address> [--remote origin]
+      The registered run. It happens once: see below. <address> is that of the
+      service that holds the registered embedding model, such as http://host:9997.
   run --rehearsal <synthetic vault> --private <dir> [--design registered|small]
       The same stages on a synthetic vault, with a throwaway log and no git.
   crashed --private <dir> --status <exit status> [--remote origin]
@@ -32,6 +34,7 @@ usage: coanalysis <command>
       Write the vault of a row of section 14, marked for a rehearsal. --plants adds
       <n> conflicts, missing steps and unexpected links for `bundle` to find.
   synthetic-tests [--rows <row>,<row>] [--vaults 20] [--size full|small] [--out <file>]
+                  [--model <address>]
       The rows of section 14 that need whole vaults, as a Markdown table.
   bundle --snapshot <dir> --kind <kind>[,<kind>] [--method NL|SN|NM|KW|TS]
          --k <K> --seed <n> --out <file> [--ranks <file>]
@@ -49,12 +52,12 @@ usage: coanalysis <command>
 
 The registered run, detached, from a clone that serves nothing else:
 
-  git clone --branch coanalysis/census-and-tests \\
+  git clone --branch coanalysis/debian-1 \\
       https://github.com/DreamLab-AI/VisionClaw.git <clone>
   cd <clone>/crates/coanalysis
   CARGO_TARGET_DIR=<target> cargo build --release --locked
   mkdir -p <private>
-  setsid nohup <target>/release/coanalysis run --snapshot <dir> --private <private> \\
+  setsid nohup <target>/release/coanalysis run --snapshot <dir> --private <private> --model <address> \\
       > <private>/stages.log 2>&1 < /dev/null &
 
   The clone must be on the branch above, where the run log is, and nobody may work
@@ -155,9 +158,10 @@ fn run(mut options: Options) -> Result<ExitCode, Failure> {
         return Ok(ended(&execute(&subject, &private, &mut ledger)?));
     }
     let snapshot = PathBuf::from(options.need("--snapshot")?);
+    let model = Model::Service(options.need("--model")?);
     let mut ledger = git_ledger(&mut options)?;
     options.end()?;
-    let subject = Subject::registered(&snapshot)?;
+    let subject = Subject::registered(&snapshot, model)?;
     let private = Private::open(&folder, Some(&snapshot))?;
     Ok(ended(&execute(&subject, &private, &mut ledger)?))
 }
@@ -181,6 +185,10 @@ fn synthetic_tests(mut options: Options) -> Result<ExitCode, Failure> {
         None | Some("full") => {}
         Some("small") => effort.size = Size::Small,
         Some(other) => return Err(format!("no size {other}").into()),
+    }
+    if let Some(address) = options.take("--model") {
+        effort.design.model = Model::Service(address);
+        effort.design.model.check()?;
     }
     let out = options.take("--out");
     options.end()?;
@@ -274,7 +282,7 @@ fn command(name: &str, mut options: Options) -> Result<ExitCode, Failure> {
         "freeze" => {
             let snapshot = PathBuf::from(options.need("--snapshot")?);
             options.end()?;
-            let subject = Subject::registered(&snapshot)?;
+            let subject = Subject::registered(&snapshot, Model::StandIn)?;
             let freeze = Freeze::compute(subject.digest())?;
             let crates = crates_dir();
             let root = crates.parent().ok_or("the crate has no repository")?;

@@ -11,12 +11,13 @@ use sha2::{Digest, Sha256};
 use super::{Drawn, Error, Subject};
 use crate::corpus::PageIx;
 use crate::eligible::Key;
+use crate::footing::Ranked;
 use crate::hex;
 use crate::leaks::Leaks;
 use crate::linksonly::ChainTrace;
 use crate::matching::Item;
-use crate::methods::NAMES;
 use crate::scores::Scores;
+use crate::scores::NAMES;
 use crate::stats::Score;
 
 /// The private files by name, with their text.
@@ -83,7 +84,7 @@ impl Files {
         subject: &Subject,
         drawn: &Drawn<'_>,
         leaks: Option<&Leaks>,
-        scored: Option<(&Scores, &[ChainTrace])>,
+        scored: Option<(&Scores, &[ChainTrace], &[Ranked])>,
     ) -> Result<Self, Error> {
         let corpus = &subject.snapshot.corpus;
         let id = |page: PageIx| corpus.pages[page].id.as_str();
@@ -107,9 +108,13 @@ impl Files {
             ("reserved.jsonl", lines(reserved)),
             ("manifest.txt", manifest(subject)?),
         ];
-        if let Some((scores, traces)) = scored {
+        if let Some((scores, traces, ranked)) = scored {
             files.push(("scores.csv", score_table(scores)));
             files.push(("chains.jsonl", lines(traces)));
+            let rows = ranked
+                .iter()
+                .map(|r| json!({"page": id(r.case.0), "hidden": id(r.case.1), "ranks": r.ranks}));
+            files.push(("prerequisites.jsonl", lines(rows)));
         }
         Ok(Self(files))
     }

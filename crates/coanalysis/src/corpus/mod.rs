@@ -62,6 +62,11 @@ pub struct PageRecord {
     pub resource_slug: String,
     /// The `aliases` list.
     pub aliases: Vec<String>,
+    /// The `loose-names` list: more names the page goes by. They are removed and
+    /// searched for as names, but do not make two pages equivalent.
+    pub loose_names: Vec<String>,
+    /// The class of tools it is matched within: `match-group`, else the tool.
+    pub match_group: Option<String>,
     /// The `domain` field.
     pub domain: Option<String>,
     /// The tool stamped in `generated.via`.
@@ -395,14 +400,18 @@ impl Corpus {
                 .public
                 .add(pages.len(), &page.id, &title, &aliases, slugs);
             public.push(page);
+            let tool = tool_of(&page.frontmatter);
             pages.push(PageRecord {
+                loose_names: page.frontmatter.strings("loose-names"),
+                match_group: text_field(&page.frontmatter, "match-group")
+                    .or_else(|| tool.as_ref().map(|t| t.via.clone())),
                 id: page.id.clone(),
                 title,
                 slug,
                 resource_slug: tail,
                 aliases,
                 domain: text_field(&page.frontmatter, "domain"),
-                tool: tool_of(&page.frontmatter),
+                tool,
                 sources: sources_of(&page.frontmatter),
                 body: page.body.clone(),
                 body_links: page.body_wikilinks(),
