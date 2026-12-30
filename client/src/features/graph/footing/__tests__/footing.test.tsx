@@ -35,7 +35,7 @@ const footing = (links: Link[], extra?: string[]) => footingOf(indexOf(graphOf(l
 
 describe('what a page rests on', () => {
   it('lists what is recorded, and suggests what similar pages need with those pages as the reason', () => {
-    expect(footing(LINKS)).toEqual({ known: ['k'], suggested: [{ id: 'n', because: ['b', 'c'] }] });
+    expect(footing(LINKS)).toEqual({ known: ['k'], suggested: [{ id: 'n', because: ['b', 'c'] }], told: 'yes' });
   });
 
   it('never suggests the page itself or a page already linked to it, either way', () => {
@@ -46,11 +46,11 @@ describe('what a page rests on', () => {
 
   it('tells a need from "enables", which has the same edge type and points the other way', () => {
     const links = LINKS.map(([s, t, r, p]): Link => [s, t, r && 'enables', p]);
-    expect(footing(links)).toEqual({ known: [], suggested: [] });
+    expect(footing(links)).toMatchObject({ known: [], suggested: [] });
   });
 
   it.each(['derived', 'inferred'])('takes nothing from a link that is %s', (provenance) => {
-    expect(footing(LINKS.map(([s, t, r]): Link => [s, t, r, r ? provenance : 'asserted']))).toEqual({ known: [], suggested: [] });
+    expect(footing(LINKS.map(([s, t, r]): Link => [s, t, r, r ? provenance : 'asserted']))).toMatchObject({ known: [], suggested: [] });
   });
 
   it('may still suggest a page that only a machine-made link joins: such a link does not say it is needed or known', () => {
@@ -60,7 +60,7 @@ describe('what a page rests on', () => {
   it('names no page the graph held does not have', () => {
     const g = graphOf(LINKS);
     const without = { ...g, nodes: g.nodes.filter((n) => n.id !== 'n' && n.id !== 'k') };
-    expect(footingOf(indexOf(without), 'a')).toEqual({ known: [], suggested: [] });
+    expect(footingOf(indexOf(without), 'a')).toMatchObject({ known: [], suggested: [] });
     expect(footingOf(indexOf(g), 'gone')).toBeNull();
   });
 
@@ -77,11 +77,21 @@ describe('what a page rests on', () => {
   });
 
   it('takes what a neighbour needs, though no page is like this one', () => {
-    expect(footing([['a', 'x'], ['x', 'm', 'requires']])).toEqual({ known: [], suggested: [{ id: 'm', because: ['x'] }] });
+    expect(footing([['a', 'x'], ['x', 'm', 'requires']])).toEqual({ known: [], suggested: [{ id: 'm', because: ['x'] }], told: 'yes' });
+  });
+
+  it('says that it cannot tell when no link names its relation, and only partly when some of the page do not', () => {
+    const bare = graphOf(LINKS);
+    for (const e of bare.edges as Array<{ owlPropertyIri?: string }>) delete e.owlPropertyIri;
+    expect(footingOf(indexOf(bare), 'a')).toEqual({ known: [], suggested: [], told: 'no' });
+    const mixed = graphOf(LINKS);
+    delete (mixed.edges.find((e) => e.source === 'a' && e.target === 'k') as { owlPropertyIri?: string }).owlPropertyIri;
+    expect(footingOf(indexOf(mixed), 'a')).toMatchObject({ known: [], told: 'partly' });
+    expect(footingOf(indexOf(mixed), 'b')).toMatchObject({ told: 'yes' });
   });
 
   it('has nothing to say about a page nothing is linked to', () => {
-    expect(footingOf(indexOf(graphOf(LINKS, ['alone'])), 'alone')).toEqual({ known: [], suggested: [] });
+    expect(footingOf(indexOf(graphOf(LINKS, ['alone'])), 'alone')).toMatchObject({ known: [], suggested: [] });
   });
 });
 
@@ -158,14 +168,57 @@ describe('asking in the node panel', () => {
     store.mockRestore();
   });
 
-  it('follows the page, not its number, when the graph is loaded again', () => {
+  it('closes when the page gets another number, and keeps the answers under the page', () => {
     const { rerender } = render(<Harness data={graphOf(LINKS)} />);
     pick('a');
     ask();
     fireEvent.click(answers().getByRole('button', { name: 'Matters' }));
     rerender(<Harness data={graphOf(LINKS, [], (name) => `new-${name}`)} />);
-    if (!screen.queryByText('May also need')) ask();
+    expect(screen.queryByText('May also need')).toBeNull();
+    ask();
     expect(answers().getAllByRole('button', { pressed: true }).map((b) => b.textContent)).toEqual(['Matters']);
+  });
+
+  it('does not say "nothing is recorded" of a graph that came over the socket', async () => {
+    const { graphDataManager } = await import('../../managers/graphDataManager');
+    const { handleTextMessage } = await import('../../../../store/websocket/textMessageHandler');
+    const offered = vi.spyOn(graphDataManager, 'offerServerGraphLoad').mockResolvedValue(undefined as never);
+    const number = (n: string) => String([...'axybckn'].indexOf(n) + 1);
+    const g = graphOf(LINKS, [], number);
+    await handleTextMessage({
+      type: 'initialGraphLoad', timestamp: 1,
+      nodes: g.nodes.map((n) => ({ id: Number(n.id), metadata_id: `page-${n.label}`, label: n.label, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 })),
+      edges: g.edges.map((e) => ({ id: e.id, source_id: Number(e.source), target_id: Number(e.target), weight: 1, edge_type: e.edgeType })),
+    } as never, (() => ({ emit: () => undefined })) as never, (() => undefined) as never);
+    expect(offered).toHaveBeenCalled();
+    const arrived = offered.mock.calls[0].find((x) => (x as GraphData | undefined)?.edges) as GraphData;
+    offered.mockRestore();
+    expect(arrived.edges).toHaveLength(LINKS.length);
+    render(<Harness data={arrived} />);
+    pick('1');
+    ask();
+    expect(screen.getByRole('region', { name: 'What this rests on' })).toHaveTextContent('Cannot say');
+    expect(screen.queryByText('Nothing is recorded.')).toBeNull();
+  });
+
+  it('is closed by switching it off, and stays closed when it is switched on again', () => {
+    render(<Harness data={graphOf(LINKS)} />);
+    pick('a');
+    ask();
+    act(() => switchTo(false));
+    act(() => switchTo(true));
+    expect(screen.getByRole('button', { name: ASK })).toHaveAttribute('aria-expanded', 'false');
+    expect(useFootingStore.getState().footing).toBeNull();
+  });
+
+  it('never files answers under a number: a page without an identity goes by its name', () => {
+    const g = graphOf(LINKS);
+    for (const n of g.nodes as Array<{ metadataId?: string }>) delete n.metadataId;
+    render(<Harness data={g} />);
+    pick('a');
+    ask();
+    fireEvent.click(answers().getByRole('button', { name: 'Matters' }));
+    expect(Object.keys(useFootingStore.getState().asked)).toEqual(['name:Page a']);
   });
 
   it('counts pages with an answer only', () => {

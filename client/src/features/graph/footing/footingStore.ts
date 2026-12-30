@@ -3,15 +3,19 @@
  * view: kept in memory until the session ends, never sent, never stored, never written to the graph.
  */
 import { create } from 'zustand';
+import type { Footing } from './footing';
 
 export type Answer = 'matters' | 'handled' | 'not-needed' | 'cannot-tell';
 export const ANSWERS: ReadonlyArray<readonly [Answer, string]> = [
   ['matters', 'Matters'], ['handled', 'Already handled'], ['not-needed', 'Not needed here'], ['cannot-tell', 'Cannot tell'],
 ];
 
-/** A page as shown: `page` is its identity, which outlives the number a load of the graph gives it. */
+/** What answers are kept under. Never the number, which a new load can give to another page. */
+export const pageKey = (pageId: string | undefined, label: string): string => pageId ?? `name:${label}`;
+
+/** A page as shown: `page` is its {@link pageKey}. */
 export interface Named { id: string; page: string; label: string }
-export interface NamedFooting { known: Named[]; suggested: Array<Named & { because: string[] }> }
+export interface NamedFooting { known: Named[]; suggested: Array<Named & { because: string[] }>; told: Footing['told'] }
 
 interface Asked { label: string; reliance: string; answers: Record<string, { label: string; answer: Answer }> }
 

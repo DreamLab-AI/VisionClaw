@@ -1,6 +1,6 @@
 /** "What does this rest on?" in the node panel (ADR-2283). It answers when asked and never by itself. */
 import React, { useEffect, useState } from 'react';
-import { ANSWERS, answerFooting, askFooting, checksText, setReliance, useFootingStore } from './footingStore';
+import { ANSWERS, answerFooting, askFooting, checksText, pageKey, setReliance, useFootingStore } from './footingStore';
 
 const button: React.CSSProperties = {
   background: 'rgba(255, 255, 255, 0.08)', color: '#ddd', border: '1px solid rgba(255, 255, 255, 0.18)', borderRadius: 4,
@@ -28,7 +28,7 @@ interface Props {
 export const FootingSection: React.FC<Props> = ({ nodeId, label, pageId, onOpen }) => {
   const { askedFor, footing, asked } = useFootingStore();
   const [copied, setCopied] = useState('');
-  const page = { page: pageId ?? nodeId, label };
+  const page = { page: pageKey(pageId, label), label };
   const mine = asked[page.page];
   const open = askedFor === nodeId;
   const answered = Object.values(asked).some((a) => Object.keys(a.answers).length > 0);
@@ -39,10 +39,12 @@ export const FootingSection: React.FC<Props> = ({ nodeId, label, pageId, onOpen 
   return (
     <section aria-label="What this rests on" style={{ marginBottom: 14, fontSize: 12 }}>
       <button type="button" style={button} aria-expanded={open} onClick={() => askFooting(open ? null : nodeId)}>What does this rest on?</button>
-      {open && footing && (
+      {open && footing?.told === 'no' && <p role="status" style={note}>Cannot say: the links held here do not tell which of them are needs. Reloading the page usually brings that back.</p>}
+      {open && footing && footing.told !== 'no' && (
         <>
+          {footing.told === 'partly' && <p style={note}>Some links of this page do not tell whether they are needs, so this may be incomplete.</p>}
           <h4 style={heading}>Recorded as needed</h4>
-          {footing.known.length === 0 ? <p style={note}>Nothing is recorded.</p> : (
+          {footing.known.length === 0 ? <p style={note}>{footing.told === 'partly' ? 'None that the links held here tell.' : 'Nothing is recorded.'}</p> : (
             <ul aria-label="Recorded as needed" style={list}>
               {footing.known.map((n) => <li key={n.id}><button type="button" style={link} onClick={() => onOpen(n.id)}>{n.label}</button></li>)}
             </ul>

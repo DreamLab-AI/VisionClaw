@@ -20,6 +20,8 @@ const REASONS = 3;
 
 /** `requires` and `depends-on`. The edge type will not do: "dependency" also covers `enables`, which points the other way. */
 const NEEDS = /[#/](requires|dependsOn)$/;
+/** Types under which a need travels when the exact relation is missing. */
+const UNCLEAR = new Set(['dependency', 'requires', 'depends_on', 'dependsOn']);
 /** Links the import or the reasoner made say nothing an author said. */
 const MADE = new Set(['co_citation', 'domain_member', 'inferred', 'namespace', 'chain_payment']);
 
@@ -28,7 +30,12 @@ export interface Suggestion {
   /** Pages like this one, or next to it, that need it: the reason to show. */
   because: string[];
 }
-export interface Footing { known: string[]; suggested: Suggestion[] }
+export interface Footing {
+  known: string[];
+  suggested: Suggestion[];
+  /** 'no': nothing held says which links are needs. 'partly': some links of this page do not. */
+  told: 'yes' | 'partly' | 'no';
+}
 
 interface Links {
   /** Pages joined to a page by any authored link, either way. */
@@ -38,6 +45,10 @@ interface Links {
   /** How many pages need a page. */
   neededBy: Map<string, number>;
   popularTop: number;
+  /** Whether any link says its exact relation: a graph sent over the socket comes without. */
+  told: boolean;
+  /** Pages with a "dependency" link that does not say whether it is a need. */
+  unclear: Set<string>;
 }
 
 const prepared = new WeakMap<GraphIndex['edgesByNode'], Links>();
@@ -49,6 +60,8 @@ function linksOf(index: GraphIndex): Links {
   const near = new Map<string, Set<string>>();
   const needs = new Map<string, Set<string>>();
   const neededBy = new Map<string, number>();
+  const unclear = new Set<string>();
+  let told = false;
   const add = (to: Map<string, Set<string>>, a: string, b: string) => {
     const s = to.get(a);
     if (s) s.add(b); else to.set(a, new Set([b]));
@@ -63,11 +76,14 @@ function linksOf(index: GraphIndex): Links {
       if (!index.nodeById.has(source) || !index.nodeById.has(target)) continue;
       add(near, source, target);
       add(near, target, source);
-      if (typeof owlPropertyIri === 'string' && NEEDS.test(owlPropertyIri)) add(needs, source, target);
+      if (typeof owlPropertyIri === 'string' && owlPropertyIri) {
+        told = true;
+        if (NEEDS.test(owlPropertyIri)) add(needs, source, target);
+      } else if (UNCLEAR.has(e.edgeType ?? '')) unclear.add(source);
     }
   }
   for (const all of needs.values()) for (const id of all) neededBy.set(id, (neededBy.get(id) ?? 0) + 1);
-  const links = { near, needs, neededBy, popularTop: topMean([...neededBy.values()].map(Math.log1p)) };
+  const links = { near, needs, neededBy, popularTop: topMean([...neededBy.values()].map(Math.log1p)), told, unclear };
   prepared.set(index.edgesByNode, links);
   return links;
 }
@@ -81,7 +97,8 @@ function topMean(values: Iterable<number>): number {
 /** What `id` rests on, or null when it is not in the graph. */
 export function footingOf(index: GraphIndex, id: string): Footing | null {
   if (!index.nodeById.has(id)) return null;
-  const { near, needs, neededBy, popularTop } = linksOf(index);
+  const { near, needs, neededBy, popularTop, told, unclear } = linksOf(index);
+  if (!told && near.has(id)) return { known: [], suggested: [], told: 'no' };
   const mine = near.get(id) ?? NONE;
   const known = [...(needs.get(id) ?? NONE)];
 
@@ -118,5 +135,5 @@ export function footingOf(index: GraphIndex, id: string): Footing | null {
     .sort((x, y) => y.score - x.score || (x.b < y.b ? -1 : 1))
     .slice(0, SUGGESTIONS)
     .map(({ b }) => ({ id: b, because: [...witnesses.get(b)!].filter((w) => w !== id).sort((x, y) => (alike.get(y) ?? 0) - (alike.get(x) ?? 0) || (x < y ? -1 : 1)).slice(0, REASONS) }));
-  return { known, suggested };
+  return { known, suggested, told: unclear.has(id) ? 'partly' : 'yes' };
 }
