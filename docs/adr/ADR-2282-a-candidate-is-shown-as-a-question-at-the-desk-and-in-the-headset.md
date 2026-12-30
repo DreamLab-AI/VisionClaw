@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 7ed7f877a3dad7e9b2fcb383d825f4efdf8f0e9f
+verified_commit: c55b2a868f66ec310fa4d4e2aeb90fadf461ffa9
 verified_paths: [client/src/features/co-analysis, xr-client/rust/src/candidates, xr-client/scripts/hud_candidates.gd, xr-client/scripts/candidate_mark.gd]
 relates: [ADR-2110, ADR-2127, ADR-2242, ADR-2260, ADR-2263, ADR-2270, ADR-2275, ADR-2277, ADR-2279, ADR-2281]
 owner: jjohare
@@ -91,9 +91,22 @@ bridges and data-space links. A candidate drawn as one more line would soon be r
      again only when 30 s are over (`LISTING_FAILED_KEPT`, `src/services/candidate_passages.rs`), or goes by the listing that a request got meanwhile. With the server's own rule over 24,000 made-up
      pages, the longest piece of work of the room's thread in the usual second was 0.3 ms without a question, 0.3 to 0.5 ms with one, and
      0.3 ms with a Viewer's identifier of nothing, and the usual second's longest wait for a pose at a Viewer's socket was the same to 0.3 ms.
-     In 7 of 24 runs the thread was at work for 5 to 14 ms once, at some time after the first look and not before it. The one that was
-     looked into was the system's time and fell where nobody looked; the cause is not known. `tests/candidate_routes.rs`
-     (`a_question_does_not_hold_up_the_room`) allows 4 ms more work in the usual second, 30 ms once, and 6 ms more wait. It is a test build on one computer: no release build, network, slow disk, corpus on GitHub or worn headset.
+     In some runs the thread was at work for 5 to 16 ms once: 7 of 24 when this was built, and 4 of 26 in an independent review, there always
+     while a question was shown. **The question is not the cause.** The kernel is: with `kernel.numa_balancing` on, on a machine with more than
+     one memory node, it goes through a process's memory now and then, on whichever thread has used enough processor time. The room's thread
+     reaches that at about 0.5 s and again at about 1.0 s of its own work. In the test the first falls where a question is shown and the second after it
+     was taken back. With a question it came in 4 of 32 runs, and with none shown at all in 5 of 32, eight of the nine at 502 to 505 ms of work. In 32
+     runs of the test as it is now it came 5 times with a question, twice with a Viewer's identifier of nothing, and 9 times after both were taken
+     back. In an independent review, 32 runs with a question had it 2 times in the question's part and 21 times after; 32 with none ever shown had it 3,
+     2 and 17 times in the same parts. So few runs cannot rule out a small difference. A server with enough memory in use on such a machine can have
+     this pause too, at moments that go by how much the thread has worked. **What is left of a tell:** a question adds to that work, about 1 ms a
+     second in a test build, which was up to 5% in the medians measured and about 8% when the test's own measuring was made rarer. So the pause can
+     come slightly sooner while one is shown, and more so in a quiet room.
+     `tests/candidate_routes.rs` (`a_question_does_not_hold_up_the_room`) allows 4 ms more work in the usual second, 30 ms once, and 6 ms more
+     wait, so work of 4 to 30 ms in fewer than half of the seconds would pass. It judges waits only if the machine was quiet before and after.
+     It is a test build on one computer: no release build, network, slow disk, corpus on GitHub or worn headset.
+     While a question stays shown and the corpus cannot be reached, the one warning comes again about every 30 s, a rhythm that hints at a room;
+     looks and requests to the routes share that limit of 30 s, so a failure of the one within 30 s of the other's is not logged.
      Answers of the candidate routes to the people who are told are work on the same threads, as every request is.
    - **How often.** A seat can begin to show a question once in 2 s (`SHOWN_SPACING`, `src/actors/room_roster.rs`); one shown sooner
      waits, only the newest counts, and nobody is told. Taking back is never held up.
@@ -172,3 +185,12 @@ pages it does (13 ms in every second; the listing 127 to 142 ms once). It judges
 `the_log_does_not_tell_that_a_question_is_shown` in `tests/candidate_routes.rs`, `a_listing_that_failed_is_not_made_again_at_every_look` in
 `candidate_passages.rs`, and those of late answers in `CandidatePanel.test.tsx` and `candidates/tests.rs`. The log was tried with this server's
 own client for GitHub and a stand-in that refuses every connection: an answer of GitHub, its listing, and what the HTTP library logs itself were not tried.
+
+Read again at `c55b2a868` on 30 December 2026, after the cause of the single pause of the room's thread was looked for (point 7). A trace of the thread's system calls
+had the pause outside any call. In runs without a question the kernel's own count for the whole machine, `numa_pte_updates`, rose by 20,000 to 59,000 in the turn with the
+pause, and by 5,000 and 17,000 in two with one shown. A small program with 250 MB and none of this code has the same pause at the same kind of amount of work.
+Balancing could not be switched off for a counter-test, which needs rights that were not there. A review had a counter-test without those rights: a small program
+with 250 MB of writable memory paused in 12 of 12 runs, and with 250 MB of a read-only file, which balancing leaves out, in none of 12. Ruled out in runs of two minutes: the listing, which was let
+go on the blocking pool each of six times, renewals included; the last hold of a graph, which the room's thread never had; and the size of the vault, where
+6,000 and 48,000 pages gave the same 5 ms. A second pause of 2 to 4 ms, at 70 s, was there without a question too, and fits the test's own list of turns
+growing; the list has its room from the start now. Only the test and a comment in `candidate_passages.rs` changed. The clients did not, and their tests were not run.

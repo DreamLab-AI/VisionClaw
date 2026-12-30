@@ -272,6 +272,12 @@ impl PresentCorpus {
             // Nothing of it is logged but that it failed. The source says how many pages it found
             // and what it could not read, and says so at every sync too; a line at another time
             // would tell that somebody reads a question, or shows one.
+            //
+            // A trap: if the first use of a `tracing::` macro in the process falls in here, `tracing`
+            // may keep "nobody listens" for that line of code, and it stays silent for good, for the
+            // sync and everybody else too. `log::` macros are not kept so. This file, the corpus
+            // sources, the GitHub client and the parsers of pages use only those, so just debug lines
+            // of libraries could be lost. Use `log::` in whatever is called from here, or by `read`.
             let made = tracing::dispatcher::with_default(&Dispatch::none(), || {
                 runtime.block_on(list(&*source))
             });
