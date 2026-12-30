@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 9bb6e66ef3822ab460155f52a7acb919da2e7b21
+verified_commit: 70cf0ba0abf46cfd9ced866a3980637f7f272b8f
 verified_paths: [Cargo.toml, scripts/rust-backend-wrapper.sh, build.rs]
 owner: jjohare
 review_trigger: a runtime-performance regression traced to the dev-runtime profile, or a move to pre-baked dev binaries (ADR-2008)
@@ -90,6 +90,7 @@ Re-verified 2026-11-20 at b188b0397: `git diff 5db8ccf30..b188b0397 -- Cargo.tom
 - **`7e3f4b48e`, the skip switch and the deleted production entrypoint (read 2026-12-28).** With `SKIP_RUST_REBUILD=true` the wrapper now runs the binary of the last dev-runtime build, not `$APP_ROOT/visionclaw-server`. The build, its single retry and the package-only clean are as they were. `scripts/prod-entrypoint.sh` is deleted; release artefacts are built with `--release` by `Dockerfile.production`, and the citation above now says so. The clauses hold.
 - **`fe28a1783`, the candidate crate and identifier (read on 2026-12-28).** `Cargo.toml` adds one workspace member, `crates/visionclaw-candidate`. No profile changed, and neither the build wrapper nor `build.rs` did. The clauses hold.
 - **`9bb6e66ef`, one dependency of the root package (read on 2026-12-29).** `Cargo.toml` makes `visionclaw-candidate`, a workspace member already, a dependency of the root package. No profile changed, and neither the build wrapper nor `build.rs` did. The clauses hold.
+- **`70cf0ba0a`, one exclude less (read on 2026-12-30).** `Cargo.toml` no longer excludes `agentbox/crates/headroom-napi`, a path that left the tree with the agentbox submodule. Members, dependencies, features and profiles are the same, and so are the resolved packages. The clauses hold.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

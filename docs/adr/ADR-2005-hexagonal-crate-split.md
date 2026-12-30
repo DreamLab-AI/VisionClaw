@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 6990f052c14f12f4d96bd59dbe00022bc95ac6f3
+verified_commit: 70cf0ba0abf46cfd9ced866a3980637f7f272b8f
 verified_paths: [Cargo.toml, src/actors, crates/visionclaw-actors/src, crates/visionclaw-integration-tests/tests/layer_direction.rs, .github/workflows/ci.yml]
 owner: jjohare
 review_trigger: completion of the actor extraction into crates/visionclaw-actors, or a new subsystem that does not map to an existing crate layer
@@ -184,6 +184,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - **`b8a8bb866`, merge of main `a62c5a5bd` (read on 2026-12-29).** Both sets of changes read together. They touch different listed files: main those under `src/actors`, ours `Cargo.toml`, `ci.yml` and the layer test. No actor uses the candidate crate, and no file under `src/actors` is ours. Nothing new for the clauses.
 - **`a0cebbd7d`, an open question in a shared room (read on 2026-12-29).** `presence_actor.rs`, `room_roster.rs`: a room asks a trait, `services/question_sight.rs`, who may be told that a question is open, as it asks one about nodes. The rule is with the candidate routes. No crate gained a dependency. The clauses hold.
 - **`6990f052c`, a question does not hold up a room (read on 2026-12-29).** `room_roster.rs`, `presence_actor.rs`: the room still asks the trait in `services/question_sight.rs`; the look now runs beside the room, and a seat can begin to show a question once in 2 s. `graph_state_actor.rs` loses one debug line. No crate gained a dependency. The clauses hold.
+- **`70cf0ba0a`, one exclude less (read on 2026-12-30).** `Cargo.toml` no longer excludes `agentbox/crates/headroom-napi`, a path that left the tree with the agentbox submodule. Members, dependencies, features and profiles are the same, and so are the resolved packages. **The clause under Holds that the workspace excludes both `xr-client/rust` and `agentbox/crates/headroom-napi` is true of the first only now**, and so are the sentences on it under Decision and Verification: the second has nothing left to exclude. No crate dependency or allowed direction changed (`layer_direction.rs` passes). The other clauses hold; the points under **Differs** stand.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

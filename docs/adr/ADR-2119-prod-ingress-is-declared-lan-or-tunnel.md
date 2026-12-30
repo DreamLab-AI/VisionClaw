@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 3a22be55e970c59f8874e5173e350c26f5bfaec0
+verified_commit: 70cf0ba0abf46cfd9ced866a3980637f7f272b8f
 verified_paths: [scripts/launch.sh, docker-compose.unified.yml, crates/visionclaw-integration-tests/tests/prod_ingress.rs]
 owner: jjohare
 review_trigger: "Activation (staged → live): the first prod-profile start on the Trust DGX Spark (NHS residential 2026-11-03..05), LAN-only with the tunnel down. Review: a third ingress (reverse proxy, VPN, public port), any change to the prod pre-flight in scripts/launch.sh, or the cloudflared service's profiles"
@@ -109,6 +109,7 @@ Re-verified 2026-11-17 at c143ef890: `docker-compose.unified.yml` dev service: `
 - **`e1739aa67`, comments no longer name Agentbox (read on 2026-12-28).** In `docker-compose.unified.yml` only comments changed; a YAML parser reads the same document before and after, and `docker compose config` was not run. The `prod_ingress` test target passed (13 tests). The clauses hold.
 - **`39ae4268d`, after the final review of co-analysis (read on 2026-12-29).** `prod_ingress.rs` gains a test that neither proxy logs a request to the candidate routes. The production proxy logs no request, as before, and its configuration did not change; nor did `launch.sh` and Compose. The clauses hold.
 - **`3a22be55e`, one comment (read on 2026-12-30).** `docker-compose.unified.yml` alone changed among the cited files: in a comment on `DISTILL_BACKEND_URL`, a private network address became `<lan-host>`. No setting changed. The clauses hold as before.
+- **`2e2e68f98`, where the Stratum extensions are (read on 2026-12-30).** `scripts/launch.sh` alone changed among the cited files: `STRATUM_EXTENSIONS_DIR` can name the checkout that decisions, speech, three sidecars and the two workspace build commands read from; without it that is `stratum/`, as before. In the launcher the ingress choice, its profiles, the pre-flight and the refused settings did not change, though their lines moved by up to 10. The clauses hold.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 
