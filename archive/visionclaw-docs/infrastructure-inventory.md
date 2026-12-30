@@ -24,7 +24,7 @@
 | Z.AI | GLM-4.7 | localhost:9600 | Fast | Very Low | 4K | Good | Cost-effective coding, prototyping |
 | OpenAI | GPT-5.4 | Codex MCP socket | Medium | Medium | 128K+ | Excellent | Advanced reasoning, code review |
 | Google | Gemini | MCP socket | Fast | Low | 1M+ | Good | Multimodal, long context |
-| Qwen (LAN) | Qwen3.5-122B-A10B | 192.168.2.48:8080 | 37 tok/s gen, 442 tok/s prompt | Free (local) | 262K | Excellent | Reasoning, code gen, open-source |
+| Qwen (LAN) | Qwen3.5-122B-A10B | LAN host, port 8080 | 37 tok/s gen, 442 tok/s prompt | Free (local) | 262K | Excellent | Reasoning, code gen, open-source |
 | DeepSeek | DeepSeek-R1 | Pending | Medium | Low | 128K | Excellent | Reasoning, cost-effective |
 
 ## Skills (102 in project, 65 in user config)

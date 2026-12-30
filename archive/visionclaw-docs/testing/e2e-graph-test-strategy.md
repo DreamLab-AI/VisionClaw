@@ -30,7 +30,7 @@
 
 | Test ID | Phase | Verification |
 |---------|-------|-------------|
-| WS-001 | Connect | Open `ws://192.168.2.132:4000/ws`. Verify handshake completes within 5s. |
+| WS-001 | Connect | Open `ws://<backend-host>:4000/ws`. Verify handshake completes within 5s. |
 | WS-002 | First frame | Receive binary message within 10s of connection. Validate frame length is a multiple of the per-node stride (node_id u32 + xyz f32x3 = 16 bytes minimum). |
 | WS-003 | Position decode | Decode first 10 nodes. Verify x/y/z values are finite (no NaN/Infinity). Verify positions are not all (0,0,0). |
 | WS-004 | Node count consistency | Compare: REST `/api/graph/data` node count vs. WS frame node count vs. `graphDataManager` internal count (via `evaluate_script`). All three must match within +/- 5 (agent overlay nodes may add a few). |
@@ -448,7 +448,7 @@ Phase ordering ensures dependencies are satisfied:
 
 ```
 Phase 0: Environment Validation (5 min)
-  - Navigate to http://192.168.2.132:3001/
+  - Navigate to http://<backend-host>:3001/
   - Wait for canvas to render (canvasReady = true)
   - Verify REST API is responsive
   - Verify WS connects and delivers frames

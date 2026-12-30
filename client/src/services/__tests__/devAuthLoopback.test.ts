@@ -39,7 +39,7 @@ describe('dev-token mode is loopback-only', () => {
     (nostrAuth as any).initialized = false;
   });
 
-  it.each(['192.168.2.132', 'example.com', '10.0.0.5'])('isDevMode() is false on %s', (host) => {
+  it.each(['192.168.1.20', 'example.com', '10.0.0.5'])('isDevMode() is false on %s', (host) => {
     setHost(host);
     expect(nostrAuth.isDevMode()).toBe(false);
     expect(nostrAuth.getCurrentAuthState().authenticated).toBe(true); // via NIP-07, not dev bypass
@@ -51,8 +51,8 @@ describe('dev-token mode is loopback-only', () => {
   });
 
   it('off loopback, computeAuthHeaders signs NIP-98 via window.nostr and never sends the dev token', async () => {
-    setHost('192.168.2.132');
-    const url = 'http://192.168.2.132:3001/api/settings';
+    setHost('192.168.1.20');
+    const url = 'http://192.168.1.20:3001/api/settings';
     const headers = await computeAuthHeaders(url, 'PUT', '{"a":1}');
     expect(JSON.stringify(headers)).not.toContain(DEV_TOKEN);
     expect(headers.Authorization).toMatch(/^Nostr /);
@@ -64,7 +64,7 @@ describe('dev-token mode is loopback-only', () => {
   });
 
   it('off loopback, initialize() does not auto-login', async () => {
-    setHost('192.168.2.132');
+    setHost('192.168.1.20');
     (nostrAuth as any).currentUser = null;
     (nostrAuth as any).initialized = false;
     sessionStorage.clear();
@@ -75,7 +75,7 @@ describe('dev-token mode is loopback-only', () => {
   });
 
   it('off loopback, manual dev login is unavailable and rejected', async () => {
-    setHost('192.168.2.132');
+    setHost('192.168.1.20');
     expect(nostrAuth.isDevLoginAvailable()).toBe(false);
     await expect(nostrAuth.devLogin()).rejects.toThrow();
   });

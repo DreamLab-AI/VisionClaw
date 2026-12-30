@@ -4,7 +4,8 @@
 cd ~/mce-xr/live/xr-client || exit 1
 export DISPLAY=:0
 export XAUTHORITY=$(ls -1 /run/user/$(id -u)/xauth_* 2>/dev/null | head -1)
-export XR_BACKEND_WS=ws://10.10.10.2:4000
+# The real address was removed from this record later; 192.0.2.10 is a documentation address.
+export XR_BACKEND_WS=ws://192.0.2.10:4000
 # throwaway dev key (any BIP-340 key works against the dev backend)
 export XR_NOSTR_SECRET=$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')
 LOG=~/mce-xr/live/live-$(date +%H%M%S).log
